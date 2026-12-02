@@ -53,7 +53,67 @@ GraphPtr populated() {
 }
 } // namespace
 
+TEST(GraphLitePersistence, IntegrityLocatesMutationsBeforeStructuralChecks) {
+    TempFile file("integrity.bin");
+    GraphPtr graph = make_graph();
+    auto a = add_node(graph.get(), 1);
+    auto b = add_node(graph.get(), 2);
+    graph_lite_id edge = 0;
+    ASSERT_EQ(graph_lite_add_edge(graph.get(), a, b, 3, &edge), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_int(graph.get(), GRAPH_LITE_NODE, a, "key", 42), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto original = read_file(file.path);
+    for (size_t offset :
+         {size_t{72}, size_t{80}, size_t{120}, size_t{146}, size_t{154}, size_t{157}}) {
+        SCOPED_TRACE(offset);
+        auto damaged = original;
+        damaged[offset] ^= 4;
+        write_file(file.path, damaged);
+        graph_lite_graph* raw = nullptr;
+        uint64_t error_offset = 0;
+        EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &error_offset), GRAPH_LITE_ERR_CORRUPT);
+        EXPECT_EQ(raw, nullptr);
+        EXPECT_EQ(error_offset, offset);
+    }
+}
+
 #ifdef GRAPH_LITE_FAILURE_INJECTION
+TEST(GraphLitePersistence, SaveUsesPinnedDirectoryAfterParentIsMoved) {
+    TempFile file("snapshot.bin");
+    const std::string parent = file.directory + "/parent";
+    const std::string moved = file.directory + "/moved";
+    ASSERT_TRUE(std::filesystem::create_directory(parent));
+    const std::string path = parent + "/snapshot.bin";
+    GraphPtr graph = populated();
+    ASSERT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto old_bytes = read_file(path);
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ::setenv("GRAPH_LITE_TEST_FAILURE", "move_parent", 1);
+        ::setenv("GRAPH_LITE_TEST_PARENT", parent.c_str(), 1);
+        ::setenv("GRAPH_LITE_TEST_MOVED", moved.c_str(), 1);
+        std::string preload = GRAPH_LITE_FAILURE_INJECTION;
+#if defined(__SANITIZE_ADDRESS__)
+        Dl_info info{};
+        if (::dladdr(::dlsym(RTLD_DEFAULT, "__asan_init"), &info) == 0)
+            ::_exit(126);
+        preload = std::string(info.dli_fname) + ":" + preload;
+#endif
+        ::setenv("LD_PRELOAD", preload.c_str(), 1);
+        ::setenv("GRAPH_LITE_TEST_CHILD_PATH", path.c_str(), 1);
+        ::execl("/proc/self/exe", "graph_lite_persistence_test",
+                "--gtest_filter=GraphLitePersistence.InjectedSaveChild", nullptr);
+        ::_exit(127);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_NE(read_file(moved + "/snapshot.bin"), old_bytes);
+}
+
 TEST(GraphLitePersistence, ReplacementDoesNotExpandAclPermissions) {
     TempFile file("acl.bin");
     GraphPtr graph = populated();
@@ -78,7 +138,12 @@ TEST(GraphLitePersistence, ReplacementDoesNotExpandAclPermissions) {
                 struct stat before {};
 
                 ASSERT_EQ(::stat(file.path.c_str(), &before), 0);
-                ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+                const auto status = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
+                if ((before.st_mode & 0077) != 0) {
+                    EXPECT_EQ(status, GRAPH_LITE_ERR_IO);
+                    continue;
+                }
+                ASSERT_EQ(status, GRAPH_LITE_OK);
 
                 struct stat after {};
 
@@ -115,8 +180,8 @@ TEST(GraphLitePersistence, SaveFailureStagesPreserveCompleteSnapshots) {
     ASSERT_EQ(graph_lite_save(new_graph.get(), expected_file.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto old_bytes = read_file(file.path);
     const auto new_bytes = read_file(expected_file.path);
-    for (const char* stage :
-         {"different_owner", "write", "file_sync", "rename", "directory_open", "directory_sync"}) {
+    for (const char* stage : {"different_owner", "write", "short_write", "file_sync", "rename",
+                              "directory_open", "directory_sync"}) {
         SCOPED_TRACE(stage);
         write_file(file.path, old_bytes);
         const pid_t child = ::fork();
@@ -140,7 +205,7 @@ TEST(GraphLitePersistence, SaveFailureStagesPreserveCompleteSnapshots) {
         ASSERT_EQ(::waitpid(child, &status, 0), child);
         ASSERT_TRUE(WIFEXITED(status));
         ASSERT_EQ(WEXITSTATUS(status), 0);
-        const bool renamed = std::string(stage).find("directory_") == 0;
+        const bool renamed = std::string(stage) == "directory_sync";
         EXPECT_EQ(read_file(file.path), renamed ? new_bytes : old_bytes);
         graph_lite_graph* raw = nullptr;
         ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
@@ -154,6 +219,8 @@ TEST(GraphLitePersistence, InjectedSaveChild) {
         return;
     GraphPtr graph = make_graph();
     add_node(graph.get(), 99);
-    EXPECT_EQ(graph_lite_save(graph.get(), path, nullptr), GRAPH_LITE_ERR_IO);
+    const bool moved = std::string(std::getenv("GRAPH_LITE_TEST_FAILURE")) == "move_parent";
+    EXPECT_EQ(graph_lite_save(graph.get(), path, nullptr),
+              moved ? GRAPH_LITE_OK : GRAPH_LITE_ERR_IO);
 }
 #endif

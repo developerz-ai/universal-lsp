@@ -17,12 +17,21 @@ bool fail(const char* name) {
 } // namespace
 
 extern "C" ssize_t write(int fd, const void* data, size_t size) {
+    using Function = ssize_t (*)(int, const void*, size_t);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "write"));
+    if (fail("short_write")) {
+        static bool wrote = false;
+        if (!wrote && size > 1) {
+            wrote = true;
+            return real(fd, data, size / 2);
+        }
+        errno = EIO;
+        return -1;
+    }
     if (fail("write")) {
         errno = EIO;
         return -1;
     }
-    using Function = ssize_t (*)(int, const void*, size_t);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "write"));
     return real(fd, data, size);
 }
 
@@ -58,8 +67,34 @@ extern "C" int stat(const char* path, struct stat* info) {
     return result;
 }
 
+extern "C" int renameat(int from_dir, const char* from, int to_dir, const char* to) {
+    if (fail("rename")) {
+        errno = EIO;
+        return -1;
+    }
+    using Function = int (*)(int, const char*, int, const char*);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "renameat"));
+    if (fail("move_parent")) {
+        const char* parent = std::getenv("GRAPH_LITE_TEST_PARENT");
+        const char* moved = std::getenv("GRAPH_LITE_TEST_MOVED");
+        if (!parent || !moved || real(AT_FDCWD, parent, AT_FDCWD, moved) != 0 ||
+            ::mkdir(parent, 0700) != 0)
+            return -1;
+    }
+    return real(from_dir, from, to_dir, to);
+}
+
+extern "C" int fstatat(int dir, const char* path, struct stat* info, int flags) {
+    using Function = int (*)(int, const char*, struct stat*, int);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "fstatat"));
+    const int result = real(dir, path, info, flags);
+    if (result == 0 && fail("different_owner"))
+        info->st_uid = ::geteuid() == 0 ? 1 : 0;
+    return result;
+}
+
 extern "C" int open(const char* path, int flags, ...) {
-    if (fail("directory_open") && flags == O_RDONLY) {
+    if (fail("directory_open") && (flags & O_DIRECTORY) != 0) {
         errno = EIO;
         return -1;
     }

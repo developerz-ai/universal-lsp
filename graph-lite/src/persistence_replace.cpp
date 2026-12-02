@@ -1,6 +1,4 @@
-// Atomic durable replacement. A complete file is written beside the destination,
-// flushed, renamed over it in one directory-atomic operation, and the directory
-// flushed. A crash leaves either the complete old file or the complete new one.
+// Atomic durable replacement using one pinned destination directory.
 #include "persistence.hpp"
 
 #include <cerrno>
@@ -11,79 +9,81 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <cstdlib>
+#include <atomic>
 #endif
 
 namespace graph_lite::internal {
 int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes) {
 #ifdef _WIN32
-    // Windows builds are not a supported target today; fail loudly rather than
-    // silently writing a file that is not durable.
+    (void)path;
+    (void)bytes;
     return ENOSYS;
 #else
-    std::string temporary = std::string(path) + ".tmp.XXXXXX";
-    int fd = ::mkstemp(temporary.data());
-    if (fd < 0)
+    const std::string target(path);
+    const size_t slash = target.find_last_of('/');
+    const std::string parent = slash == std::string::npos ? "."
+                               : slash == 0               ? "/"
+                                                          : target.substr(0, slash);
+    const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
+    if (name.empty() || name == "." || name == "..")
+        return EINVAL;
+    const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (directory < 0)
         return errno;
+
+    static std::atomic<unsigned long long> sequence{0};
+    std::string temporary;
+    int fd = -1;
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
+                    std::to_string(sequence.fetch_add(1));
+        fd = ::openat(directory, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+        if (fd >= 0 || errno != EEXIST)
+            break;
+    }
+    if (fd < 0) {
+        const int error = errno;
+        ::close(directory);
+        return error;
+    }
+    auto abort = [&](int error) {
+        if (fd >= 0)
+            ::close(fd);
+        ::unlinkat(directory, temporary.c_str(), 0);
+        ::close(directory);
+        return error;
+    };
 
     struct stat destination {};
 
-    if (::stat(path, &destination) == 0) {
-        if (destination.st_uid != ::geteuid()) {
-            ::close(fd);
-            ::unlink(temporary.c_str());
-            return EPERM;
-        }
-        if (::fchmod(fd, destination.st_mode & 0600) != 0) {
-            const int error = errno;
-            ::close(fd);
-            ::unlink(temporary.c_str());
-            return error;
-        }
+    if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0) {
+        if (!S_ISREG(destination.st_mode) || destination.st_uid != ::geteuid() ||
+            (destination.st_mode & 0077) != 0)
+            return abort(EPERM);
+        if (::fchmod(fd, destination.st_mode & 0600) != 0)
+            return abort(errno);
     } else if (errno != ENOENT) {
-        const int error = errno;
-        ::close(fd);
-        ::unlink(temporary.c_str());
-        return error;
+        return abort(errno);
     }
     size_t written = 0;
     while (written < bytes.size()) {
         const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
-        if (n <= 0) {
-            const int error = n == 0 ? EIO : errno;
-            ::close(fd);
-            ::unlink(temporary.c_str());
-            return error;
-        }
+        if (n <= 0)
+            return abort(n == 0 ? EIO : errno);
         written += static_cast<size_t>(n);
     }
-    if (::fsync(fd) != 0) {
-        const int error = errno;
-        ::close(fd);
-        ::unlink(temporary.c_str());
-        return error;
-    }
+    if (::fsync(fd) != 0)
+        return abort(errno);
     if (::close(fd) != 0) {
-        const int error = errno;
-        ::unlink(temporary.c_str());
-        return error;
+        fd = -1;
+        return abort(errno);
     }
-    if (::rename(temporary.c_str(), path) != 0) {
-        const int error = errno;
-        ::unlink(temporary.c_str());
-        return error;
-    }
-    std::string parent = path;
-    const size_t slash = parent.find_last_of('/');
-    parent = slash == std::string::npos ? std::string(".")
-                                        : (slash == 0 ? std::string("/") : parent.substr(0, slash));
-    int directory = ::open(parent.c_str(), O_RDONLY);
-    if (directory < 0)
-        return errno;
+    fd = -1;
+    if (::renameat(directory, temporary.c_str(), directory, name.c_str()) != 0)
+        return abort(errno);
     const int result = ::fsync(directory) == 0 ? 0 : errno;
     ::close(directory);
     return result;
 #endif
 }
-
 } // namespace graph_lite::internal

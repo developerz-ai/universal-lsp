@@ -1,4 +1,4 @@
-// v1 reader. The rule is simple and is enforced by the order of checks here:
+// Persistence reader. The rule is simple and is enforced by the order of checks here:
 // nothing is added to a graph until every byte has been validated, including
 // the trailing file hash. A failure therefore cannot return a partial graph.
 #include "persistence.hpp"
@@ -69,7 +69,7 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
             return fail(GRAPH_LITE_ERR_CORRUPT, kNamespaceOffset + i, error_offset, size);
     }
     const uint16_t version = get16(bytes, kVersionOffset);
-    if (version != kFormatVersion)
+    if (version != 1 && version != kFormatVersion)
         return fail(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset, error_offset, size);
 
     if (size < kMinFileBytes)
@@ -106,13 +106,41 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
     const uint64_t pool_base = cursor;
     if (!region_fits(pool_base, string_bytes, size - kFooterBytes))
         return fail(GRAPH_LITE_ERR_CORRUPT, kStringBytesOffset, error_offset, size);
-    if (pool_base + string_bytes != size - kFooterBytes)
+    const uint64_t body_end = pool_base + string_bytes;
+    const uint64_t body_size = body_end - kHeaderBytes;
+    if (version == 1 ? body_end != size - kFooterBytes
+                     : body_size != size - kFooterBytes - body_end)
         return fail(GRAPH_LITE_ERR_CORRUPT, kStringBytesOffset, error_offset, size);
 
-    // Structural validation runs before the digest check so structurally bad
-    // array data is reported at its own byte offset, never as a generic footer
-    // error. It needs no graph allocation and examines nothing past the header
-    // when the version is unsupported (that check is above).
+    // Verify the v2 byte mirror and section hashes before cross-section checks.
+    if (version == kFormatVersion) {
+        uint64_t section = kHeaderBytes;
+        uint64_t hash_offset = size - kFooterBytes + 16;
+        for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
+                                      property_count * kPropertyRecordBytes, string_bytes}) {
+            if (get64(bytes, hash_offset) != hash_bytes(bytes.data() + section, length)) {
+                for (uint64_t i = 0; i < length; ++i)
+                    if (bytes[section + i] != bytes[body_end + section - kHeaderBytes + i])
+                        return fail(GRAPH_LITE_ERR_CORRUPT, section + i, error_offset, size);
+                return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
+            }
+            section += length;
+            hash_offset += 8;
+        }
+        for (uint64_t i = 0; i < body_size; ++i)
+            if (bytes[kHeaderBytes + i] != bytes[body_end + i])
+                return fail(GRAPH_LITE_ERR_CORRUPT, body_end + i, error_offset, size);
+    } else {
+        uint64_t section = kHeaderBytes;
+        uint64_t hash_offset = size - kFooterBytes + 16;
+        for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
+                                      property_count * kPropertyRecordBytes, string_bytes}) {
+            if (get64(bytes, hash_offset) != hash_bytes(bytes.data() + section, length))
+                return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
+            section += length;
+            hash_offset += 8;
+        }
+    }
     std::vector<PendingProperty> pending;
     pending.reserve(static_cast<size_t>(property_count));
     uint64_t next_string = pool_base;
@@ -186,15 +214,6 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
         return fail(GRAPH_LITE_ERR_CORRUPT, size - kFooterBytes, error_offset, size);
     if (next_edge == 0 || next_edge <= previous_edge)
         return fail(GRAPH_LITE_ERR_CORRUPT, size - kFooterBytes + 8, error_offset, size);
-    uint64_t section = kHeaderBytes;
-    uint64_t hash_offset = size - kFooterBytes + 16;
-    for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
-                                  property_count * kPropertyRecordBytes, string_bytes}) {
-        if (get64(bytes, hash_offset) != hash_bytes(bytes.data() + section, length))
-            return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
-        section += length;
-        hash_offset += 8;
-    }
     if (get64(bytes, size - 8) != hash_bytes(bytes.data(), size - 8))
         return fail(GRAPH_LITE_ERR_CORRUPT, size - 8, error_offset, size);
 

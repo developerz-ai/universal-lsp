@@ -1,6 +1,6 @@
 # Persistence
 
-> Format version 1 is pinned and implemented. This is the highest-risk
+> Format version 2 is pinned and implemented, with version 1 read support. This is the highest-risk
 > subsystem in the library and gets the most testing investment.
 
 ## The format follows the layout
@@ -55,6 +55,18 @@ checksum flag is a truncated or foreign file and is refused.
 The next IDs preserve allocation history even when the highest issued IDs were
 removed. Each must be nonzero and greater than every live ID of its kind.
 
+## Version 2 byte layout
+
+Version 2 retains the version 1 header, arrays and footer, and inserts an exact
+copy of the complete array and string region immediately before the footer. The
+total size and file hash include this copy. Section hashes are checked before
+structural relationships, and the copy identifies the first differing byte when
+a section hash fails. If the section hash succeeds but its copy differs, the
+copy's byte offset is reported. This doubles the array and string storage and
+does not authenticate maliciously modified data. Multiple simultaneous changes
+or hash collisions can prevent exact localization. Version 1 snapshots remain
+readable, with section-level rather than byte-level digest localization.
+
 ## Public surface and errors
 
 The on-disk representation does not leak into `graph-lite.h`: paths and output
@@ -64,10 +76,11 @@ points are `graph_lite_save`, `graph_lite_load` and
 `*out` stays null.
 
 The optional `uint64_t* error_offset` out parameter names the byte that failed
-validation: the version field for a newer file, the first invalid record byte
-for structurally detectable corruption, the start of an array whose digest
-fails, the footer hash for other digest failures, or the first missing byte for
-a truncated file. A section digest cannot identify the exact damaged byte. Status codes
+validation: the version field for a newer file, the first differing byte for a
+single damaged v2 array or mirror byte, the start of an array whose digest
+fails without a differing copy, the footer hash for other digest failures, or
+the first missing byte for a truncated file. A v1 section digest cannot
+identify the exact damaged byte. Status codes
 are the existing `GRAPH_LITE_ERR_VERSION_MISMATCH`, `GRAPH_LITE_ERR_CORRUPT`,
 `GRAPH_LITE_ERR_IO` and `GRAPH_LITE_ERR_INVALID_ARGUMENT`; codes are never
 renumbered because bindings pin them.
@@ -83,8 +96,11 @@ wrong answer has not, and the caller will build on it. So:
   A save writes a complete file with its footer into a temporary file in the
   destination directory, flushes it, replaces the destination with one rename,
   then flushes the directory. A failure before rename leaves the old file intact.
-  A directory open or sync failure after rename reports an error but can leave the
-  complete new file visible without confirmed durability.
+  The destination directory is opened once and used for staging, replacement, and
+  synchronization. A directory open failure leaves the old file intact. A sync
+  failure after rename reports an error but can leave the complete new file visible
+  without confirmed durability. Existing destinations with group or other access,
+  a different owner, or a non-regular file type are rejected before replacement.
 - **A file is either the old state or the new state.** Never a third thing.
 
 ## Testing investment

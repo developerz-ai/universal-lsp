@@ -1,4 +1,4 @@
-// v1 writer. Builds the whole image in memory, then hands it to the atomic
+// v2 writer. Builds the whole image in memory, then hands it to the atomic
 // replacement helper. Every integer write is explicit little-endian: no struct
 // is memcpy'd to disk, so the layout is identical on every host.
 #include "persistence.hpp"
@@ -110,7 +110,11 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
         if (record.value_kind == 3)
             add_pool(pool, record.text);
     }
-    const uint64_t total = pool_base + pool.size() + kFooterBytes;
+    const uint64_t body_end = pool_base + pool.size();
+    const uint64_t body_size = body_end - kHeaderBytes;
+    if (body_end > (std::numeric_limits<uint64_t>::max() - kFooterBytes) - body_size)
+        throw std::length_error("graph-lite: file size overflow");
+    const uint64_t total = body_end + body_size + kFooterBytes;
     if (total > std::numeric_limits<size_t>::max())
         throw std::length_error("graph-lite: file exceeds address space");
 
@@ -156,6 +160,7 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
         cursor += kPropertyRecordBytes;
     }
     std::memcpy(out.data() + pool_base, pool.data(), pool.size());
+    std::memcpy(out.data() + body_end, out.data() + kHeaderBytes, body_size);
     put64(out, total - kFooterBytes, graph.store.next_node_id());
     put64(out, total - kFooterBytes + 8, graph.store.next_edge_id());
     size_t start = kHeaderBytes;

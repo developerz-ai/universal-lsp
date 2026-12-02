@@ -115,7 +115,7 @@ void expect_equal_graphs(const graph_lite_graph* a, const graph_lite_graph* b) {
 } // namespace
 
 TEST(GraphLitePersistence, FormatVersionIsPinned) {
-    EXPECT_EQ(graph_lite_format_version(), 1);
+    EXPECT_EQ(graph_lite_format_version(), 2);
 }
 
 TEST(GraphLitePersistence, RejectsOffsetsBeyondFileWidthBeforeWriting) {
@@ -175,8 +175,8 @@ TEST(GraphLitePersistence, SavedBytesExactlyMatchGoldenFixture) {
     GraphPtr g = populated();
     ASSERT_EQ(graph_lite_save(g.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto saved = read_file(file.path);
-    const auto golden = read_file(fixture_path());
-    EXPECT_EQ(saved, golden) << "the v1 byte layout is a public contract";
+    const auto golden = read_file(std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v2.bin");
+    EXPECT_EQ(saved, golden) << "the v2 byte layout is a public contract";
 }
 
 TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
@@ -185,7 +185,7 @@ TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
     ASSERT_GE(bytes.size(), 72u);
     // A complete file with a newer version must be refused on the version
     // field alone, before any array is interpreted.
-    bytes[8] = 2;
+    bytes[8] = 3;
     write_file(file.path, bytes);
     graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
     uint64_t offset = 999;
@@ -198,7 +198,7 @@ TEST(GraphLitePersistence, RefusesNewerVersionWithoutV1Footer) {
     TempFile file("short-newer.bin");
     auto bytes = read_file(fixture_path());
     bytes.resize(64);
-    bytes[8] = 2;
+    bytes[8] = 3;
     write_file(file.path, bytes);
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
@@ -211,7 +211,7 @@ TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
     TempFile file("large-newer.bin");
     auto bytes = read_file(fixture_path());
     bytes.resize(64);
-    bytes[8] = 2;
+    bytes[8] = 3;
     write_file(file.path, bytes);
     std::filesystem::resize_file(file.path, uint64_t{1} << 40);
     graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
@@ -223,7 +223,7 @@ TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
 
 TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {
     TempFile file("invalid-kind.bin");
-    auto bytes = read_file(fixture_path());
+    auto bytes = read_file(std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v2.bin");
     const size_t value_kind = 64 + 2 * 16 + 32 + 1;
     bytes[value_kind] = 4;
     write_file(file.path, bytes);
@@ -275,7 +275,7 @@ TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
     auto bytes = read_file(file.path);
     const size_t first_record = 64 + 16;
     const size_t pool = first_record + 2001 * 26;
-    const size_t long_start = bytes.size() - 56 - value.size() - 1;
+    const size_t long_start = (bytes.size() - 56 + 64) / 2 - value.size() - 1;
     ASSERT_GT(long_start, pool);
     for (size_t i = 0; i < 2000; ++i) {
         const auto offset = static_cast<uint32_t>(long_start + i);
@@ -352,11 +352,11 @@ TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
         graph_lite_cursor_destroy(cursor);
         for (const auto kind : {GRAPH_LITE_NODE, GRAPH_LITE_EDGE}) {
             for (const auto owner : kind == GRAPH_LITE_NODE ? nodes : edges) {
-                ASSERT_EQ(
-                    graph_lite_set_int(source.get(), kind, owner, "i", static_cast<int64_t>(owner)),
-                    GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_set_int(source.get(), kind, owner, "i",
+                                             -5000000000LL - static_cast<int64_t>(owner)),
+                          GRAPH_LITE_OK);
                 ASSERT_EQ(graph_lite_set_double(source.get(), kind, owner, "d",
-                                                static_cast<double>(owner) / 2),
+                                                static_cast<double>(owner) + 0.1),
                           GRAPH_LITE_OK);
                 ASSERT_EQ(graph_lite_set_bool(source.get(), kind, owner, "b",
                                               static_cast<int>(owner % 2)),
@@ -385,8 +385,8 @@ TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
                 ASSERT_EQ(graph_lite_get_string(loaded.get(), kind, owner, "s", value,
                                                 sizeof(value), &len),
                           GRAPH_LITE_OK);
-                EXPECT_EQ(i, static_cast<int64_t>(owner));
-                EXPECT_DOUBLE_EQ(d, static_cast<double>(owner) / 2);
+                EXPECT_EQ(i, -5000000000LL - static_cast<int64_t>(owner));
+                EXPECT_EQ(d, static_cast<double>(owner) + 0.1);
                 EXPECT_EQ(b, static_cast<int>(owner % 2));
                 EXPECT_EQ(std::string(value, len), std::to_string(owner));
             }
@@ -440,33 +440,43 @@ TEST(GraphLitePersistence, OverlappingSavesPublishOnlyCompleteSnapshots) {
     ASSERT_EQ(graph_lite_save(second.get(), other.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto expected_a = read_file(file.path);
     const auto expected_b = read_file(other.path);
-    std::atomic<bool> start{false};
-    std::atomic<int> active{2};
+    std::atomic<int> active{2}, ready{0}, first_saved{0};
+    std::atomic<bool> reader_ready{false}, reader_observed{false};
     std::atomic<int> failures{0};
     auto save = [&](const graph_lite_graph* graph) {
-        while (!start.load())
+        ++ready;
+        while (!reader_ready.load())
             std::this_thread::yield();
-        for (int i = 0; i < 8; ++i)
+        for (int i = 0; i < 8; ++i) {
             if (graph_lite_save(graph, file.path.c_str(), nullptr) != GRAPH_LITE_OK)
                 ++failures;
+            if (i == 0) {
+                ++first_saved;
+                while (!reader_observed.load())
+                    std::this_thread::yield();
+            }
+        }
         --active;
     };
     std::thread one(save, first.get());
     std::thread two(save, second.get());
-    start = true;
-    int reads = 0;
+    while (ready.load() != 2)
+        std::this_thread::yield();
+    reader_ready = true;
+    while (first_saved.load() == 0)
+        std::this_thread::yield();
+    const auto first_read = read_file(file.path);
+    EXPECT_TRUE(first_read == expected_a || first_read == expected_b);
+    reader_observed = true;
     while (active.load() != 0) {
         const auto bytes = read_file(file.path);
         if (bytes != expected_a && bytes != expected_b)
             ++failures;
-        ++reads;
     }
     one.join();
     two.join();
-    EXPECT_GT(reads, 0);
     EXPECT_EQ(failures.load(), 0);
-    const auto final_bytes = read_file(file.path);
-    EXPECT_TRUE(final_bytes == expected_a || final_bytes == expected_b);
+    EXPECT_TRUE(read_file(file.path) == expected_a || read_file(file.path) == expected_b);
 }
 
 TEST(GraphLitePersistence, ReplacementPreservesPrivateDestinationPermissions) {
@@ -482,4 +492,8 @@ TEST(GraphLitePersistence, ReplacementPreservesPrivateDestinationPermissions) {
         ASSERT_EQ(::stat(file.path.c_str(), &info), 0);
         EXPECT_EQ(info.st_mode & 0777, mode);
     }
+    ASSERT_EQ(::chmod(file.path.c_str(), 0640), 0);
+    const auto before = read_file(file.path);
+    EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_EQ(read_file(file.path), before);
 }

@@ -13,7 +13,8 @@ on top; nobody else has to care that the implementation is C++.
 > never reused, tags and typed properties. Native BFS/DFS traversal ships with
 > forward/reverse directions, tag filters, limits, and partial-result status.
 > Direction-aware filtered any-path and unweighted shortest-path queries also
-> ship through the C ABI. Persistence remains design.
+> ship through the C ABI. Persistence v1 ships: pinned byte layout, verified checksums,
+> strict newer-version refusal and atomic replacement.
 
 ## Two headers, one contract
 

@@ -97,6 +97,21 @@ int main() {
     check(graph_lite_node_count(g) == 2, "node count is 2 after removal");
     check(graph_lite_edge_count(g) == 0, "edge count is 0 after cascaded removal");
 
+    // --- v1 persistence through the C ABI ---------------------------------
+    check(graph_lite_format_version() == 1, "v1 format version is pinned");
+    const char* file = "/tmp/graph_lite_standalone_smoke.bin";
+    check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_OK, "save succeeds");
+    graph_lite_graph* loaded = nullptr;
+    check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load succeeds");
+    check(loaded != nullptr, "load publishes a handle only on success");
+    check(graph_lite_node_count(loaded) == 2, "loaded node count matches");
+    rank = 0;
+    check(graph_lite_get_int(loaded, GRAPH_LITE_NODE, a, "rank", &rank) == GRAPH_LITE_OK &&
+              rank == 7,
+          "property survives a save/load");
+    graph_lite_graph_destroy(loaded);
+    std::remove(file);
+
     graph_lite_graph_destroy(g);
 
     // --- invalid argument handling (before destroy) -----------------------

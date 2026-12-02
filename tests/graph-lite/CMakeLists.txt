@@ -30,3 +30,11 @@ ulsp_add_test(graph_lite_model_properties_test
 ulsp_add_test(graph_lite_traversal_test
     SOURCES traversal_test.cpp
     LINK    graph-lite::graph-lite)
+
+# v1 persistence contract: golden bytes, strict refusal, checksum, truncation
+# sweep, round-trip properties and replacement atomicity.
+ulsp_add_test(graph_lite_persistence_test
+    SOURCES persistence_test.cpp
+    LINK    graph-lite::graph-lite)
+target_compile_definitions(graph_lite_persistence_test PRIVATE
+    GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")

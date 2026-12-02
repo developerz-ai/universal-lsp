@@ -61,6 +61,8 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                 *error_offset = 0;
             return GRAPH_LITE_ERR_IO;
         }
+        // Read from the start so one failing read always ends the loop: a short
+        // read after EOF would otherwise loop forever on the failed stream.
         char buffer[8192];
         const size_t prefix = std::fread(buffer, 1, 10, file.get());
         bytes.insert(bytes.end(), buffer, buffer + prefix);
@@ -72,6 +74,8 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
             return GRAPH_LITE_ERR_VERSION_MISMATCH;
         }
         for (;;) {
+            if (std::feof(file.get()) || std::ferror(file.get()))
+                break;
             const size_t read_bytes = std::fread(buffer, 1, sizeof(buffer), file.get());
             bytes.insert(bytes.end(), buffer, buffer + read_bytes);
             if (read_bytes < sizeof(buffer))

@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <stdexcept>
 #include <string>
 
 namespace {
@@ -21,9 +20,11 @@ struct TempDirectory {
     TempDirectory() {
         std::string pattern =
             (std::filesystem::temp_directory_path() / "graph_lite_smoke_XXXXXX").string();
-        char* created = ::mkdtemp(pattern.data());
-        if (!created)
-            throw std::runtime_error("cannot create smoke test directory");
+        const char* created = ::mkdtemp(pattern.data());
+        if (!created) {
+            std::fprintf(stderr, "standalone_smoke_test: cannot create temp directory\n");
+            std::exit(2);
+        }
         path = created;
     }
 

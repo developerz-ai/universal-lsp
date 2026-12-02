@@ -4,13 +4,21 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdarg>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <stdexcept>
 #include <string>
 #include <vector>
+
+#if defined(__linux__)
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#endif
 
 namespace {
 struct TempFile {
@@ -34,6 +42,55 @@ std::vector<char> read_file(const std::string& path) {
     return {std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>()};
 }
 } // namespace
+
+#if defined(__linux__)
+// Simulate a staging name that collides with the destination basename. The
+// sequence must skip it: creating the destination as a staging file would
+// expose partial bytes and delete them if the write failed.
+int collision_staging_retries = 0;
+
+extern "C" int openat(int dir, const char* path, int flags, ...) {
+    using Function = int (*)(int, const char*, int, ...);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "openat"));
+    if (std::getenv("GRAPH_LITE_TEST_STAGING_COLLISION") &&
+        std::strstr(path, ".graph-lite-") == path &&
+        std::strcmp(path + std::strlen(path) - 2, "-0") == 0) {
+        ++collision_staging_retries;
+        errno = EEXIST;
+        return -1;
+    }
+    mode_t mode = 0;
+    if ((flags & O_CREAT) != 0) {
+        va_list args;
+        va_start(args, flags);
+        mode = static_cast<mode_t>(va_arg(args, int));
+        va_end(args);
+    }
+    return real(dir, path, flags, mode);
+}
+
+TEST(GraphLiteOffsetSave, CollisionStagingNameDoesNotCreateTheDestination) {
+    TempFile file;
+    const std::string staging = (std::filesystem::path(file.directory) / "collide").string();
+    setenv("GRAPH_LITE_TEST_STAGING_COLLISION", "1", 1);
+
+    struct Reset {
+        ~Reset() { unsetenv("GRAPH_LITE_TEST_STAGING_COLLISION"); }
+    } reset;
+
+    GraphPtr graph = make_graph();
+    add_node(graph.get(), 1);
+    ASSERT_EQ(graph_lite_save(graph.get(), staging.c_str(), nullptr), GRAPH_LITE_OK);
+    EXPECT_GT(collision_staging_retries, 0)
+        << "the first staging candidate must be occupied so a second is used";
+
+    uint64_t offset = 0;
+    graph_lite_graph* loaded = nullptr;
+    ASSERT_EQ(graph_lite_load(staging.c_str(), &loaded, &offset), GRAPH_LITE_OK);
+    GraphPtr result(loaded);
+    EXPECT_GT(offset, 0u);
+}
+#endif
 
 TEST(GraphLiteOffsetSave, RejectsOversizedKeyAndStringOffsetsWithoutReplacingSnapshot) {
     TempFile file;

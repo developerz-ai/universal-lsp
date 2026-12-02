@@ -17,7 +17,8 @@
 
 namespace graph_lite::internal {
 
-constexpr uint16_t kFormatVersion = 2;
+constexpr uint16_t kFormatVersion = 1;
+constexpr uint16_t kLegacyVersion = 2;
 constexpr uint64_t kHeaderBytes = 64;
 constexpr uint64_t kFooterBytes = 56;
 constexpr uint64_t kMinFileBytes = kHeaderBytes + kFooterBytes;

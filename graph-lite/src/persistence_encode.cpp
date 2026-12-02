@@ -114,7 +114,8 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
     const uint64_t body_size = body_end - kHeaderBytes;
     if (body_end > (std::numeric_limits<uint64_t>::max() - kFooterBytes) - body_size)
         throw std::length_error("graph-lite: file size overflow");
-    const uint64_t total = body_end + body_size + kFooterBytes;
+    const uint64_t total = body_end + kFooterBytes;
+    (void)body_size;
     if (total > std::numeric_limits<size_t>::max())
         throw std::length_error("graph-lite: file exceeds address space");
 
@@ -160,7 +161,6 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
         cursor += kPropertyRecordBytes;
     }
     std::memcpy(out.data() + pool_base, pool.data(), pool.size());
-    std::memcpy(out.data() + body_end, out.data() + kHeaderBytes, body_size);
     put64(out, total - kFooterBytes, graph.store.next_node_id());
     put64(out, total - kFooterBytes + 8, graph.store.next_edge_id());
     size_t start = kHeaderBytes;

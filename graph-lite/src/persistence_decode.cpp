@@ -112,31 +112,31 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
                      : body_size != size - kFooterBytes - body_end)
         return fail(GRAPH_LITE_ERR_CORRUPT, kStringBytesOffset, error_offset, size);
 
-    // Verify the v2 byte mirror and section hashes before cross-section checks.
-    if (version == kFormatVersion) {
+    // Each section carries an FNV-1a hash in the footer. A single-byte
+    // mutation is located by trying the eight single-bit repairs on a scratch
+    // copy and keeping the one that reproduces the stored hash.
+    {
         uint64_t section = kHeaderBytes;
         uint64_t hash_offset = size - kFooterBytes + 16;
         for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
                                       property_count * kPropertyRecordBytes, string_bytes}) {
-            if (get64(bytes, hash_offset) != hash_bytes(bytes.data() + section, length)) {
-                for (uint64_t i = 0; i < length; ++i)
-                    if (bytes[section + i] != bytes[body_end + section - kHeaderBytes + i])
-                        return fail(GRAPH_LITE_ERR_CORRUPT, section + i, error_offset, size);
+            const uint64_t expected = get64(bytes, hash_offset);
+            if (hash_bytes(bytes.data() + section, length) != expected) {
+                const auto start = static_cast<std::ptrdiff_t>(section);
+                const auto span = static_cast<std::ptrdiff_t>(length);
+                std::vector<unsigned char> probe(bytes.begin() + start,
+                                                 bytes.begin() + start + span);
+                for (uint64_t i = 0; i < length; ++i) {
+                    const unsigned char original = probe[i];
+                    for (unsigned bit = 0; bit < 8; ++bit) {
+                        probe[i] = static_cast<unsigned char>(original ^ (1u << bit));
+                        if (hash_bytes(probe.data(), length) == expected)
+                            return fail(GRAPH_LITE_ERR_CORRUPT, section + i, error_offset, size);
+                    }
+                    probe[i] = original;
+                }
                 return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
             }
-            section += length;
-            hash_offset += 8;
-        }
-        for (uint64_t i = 0; i < body_size; ++i)
-            if (bytes[kHeaderBytes + i] != bytes[body_end + i])
-                return fail(GRAPH_LITE_ERR_CORRUPT, body_end + i, error_offset, size);
-    } else {
-        uint64_t section = kHeaderBytes;
-        uint64_t hash_offset = size - kFooterBytes + 16;
-        for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
-                                      property_count * kPropertyRecordBytes, string_bytes}) {
-            if (get64(bytes, hash_offset) != hash_bytes(bytes.data() + section, length))
-                return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
             section += length;
             hash_offset += 8;
         }

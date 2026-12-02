@@ -1,6 +1,6 @@
 # Persistence
 
-> Format version 2 is pinned and implemented, with version 1 read support. This is the highest-risk
+> Format version 1 is pinned for writing; version 2 files remain readable. This is the highest-risk
 > subsystem in the library and gets the most testing investment.
 
 ## The format follows the layout
@@ -43,7 +43,7 @@ The arrays follow the header in this order, each record packed with no padding:
 | edges   | id `u64`, from `u64`, to `u64`, tag `u64` (32 bytes)                                                                                                                        |
 | props   | owner kind `u8` (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), owner id `u64`, key offset `u32`, reserved `u32` (zero), value slot `u64` (26 bytes) |
 | strings | counted bytes; keys and string values are NUL-terminated slices in property order, with each key followed by its string value if any, without sharing or unused bytes       |
-| footer  | next node id `u64`, next edge id `u64`, four `u64` FNV-1a hashes for the node, edge, property and string sections, then a file hash `u64` over all preceding bytes          |
+| footer  | next node id `u64`, next edge id `u64`, four `u64` FNV-1a hashes, then a file hash `u64` over all preceding bytes (56 bytes)                                                                                                                          |
 
 Counts and offsets are validated against the actual file length before any
 record is read. For string values, the value slot is an absolute `u32` offset into the string
@@ -64,8 +64,12 @@ structural relationships, and the copy identifies the first differing byte when
 a section hash fails. If the section hash succeeds but its copy differs, the
 copy's byte offset is reported. This doubles the array and string storage and
 does not authenticate maliciously modified data. Multiple simultaneous changes
-or hash collisions can prevent exact localization. Version 1 snapshots remain
-readable, with section-level rather than byte-level digest localization.
+or hash collisions can prevent exact localization. Version 1 is the writable
+format: it uses the same header, arrays and 56-byte section-hash footer without
+the copy. When a section hash fails, the decoder locates a single damaged byte
+by trying the eight single-bit repairs against that hash; other damage reports
+the section start. The golden `persistence_v1.bin` fixture pins these bytes.
+Version 2 files remain readable.
 
 ## Public surface and errors
 
@@ -76,11 +80,10 @@ points are `graph_lite_save`, `graph_lite_load` and
 `*out` stays null.
 
 The optional `uint64_t* error_offset` out parameter names the byte that failed
-validation: the version field for a newer file, the first differing byte for a
-single damaged v2 array or mirror byte, the start of an array whose digest
-fails without a differing copy, the footer hash for other digest failures, or
-the first missing byte for a truncated file. A v1 section digest cannot
-identify the exact damaged byte. Status codes
+validation: the version field for a newer file, the exact damaged byte for a
+single-byte v1 section or v2 mirror corruption, the start of a section that
+cannot be localized exactly, or the first missing byte for a truncated file.
+Status codes
 are the existing `GRAPH_LITE_ERR_VERSION_MISMATCH`, `GRAPH_LITE_ERR_CORRUPT`,
 `GRAPH_LITE_ERR_IO` and `GRAPH_LITE_ERR_INVALID_ARGUMENT`; codes are never
 renumbered because bindings pin them.
@@ -97,7 +100,8 @@ wrong answer has not, and the caller will build on it. So:
   destination directory, flushes it, replaces the destination with one rename,
   then flushes the directory. A failure before rename leaves the old file intact.
   The destination directory is opened once and used for staging, replacement, and
-  synchronization. A directory open failure leaves the old file intact. A sync
+  synchronization. Staging names equal to the destination name are skipped, so
+  saving to an absent destination cannot create it as a staging file. A directory open failure leaves the old file intact. A sync
   failure after rename reports an error but can leave the complete new file visible
   without confirmed durability. Existing destinations with group or other access,
   a different owner, or a non-regular file type are rejected before replacement.

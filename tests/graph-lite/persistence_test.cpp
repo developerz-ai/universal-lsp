@@ -5,6 +5,7 @@
 #include "../../graph-lite/src/persistence.hpp"
 #include "graph-lite.hpp"
 #include "model_test_support.h"
+#include "persistence_test_support.hpp"
 
 #include <gtest/gtest.h>
 #include <sys/stat.h>
@@ -74,48 +75,10 @@ GraphPtr populated() {
     return g;
 }
 
-void expect_equal_graphs(const graph_lite_graph* a, const graph_lite_graph* b) {
-    ASSERT_EQ(graph_lite_node_count(a), graph_lite_node_count(b));
-    ASSERT_EQ(graph_lite_edge_count(a), graph_lite_edge_count(b));
-    auto ids = [](const graph_lite_graph* graph, graph_lite_cursor_kind kind) {
-        graph_lite_cursor* cursor = nullptr;
-        EXPECT_EQ(graph_lite_cursor_open(graph, kind, 0, &cursor), GRAPH_LITE_OK);
-        Ids result;
-        graph_lite_id id = 0;
-        graph_lite_status status;
-        while ((status = graph_lite_cursor_next(cursor, &id)) == GRAPH_LITE_OK)
-            result.push_back(id);
-        EXPECT_EQ(status, GRAPH_LITE_ERR_END);
-        graph_lite_cursor_destroy(cursor);
-        return result;
-    };
-    const auto nodes = ids(a, GRAPH_LITE_CURSOR_NODES);
-    const auto edges = ids(a, GRAPH_LITE_CURSOR_EDGES);
-    EXPECT_EQ(nodes, ids(b, GRAPH_LITE_CURSOR_NODES));
-    EXPECT_EQ(edges, ids(b, GRAPH_LITE_CURSOR_EDGES));
-    for (const auto id : nodes) {
-        graph_lite_tag x = 0, y = 0;
-        ASSERT_EQ(graph_lite_node_tag(a, id, &x), GRAPH_LITE_OK);
-        ASSERT_EQ(graph_lite_node_tag(b, id, &y), GRAPH_LITE_OK);
-        EXPECT_EQ(x, y);
-        EXPECT_EQ(out_of(a, id), out_of(b, id));
-        EXPECT_EQ(in_of(a, id), in_of(b, id));
-    }
-    for (const auto id : edges) {
-        graph_lite_id af = 0, at = 0, bf = 0, bt = 0;
-        graph_lite_tag ax = 0, bx = 0;
-        ASSERT_EQ(graph_lite_edge_info(a, id, &af, &at, &ax), GRAPH_LITE_OK);
-        ASSERT_EQ(graph_lite_edge_info(b, id, &bf, &bt, &bx), GRAPH_LITE_OK);
-        EXPECT_EQ(af, bf);
-        EXPECT_EQ(at, bt);
-        EXPECT_EQ(ax, bx);
-    }
-}
-
 } // namespace
 
 TEST(GraphLitePersistence, FormatVersionIsPinned) {
-    EXPECT_EQ(graph_lite_format_version(), 2);
+    EXPECT_EQ(graph_lite_format_version(), 1);
 }
 
 TEST(GraphLitePersistence, RejectsOffsetsBeyondFileWidthBeforeWriting) {
@@ -175,8 +138,8 @@ TEST(GraphLitePersistence, SavedBytesExactlyMatchGoldenFixture) {
     GraphPtr g = populated();
     ASSERT_EQ(graph_lite_save(g.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto saved = read_file(file.path);
-    const auto golden = read_file(std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v2.bin");
-    EXPECT_EQ(saved, golden) << "the v2 byte layout is a public contract";
+    const auto golden = read_file(fixture_path().c_str());
+    EXPECT_EQ(saved, golden) << "the v1 byte layout is a public contract";
 }
 
 TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
@@ -223,9 +186,11 @@ TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
 
 TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {
     TempFile file("invalid-kind.bin");
-    auto bytes = read_file(std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v2.bin");
+    auto bytes = read_file(fixture_path().c_str());
     const size_t value_kind = 64 + 2 * 16 + 32 + 1;
     bytes[value_kind] = 4;
+    const size_t properties = 64 + 2 * 16 + 32;
+    refresh_persistence_hashes(bytes, properties, properties + 3 * 26);
     write_file(file.path, bytes);
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
@@ -256,7 +221,7 @@ TEST(GraphLitePersistence, TagMutationIsDetectedByChecksum) {
     uint64_t offset = 0;
     EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
     EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, 64u);
+    EXPECT_EQ(offset, 72u);
 }
 
 TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
@@ -283,6 +248,7 @@ TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
             bytes[first_record + i * 26 + 10 + byte] =
                 static_cast<unsigned char>(offset >> (8 * byte));
     }
+    refresh_persistence_hashes(bytes, first_record, pool);
     write_file(file.path, bytes);
     graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
     uint64_t offset = 0;

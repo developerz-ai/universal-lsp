@@ -37,6 +37,10 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
         temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
                     std::to_string(sequence.fetch_add(1));
+        // Never stage under the destination name itself: that would expose
+        // partial bytes at the destination and delete them on a write failure.
+        if (temporary == name)
+            continue;
         fd = ::openat(directory, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (fd >= 0 || errno != EEXIST)
             break;

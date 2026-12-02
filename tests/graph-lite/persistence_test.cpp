@@ -178,6 +178,28 @@ TEST(GraphLitePersistence, TruncationSweepAlwaysRefuses) {
     }
 }
 
+TEST(GraphLitePersistence, LoadsFilesAcrossReadBufferBoundaries) {
+    TempFile file("large.bin");
+    GraphPtr source = make_graph();
+    const graph_lite_id node = add_node(source.get(), 1);
+    const std::string value(16384, 'x');
+    ASSERT_EQ(graph_lite_set_string(source.get(), GRAPH_LITE_NODE, node, "large", value.c_str()),
+              GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(source.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    graph_lite_graph* raw = nullptr;
+    ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+    GraphPtr loaded(raw);
+    size_t length = 0;
+    ASSERT_EQ(
+        graph_lite_get_string(loaded.get(), GRAPH_LITE_NODE, node, "large", nullptr, 0, &length),
+        GRAPH_LITE_ERR_BUFFER_TOO_SMALL);
+    std::vector<char> result(length + 1);
+    ASSERT_EQ(graph_lite_get_string(loaded.get(), GRAPH_LITE_NODE, node, "large", result.data(),
+                                    result.size(), &length),
+              GRAPH_LITE_OK);
+    EXPECT_EQ(std::string(result.data()), value);
+}
+
 TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
     std::mt19937_64 rng(0xC0FFEE);
     for (int iteration = 0; iteration < 20; ++iteration) {

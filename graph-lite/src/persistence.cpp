@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -51,27 +52,27 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     }
 
-    std::vector<unsigned char> bytes;
-    {
-        FILE* file = std::fopen(path, "rb");
+    try {
+        std::vector<unsigned char> bytes;
+        auto close_file = [](FILE* stream) { std::fclose(stream); };
+        std::unique_ptr<FILE, decltype(close_file)> file(std::fopen(path, "rb"), close_file);
         if (!file) {
             if (error_offset)
                 *error_offset = 0;
             return GRAPH_LITE_ERR_IO;
         }
         char buffer[8192];
-        size_t read_bytes = 0;
-        while ((read_bytes = std::fread(buffer, 1, sizeof(buffer), file)) > 0)
+        for (;;) {
+            const size_t read_bytes = std::fread(buffer, 1, sizeof(buffer), file.get());
             bytes.insert(bytes.end(), buffer, buffer + read_bytes);
-        const bool failed = std::ferror(file) != 0;
-        std::fclose(file);
-        if (failed) {
+            if (read_bytes < sizeof(buffer))
+                break;
+        }
+        if (std::ferror(file.get())) {
             if (error_offset)
                 *error_offset = bytes.size();
             return GRAPH_LITE_ERR_IO;
         }
-    }
-    try {
         return graph_lite::internal::decode(bytes, out, error_offset);
     } catch (...) {
         if (*out) {

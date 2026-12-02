@@ -21,29 +21,29 @@ examined until the header version has been accepted.
 Every integer is little-endian. Offsets are from the start of the file. There
 is no padding and no alignment hole. The header is 64 bytes.
 
-| Offset | Size | Field       | Notes                                                             |
-| ------ | ---- | ----------- | ----------------------------------------------------------------- |
-| 0      | 4    | magic       | ASCII `GLGF`                                                      |
-| 4      | 4    | namespace   | ASCII `GLGF`                                                      |
-| 8      | 2    | version     | `1`, unsigned; checked before any array is read                   |
-| 10     | 2    | flags       | bit 0 = checksum present; all other bits zero in v1               |
-| 12     | 4    | reserved    | zero in v1; non-zero is refused                                   |
-| 16     | 8    | total size  | complete file length in bytes, footer included                    |
-| 24     | 8    | header hash | FNV-1a 64-bit digest of bytes 0..23                               |
-| 32     | 8    | node count  | number of node records                                            |
-| 40     | 8    | edge count  | number of edge records                                            |
-| 48     | 8    | property count | number of property records                                     |
-| 56     | 8    | string bytes | byte length of the string pool                                   |
+| Offset | Size | Field          | Notes                                               |
+| ------ | ---- | -------------- | --------------------------------------------------- |
+| 0      | 4    | magic          | ASCII `GLGF`                                        |
+| 4      | 4    | namespace      | ASCII `GLGF`                                        |
+| 8      | 2    | version        | `1`, unsigned; checked before any array is read     |
+| 10     | 2    | flags          | bit 0 = checksum present; all other bits zero in v1 |
+| 12     | 4    | reserved       | zero in v1; non-zero is refused                     |
+| 16     | 8    | total size     | complete file length in bytes, footer included      |
+| 24     | 8    | header hash    | FNV-1a 64-bit digest of bytes 0..23                 |
+| 32     | 8    | node count     | number of node records                              |
+| 40     | 8    | edge count     | number of edge records                              |
+| 48     | 8    | property count | number of property records                          |
+| 56     | 8    | string bytes   | byte length of the string pool                      |
 
 The arrays follow the header in this order, each record packed with no padding:
 
-| Array    | Record                                                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| nodes    | id `u64`, tag `u64` (16 bytes)                                                                                                                          |
-| edges    | id `u64`, from `u64`, to `u64`, tag `u64` (32 bytes)                                                                                                     |
-| props    | owner kind `u8` (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), owner id `u64`, key offset `u32`, reserved `u32` (zero), value slot `u64` (26 bytes) |
-| strings  | counted bytes; keys and string values are NUL-terminated slices                                                                                          |
-| footer   | file hash `u64`: FNV-1a 64-bit digest of every preceding byte                                                                                             |
+| Array   | Record                                                                                                                                                                      |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| nodes   | id `u64`, tag `u64` (16 bytes)                                                                                                                                              |
+| edges   | id `u64`, from `u64`, to `u64`, tag `u64` (32 bytes)                                                                                                                        |
+| props   | owner kind `u8` (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), owner id `u64`, key offset `u32`, reserved `u32` (zero), value slot `u64` (26 bytes) |
+| strings | counted bytes; keys and string values are NUL-terminated slices                                                                                                             |
+| footer  | file hash `u64`: FNV-1a 64-bit digest of every preceding byte                                                                                                               |
 
 Counts and offsets are validated against the actual file length before any
 record is read. For string values, the value slot is an absolute `u32` offset into the string

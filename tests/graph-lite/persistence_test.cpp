@@ -1,28 +1,24 @@
 // graph-lite v1 persistence: pinned bytes, strict refusal, and crash safety.
-// Every test here goes through the public C ABI; no internal header is included.
 #include "graph-lite.h"
 
 #include "../../graph-lite/src/persistence.hpp"
-#include "graph-lite.hpp"
 #include "model_test_support.h"
-#include "persistence_test_support.hpp"
 
 #include <gtest/gtest.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
 #include <atomic>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <random>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -41,9 +37,6 @@ void write_file(const std::string& path, const std::vector<unsigned char>& bytes
 }
 
 std::string fixture_path() {
-#ifndef GRAPH_LITE_FIXTURE_DIR
-#define GRAPH_LITE_FIXTURE_DIR "tests/graph-lite/fixtures"
-#endif
     return std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v1.bin";
 }
 
@@ -73,6 +66,56 @@ GraphPtr populated() {
     EXPECT_EQ(graph_lite_set_bool(g.get(), GRAPH_LITE_NODE, b, "flag", 1), GRAPH_LITE_OK);
     EXPECT_EQ(graph_lite_set_double(g.get(), GRAPH_LITE_EDGE, 1, "key_d", 2.5), GRAPH_LITE_OK);
     return g;
+}
+
+Ids ids(const graph_lite_graph* graph, graph_lite_cursor_kind kind) {
+    graph_lite_cursor* cursor = nullptr;
+    EXPECT_EQ(graph_lite_cursor_open(graph, kind, 0, &cursor), GRAPH_LITE_OK);
+    const std::unique_ptr<graph_lite_cursor, decltype(&graph_lite_cursor_destroy)> owned(
+        cursor, graph_lite_cursor_destroy);
+    Ids result;
+    graph_lite_id id = 0;
+    graph_lite_status status;
+    while ((status = graph_lite_cursor_next(owned.get(), &id)) == GRAPH_LITE_OK)
+        result.push_back(id);
+    EXPECT_EQ(status, GRAPH_LITE_ERR_END);
+    return result;
+}
+
+void expect_equal_graphs(const graph_lite_graph* a, const graph_lite_graph* b) {
+    ASSERT_EQ(graph_lite_node_count(a), graph_lite_node_count(b));
+    ASSERT_EQ(graph_lite_edge_count(a), graph_lite_edge_count(b));
+    const auto nodes = ids(a, GRAPH_LITE_CURSOR_NODES), edges = ids(a, GRAPH_LITE_CURSOR_EDGES);
+    ASSERT_EQ(nodes, ids(b, GRAPH_LITE_CURSOR_NODES));
+    ASSERT_EQ(edges, ids(b, GRAPH_LITE_CURSOR_EDGES));
+    for (const auto id : nodes) {
+        graph_lite_tag x = 0, y = 0;
+        ASSERT_EQ(graph_lite_node_tag(a, id, &x), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_node_tag(b, id, &y), GRAPH_LITE_OK);
+        EXPECT_EQ(x, y);
+        EXPECT_EQ(out_of(a, id), out_of(b, id));
+        EXPECT_EQ(in_of(a, id), in_of(b, id));
+    }
+    for (const auto id : edges) {
+        graph_lite_id af = 0, at = 0, bf = 0, bt = 0;
+        graph_lite_tag ax = 0, bx = 0;
+        ASSERT_EQ(graph_lite_edge_info(a, id, &af, &at, &ax), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_edge_info(b, id, &bf, &bt, &bx), GRAPH_LITE_OK);
+        EXPECT_EQ(std::tie(af, at, ax), std::tie(bf, bt, bx));
+    }
+}
+
+// Keep property mutations checksum-valid so they reach structural validation.
+void refresh_property_hashes(std::vector<unsigned char>& bytes, size_t start, size_t end) {
+    const auto put_hash = [&](size_t offset, size_t from, size_t to) {
+        uint64_t hash = 14695981039346656037ULL;
+        for (size_t i = from; i < to; ++i)
+            hash = (hash ^ bytes[i]) * 1099511628211ULL;
+        for (unsigned i = 0; i < 8; ++i)
+            bytes.at(offset + i) = static_cast<unsigned char>(hash >> (8 * i));
+    };
+    put_hash(bytes.size() - 24, start, end); // third section hash in the v1 footer
+    put_hash(bytes.size() - 8, 0, bytes.size() - 8);
 }
 
 } // namespace
@@ -109,13 +152,12 @@ TEST(GraphLitePersistence, DeletedHighestIdsAreNotReissuedAfterReload) {
 }
 
 TEST(GraphLitePersistence, GoldenFixtureLoadsAndMatchesTheLiveGraph) {
-    GraphPtr loaded = nullptr;
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
     const auto bytes = read_file(fixture_path().c_str());
     ASSERT_FALSE(bytes.empty());
     ASSERT_EQ(graph_lite_load(fixture_path().c_str(), &raw, &offset), GRAPH_LITE_OK);
-    loaded.reset(raw);
+    GraphPtr loaded(raw);
     EXPECT_EQ(offset, bytes.size());
     expect_equal_graphs(populated().get(), loaded.get());
 
@@ -187,10 +229,10 @@ TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
 TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {
     TempFile file("invalid-kind.bin");
     auto bytes = read_file(fixture_path().c_str());
-    const size_t value_kind = 64 + 2 * 16 + 32 + 1;
-    bytes[value_kind] = 4;
     const size_t properties = 64 + 2 * 16 + 32;
-    refresh_persistence_hashes(bytes, properties, properties + 3 * 26);
+    const size_t value_kind = properties + 1;
+    bytes.at(value_kind) = 4;
+    refresh_property_hashes(bytes, properties, properties + 3 * 26);
     write_file(file.path, bytes);
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
@@ -240,15 +282,16 @@ TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
     auto bytes = read_file(file.path);
     const size_t first_record = 64 + 16;
     const size_t pool = first_record + 2001 * 26;
-    const size_t long_start = (bytes.size() - 56 + 64) / 2 - value.size() - 1;
-    ASSERT_GT(long_start, pool);
+    // The last property carries the long value just before the v1 footer.
+    ASSERT_GT(bytes.size(), pool + value.size() + 1 + 56);
+    const size_t long_start = bytes.size() - 56 - value.size() - 1;
     for (size_t i = 0; i < 2000; ++i) {
         const auto offset = static_cast<uint32_t>(long_start + i);
         for (unsigned byte = 0; byte < 4; ++byte)
             bytes[first_record + i * 26 + 10 + byte] =
                 static_cast<unsigned char>(offset >> (8 * byte));
     }
-    refresh_persistence_hashes(bytes, first_record, pool);
+    refresh_property_hashes(bytes, first_record, pool);
     write_file(file.path, bytes);
     graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
     uint64_t offset = 0;
@@ -303,19 +346,10 @@ TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
             edges.push_back(add_edge(source.get(), nodes[rng() % nodes.size()],
                                      nodes[rng() % nodes.size()], rng()));
         ASSERT_EQ(graph_lite_remove_edge(source.get(), edges.back()), GRAPH_LITE_OK);
-        edges.pop_back();
         ASSERT_EQ(graph_lite_remove_edge(source.get(), edges[3]), GRAPH_LITE_OK);
-        edges.erase(edges.begin() + 3);
         ASSERT_EQ(graph_lite_remove_node(source.get(), nodes.back()), GRAPH_LITE_OK);
         nodes.pop_back();
-        edges.clear();
-        graph_lite_cursor* cursor = nullptr;
-        ASSERT_EQ(graph_lite_cursor_open(source.get(), GRAPH_LITE_CURSOR_EDGES, 0, &cursor),
-                  GRAPH_LITE_OK);
-        graph_lite_id id = 0;
-        while (graph_lite_cursor_next(cursor, &id) == GRAPH_LITE_OK)
-            edges.push_back(id);
-        graph_lite_cursor_destroy(cursor);
+        edges = ids(source.get(), GRAPH_LITE_CURSOR_EDGES);
         for (const auto kind : {GRAPH_LITE_NODE, GRAPH_LITE_EDGE}) {
             for (const auto owner : kind == GRAPH_LITE_NODE ? nodes : edges) {
                 ASSERT_EQ(graph_lite_set_int(source.get(), kind, owner, "i",

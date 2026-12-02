@@ -42,8 +42,8 @@ The arrays follow the header in this order, each record packed with no padding:
 | nodes   | id `u64`, tag `u64` (16 bytes)                                                                                                                                              |
 | edges   | id `u64`, from `u64`, to `u64`, tag `u64` (32 bytes)                                                                                                                        |
 | props   | owner kind `u8` (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), owner id `u64`, key offset `u32`, reserved `u32` (zero), value slot `u64` (26 bytes) |
-| strings | counted bytes; keys and string values are NUL-terminated slices                                                                                                             |
-| footer  | file hash `u64`: FNV-1a 64-bit digest of every preceding byte                                                                                                               |
+| strings | counted bytes; keys and string values are NUL-terminated slices in property order, with each key followed by its string value if any, without sharing or unused bytes       |
+| footer  | next node id `u64`, next edge id `u64`, four `u64` FNV-1a hashes for the node, edge, property and string sections, then a file hash `u64` over all preceding bytes         |
 
 Counts and offsets are validated against the actual file length before any
 record is read. For string values, the value slot is an absolute `u32` offset into the string
@@ -52,6 +52,8 @@ complement, IEEE-754 binary64, or 0/1 for bool. Ordering is by ascending id
 within the node and edge arrays; property order is by owner kind, owner id and
 key. Strings are appended in property order, key then value. A v1 file with no
 checksum flag is a truncated or foreign file and is refused.
+The next IDs preserve allocation history even when the highest issued IDs were
+removed. Each must be nonzero and greater than every live ID of its kind.
 
 ## Public surface and errors
 
@@ -63,10 +65,9 @@ points are `graph_lite_save`, `graph_lite_load` and
 
 The optional `uint64_t* error_offset` out parameter names the byte that failed
 validation: the version field for a newer file, the first invalid record byte
-for structurally detectable corruption, the footer offset for damage that only
-the digest detects, or the first missing byte for a truncated file. A digest is
-a one-way function, so it cannot name a specific source byte; tests must not
-assume it can. Status codes
+for structurally detectable corruption, the start of an array whose digest
+fails, the footer hash for other digest failures, or the first missing byte for
+a truncated file. A section digest cannot identify the exact damaged byte. Status codes
 are the existing `GRAPH_LITE_ERR_VERSION_MISMATCH`, `GRAPH_LITE_ERR_CORRUPT`,
 `GRAPH_LITE_ERR_IO` and `GRAPH_LITE_ERR_INVALID_ARGUMENT`; codes are never
 renumbered because bindings pin them.
@@ -81,8 +82,9 @@ wrong answer has not, and the caller will build on it. So:
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
   A save writes a complete file with its footer into a temporary file in the
   destination directory, flushes it, replaces the destination with one rename,
-  then flushes the directory. A failed or interrupted save leaves the old file
-  intact and may leave only the temporary file behind.
+  then flushes the directory. A failure before rename leaves the old file intact.
+  A directory open or sync failure after rename reports an error but can leave the
+  complete new file visible without confirmed durability.
 - **A file is either the old state or the new state.** Never a third thing.
 
 ## Testing investment

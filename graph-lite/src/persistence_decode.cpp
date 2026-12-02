@@ -59,7 +59,7 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
 
     // 1. Magic, namespace and VERSION, before any count or array is touched.
     // This is what makes a newer file safe to refuse.
-    if (size < kMinFileBytes)
+    if (size < kVersionOffset + 2)
         return fail(GRAPH_LITE_ERR_CORRUPT, size, error_offset, size);
     const unsigned char magic[4] = {'G', 'L', 'G', 'F'};
     for (unsigned i = 0; i < 4; ++i) {
@@ -71,6 +71,9 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
     const uint16_t version = get16(bytes, kVersionOffset);
     if (version != kFormatVersion)
         return fail(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset, error_offset, size);
+
+    if (size < kMinFileBytes)
+        return fail(GRAPH_LITE_ERR_CORRUPT, size, error_offset, size);
 
     const uint16_t flags = get16(bytes, kFlagsOffset);
     if ((flags & ~kChecksumFlag) != 0)
@@ -112,6 +115,7 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
     // when the version is unsupported (that check is above).
     std::vector<PendingProperty> pending;
     pending.reserve(static_cast<size_t>(property_count));
+    uint64_t next_string = pool_base;
     uint64_t previous_node = 0;
     for (uint64_t i = 0; i < node_count; ++i) {
         const uint64_t offset = kHeaderBytes + i * kNodeRecordBytes;
@@ -146,8 +150,10 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
                            get32(bytes, offset + 10), get64(bytes, offset + 18)});
         const unsigned char kind = bytes[offset];
         const unsigned char value_kind = bytes[offset + 1];
-        if (kind > 1 || value_kind > 3)
+        if (kind > 1)
             return fail(GRAPH_LITE_ERR_CORRUPT, offset, error_offset, size);
+        if (value_kind > 3)
+            return fail(GRAPH_LITE_ERR_CORRUPT, offset + 1, error_offset, size);
         for (unsigned reserved = 14; reserved < 18; ++reserved)
             if (bytes[offset + reserved] != 0)
                 return fail(GRAPH_LITE_ERR_CORRUPT, offset + reserved, error_offset, size);
@@ -161,16 +167,36 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
             if (string_offset < pool_base || string_offset >= pool_base + string_bytes)
                 return fail(GRAPH_LITE_ERR_CORRUPT, offset + (slot == 0 ? 10 : 18), error_offset,
                             size);
-            size_t end = string_offset;
-            while (end < pool_base + string_bytes && bytes[end] != 0)
-                ++end;
-            if (end >= pool_base + string_bytes)
-                return fail(GRAPH_LITE_ERR_CORRUPT, end, error_offset, size);
+            if (string_offset != next_string)
+                return fail(GRAPH_LITE_ERR_CORRUPT, offset + (slot == 0 ? 10 : 18), error_offset,
+                            size);
+            while (next_string < pool_base + string_bytes && bytes[next_string] != 0)
+                ++next_string;
+            if (next_string == pool_base + string_bytes)
+                return fail(GRAPH_LITE_ERR_CORRUPT, next_string, error_offset, size);
+            ++next_string;
         }
     }
+    if (next_string != pool_base + string_bytes)
+        return fail(GRAPH_LITE_ERR_CORRUPT, next_string, error_offset, size);
 
-    if (get64(bytes, size - kFooterBytes) != hash_bytes(bytes.data(), size - kFooterBytes))
+    const uint64_t next_node = get64(bytes, size - kFooterBytes);
+    const uint64_t next_edge = get64(bytes, size - kFooterBytes + 8);
+    if (next_node == 0 || next_node <= previous_node)
         return fail(GRAPH_LITE_ERR_CORRUPT, size - kFooterBytes, error_offset, size);
+    if (next_edge == 0 || next_edge <= previous_edge)
+        return fail(GRAPH_LITE_ERR_CORRUPT, size - kFooterBytes + 8, error_offset, size);
+    uint64_t section = kHeaderBytes;
+    uint64_t hash_offset = size - kFooterBytes + 16;
+    for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
+                                  property_count * kPropertyRecordBytes, string_bytes}) {
+        if (get64(bytes, hash_offset) != hash_bytes(bytes.data() + section, length))
+            return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
+        section += length;
+        hash_offset += 8;
+    }
+    if (get64(bytes, size - 8) != hash_bytes(bytes.data(), size - 8))
+        return fail(GRAPH_LITE_ERR_CORRUPT, size - 8, error_offset, size);
 
     // Every byte is verified. Build the graph; nothing is published unless all
     // of this succeeds.
@@ -222,15 +248,7 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
         }
     }
 
-    uint64_t max_node = 1;
-    uint64_t max_edge = 1;
-    for (uint64_t i = 0; i < node_count; ++i)
-        max_node = std::max(max_node, get64(bytes, kHeaderBytes + i * kNodeRecordBytes) + 1);
-    for (uint64_t i = 0; i < edge_count; ++i)
-        max_edge = std::max(
-            max_edge,
-            get64(bytes, kHeaderBytes + node_count * kNodeRecordBytes + i * kEdgeRecordBytes) + 1);
-    graph->store.reserve_ids(max_node, max_edge);
+    graph->store.reserve_ids(next_node, next_edge);
     *out = graph;
     return fail(GRAPH_LITE_OK, 0, error_offset, size);
 }

@@ -7,11 +7,30 @@
 #include "graph-lite.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <stdexcept>
+#include <string>
 
 namespace {
 
 int failures = 0;
+
+struct TempDirectory {
+    TempDirectory() {
+        std::string pattern =
+            (std::filesystem::temp_directory_path() / "graph_lite_smoke_XXXXXX").string();
+        char* created = ::mkdtemp(pattern.data());
+        if (!created)
+            throw std::runtime_error("cannot create smoke test directory");
+        path = created;
+    }
+
+    ~TempDirectory() { std::filesystem::remove_all(path); }
+
+    std::string path;
+};
 
 void check(bool cond, const char* what) {
     if (cond) {
@@ -99,7 +118,9 @@ int main() {
 
     // --- v1 persistence through the C ABI ---------------------------------
     check(graph_lite_format_version() == 1, "v1 format version is pinned");
-    const char* file = "/tmp/graph_lite_standalone_smoke.bin";
+    TempDirectory temp;
+    const std::string file_path = (std::filesystem::path(temp.path) / "graph.bin").string();
+    const char* file = file_path.c_str();
     check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_OK, "save succeeds");
     graph_lite_graph* loaded = nullptr;
     check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load succeeds");
@@ -110,7 +131,6 @@ int main() {
               rank == 7,
           "property survives a save/load");
     graph_lite_graph_destroy(loaded);
-    std::remove(file);
 
     graph_lite_graph_destroy(g);
 

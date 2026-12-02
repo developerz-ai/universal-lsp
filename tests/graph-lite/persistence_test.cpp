@@ -2,17 +2,26 @@
 // Every test here goes through the public C ABI; no internal header is included.
 #include "graph-lite.h"
 
+#include "../../graph-lite/src/persistence.hpp"
 #include "graph-lite.hpp"
 #include "model_test_support.h"
 
 #include <gtest/gtest.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <random>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -30,10 +39,6 @@ void write_file(const std::string& path, const std::vector<unsigned char>& bytes
               static_cast<std::streamsize>(bytes.size()));
 }
 
-std::string temp_path(const char* name) {
-    return std::string("/tmp/gl_persist_") + name;
-}
-
 std::string fixture_path() {
 #ifndef GRAPH_LITE_FIXTURE_DIR
 #define GRAPH_LITE_FIXTURE_DIR "tests/graph-lite/fixtures"
@@ -42,10 +47,19 @@ std::string fixture_path() {
 }
 
 struct TempFile {
-    explicit TempFile(const char* name) : path(temp_path(name)) {}
+    explicit TempFile(const char* name) {
+        std::string pattern =
+            (std::filesystem::temp_directory_path() / "gl_persist_XXXXXX").string();
+        char* created = ::mkdtemp(pattern.data());
+        if (!created)
+            throw std::runtime_error("cannot create persistence test directory");
+        directory = created;
+        path = (std::filesystem::path(directory) / name).string();
+    }
 
-    ~TempFile() { std::remove(path.c_str()); }
+    ~TempFile() { std::filesystem::remove_all(directory); }
 
+    std::string directory;
     std::string path;
 };
 
@@ -63,44 +77,72 @@ GraphPtr populated() {
 void expect_equal_graphs(const graph_lite_graph* a, const graph_lite_graph* b) {
     ASSERT_EQ(graph_lite_node_count(a), graph_lite_node_count(b));
     ASSERT_EQ(graph_lite_edge_count(a), graph_lite_edge_count(b));
-    Ids an, bn, ae, be;
-    // Collect ids through the public query surface using the node/edge counts.
-    for (size_t i = 1; i <= graph_lite_node_count(a); ++i) {
-        graph_lite_tag tag = 0;
-        if (graph_lite_node_tag(a, i, &tag) == GRAPH_LITE_OK)
-            an.push_back(i);
-        if (graph_lite_node_tag(b, i, &tag) == GRAPH_LITE_OK)
-            bn.push_back(i);
-    }
-    EXPECT_EQ(an, bn);
-    for (const graph_lite_id id : an) {
-        graph_lite_tag ta = 0, tb = 0;
-        ASSERT_EQ(graph_lite_node_tag(a, id, &ta), GRAPH_LITE_OK);
-        ASSERT_EQ(graph_lite_node_tag(b, id, &tb), GRAPH_LITE_OK);
-        EXPECT_EQ(ta, tb);
+    auto ids = [](const graph_lite_graph* graph, graph_lite_cursor_kind kind) {
+        graph_lite_cursor* cursor = nullptr;
+        EXPECT_EQ(graph_lite_cursor_open(graph, kind, 0, &cursor), GRAPH_LITE_OK);
+        Ids result;
+        graph_lite_id id = 0;
+        graph_lite_status status;
+        while ((status = graph_lite_cursor_next(cursor, &id)) == GRAPH_LITE_OK)
+            result.push_back(id);
+        EXPECT_EQ(status, GRAPH_LITE_ERR_END);
+        graph_lite_cursor_destroy(cursor);
+        return result;
+    };
+    const auto nodes = ids(a, GRAPH_LITE_CURSOR_NODES);
+    const auto edges = ids(a, GRAPH_LITE_CURSOR_EDGES);
+    EXPECT_EQ(nodes, ids(b, GRAPH_LITE_CURSOR_NODES));
+    EXPECT_EQ(edges, ids(b, GRAPH_LITE_CURSOR_EDGES));
+    for (const auto id : nodes) {
+        graph_lite_tag x = 0, y = 0;
+        ASSERT_EQ(graph_lite_node_tag(a, id, &x), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_node_tag(b, id, &y), GRAPH_LITE_OK);
+        EXPECT_EQ(x, y);
         EXPECT_EQ(out_of(a, id), out_of(b, id));
         EXPECT_EQ(in_of(a, id), in_of(b, id));
     }
-    for (size_t i = 1; i <= graph_lite_edge_count(a); ++i) {
-        graph_lite_id fa = 0, fb = 0, ta = 0, tb = 0, xa = 0, xb = 0;
-        if (graph_lite_edge_info(a, i, &fa, &xa, &ta) == GRAPH_LITE_OK)
-            ae.push_back(i);
-        if (graph_lite_edge_info(b, i, &fb, &xb, &tb) == GRAPH_LITE_OK)
-            be.push_back(i);
-        if (graph_lite_edge_info(a, i, &fa, &xa, &ta) == GRAPH_LITE_OK) {
-            ASSERT_EQ(graph_lite_edge_info(b, i, &fb, &xb, &tb), GRAPH_LITE_OK);
-            EXPECT_EQ(fa, fb);
-            EXPECT_EQ(xa, xb);
-            EXPECT_EQ(ta, tb);
-        }
+    for (const auto id : edges) {
+        graph_lite_id af = 0, at = 0, bf = 0, bt = 0;
+        graph_lite_tag ax = 0, bx = 0;
+        ASSERT_EQ(graph_lite_edge_info(a, id, &af, &at, &ax), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_edge_info(b, id, &bf, &bt, &bx), GRAPH_LITE_OK);
+        EXPECT_EQ(af, bf);
+        EXPECT_EQ(at, bt);
+        EXPECT_EQ(ax, bx);
     }
-    EXPECT_EQ(ae, be);
 }
 
 } // namespace
 
 TEST(GraphLitePersistence, FormatVersionIsPinned) {
     EXPECT_EQ(graph_lite_format_version(), 1);
+}
+
+TEST(GraphLitePersistence, RejectsOffsetsBeyondFileWidthBeforeWriting) {
+    using graph_lite::internal::checked_string_offset;
+    const uint64_t maximum = std::numeric_limits<uint32_t>::max();
+    EXPECT_EQ(checked_string_offset(maximum, 0), maximum);
+    EXPECT_EQ(checked_string_offset(maximum - 1, 1), maximum);
+    EXPECT_THROW(checked_string_offset(maximum, 1), std::length_error);
+    EXPECT_THROW(checked_string_offset(maximum + 1, 0), std::length_error);
+    EXPECT_THROW(checked_string_offset(UINT64_MAX, 1), std::length_error);
+}
+
+TEST(GraphLitePersistence, DeletedHighestIdsAreNotReissuedAfterReload) {
+    TempFile file("deleted-highest.bin");
+    GraphPtr source = make_graph();
+    const auto live = add_node(source.get(), 1);
+    const auto deleted = add_node(source.get(), 2);
+    (void)add_edge(source.get(), live, live, 3);
+    const auto deleted_edge = add_edge(source.get(), live, live, 4);
+    ASSERT_EQ(graph_lite_remove_edge(source.get(), deleted_edge), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_remove_node(source.get(), deleted), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(source.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    graph_lite_graph* raw = nullptr;
+    ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+    GraphPtr loaded(raw);
+    EXPECT_EQ(add_node(source.get(), 5), add_node(loaded.get(), 5));
+    EXPECT_EQ(add_edge(source.get(), live, live, 6), add_edge(loaded.get(), live, live, 6));
 }
 
 TEST(GraphLitePersistence, GoldenFixtureLoadsAndMatchesTheLiveGraph) {
@@ -152,6 +194,46 @@ TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
     EXPECT_EQ(offset, 8u);
 }
 
+TEST(GraphLitePersistence, RefusesNewerVersionWithoutV1Footer) {
+    TempFile file("short-newer.bin");
+    auto bytes = read_file(fixture_path());
+    bytes.resize(64);
+    bytes[8] = 2;
+    write_file(file.path, bytes);
+    graph_lite_graph* raw = nullptr;
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_VERSION_MISMATCH);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, 8u);
+}
+
+TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
+    TempFile file("large-newer.bin");
+    auto bytes = read_file(fixture_path());
+    bytes.resize(64);
+    bytes[8] = 2;
+    write_file(file.path, bytes);
+    std::filesystem::resize_file(file.path, uint64_t{1} << 40);
+    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_VERSION_MISMATCH);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, 8u);
+}
+
+TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {
+    TempFile file("invalid-kind.bin");
+    auto bytes = read_file(fixture_path());
+    const size_t value_kind = 64 + 2 * 16 + 32 + 1;
+    bytes[value_kind] = 4;
+    write_file(file.path, bytes);
+    graph_lite_graph* raw = nullptr;
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, value_kind);
+}
+
 TEST(GraphLitePersistence, CorruptArrayDataFailsWithAnOffsetAndNoPartialGraph) {
     TempFile file("corrupt.bin");
     auto bytes = read_file(fixture_path().c_str());
@@ -163,6 +245,50 @@ TEST(GraphLitePersistence, CorruptArrayDataFailsWithAnOffsetAndNoPartialGraph) {
     EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
     EXPECT_EQ(raw, nullptr);
     EXPECT_EQ(offset, corrupt_at) << "error must identify the affected byte";
+}
+
+TEST(GraphLitePersistence, TagMutationIsDetectedByChecksum) {
+    TempFile file("corrupt-tag.bin");
+    auto bytes = read_file(fixture_path());
+    bytes[72] ^= 1;
+    write_file(file.path, bytes);
+    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, 64u);
+}
+
+TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
+    TempFile file("shared-string.bin");
+    GraphPtr graph = make_graph();
+    const auto node = add_node(graph.get(), 1);
+    for (int i = 0; i < 2000; ++i) {
+        const std::string key = "key" + std::to_string(i);
+        ASSERT_EQ(graph_lite_set_int(graph.get(), GRAPH_LITE_NODE, node, key.c_str(), i),
+                  GRAPH_LITE_OK);
+    }
+    const std::string value(1024 * 1024, 'x');
+    ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, node, "long", value.c_str()),
+              GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    auto bytes = read_file(file.path);
+    const size_t first_record = 64 + 16;
+    const size_t pool = first_record + 2001 * 26;
+    const size_t long_start = bytes.size() - 56 - value.size() - 1;
+    ASSERT_GT(long_start, pool);
+    for (size_t i = 0; i < 2000; ++i) {
+        const auto offset = static_cast<uint32_t>(long_start + i);
+        for (unsigned byte = 0; byte < 4; ++byte)
+            bytes[first_record + i * 26 + 10 + byte] =
+                static_cast<unsigned char>(offset >> (8 * byte));
+    }
+    write_file(file.path, bytes);
+    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, first_record + 10);
 }
 
 TEST(GraphLitePersistence, TruncationSweepAlwaysRefuses) {
@@ -204,48 +330,70 @@ TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
     std::mt19937_64 rng(0xC0FFEE);
     for (int iteration = 0; iteration < 20; ++iteration) {
         GraphPtr source = make_graph();
-        std::vector<graph_lite_id> nodes;
+        Ids nodes, edges;
         for (int i = 0; i < 12; ++i)
             nodes.push_back(add_node(source.get(), rng()));
-        for (int i = 0; i < 20; ++i) {
-            const auto from = nodes[rng() % nodes.size()];
-            const auto to = nodes[rng() % nodes.size()];
-            (void)add_edge(source.get(), from, to, rng());
+        for (int i = 0; i < 20; ++i)
+            edges.push_back(add_edge(source.get(), nodes[rng() % nodes.size()],
+                                     nodes[rng() % nodes.size()], rng()));
+        ASSERT_EQ(graph_lite_remove_edge(source.get(), edges.back()), GRAPH_LITE_OK);
+        edges.pop_back();
+        ASSERT_EQ(graph_lite_remove_edge(source.get(), edges[3]), GRAPH_LITE_OK);
+        edges.erase(edges.begin() + 3);
+        ASSERT_EQ(graph_lite_remove_node(source.get(), nodes.back()), GRAPH_LITE_OK);
+        nodes.pop_back();
+        edges.clear();
+        graph_lite_cursor* cursor = nullptr;
+        ASSERT_EQ(graph_lite_cursor_open(source.get(), GRAPH_LITE_CURSOR_EDGES, 0, &cursor),
+                  GRAPH_LITE_OK);
+        graph_lite_id id = 0;
+        while (graph_lite_cursor_next(cursor, &id) == GRAPH_LITE_OK)
+            edges.push_back(id);
+        graph_lite_cursor_destroy(cursor);
+        for (const auto kind : {GRAPH_LITE_NODE, GRAPH_LITE_EDGE}) {
+            for (const auto owner : kind == GRAPH_LITE_NODE ? nodes : edges) {
+                ASSERT_EQ(
+                    graph_lite_set_int(source.get(), kind, owner, "i", static_cast<int64_t>(owner)),
+                    GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_set_double(source.get(), kind, owner, "d",
+                                                static_cast<double>(owner) / 2),
+                          GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_set_bool(source.get(), kind, owner, "b",
+                                              static_cast<int>(owner % 2)),
+                          GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_set_string(source.get(), kind, owner, "s",
+                                                std::to_string(owner).c_str()),
+                          GRAPH_LITE_OK);
+            }
         }
-        for (size_t i = 0; i < nodes.size(); ++i) {
-            EXPECT_EQ(graph_lite_set_int(source.get(), GRAPH_LITE_NODE, nodes[i], "i",
-                                         static_cast<int64_t>(rng())),
-                      GRAPH_LITE_OK);
-            EXPECT_EQ(graph_lite_set_string(source.get(), GRAPH_LITE_NODE, nodes[i], "s",
-                                            ("v" + std::to_string(i)).c_str()),
-                      GRAPH_LITE_OK);
-        }
-        TempFile file(("round" + std::to_string(iteration) + ".bin").c_str());
-        ASSERT_EQ(graph_lite_save(source.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK)
-            << "iteration " << iteration;
+        TempFile file("round.bin");
+        ASSERT_EQ(graph_lite_save(source.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
         graph_lite_graph* raw = nullptr;
-        ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK)
-            << "iteration " << iteration;
+        ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
         GraphPtr loaded(raw);
         expect_equal_graphs(source.get(), loaded.get());
-        for (size_t i = 0; i < nodes.size(); ++i) {
-            int64_t got = 0;
-            ASSERT_EQ(graph_lite_get_int(loaded.get(), GRAPH_LITE_NODE, nodes[i], "i", &got),
-                      GRAPH_LITE_OK);
-            int64_t expected = 0;
-            ASSERT_EQ(graph_lite_get_int(source.get(), GRAPH_LITE_NODE, nodes[i], "i", &expected),
-                      GRAPH_LITE_OK);
-            EXPECT_EQ(got, expected);
-            size_t len = 0;
-            ASSERT_EQ(graph_lite_get_string(loaded.get(), GRAPH_LITE_NODE, nodes[i], "s", nullptr,
-                                            0, &len),
-                      GRAPH_LITE_ERR_BUFFER_TOO_SMALL);
-            std::string value(len, '\0');
-            ASSERT_EQ(graph_lite_get_string(loaded.get(), GRAPH_LITE_NODE, nodes[i], "s",
-                                            value.data(), value.size() + 1, &len),
-                      GRAPH_LITE_OK);
-            EXPECT_EQ(value, "v" + std::to_string(i));
+        for (const auto kind : {GRAPH_LITE_NODE, GRAPH_LITE_EDGE}) {
+            for (const auto owner : kind == GRAPH_LITE_NODE ? nodes : edges) {
+                int64_t i = 0;
+                double d = 0;
+                int b = 0;
+                size_t len = 0;
+                char value[32]{};
+                ASSERT_EQ(graph_lite_get_int(loaded.get(), kind, owner, "i", &i), GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_get_double(loaded.get(), kind, owner, "d", &d), GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_get_bool(loaded.get(), kind, owner, "b", &b), GRAPH_LITE_OK);
+                ASSERT_EQ(graph_lite_get_string(loaded.get(), kind, owner, "s", value,
+                                                sizeof(value), &len),
+                          GRAPH_LITE_OK);
+                EXPECT_EQ(i, static_cast<int64_t>(owner));
+                EXPECT_DOUBLE_EQ(d, static_cast<double>(owner) / 2);
+                EXPECT_EQ(b, static_cast<int>(owner % 2));
+                EXPECT_EQ(std::string(value, len), std::to_string(owner));
+            }
         }
+        EXPECT_EQ(add_node(source.get(), 0), add_node(loaded.get(), 0));
+        EXPECT_EQ(add_edge(source.get(), nodes[0], nodes[1], 0),
+                  add_edge(loaded.get(), nodes[0], nodes[1], 0));
     }
 }
 
@@ -273,4 +421,65 @@ TEST(GraphLitePersistence, InterruptedReplacementLeavesTheOldFileComplete) {
     GraphPtr after(raw);
     expect_equal_graphs(new_graph.get(), after.get());
     EXPECT_NE(read_file(file.path), old_bytes);
+}
+
+TEST(GraphLitePersistence, OverlappingSavesPublishOnlyCompleteSnapshots) {
+    TempFile file("overlap.bin");
+    TempFile other("other.bin");
+    GraphPtr first = make_graph();
+    GraphPtr second = make_graph();
+    auto a = add_node(first.get(), 1);
+    auto b = add_node(second.get(), 2);
+    const std::string value_a(1024 * 1024, 'a');
+    const std::string value_b(1024 * 1024, 'b');
+    ASSERT_EQ(graph_lite_set_string(first.get(), GRAPH_LITE_NODE, a, "payload", value_a.c_str()),
+              GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_string(second.get(), GRAPH_LITE_NODE, b, "payload", value_b.c_str()),
+              GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(first.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(second.get(), other.path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto expected_a = read_file(file.path);
+    const auto expected_b = read_file(other.path);
+    std::atomic<bool> start{false};
+    std::atomic<int> active{2};
+    std::atomic<int> failures{0};
+    auto save = [&](const graph_lite_graph* graph) {
+        while (!start.load())
+            std::this_thread::yield();
+        for (int i = 0; i < 8; ++i)
+            if (graph_lite_save(graph, file.path.c_str(), nullptr) != GRAPH_LITE_OK)
+                ++failures;
+        --active;
+    };
+    std::thread one(save, first.get());
+    std::thread two(save, second.get());
+    start = true;
+    int reads = 0;
+    while (active.load() != 0) {
+        const auto bytes = read_file(file.path);
+        if (bytes != expected_a && bytes != expected_b)
+            ++failures;
+        ++reads;
+    }
+    one.join();
+    two.join();
+    EXPECT_GT(reads, 0);
+    EXPECT_EQ(failures.load(), 0);
+    const auto final_bytes = read_file(file.path);
+    EXPECT_TRUE(final_bytes == expected_a || final_bytes == expected_b);
+}
+
+TEST(GraphLitePersistence, ReplacementPreservesPrivateDestinationPermissions) {
+    TempFile file("private.bin");
+    GraphPtr graph = populated();
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    for (mode_t mode : {mode_t{0600}, mode_t{0400}, mode_t{0000}}) {
+        ASSERT_EQ(::chmod(file.path.c_str(), mode), 0);
+        ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+
+        struct stat info {};
+
+        ASSERT_EQ(::stat(file.path.c_str(), &info), 0);
+        EXPECT_EQ(info.st_mode & 0777, mode);
+    }
 }

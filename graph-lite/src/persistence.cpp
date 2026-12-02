@@ -62,6 +62,15 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
             return GRAPH_LITE_ERR_IO;
         }
         char buffer[8192];
+        const size_t prefix = std::fread(buffer, 1, 10, file.get());
+        bytes.insert(bytes.end(), buffer, buffer + prefix);
+        if (prefix == 10 && std::string(buffer, 8) == "GLGFGLGF" &&
+            (static_cast<unsigned char>(buffer[8]) != graph_lite::internal::kFormatVersion ||
+             buffer[9] != 0)) {
+            if (error_offset)
+                *error_offset = graph_lite::internal::kVersionOffset;
+            return GRAPH_LITE_ERR_VERSION_MISMATCH;
+        }
         for (;;) {
             const size_t read_bytes = std::fread(buffer, 1, sizeof(buffer), file.get());
             bytes.insert(bytes.end(), buffer, buffer + read_bytes);

@@ -170,6 +170,10 @@ public:
 
     uint64_t edge_count() const { return static_cast<uint64_t>(edges_.size()); }
 
+    uint64_t next_node_id() const { return next_node_id_; }
+
+    uint64_t next_edge_id() const { return next_edge_id_; }
+
     uint64_t memory_usage() const;
 
     // Append every live id, in storage order (NOT sorted). May throw

@@ -103,9 +103,12 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
                                edge_ids.size() * kEdgeRecordBytes +
                                properties.size() * kPropertyRecordBytes;
     for (auto& record : properties) {
-        record.key_offset = pool_base + add_pool(pool, record.key);
+        record.key_offset = checked_string_offset(pool_base, pool.size());
+        add_pool(pool, record.key);
         if (record.value_kind == 3)
-            record.text_offset = pool_base + add_pool(pool, record.text);
+            record.text_offset = checked_string_offset(pool_base, pool.size());
+        if (record.value_kind == 3)
+            add_pool(pool, record.text);
     }
     const uint64_t total = pool_base + pool.size() + kFooterBytes;
     if (total > std::numeric_limits<size_t>::max())
@@ -153,7 +156,18 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
         cursor += kPropertyRecordBytes;
     }
     std::memcpy(out.data() + pool_base, pool.data(), pool.size());
-    put64(out, total - kFooterBytes, hash_bytes(out.data(), total - kFooterBytes));
+    put64(out, total - kFooterBytes, graph.store.next_node_id());
+    put64(out, total - kFooterBytes + 8, graph.store.next_edge_id());
+    size_t start = kHeaderBytes;
+    size_t hash_offset = static_cast<size_t>(total - kFooterBytes + 16);
+    for (const size_t length :
+         {node_ids.size() * kNodeRecordBytes, edge_ids.size() * kEdgeRecordBytes,
+          properties.size() * kPropertyRecordBytes, pool.size()}) {
+        put64(out, hash_offset, hash_bytes(out.data() + start, length));
+        start += length;
+        hash_offset += 8;
+    }
+    put64(out, total - 8, hash_bytes(out.data(), total - 8));
     return out;
 }
 

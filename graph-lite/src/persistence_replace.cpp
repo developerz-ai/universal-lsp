@@ -8,33 +8,49 @@
 
 #ifndef _WIN32
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
+
+#include <cstdlib>
 #endif
 
 namespace graph_lite::internal {
-namespace {
-
-std::string temp_name(const char* path) {
-    return std::string(path) + ".tmp";
-}
-
-} // namespace
-
 int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes) {
 #ifdef _WIN32
     // Windows builds are not a supported target today; fail loudly rather than
     // silently writing a file that is not durable.
     return ENOSYS;
 #else
-    const std::string temporary = temp_name(path);
-    int fd = ::open(temporary.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    std::string temporary = std::string(path) + ".tmp.XXXXXX";
+    int fd = ::mkstemp(temporary.data());
     if (fd < 0)
         return errno;
+
+    struct stat destination {};
+
+    if (::stat(path, &destination) == 0) {
+        if (destination.st_uid != ::geteuid()) {
+            ::close(fd);
+            ::unlink(temporary.c_str());
+            return EPERM;
+        }
+        if (::fchmod(fd, destination.st_mode & 0600) != 0) {
+            const int error = errno;
+            ::close(fd);
+            ::unlink(temporary.c_str());
+            return error;
+        }
+    } else if (errno != ENOENT) {
+        const int error = errno;
+        ::close(fd);
+        ::unlink(temporary.c_str());
+        return error;
+    }
     size_t written = 0;
     while (written < bytes.size()) {
         const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
-        if (n < 0) {
-            const int error = errno;
+        if (n <= 0) {
+            const int error = n == 0 ? EIO : errno;
             ::close(fd);
             ::unlink(temporary.c_str());
             return error;
@@ -59,16 +75,14 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     }
     std::string parent = path;
     const size_t slash = parent.find_last_of('/');
-    parent = slash == std::string::npos ? std::string(".") : parent.substr(0, slash);
+    parent = slash == std::string::npos ? std::string(".")
+                                        : (slash == 0 ? std::string("/") : parent.substr(0, slash));
     int directory = ::open(parent.c_str(), O_RDONLY);
-    if (directory >= 0) {
-        // A directory fsync failure after the rename does not make the file any
-        // less complete, so it is not a save failure; it only weakens the
-        // durability guarantee on filesystems that require it.
-        ::fsync(directory);
-        ::close(directory);
-    }
-    return 0;
+    if (directory < 0)
+        return errno;
+    const int result = ::fsync(directory) == 0 ? 0 : errno;
+    ::close(directory);
+    return result;
 #endif
 }
 

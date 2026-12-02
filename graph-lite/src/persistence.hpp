@@ -10,6 +10,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -17,7 +19,7 @@ namespace graph_lite::internal {
 
 constexpr uint16_t kFormatVersion = 1;
 constexpr uint64_t kHeaderBytes = 64;
-constexpr uint64_t kFooterBytes = 8;
+constexpr uint64_t kFooterBytes = 56;
 constexpr uint64_t kMinFileBytes = kHeaderBytes + kFooterBytes;
 constexpr uint16_t kChecksumFlag = 1;
 
@@ -37,6 +39,17 @@ constexpr size_t kNodeRecordBytes = 16;
 constexpr size_t kEdgeRecordBytes = 32;
 constexpr size_t kPropertyRecordBytes = 26;
 
+inline uint32_t checked_string_offset(uint64_t base, uint64_t relative) {
+#ifdef GRAPH_LITE_TEST_OFFSET_LIMIT
+    constexpr uint64_t maximum = GRAPH_LITE_TEST_OFFSET_LIMIT;
+#else
+    constexpr uint64_t maximum = std::numeric_limits<uint32_t>::max();
+#endif
+    if (base > maximum || relative > maximum - base)
+        throw std::length_error("graph-lite: string offset exceeds file format");
+    return static_cast<uint32_t>(base + relative);
+}
+
 // FNV-1a 64-bit. Chosen for a fixed byte layout and a trivial C binding: no
 // table, no platform word assumptions, and every byte position is verifiable
 // by hand when a golden fixture is audited.
@@ -54,8 +67,8 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
                          uint64_t* error_offset);
 
 // Writes `bytes` to a temporary file beside `path`, flushes it and renames it
-// into place. On failure the destination is unchanged; the temporary file is
-// removed. Returns an errno-like status value only.
+// into place. A failure after rename can leave the new file visible even though
+// directory durability was not confirmed. Returns an errno-like status value.
 int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes);
 
 } // namespace graph_lite::internal

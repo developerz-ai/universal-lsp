@@ -176,6 +176,8 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
             return fail(GRAPH_LITE_ERR_CORRUPT, offset, error_offset, size);
         if (value_kind > 3)
             return fail(GRAPH_LITE_ERR_CORRUPT, offset + 1, error_offset, size);
+        if (value_kind == 2 && pending.back().value_slot > 1)
+            return fail(GRAPH_LITE_ERR_CORRUPT, offset + 18, error_offset, size);
         for (unsigned reserved = 14; reserved < 18; ++reserved)
             if (bytes[offset + reserved] != 0)
                 return fail(GRAPH_LITE_ERR_CORRUPT, offset + reserved, error_offset, size);
@@ -186,7 +188,8 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
             if (slot == 1 && value_kind != 3)
                 continue;
             const uint64_t string_offset = offsets[slot];
-            if (string_offset < pool_base || string_offset >= pool_base + string_bytes)
+            if (string_offset > std::numeric_limits<uint32_t>::max() || string_offset < pool_base ||
+                string_offset >= pool_base + string_bytes)
                 return fail(GRAPH_LITE_ERR_CORRUPT, offset + (slot == 0 ? 10 : 18), error_offset,
                             size);
             if (string_offset != next_string)

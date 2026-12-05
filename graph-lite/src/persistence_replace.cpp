@@ -30,12 +30,24 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)
         return errno;
+
+    struct DirectoryOwner {
+        int fd;
+
+        ~DirectoryOwner() {
+            if (fd >= 0)
+                ::close(fd);
+        }
+    } owner{directory};
+
     static std::atomic<unsigned long long> sequence{0};
     std::string temporary;
     int staging = -1;
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
-        temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
-                    std::to_string(sequence.fetch_add(1));
+        // Differing first ASCII punctuation keeps the staging entry distinct even
+        // when the filesystem folds letter case in the requested name.
+        temporary = (name.front() == '.' ? "_graph-lite-" : ".graph-lite-") +
+                    std::to_string(::getpid()) + "-" + std::to_string(sequence.fetch_add(1));
         if (temporary == name)
             continue;
         if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
@@ -48,7 +60,6 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         if (staging < 0) {
             const int error = errno;
             ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            ::close(directory);
             return error;
         }
 
@@ -59,13 +70,11 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
             const int error = errno;
             ::close(staging);
             ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            ::close(directory);
             return error;
         }
         if (staged_dir.st_uid != ::geteuid() || (staged_dir.st_mode & 0077) != 0) {
             ::close(staging);
             ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            ::close(directory);
             return EPERM;
         }
         if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0 &&
@@ -79,7 +88,6 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     }
     if (staging < 0) {
         const int error = errno == 0 ? EEXIST : errno;
-        ::close(directory);
         return error;
     }
     int fd = ::openat(staging, "snapshot", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
@@ -91,7 +99,6 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
             ::unlinkat(staging, "snapshot", 0);
         ::close(staging);
         ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-        ::close(directory);
         return error;
     };
     if (fd < 0)
@@ -99,7 +106,15 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
 
     struct stat destination {};
 
-    if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0) {
+    const bool existing =
+        ::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0;
+    if (existing) {
+        struct stat parent_info {};
+
+        if (::fstat(directory, &parent_info) != 0)
+            return abort(errno);
+        if (parent_info.st_uid != ::geteuid() || (parent_info.st_mode & 0022) != 0)
+            return abort(EPERM);
         if (!S_ISREG(destination.st_mode) || destination.st_uid != ::geteuid() ||
             (destination.st_mode & 0077) != 0)
             return abort(EPERM);
@@ -122,12 +137,18 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return abort(errno);
     }
     fd = -1;
-    if (::renameat(staging, "snapshot", directory, name.c_str()) != 0)
-        return abort(errno);
+    if (existing) {
+        if (::renameat(staging, "snapshot", directory, name.c_str()) != 0)
+            return abort(errno);
+    } else {
+        if (::linkat(staging, "snapshot", directory, name.c_str(), 0) != 0)
+            return abort(errno);
+        if (::unlinkat(staging, "snapshot", 0) != 0)
+            return abort(errno);
+    }
     ::close(staging);
     ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
     const int result = ::fsync(directory) == 0 ? 0 : errno;
-    ::close(directory);
     return result;
 #endif
 }

@@ -7,7 +7,9 @@
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#ifdef __linux__
 #include <sys/xattr.h>
+#endif
 #include <unistd.h>
 
 #include <cstdint>
@@ -62,6 +64,125 @@ GraphPtr populated() {
     return g;
 }
 } // namespace
+
+TEST(GraphLitePersistence, RejectsFifoWithoutBlocking) {
+    TempFile file("fifo");
+    ASSERT_EQ(::mkfifo(file.path.c_str(), 0600), 0);
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ::alarm(2);
+        graph_lite_graph* raw = nullptr;
+        ::_exit(graph_lite_load(file.path.c_str(), &raw, nullptr) == GRAPH_LITE_ERR_IO ? 0 : 1);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST(GraphLitePersistence, RejectsReplacementInSharedDirectory) {
+    TempFile file("snapshot");
+    GraphPtr graph = populated();
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto original = read_file(file.path);
+    ASSERT_EQ(::chmod(file.directory.c_str(), 0777), 0);
+    add_node(graph.get(), 2);
+    EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_EQ(read_file(file.path), original);
+}
+
+TEST(GraphLitePersistence, CompetingCreatorsCannotOverwritePublishedSnapshot) {
+    TempFile file("snapshot");
+    ASSERT_EQ(::chmod(file.directory.c_str(), 0777), 0);
+    int gate[2];
+    ASSERT_EQ(::pipe(gate), 0);
+    pid_t children[2];
+    for (int i = 0; i < 2; ++i) {
+        children[i] = ::fork();
+        ASSERT_GE(children[i], 0);
+        if (children[i] == 0) {
+            ::close(gate[1]);
+            char token;
+            if (::read(gate[0], &token, 1) != 1)
+                ::_exit(2);
+            GraphPtr graph = make_graph();
+            add_node(graph.get(), static_cast<unsigned>(i + 1));
+            const auto result = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
+            ::_exit(result == GRAPH_LITE_OK ? 0 : result == GRAPH_LITE_ERR_IO ? 1 : 2);
+        }
+    }
+    ::close(gate[0]);
+    ASSERT_EQ(::write(gate[1], "xx", 2), 2);
+    ::close(gate[1]);
+    int wins = 0;
+    for (pid_t child : children) {
+        int status = 0;
+        ASSERT_EQ(::waitpid(child, &status, 0), child);
+        ASSERT_TRUE(WIFEXITED(status));
+        ASSERT_LE(WEXITSTATUS(status), 1);
+        wins += WEXITSTATUS(status) == 0;
+    }
+    EXPECT_EQ(wins, 1);
+    graph_lite_graph* raw = nullptr;
+    ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+    GraphPtr loaded(raw);
+}
+
+#ifdef __linux__
+TEST(GraphLitePersistence, RejectsReplacementWithNamedUserWriteAcl) {
+    TempFile file("snapshot");
+    GraphPtr graph = populated();
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto original = read_file(file.path);
+    unsigned char acl[] = {2, 0,   0,   0,   1,   0,   7,  0, 255, 255, 255, 255, 2,   0,  3,
+                           0, 254, 255, 255, 255, 4,   0,  0, 0,   255, 255, 255, 255, 16, 0,
+                           3, 0,   255, 255, 255, 255, 32, 0, 0,   0,   255, 255, 255, 255};
+    ASSERT_EQ(::setxattr(file.directory.c_str(), "system.posix_acl_access", acl, sizeof(acl), 0),
+              0);
+    add_node(graph.get(), 2);
+    EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_EQ(read_file(file.path), original);
+}
+#endif
+
+TEST(GraphLitePersistence, RejectsSparseTailBeforeAllocation) {
+    TempFile file("sparse");
+    GraphPtr graph = populated();
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    std::filesystem::resize_file(file.path, uint64_t{1} << 40);
+    graph_lite_graph* raw = nullptr;
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, 16u);
+}
+
+TEST(GraphLitePersistence, RejectsNoncanonicalBoolean) {
+    TempFile file("bad-bool.bin");
+    GraphPtr graph = make_graph();
+    const auto node = add_node(graph.get(), 1);
+    ASSERT_EQ(graph_lite_set_bool(graph.get(), GRAPH_LITE_NODE, node, "key", 1), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    auto bytes = read_file(file.path);
+    const size_t record = 64 + 16;
+    bytes.at(record + 18) = 2;
+    const auto put_hash = [&](size_t offset, size_t from, size_t to) {
+        uint64_t hash = 14695981039346656037ULL;
+        for (size_t i = from; i < to; ++i)
+            hash = (hash ^ bytes[i]) * 1099511628211ULL;
+        for (unsigned i = 0; i < 8; ++i)
+            bytes.at(offset + i) = static_cast<unsigned char>(hash >> (8 * i));
+    };
+    put_hash(bytes.size() - 24, record, record + 26);
+    put_hash(bytes.size() - 8, 0, bytes.size() - 8);
+    write_file(file.path, bytes);
+    graph_lite_graph* raw = nullptr;
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, record + 18);
+}
 
 TEST(GraphLitePersistence, IntegrityLocatesMutationsBeforeStructuralChecks) {
     TempFile file("integrity.bin");
@@ -181,6 +302,28 @@ TEST(GraphLitePersistence, InterruptedCreationDoesNotCreateDestination) {
     EXPECT_FALSE(std::filesystem::exists(path));
     GraphPtr graph = populated();
     EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+}
+
+TEST(GraphLitePersistence, InterruptedCreationDoesNotCreateCaseFoldedDestination) {
+    TempFile file("unused");
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        const std::string path =
+            file.directory + "/.GRAPH-LITE-" + std::to_string(::getpid()) + "-0";
+        ::setenv("GRAPH_LITE_TEST_FAILURE", "interrupt_creation", 1);
+        ::setenv("LD_PRELOAD", injection_preload().c_str(), 1);
+        ::setenv("GRAPH_LITE_TEST_CHILD_PATH", path.c_str(), 1);
+        ::execl("/proc/self/exe", "graph_lite_persistence_test",
+                "--gtest_filter=GraphLitePersistence.InjectedSaveChild", nullptr);
+        ::_exit(127);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    ASSERT_EQ(WEXITSTATUS(status), 42);
+    const std::string collision = file.directory + "/.graph-lite-" + std::to_string(child) + "-0";
+    EXPECT_FALSE(std::filesystem::exists(collision));
 }
 
 TEST(GraphLitePersistence, SaveUsesPinnedDirectoryAfterParentIsMoved) {

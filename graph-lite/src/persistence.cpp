@@ -10,6 +10,12 @@
 #include <string>
 #include <vector>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 extern "C" {
 
 uint16_t graph_lite_format_version(void) {
@@ -55,7 +61,25 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
     try {
         std::vector<unsigned char> bytes;
         auto close_file = [](FILE* stream) { std::fclose(stream); };
-        std::unique_ptr<FILE, decltype(close_file)> file(std::fopen(path, "rb"), close_file);
+#ifndef _WIN32
+        const int fd = ::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+
+        struct stat info {};
+
+        if (fd < 0 || ::fstat(fd, &info) != 0 || !S_ISREG(info.st_mode)) {
+            if (fd >= 0)
+                ::close(fd);
+            if (error_offset)
+                *error_offset = 0;
+            return GRAPH_LITE_ERR_IO;
+        }
+        FILE* stream = ::fdopen(fd, "rb");
+        if (!stream)
+            ::close(fd);
+#else
+        FILE* stream = std::fopen(path, "rb");
+#endif
+        std::unique_ptr<FILE, decltype(close_file)> file(stream, close_file);
         if (!file) {
             if (error_offset)
                 *error_offset = 0;
@@ -73,6 +97,22 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                 *error_offset = graph_lite::internal::kVersionOffset;
             return GRAPH_LITE_ERR_VERSION_MISMATCH;
         }
+#ifndef _WIN32
+        if (prefix == 10 && std::string(buffer, 8) == "GLGFGLGF" && info.st_size >= 24) {
+            const size_t n = std::fread(buffer, 1, 14, file.get());
+            bytes.insert(bytes.end(), buffer, buffer + n);
+            if (n == 14) {
+                uint64_t declared = 0;
+                for (unsigned i = 0; i < 8; ++i)
+                    declared |= static_cast<uint64_t>(bytes[16 + i]) << (8 * i);
+                if (declared != static_cast<uint64_t>(info.st_size)) {
+                    if (error_offset)
+                        *error_offset = graph_lite::internal::kTotalSizeOffset;
+                    return GRAPH_LITE_ERR_CORRUPT;
+                }
+            }
+        }
+#endif
         for (;;) {
             if (std::feof(file.get()) || std::ferror(file.get()))
                 break;

@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <random>
 #include <string>
 
 namespace {
@@ -18,14 +19,21 @@ int failures = 0;
 
 struct TempDirectory {
     TempDirectory() {
-        std::string pattern =
-            (std::filesystem::temp_directory_path() / "graph_lite_smoke_XXXXXX").string();
-        const char* created = ::mkdtemp(pattern.data());
-        if (!created) {
-            std::fprintf(stderr, "standalone_smoke_test: cannot create temp directory\n");
-            std::exit(2);
+        std::random_device random;
+        for (unsigned attempt = 0; attempt < 128; ++attempt) {
+            auto candidate =
+                std::filesystem::temp_directory_path() /
+                ("graph_lite_smoke_" + std::to_string(random()) + "_" + std::to_string(random()));
+            std::error_code error;
+            if (std::filesystem::create_directory(candidate, error)) {
+                path = candidate.string();
+                return;
+            }
+            if (error && error != std::errc::file_exists)
+                break;
         }
-        path = created;
+        std::fprintf(stderr, "standalone_smoke_test: cannot create temp directory\n");
+        std::exit(2);
     }
 
     ~TempDirectory() { std::filesystem::remove_all(path); }

@@ -448,8 +448,9 @@ uint16_t graph_lite_format_version(void);
 
 /* Writes `g` to `path`. `g` and `path` are required. Returns OK on success,
  * INVALID_ARGUMENT for a null argument, IO for a filesystem failure, or
- * OUT_OF_MEMORY, or UNSUPPORTED on Windows. A failure after rename can leave
- * the new file visible. */
+ * OUT_OF_MEMORY, or UNSUPPORTED on Windows. Basenames accept ASCII letters, digits,
+ * '.', '_' and '-' only. Names starting with 'graphlite' after removing punctuation
+ * and folding ASCII case return IO. After rename, the new file may be visible. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
                                   uint64_t* error_offset);

@@ -89,7 +89,10 @@ wrong answer has not, and the caller will build on it. So:
   A save writes a complete file with its footer into a temporary file in the
   private staging directory inside the destination directory, flushes it, replaces
   the destination with one rename, then flushes the destination directory. A failure
-  before rename leaves the old file intact. Filesystem aliases of the staging
+  before rename leaves the old file intact. Destination basenames accept only ASCII
+  letters, digits, `.`, `_` and `-`. Names beginning with `graphlite` after removing
+  punctuation and folding ASCII case are reserved for staging and return `GRAPH_LITE_ERR_IO`.
+  This excludes staging aliases before any entry is created. Filesystem aliases of the staging
   directory are detected before any file bytes are written. A directory open failure leaves the old file intact. A sync
   failure after rename reports an error but can leave the complete new file visible
   without confirmed durability. Existing destinations with group or other access,

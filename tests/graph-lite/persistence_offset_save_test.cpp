@@ -64,32 +64,6 @@ extern "C" ssize_t write(int fd, const void* data, size_t size) {
     return real(fd, data, size);
 }
 
-// Simulate a staging name that collides with the destination basename. The
-// sequence must skip it: creating the destination as a staging file would
-// expose partial bytes and delete them if the write failed.
-std::string alias_staging;
-int alias_retries = 0;
-
-extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
-    using Function = int (*)(int, const char*, mode_t);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "mkdirat"));
-    const int result = real(dir, path, mode);
-    if (result == 0 && std::getenv("GRAPH_LITE_TEST_STAGING_COLLISION") && alias_staging.empty())
-        alias_staging = path;
-    return result;
-}
-
-extern "C" int fstatat(int dir, const char* path, struct stat* info, int flags) {
-    using Function = int (*)(int, const char*, struct stat*, int);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "fstatat"));
-    if (std::getenv("GRAPH_LITE_TEST_STAGING_COLLISION") && !alias_staging.empty() &&
-        std::strstr(path, "\xc2\xad") && alias_retries == 0) {
-        ++alias_retries;
-        return real(dir, alias_staging.c_str(), info, flags);
-    }
-    return real(dir, path, info, flags);
-}
-
 extern "C" int openat(int dir, const char* path, int flags, ...) {
     using Function = int (*)(int, const char*, int, ...);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "openat"));
@@ -103,33 +77,10 @@ extern "C" int openat(int dir, const char* path, int flags, ...) {
     return real(dir, path, flags, mode);
 }
 
-TEST(GraphLiteOffsetSave, CollisionStagingNameDoesNotCreateTheDestination) {
+TEST(GraphLiteOffsetSave, FailedWriteDoesNotCreateTheDestination) {
     TempFile file;
-    const std::string staging = (std::filesystem::path(file.directory) /
-                                 (".graph-\xc2\xadlite-" + std::to_string(::getpid()) + "-0"))
-                                    .string();
-    setenv("GRAPH_LITE_TEST_STAGING_COLLISION", "1", 1);
-
-    struct Reset {
-        ~Reset() { unsetenv("GRAPH_LITE_TEST_STAGING_COLLISION"); }
-    } reset;
-
     GraphPtr graph = make_graph();
     add_node(graph.get(), 1);
-    observed_destination = staging.c_str();
-    const auto collision_result = graph_lite_save(graph.get(), staging.c_str(), nullptr);
-    observed_destination = nullptr;
-    ASSERT_EQ(collision_result, GRAPH_LITE_ERR_IO);
-    EXPECT_EQ(alias_retries, 1);
-    EXPECT_TRUE(write_observed);
-    EXPECT_TRUE(destination_absent_during_write);
-    EXPECT_FALSE(std::filesystem::exists(staging));
-    const std::string variant = (std::filesystem::path(file.directory) /
-                                 (".GRAPH-LITE-" + std::to_string(::getpid()) + "-0"))
-                                    .string();
-    EXPECT_EQ(graph_lite_save(graph.get(), variant.c_str(), nullptr), GRAPH_LITE_OK);
-    EXPECT_TRUE(std::filesystem::exists(variant));
-
     observed_destination = file.path.c_str();
     const auto result = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
     observed_destination = nullptr;
@@ -137,6 +88,18 @@ TEST(GraphLiteOffsetSave, CollisionStagingNameDoesNotCreateTheDestination) {
     EXPECT_TRUE(write_observed);
     EXPECT_TRUE(destination_absent_during_write);
     EXPECT_FALSE(std::filesystem::exists(file.path));
+}
+
+TEST(GraphLiteOffsetSave, RejectsReservedStagingDestinationsBeforeCreatingEntries) {
+    TempFile file;
+    GraphPtr graph = make_graph();
+    for (const char* name :
+         {".graph-lite-123-0", ".GRAPH-LITE-123-0", ".graph-\xc2\xadlite-123-0"}) {
+        SCOPED_TRACE(name);
+        const auto path = (std::filesystem::path(file.directory) / name).string();
+        EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+        EXPECT_TRUE(std::filesystem::is_empty(file.directory));
+    }
 }
 #endif
 

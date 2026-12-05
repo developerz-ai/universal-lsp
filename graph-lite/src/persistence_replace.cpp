@@ -31,6 +31,20 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
     if (name.empty() || name == "." || name == "..")
         return EINVAL;
+    // Restrict names to portable ASCII and reserve the staging prefix after
+    // case folding and punctuation removal, before creating any entry.
+    std::string normalized;
+    for (char byte : name) {
+        auto c = static_cast<unsigned char>(byte);
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<unsigned char>(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+            normalized += static_cast<char>(c);
+        else if (c != '.' && c != '_' && c != '-')
+            return EINVAL;
+    }
+    if (normalized.starts_with("graphlite"))
+        return EINVAL;
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)
         return errno;
@@ -48,12 +62,8 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     std::string temporary;
     int staging = -1;
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
-        // Differing first ASCII punctuation keeps the staging entry distinct even
-        // when the filesystem folds letter case in the requested name.
-        temporary = (name.front() == '.' ? "_graph-lite-" : ".graph-lite-") +
-                    std::to_string(::getpid()) + "-" + std::to_string(sequence.fetch_add(1));
-        if (temporary == name)
-            continue;
+        temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
+                    std::to_string(sequence.fetch_add(1));
         if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
             if (errno == EEXIST)
                 continue;

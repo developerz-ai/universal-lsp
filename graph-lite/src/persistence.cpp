@@ -70,6 +70,34 @@ graph_lite_status check_sections(FILE* file, const std::vector<unsigned char>& h
         }
         const uint64_t expected = value(footer.data() + 16 + 8 * index++);
         if (hash != expected) {
+            // Check whether repairing this section's checksum restores the file hash.
+            // Otherwise an intact section can be mistaken for corrupt array data.
+            const uint64_t checksum_offset = size - kFooterBytes + 16 + 8 * (index - 1);
+            if (seek_file(file, 0) != 0)
+                return fail(GRAPH_LITE_ERR_IO, 0);
+            uint64_t file_hash = 14695981039346656037ULL;
+            for (uint64_t pos = 0; pos < size - 8;) {
+                const size_t n =
+                    static_cast<size_t>(std::min<uint64_t>(sizeof(buffer), size - 8 - pos));
+                if (std::fread(buffer, 1, n, file) != n)
+                    return fail(GRAPH_LITE_ERR_IO, pos);
+                for (size_t i = 0; i < n; ++i) {
+                    const uint64_t offset = pos + i;
+                    const auto byte =
+                        offset >= checksum_offset && offset < checksum_offset + 8
+                            ? static_cast<unsigned char>(hash >> (8 * (offset - checksum_offset)))
+                            : buffer[i];
+                    file_hash = (file_hash ^ byte) * 1099511628211ULL;
+                }
+                pos += n;
+            }
+            if (file_hash == value(footer.data() + kFooterBytes - 8)) {
+                for (size_t i = 0; i < 8; ++i) {
+                    if (footer[16 + 8 * (index - 1) + i] !=
+                        static_cast<unsigned char>(hash >> (8 * i)))
+                        return fail(GRAPH_LITE_ERR_CORRUPT, checksum_offset + i);
+                }
+            }
             if (length == 0) {
                 for (size_t i = 0; i < 8; ++i) {
                     if (footer[16 + 8 * (index - 1) + i] !=

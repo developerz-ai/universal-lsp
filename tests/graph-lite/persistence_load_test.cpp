@@ -128,6 +128,25 @@ TEST(GraphLitePersistence, RejectsInvalidFixedHeaderBeforeBody) {
     }
 }
 
+TEST(GraphLitePersistence, NonemptySectionChecksumReportsFooterByte) {
+    TempFile file("checksum.bin");
+    const auto original = read_file(fixture_path());
+    ASSERT_GT(original.size(), 120u);
+    for (size_t section = 0; section < 4; ++section) {
+        for (size_t byte = 0; byte < 8; ++byte) {
+            auto bytes = original;
+            const size_t damaged = bytes.size() - 56 + 16 + 8 * section + byte;
+            bytes[damaged] ^= 1;
+            write_file(file.path, bytes);
+            uint64_t offset = 0;
+            graph_lite_graph* graph = nullptr;
+            EXPECT_EQ(graph_lite_load(file.path.c_str(), &graph, &offset), GRAPH_LITE_ERR_CORRUPT);
+            EXPECT_EQ(offset, damaged) << "section " << section << ", byte " << byte;
+            EXPECT_EQ(graph, nullptr);
+        }
+    }
+}
+
 #ifndef _WIN32
 TEST(GraphLitePersistence, EmptySectionChecksumReportsFooterByte) {
     TempFile file("empty.bin");

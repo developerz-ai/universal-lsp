@@ -91,6 +91,8 @@ typedef enum graph_lite_status {
     GRAPH_LITE_ERR_END = 8,
     /* Both path endpoints exist, but no admissible route connects them. */
     GRAPH_LITE_ERR_NO_PATH = 9,
+    /* This operation is unavailable on the current platform. */
+    GRAPH_LITE_ERR_UNSUPPORTED = 10,
 
     /* Forces int width so a binding compiled against a different header can pass
      * an unknown code without unspecified conversion behaviour. */
@@ -446,7 +448,8 @@ uint16_t graph_lite_format_version(void);
 
 /* Writes `g` to `path`. `g` and `path` are required. Returns OK on success,
  * INVALID_ARGUMENT for a null argument, IO for a filesystem failure, or
- * OUT_OF_MEMORY. A failure after rename can leave the new file visible. */
+ * OUT_OF_MEMORY, or UNSUPPORTED on Windows. A failure after rename can leave
+ * the new file visible. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
                                   uint64_t* error_offset);

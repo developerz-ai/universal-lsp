@@ -85,6 +85,7 @@ wrong answer has not, and the caller will build on it. So:
 - **Checksums over the arrays**, verified on load. A corrupted file must fail to
   open, loudly, naming the offset.
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
+  Saving is currently unsupported on Windows and returns `GRAPH_LITE_ERR_UNSUPPORTED`.
   A save writes a complete file with its footer into a temporary file in the
   private staging directory inside the destination directory, flushes it, replaces
   the destination with one rename, then flushes the destination directory. A failure

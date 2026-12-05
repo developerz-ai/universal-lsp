@@ -16,6 +16,8 @@ bool fail(const char* name) {
 }
 } // namespace
 
+extern "C" void graph_lite_test_enable_interposition() {}
+
 extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
     using Function = int (*)(int, const char*, mode_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "mkdirat"));
@@ -103,6 +105,17 @@ extern "C" int fstatat(int dir, const char* path, struct stat* info, int flags) 
     using Function = int (*)(int, const char*, struct stat*, int);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "fstatat"));
     const int result = real(dir, path, info, flags);
+    const char* ready_value = std::getenv("GRAPH_LITE_TEST_BARRIER_READY");
+    static int missing = 0;
+    if (result < 0 && errno == ENOENT && std::strcmp(path, "snapshot") == 0 && ready_value &&
+        ++missing == 2) {
+        const int ready = std::atoi(ready_value);
+        const int release = std::atoi(std::getenv("GRAPH_LITE_TEST_BARRIER_RELEASE"));
+        char token = 'x';
+        if (::write(ready, &token, 1) != 1 || ::read(release, &token, 1) != 1)
+            ::_exit(44);
+        errno = ENOENT;
+    }
     if (result == 0 && fail("different_owner"))
         info->st_uid = ::geteuid() == 0 ? 1 : 0;
     return result;

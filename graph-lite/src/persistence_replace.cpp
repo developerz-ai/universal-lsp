@@ -8,6 +8,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __linux__
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
 
 #include <atomic>
 #endif
@@ -141,10 +145,16 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         if (::renameat(staging, "snapshot", directory, name.c_str()) != 0)
             return abort(errno);
     } else {
+#ifdef __linux__
+        if (::syscall(SYS_renameat2, staging, "snapshot", directory, name.c_str(),
+                      RENAME_NOREPLACE) != 0)
+            return abort(errno);
+#else
         if (::linkat(staging, "snapshot", directory, name.c_str(), 0) != 0)
             return abort(errno);
         if (::unlinkat(staging, "snapshot", 0) != 0)
             return abort(errno);
+#endif
     }
     ::close(staging);
     ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);

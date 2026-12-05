@@ -14,6 +14,10 @@
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <fcntl.h>
+#include <io.h>
+#include <windows.h>
 #endif
 
 extern "C" {
@@ -29,6 +33,11 @@ graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
             *error_offset = 0;
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     }
+#ifdef _WIN32
+    if (error_offset)
+        *error_offset = 0;
+    return GRAPH_LITE_ERR_UNSUPPORTED;
+#else
     try {
         const std::vector<unsigned char> bytes = graph_lite::internal::encode(*g);
         const int error = graph_lite::internal::replace_file_atomically(path, bytes);
@@ -45,6 +54,7 @@ graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
             *error_offset = 0;
         return GRAPH_LITE_ERR_OUT_OF_MEMORY;
     }
+#endif
 }
 
 graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
@@ -77,7 +87,27 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
         if (!stream)
             ::close(fd);
 #else
-        FILE* stream = std::fopen(path, "rb");
+        HANDLE handle =
+            CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        LARGE_INTEGER size{};
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (handle == INVALID_HANDLE_VALUE || GetFileType(handle) != FILE_TYPE_DISK ||
+            !GetFileInformationByHandle(handle, &info) ||
+            (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 ||
+            !GetFileSizeEx(handle, &size) || size.QuadPart < 0) {
+            if (handle != INVALID_HANDLE_VALUE)
+                CloseHandle(handle);
+            if (error_offset)
+                *error_offset = 0;
+            return GRAPH_LITE_ERR_IO;
+        }
+        const int fd = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_RDONLY | _O_BINARY);
+        if (fd < 0)
+            CloseHandle(handle);
+        FILE* stream = fd < 0 ? nullptr : _fdopen(fd, "rb");
+        if (!stream && fd >= 0)
+            _close(fd);
 #endif
         std::unique_ptr<FILE, decltype(close_file)> file(stream, close_file);
         if (!file) {
@@ -97,22 +127,26 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                 *error_offset = graph_lite::internal::kVersionOffset;
             return GRAPH_LITE_ERR_VERSION_MISMATCH;
         }
+        const uint64_t file_size =
 #ifndef _WIN32
-        if (prefix == 10 && std::string(buffer, 8) == "GLGFGLGF" && info.st_size >= 24) {
+            static_cast<uint64_t>(info.st_size);
+#else
+            static_cast<uint64_t>(size.QuadPart);
+#endif
+        if (prefix == 10 && std::string(buffer, 8) == "GLGFGLGF" && file_size >= 24) {
             const size_t n = std::fread(buffer, 1, 14, file.get());
             bytes.insert(bytes.end(), buffer, buffer + n);
             if (n == 14) {
                 uint64_t declared = 0;
                 for (unsigned i = 0; i < 8; ++i)
                     declared |= static_cast<uint64_t>(bytes[16 + i]) << (8 * i);
-                if (declared != static_cast<uint64_t>(info.st_size)) {
+                if (declared != file_size) {
                     if (error_offset)
                         *error_offset = graph_lite::internal::kTotalSizeOffset;
                     return GRAPH_LITE_ERR_CORRUPT;
                 }
             }
         }
-#endif
         for (;;) {
             if (std::feof(file.get()) || std::ferror(file.get()))
                 break;

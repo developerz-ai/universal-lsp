@@ -44,7 +44,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(graph_lite_failure_injection PRIVATE ${CMAKE_DL_LIBS})
     ulsp_add_test(graph_lite_persistence_failure_test
         SOURCES persistence_failure_test.cpp
-        LINK graph-lite::graph-lite)
+        LINK graph_lite_failure_injection graph-lite::graph-lite)
     add_dependencies(graph_lite_persistence_failure_test graph_lite_failure_injection)
     target_compile_definitions(graph_lite_persistence_failure_test PRIVATE
         GRAPH_LITE_FAILURE_INJECTION="$<TARGET_FILE:graph_lite_failure_injection>")

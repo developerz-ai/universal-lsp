@@ -30,6 +30,8 @@
 #define GRAPH_LITE_TEST_ASAN 1
 #endif
 
+extern "C" void graph_lite_test_enable_interposition();
+
 namespace {
 struct TempFile {
     explicit TempFile(const char* name) {
@@ -93,19 +95,24 @@ TEST(GraphLitePersistence, RejectsReplacementInSharedDirectory) {
 }
 
 TEST(GraphLitePersistence, CompetingCreatorsCannotOverwritePublishedSnapshot) {
+    graph_lite_test_enable_interposition();
     TempFile file("snapshot");
     ASSERT_EQ(::chmod(file.directory.c_str(), 0777), 0);
-    int gate[2];
+    int gate[2], ready[2];
     ASSERT_EQ(::pipe(gate), 0);
+    ASSERT_EQ(::pipe(ready), 0);
     pid_t children[2];
     for (int i = 0; i < 2; ++i) {
         children[i] = ::fork();
         ASSERT_GE(children[i], 0);
         if (children[i] == 0) {
+            ::alarm(5);
             ::close(gate[1]);
-            char token;
-            if (::read(gate[0], &token, 1) != 1)
-                ::_exit(2);
+            ::close(ready[0]);
+            const std::string ready_fd = std::to_string(ready[1]);
+            const std::string gate_fd = std::to_string(gate[0]);
+            ::setenv("GRAPH_LITE_TEST_BARRIER_READY", ready_fd.c_str(), 1);
+            ::setenv("GRAPH_LITE_TEST_BARRIER_RELEASE", gate_fd.c_str(), 1);
             GraphPtr graph = make_graph();
             add_node(graph.get(), static_cast<unsigned>(i + 1));
             const auto result = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
@@ -113,20 +120,31 @@ TEST(GraphLitePersistence, CompetingCreatorsCannotOverwritePublishedSnapshot) {
         }
     }
     ::close(gate[0]);
+    ::close(ready[1]);
+    char token;
+    ASSERT_EQ(::read(ready[0], &token, 1), 1);
+    ASSERT_EQ(::read(ready[0], &token, 1), 1);
+    ::close(ready[0]);
     ASSERT_EQ(::write(gate[1], "xx", 2), 2);
     ::close(gate[1]);
     int wins = 0;
-    for (pid_t child : children) {
+    int winner = -1;
+    for (int i = 0; i < 2; ++i) {
         int status = 0;
-        ASSERT_EQ(::waitpid(child, &status, 0), child);
+        ASSERT_EQ(::waitpid(children[i], &status, 0), children[i]);
         ASSERT_TRUE(WIFEXITED(status));
         ASSERT_LE(WEXITSTATUS(status), 1);
         wins += WEXITSTATUS(status) == 0;
+        if (WEXITSTATUS(status) == 0)
+            winner = i;
     }
     EXPECT_EQ(wins, 1);
     graph_lite_graph* raw = nullptr;
     ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
     GraphPtr loaded(raw);
+    graph_lite_tag tag = 0;
+    ASSERT_EQ(graph_lite_node_tag(loaded.get(), 1, &tag), GRAPH_LITE_OK);
+    EXPECT_EQ(tag, static_cast<graph_lite_tag>(winner + 1));
 }
 
 #ifdef __linux__

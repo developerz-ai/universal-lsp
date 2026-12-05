@@ -30,3 +30,35 @@ ulsp_add_test(graph_lite_model_properties_test
 ulsp_add_test(graph_lite_traversal_test
     SOURCES traversal_test.cpp
     LINK    graph-lite::graph-lite)
+
+# v1 persistence contract: golden bytes, strict refusal, checksum, truncation
+# sweep, round-trip properties and replacement atomicity.
+ulsp_add_test(graph_lite_persistence_test
+    SOURCES persistence_test.cpp
+    LINK    graph-lite::graph-lite)
+target_compile_definitions(graph_lite_persistence_test PRIVATE
+    GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_library(graph_lite_failure_injection SHARED persistence_failure_injection.cpp)
+    target_link_libraries(graph_lite_failure_injection PRIVATE ${CMAKE_DL_LIBS})
+    ulsp_add_test(graph_lite_persistence_failure_test
+        SOURCES persistence_failure_test.cpp
+        LINK graph-lite::graph-lite)
+    add_dependencies(graph_lite_persistence_failure_test graph_lite_failure_injection)
+    target_compile_definitions(graph_lite_persistence_failure_test PRIVATE
+        GRAPH_LITE_FAILURE_INJECTION="$<TARGET_FILE:graph_lite_failure_injection>")
+endif()
+
+# Build the same encoder with a small offset ceiling to exercise the complete
+# save failure path without allocating several gigabytes in the test runner.
+get_target_property(graph_lite_test_sources graph-lite SOURCES)
+list(TRANSFORM graph_lite_test_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-lite/")
+add_library(graph_lite_small_offsets STATIC ${graph_lite_test_sources})
+target_include_directories(graph_lite_small_offsets PUBLIC ${CMAKE_SOURCE_DIR}/graph-lite/include)
+target_compile_definitions(graph_lite_small_offsets PRIVATE GRAPH_LITE_BUILD GRAPH_LITE_TEST_OFFSET_LIMIT=160
+    GRAPH_LITE_BINARY_VERSION_MAJOR=0 GRAPH_LITE_BINARY_VERSION_MINOR=1
+    GRAPH_LITE_BINARY_VERSION_PATCH=0 GRAPH_LITE_BINARY_VERSION_STRING="0.1.0")
+target_link_libraries(graph_lite_small_offsets PRIVATE ulsp_warnings ulsp_sanitizers)
+ulsp_add_test(graph_lite_offset_save_test SOURCES persistence_offset_save_test.cpp
+    LINK graph_lite_small_offsets)

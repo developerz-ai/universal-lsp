@@ -131,6 +131,15 @@ public:
 
     graph_lite_status edge_add(graph_lite_id from, graph_lite_id to, uint64_t type,
                                graph_lite_id* out_id);
+
+    // Loader-only: rebuild a saved record with its original id. Both helpers
+    // delegate to the same add path, so adjacency stays owned by one place.
+    // reserve_ids advances the monotonic counters past the ids in a file.
+    graph_lite_status restore_node(graph_lite_id id, uint64_t type);
+    graph_lite_status restore_edge(graph_lite_id id, graph_lite_id from, graph_lite_id to,
+                                   uint64_t type);
+    void reserve_ids(graph_lite_id next_node, graph_lite_id next_edge);
+
     graph_lite_status edge_remove(graph_lite_id id);
 
     // Endpoints and tag of one edge. Any out pointer may be null.
@@ -160,6 +169,10 @@ public:
     uint64_t node_count() const { return static_cast<uint64_t>(nodes_.size()); }
 
     uint64_t edge_count() const { return static_cast<uint64_t>(edges_.size()); }
+
+    uint64_t next_node_id() const { return next_node_id_; }
+
+    uint64_t next_edge_id() const { return next_edge_id_; }
 
     uint64_t memory_usage() const;
 

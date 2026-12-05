@@ -33,7 +33,12 @@ add_library(graph-lite SHARED
     src/graph.cpp
     src/model.cpp
     src/cursor.cpp
-    src/traversal.cpp)
+    src/traversal.cpp
+    src/persistence.cpp
+    src/persistence_hash.cpp
+    src/persistence_encode.cpp
+    src/persistence_decode.cpp
+    src/persistence_replace.cpp)
 add_library(graph-lite::graph-lite ALIAS graph-lite)
 
 target_include_directories(graph-lite PUBLIC

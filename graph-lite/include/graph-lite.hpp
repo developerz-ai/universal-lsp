@@ -170,6 +170,18 @@ public:
         return bytes;
     }
 
+    /// Writes v1 bytes. On failure the existing file is untouched. Throws Error
+    /// with the status code; use the C entry point when the byte offset matters.
+    void save(const char* path) const { check(graph_lite_save(handle_, path, nullptr)); }
+
+    /// Opens a v1 file as a new graph. A failed load publishes no graph: the
+    /// open call throws and no handle is leaked.
+    static Graph open(const char* path) {
+        graph_lite_graph* handle = nullptr;
+        check(graph_lite_load(path, &handle, nullptr));
+        return Graph(handle);
+    }
+
     uint64_t out_degree(graph_lite_id id) const { return degree_(graph_lite_node_out_degree, id); }
 
     uint64_t in_degree(graph_lite_id id) const { return degree_(graph_lite_node_in_degree, id); }
@@ -308,6 +320,9 @@ private:
         result.resize(len);
         return result;
     }
+
+    /// Adopts a handle from graph_lite_load; open() is the only caller.
+    explicit Graph(graph_lite_graph* handle) noexcept : handle_(handle) {}
 
     graph_lite_graph* handle_ = nullptr;
 };

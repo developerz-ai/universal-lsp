@@ -4,13 +4,12 @@
  * THIS HEADER IS THE CONTRACT. It is C, with C linkage, and it is what every
  * embedder binds against: C, C++, Ruby (FFI), JavaScript (N-API / bun:ffi),
  * Python (ctypes / cffi), Rust, Go, and anything else with an FFI. C++ callers
- * who want ergonomics use graph-lite.hpp, which is header-only and implemented
- * entirely in terms of this file — it exports nothing of its own.
+ * who want ergonomics use graph-lite.hpp, which is header-only, implemented
+ * entirely in terms of this file, and exports nothing of its own.
  *
- * That direction is deliberate and not negotiable per-function: C++ has no
- * stable ABI across compilers or standard-library versions, so a C++ signature
- * in a public header is unlinkable from another toolchain and unusable from any
- * non-C++ runtime. See docs/architecture/decisions/0004-graph-lite-c-abi.md.
+ * C++ has no stable ABI across compilers or standard-library versions, so a C++
+ * signature here would be unlinkable from another toolchain and unusable from
+ * any non-C++ runtime. See docs/architecture/decisions/0004-graph-lite-c-abi.md.
  *
  * ABI RULES
  *   - No C++ type ever crosses this boundary.
@@ -35,7 +34,8 @@
  *   adjacency listing and property storage — with stable, never-reused ids and
  *   both adjacency directions materialized contiguously (see benchmark.md).
  *   Native traversal ships over the contiguous forward and reverse adjacency.
- *   Persistence remains design — see docs/graph-lite/README.md.
+ *   Persistence v1 ships: save/load through this ABI, with an explicit format
+ *   version and a verified checksum — see docs/graph-lite/persistence.md.
  *
  * Licensed under the MIT License. See graph-lite/LICENSE.
  */
@@ -92,11 +92,8 @@ typedef enum graph_lite_status {
     /* Both path endpoints exist, but no admissible route connects them. */
     GRAPH_LITE_ERR_NO_PATH = 9,
 
-    /* Forces the enum to int width, which makes the RANGE of the type cover every
-     * int a caller could pass. Without it, a value outside the declared
-     * enumerators has unspecified behaviour when converted — and a foreign
-     * binding can and will pass an unknown code, because it was compiled against
-     * a different version of this header. */
+    /* Forces int width so a binding compiled against a different header can pass
+     * an unknown code without unspecified conversion behaviour. */
     GRAPH_LITE_STATUS_FORCE_INT = 0x7fffffff
 } graph_lite_status;
 
@@ -142,11 +139,9 @@ const char* graph_lite_status_string(graph_lite_status status);
  * ordinary tags), no validation.
  *
  * OOM      A mutating call that fails with GRAPH_LITE_ERR_OUT_OF_MEMORY never
- *          leaves the graph half-written: the id it would have issued does not
- *          exist, counts name only entities the graph holds, and every query
- *          answers exactly for what survived. A refused remove_node may
- *          already have drained its incident edges — that drain is
- *          allocation-free and commits first.
+ *          leaves the graph half-written: no issued id, no phantom counts. A
+ *          refused remove_node may already have drained its incident edges;
+ *          that allocation-free drain commits first.
  *
  * ------------------------------------------------------------------------ */
 
@@ -311,12 +306,10 @@ GRAPH_LITE_API
 graph_lite_status graph_lite_node_in_degree(const graph_lite_graph* graph, graph_lite_id id,
                                             uint64_t* out_degree);
 
-/* Copy neighbor NODE ids into buffer. Order is unspecified and may change after
- * any removal; sort before comparing. buffer may be NULL only when the call
- * would not write into it: a degree-0 node succeeds with *out_count == 0, while
- * buffer == NULL with room for a real neighbor fails INVALID_ARGUMENT — after
- * the capacity check, so NULL buffer with capacity 0 stays the "how many?"
- * probe and fails BUFFER_TOO_SMALL. */
+/* Copy neighbor NODE ids into buffer. Order is unspecified; sort before
+ * comparing. A degree-0 node succeeds with *out_count == 0. NULL buffer with
+ * capacity 0 is the size probe (BUFFER_TOO_SMALL); with room for a neighbor it
+ * fails INVALID_ARGUMENT after the capacity check. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_node_out_neighbors(const graph_lite_graph* graph, graph_lite_id id,
                                                 graph_lite_id* buffer, uint64_t capacity,
@@ -378,11 +371,10 @@ graph_lite_status graph_lite_cursor_open(const graph_lite_graph* g, graph_lite_c
 GRAPH_LITE_API
 graph_lite_status graph_lite_cursor_next(graph_lite_cursor* c, graph_lite_id* out_id);
 
-/* Copies ALL remaining ids into buf (cap entries). *count is ALWAYS set to the
- * required size. If cap < required the result is BUFFER_TOO_SMALL, nothing is
- * written and the cursor does not advance. On success the cursor is at its
- * end. buf may be NULL when cap == 0 (the size query); NULL buf with cap > 0,
- * or a NULL c or count -> INVALID_ARGUMENT. */
+/* Copies ALL remaining ids into buf (cap entries). *count is ALWAYS the required
+ * size; cap < required returns BUFFER_TOO_SMALL without writing or advancing.
+ * buf may be NULL only with cap == 0 (size query); NULL c or count is invalid.
+ * On success the cursor is at its end. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_cursor_drain(graph_lite_cursor* c, graph_lite_id* buf, uint64_t cap,
                                           uint64_t* count);
@@ -394,14 +386,11 @@ void graph_lite_cursor_destroy(graph_lite_cursor* c);
 /* ------------------------------------------------------------------------ *
  * Traversal
  *
- * A traversal snapshots its result at open, then yields node ids through an
- * opaque handle. It is independent of later graph mutation and may outlive the
- * graph. `max_depth` and `max_results` use UINT64_MAX for no limit.
- *
- * The start node is yielded independently of the node-tag filter at depth 0.
- * For each later candidate, the edge tag and then its destination node tag are
- * checked before it enters the worklist. A nonzero filter flag requires an
- * exact tag match; zero ignores that tag. A node is yielded at most once.
+ * A traversal snapshots its result at open, yields node ids through an opaque
+ * handle, and may outlive mutation. `max_depth` / `max_results` use UINT64_MAX
+ * for no limit. The start node bypasses the node-tag filter at depth 0; each
+ * later candidate must match edge tag then destination node tag. A nonzero
+ * filter flag requires an exact tag match; a node is yielded at most once.
  * ------------------------------------------------------------------------ */
 
 typedef struct graph_lite_traversal graph_lite_traversal;
@@ -442,20 +431,45 @@ GRAPH_LITE_API
 void graph_lite_traversal_destroy(graph_lite_traversal* traversal);
 
 /* ------------------------------------------------------------------------ *
+ * Persistence (additive)
+ *
+ * A save writes a complete v1 file beside the destination and replaces it with
+ * one rename, so readers see either the old file or the new one. A load verifies
+ * the format version and the checksum before publishing any graph state.
+ * `error_offset` is optional; on failure it receives the byte offset that
+ * failed validation, on success the total file size.
+ * ------------------------------------------------------------------------ */
+
+/* The on-disk format version this binary writes and accepts. */
+GRAPH_LITE_API
+uint16_t graph_lite_format_version(void);
+
+/* Writes `g` to `path`. `g` and `path` are required. Returns OK on success,
+ * INVALID_ARGUMENT for a null argument, IO for a filesystem failure, or
+ * OUT_OF_MEMORY. A failure after rename can leave the new file visible. */
+GRAPH_LITE_API
+graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
+                                  uint64_t* error_offset);
+
+/* Opens the v1 file at `path` into a NEW graph. `path` and `out` are required;
+ * `*out` is set only on success and stays null on failure. A newer version is
+ * VERSION_MISMATCH; a bad or missing checksum, bad header or truncated file is
+ * CORRUPT. The caller owns the graph and releases it with
+ * graph_lite_graph_destroy. */
+GRAPH_LITE_API
+graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out, uint64_t* error_offset);
+
+/* ------------------------------------------------------------------------ *
  * Paths
  *
- * Path queries follow either materialized adjacency direction and apply node
- * and edge tag filters exactly as traversal does: each edge and then its next
- * node must match before it may enter the search. `start` and `target` must
- * both name live nodes; either missing endpoint returns NOT_FOUND. A start
- * equal to target succeeds with that one-node path, regardless of node filter.
+ * Path queries follow one adjacency direction; each edge and then its next
+ * node must pass the tag filters. Missing endpoints -> NOT_FOUND; start equal
+ * to target yields that one-node path regardless of node filter.
  *
- * `buffer` holds node ids from start through target. `out_count` is required
- * and is always set to the required count for a successful path. If capacity
- * is too small, BUFFER_TOO_SMALL is returned and buffer is untouched; buffer
- * may be NULL when capacity is zero for the size query. A NULL buffer with
- * nonzero capacity is INVALID_ARGUMENT. When both endpoints exist but no
- * route survives the filters, NO_PATH is returned and *out_count is zero.
+ * `buffer` holds node ids start through target. `out_count` is required and
+ * always set on success. cap too small -> BUFFER_TOO_SMALL, buffer untouched;
+ * cap 0 with NULL buffer is the size query, NULL with cap > 0 is invalid. No
+ * admissible route -> NO_PATH with *out_count zero.
  * ------------------------------------------------------------------------ */
 
 /* Returns one admissible path; its hop count is not specified. */

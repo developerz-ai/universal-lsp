@@ -1,0 +1,134 @@
+// Atomic durable replacement using one pinned destination directory.
+#include "persistence.hpp"
+
+#include <cerrno>
+#include <string>
+
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <atomic>
+#endif
+
+namespace graph_lite::internal {
+int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes) {
+#ifdef _WIN32
+    (void)path;
+    (void)bytes;
+    return ENOSYS;
+#else
+    const std::string target(path);
+    const size_t slash = target.find_last_of('/');
+    const std::string parent = slash == std::string::npos ? "."
+                               : slash == 0               ? "/"
+                                                          : target.substr(0, slash);
+    const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
+    if (name.empty() || name == "." || name == "..")
+        return EINVAL;
+    const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (directory < 0)
+        return errno;
+    static std::atomic<unsigned long long> sequence{0};
+    std::string temporary;
+    int staging = -1;
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
+                    std::to_string(sequence.fetch_add(1));
+        if (temporary == name)
+            continue;
+        if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
+            if (errno == EEXIST)
+                continue;
+            break;
+        }
+        staging =
+            ::openat(directory, temporary.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
+        if (staging < 0) {
+            const int error = errno;
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            ::close(directory);
+            return error;
+        }
+
+        struct stat staged_dir {
+        }, destination{};
+
+        if (::fstat(staging, &staged_dir) != 0) {
+            const int error = errno;
+            ::close(staging);
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            ::close(directory);
+            return error;
+        }
+        if (staged_dir.st_uid != ::geteuid() || (staged_dir.st_mode & 0077) != 0) {
+            ::close(staging);
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            ::close(directory);
+            return EPERM;
+        }
+        if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0 &&
+            destination.st_dev == staged_dir.st_dev && destination.st_ino == staged_dir.st_ino) {
+            ::close(staging);
+            staging = -1;
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            continue;
+        }
+        break;
+    }
+    if (staging < 0) {
+        const int error = errno == 0 ? EEXIST : errno;
+        ::close(directory);
+        return error;
+    }
+    int fd = ::openat(staging, "snapshot", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    const bool created = fd >= 0;
+    auto abort = [&](int error) {
+        if (fd >= 0)
+            ::close(fd);
+        if (created)
+            ::unlinkat(staging, "snapshot", 0);
+        ::close(staging);
+        ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+        ::close(directory);
+        return error;
+    };
+    if (fd < 0)
+        return abort(errno);
+
+    struct stat destination {};
+
+    if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0) {
+        if (!S_ISREG(destination.st_mode) || destination.st_uid != ::geteuid() ||
+            (destination.st_mode & 0077) != 0)
+            return abort(EPERM);
+        if (::fchmod(fd, destination.st_mode & 0600) != 0)
+            return abort(errno);
+    } else if (errno != ENOENT) {
+        return abort(errno);
+    }
+    size_t written = 0;
+    while (written < bytes.size()) {
+        const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
+        if (n <= 0)
+            return abort(n == 0 ? EIO : errno);
+        written += static_cast<size_t>(n);
+    }
+    if (::fsync(fd) != 0)
+        return abort(errno);
+    if (::close(fd) != 0) {
+        fd = -1;
+        return abort(errno);
+    }
+    fd = -1;
+    if (::renameat(staging, "snapshot", directory, name.c_str()) != 0)
+        return abort(errno);
+    ::close(staging);
+    ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+    const int result = ::fsync(directory) == 0 ? 0 : errno;
+    ::close(directory);
+    return result;
+#endif
+}
+} // namespace graph_lite::internal

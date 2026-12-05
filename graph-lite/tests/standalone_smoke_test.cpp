@@ -7,11 +7,31 @@
 #include "graph-lite.h"
 
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <string>
 
 namespace {
 
 int failures = 0;
+
+struct TempDirectory {
+    TempDirectory() {
+        std::string pattern =
+            (std::filesystem::temp_directory_path() / "graph_lite_smoke_XXXXXX").string();
+        const char* created = ::mkdtemp(pattern.data());
+        if (!created) {
+            std::fprintf(stderr, "standalone_smoke_test: cannot create temp directory\n");
+            std::exit(2);
+        }
+        path = created;
+    }
+
+    ~TempDirectory() { std::filesystem::remove_all(path); }
+
+    std::string path;
+};
 
 void check(bool cond, const char* what) {
     if (cond) {
@@ -96,6 +116,22 @@ int main() {
     check(graph_lite_remove_node(g, b) == GRAPH_LITE_OK, "remove node b");
     check(graph_lite_node_count(g) == 2, "node count is 2 after removal");
     check(graph_lite_edge_count(g) == 0, "edge count is 0 after cascaded removal");
+
+    // --- v1 persistence through the C ABI ---------------------------------
+    check(graph_lite_format_version() == 1, "v1 format version is pinned");
+    TempDirectory temp;
+    const std::string file_path = (std::filesystem::path(temp.path) / "graph.bin").string();
+    const char* file = file_path.c_str();
+    check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_OK, "save succeeds");
+    graph_lite_graph* loaded = nullptr;
+    check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load succeeds");
+    check(loaded != nullptr, "load publishes a handle only on success");
+    check(graph_lite_node_count(loaded) == 2, "loaded node count matches");
+    rank = 0;
+    check(graph_lite_get_int(loaded, GRAPH_LITE_NODE, a, "rank", &rank) == GRAPH_LITE_OK &&
+              rank == 7,
+          "property survives a save/load");
+    graph_lite_graph_destroy(loaded);
 
     graph_lite_graph_destroy(g);
 

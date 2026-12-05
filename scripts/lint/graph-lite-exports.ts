@@ -50,6 +50,9 @@ const EXPORTED_FUNCTIONS = new Set([
   'graph_lite_traversal_destroy',
   'graph_lite_any_path',
   'graph_lite_shortest_path',
+  'graph_lite_format_version',
+  'graph_lite_save',
+  'graph_lite_load',
 ]);
 
 const EXPORTED_DECLARATION = /\bGRAPH_LITE_API\s+[\s\S]*?\b(graph_lite_[a-z0-9_]+)\s*\(/g;

@@ -5,6 +5,7 @@
 #include "graph-lite.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -20,6 +21,93 @@
 #include <io.h>
 #include <windows.h>
 #endif
+
+namespace {
+int seek_file(FILE* file, uint64_t position) {
+#ifdef _WIN32
+    return _fseeki64(file, static_cast<__int64>(position), SEEK_SET);
+#else
+    return fseeko(file, static_cast<off_t>(position), SEEK_SET);
+#endif
+}
+
+graph_lite_status check_sections(FILE* file, const std::vector<unsigned char>& header,
+                                 uint64_t size, uint64_t* error_offset) {
+    using namespace graph_lite::internal;
+    const auto value = [](const unsigned char* p) {
+        uint64_t result = 0;
+        for (unsigned i = 0; i < 8; ++i)
+            result |= static_cast<uint64_t>(p[i]) << (8 * i);
+        return result;
+    };
+    const auto fail = [&](graph_lite_status status, uint64_t offset) {
+        if (error_offset)
+            *error_offset = offset;
+        return status;
+    };
+    std::array<unsigned char, kFooterBytes> footer{};
+    if (seek_file(file, size - kFooterBytes) != 0 ||
+        std::fread(footer.data(), 1, footer.size(), file) != footer.size())
+        return fail(GRAPH_LITE_ERR_IO, size - kFooterBytes);
+    if (seek_file(file, kHeaderBytes) != 0)
+        return fail(GRAPH_LITE_ERR_IO, kHeaderBytes);
+    unsigned char buffer[8192];
+    uint64_t start = kHeaderBytes;
+    unsigned index = 0;
+    for (const auto& section : {std::pair{kNodeCountOffset, kNodeRecordBytes},
+                                std::pair{kEdgeCountOffset, kEdgeRecordBytes},
+                                std::pair{kPropertyCountOffset, kPropertyRecordBytes},
+                                std::pair{kStringBytesOffset, size_t{1}}}) {
+        const uint64_t length = value(header.data() + section.first) * section.second;
+        uint64_t hash = 14695981039346656037ULL;
+        for (uint64_t pos = 0; pos < length;) {
+            const size_t n = static_cast<size_t>(std::min<uint64_t>(sizeof(buffer), length - pos));
+            if (std::fread(buffer, 1, n, file) != n)
+                return fail(GRAPH_LITE_ERR_IO, start + pos);
+            for (size_t i = 0; i < n; ++i)
+                hash = (hash ^ buffer[i]) * 1099511628211ULL;
+            pos += n;
+        }
+        const uint64_t expected = value(footer.data() + 16 + 8 * index++);
+        if (hash != expected) {
+            constexpr uint64_t inverse = 14886173955864302971ULL;
+            uint64_t state = expected;
+            for (uint64_t end = length; end > 0;) {
+                const size_t n = static_cast<size_t>(std::min<uint64_t>(sizeof(buffer), end));
+                const uint64_t begin = end - n;
+                if (seek_file(file, start + begin) != 0 || std::fread(buffer, 1, n, file) != n)
+                    return fail(GRAPH_LITE_ERR_IO, start + begin);
+                for (size_t i = n; i-- > 0;) {
+                    hash = (hash * inverse) ^ buffer[i];
+                    const uint64_t candidate = hash ^ (state * inverse);
+                    if (candidate <= 255 && candidate != buffer[i])
+                        return fail(GRAPH_LITE_ERR_CORRUPT, start + begin + i);
+                    state = (state * inverse) ^ buffer[i];
+                }
+                end = begin;
+            }
+            return fail(GRAPH_LITE_ERR_CORRUPT, start);
+        }
+        start += length;
+    }
+    if (seek_file(file, 0) != 0)
+        return fail(GRAPH_LITE_ERR_IO, 0);
+    uint64_t hash = 14695981039346656037ULL;
+    for (uint64_t pos = 0; pos < size - 8;) {
+        const size_t n = static_cast<size_t>(std::min<uint64_t>(sizeof(buffer), size - 8 - pos));
+        if (std::fread(buffer, 1, n, file) != n)
+            return fail(GRAPH_LITE_ERR_IO, pos);
+        for (size_t i = 0; i < n; ++i)
+            hash = (hash ^ buffer[i]) * 1099511628211ULL;
+        pos += n;
+    }
+    if (hash != value(footer.data() + kFooterBytes - 8))
+        return fail(GRAPH_LITE_ERR_CORRUPT, size - 8);
+    if (seek_file(file, kHeaderBytes) != 0)
+        return fail(GRAPH_LITE_ERR_IO, kHeaderBytes);
+    return GRAPH_LITE_OK;
+}
+} // namespace
 
 extern "C" {
 
@@ -141,6 +229,19 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                 std::fread(buffer, 1, graph_lite::internal::kHeaderBytes - 10, file.get());
             bytes.insert(bytes.end(), buffer, buffer + n);
             if (n == graph_lite::internal::kHeaderBytes - 10) {
+                using namespace graph_lite::internal;
+                if (bytes[kFlagsOffset] != kChecksumFlag || bytes[kFlagsOffset + 1] != 0) {
+                    if (error_offset)
+                        *error_offset = kFlagsOffset;
+                    return GRAPH_LITE_ERR_CORRUPT;
+                }
+                for (size_t i = kReservedOffset; i < kReservedOffset + 4; ++i) {
+                    if (bytes[i] != 0) {
+                        if (error_offset)
+                            *error_offset = i;
+                        return GRAPH_LITE_ERR_CORRUPT;
+                    }
+                }
                 uint64_t declared = 0;
                 uint64_t header_hash = 0;
                 for (unsigned i = 0; i < 8; ++i)
@@ -159,7 +260,6 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                                             : graph_lite::internal::kTotalSizeOffset;
                     return GRAPH_LITE_ERR_CORRUPT;
                 }
-                using namespace graph_lite::internal;
                 if (declared < kMinFileBytes)
                     return decode(bytes, out, error_offset);
                 uint64_t remaining = declared - kMinFileBytes;
@@ -182,6 +282,9 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                         *error_offset = kStringBytesOffset;
                     return GRAPH_LITE_ERR_CORRUPT;
                 }
+                const auto verified = check_sections(file.get(), bytes, file_size, error_offset);
+                if (verified != GRAPH_LITE_OK)
+                    return verified;
             }
         }
         while (bytes.size() < file_size) {

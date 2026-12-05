@@ -103,6 +103,23 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
             ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
             return EPERM;
         }
+#ifdef __APPLE__
+        // Mode bits do not restrict a macOS extended ACL. Refuse inherited
+        // entries rather than clearing them after another user could enter.
+        acl_t acl = ::acl_get_fd_np(staging, ACL_TYPE_EXTENDED);
+        if (acl != nullptr) {
+            ::acl_free(acl);
+            ::close(staging);
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            return EPERM;
+        }
+        if (errno != ENOENT) {
+            const int error = errno;
+            ::close(staging);
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            return error;
+        }
+#endif
         if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0 &&
             destination.st_dev == staged_dir.st_dev && destination.st_ino == staged_dir.st_ino) {
             ::close(staging);

@@ -1,12 +1,25 @@
-// Atomic durable replacement using one pinned destination directory.
+// Publish a complete snapshot with one same-directory rename.
+#ifdef _WIN32
+// Request the Windows 10 handle-based rename flags from the SDK.
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000002
+#endif
+#endif
+
 #include "persistence.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -18,15 +31,105 @@
 #include <sys/syscall.h>
 #endif
 
-#include <atomic>
 #endif
 
+#include <atomic>
+
 namespace graph_lite::internal {
+namespace {
+template <class Char>
+bool valid_basename(std::basic_string_view<Char> name) {
+    if (name.empty() || (name.size() <= 2 && name.find_first_not_of('.') == name.npos))
+        return false;
+    std::string normalized;
+    for (auto c : name) {
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<Char>(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+            normalized += static_cast<char>(c);
+        else if (c != '.' && c != '_' && c != '-')
+            return false;
+    }
+    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+    return !normalized.starts_with("graphlite") &&
+           !(normalized.size() >= 8 && normalized[0] == 'g' &&
+             std::all_of(normalized.begin() + 1, normalized.begin() + 8, hex));
+}
+} // namespace
+
 int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes) {
 #ifdef _WIN32
-    (void)path;
-    (void)bytes;
-    return ENOSYS;
+    // Resolve once so a current-directory change cannot separate staging from publication.
+    const UINT codepage = AreFileApisANSI() ? CP_ACP : CP_OEMCP;
+    const int length = MultiByteToWideChar(codepage, 0, path, -1, nullptr, 0);
+    if (length == 0)
+        return EINVAL;
+    std::wstring input(static_cast<size_t>(length), L'\0');
+    if (!MultiByteToWideChar(codepage, 0, path, -1, input.data(), length))
+        return EINVAL;
+    std::wstring_view supplied(input.c_str());
+    if (supplied.size() >= 2 && supplied[1] == L':')
+        supplied.remove_prefix(2);
+    if (!valid_basename(supplied.substr(supplied.find_last_of(L"/\\") + 1)))
+        return EINVAL;
+    std::wstring absolute(32768, L'\0');
+    wchar_t* basename = nullptr;
+    const DWORD size = GetFullPathNameW(input.c_str(), static_cast<DWORD>(absolute.size()),
+                                        absolute.data(), &basename);
+    if (size == 0 || size >= absolute.size() || !basename || absolute.starts_with(L"\\\\.\\") ||
+        !valid_basename(std::wstring_view(basename)))
+        return EINVAL;
+    const std::wstring parent(absolute.data(), static_cast<size_t>(basename - absolute.data()));
+    const DWORD name_bytes = size * sizeof(wchar_t);
+    std::vector<unsigned char> storage(sizeof(FILE_RENAME_INFO) + name_bytes);
+    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
+    rename->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+    rename->RootDirectory = nullptr;
+    rename->FileNameLength = name_bytes;
+    std::copy_n(absolute.data(), size, rename->FileName);
+
+    static std::atomic<unsigned long long> sequence{0};
+    HANDLE file = INVALID_HANDLE_VALUE;
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        char suffix[16];
+        std::snprintf(suffix, sizeof(suffix), "G%07X",
+                      static_cast<unsigned>(
+                          (GetCurrentProcessId() * 131ULL + sequence.fetch_add(1)) & 0x0fffffff));
+        std::wstring temporary = parent;
+        temporary.append(suffix, suffix + 8);
+        // A load or another save can open the published name before our CloseHandle.
+        file = CreateFileW(temporary.c_str(), GENERIC_WRITE | DELETE,
+                           FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file != INVALID_HANDLE_VALUE)
+            break;
+        if (GetLastError() != ERROR_FILE_EXISTS)
+            return EIO;
+    }
+    if (file == INVALID_HANDLE_VALUE)
+        return EEXIST;
+    const auto abort = [file] {
+        FILE_DISPOSITION_INFO disposition{TRUE};
+        SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition));
+        CloseHandle(file);
+        return EIO;
+    };
+    size_t written = 0;
+    while (written < bytes.size()) {
+        const size_t remaining = bytes.size() - written;
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, MAXDWORD));
+        DWORD count = 0;
+        if (!WriteFile(file, bytes.data() + written, chunk, &count, nullptr) || count == 0)
+            return abort();
+        written += count;
+    }
+    if (!FlushFileBuffers(file))
+        return abort();
+    if (!SetFileInformationByHandle(file, FileRenameInfoEx, rename,
+                                    static_cast<DWORD>(storage.size())))
+        return abort();
+    CloseHandle(file);
+    return 0;
 #else
     const std::string target(path);
     const size_t slash = target.find_last_of('/');
@@ -34,24 +137,7 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
                                : slash == 0               ? "/"
                                                           : target.substr(0, slash);
     const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
-    if (name.empty() || name == "." || name == "..")
-        return EINVAL;
-    // Restrict names to portable ASCII and reserve the staging prefix after
-    // case folding and punctuation removal, before creating any entry.
-    std::string normalized;
-    for (char byte : name) {
-        auto c = static_cast<unsigned char>(byte);
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<unsigned char>(c - 'A' + 'a');
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-            normalized += static_cast<char>(c);
-        else if (c != '.' && c != '_' && c != '-')
-            return EINVAL;
-    }
-    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
-    if (normalized.starts_with("graphlite") ||
-        (normalized.size() >= 8 && normalized[0] == 'g' &&
-         std::all_of(normalized.begin() + 1, normalized.begin() + 8, hex)))
+    if (!valid_basename(std::string_view(name)))
         return EINVAL;
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)

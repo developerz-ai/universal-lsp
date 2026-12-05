@@ -446,11 +446,11 @@ void graph_lite_traversal_destroy(graph_lite_traversal* traversal);
 GRAPH_LITE_API
 uint16_t graph_lite_format_version(void);
 
-/* Writes `g` to `path`. `g` and `path` are required. Returns OK on success,
- * INVALID_ARGUMENT for a null argument, IO for a filesystem failure, or
- * OUT_OF_MEMORY, or UNSUPPORTED on Windows. Basenames accept ASCII letters, digits,
- * '.', '_' and '-' only. Names starting with 'graphlite' after removing punctuation
- * and folding ASCII case, or 'g' and seven hex digits likewise normalized, return IO. */
+/* Creates or replaces `path` with `g`. Returns OK on success,
+ * INVALID_ARGUMENT for a null graph or a null or empty path, IO for a filesystem failure
+ * (including a denied replacement on Windows), or OUT_OF_MEMORY. Basenames accept
+ * ASCII letters, digits, '.', '_' and '-' only. After removing punctuation and folding
+ * ASCII case, names starting with 'graphlite' or with 'g' and seven hex digits return IO. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
                                   uint64_t* error_offset);

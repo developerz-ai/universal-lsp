@@ -26,7 +26,7 @@ struct TempDirectory {
                 ("graph_lite_smoke_" + std::to_string(random()) + "_" + std::to_string(random()));
             std::error_code error;
             if (std::filesystem::create_directory(candidate, error)) {
-                path = candidate.string();
+                path = candidate;
                 return;
             }
             if (error && error != std::errc::file_exists)
@@ -36,9 +36,12 @@ struct TempDirectory {
         std::exit(2);
     }
 
-    ~TempDirectory() { std::filesystem::remove_all(path); }
+    ~TempDirectory() {
+        std::error_code ignored;
+        std::filesystem::remove_all(path, ignored);
+    }
 
-    std::string path;
+    std::filesystem::path path;
 };
 
 void check(bool cond, const char* what) {
@@ -128,12 +131,8 @@ int main() {
     // --- v1 persistence through the C ABI ---------------------------------
     check(graph_lite_format_version() == 1, "v1 format version is pinned");
     TempDirectory temp;
-    const std::string file_path = (std::filesystem::path(temp.path) / "graph.bin").string();
+    const std::string file_path = (temp.path / "graph.bin").string();
     const char* file = file_path.c_str();
-#ifdef _WIN32
-    check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_ERR_UNSUPPORTED,
-          "save is unsupported on Windows");
-#else
     check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_OK, "save succeeds");
     graph_lite_graph* loaded = nullptr;
     check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load succeeds");
@@ -144,7 +143,16 @@ int main() {
               rank == 7,
           "property survives a save/load");
     graph_lite_graph_destroy(loaded);
-#endif
+
+    graph_lite_graph* empty = nullptr;
+    check(graph_lite_graph_create(&empty) == GRAPH_LITE_OK, "create empty replacement graph");
+    check(graph_lite_save(empty, file, nullptr) == GRAPH_LITE_OK, "replacement save succeeds");
+    loaded = nullptr;
+    check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load replacement succeeds");
+    check(loaded != nullptr && graph_lite_node_count(loaded) == 0,
+          "replacement publishes the complete new state");
+    graph_lite_graph_destroy(loaded);
+    graph_lite_graph_destroy(empty);
 
     graph_lite_graph_destroy(g);
 

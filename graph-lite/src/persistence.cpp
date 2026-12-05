@@ -163,11 +163,6 @@ graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
             *error_offset = 0;
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     }
-#ifdef _WIN32
-    if (error_offset)
-        *error_offset = 0;
-    return GRAPH_LITE_ERR_UNSUPPORTED;
-#else
     try {
         const std::vector<unsigned char> bytes = graph_lite::internal::encode(*g);
         const int error = graph_lite::internal::replace_file_atomically(path, bytes);
@@ -184,7 +179,6 @@ graph_lite_status graph_lite_save(const graph_lite_graph* g, const char* path,
             *error_offset = 0;
         return GRAPH_LITE_ERR_OUT_OF_MEMORY;
     }
-#endif
 }
 
 graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,

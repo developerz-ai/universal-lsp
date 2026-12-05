@@ -149,6 +149,23 @@ TEST(GraphLitePersistence, NonemptySectionChecksumReportsFooterByte) {
     }
 }
 
+TEST(GraphLitePersistence, FileChecksumReportsFooterByte) {
+    TempFile file("file-checksum.bin");
+    const auto original = read_file(fixture_path());
+    ASSERT_GT(original.size(), 120u);
+    for (size_t byte = 0; byte < 8; ++byte) {
+        auto bytes = original;
+        const size_t damaged = bytes.size() - 8 + byte;
+        bytes[damaged] ^= 1;
+        write_file(file.path, bytes);
+        uint64_t offset = 0;
+        graph_lite_graph* graph = nullptr;
+        EXPECT_EQ(graph_lite_load(file.path.c_str(), &graph, &offset), GRAPH_LITE_ERR_CORRUPT);
+        EXPECT_EQ(offset, damaged) << "byte " << byte;
+        EXPECT_EQ(graph, nullptr);
+    }
+}
+
 #ifndef _WIN32
 TEST(GraphLitePersistence, RejectsOversizedImageBeforeReplacement) {
     TempFile file("limit.bin");

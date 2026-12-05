@@ -137,8 +137,13 @@ graph_lite_status check_sections(FILE* file, const std::vector<unsigned char>& h
             hash = (hash ^ buffer[i]) * 1099511628211ULL;
         pos += n;
     }
-    if (hash != value(footer.data() + kFooterBytes - 8))
+    if (hash != value(footer.data() + kFooterBytes - 8)) {
+        for (size_t i = 0; i < 8; ++i) {
+            if (footer[kFooterBytes - 8 + i] != static_cast<unsigned char>(hash >> (8 * i)))
+                return fail(GRAPH_LITE_ERR_CORRUPT, size - 8 + i);
+        }
         return fail(GRAPH_LITE_ERR_CORRUPT, size - 8);
+    }
     if (seek_file(file, kHeaderBytes) != 0)
         return fail(GRAPH_LITE_ERR_IO, kHeaderBytes);
     return GRAPH_LITE_OK;

@@ -113,6 +113,25 @@ graph_lite_status Store::node_add(uint64_t type, graph_lite_id* out_id) {
     return GRAPH_LITE_OK;
 }
 
+graph_lite_status Store::restore_node(graph_lite_id id, uint64_t type) {
+    if (id == 0 || has_node(id))
+        return GRAPH_LITE_ERR_CORRUPT;
+    const graph_lite_id previous = next_node_id_;
+    next_node_id_ = id;
+    graph_lite_id issued = 0;
+    const graph_lite_status status = node_add(type, &issued);
+    if (status != GRAPH_LITE_OK)
+        next_node_id_ = previous;
+    return status;
+}
+
+void Store::reserve_ids(graph_lite_id next_node, graph_lite_id next_edge) {
+    if (next_node > next_node_id_)
+        next_node_id_ = next_node;
+    if (next_edge > next_edge_id_)
+        next_edge_id_ = next_edge;
+}
+
 graph_lite_status Store::node_remove(graph_lite_id id) {
     const auto it = node_index_.find(id);
     if (it == node_index_.end())
@@ -217,6 +236,19 @@ graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t
     next_edge_id_ = rec.id + 1; // issued only once both directions point at it
     *out_id = rec.id;
     return GRAPH_LITE_OK;
+}
+
+graph_lite_status Store::restore_edge(graph_lite_id id, graph_lite_id from, graph_lite_id to,
+                                      uint64_t type) {
+    if (id == 0 || has_edge(id))
+        return GRAPH_LITE_ERR_CORRUPT;
+    const graph_lite_id previous = next_edge_id_;
+    next_edge_id_ = id;
+    graph_lite_id issued = 0;
+    const graph_lite_status status = edge_add(from, to, type, &issued);
+    if (status != GRAPH_LITE_OK)
+        next_edge_id_ = previous;
+    return status;
 }
 
 graph_lite_status Store::edge_remove(graph_lite_id id) {

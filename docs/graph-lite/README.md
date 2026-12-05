@@ -13,8 +13,8 @@ not, because C++ has no stable ABI across compilers or standard library versions
 > the C ABI: stable, never-reused ids, contiguous forward and reverse adjacency
 > (see [benchmark.md](benchmark.md)), typed properties, and native BFS/DFS
 > traversal, plus direction-aware filtered any-path and unweighted shortest-path
-> queries. Persistence described below remains design. Design docs date from
-> 2026-08.
+> queries. Persistence v1 ships: a pinned on-disk format, checked on load and
+> replaced atomically. Design docs date from 2026-08.
 
 ## Why it exists
 

@@ -38,6 +38,11 @@ ulsp_add_test(graph_lite_persistence_test
     LINK    graph-lite::graph-lite)
 target_compile_definitions(graph_lite_persistence_test PRIVATE
     GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
+ulsp_add_test(graph_lite_persistence_load_test
+    SOURCES persistence_load_test.cpp
+    LINK graph-lite::graph-lite)
+target_compile_definitions(graph_lite_persistence_load_test PRIVATE
+    GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     add_library(graph_lite_failure_injection SHARED persistence_failure_injection.cpp)
@@ -50,6 +55,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         GRAPH_LITE_FAILURE_INJECTION="$<TARGET_FILE:graph_lite_failure_injection>")
 endif()
 
+if(NOT WIN32)
 # Build the same encoder with a small offset ceiling to exercise the complete
 # save failure path without allocating several gigabytes in the test runner.
 get_target_property(graph_lite_test_sources graph-lite SOURCES)
@@ -62,3 +68,4 @@ target_compile_definitions(graph_lite_small_offsets PRIVATE GRAPH_LITE_BUILD GRA
 target_link_libraries(graph_lite_small_offsets PRIVATE ulsp_warnings ulsp_sanitizers)
 ulsp_add_test(graph_lite_offset_save_test SOURCES persistence_offset_save_test.cpp
     LINK graph_lite_small_offsets)
+endif()

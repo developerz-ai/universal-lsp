@@ -130,6 +130,10 @@ int main() {
     TempDirectory temp;
     const std::string file_path = (std::filesystem::path(temp.path) / "graph.bin").string();
     const char* file = file_path.c_str();
+#ifdef _WIN32
+    check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_ERR_UNSUPPORTED,
+          "save is unsupported on Windows");
+#else
     check(graph_lite_save(g, file, nullptr) == GRAPH_LITE_OK, "save succeeds");
     graph_lite_graph* loaded = nullptr;
     check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load succeeds");
@@ -140,6 +144,7 @@ int main() {
               rank == 7,
           "property survives a save/load");
     graph_lite_graph_destroy(loaded);
+#endif
 
     graph_lite_graph_destroy(g);
 

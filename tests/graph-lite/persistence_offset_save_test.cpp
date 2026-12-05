@@ -48,6 +48,16 @@ std::vector<char> read_file(const std::string& path) {
 const char* observed_destination = nullptr;
 bool write_observed = false;
 bool destination_absent_during_write = false;
+bool inspect_staging = false;
+std::string staging_name;
+
+extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
+    using Function = int (*)(int, const char*, mode_t);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "mkdirat"));
+    if (inspect_staging)
+        staging_name = path;
+    return real(dir, path, mode);
+}
 
 extern "C" ssize_t write(int fd, const void* data, size_t size) {
     using Function = ssize_t (*)(int, const void*, size_t);
@@ -90,11 +100,23 @@ TEST(GraphLiteOffsetSave, FailedWriteDoesNotCreateTheDestination) {
     EXPECT_FALSE(std::filesystem::exists(file.path));
 }
 
+TEST(GraphLiteOffsetSave, StagingUsesAnUnambiguousShortName) {
+    TempFile file;
+    GraphPtr graph = make_graph();
+    inspect_staging = true;
+    const auto result = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
+    inspect_staging = false;
+    ASSERT_EQ(result, GRAPH_LITE_OK);
+    ASSERT_EQ(staging_name.size(), 8u);
+    EXPECT_EQ(staging_name[0], 'G');
+    EXPECT_EQ(staging_name.find_first_not_of("0123456789ABCDEF", 1), std::string::npos);
+}
+
 TEST(GraphLiteOffsetSave, RejectsReservedStagingDestinationsBeforeCreatingEntries) {
     TempFile file;
     GraphPtr graph = make_graph();
     for (const char* name :
-         {".graph-lite-123-0", ".GRAPH-LITE-123-0", ".graph-\xc2\xadlite-123-0"}) {
+         {".graph-lite-123-0", ".GRAPH-LITE-123-0", ".graph-\xc2\xadlite-123-0", "g123ABCD"}) {
         SCOPED_TRACE(name);
         const auto path = (std::filesystem::path(file.directory) / name).string();
         EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_ERR_IO);

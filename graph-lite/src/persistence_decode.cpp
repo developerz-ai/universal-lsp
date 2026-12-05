@@ -84,10 +84,12 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
         if (bytes[offset] != 0)
             return fail(GRAPH_LITE_ERR_CORRUPT, offset, error_offset, size);
 
-    if (get64(bytes, kTotalSizeOffset) != size)
-        return fail(GRAPH_LITE_ERR_CORRUPT, kTotalSizeOffset, error_offset, size);
     if (get64(bytes, kHeaderHashOffset) != hash_bytes(bytes.data(), kHeaderHashOffset))
         return fail(GRAPH_LITE_ERR_CORRUPT, kHeaderHashOffset, error_offset, size);
+    if (get64(bytes, kTotalSizeOffset) != size)
+        return fail(GRAPH_LITE_ERR_CORRUPT,
+                    get64(bytes, kTotalSizeOffset) > size ? size : kTotalSizeOffset, error_offset,
+                    size);
 
     const uint64_t node_count = get64(bytes, kNodeCountOffset);
     const uint64_t edge_count = get64(bytes, kEdgeCountOffset);

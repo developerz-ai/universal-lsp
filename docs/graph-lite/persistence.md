@@ -91,8 +91,10 @@ wrong answer has not, and the caller will build on it. So:
   the destination with one rename, then flushes the destination directory. A failure
   before rename leaves the old file intact. Destination basenames accept only ASCII
   letters, digits, `.`, `_` and `-`. Names beginning with `graphlite` after removing
-  punctuation and folding ASCII case are reserved for staging and return `GRAPH_LITE_ERR_IO`.
-  This excludes staging aliases before any entry is created. Filesystem aliases of the staging
+  punctuation and folding ASCII case, and names beginning with `g` followed by seven
+  hexadecimal digits after the same normalization, are reserved and return `GRAPH_LITE_ERR_IO`.
+  Staging directories use only eight-character DOS-compatible names, so VFAT does not
+  create an alternative short alias for them. Filesystem aliases of the staging
   directory are detected before any file bytes are written. A directory open failure leaves the old file intact. A sync
   failure after rename reports an error but can leave the complete new file visible
   without confirmed durability. Existing destinations with group or other access,

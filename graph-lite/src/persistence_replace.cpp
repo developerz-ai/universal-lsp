@@ -1,13 +1,18 @@
 // Atomic durable replacement using one pinned destination directory.
 #include "persistence.hpp"
 
+#include <algorithm>
 #include <cerrno>
+#include <cstdio>
 #include <string>
 
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#ifdef __APPLE__
+#include <sys/acl.h>
+#endif
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/syscall.h>
@@ -43,7 +48,10 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         else if (c != '.' && c != '_' && c != '-')
             return EINVAL;
     }
-    if (normalized.starts_with("graphlite"))
+    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+    if (normalized.starts_with("graphlite") ||
+        (normalized.size() >= 8 && normalized[0] == 'g' &&
+         std::all_of(normalized.begin() + 1, normalized.begin() + 8, hex)))
         return EINVAL;
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)
@@ -62,8 +70,12 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     std::string temporary;
     int staging = -1;
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
-        temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
-                    std::to_string(sequence.fetch_add(1));
+        char short_name[9];
+        std::snprintf(short_name, sizeof(short_name), "G%07X",
+                      static_cast<unsigned>((static_cast<unsigned long long>(::getpid()) * 131 +
+                                             sequence.fetch_add(1)) &
+                                            0x0fffffff));
+        temporary = short_name;
         if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
             if (errno == EEXIST)
                 continue;
@@ -117,6 +129,11 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     };
     if (fd < 0)
         return abort(errno);
+
+#ifdef __APPLE__
+    if (::acl_delete_fd_np(fd, ACL_TYPE_EXTENDED) != 0 && errno != ENOENT)
+        return abort(errno);
+#endif
 
     struct stat destination {};
 

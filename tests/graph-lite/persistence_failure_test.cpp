@@ -303,7 +303,7 @@ TEST(GraphLitePersistence, InterruptedCreationDoesNotCreateDestination) {
     const pid_t child = ::fork();
     ASSERT_GE(child, 0);
     if (child == 0) {
-        const std::string path = file.directory + "/snapshot.bin";
+        const std::string path = file.directory + "/GRAPH-LI";
         ::setenv("GRAPH_LITE_TEST_FAILURE", "interrupt_creation", 1);
         ::setenv("LD_PRELOAD", injection_preload().c_str(), 1);
         ::setenv("GRAPH_LITE_TEST_CHILD_PATH", path.c_str(), 1);
@@ -315,7 +315,7 @@ TEST(GraphLitePersistence, InterruptedCreationDoesNotCreateDestination) {
     ASSERT_EQ(::waitpid(child, &status, 0), child);
     ASSERT_TRUE(WIFEXITED(status));
     ASSERT_EQ(WEXITSTATUS(status), 42);
-    const std::string path = file.directory + "/snapshot.bin";
+    const std::string path = file.directory + "/GRAPH-LI";
     EXPECT_FALSE(std::filesystem::exists(path));
     GraphPtr graph = populated();
     EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
@@ -338,15 +338,13 @@ TEST(GraphLitePersistence, InterruptedCreationDoesNotCreateCaseFoldedDestination
     ASSERT_EQ(::waitpid(child, &status, 0), child);
     ASSERT_TRUE(WIFEXITED(status));
     ASSERT_EQ(WEXITSTATUS(status), 42);
-    const std::string collision = file.directory + "/.graph-lite-" + std::to_string(child) + "-0";
-    ASSERT_TRUE(std::filesystem::is_directory(collision));
+    std::string collision;
+    for (const auto& entry : std::filesystem::directory_iterator(file.directory))
+        if (entry.is_directory())
+            collision = entry.path().string();
+    ASSERT_FALSE(collision.empty());
     GraphPtr graph = populated();
     EXPECT_EQ(graph_lite_save(graph.get(), collision.c_str(), nullptr), GRAPH_LITE_ERR_IO);
-    EXPECT_EQ(
-        graph_lite_save(graph.get(),
-                        (file.directory + "/.GRAPH-LITE-" + std::to_string(child) + "-0").c_str(),
-                        nullptr),
-        GRAPH_LITE_ERR_IO);
 }
 
 TEST(GraphLitePersistence, SaveUsesPinnedDirectoryAfterParentIsMoved) {

@@ -38,6 +38,11 @@ ulsp_add_test(graph_lite_persistence_test
     LINK    graph-lite::graph-lite)
 target_compile_definitions(graph_lite_persistence_test PRIVATE
     GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
+if(WIN32)
+    ulsp_add_test(graph_lite_persistence_windows_test
+        SOURCES persistence_windows_test.cpp
+        LINK graph-lite::graph-lite)
+endif()
 ulsp_add_test(graph_lite_persistence_load_test
     SOURCES persistence_load_test.cpp
     LINK graph-lite::graph-lite)

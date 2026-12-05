@@ -53,7 +53,7 @@ graph_lite_status check_sections(FILE* file, const std::vector<unsigned char>& h
         return fail(GRAPH_LITE_ERR_IO, kHeaderBytes);
     unsigned char buffer[8192];
     uint64_t start = kHeaderBytes;
-    unsigned index = 0;
+    size_t index = 0;
     for (const auto& section : {std::pair{kNodeCountOffset, kNodeRecordBytes},
                                 std::pair{kEdgeCountOffset, kEdgeRecordBytes},
                                 std::pair{kPropertyCountOffset, kPropertyRecordBytes},

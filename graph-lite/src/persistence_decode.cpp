@@ -118,15 +118,13 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
         for (const uint64_t length : {node_count * kNodeRecordBytes, edge_count * kEdgeRecordBytes,
                                       property_count * kPropertyRecordBytes, string_bytes}) {
             const uint64_t expected = get64(bytes, hash_offset);
-            if (hash_bytes(bytes.data() + section, length) != expected) {
-                constexpr uint64_t prime = 1099511628211ULL;
+            uint64_t observed = hash_bytes(bytes.data() + section, length);
+            if (observed != expected) {
                 constexpr uint64_t inverse = 14886173955864302971ULL;
-                std::vector<uint64_t> prefixes(length + 1, 14695981039346656037ULL);
-                for (uint64_t i = 0; i < length; ++i)
-                    prefixes[i + 1] = (prefixes[i] ^ bytes[section + i]) * prime;
                 uint64_t state = expected;
                 for (uint64_t i = length; i-- > 0;) {
-                    const uint64_t candidate = prefixes[i] ^ (state * inverse);
+                    observed = (observed * inverse) ^ bytes[section + i];
+                    const uint64_t candidate = observed ^ (state * inverse);
                     if (candidate <= 255 && candidate != bytes[section + i])
                         return fail(GRAPH_LITE_ERR_CORRUPT, section + i, error_offset, size);
                     state = (state * inverse) ^ bytes[section + i];

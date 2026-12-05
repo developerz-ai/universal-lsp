@@ -68,9 +68,6 @@ points are `graph_lite_save`, `graph_lite_load` and
 `graph_lite_format_version`. A failed load never publishes a partial graph:
 `*out` stays null.
 
-Save reserves destination basenames beginning with `.graph-lite-`, including
-ASCII case variants, for staging files. Such names are rejected with an I/O error.
-
 The optional `uint64_t* error_offset` out parameter names the byte that failed
 validation: the version field for a newer file, the exact damaged byte for a
 single-byte v1 section corruption, the start of a section that
@@ -89,11 +86,10 @@ wrong answer has not, and the caller will build on it. So:
   open, loudly, naming the offset.
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
   A save writes a complete file with its footer into a temporary file in the
-  destination directory, flushes it, replaces the destination with one rename,
-  then flushes the directory. A failure before rename leaves the old file intact.
-  The destination directory is opened once and used for staging, replacement, and
-  synchronization. Staging names equal to the destination name are skipped, so
-  saving to an absent destination cannot create it as a staging file. A directory open failure leaves the old file intact. A sync
+  private staging directory inside the destination directory, flushes it, replaces
+  the destination with one rename, then flushes the destination directory. A failure
+  before rename leaves the old file intact. Filesystem aliases of the staging
+  directory are detected before any file bytes are written. A directory open failure leaves the old file intact. A sync
   failure after rename reports an error but can leave the complete new file visible
   without confirmed durability. Existing destinations with group or other access,
   a different owner, or a non-regular file type are rejected before replacement.

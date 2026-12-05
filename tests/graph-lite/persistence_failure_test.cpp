@@ -4,6 +4,7 @@
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/xattr.h>
@@ -76,6 +77,42 @@ TEST(GraphLitePersistence, IntegrityLocatesMutationsBeforeStructuralChecks) {
         EXPECT_EQ(error_offset, offset);
     }
 }
+
+#if !defined(__SANITIZE_ADDRESS__)
+TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
+    TempFile file("large-corrupt.bin");
+    {
+        GraphPtr graph = make_graph();
+        const auto node = add_node(graph.get(), 1);
+        const std::string value(16 * 1024 * 1024, 'x');
+        ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, node, "key", value.c_str()),
+                  GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    }
+    const auto damaged = std::filesystem::file_size(file.path) - 56 - 100;
+    {
+        std::fstream stream(file.path, std::ios::binary | std::ios::in | std::ios::out);
+        ASSERT_TRUE(stream.good());
+        stream.seekp(static_cast<std::streamoff>(damaged));
+        stream.put('y');
+    }
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        const struct rlimit limit = {96 * 1024 * 1024, 96 * 1024 * 1024};
+        if (::setrlimit(RLIMIT_AS, &limit) != 0)
+            ::_exit(2);
+        graph_lite_graph* raw = nullptr;
+        uint64_t offset = 0;
+        const auto result = graph_lite_load(file.path.c_str(), &raw, &offset);
+        ::_exit(result == GRAPH_LITE_ERR_CORRUPT && raw == nullptr && offset == damaged ? 0 : 1);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+#endif
 
 #ifdef GRAPH_LITE_FAILURE_INJECTION
 TEST(GraphLitePersistence, SaveUsesPinnedDirectoryAfterParentIsMoved) {

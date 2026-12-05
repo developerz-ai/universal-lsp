@@ -27,45 +27,64 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
     if (name.empty() || name == "." || name == "..")
         return EINVAL;
-    // Reserve the staging namespace, including case variants on filesystems
-    // that compare names without regard to ASCII case.
-    const std::string prefix = ".graph-lite-";
-    if (name.size() >= prefix.size()) {
-        bool reserved = true;
-        for (size_t i = 0; i < prefix.size(); ++i) {
-            const int c = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + ('a' - 'A') : name[i];
-            if (c != prefix[i])
-                reserved = false;
-        }
-        if (reserved)
-            return EINVAL;
-    }
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)
         return errno;
-
     static std::atomic<unsigned long long> sequence{0};
     std::string temporary;
-    int fd = -1;
+    int staging = -1;
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
         temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
                     std::to_string(sequence.fetch_add(1));
-        fd = ::openat(directory, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-        if (fd >= 0 || errno != EEXIST)
+        if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
+            if (errno == EEXIST)
+                continue;
             break;
+        }
+        staging = ::openat(directory, temporary.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        if (staging < 0) {
+            const int error = errno;
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            ::close(directory);
+            return error;
+        }
+
+        struct stat staged_dir {
+        }, destination{};
+
+        if (::fstat(staging, &staged_dir) != 0) {
+            const int error = errno;
+            ::close(staging);
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            ::close(directory);
+            return error;
+        }
+        if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0 &&
+            destination.st_dev == staged_dir.st_dev && destination.st_ino == staged_dir.st_ino) {
+            ::close(staging);
+            staging = -1;
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            continue;
+        }
+        break;
     }
-    if (fd < 0) {
-        const int error = errno;
+    if (staging < 0) {
+        const int error = errno == 0 ? EEXIST : errno;
         ::close(directory);
         return error;
     }
+    int fd = ::openat(staging, "snapshot", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
     auto abort = [&](int error) {
         if (fd >= 0)
             ::close(fd);
-        ::unlinkat(directory, temporary.c_str(), 0);
+        ::unlinkat(staging, "snapshot", 0);
+        ::close(staging);
+        ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
         ::close(directory);
         return error;
     };
+    if (fd < 0)
+        return abort(errno);
 
     struct stat destination {};
 
@@ -92,8 +111,10 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return abort(errno);
     }
     fd = -1;
-    if (::renameat(directory, temporary.c_str(), directory, name.c_str()) != 0)
+    if (::renameat(staging, "snapshot", directory, name.c_str()) != 0)
         return abort(errno);
+    ::close(staging);
+    ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
     const int result = ::fsync(directory) == 0 ? 0 : errno;
     ::close(directory);
     return result;

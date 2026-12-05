@@ -18,7 +18,6 @@
 namespace graph_lite::internal {
 
 constexpr uint16_t kFormatVersion = 1;
-constexpr uint16_t kLegacyVersion = 2;
 constexpr uint64_t kHeaderBytes = 64;
 constexpr uint64_t kFooterBytes = 56;
 constexpr uint64_t kMinFileBytes = kHeaderBytes + kFooterBytes;
@@ -56,7 +55,7 @@ inline uint32_t checked_string_offset(uint64_t base, uint64_t relative) {
 // by hand when a golden fixture is audited.
 uint64_t hash_bytes(const unsigned char* data, size_t len);
 
-// Builds the complete v2 byte image, with header hash and trailing file hash.
+// Builds the complete v1 byte image, with header hash and trailing file hash.
 // Throws std::bad_alloc / std::length_error on impossible sizes.
 std::vector<unsigned char> encode(const graph_lite_graph& graph);
 

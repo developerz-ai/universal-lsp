@@ -1,6 +1,6 @@
 # Persistence
 
-> Format version 1 is pinned for writing; version 2 files remain readable. This is the highest-risk
+> Format version 1 is pinned for writing and reading. This is the highest-risk
 > subsystem in the library and gets the most testing investment.
 
 ## The format follows the layout
@@ -55,21 +55,10 @@ checksum flag is a truncated or foreign file and is refused.
 The next IDs preserve allocation history even when the highest issued IDs were
 removed. Each must be nonzero and greater than every live ID of its kind.
 
-## Version 2 byte layout
-
-Version 2 retains the version 1 header, arrays and footer, and inserts an exact
-copy of the complete array and string region immediately before the footer. The
-total size and file hash include this copy. Section hashes are checked before
-structural relationships, and the copy identifies the first differing byte when
-a section hash fails. If the section hash succeeds but its copy differs, the
-copy's byte offset is reported. This doubles the array and string storage and
-does not authenticate maliciously modified data. Multiple simultaneous changes
-or hash collisions can prevent exact localization. Version 1 is the writable
-format: it uses the same header, arrays and 56-byte section-hash footer without
-the copy. When a section hash fails, the decoder locates a single damaged byte
-by trying the eight single-bit repairs against that hash; other damage reports
-the section start. The golden `persistence_v1.bin` fixture pins these bytes.
-Version 2 files remain readable.
+Section hashes are checked before structural relationships. When a section hash
+fails, the decoder can locate a single changed byte by reversing the hash. Other
+damage or hash collisions can prevent exact localization. The golden
+`persistence_v1.bin` fixture pins these bytes. Newer versions are rejected.
 
 ## Public surface and errors
 
@@ -79,9 +68,12 @@ points are `graph_lite_save`, `graph_lite_load` and
 `graph_lite_format_version`. A failed load never publishes a partial graph:
 `*out` stays null.
 
+Save reserves destination basenames beginning with `.graph-lite-`, including
+ASCII case variants, for staging files. Such names are rejected with an I/O error.
+
 The optional `uint64_t* error_offset` out parameter names the byte that failed
 validation: the version field for a newer file, the exact damaged byte for a
-single-byte v1 section or v2 mirror corruption, the start of a section that
+single-byte v1 section corruption, the start of a section that
 cannot be localized exactly, or the first missing byte for a truncated file.
 Status codes
 are the existing `GRAPH_LITE_ERR_VERSION_MISMATCH`, `GRAPH_LITE_ERR_CORRUPT`,

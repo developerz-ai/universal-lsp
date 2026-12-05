@@ -67,7 +67,7 @@ TEST(GraphLitePersistence, IntegrityLocatesMutationsBeforeStructuralChecks) {
          {size_t{72}, size_t{80}, size_t{120}, size_t{146}, size_t{154}, size_t{157}}) {
         SCOPED_TRACE(offset);
         auto damaged = original;
-        damaged[offset] ^= 4;
+        damaged[offset] ^= 3;
         write_file(file.path, damaged);
         graph_lite_graph* raw = nullptr;
         uint64_t error_offset = 0;

@@ -18,6 +18,7 @@
 #include <dlfcn.h>
 #include <fcntl.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -44,6 +45,25 @@ std::vector<char> read_file(const std::string& path) {
 } // namespace
 
 #if defined(__linux__)
+const char* observed_destination = nullptr;
+bool write_observed = false;
+bool destination_absent_during_write = false;
+
+extern "C" ssize_t write(int fd, const void* data, size_t size) {
+    using Function = ssize_t (*)(int, const void*, size_t);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "write"));
+    if (observed_destination) {
+        struct stat info {};
+
+        write_observed = true;
+        destination_absent_during_write =
+            ::lstat(observed_destination, &info) == -1 && errno == ENOENT;
+        errno = EIO;
+        return -1;
+    }
+    return real(fd, data, size);
+}
+
 // Simulate a staging name that collides with the destination basename. The
 // sequence must skip it: creating the destination as a staging file would
 // expose partial bytes and delete them if the write failed.
@@ -71,7 +91,9 @@ extern "C" int openat(int dir, const char* path, int flags, ...) {
 
 TEST(GraphLiteOffsetSave, CollisionStagingNameDoesNotCreateTheDestination) {
     TempFile file;
-    const std::string staging = (std::filesystem::path(file.directory) / "collide").string();
+    const std::string staging = (std::filesystem::path(file.directory) /
+                                 (".graph-lite-" + std::to_string(::getpid()) + "-0"))
+                                    .string();
     setenv("GRAPH_LITE_TEST_STAGING_COLLISION", "1", 1);
 
     struct Reset {
@@ -80,15 +102,25 @@ TEST(GraphLiteOffsetSave, CollisionStagingNameDoesNotCreateTheDestination) {
 
     GraphPtr graph = make_graph();
     add_node(graph.get(), 1);
-    ASSERT_EQ(graph_lite_save(graph.get(), staging.c_str(), nullptr), GRAPH_LITE_OK);
-    EXPECT_GT(collision_staging_retries, 0)
-        << "the first staging candidate must be occupied so a second is used";
+    observed_destination = staging.c_str();
+    const auto collision_result = graph_lite_save(graph.get(), staging.c_str(), nullptr);
+    observed_destination = nullptr;
+    ASSERT_EQ(collision_result, GRAPH_LITE_ERR_IO);
+    EXPECT_FALSE(write_observed);
+    EXPECT_FALSE(std::filesystem::exists(staging));
+    const std::string variant = (std::filesystem::path(file.directory) /
+                                 (".GRAPH-LITE-" + std::to_string(::getpid()) + "-0"))
+                                    .string();
+    EXPECT_EQ(graph_lite_save(graph.get(), variant.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_FALSE(std::filesystem::exists(variant));
 
-    uint64_t offset = 0;
-    graph_lite_graph* loaded = nullptr;
-    ASSERT_EQ(graph_lite_load(staging.c_str(), &loaded, &offset), GRAPH_LITE_OK);
-    GraphPtr result(loaded);
-    EXPECT_GT(offset, 0u);
+    observed_destination = file.path.c_str();
+    const auto result = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
+    observed_destination = nullptr;
+    EXPECT_EQ(result, GRAPH_LITE_ERR_IO);
+    EXPECT_TRUE(write_observed);
+    EXPECT_TRUE(destination_absent_during_write);
+    EXPECT_FALSE(std::filesystem::exists(file.path));
 }
 #endif
 

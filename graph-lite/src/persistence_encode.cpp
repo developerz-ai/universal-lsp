@@ -1,4 +1,4 @@
-// v2 writer. Builds the whole image in memory, then hands it to the atomic
+// v1 writer. Builds the whole image in memory, then hands it to the atomic
 // replacement helper. Every integer write is explicit little-endian: no struct
 // is memcpy'd to disk, so the layout is identical on every host.
 #include "persistence.hpp"

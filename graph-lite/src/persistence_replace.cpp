@@ -27,6 +27,19 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
     if (name.empty() || name == "." || name == "..")
         return EINVAL;
+    // Reserve the staging namespace, including case variants on filesystems
+    // that compare names without regard to ASCII case.
+    const std::string prefix = ".graph-lite-";
+    if (name.size() >= prefix.size()) {
+        bool reserved = true;
+        for (size_t i = 0; i < prefix.size(); ++i) {
+            const char c = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + ('a' - 'A') : name[i];
+            if (c != prefix[i])
+                reserved = false;
+        }
+        if (reserved)
+            return EINVAL;
+    }
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)
         return errno;
@@ -37,10 +50,6 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
         temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
                     std::to_string(sequence.fetch_add(1));
-        // Never stage under the destination name itself: that would expose
-        // partial bytes at the destination and delete them on a write failure.
-        if (temporary == name)
-            continue;
         fd = ::openat(directory, temporary.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
         if (fd >= 0 || errno != EEXIST)
             break;

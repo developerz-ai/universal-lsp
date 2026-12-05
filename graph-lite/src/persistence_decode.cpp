@@ -69,7 +69,7 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
             return fail(GRAPH_LITE_ERR_CORRUPT, kNamespaceOffset + i, error_offset, size);
     }
     const uint16_t version = get16(bytes, kVersionOffset);
-    if (version != 1 && version != kFormatVersion)
+    if (version != kFormatVersion)
         return fail(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset, error_offset, size);
 
     if (size < kMinFileBytes)
@@ -107,14 +107,11 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
     if (!region_fits(pool_base, string_bytes, size - kFooterBytes))
         return fail(GRAPH_LITE_ERR_CORRUPT, kStringBytesOffset, error_offset, size);
     const uint64_t body_end = pool_base + string_bytes;
-    const uint64_t body_size = body_end - kHeaderBytes;
-    if (version == 1 ? body_end != size - kFooterBytes
-                     : body_size != size - kFooterBytes - body_end)
+    if (body_end != size - kFooterBytes)
         return fail(GRAPH_LITE_ERR_CORRUPT, kStringBytesOffset, error_offset, size);
 
     // Each section carries an FNV-1a hash in the footer. A single-byte
-    // mutation is located by trying the eight single-bit repairs on a scratch
-    // copy and keeping the one that reproduces the stored hash.
+    // mutation is located by reversing the hash and comparing prefix states.
     {
         uint64_t section = kHeaderBytes;
         uint64_t hash_offset = size - kFooterBytes + 16;
@@ -122,18 +119,17 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
                                       property_count * kPropertyRecordBytes, string_bytes}) {
             const uint64_t expected = get64(bytes, hash_offset);
             if (hash_bytes(bytes.data() + section, length) != expected) {
-                const auto start = static_cast<std::ptrdiff_t>(section);
-                const auto span = static_cast<std::ptrdiff_t>(length);
-                std::vector<unsigned char> probe(bytes.begin() + start,
-                                                 bytes.begin() + start + span);
-                for (uint64_t i = 0; i < length; ++i) {
-                    const unsigned char original = probe[i];
-                    for (unsigned bit = 0; bit < 8; ++bit) {
-                        probe[i] = static_cast<unsigned char>(original ^ (1u << bit));
-                        if (hash_bytes(probe.data(), length) == expected)
-                            return fail(GRAPH_LITE_ERR_CORRUPT, section + i, error_offset, size);
-                    }
-                    probe[i] = original;
+                constexpr uint64_t prime = 1099511628211ULL;
+                constexpr uint64_t inverse = 14886173955864302971ULL;
+                std::vector<uint64_t> prefixes(length + 1, 14695981039346656037ULL);
+                for (uint64_t i = 0; i < length; ++i)
+                    prefixes[i + 1] = (prefixes[i] ^ bytes[section + i]) * prime;
+                uint64_t state = expected;
+                for (uint64_t i = length; i-- > 0;) {
+                    const uint64_t candidate = prefixes[i] ^ (state * inverse);
+                    if (candidate <= 255 && candidate != bytes[section + i])
+                        return fail(GRAPH_LITE_ERR_CORRUPT, section + i, error_offset, size);
+                    state = (state * inverse) ^ bytes[section + i];
                 }
                 return fail(GRAPH_LITE_ERR_CORRUPT, section, error_offset, size);
             }

@@ -187,10 +187,7 @@ TEST(GraphLitePersistence, SavedBytesExactlyMatchGoldenFixture) {
 TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
     TempFile file("newer.bin");
     auto bytes = read_file(fixture_path().c_str());
-    ASSERT_GE(bytes.size(), 72u);
-    // A complete file with a newer version must be refused on the version
-    // field alone, before any array is interpreted.
-    bytes[8] = 3;
+    bytes[8] = 2;
     write_file(file.path, bytes);
     graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
     uint64_t offset = 999;
@@ -216,14 +213,17 @@ TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
     TempFile file("large-newer.bin");
     auto bytes = read_file(fixture_path());
     bytes.resize(64);
-    bytes[8] = 3;
-    write_file(file.path, bytes);
-    std::filesystem::resize_file(file.path, uint64_t{1} << 40);
-    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_VERSION_MISMATCH);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, 8u);
+    for (int version : {2, 3}) {
+        bytes[8] = static_cast<unsigned char>(version);
+        write_file(file.path, bytes);
+        std::filesystem::resize_file(file.path, uint64_t{1} << 40);
+        graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+        uint64_t offset = 0;
+        EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset),
+                  GRAPH_LITE_ERR_VERSION_MISMATCH);
+        EXPECT_EQ(raw, nullptr);
+        EXPECT_EQ(offset, 8u);
+    }
 }
 
 TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {

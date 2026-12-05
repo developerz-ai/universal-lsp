@@ -43,7 +43,7 @@ The arrays follow the header in this order, each record packed with no padding:
 | edges   | id `u64`, from `u64`, to `u64`, tag `u64` (32 bytes)                                                                                                                        |
 | props   | owner kind `u8` (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), owner id `u64`, key offset `u32`, reserved `u32` (zero), value slot `u64` (26 bytes) |
 | strings | counted bytes; keys and string values are NUL-terminated slices in property order, with each key followed by its string value if any, without sharing or unused bytes       |
-| footer  | next node id `u64`, next edge id `u64`, four `u64` FNV-1a hashes, then a file hash `u64` over all preceding bytes (56 bytes)                                                                                                                          |
+| footer  | next node id `u64`, next edge id `u64`, four `u64` FNV-1a hashes, then a file hash `u64` over all preceding bytes (56 bytes)                                                |
 
 Counts and offsets are validated against the actual file length before any
 record is read. For string values, the value slot is an absolute `u32` offset into the string

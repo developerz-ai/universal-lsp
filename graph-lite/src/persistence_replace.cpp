@@ -33,7 +33,7 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     if (name.size() >= prefix.size()) {
         bool reserved = true;
         for (size_t i = 0; i < prefix.size(); ++i) {
-            const char c = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + ('a' - 'A') : name[i];
+            const int c = name[i] >= 'A' && name[i] <= 'Z' ? name[i] + ('a' - 'A') : name[i];
             if (c != prefix[i])
                 reserved = false;
         }

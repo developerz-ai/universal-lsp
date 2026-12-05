@@ -69,6 +69,7 @@ points are `graph_lite_save`, `graph_lite_load` and
 `*out` stays null.
 
 Loading is limited to files of at most 256 MiB before section checksums are scanned.
+Saving also refuses images larger than 256 MiB before replacing the destination.
 Larger files return `GRAPH_LITE_ERR_OUT_OF_MEMORY` with `error_offset` set to the
 total size field (offset 16). This bounds work on untrusted files as well as memory use.
 
@@ -103,6 +104,10 @@ wrong answer has not, and the caller will build on it. So:
   failure after rename reports an error but can leave the complete new file visible
   without confirmed durability. Existing destinations with group or other access,
   a different owner, or a non-regular file type are rejected before replacement.
+  The destination directory must be owned by the caller and not writable by group
+  or others, including when creating a new file. On macOS, extended ACLs on the
+  directory or existing destination are refused, and full device flushes are
+  required for both the staged file and the destination directory.
 - **A file is either the old state or the new state.** Never a third thing.
 
 ## Testing investment

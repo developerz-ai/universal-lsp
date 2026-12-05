@@ -1,5 +1,7 @@
 #include "graph-lite.h"
 
+#include "model_test_support.h"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -148,6 +150,20 @@ TEST(GraphLitePersistence, NonemptySectionChecksumReportsFooterByte) {
 }
 
 #ifndef _WIN32
+TEST(GraphLitePersistence, RejectsOversizedImageBeforeReplacement) {
+    TempFile file("limit.bin");
+    GraphPtr graph = make_graph();
+    const auto node = add_node(graph.get(), 1);
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto before = read_file(file.path);
+    const std::string value(256ULL * 1024 * 1024, 'x');
+    ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, node, "k", value.c_str()),
+              GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr),
+              GRAPH_LITE_ERR_OUT_OF_MEMORY);
+    EXPECT_EQ(read_file(file.path), before);
+}
+
 TEST(GraphLitePersistence, EmptySectionChecksumReportsFooterByte) {
     TempFile file("empty.bin");
     graph_lite_graph* graph = nullptr;

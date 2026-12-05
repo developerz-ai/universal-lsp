@@ -21,6 +21,7 @@ constexpr uint16_t kFormatVersion = 1;
 constexpr uint64_t kHeaderBytes = 64;
 constexpr uint64_t kFooterBytes = 56;
 constexpr uint64_t kMinFileBytes = kHeaderBytes + kFooterBytes;
+constexpr uint64_t kMaxFileBytes = 256ULL * 1024 * 1024;
 constexpr uint16_t kChecksumFlag = 1;
 
 constexpr size_t kMagicOffset = 0;

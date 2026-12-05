@@ -102,7 +102,13 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
     const uint64_t pool_base = kHeaderBytes + node_ids.size() * kNodeRecordBytes +
                                edge_ids.size() * kEdgeRecordBytes +
                                properties.size() * kPropertyRecordBytes;
+    if (pool_base > kMaxFileBytes - kFooterBytes)
+        throw std::length_error("graph-lite: file exceeds load limit");
     for (auto& record : properties) {
+        const uint64_t remaining = kMaxFileBytes - kFooterBytes - pool_base - pool.size();
+        if (record.key.size() >= remaining ||
+            (record.value_kind == 3 && record.text.size() >= remaining - record.key.size() - 1))
+            throw std::length_error("graph-lite: file exceeds load limit");
         record.key_offset = checked_string_offset(pool_base, pool.size());
         add_pool(pool, record.key);
         if (record.value_kind == 3)

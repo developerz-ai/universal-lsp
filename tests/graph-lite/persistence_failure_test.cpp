@@ -92,12 +92,13 @@ TEST(GraphLitePersistence, RejectsReplacementInSharedDirectory) {
     add_node(graph.get(), 2);
     EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
     EXPECT_EQ(read_file(file.path), original);
+    EXPECT_EQ(graph_lite_save(graph.get(), (file.directory + "/new").c_str(), nullptr),
+              GRAPH_LITE_ERR_IO);
 }
 
 TEST(GraphLitePersistence, CompetingCreatorsCannotOverwritePublishedSnapshot) {
     graph_lite_test_enable_interposition();
     TempFile file("snapshot");
-    ASSERT_EQ(::chmod(file.directory.c_str(), 0777), 0);
     int gate[2], ready[2];
     ASSERT_EQ(::pipe(gate), 0);
     ASSERT_EQ(::pipe(ready), 0);

@@ -143,6 +143,7 @@ TEST(GraphLitePersistence, RejectsOffsetsBeyondFileWidthBeforeWriting) {
     EXPECT_THROW(checked_string_offset(maximum + 1, 0), std::length_error);
     EXPECT_THROW(checked_string_offset(UINT64_MAX, 1), std::length_error);
 }
+
 #ifndef _WIN32
 TEST(GraphLitePersistence, DeletedHighestIdsAreNotReissuedAfterReload) {
     TempFile file("deleted-highest.bin");

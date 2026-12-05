@@ -66,6 +66,23 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         }
     } owner{directory};
 
+    // Cleanup by name is safe only when untrusted users cannot rename entries.
+    struct stat parent_info {};
+
+    if (::fstat(directory, &parent_info) != 0)
+        return errno;
+    if (parent_info.st_uid != ::geteuid() || (parent_info.st_mode & 0022) != 0)
+        return EPERM;
+#ifdef __APPLE__
+    acl_t parent_acl = ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED);
+    if (parent_acl != nullptr) {
+        ::acl_free(parent_acl);
+        return EPERM;
+    }
+    if (errno != ENOENT)
+        return errno;
+#endif
+
     static std::atomic<unsigned long long> sequence{0};
     std::string temporary;
     int staging = -1;
@@ -157,15 +174,23 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     const bool existing =
         ::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0;
     if (existing) {
-        struct stat parent_info {};
-
-        if (::fstat(directory, &parent_info) != 0)
-            return abort(errno);
-        if (parent_info.st_uid != ::geteuid() || (parent_info.st_mode & 0022) != 0)
-            return abort(EPERM);
         if (!S_ISREG(destination.st_mode) || destination.st_uid != ::geteuid() ||
             (destination.st_mode & 0077) != 0)
             return abort(EPERM);
+#ifdef __APPLE__
+        const int old = ::openat(directory, name.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+        if (old < 0)
+            return abort(errno);
+        acl_t acl = ::acl_get_fd_np(old, ACL_TYPE_EXTENDED);
+        const int acl_error = errno;
+        ::close(old);
+        if (acl != nullptr) {
+            ::acl_free(acl);
+            return abort(EPERM);
+        }
+        if (acl_error != ENOENT)
+            return abort(acl_error);
+#endif
         if (::fchmod(fd, destination.st_mode & 0600) != 0)
             return abort(errno);
     } else if (errno != ENOENT) {
@@ -178,7 +203,11 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
             return abort(n == 0 ? EIO : errno);
         written += static_cast<size_t>(n);
     }
+#ifdef __APPLE__
+    if (::fcntl(fd, F_FULLFSYNC) != 0)
+#else
     if (::fsync(fd) != 0)
+#endif
         return abort(errno);
     if (::close(fd) != 0) {
         fd = -1;
@@ -202,7 +231,11 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     }
     ::close(staging);
     ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+#ifdef __APPLE__
+    const int result = ::fcntl(directory, F_FULLFSYNC) == 0 ? 0 : errno;
+#else
     const int result = ::fsync(directory) == 0 ? 0 : errno;
+#endif
     return result;
 #endif
 }

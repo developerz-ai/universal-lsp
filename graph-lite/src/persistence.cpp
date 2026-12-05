@@ -318,8 +318,7 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                         *error_offset = kStringBytesOffset;
                     return GRAPH_LITE_ERR_CORRUPT;
                 }
-                constexpr uint64_t max_load_bytes = 256ULL * 1024 * 1024;
-                if (file_size > max_load_bytes) {
+                if (file_size > kMaxFileBytes) {
                     if (error_offset)
                         *error_offset = kTotalSizeOffset;
                     return GRAPH_LITE_ERR_OUT_OF_MEMORY;

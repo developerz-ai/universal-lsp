@@ -70,6 +70,14 @@ graph_lite_status check_sections(FILE* file, const std::vector<unsigned char>& h
         }
         const uint64_t expected = value(footer.data() + 16 + 8 * index++);
         if (hash != expected) {
+            if (length == 0) {
+                for (size_t i = 0; i < 8; ++i) {
+                    if (footer[16 + 8 * (index - 1) + i] !=
+                        static_cast<unsigned char>(hash >> (8 * i)))
+                        return fail(GRAPH_LITE_ERR_CORRUPT,
+                                    size - kFooterBytes + 16 + 8 * (index - 1) + i);
+                }
+            }
             constexpr uint64_t inverse = 14886173955864302971ULL;
             uint64_t state = expected;
             for (uint64_t end = length; end > 0;) {
@@ -281,6 +289,12 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
                     if (error_offset)
                         *error_offset = kStringBytesOffset;
                     return GRAPH_LITE_ERR_CORRUPT;
+                }
+                constexpr uint64_t max_load_bytes = 256ULL * 1024 * 1024;
+                if (file_size > max_load_bytes) {
+                    if (error_offset)
+                        *error_offset = kTotalSizeOffset;
+                    return GRAPH_LITE_ERR_OUT_OF_MEMORY;
                 }
                 const auto verified = check_sections(file.get(), bytes, file_size, error_offset);
                 if (verified != GRAPH_LITE_OK)

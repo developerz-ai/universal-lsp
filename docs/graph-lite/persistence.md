@@ -68,6 +68,10 @@ points are `graph_lite_save`, `graph_lite_load` and
 `graph_lite_format_version`. A failed load never publishes a partial graph:
 `*out` stays null.
 
+Loading is limited to files of at most 256 MiB before section checksums are scanned.
+Larger files return `GRAPH_LITE_ERR_OUT_OF_MEMORY` with `error_offset` set to the
+total size field (offset 16). This bounds work on untrusted files as well as memory use.
+
 The optional `uint64_t* error_offset` out parameter names the byte that failed
 validation: the version field for a newer file, the exact damaged byte for a
 single-byte v1 section corruption, the start of a section that

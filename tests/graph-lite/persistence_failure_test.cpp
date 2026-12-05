@@ -19,6 +19,15 @@
 #include <string>
 #include <vector>
 
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define GRAPH_LITE_TEST_ASAN 1
+#endif
+#endif
+#if defined(__SANITIZE_ADDRESS__) && !defined(GRAPH_LITE_TEST_ASAN)
+#define GRAPH_LITE_TEST_ASAN 1
+#endif
+
 namespace {
 struct TempFile {
     explicit TempFile(const char* name) {
@@ -78,7 +87,7 @@ TEST(GraphLitePersistence, IntegrityLocatesMutationsBeforeStructuralChecks) {
     }
 }
 
-#if !defined(__SANITIZE_ADDRESS__)
+#if !defined(GRAPH_LITE_TEST_ASAN)
 TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
     TempFile file("large-corrupt.bin");
     {
@@ -115,6 +124,65 @@ TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
 #endif
 
 #ifdef GRAPH_LITE_FAILURE_INJECTION
+std::string injection_preload() {
+    std::string preload = GRAPH_LITE_FAILURE_INJECTION;
+#if defined(GRAPH_LITE_TEST_ASAN)
+    Dl_info info{};
+    if (::dladdr(::dlsym(RTLD_DEFAULT, "__asan_init"), &info) == 0)
+        ::_exit(126);
+    preload = std::string(info.dli_fname) + ":" + preload;
+#endif
+    return preload;
+}
+
+TEST(GraphLitePersistence, StagingSwapNeverDeletesExistingFile) {
+    TempFile file("target");
+    const std::string victim = file.directory + "/victim";
+    ASSERT_TRUE(std::filesystem::create_directory(victim));
+    const std::vector<unsigned char> original = {'s', 'a', 'f', 'e'};
+    write_file(victim + "/snapshot", original);
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ::setenv("GRAPH_LITE_TEST_FAILURE", "swap_staging", 1);
+        ::setenv("GRAPH_LITE_TEST_VICTIM", victim.c_str(), 1);
+        ::setenv("LD_PRELOAD", injection_preload().c_str(), 1);
+        ::setenv("GRAPH_LITE_TEST_CHILD_PATH", file.path.c_str(), 1);
+        ::execl("/proc/self/exe", "graph_lite_persistence_test",
+                "--gtest_filter=GraphLitePersistence.InjectedSaveChild", nullptr);
+        ::_exit(127);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+    EXPECT_EQ(read_file(victim + "/snapshot"), original);
+}
+
+TEST(GraphLitePersistence, InterruptedCreationDoesNotCreateDestination) {
+    TempFile file("unused");
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        const std::string path =
+            file.directory + "/.graph-lite-" + std::to_string(::getpid()) + "-0";
+        ::setenv("GRAPH_LITE_TEST_FAILURE", "interrupt_creation", 1);
+        ::setenv("LD_PRELOAD", injection_preload().c_str(), 1);
+        ::setenv("GRAPH_LITE_TEST_CHILD_PATH", path.c_str(), 1);
+        ::execl("/proc/self/exe", "graph_lite_persistence_test",
+                "--gtest_filter=GraphLitePersistence.InjectedSaveChild", nullptr);
+        ::_exit(127);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    ASSERT_EQ(WEXITSTATUS(status), 42);
+    const std::string path = file.directory + "/.graph-lite-" + std::to_string(child) + "-0";
+    EXPECT_FALSE(std::filesystem::exists(path));
+    GraphPtr graph = populated();
+    EXPECT_EQ(graph_lite_save(graph.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+}
+
 TEST(GraphLitePersistence, SaveUsesPinnedDirectoryAfterParentIsMoved) {
     TempFile file("snapshot.bin");
     const std::string parent = file.directory + "/parent";
@@ -131,7 +199,7 @@ TEST(GraphLitePersistence, SaveUsesPinnedDirectoryAfterParentIsMoved) {
         ::setenv("GRAPH_LITE_TEST_PARENT", parent.c_str(), 1);
         ::setenv("GRAPH_LITE_TEST_MOVED", moved.c_str(), 1);
         std::string preload = GRAPH_LITE_FAILURE_INJECTION;
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(GRAPH_LITE_TEST_ASAN)
         Dl_info info{};
         if (::dladdr(::dlsym(RTLD_DEFAULT, "__asan_init"), &info) == 0)
             ::_exit(126);
@@ -226,7 +294,7 @@ TEST(GraphLitePersistence, SaveFailureStagesPreserveCompleteSnapshots) {
         if (child == 0) {
             ::setenv("GRAPH_LITE_TEST_FAILURE", stage, 1);
             std::string preload = GRAPH_LITE_FAILURE_INJECTION;
-#if defined(__SANITIZE_ADDRESS__)
+#if defined(GRAPH_LITE_TEST_ASAN)
             Dl_info info{};
             if (::dladdr(::dlsym(RTLD_DEFAULT, "__asan_init"), &info) == 0)
                 ::_exit(126);

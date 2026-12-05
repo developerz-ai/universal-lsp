@@ -36,12 +36,15 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
         temporary = ".graph-lite-" + std::to_string(::getpid()) + "-" +
                     std::to_string(sequence.fetch_add(1));
+        if (temporary == name)
+            continue;
         if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
             if (errno == EEXIST)
                 continue;
             break;
         }
-        staging = ::openat(directory, temporary.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        staging =
+            ::openat(directory, temporary.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
         if (staging < 0) {
             const int error = errno;
             ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
@@ -59,6 +62,12 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
             ::close(directory);
             return error;
         }
+        if (staged_dir.st_uid != ::geteuid() || (staged_dir.st_mode & 0077) != 0) {
+            ::close(staging);
+            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
+            ::close(directory);
+            return EPERM;
+        }
         if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0 &&
             destination.st_dev == staged_dir.st_dev && destination.st_ino == staged_dir.st_ino) {
             ::close(staging);
@@ -74,10 +83,12 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return error;
     }
     int fd = ::openat(staging, "snapshot", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
+    const bool created = fd >= 0;
     auto abort = [&](int error) {
         if (fd >= 0)
             ::close(fd);
-        ::unlinkat(staging, "snapshot", 0);
+        if (created)
+            ::unlinkat(staging, "snapshot", 0);
         ::close(staging);
         ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
         ::close(directory);

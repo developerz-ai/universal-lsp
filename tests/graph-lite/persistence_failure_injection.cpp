@@ -16,6 +16,21 @@ bool fail(const char* name) {
 }
 } // namespace
 
+extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
+    using Function = int (*)(int, const char*, mode_t);
+    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "mkdirat"));
+    const int result = real(dir, path, mode);
+    if (result == 0 && fail("interrupt_creation"))
+        ::_exit(42);
+    if (result == 0 && fail("swap_staging")) {
+        const char* victim = std::getenv("GRAPH_LITE_TEST_VICTIM");
+        if (!victim || ::unlinkat(dir, path, AT_REMOVEDIR) != 0 ||
+            ::symlinkat(victim, dir, path) != 0)
+            ::_exit(43);
+    }
+    return result;
+}
+
 extern "C" ssize_t write(int fd, const void* data, size_t size) {
     using Function = ssize_t (*)(int, const void*, size_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "write"));

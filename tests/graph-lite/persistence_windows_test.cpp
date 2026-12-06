@@ -71,8 +71,24 @@ bool grants_authenticated_users(PACL dacl) {
     return false;
 }
 
+bool grants_sid(PACL dacl, PSID sid) {
+    if (!dacl)
+        return false;
+    for (DWORD index = 0; index < dacl->AceCount; ++index) {
+        void* raw = nullptr;
+        if (!GetAce(dacl, index, &raw) ||
+            static_cast<ACE_HEADER*>(raw)->AceType != ACCESS_ALLOWED_ACE_TYPE)
+            continue;
+        auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(raw);
+        if (EqualSid(&allowed->SidStart, sid) &&
+            (allowed->Mask & (GENERIC_READ | FILE_GENERIC_READ)) != 0)
+            return true;
+    }
+    return false;
+}
+
 // The owner's own SID, so a directory ACL can keep the test process able to write.
-bool current_user(PSID* out, LocalBlock* owner) {
+bool current_user(PSID* out, std::vector<unsigned char>* buffer) {
     HANDLE token = INVALID_HANDLE_VALUE;
     if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token))
         return false;
@@ -82,20 +98,19 @@ bool current_user(PSID* out, LocalBlock* owner) {
         CloseHandle(token);
         return false;
     }
-    std::vector<unsigned char> buffer(size);
-    const bool read = GetTokenInformation(token, TokenUser, buffer.data(), size, &size) != 0;
+    buffer->resize(size);
+    const bool read = GetTokenInformation(token, TokenUser, buffer->data(), size, &size) != 0;
     CloseHandle(token);
     if (!read)
         return false;
-    *out = reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid;
-    (void)owner;
+    *out = reinterpret_cast<const TOKEN_USER*>(buffer->data())->User.Sid;
     return true;
 }
 
 // A directory that grants inherited read to Authenticated Users while the owner keeps
 // full control: the "directory that grants inherited read access" the finding names.
 bool grant_inherited_read(const std::string& directory) {
-    LocalBlock owner;
+    std::vector<unsigned char> owner;
     PSID user = nullptr;
     if (!current_user(&user, &owner))
         return false;
@@ -249,6 +264,21 @@ TEST(GraphLitePersistenceWindows, ReplacementKeepsAPrivateDestinationPrivate) {
     ASSERT_FALSE(grants_authenticated_users(before_dacl))
         << "the first save published the directory's inherited read grant";
 
+    PSID readers = nullptr;
+    ASSERT_TRUE(ConvertStringSidToSidW(L"S-1-5-32-545", &readers));
+    EXPLICIT_ACCESSW grant{};
+    grant.grfAccessPermissions = GENERIC_READ;
+    grant.grfAccessMode = GRANT_ACCESS;
+    grant.Trustee.TrusteeForm = TRUSTEE_IS_SID;
+    grant.Trustee.ptstrName = reinterpret_cast<LPWSTR>(readers);
+    PACL expanded = nullptr;
+    ASSERT_EQ(SetEntriesInAclW(1, &grant, before_dacl, &expanded), ERROR_SUCCESS);
+    ASSERT_EQ(SetNamedSecurityInfoA(file.path.data(), SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                    nullptr, nullptr, expanded, nullptr),
+              ERROR_SUCCESS);
+    LocalFree(expanded);
+
     // Replace an existing private snapshot: it must stay private.
     GraphPtr second = make_graph();
     add_node(second.get(), 8);
@@ -257,6 +287,9 @@ TEST(GraphLitePersistenceWindows, ReplacementKeepsAPrivateDestinationPrivate) {
     LocalBlock after;
     PACL after_dacl = nullptr;
     ASSERT_TRUE(dacl_of(file.path, &after, &after_dacl));
+    EXPECT_TRUE(grants_sid(after_dacl, readers))
+        << "replacement lost the destination's explicit read grant";
+    LocalFree(readers);
     EXPECT_FALSE(grants_authenticated_users(after_dacl))
         << "replacing the snapshot widened its ACL to Authenticated Users";
 
@@ -314,47 +347,52 @@ TEST(GraphLitePersistenceWindows, RetargetedJunctionCannotRedirectTheReplacement
     ASSERT_TRUE(WriteFile(handle, decoy_bytes, sizeof(decoy_bytes) - 1, &written, nullptr));
     ASSERT_TRUE(CloseHandle(handle));
 
-    // The staged file appearing in the first target is the signal that the save opened
-    // its destination directory, so the retarget lands between staging and publication.
-    const std::wstring staged_first = first_target + L"\\G";
-    std::atomic<bool> retargeted{false};
-    std::thread retarget([&] {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-        while (std::chrono::steady_clock::now() < deadline) {
-            WIN32_FIND_DATAW found{};
-            HANDLE search = FindFirstFileW((first_target + L"\\G*").c_str(), &found);
-            if (search != INVALID_HANDLE_VALUE) {
-                FindClose(search);
-                retargeted = set_junction_target(link, second_target);
-                return;
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
-    });
-
-    // A snapshot large enough that the write and flush leave the retarget a window.
+    // Suspend the save thread while its staging handle exists. The junction is
+    // retargeted only after the directory has been pinned and before publication.
     GraphPtr graph = make_graph();
     for (graph_lite_id index = 0; index < 20000; ++index)
         add_node(graph.get(), index);
     const std::wstring reached = link + L"\\snapshot.bin";
     const std::string narrow(reached.begin(), reached.end());
-    const graph_lite_status status = graph_lite_save(graph.get(), narrow.c_str(), nullptr);
-    retarget.join();
+    std::atomic<graph_lite_status> status{GRAPH_LITE_ERR_IO};
+    std::thread save([&] { status = graph_lite_save(graph.get(), narrow.c_str(), nullptr); });
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    bool suspended_in_stage = false;
+    while (std::chrono::steady_clock::now() < deadline && !suspended_in_stage) {
+        WIN32_FIND_DATAW found{};
+        HANDLE search = FindFirstFileW((first_target + L"\\G*").c_str(), &found);
+        if (search != INVALID_HANDLE_VALUE) {
+            FindClose(search);
+            if (SuspendThread(save.native_handle()) != static_cast<DWORD>(-1)) {
+                search = FindFirstFileW((first_target + L"\\G*").c_str(), &found);
+                suspended_in_stage =
+                    search != INVALID_HANDLE_VALUE && !exists(first_target + L"\\snapshot.bin");
+                if (search != INVALID_HANDLE_VALUE)
+                    FindClose(search);
+                if (!suspended_in_stage)
+                    ResumeThread(save.native_handle());
+            }
+        }
+        if (!suspended_in_stage)
+            std::this_thread::yield();
+    }
+    const bool retargeted = suspended_in_stage && set_junction_target(link, second_target);
+    if (suspended_in_stage)
+        ResumeThread(save.native_handle());
+    save.join();
+    ASSERT_TRUE(suspended_in_stage) << "did not pause the save before publication";
+    ASSERT_TRUE(retargeted) << "junction retarget failed before publication";
+    ASSERT_EQ(status.load(), GRAPH_LITE_OK);
 
-    if (!retargeted)
-        GTEST_SKIP() << "the save finished before the junction could be retargeted";
-
-    // Whatever the save reported, it must have published into the directory it opened.
     EXPECT_EQ(read_file(decoy), "decoy")
         << "the in-flight save overwrote a file in the retargeted directory";
-    if (status == GRAPH_LITE_OK) {
-        EXPECT_TRUE(exists(first_target + L"\\snapshot.bin"))
-            << "the save reported success but published nothing in the pinned directory";
-        graph_lite_graph* raw = nullptr;
-        const std::wstring published = first_target + L"\\snapshot.bin";
-        const std::string narrow_published(published.begin(), published.end());
-        EXPECT_EQ(graph_lite_load(narrow_published.c_str(), &raw, nullptr), GRAPH_LITE_OK);
-        if (raw)
-            graph_lite_graph_destroy(raw);
-    }
+    const std::wstring published = first_target + L"\\snapshot.bin";
+    ASSERT_TRUE(exists(published));
+    graph_lite_graph* raw = nullptr;
+    const std::string narrow_published(published.begin(), published.end());
+    ASSERT_EQ(graph_lite_load(narrow_published.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+    GraphPtr loaded(raw);
+    graph_lite_tag tag = 0;
+    EXPECT_EQ(graph_lite_node_tag(loaded.get(), 1, &tag), GRAPH_LITE_OK);
+    EXPECT_EQ(tag, 0U);
 }

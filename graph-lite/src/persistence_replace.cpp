@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -99,6 +100,8 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     // that grants inherited read access would otherwise publish that grant.
     LocalBlock owned;
     PACL dacl = nullptr;
+    PACL label = nullptr;
+    SECURITY_DESCRIPTOR staging_security{};
     HandleOwner destination;
     const NTSTATUS existing =
         open_beneath(directory.handle, name, READ_CONTROL | FILE_READ_ATTRIBUTES,
@@ -113,14 +116,11 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
                 0)
             return EPERM;
         PSECURITY_DESCRIPTOR descriptor = nullptr;
-        if (GetSecurityInfo(destination.handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
-                            nullptr, &dacl, nullptr, &descriptor) != ERROR_SUCCESS)
+        if (GetSecurityInfo(destination.handle, SE_FILE_OBJECT,
+                            DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, nullptr,
+                            nullptr, &dacl, &label, &descriptor) != ERROR_SUCCESS)
             return EPERM;
         owned.block = descriptor;
-        // The descriptor above is a copy; keeping the destination open would only
-        // add a handle the replacement has to share with.
-        CloseHandle(destination.handle);
-        destination.handle = INVALID_HANDLE_VALUE;
     } else if (RtlNtStatusToDosError(existing) == ERROR_FILE_NOT_FOUND ||
                RtlNtStatusToDosError(existing) == ERROR_PATH_NOT_FOUND) {
         if (const int error = owner_only_dacl(&owned, &dacl); error != 0)
@@ -130,6 +130,13 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         // would not widen it, so nothing is written and the old file stands.
         return EPERM;
     }
+    // Apply the protected DACL and mandatory label at creation, before any reader
+    // can open a handle to the staged file under inherited directory permissions.
+    if (!InitializeSecurityDescriptor(&staging_security, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorDacl(&staging_security, TRUE, dacl, FALSE) ||
+        !SetSecurityDescriptorControl(&staging_security, SE_DACL_PROTECTED, SE_DACL_PROTECTED) ||
+        (label && !SetSecurityDescriptorSacl(&staging_security, TRUE, label, FALSE)))
+        return EPERM;
 
     static std::atomic<unsigned long long> sequence{0};
     HandleOwner staged;
@@ -146,7 +153,8 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
             open_beneath(directory.handle, temporary,
                          GENERIC_WRITE | DELETE | READ_CONTROL | WRITE_DAC | SYNCHRONIZE,
                          FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_CREATE,
-                         FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, &staged.handle);
+                         FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, &staged.handle,
+                         &staging_security);
         if (NT_SUCCESS(created))
             break;
         const DWORD collision = RtlNtStatusToDosError(created);
@@ -163,12 +171,6 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         staged.handle = INVALID_HANDLE_VALUE;
         return EIO;
     };
-    // Before the first byte: a staged file that already holds snapshot bytes under a
-    // wider DACL is exactly the disclosure this refuses to create.
-    if (SetSecurityInfo(staged.handle, SE_FILE_OBJECT,
-                        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr,
-                        nullptr, dacl, nullptr) != ERROR_SUCCESS)
-        return abort();
     size_t written = 0;
     while (written < bytes.size()) {
         const size_t remaining = bytes.size() - written;
@@ -180,6 +182,21 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     }
     if (!FlushFileBuffers(staged.handle))
         return abort();
+    if (destination.handle != INVALID_HANDLE_VALUE) {
+        LocalBlock latest;
+        PACL latest_dacl = nullptr;
+        PACL latest_label = nullptr;
+        if (GetSecurityInfo(destination.handle, SE_FILE_OBJECT,
+                            DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, nullptr,
+                            nullptr, &latest_dacl, &latest_label, &latest.block) != ERROR_SUCCESS ||
+            (dacl == nullptr) != (latest_dacl == nullptr) ||
+            (dacl && (dacl->AclSize != latest_dacl->AclSize ||
+                      std::memcmp(dacl, latest_dacl, dacl->AclSize) != 0)) ||
+            (label == nullptr) != (latest_label == nullptr) ||
+            (label && (label->AclSize != latest_label->AclSize ||
+                       std::memcmp(label, latest_label, label->AclSize) != 0)))
+            return abort();
+    }
     if (!publish_beneath(staged.handle, directory.handle, name))
         return abort();
     CloseHandle(staged.handle);

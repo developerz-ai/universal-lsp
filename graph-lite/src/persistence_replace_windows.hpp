@@ -56,13 +56,14 @@ struct LocalBlock {
 // create path in the replacement on purpose: resolving the directory path again would
 // let a retargeted junction redirect the operation after the directory was pinned.
 inline NTSTATUS open_beneath(HANDLE directory, const std::wstring& name, ACCESS_MASK access,
-                             ULONG share, ULONG disposition, ULONG options, HANDLE* out) {
+                             ULONG share, ULONG disposition, ULONG options, HANDLE* out,
+                             PSECURITY_DESCRIPTOR security = nullptr) {
     UNICODE_STRING object{};
     object.Buffer = const_cast<PWSTR>(name.c_str());
     object.Length = static_cast<USHORT>(name.size() * sizeof(wchar_t));
     object.MaximumLength = static_cast<USHORT>(object.Length + sizeof(wchar_t));
     OBJECT_ATTRIBUTES attributes{};
-    InitializeObjectAttributes(&attributes, &object, OBJ_CASE_INSENSITIVE, directory, nullptr);
+    InitializeObjectAttributes(&attributes, &object, OBJ_CASE_INSENSITIVE, directory, security);
     IO_STATUS_BLOCK status{};
     return NtCreateFile(out, access, &attributes, &status, nullptr, FILE_ATTRIBUTE_NORMAL, share,
                         disposition, options, nullptr, 0);
@@ -72,8 +73,11 @@ inline NTSTATUS open_beneath(HANDLE directory, const std::wstring& name, ACCESS_
 // staging directory and a 0600 file.
 inline int owner_only_dacl(LocalBlock* owner, PACL* out) {
     HandleOwner token;
-    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.handle))
-        return EPERM;
+    if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token.handle)) {
+        if (GetLastError() != ERROR_NO_TOKEN ||
+            !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token.handle))
+            return EPERM;
+    }
     DWORD size = 0;
     (void)GetTokenInformation(token.handle, TokenUser, nullptr, 0, &size);
     if (size == 0)
@@ -102,7 +106,6 @@ inline int owner_only_dacl(LocalBlock* owner, PACL* out) {
 // classic class shares no layout with it (a one-byte ReplaceIfExists).
 struct RenameInformationEx {
     ULONG flags;
-    ULONG reserved;
     HANDLE root_directory;
     ULONG name_length;
     wchar_t name[1];
@@ -111,11 +114,10 @@ struct RenameInformationEx {
 // The wire layout is the contract: a field out of place renames the wrong name or
 // reads a garbage length, and the save corrupts a directory entry.
 static_assert(offsetof(RenameInformationEx, flags) == 0);
-static_assert(offsetof(RenameInformationEx, reserved) == 4);
-static_assert(offsetof(RenameInformationEx, root_directory) == 8);
-static_assert(offsetof(RenameInformationEx, name_length) == 16);
-static_assert(offsetof(RenameInformationEx, name) == 20);
-static_assert(sizeof(RenameInformationEx) == 24);
+static_assert(offsetof(RenameInformationEx, root_directory) == sizeof(HANDLE));
+static_assert(offsetof(RenameInformationEx, name_length) == 2 * sizeof(HANDLE));
+static_assert(offsetof(RenameInformationEx, name) == 2 * sizeof(HANDLE) + 4);
+static_assert(sizeof(RenameInformationEx) == (sizeof(HANDLE) == 8 ? 24 : 16));
 
 // Published through NtSetInformationFile rather than SetFileInformationByHandle:
 // the Win32 wrapper refuses a non-null RootDirectory with ERROR_INVALID_PARAMETER
@@ -138,7 +140,6 @@ inline bool publish_beneath(HANDLE staged, HANDLE directory, const std::wstring&
     std::vector<unsigned char> storage(needed, 0);
     auto* rename = reinterpret_cast<RenameInformationEx*>(storage.data());
     rename->flags = rename_flags;
-    rename->reserved = 0;
     rename->root_directory = directory;
     rename->name_length = name_bytes;
     std::copy_n(name.c_str(), name.size(), rename->name);

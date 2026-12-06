@@ -122,7 +122,11 @@ wrong answer has not, and the caller will build on it. So:
   overwrite. Callers must choose a fresh destination name; deleting an existing
   snapshot first would sacrifice atomicity and is not a safe overwrite protocol.
   New files receive a protected owner-only DACL before any bytes are written,
-  regardless of inherited directory grants. POSIX replacement is unchanged.
+  regardless of inherited directory grants. Before creating any staging entry,
+  `GetVolumeInformationByHandleW` checks the pinned directory's volume for
+  `FILE_PERSISTENT_ACLS`. A failed query or missing support (including FAT and
+  exFAT) returns `GRAPH_LITE_ERR_IO`; a supplied DACL alone is not protection
+  on those filesystems. POSIX replacement is unchanged.
 
   These Windows guarantees are covered by `tests/graph-lite/persistence_windows_test.cpp`,
   which is registered only under `if(WIN32)` and therefore runs only on a Windows build.

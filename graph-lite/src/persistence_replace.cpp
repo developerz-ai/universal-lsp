@@ -37,6 +37,7 @@
 
 #if defined(_WIN32) && defined(GRAPH_LITE_TEST_PUBLICATION_HOOK)
 extern "C" void graph_lite_test_before_publication();
+extern "C" void graph_lite_test_volume_flags(DWORD* flags);
 #endif
 
 namespace graph_lite::internal {
@@ -97,6 +98,16 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
                                    OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
     if (directory.handle == INVALID_HANDLE_VALUE)
         return EIO;
+    DWORD volume_flags = 0;
+    if (!GetVolumeInformationByHandleW(directory.handle, nullptr, 0, nullptr, nullptr,
+                                       &volume_flags, nullptr, 0))
+        return EIO;
+#ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
+    graph_lite_test_volume_flags(&volume_flags);
+#endif
+    // FAT and exFAT ignore DACLs, exposing staging bytes before publication.
+    if ((volume_flags & FILE_PERSISTENT_ACLS) == 0)
+        return EPERM;
 
     // Never copy destination permissions: neither a name nor its security can be
     // locked against concurrent changes by checking an already open handle.

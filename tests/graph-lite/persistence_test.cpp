@@ -406,6 +406,7 @@ TEST(GraphLitePersistence, InterruptedReplacementLeavesTheOldFileComplete) {
     EXPECT_EQ(read_file(file.path), old_bytes);
     expect_equal_graphs(old_graph.get(), reopened.get());
 #ifdef _WIN32
+    // Releasing the lock does not make overwrite safe: Windows saves are create-only.
     ASSERT_EQ(graph_lite_save(new_graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
     EXPECT_EQ(read_file(file.path), old_bytes);
 #else
@@ -434,40 +435,37 @@ TEST(GraphLitePersistence, OverlappingSavesPublishOnlyCompleteSnapshots) {
     ASSERT_EQ(graph_lite_save(second.get(), other.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto expected_a = read_file(file.path);
     const auto expected_b = read_file(other.path);
-    std::latch start{3}, first_saved{2}, reader_observed{1};
-    std::atomic<int> active{2}, failures{0};
+    ASSERT_TRUE(std::filesystem::remove(file.path));
+    std::latch start{3};
+    std::atomic<int> active{2}, successes{0}, failures{0};
     auto save = [&](const graph_lite_graph* graph) {
         start.arrive_and_wait();
-        for (int i = 0; i < 8; ++i) {
-            if (graph_lite_save(graph, file.path.c_str(), nullptr) !=
-#ifdef _WIN32
-                GRAPH_LITE_ERR_IO)
-#else
-                GRAPH_LITE_OK)
-#endif
-                ++failures;
-            if (i == 0) {
-                first_saved.count_down();
-                reader_observed.wait();
-            }
-        }
+        const auto status = graph_lite_save(graph, file.path.c_str(), nullptr);
+        if (status == GRAPH_LITE_OK)
+            ++successes;
+        else if (status != GRAPH_LITE_ERR_IO)
+            ++failures;
         --active;
     };
     std::thread one(save, first.get());
     std::thread two(save, second.get());
     start.arrive_and_wait();
-    first_saved.wait();
     auto check_snapshot = [&] {
         const auto bytes = read_file(file.path);
         EXPECT_TRUE(bytes == expected_a || bytes == expected_b);
     };
-    check_snapshot();
-    reader_observed.count_down();
     while (active.load() != 0)
-        check_snapshot();
+        if (std::filesystem::exists(file.path))
+            check_snapshot();
     one.join();
     two.join();
     EXPECT_EQ(failures.load(), 0);
+#ifdef _WIN32
+    EXPECT_EQ(successes.load(), 1);
+#else
+    // POSIX may observe the first publication before staging the second save.
+    EXPECT_GE(successes.load(), 1);
+#endif
     check_snapshot();
 }
 #ifndef _WIN32

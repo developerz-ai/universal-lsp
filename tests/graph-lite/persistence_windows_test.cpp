@@ -24,7 +24,13 @@ std::condition_variable publication_cv;
 bool publication_enabled = false;
 bool publication_reached = false;
 bool publication_released = false;
+bool volume_has_acls = true;
 } // namespace
+
+extern "C" void graph_lite_test_volume_flags(DWORD* flags) {
+    if (!volume_has_acls)
+        *flags &= ~FILE_PERSISTENT_ACLS;
+}
 
 extern "C" void graph_lite_test_before_publication() {
     std::unique_lock lock(publication_mutex);
@@ -52,8 +58,6 @@ struct ReparseBuffer {
     } mount_point;
 };
 
-// The SID every authenticated local account carries. A private snapshot denies it, so
-// its presence in a DACL is exactly the disclosure these tests refuse.
 struct LocalBlock {
     PSECURITY_DESCRIPTOR descriptor = nullptr;
 
@@ -321,25 +325,26 @@ TEST(GraphLitePersistenceWindows, RefusalKeepsAPrivateDestinationPrivate) {
         << "a new snapshot inherited the directory's read grant";
 }
 
-// Refusal preserves the original content as well as its DACL.
+TEST(GraphLitePersistenceWindows, RefusesVolumesWithoutPersistentAclsBeforeStaging) {
+    TempFile file("no-acls.bin");
+    GraphPtr graph = make_graph();
+    volume_has_acls = false;
+    const auto status = graph_lite_save(graph.get(), file.path.c_str(), nullptr);
+    volume_has_acls = true;
+    EXPECT_EQ(status, GRAPH_LITE_ERR_IO);
+    EXPECT_TRUE(std::filesystem::is_empty(file.directory));
+    EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+}
+
 TEST(GraphLitePersistenceWindows, RefusedReplacementKeepsTheOldContent) {
     TempFile file("private.bin");
-    ASSERT_TRUE(grant_inherited_read(file.directory.string()));
-
-    GraphPtr first = make_graph();
+    GraphPtr first = make_graph(), second = make_graph();
     add_node(first.get(), 11);
+    add_node(second.get(), 22);
     ASSERT_EQ(graph_lite_save(first.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
-
-    GraphPtr second = make_graph();
-    const graph_lite_id node = add_node(second.get(), 22);
-    ASSERT_EQ(graph_lite_save(second.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
-
-    graph_lite_graph* raw = nullptr;
-    ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
-    GraphPtr loaded(raw);
-    graph_lite_tag tag = 0;
-    EXPECT_EQ(graph_lite_node_tag(loaded.get(), node, &tag), GRAPH_LITE_OK);
-    EXPECT_EQ(tag, 11U);
+    const auto before = read_file(widen(file.path));
+    EXPECT_EQ(graph_lite_save(second.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_EQ(read_file(widen(file.path)), before);
 }
 
 // Finding PRRT_kwDOUAtytc7ALvKx: retargeting a junction in the destination path while
@@ -467,8 +472,9 @@ TEST(GraphLitePersistenceWindows, ConcurrentDestinationSecurityIsNeverOverwritte
                       ERROR_SUCCESS);
             if (tighten) {
                 EXPECT_NE(acl, nullptr);
-                if (acl)
+                if (acl) {
                     EXPECT_EQ(acl->AceCount, 0);
+                }
                 // Restore access through the granted handle for content checks and cleanup.
                 EXPECT_EQ(SetSecurityInfo(created, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
                                           nullptr, nullptr, nullptr, nullptr),

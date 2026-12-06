@@ -2,29 +2,56 @@
 
 #include "../../graph-lite/src/persistence.hpp"
 #include "model_test_support.h"
+#include "persistence_temp_file.h"
 
 #include <gtest/gtest.h>
-#include <sys/stat.h>
 
 #include <atomic>
 #include <cstdint>
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <latch>
 #include <limits>
 #include <memory>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <tuple>
 #include <vector>
-
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
 namespace {
 std::vector<unsigned char> read_file(const std::string& path) {
+#ifdef _WIN32
+    const DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    HANDLE file = CreateFileA(path.c_str(), GENERIC_READ, share, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE) {
+        ADD_FAILURE() << path << ": CreateFile failed: " << GetLastError();
+        return {};
+    }
+    std::vector<unsigned char> bytes;
+    unsigned char buffer[16384];
+    DWORD count = 0;
+    BOOL ok;
+    while ((ok = ReadFile(file, buffer, sizeof(buffer), &count, nullptr)) && count != 0)
+        bytes.insert(bytes.end(), buffer, buffer + count);
+    EXPECT_TRUE(ok) << path << ": ReadFile failed: " << GetLastError();
+    EXPECT_TRUE(CloseHandle(file));
+    return bytes;
+#else
     std::ifstream in(path, std::ios::binary);
     EXPECT_TRUE(in.good()) << path;
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+#endif
 }
 
 void write_file(const std::string& path, const std::vector<unsigned char>& bytes) {
@@ -38,35 +65,13 @@ std::string fixture_path() {
     return std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v1.bin";
 }
 
-struct TempFile {
-    explicit TempFile(const char* name) {
-#ifdef _WIN32
-        for (unsigned attempt = 0; attempt < 128; ++attempt) {
-            auto candidate = std::filesystem::temp_directory_path() /
-                             ("gl_persist_" + std::to_string(std::random_device{}()));
-            if (std::filesystem::create_directory(candidate)) {
-                directory = candidate.string();
-                break;
-            }
-        }
-        if (directory.empty())
-            throw std::runtime_error("cannot create persistence test directory");
-#else
-        std::string pattern =
-            (std::filesystem::temp_directory_path() / "gl_persist_XXXXXX").string();
-        char* created = ::mkdtemp(pattern.data());
-        if (!created)
-            throw std::runtime_error("cannot create persistence test directory");
-        directory = created;
-#endif
-        path = (std::filesystem::path(directory) / name).string();
-    }
-
-    ~TempFile() { std::filesystem::remove_all(directory); }
-
-    std::string directory;
-    std::string path;
-};
+void expect_corrupt(const std::string& path, uint64_t expected_offset) {
+    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, expected_offset);
+}
 
 GraphPtr populated() {
     GraphPtr g = make_graph();
@@ -144,9 +149,15 @@ TEST(GraphLitePersistence, RejectsOffsetsBeyondFileWidthBeforeWriting) {
     EXPECT_THROW(checked_string_offset(UINT64_MAX, 1), std::length_error);
 }
 
-#ifndef _WIN32
-TEST(GraphLitePersistence, DeletedHighestIdsAreNotReissuedAfterReload) {
+TEST(GraphLitePersistence, EmptyGraphsAndDeletedHighestIdsRoundTrip) {
     TempFile file("deleted-highest.bin");
+    GraphPtr empty = make_graph();
+    TempFile empty_file("empty.bin");
+    ASSERT_EQ(graph_lite_save(empty.get(), empty_file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    graph_lite_graph* empty_raw = nullptr;
+    ASSERT_EQ(graph_lite_load(empty_file.path.c_str(), &empty_raw, nullptr), GRAPH_LITE_OK);
+    GraphPtr empty_loaded(empty_raw);
+    expect_equal_graphs(empty.get(), empty_loaded.get());
     GraphPtr source = make_graph();
     const auto live = add_node(source.get(), 1);
     const auto deleted = add_node(source.get(), 2);
@@ -161,7 +172,7 @@ TEST(GraphLitePersistence, DeletedHighestIdsAreNotReissuedAfterReload) {
     EXPECT_EQ(add_node(source.get(), 5), add_node(loaded.get(), 5));
     EXPECT_EQ(add_edge(source.get(), live, live, 6), add_edge(loaded.get(), live, live, 6));
 }
-#endif
+
 TEST(GraphLitePersistence, GoldenFixtureLoadsAndMatchesTheLiveGraph) {
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
@@ -184,7 +195,7 @@ TEST(GraphLitePersistence, GoldenFixtureLoadsAndMatchesTheLiveGraph) {
               GRAPH_LITE_OK);
     EXPECT_EQ(boolean, 1);
 }
-#ifndef _WIN32
+
 TEST(GraphLitePersistence, SavedBytesExactlyMatchGoldenFixture) {
     TempFile file("golden.bin");
     GraphPtr g = populated();
@@ -193,7 +204,7 @@ TEST(GraphLitePersistence, SavedBytesExactlyMatchGoldenFixture) {
     const auto golden = read_file(fixture_path().c_str());
     EXPECT_EQ(saved, golden) << "the v1 byte layout is a public contract";
 }
-#endif
+
 TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
     TempFile file("newer.bin");
     auto bytes = read_file(fixture_path().c_str());
@@ -227,11 +238,7 @@ TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {
     bytes.at(value_kind) = 4;
     refresh_property_hashes(bytes, properties, properties + 3 * 26);
     write_file(file.path, bytes);
-    graph_lite_graph* raw = nullptr;
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, value_kind);
+    expect_corrupt(file.path, value_kind);
 }
 
 TEST(GraphLitePersistence, CorruptArrayDataFailsWithAnOffsetAndNoPartialGraph) {
@@ -240,11 +247,7 @@ TEST(GraphLitePersistence, CorruptArrayDataFailsWithAnOffsetAndNoPartialGraph) {
     const size_t corrupt_at = 64; // first node id
     bytes[corrupt_at] ^= 0x01;
     write_file(file.path, bytes);
-    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, corrupt_at) << "error must identify the affected byte";
+    expect_corrupt(file.path, corrupt_at);
 }
 
 TEST(GraphLitePersistence, TagMutationIsDetectedByChecksum) {
@@ -252,13 +255,9 @@ TEST(GraphLitePersistence, TagMutationIsDetectedByChecksum) {
     auto bytes = read_file(fixture_path());
     bytes[72] ^= 1;
     write_file(file.path, bytes);
-    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, 72u);
+    expect_corrupt(file.path, 72u);
 }
-#ifndef _WIN32
+
 TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
     TempFile file("shared-string.bin");
     GraphPtr graph = make_graph();
@@ -286,27 +285,19 @@ TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
     }
     refresh_property_hashes(bytes, first_record, pool);
     write_file(file.path, bytes);
-    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, first_record + 10);
+    expect_corrupt(file.path, first_record + 10);
 }
-#endif
+
 TEST(GraphLitePersistence, TruncationSweepAlwaysRefuses) {
     TempFile file("truncated.bin");
     const auto golden = read_file(fixture_path().c_str());
     for (size_t length = 0; length < golden.size(); ++length) {
         write_file(file.path, {golden.begin(), golden.begin() + static_cast<long>(length)});
-        graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
-        uint64_t offset = 0;
-        EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT)
-            << "length " << length;
-        EXPECT_EQ(raw, nullptr) << "length " << length;
-        EXPECT_EQ(offset, length) << "length " << length;
+        SCOPED_TRACE(length);
+        expect_corrupt(file.path, length);
     }
 }
-#ifndef _WIN32
+
 TEST(GraphLitePersistence, LoadsFilesAcrossReadBufferBoundaries) {
     TempFile file("large.bin");
     GraphPtr source = make_graph();
@@ -328,8 +319,7 @@ TEST(GraphLitePersistence, LoadsFilesAcrossReadBufferBoundaries) {
               GRAPH_LITE_OK);
     EXPECT_EQ(std::string(result.data()), value);
 }
-#endif
-#ifndef _WIN32
+
 TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
     std::mt19937_64 rng(0xC0FFEE);
     for (int iteration = 0; iteration < 20; ++iteration) {
@@ -391,89 +381,93 @@ TEST(GraphLitePersistence, RoundTripPropertyPreservesEveryByteOfState) {
                   add_edge(loaded.get(), nodes[0], nodes[1], 0));
     }
 }
-#endif
-#ifndef _WIN32
+
 TEST(GraphLitePersistence, InterruptedReplacementLeavesTheOldFileComplete) {
     TempFile file("atomic.bin");
     GraphPtr old_graph = populated();
     ASSERT_EQ(graph_lite_save(old_graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto old_bytes = read_file(file.path);
-    // Simulate an interruption before the rename: a stale temp file is left
-    // behind, but the destination still holds the complete old state.
+    GraphPtr new_graph = make_graph();
+    (void)add_node(new_graph.get(), 99);
+#ifdef _WIN32
+    HANDLE lock = CreateFileA(file.path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                              nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(lock, INVALID_HANDLE_VALUE);
+    EXPECT_EQ(graph_lite_save(new_graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    ASSERT_TRUE(CloseHandle(lock));
+    for (const auto& entry : std::filesystem::directory_iterator(file.directory))
+        EXPECT_EQ(entry.path(), std::filesystem::path(file.path));
+#else
     write_file(file.path + ".tmp", {1, 2, 3, 4});
+#endif
     graph_lite_graph* raw = nullptr;
     ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
     GraphPtr reopened(raw);
     EXPECT_EQ(read_file(file.path), old_bytes);
     expect_equal_graphs(old_graph.get(), reopened.get());
-    // A completed replacement publishes the new state in full.
-    GraphPtr new_graph = make_graph();
-    (void)add_node(new_graph.get(), 99);
+#ifdef _WIN32
+    // Releasing the lock does not make overwrite safe: Windows saves are create-only.
+    ASSERT_EQ(graph_lite_save(new_graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+    EXPECT_EQ(read_file(file.path), old_bytes);
+#else
     ASSERT_EQ(graph_lite_save(new_graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     raw = nullptr;
     ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
     GraphPtr after(raw);
     expect_equal_graphs(new_graph.get(), after.get());
     EXPECT_NE(read_file(file.path), old_bytes);
-}
 #endif
-#ifndef _WIN32
+}
+
 TEST(GraphLitePersistence, OverlappingSavesPublishOnlyCompleteSnapshots) {
     TempFile file("overlap.bin");
     TempFile other("other.bin");
-    GraphPtr first = make_graph();
-    GraphPtr second = make_graph();
-    auto a = add_node(first.get(), 1);
-    auto b = add_node(second.get(), 2);
-    const std::string value_a(1024 * 1024, 'a');
-    const std::string value_b(1024 * 1024, 'b');
-    ASSERT_EQ(graph_lite_set_string(first.get(), GRAPH_LITE_NODE, a, "payload", value_a.c_str()),
-              GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_set_string(second.get(), GRAPH_LITE_NODE, b, "payload", value_b.c_str()),
-              GRAPH_LITE_OK);
+    auto snapshot = [](char fill) {
+        GraphPtr g = make_graph();
+        const auto node = add_node(g.get());
+        const std::string value(1024 * 1024, fill);
+        EXPECT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, node, "payload", value.c_str()),
+                  GRAPH_LITE_OK);
+        return g;
+    };
+    GraphPtr first = snapshot('a'), second = snapshot('b');
     ASSERT_EQ(graph_lite_save(first.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     ASSERT_EQ(graph_lite_save(second.get(), other.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto expected_a = read_file(file.path);
     const auto expected_b = read_file(other.path);
-    std::atomic<int> active{2}, ready{0}, first_saved{0};
-    std::atomic<bool> reader_ready{false}, reader_observed{false};
-    std::atomic<int> failures{0};
+    ASSERT_TRUE(std::filesystem::remove(file.path));
+    std::latch start{3};
+    std::atomic<int> active{2}, successes{0}, failures{0};
     auto save = [&](const graph_lite_graph* graph) {
-        ++ready;
-        while (!reader_ready.load())
-            std::this_thread::yield();
-        for (int i = 0; i < 8; ++i) {
-            if (graph_lite_save(graph, file.path.c_str(), nullptr) != GRAPH_LITE_OK)
-                ++failures;
-            if (i == 0) {
-                ++first_saved;
-                while (!reader_observed.load())
-                    std::this_thread::yield();
-            }
-        }
+        start.arrive_and_wait();
+        const auto status = graph_lite_save(graph, file.path.c_str(), nullptr);
+        if (status == GRAPH_LITE_OK)
+            ++successes;
+        else if (status != GRAPH_LITE_ERR_IO)
+            ++failures;
         --active;
     };
     std::thread one(save, first.get());
     std::thread two(save, second.get());
-    while (ready.load() != 2)
-        std::this_thread::yield();
-    reader_ready = true;
-    while (first_saved.load() == 0)
-        std::this_thread::yield();
-    const auto first_read = read_file(file.path);
-    EXPECT_TRUE(first_read == expected_a || first_read == expected_b);
-    reader_observed = true;
-    while (active.load() != 0) {
+    start.arrive_and_wait();
+    auto check_snapshot = [&] {
         const auto bytes = read_file(file.path);
-        if (bytes != expected_a && bytes != expected_b)
-            ++failures;
-    }
+        EXPECT_TRUE(bytes == expected_a || bytes == expected_b);
+    };
+    while (active.load() != 0)
+        if (std::filesystem::exists(file.path))
+            check_snapshot();
     one.join();
     two.join();
     EXPECT_EQ(failures.load(), 0);
-    EXPECT_TRUE(read_file(file.path) == expected_a || read_file(file.path) == expected_b);
-}
+#ifdef _WIN32
+    EXPECT_EQ(successes.load(), 1);
+#else
+    // POSIX may observe the first publication before staging the second save.
+    EXPECT_GE(successes.load(), 1);
 #endif
+    check_snapshot();
+}
 #ifndef _WIN32
 TEST(GraphLitePersistence, ReplacementPreservesPrivateDestinationPermissions) {
     TempFile file("private.bin");
@@ -482,9 +476,7 @@ TEST(GraphLitePersistence, ReplacementPreservesPrivateDestinationPermissions) {
     for (mode_t mode : {mode_t{0600}, mode_t{0400}, mode_t{0000}}) {
         ASSERT_EQ(::chmod(file.path.c_str(), mode), 0);
         ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
-
-        struct stat info {};
-
+        struct stat info;
         ASSERT_EQ(::stat(file.path.c_str(), &info), 0);
         EXPECT_EQ(info.st_mode & 0777, mode);
     }

@@ -1,12 +1,25 @@
-// Atomic durable replacement using one pinned destination directory.
+// Publish a complete snapshot with one same-directory rename.
+#ifdef _WIN32
+// Request the Windows 10 handle-based rename flags from the SDK.
+#ifndef _WIN32_WINNT
+#define _WIN32_WINNT 0x0A00
+#endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000002
+#endif
+#endif
+
 #include "persistence.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
 #include <string>
+#include <string_view>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#include "persistence_replace_windows.hpp"
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -18,15 +31,149 @@
 #include <sys/syscall.h>
 #endif
 
+#endif
+
 #include <atomic>
+
+#if defined(_WIN32) && defined(GRAPH_LITE_TEST_PUBLICATION_HOOK)
+extern "C" void graph_lite_test_before_publication();
+extern "C" void graph_lite_test_volume_flags(DWORD* flags);
 #endif
 
 namespace graph_lite::internal {
+namespace {
+template <class Char>
+bool valid_basename(std::basic_string_view<Char> name) {
+    if (name.empty() || (name.size() <= 2 && name.find_first_not_of('.') == name.npos))
+        return false;
+    std::string normalized;
+    for (auto c : name) {
+        if (c >= 'A' && c <= 'Z')
+            c = static_cast<Char>(c - 'A' + 'a');
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
+            normalized += static_cast<char>(c);
+        else if (c != '.' && c != '_' && c != '-')
+            return false;
+    }
+    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+    return !normalized.starts_with("graphlite") &&
+           !(normalized.size() >= 8 && normalized[0] == 'g' &&
+             std::all_of(normalized.begin() + 1, normalized.begin() + 8, hex));
+}
+} // namespace
+
 int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes) {
 #ifdef _WIN32
-    (void)path;
-    (void)bytes;
-    return ENOSYS;
+    // Resolve once so a current-directory change cannot separate staging from publication.
+    const UINT codepage = AreFileApisANSI() ? CP_ACP : CP_OEMCP;
+    const int length = MultiByteToWideChar(codepage, 0, path, -1, nullptr, 0);
+    if (length == 0)
+        return EINVAL;
+    std::wstring input(static_cast<size_t>(length), L'\0');
+    if (!MultiByteToWideChar(codepage, 0, path, -1, input.data(), length))
+        return EINVAL;
+    std::wstring_view supplied(input.c_str());
+    if (supplied.size() >= 2 && supplied[1] == L':')
+        supplied.remove_prefix(2);
+    if (!valid_basename(supplied.substr(supplied.find_last_of(L"/\\") + 1)))
+        return EINVAL;
+    std::wstring absolute(32768, L'\0');
+    wchar_t* basename = nullptr;
+    const DWORD size = GetFullPathNameW(input.c_str(), static_cast<DWORD>(absolute.size()),
+                                        absolute.data(), &basename);
+    if (size == 0 || size >= absolute.size() || !basename || absolute.starts_with(L"\\\\.\\") ||
+        !valid_basename(std::wstring_view(basename)))
+        return EINVAL;
+    const std::wstring parent(absolute.data(), static_cast<size_t>(basename - absolute.data()));
+    const std::wstring name(basename);
+
+    // Pin the destination directory. A handle names one directory object, so from
+    // here on a junction retargeted inside `parent` can neither move the staged file
+    // nor redirect the publication into another directory.
+    HandleOwner directory;
+    directory.handle = CreateFileW(parent.c_str(),
+                                   FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE |
+                                       FILE_DELETE_CHILD | FILE_READ_ATTRIBUTES | READ_CONTROL,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (directory.handle == INVALID_HANDLE_VALUE)
+        return EIO;
+    DWORD volume_flags = 0;
+    if (!GetVolumeInformationByHandleW(directory.handle, nullptr, 0, nullptr, nullptr,
+                                       &volume_flags, nullptr, 0))
+        return EIO;
+#ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
+    graph_lite_test_volume_flags(&volume_flags);
+#endif
+    // FAT and exFAT ignore DACLs, exposing staging bytes before publication.
+    if ((volume_flags & FILE_PERSISTENT_ACLS) == 0)
+        return EPERM;
+
+    // Never copy destination permissions: neither a name nor its security can be
+    // locked against concurrent changes by checking an already open handle.
+    // Publication below atomically refuses every existing directory entry.
+    LocalBlock owned;
+    PACL dacl = nullptr;
+    SECURITY_DESCRIPTOR staging_security{};
+    if (const int error = owner_only_dacl(&owned, &dacl); error != 0)
+        return error;
+    if (!InitializeSecurityDescriptor(&staging_security, SECURITY_DESCRIPTOR_REVISION) ||
+        !SetSecurityDescriptorDacl(&staging_security, TRUE, dacl, FALSE) ||
+        !SetSecurityDescriptorControl(&staging_security, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
+        return EPERM;
+
+    static std::atomic<unsigned long long> sequence{0};
+    HandleOwner staged;
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        char suffix[16];
+        std::snprintf(suffix, sizeof(suffix), "G%07X",
+                      static_cast<unsigned>(
+                          (GetCurrentProcessId() * 131ULL + sequence.fetch_add(1)) & 0x0fffffff));
+        std::wstring temporary;
+        temporary.append(suffix, suffix + 8);
+        staged.handle = INVALID_HANDLE_VALUE;
+        // A load or another save can open the published name before our CloseHandle.
+        const NTSTATUS created =
+            open_beneath(directory.handle, temporary,
+                         GENERIC_WRITE | DELETE | READ_CONTROL | WRITE_DAC | SYNCHRONIZE,
+                         FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_CREATE,
+                         FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, &staged.handle,
+                         &staging_security);
+        if (NT_SUCCESS(created))
+            break;
+        const DWORD collision = RtlNtStatusToDosError(created);
+        if (collision != ERROR_FILE_EXISTS && collision != ERROR_ALREADY_EXISTS)
+            return EIO;
+    }
+    if (staged.handle == INVALID_HANDLE_VALUE)
+        return EEXIST;
+    const auto abort = [&] {
+        FILE_DISPOSITION_INFO disposition{TRUE};
+        SetFileInformationByHandle(staged.handle, FileDispositionInfo, &disposition,
+                                   sizeof(disposition));
+        CloseHandle(staged.handle);
+        staged.handle = INVALID_HANDLE_VALUE;
+        return EIO;
+    };
+    size_t written = 0;
+    while (written < bytes.size()) {
+        const size_t remaining = bytes.size() - written;
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, MAXDWORD));
+        DWORD count = 0;
+        if (!WriteFile(staged.handle, bytes.data() + written, chunk, &count, nullptr) || count == 0)
+            return abort();
+        written += count;
+    }
+    if (!FlushFileBuffers(staged.handle))
+        return abort();
+#ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
+    graph_lite_test_before_publication();
+#endif
+    if (!publish_beneath(staged.handle, directory.handle, name))
+        return abort();
+    CloseHandle(staged.handle);
+    staged.handle = INVALID_HANDLE_VALUE;
+    return 0;
 #else
     const std::string target(path);
     const size_t slash = target.find_last_of('/');
@@ -34,24 +181,7 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
                                : slash == 0               ? "/"
                                                           : target.substr(0, slash);
     const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
-    if (name.empty() || name == "." || name == "..")
-        return EINVAL;
-    // Restrict names to portable ASCII and reserve the staging prefix after
-    // case folding and punctuation removal, before creating any entry.
-    std::string normalized;
-    for (char byte : name) {
-        auto c = static_cast<unsigned char>(byte);
-        if (c >= 'A' && c <= 'Z')
-            c = static_cast<unsigned char>(c - 'A' + 'a');
-        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9'))
-            normalized += static_cast<char>(c);
-        else if (c != '.' && c != '_' && c != '-')
-            return EINVAL;
-    }
-    const auto hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
-    if (normalized.starts_with("graphlite") ||
-        (normalized.size() >= 8 && normalized[0] == 'g' &&
-         std::all_of(normalized.begin() + 1, normalized.begin() + 8, hex)))
+    if (!valid_basename(std::string_view(name)))
         return EINVAL;
     const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
     if (directory < 0)

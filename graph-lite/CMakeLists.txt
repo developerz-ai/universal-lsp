@@ -47,6 +47,11 @@ target_include_directories(graph-lite PUBLIC
 
 target_compile_features(graph-lite PUBLIC cxx_std_20)
 target_link_libraries(graph-lite PRIVATE ulsp_warnings ulsp_sanitizers)
+# advapi32: SetEntriesInAclW for owner-only staging permissions.
+# ntdll: NtCreateFile and NtSetInformationFile for handle-relative publication.
+if(WIN32)
+    target_link_libraries(graph-lite PRIVATE advapi32 ntdll)
+endif()
 target_compile_definitions(graph-lite PRIVATE
     GRAPH_LITE_BUILD
     GRAPH_LITE_BINARY_VERSION_MAJOR=${GRAPH_LITE_VERSION_MAJOR}

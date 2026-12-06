@@ -90,20 +90,58 @@ wrong answer has not, and the caller will build on it. So:
 - **Checksums over the arrays**, verified on load. A corrupted file must fail to
   open, loudly, naming the offset.
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
-  Saving is currently unsupported on Windows and returns `GRAPH_LITE_ERR_UNSUPPORTED`.
   A save writes a complete file with its footer into a temporary file in the
-  private staging directory inside the destination directory, flushes it, replaces
-  the destination with one rename, then flushes the destination directory. A failure
-  before rename leaves the old file intact. Destination basenames accept only ASCII
+  destination directory, flushes it, and publishes it with one rename. Readers
+  already using the old snapshot continue to read it; a reader opening the path
+  after replacement sees the complete new snapshot. There is no missing-file
+  interval during replacement. Destination basenames accept only ASCII
   letters, digits, `.`, `_` and `-`. Names beginning with `graphlite` after removing
   punctuation and folding ASCII case, and names beginning with `g` followed by seven
   hexadecimal digits after the same normalization, are reserved and return `GRAPH_LITE_ERR_IO`.
-  Staging directories use only eight-character DOS-compatible names, so VFAT does not
-  create an alternative short alias for them. Filesystem aliases of the staging
-  directory are detected before any file bytes are written. A directory open failure leaves the old file intact. A sync
-  failure after rename reports an error but can leave the complete new file visible
-  without confirmed durability. Existing destinations with group or other access,
-  a different owner, or a non-regular file type are rejected before replacement.
+
+  **Windows:** `FlushFileBuffers` flushes the staged file before a same-volume
+  rename creates the destination only if the name is absent. Publication uses
+  `NtSetInformationFile` with `FileRenameInformationEx` and
+  no replacement flags, because the `SetFileInformationByHandle` wrapper
+  refuses a non-null `RootDirectory` with `ERROR_INVALID_PARAMETER` and would resolve
+  the destination by name a second time. If the filesystem refuses the rename,
+  save returns `GRAPH_LITE_ERR_IO`. There is no copy fallback and no guarantee
+  that the directory entry survives power loss.
+
+  The destination directory is pinned by handle before the first byte is written, and
+  both the staged file and the publication are opened relative to that handle. A
+  junction or other reparse point retargeted inside the destination path while a save
+  is in flight therefore cannot move the staged file or redirect the rename: the save
+  keeps addressing the directory it opened.
+
+  Windows refuses every existing destination with `GRAPH_LITE_ERR_IO`, without
+  changing its bytes or security. Publication also refuses a name created while
+  staging: the kernel rename has no replace-if-exists flag. Checking an open
+  destination handle or copying its DACL cannot synchronize with name replacement
+  or a concurrent permission revocation, so Windows deliberately does not support
+  overwrite. Callers must choose a fresh destination name; deleting an existing
+  snapshot first would sacrifice atomicity and is not a safe overwrite protocol.
+  New files receive a protected owner-only DACL before any bytes are written,
+  regardless of inherited directory grants. Before creating any staging entry,
+  `GetVolumeInformationByHandleW` checks the pinned directory's volume for
+  `FILE_PERSISTENT_ACLS`. A failed query or missing support (including FAT and
+  exFAT) returns `GRAPH_LITE_ERR_IO`; a supplied DACL alone is not protection
+  on those filesystems. POSIX replacement is unchanged.
+
+  These Windows guarantees are covered by `tests/graph-lite/persistence_windows_test.cpp`,
+  which is registered only under `if(WIN32)` and therefore runs only on a Windows build.
+  The repository's CI has no Windows job, so those tests are compiled by cross-compilation
+  but not executed by the gate; treat a Windows regression as unverified until a Windows
+  runner exists.
+
+  **POSIX:** Saves use a private staging directory with an eight-character
+  DOS-compatible name, so VFAT does not create an alternative short alias for it.
+  Filesystem aliases of the staging directory are detected before any file bytes
+  are written. A directory open failure leaves the old file intact. The parent
+  directory is synced after rename; a sync failure reports an error but can leave
+  the complete new file visible without confirmed durability. Existing destinations
+  with group or other access, a different owner, or a non-regular file type are
+  rejected before replacement.
   The destination directory must be owned by the caller and not writable by group
   or others, including when creating a new file. On macOS, extended ACLs on the
   directory or existing destination are refused, and full device flushes are

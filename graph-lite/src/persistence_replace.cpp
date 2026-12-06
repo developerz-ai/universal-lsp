@@ -36,6 +36,10 @@
 
 #include <atomic>
 
+#if defined(_WIN32) && defined(GRAPH_LITE_TEST_PUBLICATION_HOOK)
+extern "C" void graph_lite_test_before_publication();
+#endif
+
 namespace graph_lite::internal {
 namespace {
 template <class Char>
@@ -182,6 +186,9 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     }
     if (!FlushFileBuffers(staged.handle))
         return abort();
+#ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
+    graph_lite_test_before_publication();
+#endif
     if (destination.handle != INVALID_HANDLE_VALUE) {
         LocalBlock latest;
         PACL latest_dacl = nullptr;

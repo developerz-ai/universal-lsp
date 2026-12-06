@@ -12,9 +12,28 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
+
+namespace {
+std::mutex publication_mutex;
+std::condition_variable publication_cv;
+bool publication_enabled = false;
+bool publication_reached = false;
+bool publication_released = false;
+} // namespace
+
+extern "C" void graph_lite_test_before_publication() {
+    std::unique_lock lock(publication_mutex);
+    if (!publication_enabled)
+        return;
+    publication_reached = true;
+    publication_cv.notify_all();
+    publication_cv.wait(lock, [] { return publication_released; });
+}
 
 namespace {
 // The mount-point reparse point. Spelled out because the SDK header that declares it
@@ -347,40 +366,35 @@ TEST(GraphLitePersistenceWindows, RetargetedJunctionCannotRedirectTheReplacement
     ASSERT_TRUE(WriteFile(handle, decoy_bytes, sizeof(decoy_bytes) - 1, &written, nullptr));
     ASSERT_TRUE(CloseHandle(handle));
 
-    // Suspend the save thread while its staging handle exists. The junction is
-    // retargeted only after the directory has been pinned and before publication.
+    // Pause after staging and before publication, after the directory is pinned.
     GraphPtr graph = make_graph();
     for (graph_lite_id index = 0; index < 20000; ++index)
         add_node(graph.get(), index);
     const std::wstring reached = link + L"\\snapshot.bin";
     const std::string narrow(reached.begin(), reached.end());
     std::atomic<graph_lite_status> status{GRAPH_LITE_ERR_IO};
-    std::thread save([&] { status = graph_lite_save(graph.get(), narrow.c_str(), nullptr); });
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
-    bool suspended_in_stage = false;
-    while (std::chrono::steady_clock::now() < deadline && !suspended_in_stage) {
-        WIN32_FIND_DATAW found{};
-        HANDLE search = FindFirstFileW((first_target + L"\\G*").c_str(), &found);
-        if (search != INVALID_HANDLE_VALUE) {
-            FindClose(search);
-            if (SuspendThread(save.native_handle()) != static_cast<DWORD>(-1)) {
-                search = FindFirstFileW((first_target + L"\\G*").c_str(), &found);
-                suspended_in_stage =
-                    search != INVALID_HANDLE_VALUE && !exists(first_target + L"\\snapshot.bin");
-                if (search != INVALID_HANDLE_VALUE)
-                    FindClose(search);
-                if (!suspended_in_stage)
-                    ResumeThread(save.native_handle());
-            }
-        }
-        if (!suspended_in_stage)
-            std::this_thread::yield();
+    {
+        std::lock_guard lock(publication_mutex);
+        publication_enabled = true;
+        publication_reached = false;
+        publication_released = false;
     }
-    const bool retargeted = suspended_in_stage && set_junction_target(link, second_target);
-    if (suspended_in_stage)
-        ResumeThread(save.native_handle());
+    std::thread save([&] { status = graph_lite_save(graph.get(), narrow.c_str(), nullptr); });
+    bool reached_stage = false;
+    {
+        std::unique_lock lock(publication_mutex);
+        reached_stage = publication_cv.wait_for(lock, std::chrono::seconds(20),
+                                                [] { return publication_reached; });
+    }
+    const bool retargeted = reached_stage && set_junction_target(link, second_target);
+    {
+        std::lock_guard lock(publication_mutex);
+        publication_released = true;
+        publication_enabled = false;
+    }
+    publication_cv.notify_all();
     save.join();
-    ASSERT_TRUE(suspended_in_stage) << "did not pause the save before publication";
+    ASSERT_TRUE(reached_stage) << "did not pause the save before publication";
     ASSERT_TRUE(retargeted) << "junction retarget failed before publication";
     ASSERT_EQ(status.load(), GRAPH_LITE_OK);
 

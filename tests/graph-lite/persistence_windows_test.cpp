@@ -246,9 +246,8 @@ TEST(GraphLitePersistenceWindows, LoadSharesDeleteWithPublishedWriter) {
     EXPECT_EQ(tag, 42U);
 }
 
-// A save must not start failing because another handle holds the current snapshot: the
-// replacement only reads its DACL, and the rename replaces the directory entry.
-TEST(GraphLitePersistenceWindows, SaveSucceedsWhileAnotherHandleHoldsTheSnapshot) {
+// Existing names are refused even while another writer holds the snapshot.
+TEST(GraphLitePersistenceWindows, SaveRefusesWhileAnotherHandleHoldsTheSnapshot) {
     TempFile file("held.bin");
     GraphPtr graph = make_graph();
     add_node(graph.get(), 3);
@@ -262,14 +261,14 @@ TEST(GraphLitePersistenceWindows, SaveSucceedsWhileAnotherHandleHoldsTheSnapshot
         ASSERT_NE(holder, INVALID_HANDLE_VALUE);
         GraphPtr next = make_graph();
         add_node(next.get(), 4);
-        EXPECT_EQ(graph_lite_save(next.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+        EXPECT_EQ(graph_lite_save(next.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
         EXPECT_TRUE(CloseHandle(holder));
     }
 }
 
 // Finding PRRT_kwDOUAtytc7ALvKw: replacing a private snapshot in a directory that
 // grants inherited read access must not publish the broader ACL.
-TEST(GraphLitePersistenceWindows, ReplacementKeepsAPrivateDestinationPrivate) {
+TEST(GraphLitePersistenceWindows, RefusalKeepsAPrivateDestinationPrivate) {
     TempFile file("private.bin");
     ASSERT_TRUE(grant_inherited_read(file.directory.string()));
 
@@ -298,10 +297,10 @@ TEST(GraphLitePersistenceWindows, ReplacementKeepsAPrivateDestinationPrivate) {
               ERROR_SUCCESS);
     LocalFree(expanded);
 
-    // Replace an existing private snapshot: it must stay private.
+    // Refuse an existing private snapshot: it must stay private.
     GraphPtr second = make_graph();
     add_node(second.get(), 8);
-    ASSERT_EQ(graph_lite_save(second.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(second.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
 
     LocalBlock after;
     PACL after_dacl = nullptr;
@@ -322,8 +321,8 @@ TEST(GraphLitePersistenceWindows, ReplacementKeepsAPrivateDestinationPrivate) {
         << "a new snapshot inherited the directory's read grant";
 }
 
-// The replacement still publishes the new content when it rewrites the DACL.
-TEST(GraphLitePersistenceWindows, ReplacementUnderADirectoryAclKeepsTheNewContent) {
+// Refusal preserves the original content as well as its DACL.
+TEST(GraphLitePersistenceWindows, RefusedReplacementKeepsTheOldContent) {
     TempFile file("private.bin");
     ASSERT_TRUE(grant_inherited_read(file.directory.string()));
 
@@ -333,14 +332,14 @@ TEST(GraphLitePersistenceWindows, ReplacementUnderADirectoryAclKeepsTheNewConten
 
     GraphPtr second = make_graph();
     const graph_lite_id node = add_node(second.get(), 22);
-    ASSERT_EQ(graph_lite_save(second.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(second.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
 
     graph_lite_graph* raw = nullptr;
     ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
     GraphPtr loaded(raw);
     graph_lite_tag tag = 0;
     EXPECT_EQ(graph_lite_node_tag(loaded.get(), node, &tag), GRAPH_LITE_OK);
-    EXPECT_EQ(tag, 22U);
+    EXPECT_EQ(tag, 11U);
 }
 
 // Finding PRRT_kwDOUAtytc7ALvKx: retargeting a junction in the destination path while
@@ -409,4 +408,86 @@ TEST(GraphLitePersistenceWindows, RetargetedJunctionCannotRedirectTheReplacement
     graph_lite_tag tag = 0;
     EXPECT_EQ(graph_lite_node_tag(loaded.get(), 1, &tag), GRAPH_LITE_OK);
     EXPECT_EQ(tag, 0U);
+}
+
+// A destination created or tightened while staging must survive publication.
+TEST(GraphLitePersistenceWindows, ConcurrentDestinationSecurityIsNeverOverwritten) {
+    for (const bool tighten : {false, true}) {
+        TempFile file("raced.bin");
+        ASSERT_TRUE(grant_inherited_read(file.directory.string()));
+        GraphPtr graph = make_graph();
+        add_node(graph.get(), 99);
+        {
+            std::lock_guard lock(publication_mutex);
+            publication_enabled = true;
+            publication_reached = false;
+            publication_released = false;
+        }
+        graph_lite_status status = GRAPH_LITE_OK;
+        std::thread save(
+            [&] { status = graph_lite_save(graph.get(), file.path.c_str(), nullptr); });
+        bool reached = false;
+        {
+            std::unique_lock lock(publication_mutex);
+            reached = publication_cv.wait_for(lock, std::chrono::seconds(20),
+                                              [] { return publication_reached; });
+        }
+        HANDLE created = CreateFileA(file.path.c_str(), GENERIC_WRITE | READ_CONTROL | WRITE_DAC,
+                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                     nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        bool written = false;
+        DWORD secured = ERROR_SUCCESS;
+        ACL empty{};
+        InitializeAcl(&empty, sizeof(empty), ACL_REVISION);
+        if (created != INVALID_HANDLE_VALUE) {
+            DWORD count = 0;
+            written = WriteFile(created, "private", 7, &count, nullptr) && count == 7;
+            if (tighten)
+                secured =
+                    SetSecurityInfo(created, SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                    nullptr, nullptr, &empty, nullptr);
+        }
+        {
+            std::lock_guard lock(publication_mutex);
+            publication_released = true;
+            publication_enabled = false;
+        }
+        publication_cv.notify_all();
+        save.join();
+        EXPECT_TRUE(reached);
+        EXPECT_TRUE(written);
+        EXPECT_EQ(secured, ERROR_SUCCESS);
+        EXPECT_EQ(status, GRAPH_LITE_ERR_IO);
+        if (created != INVALID_HANDLE_VALUE) {
+            LocalBlock security;
+            PACL acl = nullptr;
+            EXPECT_EQ(GetSecurityInfo(created, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                                      nullptr, &acl, nullptr, &security.descriptor),
+                      ERROR_SUCCESS);
+            if (tighten) {
+                EXPECT_NE(acl, nullptr);
+                if (acl)
+                    EXPECT_EQ(acl->AceCount, 0);
+                // Restore access through the granted handle for content checks and cleanup.
+                EXPECT_EQ(SetSecurityInfo(created, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                                          nullptr, nullptr, nullptr, nullptr),
+                          ERROR_SUCCESS);
+            }
+            CloseHandle(created);
+        }
+        EXPECT_EQ(read_file(widen(file.path)), "private");
+        for (const auto& entry : std::filesystem::directory_iterator(file.directory))
+            EXPECT_EQ(entry.path(), std::filesystem::path(file.path));
+    }
+}
+
+TEST(GraphLitePersistence, RefusesStagingAliasesBeforeCreatingEntries) {
+    GraphPtr graph = make_graph();
+    for (const char* alias : {"G123ABCD", "g123abcd", "G123ABCD."}) {
+        SCOPED_TRACE(alias);
+        TempFile file(alias);
+        EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_ERR_IO);
+        EXPECT_TRUE(std::filesystem::is_empty(file.directory));
+    }
 }

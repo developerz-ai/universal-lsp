@@ -47,8 +47,8 @@ target_include_directories(graph-lite PUBLIC
 
 target_compile_features(graph-lite PUBLIC cxx_std_20)
 target_link_libraries(graph-lite PRIVATE ulsp_warnings ulsp_sanitizers)
-# advapi32: GetSecurityInfo/SetSecurityInfo/SetEntriesInAclW (the replacement carries
-# the destination's DACL). ntdll: NtCreateFile, the only handle-relative create.
+# advapi32: SetEntriesInAclW for owner-only staging permissions.
+# ntdll: NtCreateFile and NtSetInformationFile for handle-relative publication.
 if(WIN32)
     target_link_libraries(graph-lite PRIVATE advapi32 ntdll)
 endif()

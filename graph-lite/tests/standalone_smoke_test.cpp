@@ -146,11 +146,20 @@ int main() {
 
     graph_lite_graph* empty = nullptr;
     check(graph_lite_graph_create(&empty) == GRAPH_LITE_OK, "create empty replacement graph");
+#ifdef _WIN32
+    check(graph_lite_save(empty, file, nullptr) == GRAPH_LITE_ERR_IO,
+          "Windows refuses replacement without restoring stale permissions");
+    loaded = nullptr;
+    check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "original still loads");
+    check(loaded != nullptr && graph_lite_node_count(loaded) == 2,
+          "refused replacement preserves original state");
+#else
     check(graph_lite_save(empty, file, nullptr) == GRAPH_LITE_OK, "replacement save succeeds");
     loaded = nullptr;
     check(graph_lite_load(file, &loaded, nullptr) == GRAPH_LITE_OK, "load replacement succeeds");
     check(loaded != nullptr && graph_lite_node_count(loaded) == 0,
           "replacement publishes the complete new state");
+#endif
     graph_lite_graph_destroy(loaded);
     graph_lite_graph_destroy(empty);
 

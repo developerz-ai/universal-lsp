@@ -100,15 +100,13 @@ wrong answer has not, and the caller will build on it. So:
   hexadecimal digits after the same normalization, are reserved and return `GRAPH_LITE_ERR_IO`.
 
   **Windows:** `FlushFileBuffers` flushes the staged file before a same-volume
-  rename creates or replaces the destination. The rename is published through
+  rename creates the destination only if the name is absent. Publication uses
   `NtSetInformationFile` with `FileRenameInformationEx` and
-  `FILE_RENAME_POSIX_SEMANTICS`, because the `SetFileInformationByHandle` wrapper
+  no replacement flags, because the `SetFileInformationByHandle` wrapper
   refuses a non-null `RootDirectory` with `ERROR_INVALID_PARAMETER` and would resolve
-  the destination by name a second time. Loads share delete access, so an open reader
-  can finish reading its original snapshot. If another handle denies delete sharing,
-  or the filesystem refuses the rename, save returns `GRAPH_LITE_ERR_IO` and leaves
-  the old file intact. There is no copy fallback and no guarantee that the directory
-  entry survives power loss.
+  the destination by name a second time. If the filesystem refuses the rename,
+  save returns `GRAPH_LITE_ERR_IO`. There is no copy fallback and no guarantee
+  that the directory entry survives power loss.
 
   The destination directory is pinned by handle before the first byte is written, and
   both the staged file and the publication are opened relative to that handle. A
@@ -116,15 +114,15 @@ wrong answer has not, and the caller will build on it. So:
   is in flight therefore cannot move the staged file or redirect the rename: the save
   keeps addressing the directory it opened.
 
-  A replacement carries the destination's own DACL, copied before any snapshot bytes
-  are written, and the copied DACL is marked protected so nothing is inherited into
-  it. A new destination gets an owner-only DACL rather than the directory's inherited
-  grant, so saving into a directory that grants read access does not publish graph
-  data to the accounts that grant reaches. If the destination exists but its DACL
-  cannot be read, or the copied DACL cannot be applied before the write, save returns
-  `GRAPH_LITE_ERR_IO` and leaves the old file intact rather than risk widening it.
-  This differs from POSIX, which refuses such a directory outright; Windows accepts
-  the save and keeps the file private.
+  Windows refuses every existing destination with `GRAPH_LITE_ERR_IO`, without
+  changing its bytes or security. Publication also refuses a name created while
+  staging: the kernel rename has no replace-if-exists flag. Checking an open
+  destination handle or copying its DACL cannot synchronize with name replacement
+  or a concurrent permission revocation, so Windows deliberately does not support
+  overwrite. Callers must choose a fresh destination name; deleting an existing
+  snapshot first would sacrifice atomicity and is not a safe overwrite protocol.
+  New files receive a protected owner-only DACL before any bytes are written,
+  regardless of inherited directory grants. POSIX replacement is unchanged.
 
   These Windows guarantees are covered by `tests/graph-lite/persistence_windows_test.cpp`,
   which is registered only under `if(WIN32)` and therefore runs only on a Windows build.

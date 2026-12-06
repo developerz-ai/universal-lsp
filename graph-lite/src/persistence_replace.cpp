@@ -14,7 +14,6 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <string_view>
 
@@ -99,47 +98,17 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     if (directory.handle == INVALID_HANDLE_VALUE)
         return EIO;
 
-    // Decide the staged file's DACL before it holds a byte: the destination's own
-    // when it exists, owner-only when it does not. A file created in a directory
-    // that grants inherited read access would otherwise publish that grant.
+    // Never copy destination permissions: neither a name nor its security can be
+    // locked against concurrent changes by checking an already open handle.
+    // Publication below atomically refuses every existing directory entry.
     LocalBlock owned;
     PACL dacl = nullptr;
-    PACL label = nullptr;
     SECURITY_DESCRIPTOR staging_security{};
-    HandleOwner destination;
-    const NTSTATUS existing =
-        open_beneath(directory.handle, name, READ_CONTROL | FILE_READ_ATTRIBUTES,
-                     // Share everything: a save must not start refusing because a reader or writer
-                     // holds the current snapshot open.
-                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
-                     FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, &destination.handle);
-    if (NT_SUCCESS(existing)) {
-        BY_HANDLE_FILE_INFORMATION info{};
-        if (!GetFileInformationByHandle(destination.handle, &info) ||
-            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
-                0)
-            return EPERM;
-        PSECURITY_DESCRIPTOR descriptor = nullptr;
-        if (GetSecurityInfo(destination.handle, SE_FILE_OBJECT,
-                            DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, nullptr,
-                            nullptr, &dacl, &label, &descriptor) != ERROR_SUCCESS)
-            return EPERM;
-        owned.block = descriptor;
-    } else if (RtlNtStatusToDosError(existing) == ERROR_FILE_NOT_FOUND ||
-               RtlNtStatusToDosError(existing) == ERROR_PATH_NOT_FOUND) {
-        if (const int error = owner_only_dacl(&owned, &dacl); error != 0)
-            return error;
-    } else {
-        // Without the destination's DACL there is no way to prove a replacement
-        // would not widen it, so nothing is written and the old file stands.
-        return EPERM;
-    }
-    // Apply the protected DACL and mandatory label at creation, before any reader
-    // can open a handle to the staged file under inherited directory permissions.
+    if (const int error = owner_only_dacl(&owned, &dacl); error != 0)
+        return error;
     if (!InitializeSecurityDescriptor(&staging_security, SECURITY_DESCRIPTOR_REVISION) ||
         !SetSecurityDescriptorDacl(&staging_security, TRUE, dacl, FALSE) ||
-        !SetSecurityDescriptorControl(&staging_security, SE_DACL_PROTECTED, SE_DACL_PROTECTED) ||
-        (label && !SetSecurityDescriptorSacl(&staging_security, TRUE, label, FALSE)))
+        !SetSecurityDescriptorControl(&staging_security, SE_DACL_PROTECTED, SE_DACL_PROTECTED))
         return EPERM;
 
     static std::atomic<unsigned long long> sequence{0};
@@ -189,21 +158,6 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
 #ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
     graph_lite_test_before_publication();
 #endif
-    if (destination.handle != INVALID_HANDLE_VALUE) {
-        LocalBlock latest;
-        PACL latest_dacl = nullptr;
-        PACL latest_label = nullptr;
-        if (GetSecurityInfo(destination.handle, SE_FILE_OBJECT,
-                            DACL_SECURITY_INFORMATION | LABEL_SECURITY_INFORMATION, nullptr,
-                            nullptr, &latest_dacl, &latest_label, &latest.block) != ERROR_SUCCESS ||
-            (dacl == nullptr) != (latest_dacl == nullptr) ||
-            (dacl && (dacl->AclSize != latest_dacl->AclSize ||
-                      std::memcmp(dacl, latest_dacl, dacl->AclSize) != 0)) ||
-            (label == nullptr) != (latest_label == nullptr) ||
-            (label && (label->AclSize != latest_label->AclSize ||
-                       std::memcmp(label, latest_label, label->AclSize) != 0)))
-            return abort();
-    }
     if (!publish_beneath(staged.handle, directory.handle, name))
         return abort();
     CloseHandle(staged.handle);

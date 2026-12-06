@@ -36,9 +36,7 @@ struct HandleOwner {
     }
 };
 
-// Owns one LocalAlloc block. GetSecurityInfo hands back a self-relative descriptor
-// and SetEntriesInAcl hands back an ACL; both are freed the same way, so one owner
-// covers whichever of them supplied the DACL.
+// Owns the LocalAlloc block returned by SetEntriesInAcl.
 struct LocalBlock {
     PSECURITY_DESCRIPTOR block = nullptr;
 
@@ -128,11 +126,11 @@ static_assert(sizeof(RenameInformationEx) == (sizeof(HANDLE) == 8 ? 24 : 16));
 // InterlockedBitTestAndSet), so the check is a C static assertion, not one here:
 //   _Static_assert((int)FileRenameInformationEx == 65, "");
 constexpr ULONG rename_information_ex_class = 65;
-// FILE_RENAME_REPLACE_IF_EXISTS | FILE_RENAME_POSIX_SEMANTICS: replace what is there,
-// and leave a reader that still holds the old file reading it.
-constexpr ULONG rename_flags = 0x00000001 | 0x00000002;
+// No REPLACE_IF_EXISTS: the kernel must refuse any concurrent destination,
+// regardless of its identity or a permission revocation during staging.
+constexpr ULONG rename_flags = 0;
 
-// Renames `staged` to `name` inside the pinned directory, replacing what is there.
+// Renames `staged` to an absent `name` inside the pinned directory.
 inline bool publish_beneath(HANDLE staged, HANDLE directory, const std::wstring& name) {
     const ULONG name_bytes = static_cast<ULONG>(name.size() * sizeof(wchar_t));
     // MS-FSCC: the element MUST be at least 24 bytes, so a short leaf gets padding.

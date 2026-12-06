@@ -41,7 +41,6 @@
  */
 #ifndef GRAPH_LITE_H
 #define GRAPH_LITE_H
-
 /* Ids and counts are fixed-width on purpose — their width is ABI, so it comes
  * from <stdint.h> and never from a platform-dependent type. */
 #include <stdint.h>
@@ -436,7 +435,8 @@ void graph_lite_traversal_destroy(graph_lite_traversal* traversal);
  * Persistence (additive)
  *
  * A save writes a complete v1 file beside the destination and replaces it with
- * one rename, so readers see either the old file or the new one. A load verifies
+ * one rename on POSIX. Windows creates absent names only and refuses existing
+ * destinations, including concurrent creations. A load verifies
  * the format version and the checksum before publishing any graph state.
  * `error_offset` is optional; on failure it receives the byte offset that
  * failed validation, on success the total file size.
@@ -448,7 +448,7 @@ uint16_t graph_lite_format_version(void);
 
 /* Creates or replaces `path` with `g`. Returns OK on success,
  * INVALID_ARGUMENT for a null graph or a null or empty path, IO for a filesystem failure
- * (including a denied replacement on Windows), or OUT_OF_MEMORY. Basenames accept
+ * (including every existing destination on Windows), or OUT_OF_MEMORY. Basenames accept
  * ASCII letters, digits, '.', '_' and '-' only. After removing punctuation and folding
  * ASCII case, names starting with 'graphlite' or with 'g' and seven hex digits return IO. */
 GRAPH_LITE_API

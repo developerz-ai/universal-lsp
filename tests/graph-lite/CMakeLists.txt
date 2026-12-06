@@ -42,6 +42,8 @@ if(WIN32)
     ulsp_add_test(graph_lite_persistence_windows_test
         SOURCES persistence_windows_test.cpp
         LINK graph-lite::graph-lite)
+    # The test reads and rewrites DACLs and reparse points itself.
+    target_link_libraries(graph_lite_persistence_windows_test PRIVATE advapi32 ntdll)
 endif()
 ulsp_add_test(graph_lite_persistence_load_test
     SOURCES persistence_load_test.cpp

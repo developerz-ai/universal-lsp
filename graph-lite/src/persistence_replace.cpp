@@ -18,7 +18,7 @@
 #include <string_view>
 
 #ifdef _WIN32
-#include <windows.h>
+#include "persistence_replace_windows.hpp"
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -80,55 +80,110 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         !valid_basename(std::wstring_view(basename)))
         return EINVAL;
     const std::wstring parent(absolute.data(), static_cast<size_t>(basename - absolute.data()));
-    const DWORD name_bytes = size * sizeof(wchar_t);
-    std::vector<unsigned char> storage(sizeof(FILE_RENAME_INFO) + name_bytes);
-    auto* rename = reinterpret_cast<FILE_RENAME_INFO*>(storage.data());
-    rename->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
-    rename->RootDirectory = nullptr;
-    rename->FileNameLength = name_bytes;
-    std::copy_n(absolute.data(), size, rename->FileName);
+    const std::wstring name(basename);
+
+    // Pin the destination directory. A handle names one directory object, so from
+    // here on a junction retargeted inside `parent` can neither move the staged file
+    // nor redirect the publication into another directory.
+    HandleOwner directory;
+    directory.handle = CreateFileW(parent.c_str(),
+                                   FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE |
+                                       FILE_DELETE_CHILD | FILE_READ_ATTRIBUTES | READ_CONTROL,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (directory.handle == INVALID_HANDLE_VALUE)
+        return EIO;
+
+    // Decide the staged file's DACL before it holds a byte: the destination's own
+    // when it exists, owner-only when it does not. A file created in a directory
+    // that grants inherited read access would otherwise publish that grant.
+    LocalBlock owned;
+    PACL dacl = nullptr;
+    HandleOwner destination;
+    const NTSTATUS existing =
+        open_beneath(directory.handle, name, READ_CONTROL | FILE_READ_ATTRIBUTES,
+                     // Share everything: a save must not start refusing because a reader or writer
+                     // holds the current snapshot open.
+                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, FILE_OPEN,
+                     FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT, &destination.handle);
+    if (NT_SUCCESS(existing)) {
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(destination.handle, &info) ||
+            (info.dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) !=
+                0)
+            return EPERM;
+        PSECURITY_DESCRIPTOR descriptor = nullptr;
+        if (GetSecurityInfo(destination.handle, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, nullptr,
+                            nullptr, &dacl, nullptr, &descriptor) != ERROR_SUCCESS)
+            return EPERM;
+        owned.block = descriptor;
+        // The descriptor above is a copy; keeping the destination open would only
+        // add a handle the replacement has to share with.
+        CloseHandle(destination.handle);
+        destination.handle = INVALID_HANDLE_VALUE;
+    } else if (RtlNtStatusToDosError(existing) == ERROR_FILE_NOT_FOUND ||
+               RtlNtStatusToDosError(existing) == ERROR_PATH_NOT_FOUND) {
+        if (const int error = owner_only_dacl(&owned, &dacl); error != 0)
+            return error;
+    } else {
+        // Without the destination's DACL there is no way to prove a replacement
+        // would not widen it, so nothing is written and the old file stands.
+        return EPERM;
+    }
 
     static std::atomic<unsigned long long> sequence{0};
-    HANDLE file = INVALID_HANDLE_VALUE;
+    HandleOwner staged;
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
         char suffix[16];
         std::snprintf(suffix, sizeof(suffix), "G%07X",
                       static_cast<unsigned>(
                           (GetCurrentProcessId() * 131ULL + sequence.fetch_add(1)) & 0x0fffffff));
-        std::wstring temporary = parent;
+        std::wstring temporary;
         temporary.append(suffix, suffix + 8);
+        staged.handle = INVALID_HANDLE_VALUE;
         // A load or another save can open the published name before our CloseHandle.
-        file = CreateFileW(temporary.c_str(), GENERIC_WRITE | DELETE,
-                           FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file != INVALID_HANDLE_VALUE)
+        const NTSTATUS created =
+            open_beneath(directory.handle, temporary,
+                         GENERIC_WRITE | DELETE | READ_CONTROL | WRITE_DAC | SYNCHRONIZE,
+                         FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_CREATE,
+                         FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, &staged.handle);
+        if (NT_SUCCESS(created))
             break;
-        if (GetLastError() != ERROR_FILE_EXISTS)
+        const DWORD collision = RtlNtStatusToDosError(created);
+        if (collision != ERROR_FILE_EXISTS && collision != ERROR_ALREADY_EXISTS)
             return EIO;
     }
-    if (file == INVALID_HANDLE_VALUE)
+    if (staged.handle == INVALID_HANDLE_VALUE)
         return EEXIST;
-    const auto abort = [file] {
+    const auto abort = [&] {
         FILE_DISPOSITION_INFO disposition{TRUE};
-        SetFileInformationByHandle(file, FileDispositionInfo, &disposition, sizeof(disposition));
-        CloseHandle(file);
+        SetFileInformationByHandle(staged.handle, FileDispositionInfo, &disposition,
+                                   sizeof(disposition));
+        CloseHandle(staged.handle);
+        staged.handle = INVALID_HANDLE_VALUE;
         return EIO;
     };
+    // Before the first byte: a staged file that already holds snapshot bytes under a
+    // wider DACL is exactly the disclosure this refuses to create.
+    if (SetSecurityInfo(staged.handle, SE_FILE_OBJECT,
+                        DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, nullptr,
+                        nullptr, dacl, nullptr) != ERROR_SUCCESS)
+        return abort();
     size_t written = 0;
     while (written < bytes.size()) {
         const size_t remaining = bytes.size() - written;
         const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, MAXDWORD));
         DWORD count = 0;
-        if (!WriteFile(file, bytes.data() + written, chunk, &count, nullptr) || count == 0)
+        if (!WriteFile(staged.handle, bytes.data() + written, chunk, &count, nullptr) || count == 0)
             return abort();
         written += count;
     }
-    if (!FlushFileBuffers(file))
+    if (!FlushFileBuffers(staged.handle))
         return abort();
-    if (!SetFileInformationByHandle(file, FileRenameInfoEx, rename,
-                                    static_cast<DWORD>(storage.size())))
+    if (!publish_beneath(staged.handle, directory.handle, name))
         return abort();
-    CloseHandle(file);
+    CloseHandle(staged.handle);
+    staged.handle = INVALID_HANDLE_VALUE;
     return 0;
 #else
     const std::string target(path);

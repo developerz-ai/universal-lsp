@@ -100,12 +100,37 @@ wrong answer has not, and the caller will build on it. So:
   hexadecimal digits after the same normalization, are reserved and return `GRAPH_LITE_ERR_IO`.
 
   **Windows:** `FlushFileBuffers` flushes the staged file before a same-volume
-  rename creates or replaces the destination. The OS and filesystem must support
-  `FileRenameInfoEx` with `FILE_RENAME_FLAG_POSIX_SEMANTICS`. Loads share delete
-  access, so an open reader can finish reading its original snapshot. If another
-  handle denies delete sharing, or the filesystem refuses the rename, save returns
-  `GRAPH_LITE_ERR_IO` and leaves the old file intact. There is no copy fallback
-  and no guarantee that the directory entry survives power loss.
+  rename creates or replaces the destination. The rename is published through
+  `NtSetInformationFile` with `FileRenameInformationEx` and
+  `FILE_RENAME_POSIX_SEMANTICS`, because the `SetFileInformationByHandle` wrapper
+  refuses a non-null `RootDirectory` with `ERROR_INVALID_PARAMETER` and would resolve
+  the destination by name a second time. Loads share delete access, so an open reader
+  can finish reading its original snapshot. If another handle denies delete sharing,
+  or the filesystem refuses the rename, save returns `GRAPH_LITE_ERR_IO` and leaves
+  the old file intact. There is no copy fallback and no guarantee that the directory
+  entry survives power loss.
+
+  The destination directory is pinned by handle before the first byte is written, and
+  both the staged file and the publication are opened relative to that handle. A
+  junction or other reparse point retargeted inside the destination path while a save
+  is in flight therefore cannot move the staged file or redirect the rename: the save
+  keeps addressing the directory it opened.
+
+  A replacement carries the destination's own DACL, copied before any snapshot bytes
+  are written, and the copied DACL is marked protected so nothing is inherited into
+  it. A new destination gets an owner-only DACL rather than the directory's inherited
+  grant, so saving into a directory that grants read access does not publish graph
+  data to the accounts that grant reaches. If the destination exists but its DACL
+  cannot be read, or the copied DACL cannot be applied before the write, save returns
+  `GRAPH_LITE_ERR_IO` and leaves the old file intact rather than risk widening it.
+  This differs from POSIX, which refuses such a directory outright; Windows accepts
+  the save and keeps the file private.
+
+  These Windows guarantees are covered by `tests/graph-lite/persistence_windows_test.cpp`,
+  which is registered only under `if(WIN32)` and therefore runs only on a Windows build.
+  The repository's CI has no Windows job, so those tests are compiled by cross-compilation
+  but not executed by the gate; treat a Windows regression as unverified until a Windows
+  runner exists.
 
   **POSIX:** Saves use a private staging directory with an eight-character
   DOS-compatible name, so VFAT does not create an alternative short alias for it.

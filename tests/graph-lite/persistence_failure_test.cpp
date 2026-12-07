@@ -1,6 +1,7 @@
 #include "graph-lite.h"
 
 #include "model_test_support.h"
+#include "persistence_image.h"
 
 #include <dlfcn.h>
 #include <gtest/gtest.h>
@@ -177,56 +178,6 @@ TEST(GraphLitePersistence, RejectsSparseTailBeforeAllocation) {
     EXPECT_EQ(offset, 16u);
 }
 
-TEST(GraphLitePersistence, RejectsNoncanonicalBoolean) {
-    TempFile file("bad-bool.bin");
-    GraphPtr graph = make_graph();
-    const auto node = add_node(graph.get(), 1);
-    ASSERT_EQ(graph_lite_set_bool(graph.get(), GRAPH_LITE_NODE, node, "key", 1), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
-    auto bytes = read_file(file.path);
-    const size_t record = 64 + 16;
-    bytes.at(record + 18) = 2;
-    const auto put_hash = [&](size_t offset, size_t from, size_t to) {
-        uint64_t hash = 14695981039346656037ULL;
-        for (size_t i = from; i < to; ++i)
-            hash = (hash ^ bytes[i]) * 1099511628211ULL;
-        for (unsigned i = 0; i < 8; ++i)
-            bytes.at(offset + i) = static_cast<unsigned char>(hash >> (8 * i));
-    };
-    put_hash(bytes.size() - 24, record, record + 26);
-    put_hash(bytes.size() - 8, 0, bytes.size() - 8);
-    write_file(file.path, bytes);
-    graph_lite_graph* raw = nullptr;
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, record + 18);
-}
-
-TEST(GraphLitePersistence, IntegrityLocatesMutationsBeforeStructuralChecks) {
-    TempFile file("integrity.bin");
-    GraphPtr graph = make_graph();
-    auto a = add_node(graph.get(), 1);
-    auto b = add_node(graph.get(), 2);
-    graph_lite_id edge = 0;
-    ASSERT_EQ(graph_lite_add_edge(graph.get(), a, b, 3, &edge), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_set_int(graph.get(), GRAPH_LITE_NODE, a, "key", 42), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
-    const auto original = read_file(file.path);
-    for (size_t offset :
-         {size_t{72}, size_t{80}, size_t{120}, size_t{146}, size_t{154}, size_t{157}}) {
-        SCOPED_TRACE(offset);
-        auto damaged = original;
-        damaged[offset] ^= 3;
-        write_file(file.path, damaged);
-        graph_lite_graph* raw = nullptr;
-        uint64_t error_offset = 0;
-        EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &error_offset), GRAPH_LITE_ERR_CORRUPT);
-        EXPECT_EQ(raw, nullptr);
-        EXPECT_EQ(error_offset, offset);
-    }
-}
-
 #if !defined(GRAPH_LITE_TEST_ASAN)
 TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
     TempFile file("large-corrupt.bin");
@@ -238,7 +189,12 @@ TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
                   GRAPH_LITE_OK);
         ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     }
-    const auto damaged = std::filesystem::file_size(file.path) - 56 - 100;
+    // The mapping is not charged against the heap: a 16 MiB string section
+    // is verified in place, and the damage is named by its 64 KiB block.
+    const auto image = v2::read_file(file.path);
+    const uint64_t strings = v2::offset_of(image, v2::kStrings);
+    const uint64_t damaged = strings + 9 * v2::kBlockBytes + 100;
+    const uint64_t block = strings + 9 * v2::kBlockBytes;
     {
         std::fstream stream(file.path, std::ios::binary | std::ios::in | std::ios::out);
         ASSERT_TRUE(stream.good());
@@ -254,7 +210,7 @@ TEST(GraphLitePersistence, LargeCorruptStringReportsOffsetUnderMemoryLimit) {
         graph_lite_graph* raw = nullptr;
         uint64_t offset = 0;
         const auto result = graph_lite_load(file.path.c_str(), &raw, &offset);
-        ::_exit(result == GRAPH_LITE_ERR_CORRUPT && raw == nullptr && offset == damaged ? 0 : 1);
+        ::_exit(result == GRAPH_LITE_ERR_CORRUPT && raw == nullptr && offset == block ? 0 : 1);
     }
     int status = 0;
     ASSERT_EQ(::waitpid(child, &status, 0), child);

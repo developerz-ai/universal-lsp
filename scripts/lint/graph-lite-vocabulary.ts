@@ -45,19 +45,22 @@ const SCAN = [
  * Generic C++ words (scope, reference, node, file) are deliberately absent: a
  * guard with false positives gets disabled, and a disabled guard is worse than
  * none.
+ *
+ * A Map, not an object literal: an object answers `constructor` and `__proto__`
+ * from its prototype, and the guard then reports them as banned.
  */
-const BANNED_WORDS: Record<string, string> = {
-  lsp: 'protocol vocabulary',
-  symbol: 'consumer concept — a node type the consumer defines',
-  hover: 'consumer concept',
-  completion: 'consumer concept',
-  diagnostic: 'consumer concept',
-  document: 'consumer concept — call it a node',
-  workspace: 'consumer concept',
-  plugin: 'consumer concept',
-  lua: 'consumer dependency',
-  treesitter: 'consumer dependency',
-};
+const BANNED_WORDS = new Map<string, string>([
+  ['lsp', 'protocol vocabulary'],
+  ['symbol', 'consumer concept — a node type the consumer defines'],
+  ['hover', 'consumer concept'],
+  ['completion', 'consumer concept'],
+  ['diagnostic', 'consumer concept'],
+  ['document', 'consumer concept — call it a node'],
+  ['workspace', 'consumer concept'],
+  ['plugin', 'consumer concept'],
+  ['lua', 'consumer dependency'],
+  ['treesitter', 'consumer dependency'],
+]);
 
 /** Multi-word forms, matched against the line with separators normalised. */
 const BANNED_PHRASES: Array<[RegExp, string]> = [
@@ -84,7 +87,7 @@ function violations(line: string): Array<[string, string]> {
   const hits: Array<[string, string]> = [];
 
   for (const word of identifierWords(line)) {
-    const why = BANNED_WORDS[word] ?? BANNED_WORDS[singular(word)];
+    const why = BANNED_WORDS.get(word) ?? BANNED_WORDS.get(singular(word));
     if (why) hits.push([word, why]);
   }
 

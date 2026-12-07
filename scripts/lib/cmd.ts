@@ -7,9 +7,13 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Run a command, capture output, never throw. */
-export async function run(argv: string[], cwd?: string): Promise<RunResult> {
-  const proc = Bun.spawn(argv, { cwd, stdout: 'pipe', stderr: 'pipe' });
+/** Run a command, capture output, never throw. `env` replaces the inherited environment. */
+export async function run(
+  argv: string[],
+  cwd?: string,
+  env?: Record<string, string | undefined>,
+): Promise<RunResult> {
+  const proc = Bun.spawn(argv, { cwd, env, stdout: 'pipe', stderr: 'pipe' });
   const [stdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),

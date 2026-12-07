@@ -36,9 +36,9 @@ bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
 void QualifiedNames::add(FileId file, const FileRecord& record) {
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         const NameEntry e{.ref = {file, d},
-                          .kind = record.facts.defs.kind[d],
+                          .kind = record.facts().defs.kind[d],
                           .family = record.family,
-                          .global = !nested_in_body(record.facts, d)};
+                          .global = !nested_in_body(record.facts(), d)};
         names_[record.def_name[d]].push_back(e);
         qnames_[record.def_qname[d]].push_back(e);
     }

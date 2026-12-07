@@ -33,6 +33,12 @@ class SymbolSearch {
 public:
     /// `table` must outlive the search and stay unmodified while it is used.
     explicit SymbolSearch(const index::SymbolTable& table);
+    /// The search `save()` wrote for this same table, without rebuilding it.
+    /// Throws InvariantError when the bytes are malformed or of another table.
+    SymbolSearch(const index::SymbolTable& table, std::string_view saved);
+
+    /// Everything the constructor built, as bytes (what a cache persists).
+    std::string save() const;
 
     std::vector<Hit> search(std::string_view query, const SearchOptions& options = {}) const;
 

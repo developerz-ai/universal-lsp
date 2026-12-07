@@ -98,10 +98,9 @@ TEST(RulesFromPlugin, PluginSpellingsMatchTheExtractionVocabulary) {
 TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
     const auto& registry = parse::LanguageRegistry::builtin();
     for (const auto& lang : registry.languages()) {
-        const bool plugin_less = lang->id() == "json" || lang->id() == "bash";
         SCOPED_TRACE(std::string(lang->id()));
         // markdown's plugin keeps the grammar's tags.scm; every other plugin ships its own.
-        EXPECT_EQ(lang->rules().tags_query.empty(), plugin_less || lang->id() == "markdown");
+        EXPECT_EQ(lang->rules().tags_query.empty(), lang->id() == "markdown");
     }
     // Detection comes from plugins/lua/plugin.lua, file names included.
     const auto& lua = registry.find("lua")->spec();

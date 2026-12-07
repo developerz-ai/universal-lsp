@@ -39,6 +39,12 @@ export interface Dependency {
   /** git rows: the tag fetched and the commit it must resolve to. */
   tag?: string;
   commit?: string;
+  /**
+   * git rows, optional: the GitHub snapshot of `commit` (…/archive/<commit>.tar.gz),
+   * pinned by `sha256`. Fetched instead of cloning `tag`, so a row can pin a commit
+   * no tag names (then `tag` is the branch it sits on).
+   */
+  archive?: string;
   /** tarball rows: the release version and the archive's sha256. */
   version?: string;
   sha256?: string;
@@ -66,9 +72,16 @@ export function pinProblem(dep: Dependency): string | null {
       : 'tarball row needs a 64-hex `sha256` — a URL alone can be re-uploaded';
   }
   if (!dep.tag) return 'git row needs a `tag` — the human-readable pin';
-  return /^[0-9a-f]{40}$/.test(dep.commit ?? '')
+  if (!/^[0-9a-f]{40}$/.test(dep.commit ?? '')) {
+    return 'git row needs a 40-hex `commit` — tags move; run `bun run scripts/vendor/sync.ts --pin <name>`';
+  }
+  if (dep.archive === undefined) return null;
+  if (!dep.archive.endsWith(`/archive/${dep.commit}.tar.gz`)) {
+    return `\`archive\` must be the snapshot of commit ${dep.commit} (…/archive/<commit>.tar.gz)`;
+  }
+  return /^[0-9a-f]{64}$/.test(dep.sha256 ?? '')
     ? null
-    : 'git row needs a 40-hex `commit` — tags move; run `bun run scripts/vendor/sync.ts --pin <name>`';
+    : 'row with an `archive` needs its 64-hex `sha256`; run `bun run scripts/vendor/sync.ts --pin <name>`';
 }
 
 export async function loadManifest(root: string): Promise<Manifest> {

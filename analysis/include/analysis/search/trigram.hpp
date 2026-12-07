@@ -10,6 +10,7 @@
 #ifndef ULSP_ANALYSIS_SEARCH_TRIGRAM_HPP
 #define ULSP_ANALYSIS_SEARCH_TRIGRAM_HPP
 
+#include "analysis/support/bytes.hpp"
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
@@ -38,6 +39,10 @@ public:
     static std::vector<std::uint32_t> name_tokens(std::string_view name);
 
     std::size_t memory_bytes() const noexcept;
+
+    /// A finished index as bytes, and back (what a cache persists).
+    void save(BytesOut& out) const;
+    void load(BytesIn& in);
 
 private:
     struct Skip {

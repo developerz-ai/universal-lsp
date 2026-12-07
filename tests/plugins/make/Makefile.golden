@@ -1,0 +1,57 @@
+## outline
+L5 CC
+L6 CFLAGS
+L7 SRCS
+L8 OBJS
+L9 PREFIX
+L11 define banner
+L15 .PHONY
+L17 all
+L19 build/app
+L22 build
+L25 %.o
+L28 test
+L31 install
+L34 clean
+
+## facts
+language make
+def variable CC @5:1-6:1 name@5:1-5:3 sig="CC ?= cc"
+def variable CFLAGS @6:1-7:1 name@6:1-6:7 sig="CFLAGS := -O2 -Wall"
+def variable SRCS @7:1-8:1 name@7:1-7:5 sig="SRCS = $(wildcard src/*.c)"
+def variable OBJS @8:1-9:1 name@8:1-8:5 sig="OBJS = $(SRCS:.c=.o)"
+def variable PREFIX @9:1-11:1 name@9:1-9:7 sig="PREFIX ?= /usr/local"
+def variable banner @11:1-15:1 name@11:8-11:14 sig="define banner"
+def function all @17:1-19:1 name@17:1-17:4 sig="all: build/app"
+def function build/app @19:1-22:1 name@19:1-19:10 sig="build/app: $(OBJS) | build"
+def function build @22:1-25:1 name@22:1-22:6 sig="build:"
+def function test @28:1-31:1 name@28:1-28:5 sig="test: all"
+def function install @31:1-34:1 name@31:1-31:8 sig="install: all"
+def function clean @34:1-36:1 name@34:1-34:6 sig="clean:"
+ref call build/app @17:6-17:15 in=all
+ref read OBJS @19:14-19:18 in=build/app
+ref call build @19:22-19:27 in=build/app
+ref read CC @20:4-20:6 in=build/app
+ref read CFLAGS @20:10-20:16 in=build/app
+ref read CC @26:4-26:6
+ref read CFLAGS @26:10-26:16
+ref call all @28:7-28:10 in=test
+ref call all @31:10-31:13 in=install
+ref read DESTDIR @32:29-32:36 in=install
+ref read PREFIX @32:39-32:45 in=install
+ref read OBJS @35:17-35:21 in=clean
+import "config.mk" @2:1-3:1
+import "local.mk" @3:1-5:1
+
+## edges
+Makefile -reads[resolved]-> Makefile:CC
+Makefile -reads[resolved]-> Makefile:CFLAGS
+Makefile:all -calls[resolved]-> Makefile:build/app
+Makefile:build/app -calls[resolved]-> Makefile:build
+Makefile:build/app -reads[resolved]-> Makefile:CC
+Makefile:build/app -reads[resolved]-> Makefile:CFLAGS
+Makefile:build/app -reads[resolved]-> Makefile:OBJS
+Makefile:clean -reads[resolved]-> Makefile:OBJS
+Makefile:install -calls[resolved]-> Makefile:all
+Makefile:install -reads[resolved]-> Makefile:PREFIX
+Makefile:test -calls[resolved]-> Makefile:all

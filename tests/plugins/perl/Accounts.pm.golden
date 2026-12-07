@@ -1,0 +1,35 @@
+## outline
+L1 package Shop::Accounts
+L14 sub new
+L20 sub region
+L24 sub greet
+L29 sub _display_name
+L34 sub find
+L40 package Shop::Accounts::Admin
+L44 sub greet
+
+## facts
+language perl
+def module Shop::Accounts @1:1-1:24 name@1:9-1:23 sig="package Shop::Accounts;"
+def constant DEFAULT_REGION @12:1-12:37 name@12:14-12:28 sig="use constant DEFAULT_REGION => 'eu';"
+def function new @14:1-18:2 name@14:5-14:8 sig="sub new"
+def function region @20:1-22:2 name@20:5-20:11 sig="sub region"
+def function greet @24:1-27:2 name@24:5-24:10 sig="sub greet"
+def function _display_name @29:1-32:2 name@29:5-29:18 vis=private sig="sub _display_name"
+def function find @34:1-38:2 name@34:5-34:9 sig="sub find"
+def module Shop::Accounts::Admin @40:1-40:31 name@40:9-40:30 sig="package Shop::Accounts::Admin;"
+def function greet#1 @44:1-47:2 name@44:5-44:10 sig="sub greet"
+ref call bless @17:12-17:17 in=new
+ref call _display_name @26:15-26:28 in=greet
+ref call find_by_id @36:27-36:37 in=find
+ref call new @37:20-37:23 in=find
+ref inherit Shop::Accounts @42:25-42:39
+ref call SUPER::greet @46:30-46:42 in=greet
+import "Shop::Repo" @6:1-6:16
+import "List::Util" @7:1-7:26
+import "legacy/helpers.pl" @8:1-8:28
+literal env_var "SHOP_REGION" @21:17-21:28
+
+## edges
+Accounts.pm:find -calls[resolved]-> Accounts.pm:new
+Accounts.pm:greet -calls[resolved]-> Accounts.pm:_display_name

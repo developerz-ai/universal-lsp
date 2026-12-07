@@ -41,6 +41,13 @@ GraphSink::GraphSink() {
     graph_.reset(g);
 }
 
+GraphSink::GraphSink(graph_lite_graph* adopted) : graph_(adopted) {
+    if (adopted == nullptr) {
+        throw core::InvariantError("graph::GraphSink", "adopting a null graph",
+                                   "pass the graph a cache loaded");
+    }
+}
+
 void GraphSink::begin_file() {
     if (in_file_) {
         throw core::InvariantError("graph::GraphSink::begin_file", "a file write is already open",

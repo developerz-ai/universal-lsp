@@ -5,6 +5,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 cmd="${1:-build}"; shift || true
 
+# One ctest worker per core. The presets leave `jobs` unset on purpose: CMake
+# >= 3.29 reads `jobs: 0` as "start every test at once" (scripts/lib/presets.test.ts).
+export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
+
 case "$cmd" in
   build)
     preset="${1:-dev}"

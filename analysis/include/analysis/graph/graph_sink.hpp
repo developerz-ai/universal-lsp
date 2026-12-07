@@ -29,6 +29,9 @@ struct EdgeEnds {
 class GraphSink {
 public:
     GraphSink();
+    /// Takes ownership of a graph built elsewhere (a cache's), to keep
+    /// writing into it. Throws InvariantError for null.
+    explicit GraphSink(graph_lite_graph* adopted);
 
     void begin_file();
     void commit_file();

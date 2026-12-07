@@ -1,0 +1,41 @@
+## outline
+L5 common
+L6 helpers
+L8 version
+L10 mkService
+L18 api
+L20 home
+L22 shell
+L23 name
+L24 buildInputs
+L25 shellHook
+L30 meta
+L31 description
+L32 license
+
+## facts
+language nix
+def field common @5:3-5:36 name@5:3-5:9 sig="common = import ./lib/common.nix;"
+def field helpers @6:3-6:48 name@6:3-6:10 sig="helpers = import ./helpers { inherit pkgs; };"
+def field version @8:3-8:21 name@8:3-8:10 sig="version = \"1.2.0\";"
+def function mkService @10:3-13:8 name@10:3-10:12 sig="mkService = name: port:"
+def field api @18:3-18:30 name@18:3-18:6 sig="api = mkService \"api\" 8080;"
+def field home @20:3-20:33 name@20:3-20:7 sig="home = builtins.getEnv \"HOME\";"
+def field shell @22:3-28:5 name@22:3-22:8 sig="shell = pkgs.mkShell {"
+  def field shell.name @23:5-23:29 name@23:5-23:9 sig="name = \"dev-${version}\";"
+  def field shell.buildInputs @24:5-24:36 name@24:5-24:16 sig="buildInputs = [ pkgs.git api ];"
+  def field shell.shellHook @25:5-27:8 name@25:5-25:14 sig="shellHook = ''"
+def field meta @30:3-33:5 name@30:3-30:7 sig="meta = {"
+  def field meta.description @31:5-31:38 name@31:5-31:16 sig="description = \"Example services\";"
+  def field meta.license @32:5-32:35 name@32:5-32:12 sig="license = common.licenses.mit;"
+ref call writeShellScriptBin @11:10-11:29 in=mkService recv=pkgs
+ref call toString @12:56-12:64 in=mkService
+ref call mkService @18:9-18:18 in=api
+ref call getEnv @20:19-20:25 in=home recv=builtins
+ref call mkShell @22:16-22:23 in=shell recv=pkgs
+import "./lib/common.nix" @5:12-5:35
+import "./helpers" @6:13-6:29
+literal env_var "HOME" @20:26-20:32
+
+## edges
+default.nix:api -calls[resolved]-> default.nix:mkService

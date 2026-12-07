@@ -1,0 +1,56 @@
+## outline
+L1 ns shop.accounts
+L7 def default-region
+L9 defonce directory
+L11 defrecord Account
+L13 defprotocol Describable
+L16 defn- display-name
+L20 defn greet
+L25 defn region
+L28 defmacro traced
+L31 defmulti render
+L33 defmethod render
+L36 defn find-account
+L39 deftest greet-test
+
+## facts
+language clojure
+def module shop.accounts @1:1-5:57 name@1:5-1:18 sig="(ns shop.accounts"
+def constant default-region @7:1-7:26 name@7:6-7:20 sig="(def default-region \"eu\")"
+def variable directory @9:1-9:30 name@9:10-9:19 sig="(defonce directory (atom {}))"
+def class Account @11:1-11:30 name@11:12-11:19 sig="(defrecord Account [id name])"
+def interface Describable @13:1-14:21 name@13:14-13:25 sig="(defprotocol Describable"
+  def method Describable.describe @14:3-14:20 name@14:4-14:12 sig="(describe [this])"
+def function display-name @16:1-18:31 name@16:8-16:20 vis=private sig="(defn- display-name"
+def function greet @20:1-23:43 name@20:7-20:12 sig="(defn greet"
+def function region @25:1-26:53 name@25:7-25:13 sig="(defn region []"
+def macro traced @28:1-29:16 name@28:11-28:17 sig="(defmacro traced [& body]"
+def function render @31:1-31:24 name@31:11-31:17 sig="(defmulti render :kind)"
+def method render @33:1-34:19 name@33:12-33:18 sig="(defmethod render :text [account]"
+def function find-account @36:1-37:35 name@36:7-36:19 sig="(defn find-account [id]"
+def function greet-test @39:1-41:52 name@39:10-39:20 sig="(deftest greet-test"
+ref import str @3:33-3:36 in=shop.accounts
+ref import repo @4:28-4:32 in=shop.accounts
+ref call atom @9:21-9:25 in=directory
+ref call str @18:4-18:7 in=display-name
+ref call upper-case @23:8-23:18 in=greet
+ref call display-name @23:20-23:32 in=greet
+ref call or @26:4-26:6 in=region
+ref call getenv @26:15-26:21 in=region
+ref call greet @34:4-34:9 in=render
+ref call find-by-id @37:9-37:19 in=find-account
+ref call testing @40:4-40:11 in=greet-test
+ref call is @41:6-41:8 in=greet-test
+ref call = @41:10-41:11 in=greet-test
+ref call greet @41:22-41:27 in=greet-test
+ref call ->Account @41:29-41:38 in=greet-test
+import "clojure.string" @3:13-3:37 names=str
+import "shop.repo" @4:13-4:33 names=repo
+import "clojure.test" @5:13-5:55
+test test "greet-test" @39:1-41:52 def=greet-test
+literal env_var "SHOP_REGION" @26:22-26:35
+
+## edges
+accounts.clj:greet -calls[resolved]-> accounts.clj:display-name
+accounts.clj:greet-test -calls[resolved]-> accounts.clj:greet
+accounts.clj:render -calls[resolved]-> accounts.clj:greet

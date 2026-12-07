@@ -47,6 +47,20 @@ public:
     /// Replaces the file's out-edges; every target must have its nodes synced.
     void sync_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges);
 
+    /// Warm start: records nodes that already exist in the sink's graph
+    /// (loaded from a cache) for `file`, writing nothing.
+    void restore_nodes(resolve::FileId file, std::string_view path, const extract::FileFacts& facts,
+                       GraphId file_node, std::span<const GraphId> def_nodes);
+    /// Warm start: records `file`'s existing out-edges, `ids[i]` being the
+    /// graph edge of `edges[i]` (as edge_ids() returned). Every target's nodes
+    /// must be restored first.
+    void restore_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges,
+                       std::span<const GraphId> ids);
+    /// The graph edge of each of `edges` (the file's current out-edges, as
+    /// last synced): what a cache persists for restore_edges.
+    std::vector<GraphId> edge_ids(resolve::FileId file,
+                                  std::span<const resolve::ResolvedEdge> edges) const;
+
     /// Files whose out-edges were cut by a node removal since the last call.
     std::vector<resolve::FileId> take_cut_owners();
 
@@ -86,6 +100,7 @@ private:
         ankerl::unordered_dense::map<EdgeKey, GraphId, EdgeKeyHash> edges;
     };
 
+    EdgeKey key_of(const FileNodes& fn, const resolve::ResolvedEdge& e) const;
     void drop_incident(GraphId node, resolve::FileId current);
     void remove_node(GraphId node, resolve::FileId current);
 

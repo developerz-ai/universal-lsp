@@ -51,8 +51,11 @@
 - `bin/setup` on a clean, offline box builds everything from the checkout.
 - Adding a dependency is a manifest row plus a guard pass — and an ADR amendment
   if it is not in this table.
-- Binary size grows with grammars; a release-lane guard caps it (start 60 MB,
-  ratchet down only).
+- Binary size grows with grammars; a release-lane guard caps it (start 100 MB,
+  ratchet down only). Amended from 60 MB when the breadth languages (#77) landed:
+  the grammar parse tables alone are ~68 MB. They are read-only `.rodata`, so the
+  kernel demand-pages only the tables of languages a session actually parses;
+  resident memory does not grow with the grammar count, only the download does.
 - graph-lite keeps exactly one vendored file set (xxHash) inside its own tree, so
   the standalone build and the boundary guard still hold.
 

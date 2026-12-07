@@ -5,3 +5,8 @@
 tests/**/fixtures/** -text -diff
 *.png binary
 *.so binary
+
+# Vendored code, pinned in third_party/manifest.json. Generated grammar tables are
+# megabytes of numbers: review a bump by its pin, not line by line.
+third_party/** linguist-vendored
+third_party/grammars/**/parser.c linguist-generated -diff

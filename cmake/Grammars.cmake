@@ -107,5 +107,12 @@ function(ulsp_add_grammar_registry target)
         COMMENT "Embedding tree-sitter queries for ${target}"
         VERBATIM)
     target_sources(${target} PRIVATE "${_gen}/grammar_table.inc")
+    # Static analysis configures without building; `ulsp_generated` produces every
+    # generated source so clang-tidy can see them (ci.yml static job).
+    if(NOT TARGET ulsp_generated)
+        add_custom_target(ulsp_generated)
+    endif()
+    add_custom_target(${target}_generated DEPENDS "${_gen}/grammar_table.inc")
+    add_dependencies(ulsp_generated ${target}_generated)
     target_include_directories(${target} PRIVATE "${_gen}")
 endfunction()

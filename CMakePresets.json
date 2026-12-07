@@ -67,6 +67,19 @@
       }
     },
     {
+      "name": "trace",
+      "inherits": "base",
+      "displayName": "trace \u2014 clang -ftime-trace, one JSON per object: where compile time goes",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "ULSP_BUILD_TESTS": "ON",
+        "CMAKE_C_FLAGS": "-ftime-trace",
+        "CMAKE_CXX_FLAGS": "-ftime-trace"
+      }
+    },
+    {
       "name": "release",
       "inherits": "base",
       "displayName": "release \u2014 optimised, what ships",
@@ -107,6 +120,10 @@
     {
       "name": "fuzz",
       "configurePreset": "fuzz"
+    },
+    {
+      "name": "trace",
+      "configurePreset": "trace"
     },
     {
       "name": "release",

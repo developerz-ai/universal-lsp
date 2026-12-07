@@ -1,32 +1,72 @@
-# Faster rebuilds and links from tools the box already has. Both are PROBED and
-# used when found, never required: a box without them builds the same targets,
-# slower. `bin/dev doctor` reports which ones this box has.
+# Faster rebuilds and links from tools the box already has. Everything here is
+# PROBED and used when found, never required: a box without them builds the same
+# targets, slower. `bin/dev doctor` reports what this box ended up with.
+include(CheckCXXCompilerFlag)
+include(CheckLinkerFlag)
+
+# Object bytes must not embed the checkout's absolute path, or a cache entry made
+# in one worktree is wrong in the next (debug info, __FILE__). With the map every
+# path is recorded relative to the repo root — run gdb from there.
+check_cxx_compiler_flag("-ffile-prefix-map=/a=." ULSP_HAS_FILE_PREFIX_MAP)
+if(ULSP_HAS_FILE_PREFIX_MAP)
+    add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
+endif()
 
 # ccache, as the compiler launcher. A launcher the caller already chose (a cache
 # variable, or the CMAKE_<LANG>_COMPILER_LAUNCHER environment variable) wins.
+#
+# The settings ride on the launcher, not on the box's ccache.conf, so every
+# worktree and checkout of this repo shares hits with zero setup:
+#   BASEDIR + NOHASHDIR  paths under the repo are hashed relative, cwd is not hashed
+#   SLOPPINESS           a fresh checkout has new mtimes on identical headers; the
+#                        other two are what ccache needs to cache a precompiled header
+#   DEPEND               a miss skips the extra preprocessor run (ninja passes -MD)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
+    set(ulsp_ccache_launcher
+        "${CMAKE_COMMAND}" -E env
+        "CCACHE_BASEDIR=${PROJECT_SOURCE_DIR}"
+        CCACHE_NOHASHDIR=true
+        CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
+        CCACHE_COMPRESS=true
+        CCACHE_DEPEND=true
+        "${ULSP_CCACHE}")
     foreach(lang C CXX)
         if(NOT CMAKE_${lang}_COMPILER_LAUNCHER)
-            set(CMAKE_${lang}_COMPILER_LAUNCHER "${ULSP_CCACHE}")
+            set(CMAKE_${lang}_COMPILER_LAUNCHER ${ulsp_ccache_launcher})
         endif()
     endforeach()
-    message(STATUS "Compiler launcher: ${CMAKE_CXX_COMPILER_LAUNCHER}")
+    message(STATUS "Compiler launcher: ${ULSP_CCACHE} (shared across checkouts)")
 endif()
 
 # mold, else lld, else the toolchain's default linker. Finding the program is not
 # enough — the compiler driver has to accept `-fuse-ld=<name>` (gcc < 12.1 rejects
 # mold) — so the flag is link-checked before it is used. CMAKE_LINKER_TYPE would
 # say this in one line, but it needs CMake 3.29 and the floor here is 3.24.
-include(CheckLinkerFlag)
+# ULSP_LINKER records the answer for `bin/dev doctor`.
+set(ULSP_LINKER "default" CACHE INTERNAL "Linker cmake/BuildSpeed.cmake settled on")
 foreach(linker mold lld)
     find_program(ULSP_LINKER_${linker} NAMES ${linker} ld.${linker})
     if(ULSP_LINKER_${linker})
         check_linker_flag(CXX "-fuse-ld=${linker}" ULSP_HAS_FUSE_LD_${linker})
         if(ULSP_HAS_FUSE_LD_${linker})
             add_link_options("-fuse-ld=${linker}")
+            set(ULSP_LINKER "${linker}" CACHE INTERNAL "")
             message(STATUS "Linker: ${linker}")
             break()
         endif()
     endif()
 endforeach()
+
+# Links are the memory peak of a build. One per 4 GB of RAM keeps a small box out
+# of the OOM killer when ninja reaches twenty test binaries at once.
+if(NOT CMAKE_JOB_POOL_LINK)
+    cmake_host_system_information(RESULT ulsp_ram_mb QUERY TOTAL_PHYSICAL_MEMORY)
+    math(EXPR ulsp_link_jobs "${ulsp_ram_mb} / 4096")
+    if(ulsp_link_jobs LESS 1)
+        set(ulsp_link_jobs 1)
+    endif()
+    set_property(GLOBAL APPEND PROPERTY JOB_POOLS "ulsp_link=${ulsp_link_jobs}")
+    set(CMAKE_JOB_POOL_LINK ulsp_link)
+    message(STATUS "Parallel links: ${ulsp_link_jobs}")
+endif()

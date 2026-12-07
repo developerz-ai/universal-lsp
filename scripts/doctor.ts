@@ -3,13 +3,18 @@
  * One truthful row per thing that can drift. "Present" means a real probe
  * answered, never that a file happens to exist — half of "the agent is broken"
  * is "the box is wrong", and a doctor that lies costs more than no doctor.
+ *
+ * `--fix` removes the stale agent worktrees that are provably safe to remove
+ * (scripts/lib/worktrees.ts) and says why it left the others.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 
 import { has, run } from './lib/cmd.ts';
-import { REPO_ROOT } from './lib/git.ts';
-import { fail, ok, warn } from './lib/log.ts';
+import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
+import { REPO_ROOT, trackedFiles } from './lib/git.ts';
+import { fail, ok, step, warn } from './lib/log.ts';
 import { resolveClangFormat } from './lib/prereqs.ts';
+import { inspectWorktrees, removeStale } from './lib/worktrees.ts';
 
 interface Row {
   name: string;
@@ -17,6 +22,10 @@ interface Row {
 }
 
 const version = async (bin: string) => (await run([bin, '--version'])).stdout.split('\n')[0] ?? '';
+
+const COMPILE_DB = 'build/dev/compile_commands.json';
+const worktrees = await inspectWorktrees(REPO_ROOT);
+const staleWorktrees = worktrees.filter((w) => w.verdict.stale);
 
 const ROWS: Row[] = [
   {
@@ -63,19 +72,35 @@ const ROWS: Row[] = [
   },
   {
     name: 'ccache',
-    probe: async () =>
-      (await has('ccache'))
-        ? { good: true, detail: `${await version('ccache')} — every preset compiles through it` }
-        : { good: false, optional: true, detail: 'missing — rebuilds recompile from scratch' },
+    probe: async () => {
+      if (!(await has('ccache'))) {
+        return { good: false, optional: true, detail: 'missing — rebuilds recompile from scratch' };
+      }
+      const summary = ccacheSummary((await run(['ccache', '--print-stats'])).stdout);
+      return {
+        good: true,
+        detail: `${await version('ccache')} — ${summary ?? 'no statistics (ccache older than 4.0)'}`,
+      };
+    },
   },
   {
-    // Same order cmake/BuildSpeed.cmake probes in.
+    // What cmake/BuildSpeed.cmake settled on for build/dev — not what is on PATH.
     name: 'linker',
     probe: async () => {
-      for (const bin of ['mold', 'ld.lld']) {
-        if (await has(bin)) return { good: true, detail: await version(bin) };
+      const cache = Bun.file(`${REPO_ROOT}/build/dev/CMakeCache.txt`);
+      const linker = (await cache.exists())
+        ? cmakeCacheValue(await cache.text(), 'ULSP_LINKER')
+        : null;
+      if (linker === null) {
+        return { good: false, optional: true, detail: 'unknown — run cmake --preset dev' };
       }
-      return { good: false, optional: true, detail: 'no mold or lld — links use the default ld' };
+      return linker === 'default'
+        ? {
+            good: false,
+            optional: true,
+            detail: 'default ld (bfd) — install mold, then cmake --preset dev, for faster links',
+          }
+        : { good: true, detail: `${linker} — build/dev links with it` };
     },
   },
   {
@@ -93,15 +118,24 @@ const ROWS: Row[] = [
         : { good: false, detail: 'not configured — run bin/setup' },
   },
   {
-    name: 'compile_commands',
-    probe: async () =>
-      existsSync(`${REPO_ROOT}/compile_commands.json`)
-        ? { good: true, detail: 'symlinked for clangd' }
-        : {
+    // .clangd points clangd here. Stale or absent, it reports false "file not found".
+    name: 'clangd compile db',
+    probe: async () => {
+      if (!existsSync(`${REPO_ROOT}/${COMPILE_DB}`)) {
+        return { good: false, optional: true, detail: `no ${COMPILE_DB} — run bin/setup` };
+      }
+      const inputs = (await trackedFiles(['*CMakeLists.txt', 'cmake/*', 'CMakePresets.json']))
+        .filter((path) => existsSync(`${REPO_ROOT}/${path}`))
+        .map((path) => ({ path, mtimeMs: statSync(`${REPO_ROOT}/${path}`).mtimeMs }));
+      const newer = newerThanDb(statSync(`${REPO_ROOT}/${COMPILE_DB}`).mtimeMs, inputs);
+      return newer
+        ? {
             good: false,
             optional: true,
-            detail: 'missing — clangd will not resolve includes. bin/setup fixes it',
-          },
+            detail: `stale — ${newer.path} changed after it was written. Run: cmake --preset dev`,
+          }
+        : { good: true, detail: `${COMPILE_DB} present and fresh` };
+    },
   },
   {
     name: 'tests registered',
@@ -111,6 +145,23 @@ const ROWS: Row[] = [
       return count > 0
         ? { good: true, detail: `${count} test(s) discovered` }
         : { good: false, detail: 'ctest discovered 0 tests — build first: bin/dev build' };
+    },
+  },
+  {
+    name: 'worktrees',
+    probe: async () => {
+      const count = `${worktrees.length} under .claude/worktrees`;
+      if (staleWorktrees.length === 0) return { good: true, detail: `${count}, none stale` };
+      const list = staleWorktrees
+        .map(
+          ({ worktree, verdict }) => `\n      ${worktree.path} — ${verdict.stale && verdict.why}`,
+        )
+        .join('');
+      return {
+        good: false,
+        optional: true,
+        detail: `${count}, ${staleWorktrees.length} stale — bin/dev doctor --fix${list}`,
+      };
     },
   },
 ];
@@ -123,6 +174,17 @@ for (const row of ROWS) {
   else {
     fail(`${row.name.padEnd(18)} ${detail}`);
     bad++;
+  }
+}
+
+if (process.argv.includes('--fix')) {
+  step(`Removing stale worktrees (${staleWorktrees.length})`);
+  for (const r of await removeStale(REPO_ROOT, staleWorktrees)) {
+    if (r.removed) ok(`removed ${r.path} (${r.note})`);
+    else if (r.failed) {
+      fail(`${r.path} — ${r.note}`);
+      bad++;
+    } else warn(`kept    ${r.path} — ${r.note}`);
   }
 }
 

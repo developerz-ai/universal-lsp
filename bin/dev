@@ -39,14 +39,20 @@ case "$cmd" in
     cmake --build --preset dev --target "$target"
     exec "./build/dev/$target"
     ;;
+  build-times)
+    exec bun run scripts/build-times.ts "$@"
+    ;;
+  clean)
+    exec bun run scripts/clean.ts "$@"
+    ;;
   doctor)
-    exec bun run scripts/doctor.ts
+    exec bun run scripts/doctor.ts "$@"
     ;;
   help|-h|--help)
     exec bun run scripts/help.ts
     ;;
   *)
-    echo "usage: bin/dev [build|test|asan|tsan|bench|run|doctor|help]" >&2
+    echo "usage: bin/dev [build|test|asan|tsan|bench|run|build-times|clean|doctor|help]" >&2
     exit 2
     ;;
 esac

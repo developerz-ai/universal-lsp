@@ -21,7 +21,7 @@ Read [`CLAUDE.md`](CLAUDE.md) before your first change. It is the contract.
 ## Getting started
 
 ```bash
-bin/setup          # prerequisites → configure build/dev → link compile_commands.json
+bin/setup          # prerequisites → configure build/dev (clangd reads it via .clangd)
 bin/check          # the full gate — expect ~1 minute
 bin/dev doctor     # one row per thing that can drift
 bun run scripts/help.ts

@@ -50,8 +50,6 @@ if (blocked) process.exit(1);
 step('Configuring the dev build tree (fetches GoogleTest on first run)');
 await runOrThrow(['cmake', '--preset', 'dev'], REPO_ROOT);
 
-step('Linking compile_commands.json for clangd');
-await run(['ln', '-sf', 'build/dev/compile_commands.json', 'compile_commands.json'], REPO_ROOT);
-ok('compile_commands.json → build/dev/');
+ok('build/dev/compile_commands.json written — .clangd points clangd at it');
 
 ok('Setup complete. Next: bin/check   (full gate)   ·   bin/dev doctor   (environment)');

@@ -13,6 +13,19 @@ an agent pays it on **every edit**.
 `bin/check` configures three build trees and runs the suite twice, once under ASan
 and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
+## First 5 minutes
+
+```bash
+bin/setup                              # prerequisites, then configures build/dev
+bin/dev doctor                         # every row green, or the row says what to run
+bin/dev build                          # first build compiles; later ones are ccache hits
+bin/dev test graph_lite_store_test     # one suite, by ctest regex
+bin/check --changed                    # the tier to run after each slice
+```
+
+clangd needs nothing else: the committed `.clangd` reads the compile database
+`bin/setup` just wrote. `bun run scripts/help.ts` lists every other command.
+
 ## Speed budgets
 
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
@@ -40,6 +53,27 @@ is required; `bin/dev doctor` has a row for each.
 | `ccache`         | every preset compiles through it; a rebuild is cache hits | `sudo apt install ccache` |
 | `mold`, or `lld` | replaces the default linker (mold first)                  | `sudo apt install mold`   |
 
+**The cache is shared by every checkout and worktree of this repo.** The launcher
+carries the ccache settings itself (`CCACHE_BASEDIR` = the repo root, no cwd in
+the hash, depend mode), and `-ffile-prefix-map` keeps the absolute path out of
+the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
+
+- Paths in debug info, `__FILE__` and sanitizer reports are relative to the repo
+  root (`./tests/graph-lite/store_test.cpp`). **Run gdb from the repo root.**
+- A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
+  that one translation unit miss in every other checkout. Three do today.
+
+The test suites share one precompiled `gtest.h` (`ulsp_add_test` wires it), and
+links run at most one per 4 GB of RAM so a small box does not swap.
+
+When a build feels slow, measure before guessing:
+
+```bash
+bin/dev build-times 20          # the 20 slowest compiles of the last dev build
+bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
+bin/dev clean [preset|--all]    # start over; ccache keeps the objects
+```
+
 ## Presets
 
 | Preset     | For                                              | Run it with                                             |
@@ -49,6 +83,7 @@ is required; `bin/dev doctor` has a row for each.
 | `asan`     | ASan + UBSan, part of the full gate              | `bin/dev asan`                                          |
 | `tsan`     | ThreadSanitizer; not in the gate, run it by hand | `bin/dev tsan [regex]`                                  |
 | `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`       | `bin/dev build fuzz` (no fuzz targets yet)              |
+| `trace`    | clang `-ftime-trace`, one JSON per object        | `bin/dev build-times --trace`                           |
 | `bench`    | Release with frame pointers, `graph_lite_bench`  | `bin/dev bench`                                         |
 | `release`  | what ships                                       | `bin/dev build release`                                 |
 
@@ -57,6 +92,15 @@ delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delet
 fires on correct code, which `-Werror` turns into a failed build.
 
 `bin/stop` removes daemon sockets left under `$XDG_RUNTIME_DIR/ulsp/`.
+
+## Worktrees
+
+A second branch in flight lives under `.claude/worktrees/`, and outlives its PR
+unless someone removes it — with its build tree. `bin/dev doctor` lists the stale
+ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev doctor
+--fix` runs `git worktree remove` on those that are clean **and** merged, and
+prints why it kept each of the others. A locked worktree is in use and is never
+touched.
 
 ## How "changed" is computed
 

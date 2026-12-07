@@ -1,11 +1,11 @@
 #include "engine/cache/checkpoint.hpp"
 
-#include "engine/cache/facts_codec.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/cache/resolve_codec.hpp"
+#include "engine/cache/view_codec.hpp"
 
 #include <algorithm>
 #include <system_error>
-#include <unordered_set>
 
 #if !defined(_WIN32)
 #include <fcntl.h>
@@ -24,10 +24,11 @@ enum Section : std::uint8_t {
     meta_section = 1,
     languages_section = 2,
     files_section = 3,
-    extracted_section = 4,
     records_section = 5,
-    rank_section = 6,
     merkle_section = 7,
+    resolve_section = 8,
+    facts_section = 9,
+    search_section = 10,
 };
 
 std::string encode_meta(const CheckpointMeta& m) {
@@ -177,17 +178,32 @@ std::uint64_t newest_sequence(const fs::path& dir) {
     }
 }
 
-void remove_stale(const fs::path& dir, const std::string& keep) {
+void remove_stale(const fs::path& dir, const std::string& graph,
+                  const std::vector<FactsSegment>& segments) {
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         const std::string name = entry.path().filename().string();
-        const bool stale_graph = name.starts_with("graph-") && name != keep;
+        const bool stale_graph = name.starts_with("graph-") && name != graph;
+        const bool stale_facts =
+            name.starts_with("facts-") &&
+            std::none_of(segments.begin(), segments.end(),
+                         [&](const FactsSegment& s) { return s.file == name; });
         const bool stale_tmp = name.ends_with(".tmp");
-        if (stale_graph || stale_tmp) {
+        if (stale_graph || stale_facts || stale_tmp) {
             std::error_code ignored; // a concurrent snapshot may hold a link: harmless
             fs::remove(entry.path(), ignored);
         }
     }
+}
+
+std::string encode_languages(const LanguageVersions& languages) {
+    ByteWriter w;
+    w.u32(static_cast<std::uint32_t>(languages.size()));
+    for (const auto& [id, version] : languages) {
+        w.str(id);
+        w.u64(version);
+    }
+    return w.take();
 }
 
 } // namespace
@@ -199,79 +215,76 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state, const graph
             fault(name);
         }
     };
+    if (state.model == nullptr) {
+        throw core::InvariantError("cache::write_checkpoint", "no read model",
+                                   "save the model the snapshot was published from");
+    }
     const WriterLock lock(dir);
+    Written out;
     state.meta.sequence = std::max(state.meta.sequence, newest_sequence(dir) + 1);
-    state.meta.graph_file = "graph-" + std::to_string(state.meta.sequence) + ".bin";
-    const fs::path graph_path = dir / state.meta.graph_file;
+    const auto& records = state.model->records;
+
+    const FactsWrite facts =
+        write_facts(dir, state.meta.sequence, records, std::move(state.segments), base, fault);
+    out.facts_bytes = facts.written;
+
     step("graph");
-    std::uint64_t graph_bytes = 0;
-    const auto saved = graph_lite_save(graph, graph_path.string().c_str(), &graph_bytes);
-    if (saved != GRAPH_LITE_OK) {
-        throw core::IoError("cache::write_checkpoint",
-                            "graph_lite_save('" + graph_path.string() +
-                                "') failed: " + graph_lite_status_string(saved),
-                            "check free space and permissions of the cache directory");
+    std::error_code ec;
+    if (graph == nullptr) {
+        if (state.meta.graph_file.empty() || !fs::exists(dir / state.meta.graph_file, ec)) {
+            throw core::IoError("cache::write_checkpoint",
+                                "the graph file '" + state.meta.graph_file +
+                                    "' to keep is gone (a concurrent writer replaced it)",
+                                "integrate a change and checkpoint again, or rebuild");
+        }
+        out.graph_reused = true;
+    } else {
+        state.meta.graph_file = "graph-" + std::to_string(state.meta.sequence) + ".bin";
+        const fs::path graph_path = dir / state.meta.graph_file;
+        const auto saved = graph_lite_save(graph, graph_path.string().c_str(), &out.graph_bytes);
+        if (saved != GRAPH_LITE_OK) {
+            throw core::IoError("cache::write_checkpoint",
+                                "graph_lite_save('" + graph_path.string() +
+                                    "') failed: " + graph_lite_status_string(saved),
+                                "check free space and permissions of the cache directory");
+        }
     }
 
     UlixWriter ulix;
     ulix.add(meta_section, encode_meta(state.meta));
-    {
-        ByteWriter w;
-        w.u32(static_cast<std::uint32_t>(state.languages.size()));
-        for (const auto& [id, version] : state.languages) {
-            w.str(id);
-            w.u64(version);
-        }
-        ulix.add(languages_section, w.take());
-    }
+    ulix.add(languages_section, encode_languages(state.languages));
     std::vector<MerkleLeaf> leaves;
     leaves.reserve(state.files.size());
     for (const auto& f : state.files) {
         leaves.push_back({f.path, f.hash});
     }
     ulix.add(files_section, encode_files(state.files));
-    {
-        ByteWriter w;
-        std::unordered_set<FactsKey, FactsKeyHash> written;
-        std::vector<const indexer::Extracted*> unique;
-        for (const auto& rec : state.records) {
-            if (rec->is_config() || (base && base(rec->extracted->key) != nullptr) ||
-                !written.insert(rec->extracted->key).second) {
-                continue;
-            }
-            unique.push_back(rec->extracted.get());
-        }
-        w.u32(static_cast<std::uint32_t>(unique.size()));
-        for (const auto* ex : unique) {
-            encode_extracted(w, *ex);
-        }
-        ulix.add(extracted_section, w.take());
-    }
-    ulix.add(records_section, encode_records(state.records));
-    {
-        ByteWriter w;
-        std::vector<std::uint64_t> ids;
-        std::vector<float> scores;
-        for (const auto& [id, score] : state.pagerank) {
-            ids.push_back(id);
-            scores.push_back(score);
-        }
-        w.pods(ids);
-        w.pods(scores);
-        ulix.add(rank_section, w.take());
-    }
+    ulix.add(facts_section, encode_segments(facts.segments));
+    ulix.add(records_section, encode_records(records));
     ulix.add(merkle_section, encode_merkle(MerkleTree::build(leaves)));
+    if (!state.resolutions.empty()) {
+        ulix.add(resolve_section, encode_resolutions(state.resolutions));
+    }
+    add_view(ulix, *state.model);
+    if (!state.search.empty()) {
+        ulix.add(search_section, std::move(state.search));
+    }
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
     step("cleanup");
-    remove_stale(dir, state.meta.graph_file);
-    return {state.meta.sequence, bytes.size() + graph_bytes};
+    remove_stale(dir, state.meta.graph_file, facts.segments);
+    out.sequence = state.meta.sequence;
+    out.index_bytes = bytes.size();
+    out.bytes = out.facts_bytes + out.graph_bytes + out.index_bytes;
+    out.segments = facts.segments;
+    out.graph_file = state.meta.graph_file;
+    return out;
 }
 
 CheckpointReader::CheckpointReader(const fs::path& dir)
-    : dir_(dir), file_(UlixFile::open(dir / index_file)),
-      meta_(decode_meta(file_.require(meta_section, "META"))) {
-    ByteReader r(file_.require(languages_section, "LANGS"), "LANGS");
+    : dir_(dir), file_(std::make_shared<const UlixFile>(UlixFile::open(dir / index_file))),
+      meta_(decode_meta(file_->require(meta_section, "META"))) {
+    ByteReader r(file_->require(languages_section, "LANGS"), "LANGS");
     const auto n = r.count(4 + 8);
     for (std::uint32_t i = 0; i < n; ++i) {
         std::string id(r.str());
@@ -281,7 +294,11 @@ CheckpointReader::CheckpointReader(const fs::path& dir)
 }
 
 std::vector<workspace::StoredFile> CheckpointReader::files() const {
-    return decode_files(file_.require(files_section, "FILES"));
+    return decode_files(file_->require(files_section, "FILES"));
+}
+
+std::vector<FactsSegment> CheckpointReader::segments() const {
+    return decode_segments(file_->require(facts_section, "FACTS"));
 }
 
 CheckpointMeta read_meta(const fs::path& dir) {
@@ -293,23 +310,13 @@ LoadedCheckpoint load_checkpoint(const fs::path& dir, const indexer::FactsLookup
 }
 
 LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const {
-    const UlixFile& file = file_;
-    const fs::path& dir = dir_;
+    const UlixFile& file = *file_;
     LoadedCheckpoint out;
     out.state.meta = meta_;
     out.state.languages = languages_;
     out.state.files = files();
-    {
-        ByteReader r(file.require(extracted_section, "EXTRACTED"), "EXTRACTED");
-        const auto n = r.count(16 + 8);
-        out.extracted.reserve(n);
-        for (std::uint32_t i = 0; i < n; ++i) {
-            auto ex = decode_extracted(r);
-            const FactsKey key = ex->key;
-            out.extracted.emplace(key, std::move(ex));
-        }
-        r.expect_done();
-    }
+    out.state.segments = segments();
+    out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
         const auto n = r.count(4 + 16 + 1 + 8 + 4);
@@ -349,32 +356,29 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
         }
         r.expect_done();
     }
-    {
-        ByteReader r(file.require(rank_section, "RANK"), "RANK");
-        const auto ids = r.pods<std::uint64_t>();
-        const auto scores = r.pods<float>();
-        r.expect_done();
-        if (ids.size() != scores.size()) {
-            r.fail("pagerank ids and scores differ in length");
-        }
-        for (std::size_t i = 0; i < ids.size(); ++i) {
-            out.state.pagerank.emplace(ids[i], scores[i]);
-        }
-    }
     out.merkle = decode_merkle(file.require(merkle_section, "MERKLE"));
-
-    const fs::path graph_path = dir / out.state.meta.graph_file;
-    graph_lite_graph* g = nullptr;
-    std::uint64_t graph_bytes = 0;
-    const auto loaded = graph_lite_load(graph_path.string().c_str(), &g, &graph_bytes);
-    if (loaded != GRAPH_LITE_OK) {
-        throw CacheRejected("cache::load_checkpoint", "graph '" + graph_path.string() +
-                                                          "': " + graph_lite_status_string(loaded) +
-                                                          " at byte " +
-                                                          std::to_string(graph_bytes));
+    if (!out.missing_facts.empty()) {
+        return out; // the view's rows name records that are gone: not usable
     }
-    out.graph.reset(g);
-    out.bytes = file.size() + graph_bytes;
+    out.state.model =
+        adopt_view(file_, out.state.records, file.section(search_section).value_or(""));
+    if (file.section(resolve_section)) {
+        out.resolutions = [mapping = file_] {
+            return decode_resolutions(*mapping->section(resolve_section));
+        };
+    }
+    out.graph = [graph_path = dir_ / meta_.graph_file]() {
+        graph_lite_graph* g = nullptr;
+        std::uint64_t graph_bytes = 0;
+        const auto loaded = graph_lite_load(graph_path.string().c_str(), &g, &graph_bytes);
+        if (loaded != GRAPH_LITE_OK) {
+            throw CacheRejected("cache::load_checkpoint",
+                                "graph '" + graph_path.string() +
+                                    "': " + graph_lite_status_string(loaded) + " at byte " +
+                                    std::to_string(graph_bytes));
+        }
+        return indexer::OwnedGraph(g);
+    };
     return out;
 }
 

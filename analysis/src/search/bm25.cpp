@@ -43,6 +43,56 @@ void Bm25Index::add(std::uint32_t row, const Bm25Doc& doc) {
     ++docs_;
 }
 
+void Bm25Index::save(BytesOut& out) const {
+    out.pod(static_cast<std::uint32_t>(postings_.size()));
+    for (const auto& [term, list] : postings_) {
+        out.str(term);
+        std::vector<std::uint32_t> rows;
+        std::vector<std::uint16_t> tfs;
+        rows.reserve(list.size());
+        tfs.reserve(list.size());
+        for (const auto& p : list) {
+            rows.push_back(p.row);
+            tfs.push_back(p.tf);
+        }
+        out.pods(rows);
+        out.pods(tfs);
+    }
+    out.pods(length_);
+    out.pod(total_length_);
+    out.pod(docs_);
+}
+
+void Bm25Index::load(BytesIn& in) {
+    postings_.clear();
+    const auto terms = in.pod<std::uint32_t>();
+    postings_.reserve(terms);
+    for (std::uint32_t t = 0; t < terms; ++t) {
+        std::string term(in.str());
+        const auto rows = in.pods<std::uint32_t>();
+        const auto tfs = in.pods<std::uint16_t>();
+        if (rows.size() != tfs.size()) {
+            in.fail("BM25 postings of '" + term + "' differ in length");
+        }
+        std::vector<Posting> list(rows.size());
+        for (std::size_t i = 0; i < rows.size(); ++i) {
+            list[i] = {rows[i], tfs[i]};
+        }
+        postings_.emplace(std::move(term), std::move(list));
+    }
+    length_ = in.pods<std::uint16_t>();
+    total_length_ = in.pod<double>();
+    docs_ = in.pod<std::uint32_t>();
+    for (const auto& [term, list] : postings_) {
+        for (const auto& p : list) {
+            if (p.row >= length_.size()) {
+                in.fail("a BM25 posting names row " + std::to_string(p.row) + " of " +
+                        std::to_string(length_.size()));
+            }
+        }
+    }
+}
+
 void Bm25Index::finish() {
     for (auto& [term, list] : postings_) {
         list.shrink_to_fit();

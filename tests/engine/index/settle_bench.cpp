@@ -16,6 +16,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace {
@@ -26,15 +27,21 @@ double ms(Clock::duration d) {
     return std::chrono::duration<double, std::milli>(d).count();
 }
 
-long rss_kb() {
+/// A /proc/self/status field in KB: VmRSS (all resident) or RssAnon (heap,
+/// not the mapped cache files the kernel can drop).
+long status_kb(std::string_view field = "VmRSS:") {
     std::ifstream status("/proc/self/status");
     std::string line;
     while (std::getline(status, line)) {
-        if (line.starts_with("VmRSS:")) {
-            return std::stol(line.substr(6));
+        if (line.starts_with(field)) {
+            return std::stol(line.substr(field.size()));
         }
     }
     return -1;
+}
+
+long rss_kb() {
+    return status_kb();
 }
 
 } // namespace
@@ -65,12 +72,16 @@ int main(int argc, char** argv) {
     ulsp::indexer::WorkspaceIndex index(root, std::move(options));
     index.load_answers();
     const auto t_loaded = Clock::now();
+    const long answers_anon = status_kb("RssAnon:");
+    // A daemon restores the committer in the background while it answers.
+    index.prepare_live().wait();
+    const auto t_ready = Clock::now();
     const auto first = index.settle();
     const auto t_warm = Clock::now();
-    std::printf(
-        "warm open+load %.1f ms, first settle %.1f ms (changed %zu), %zu symbols, RSS %ld KB\n",
-        ms(t_loaded - t_open), ms(t_warm - t_loaded), first.changed, first.snapshot->symbol_count(),
-        rss_kb());
+    std::printf("warm open+load %.1f ms (anon %ld KB), committer restored %.1f ms (background), "
+                "first settle %.1f ms (changed %zu), %zu symbols, RSS %ld KB, anon %ld KB\n",
+                ms(t_loaded - t_open), answers_anon, ms(t_ready - t_loaded), ms(t_warm - t_ready),
+                first.changed, first.snapshot->symbol_count(), rss_kb(), status_kb("RssAnon:"));
 
     std::ifstream in(file, std::ios::binary);
     std::ostringstream original;

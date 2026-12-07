@@ -39,7 +39,7 @@ Two declared depths, reported per language by `status`:
 - Agents can weigh an empty answer: `status` says whether the language could have
   produced the edge.
 - Binary size grows per grammar; capped by the binary-size guard from
-  [0011](0011-vendored-dependency-set.md) (start 60 MB, ratchet down).
+  [0011](0011-vendored-dependency-set.md) (start 100 MB, ratchet down).
 - Spec §12's eleven remain the T3 priority list; the four additions are T2+T4 only
   until real usage asks for T3.
 

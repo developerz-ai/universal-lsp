@@ -65,6 +65,22 @@ describe('vendored-licenses', () => {
     expect(findings[0]?.message).toContain('sha256');
   });
 
+  it('flags an archive that is not the snapshot of the pinned commit, or has no sha256', async () => {
+    const archive = `https://example.invalid/demo/archive/${SHA}.tar.gz`;
+    expect(await check([row({ archive, sha256: 'b'.repeat(64) })], VENDORED)).toEqual([]);
+
+    const moved = await check(
+      [row({ archive: archive.replace(SHA, 'c'.repeat(40)), sha256: 'b'.repeat(64) })],
+      VENDORED,
+    );
+    expect(moved).toHaveLength(1);
+    expect(moved[0]?.message).toContain('snapshot of commit');
+
+    const unhashed = await check([row({ archive })], VENDORED);
+    expect(unhashed).toHaveLength(1);
+    expect(unhashed[0]?.message).toContain('sha256');
+  });
+
   it('flags a vendored directory with no manifest row', async () => {
     const findings = await check([row()], { ...VENDORED, 'third_party/stray/x.h': '' });
     expect(findings.map((f) => f.file)).toEqual(['third_party/stray']);

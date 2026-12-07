@@ -1,0 +1,34 @@
+; Authored here: fwcd/tree-sitter-kotlin ships no tags.scm.
+; A `class_declaration` is a class, an interface or an enum class by its
+; keyword. Functions and properties declared inside another function are left
+; out: they are locals.
+
+(class_declaration "class" (type_identifier) @name) @definition.class
+(class_declaration "interface" (type_identifier) @name) @definition.interface
+(object_declaration (type_identifier) @name) @definition.module
+(type_alias (type_identifier) @name) @definition.type
+(enum_entry (simple_identifier) @name) @definition.constant
+
+(source_file (function_declaration (simple_identifier) @name) @definition.function)
+(class_body (function_declaration (simple_identifier) @name) @definition.method)
+(enum_class_body (function_declaration (simple_identifier) @name) @definition.method)
+
+(source_file
+  (property_declaration
+    (variable_declaration (simple_identifier) @name)) @definition.variable)
+(class_body
+  (property_declaration
+    (variable_declaration (simple_identifier) @name)) @definition.field)
+(class_parameter
+  (binding_pattern_kind)
+  (simple_identifier) @name) @definition.field
+
+(delegation_specifier (user_type (type_identifier) @name)) @reference.inherit
+(delegation_specifier
+  (constructor_invocation (user_type (type_identifier) @name))) @reference.inherit
+
+; Order("ada") constructs and f() calls read the same; both are calls.
+(call_expression (simple_identifier) @name) @reference.call
+(call_expression
+  (navigation_expression
+    (navigation_suffix (simple_identifier) @name) .)) @reference.call

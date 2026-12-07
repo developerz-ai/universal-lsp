@@ -16,5 +16,6 @@ return {
 
   queries = {
     injections = "queries/injections.scm",
+    outline = "queries/outline.scm",
   },
 }

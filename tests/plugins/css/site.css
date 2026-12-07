@@ -1,0 +1,35 @@
+@import "reset.css";
+@import url("theme/colors.css");
+
+:root {
+  --accent: #0a7;
+  --gap: 8px;
+}
+
+#total {
+  font-weight: bold;
+}
+
+.order-row,
+.order-row--paid {
+  padding: var(--gap);
+}
+
+.order-list > li.order-row:hover {
+  color: var(--accent);
+}
+
+@media (max-width: 600px) {
+  .order-row {
+    padding: 2px;
+  }
+}
+
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.toast {
+  animation: fade-in 200ms ease-out;
+}

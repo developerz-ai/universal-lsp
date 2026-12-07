@@ -14,56 +14,19 @@
 
 #include "batch.hpp"
 #include "coordination.hpp"
+#include "fresh_index.hpp"
 #include "store.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cassert>
+#include <optional>
+#include <utility>
 #include <vector>
 
 namespace {
 
 using namespace graph_lite::internal;
-
-constexpr uint64_t kNone = UINT64_MAX;
-
-// Fresh id -> index into the batch's fresh rows. Batches over a reservation
-// add consecutive ids, so while they do, the index is arithmetic; the first
-// id out of that run switches to a hash map holding every id so far.
-class FreshIndex {
-public:
-    explicit FreshIndex(size_t expected) : expected_(expected) {}
-
-    [[nodiscard]] uint64_t find(graph_lite_id id) const noexcept {
-        if (run_)
-            return id - first_ < size_ ? id - first_ : kNone;
-        const uint64_t* found = map_.find(id);
-        return found ? U64Map::value(found) : kNone;
-    }
-
-    // `ids` holds every id added so far; id is the next one, not yet in it.
-    void add(graph_lite_id id, const std::vector<graph_lite_id>& ids) {
-        if (run_ && (size_ == 0 || id == first_ + size_)) {
-            if (size_ == 0)
-                first_ = id;
-            ++size_;
-            return;
-        }
-        if (run_) {
-            map_.reserve(expected_);
-            for (size_t k = 0; k < ids.size(); ++k)
-                map_.insert_reserved(ids[k], k);
-            run_ = false;
-        }
-        map_.insert_reserved(id, ids.size());
-    }
-
-private:
-    size_t expected_;
-    bool run_ = true;
-    graph_lite_id first_ = 0;
-    uint64_t size_ = 0;
-    U64Map map_;
-};
 
 class Applier {
 public:
@@ -136,8 +99,8 @@ public:
                            node ? built.next.base->node_count() : built.next.base->edge_count(),
                            batch_.keys[op.key].c_str(), Cell{op.value_kind, op.value}, text(op));
         }
-        IdRanges nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
-        IdRanges edges = remaining(coord_.reserved_edges, rows_.edge_ids);
+        std::optional<IdRanges> nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
+        std::optional<IdRanges> edges = remaining(coord_.reserved_edges, rows_.edge_ids);
         // Nothing below can throw.
         store_.adopt_bulk(std::move(built.next));
         graph_.properties = std::move(properties);
@@ -159,20 +122,16 @@ public:
         const std::array<uint32_t, 2> slots{
             static_cast<uint32_t>(store_.node_slots() + rows_.node_ids.size()),
             static_cast<uint32_t>(store_.edge_slots() + rows_.edge_ids.size())};
-        std::array<std::vector<uint64_t>, 2> writes{std::vector<uint64_t>(batch_.keys.size(), 0),
-                                                    std::vector<uint64_t>(batch_.keys.size(), 0)};
-        for (const BatchOp& op : batch_.ops)
-            if (op.type == OpType::set)
-                ++writes[op.owner_kind][op.key];
+        const std::array<std::vector<uint64_t>, 2> owners = distinct_owners();
         std::array<std::vector<uint32_t>, 2> key_ids{
             std::vector<uint32_t>(batch_.keys.size(), kNoIndex),
             std::vector<uint32_t>(batch_.keys.size(), kNoIndex)};
         for (unsigned kind = 0; kind < 2; ++kind)
-            for (uint32_t key = 0; key < batch_.keys.size(); ++key)
-                if (writes[kind][key] > 0)
+            for (size_t key = 0; key < batch_.keys.size(); ++key)
+                if (owners[kind][key] > 0)
                     key_ids[kind][key] = graph_.properties.prepare_key(
-                        kind, batch_.keys[key].c_str(), writes[kind][key], slots[kind]);
-        TextRefs texts(graph_.properties);
+                        kind, batch_.keys[key].c_str(), owners[kind][key], slots[kind]);
+        TextRefs texts(graph_.properties, string_writes());
         std::vector<uint64_t> payload(batch_.ops.size(), 0);
         for (size_t i = 0; i < batch_.ops.size(); ++i) {
             const BatchOp& op = batch_.ops[i];
@@ -180,8 +139,8 @@ public:
                 payload[i] =
                     op.value_kind == GRAPH_LITE_VALUE_STRING ? texts.acquire(text(op)) : op.value;
         }
-        IdRanges nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
-        IdRanges edges = remaining(coord_.reserved_edges, rows_.edge_ids);
+        std::optional<IdRanges> nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
+        std::optional<IdRanges> edges = remaining(coord_.reserved_edges, rows_.edge_ids);
 
         // Nothing below can throw: replay in recorded order.
         texts.commit(); // each acquired reference now belongs to its cell
@@ -225,7 +184,11 @@ private:
     // handed to the cells once the replay is certain to run.
     class TextRefs {
     public:
-        explicit TextRefs(PropertyStore& properties) : properties_(properties) {}
+        // Room for `count` references up front: one reservation, not one per
+        // write (growing by one copies every handle each time).
+        TextRefs(PropertyStore& properties, size_t count) : properties_(properties) {
+            held_.reserve(count);
+        }
 
         ~TextRefs() {
             for (const uint64_t handle : held_)
@@ -236,7 +199,7 @@ private:
         TextRefs& operator=(const TextRefs&) = delete;
 
         uint64_t acquire(const char* text) {
-            held_.reserve(held_.size() + 1);
+            assert(held_.size() < held_.capacity() && "constructed with the write count");
             const uint64_t handle = properties_.acquire_text(text);
             held_.push_back(handle); // reserved: cannot throw
             return handle;
@@ -248,6 +211,32 @@ private:
         PropertyStore& properties_;
         std::vector<uint64_t> held_;
     };
+
+    [[nodiscard]] size_t string_writes() const noexcept {
+        return static_cast<size_t>(
+            std::count_if(batch_.ops.begin(), batch_.ops.end(), [](const BatchOp& op) {
+                return op.type == OpType::set && op.value_kind == GRAPH_LITE_VALUE_STRING;
+            }));
+    }
+
+    // Per owner kind and key, how many distinct owners the batch writes: what
+    // a column must make room for. Rewrites of one owner need one cell, and
+    // counting them as many would tip a sparse column dense for nothing.
+    [[nodiscard]] std::array<std::vector<uint64_t>, 2> distinct_owners() const {
+        std::array<std::vector<std::pair<uint32_t, uint64_t>>, 2> pairs; // (key, owner ref)
+        for (size_t i = 0; i < batch_.ops.size(); ++i)
+            if (batch_.ops[i].type == OpType::set)
+                pairs[batch_.ops[i].owner_kind].emplace_back(batch_.ops[i].key, owner_[i]);
+        std::array<std::vector<uint64_t>, 2> owners{std::vector<uint64_t>(batch_.keys.size(), 0),
+                                                    std::vector<uint64_t>(batch_.keys.size(), 0)};
+        for (unsigned kind = 0; kind < 2; ++kind) {
+            std::sort(pairs[kind].begin(), pairs[kind].end());
+            const auto end = std::unique(pairs[kind].begin(), pairs[kind].end());
+            for (auto it = pairs[kind].begin(); it != end; ++it)
+                ++owners[kind][it->first];
+        }
+        return owners;
+    }
 
     // Dense nodes whose degree records the replay adjusts (Delta::prepare_batch):
     // endpoints of fresh edges, of removed edges, and removed nodes with their
@@ -414,9 +403,13 @@ private:
         return op.value_kind == GRAPH_LITE_VALUE_STRING ? batch_.texts.data() + op.value : nullptr;
     }
 
-    // Reservations left once `used` is consumed. Batches usually add ids in
-    // ascending order; only an unordered one pays for a sorted copy.
-    static IdRanges remaining(const IdRanges& reserved, const std::vector<graph_lite_id>& used) {
+    // Reservations left once `used` is consumed; nullopt when nothing is, so
+    // a batch that adds nothing never copies the ranges. Batches usually add
+    // ids in ascending order; only an unordered one pays for a sorted copy.
+    static std::optional<IdRanges> remaining(const IdRanges& reserved,
+                                             const std::vector<graph_lite_id>& used) {
+        if (used.empty())
+            return std::nullopt;
         if (std::is_sorted(used.begin(), used.end()))
             return reserved.without(used);
         std::vector<graph_lite_id> sorted = used;
@@ -424,9 +417,12 @@ private:
         return reserved.without(sorted);
     }
 
-    void commit_reservations(IdRanges& nodes, IdRanges& edges) noexcept {
-        std::swap(coord_.reserved_nodes, nodes);
-        std::swap(coord_.reserved_edges, edges);
+    void commit_reservations(std::optional<IdRanges>& nodes,
+                             std::optional<IdRanges>& edges) noexcept {
+        if (nodes)
+            std::swap(coord_.reserved_nodes, *nodes);
+        if (edges)
+            std::swap(coord_.reserved_edges, *edges);
     }
 
     graph_lite_graph& graph_;

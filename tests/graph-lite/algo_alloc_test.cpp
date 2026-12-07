@@ -211,3 +211,23 @@ TEST(GraphLiteAlgoAlloc, OneTagFilterCostIsIndependentOfStoredTags) {
 }
 
 } // namespace
+
+namespace {
+
+// A walk sizes its visited table from what it discovers, not from its result
+// limit: a depth-0 walk with a huge limit on a big graph stays small.
+TEST(GraphLiteAlgoAlloc, WalkWithLargeLimitStartsSmall) {
+    const GraphPtr g = edgeless(300000);
+    (void)add_edge(g.get(), 1, 1); // a self-loop: not a dead end, so the walk builds
+    graph_lite_traversal* walk = nullptr;
+    graph_lite_status status = GRAPH_LITE_ERR_IO;
+    const size_t bytes = bytes_of([&] {
+        status = graph_lite_traversal_open(g.get(), 1, GRAPH_LITE_WALK_BREADTH_FIRST,
+                                           GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, 0, 200000, &walk);
+    });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    graph_lite_traversal_destroy(walk);
+    EXPECT_LT(bytes, 32U * 1024);
+}
+
+} // namespace

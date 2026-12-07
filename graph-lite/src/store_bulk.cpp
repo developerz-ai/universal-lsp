@@ -18,6 +18,8 @@ namespace {
 // add ids in ascending order, so the sort is usually skipped.
 std::vector<uint32_t> fresh_order(const std::vector<graph_lite_id>& ids,
                                   const std::vector<uint8_t>& alive) {
+    if (ids.size() > kMaxSlots) // before the u32 index below could wrap
+        throw CapacityError("graph-lite: bulk build stages more than the slot limit");
     std::vector<uint32_t> order;
     order.reserve(ids.size());
     for (uint32_t k = 0; k < ids.size(); ++k)

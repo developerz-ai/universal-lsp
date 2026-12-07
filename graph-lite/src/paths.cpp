@@ -38,6 +38,7 @@ graph_lite_status guarded(Fn&& fn) {
 struct Step {
     uint32_t node;
     uint32_t parent; // index into the same side's steps; kNoIndex at the root
+    uint32_t depth;  // recorded at discovery: scoring a meet never walks the chain
 };
 
 // One side of the search: steps in discovery order, the current level's
@@ -45,7 +46,7 @@ struct Step {
 struct Side {
     Side(uint32_t slots, uint32_t root) : seen(slots, UINT64_MAX) {
         seen.insert(root, 0);
-        steps.push_back({root, kNoIndex});
+        steps.push_back({root, kNoIndex, 0});
     }
 
     Visited seen;
@@ -113,11 +114,11 @@ private:
                 const auto index = static_cast<uint32_t>(side.steps.size());
                 if (!side.seen.insert(next, index))
                     return;
-                side.steps.push_back({next, static_cast<uint32_t>(i)});
+                side.steps.push_back({next, static_cast<uint32_t>(i), side.steps[i].depth + 1});
                 const uint32_t there = other.seen.find(next);
                 if (there == kNoIndex)
                     return;
-                const uint64_t length = side.depth + 1 + depth_of(other, there);
+                const uint64_t length = side.depth + 1 + uint64_t{other.steps[there].depth};
                 if (length < best.length) {
                     best.length = length;
                     best.forward = forward ? index : there;
@@ -132,14 +133,6 @@ private:
         side.level_begin = side.level_end;
         side.level_end = side.steps.size();
         ++side.depth;
-    }
-
-    // Depth of a step: the length of its parent chain.
-    static uint64_t depth_of(const Side& side, uint32_t step) noexcept {
-        uint64_t depth = 0;
-        for (uint32_t at = side.steps[step].parent; at != kNoIndex; at = side.steps[at].parent)
-            ++depth;
-        return depth;
     }
 
     const Store& store_;

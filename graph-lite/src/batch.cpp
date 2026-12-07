@@ -6,6 +6,8 @@
 
 #include "graph-lite.h"
 
+#include "store.hpp" // CapacityError, kMaxSlots
+
 #include <cstring>
 #include <memory>
 
@@ -43,6 +45,10 @@ graph_lite_status record_set(graph_lite_batch* b, graph_lite_kind kind, graph_li
         const size_t text_size = b->texts.size();
         bool new_key = false;
         auto entry = b->key_index.end();
+        // Key indices are u32 and apply loops over them: past kMaxSlots the
+        // next key would alias key 0. Refused before anything changes.
+        if (keys >= graph_lite::internal::kMaxSlots && !b->key_index.contains(key))
+            throw graph_lite::internal::CapacityError("graph-lite: batch key space exhausted");
         try {
             const auto [it, added] = b->key_index.try_emplace(key, static_cast<uint32_t>(keys));
             entry = it;
@@ -98,6 +104,8 @@ graph_lite_status graph_lite_batch_add_node(graph_lite_batch* b, graph_lite_id i
 graph_lite_status graph_lite_batch_add_edge(graph_lite_batch* b, graph_lite_id id,
                                             graph_lite_id from, graph_lite_id to,
                                             graph_lite_tag tag) {
+    if (from == 0 || to == 0) // id 0 names nothing, as an endpoint too
+        return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return record(b, id, BatchOp{OpType::add_edge, 0, 0, 0, id, from, to, tag});
 }
 

@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
 #include <functional>
 #include <string>
 #include <vector>
@@ -138,6 +139,23 @@ TEST(GraphLiteBatchAlloc, CompactAndInstallSurviveRefusal) {
     sweep(
         "compact", [] { return make_base(300); },
         [](graph_lite_graph* g) { return graph_lite_compact(g); });
+    // The debt a landed install leaves, from the same steps with no refusal: a
+    // discarded install leaves a different one (other base, more tombstones),
+    // however small both are.
+    const auto steps = [](graph_lite_graph* g) {
+        EXPECT_EQ(graph_lite_remove_node(g, 10), GRAPH_LITE_OK);
+        EXPECT_EQ(graph_lite_compact(g), GRAPH_LITE_OK);
+        EXPECT_EQ(graph_lite_remove_node(g, 20), GRAPH_LITE_OK); // installs, then removes
+        EXPECT_EQ(graph_lite_compact(g), GRAPH_LITE_OK);
+    };
+    double installed = -1;
+    {
+        GraphPtr g = make_base(300);
+        steps(g.get());
+        graph_lite_id id = 0;
+        ASSERT_EQ(graph_lite_add_node(g.get(), 3, &id), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_compaction_debt(g.get(), &installed), GRAPH_LITE_OK);
+    }
     for (int k = 1; k < kMaxThreshold; ++k) {
         GraphPtr g = make_base(300);
         ASSERT_EQ(graph_lite_remove_node(g.get(), 10), GRAPH_LITE_OK);
@@ -162,11 +180,86 @@ TEST(GraphLiteBatchAlloc, CompactAndInstallSurviveRefusal) {
         if (status == GRAPH_LITE_OK) {
             double debt = 1;
             ASSERT_EQ(graph_lite_compaction_debt(g.get(), &debt), GRAPH_LITE_OK);
-            if (debt < 0.01)
+            if (debt == installed)
                 return; // the install itself went through
         }
     }
     FAIL() << "the install never succeeded";
+}
+
+template <typename Fn>
+size_t bytes_of(Fn&& fn) {
+    const AllocProbe::Tally tally;
+    fn();
+    return tally.total();
+}
+
+BatchPtr new_batch() {
+    graph_lite_batch* raw = nullptr;
+    EXPECT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+    return BatchPtr(raw);
+}
+
+// A batch that consumes no id leaves the reservations as they are: no copy of
+// ranges a fragmented reservation has split into thousands.
+TEST(GraphLiteBatchAlloc, PropertyOnlyBatchDoesNotCopyReservations) {
+    GraphPtr g = make_base(300);
+    graph_lite_id first = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), 100000, &first), GRAPH_LITE_OK);
+    BatchPtr alternate = new_batch();
+    for (graph_lite_id k = 0; k < 100000; k += 2)
+        ASSERT_EQ(graph_lite_batch_add_node(alternate.get(), first + k, 1), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(g.get(), alternate.get(), nullptr), GRAPH_LITE_OK);
+    BatchPtr props = new_batch();
+    ASSERT_EQ(graph_lite_batch_set_int(props.get(), GRAPH_LITE_NODE, 1, "k1", 7), GRAPH_LITE_OK);
+    graph_lite_status status = GRAPH_LITE_ERR_IO;
+    const size_t bytes =
+        bytes_of([&] { status = graph_lite_batch_apply(g.get(), props.get(), nullptr); });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    EXPECT_LT(bytes, 64U * 1024) << "50,000 ranges are 800 KB";
+}
+
+// String writes take their references in one reservation, not one per write:
+// growing by one each time copies O(n^2) handles.
+TEST(GraphLiteBatchAlloc, StringWritesReserveOnce) {
+    GraphPtr g = make_base(300);
+    constexpr int kWrites = 20000;
+    BatchPtr b = new_batch();
+    for (int i = 0; i < kWrites; ++i)
+        ASSERT_EQ(graph_lite_batch_set_string(b.get(), GRAPH_LITE_NODE,
+                                              static_cast<graph_lite_id>(1 + i % 300), "k2",
+                                              std::to_string(i).c_str()),
+                  GRAPH_LITE_OK);
+    graph_lite_status status = GRAPH_LITE_ERR_IO;
+    const size_t bytes =
+        bytes_of([&] { status = graph_lite_batch_apply(g.get(), b.get(), nullptr); });
+    ASSERT_EQ(status, GRAPH_LITE_OK);
+    EXPECT_LT(bytes, 32U * 1024 * 1024) << "one-by-one growth requests ~1.6 GB here";
+}
+
+// Overwriting one owner many times populates one owner: the column stays
+// sparse instead of going dense over every node slot.
+TEST(GraphLiteBatchAlloc, RepeatedWritesToOneOwnerStaySparse) {
+    constexpr int kNodes = 80000;
+    GraphPtr g = make_graph();
+    for (int i = 0; i < kNodes; ++i)
+        (void)add_node(g.get());
+    // Compacted and installed first, so the apply below runs no maintenance.
+    ASSERT_EQ(graph_lite_compact(g.get()), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, 2, "other", 0), GRAPH_LITE_OK);
+    double debt = 1;
+    ASSERT_EQ(graph_lite_compaction_debt(g.get(), &debt), GRAPH_LITE_OK);
+    ASSERT_EQ(debt, 0.0);
+    BatchPtr b = new_batch();
+    for (int i = 0; i < kNodes / 8; ++i)
+        ASSERT_EQ(graph_lite_batch_set_int(b.get(), GRAPH_LITE_NODE, 1, "sparse", i),
+                  GRAPH_LITE_OK);
+    uint64_t before = 0;
+    uint64_t after = 0;
+    ASSERT_EQ(graph_lite_graph_memory_usage(g.get(), &before), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(g.get(), b.get(), nullptr), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_graph_memory_usage(g.get(), &after), GRAPH_LITE_OK);
+    EXPECT_LT(after, before + 64 * 1024) << "a dense column over 80,000 slots is ~720 KB";
 }
 
 } // namespace

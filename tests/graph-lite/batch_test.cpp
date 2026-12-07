@@ -349,6 +349,9 @@ TEST(GraphLiteBatch, RecordingValidatesWithoutAGraph) {
     BatchPtr batch = make_batch();
     EXPECT_EQ(graph_lite_batch_add_node(batch.get(), 0, 1), GRAPH_LITE_ERR_INVALID_ARGUMENT);
     EXPECT_EQ(graph_lite_batch_add_node(nullptr, 1, 1), GRAPH_LITE_ERR_INVALID_ARGUMENT);
+    // Id 0 names nothing, as an endpoint too.
+    EXPECT_EQ(graph_lite_batch_add_edge(batch.get(), 5, 0, 1, 1), GRAPH_LITE_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(graph_lite_batch_add_edge(batch.get(), 5, 1, 0, 1), GRAPH_LITE_ERR_INVALID_ARGUMENT);
     EXPECT_EQ(graph_lite_batch_set_int(batch.get(), GRAPH_LITE_NODE, 1, nullptr, 1),
               GRAPH_LITE_ERR_INVALID_ARGUMENT);
     EXPECT_EQ(graph_lite_batch_set_string(batch.get(), GRAPH_LITE_NODE, 1, "k", nullptr),

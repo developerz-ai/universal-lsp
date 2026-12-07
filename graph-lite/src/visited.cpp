@@ -55,8 +55,10 @@ void Visited::add_paged(uint32_t node, uint32_t value, bool valued) {
 void Visited::grow_small() {
     size_t size = table_.empty() ? 16 : table_.size() * 2;
     if (table_.empty() && expected_ != UINT64_MAX) {
-        // Sized from the walk's bound, capped where the pages take over.
-        const uint64_t want = std::min<uint64_t>(expected_, slots_ / 64 + 1) * 2;
+        // Sized from the walk's bound, but never past kPresizeCap entries: a
+        // bound is an upper limit, not a forecast, and a walk that stops early
+        // must not have paid for it. Discoveries grow the table from there.
+        const uint64_t want = std::min({expected_, uint64_t{slots_ / 64 + 1}, kPresizeCap}) * 2;
         while (size < want)
             size *= 2;
     }

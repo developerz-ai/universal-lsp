@@ -228,6 +228,44 @@ TEST(GraphLiteKernels, MillionNodeChainNeedsNoStack) {
     EXPECT_EQ(labels[kN - 1], 1u);
 }
 
+// Two long chains joined by many bridge nodes: the searches meet at every
+// bridge at once. Each meet is scored from the depth recorded at discovery;
+// retracing the parent chain per meet made this shape quadratic.
+TEST(GraphLiteKernels, ManyMeetsAtDepthScoreInConstantTime) {
+    constexpr int kLength = 10000;
+    constexpr int kBridges = 10000;
+    GraphPtr g = make_graph();
+    const auto line = [&](graph_lite_id from) {
+        for (int i = 0; i < kLength; ++i) {
+            const graph_lite_id next = add_node(g.get());
+            (void)add_edge(g.get(), from, next);
+            from = next;
+        }
+        return from;
+    };
+    const graph_lite_id start = add_node(g.get());
+    const graph_lite_id left = line(start);
+    const graph_lite_id target = add_node(g.get());
+    graph_lite_id right = add_node(g.get());
+    const graph_lite_id right_end = right;
+    for (int i = 0; i < kLength; ++i) { // right_end ... -> target, built backward
+        const graph_lite_id prev = add_node(g.get());
+        (void)add_edge(g.get(), prev, right);
+        right = prev;
+    }
+    (void)add_edge(g.get(), right_end, target);
+    for (int i = 0; i < kBridges; ++i) {
+        const graph_lite_id bridge = add_node(g.get());
+        (void)add_edge(g.get(), left, bridge);
+        (void)add_edge(g.get(), bridge, right);
+    }
+    uint64_t count = 0;
+    ASSERT_EQ(graph_lite_shortest_path(g.get(), start, target, GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0,
+                                       nullptr, 0, &count),
+              GRAPH_LITE_ERR_BUFFER_TOO_SMALL);
+    EXPECT_EQ(count, uint64_t{2} * kLength + 4); // both chains, a bridge, the target
+}
+
 // Same snapshot, four threads at once: bit-identical scores and labels.
 TEST(GraphLiteKernels, AlgorithmsAreDeterministicAcrossThreads) {
     GraphPtr g = random_graph(81, 5000, 20000);

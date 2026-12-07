@@ -71,8 +71,9 @@ graph_lite_status graph_lite_reserve_edge_ids(graph_lite_graph* g, uint64_t coun
  *
  * A batch is an ordered list of operations recorded without touching any
  * graph; graph_lite_batch_apply runs them against one graph, all or nothing.
- * Recording validates only what needs no graph: id 0, NULL key or string,
- * unknown kind -> INVALID_ARGUMENT. Strings are copied.
+ * Recording validates only what needs no graph: id 0 (an operation's own id
+ * or an edge endpoint), NULL key or string, unknown kind -> INVALID_ARGUMENT.
+ * Strings are copied.
  *
  * Applying, in recorded order:
  *   add_node / add_edge   the id must come from a reservation on THIS graph
@@ -85,7 +86,11 @@ graph_lite_status graph_lite_reserve_edge_ids(graph_lite_graph* g, uint64_t coun
  *                         graph_lite_remove_node does.
  *   set_*                 the owner must be live at that point -> NOT_FOUND.
  * Any failure leaves the graph exactly as it was, and `error_op` (optional)
- * receives the zero-based index of the refused operation. On success the
+ * receives the zero-based index of the refused operation. "As it was" is
+ * every answer a read gives; maintenance is outside it. Like any write, an
+ * apply first installs a finished compaction (graph_lite_compact) or compacts
+ * at debt 1.0, and that stands even when the batch is refused: it changes
+ * graph_lite_compaction_debt and memory use, never an answer. On success the
  * batch is unchanged and reusable, but its adds are now used ids.
  *
  * A batch larger than the graph's frozen base, or any batch on an empty

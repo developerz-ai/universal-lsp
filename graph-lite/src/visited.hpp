@@ -4,7 +4,8 @@
 // allocates O(k) bytes, whatever the node count. Two shapes, switched once:
 //
 //   - Small. Open addressing over (node, value), load at most 1/2, grown by
-//     doubling. Every walk starts here, sized from its bound when it has one.
+//     doubling. Every walk starts here, sized from its bound when it has one,
+//     up to a small cap: the bound limits the walk, it does not predict it.
 //   - Paged. Once the walk has touched 1/64 of the node slots, entries move
 //     to pages of 4096 slots — a presence bitmap per page, plus a value array
 //     the first time a value is stored there — allocated as the walk first
@@ -65,6 +66,7 @@ public:
 
 private:
     static constexpr uint32_t kPageSlots = 4096;
+    static constexpr uint64_t kPresizeCap = 512; // entries a bound may presize
 
     struct Entry {
         uint32_t node;

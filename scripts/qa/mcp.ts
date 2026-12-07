@@ -210,7 +210,7 @@ async function missingIndex(bin: string, scratch: Scratch, checks: Checks, argCt
     (t) => t.name !== 'status' && t.annotations.readOnlyHint === true,
   );
   if (tools.length === 0) {
-    checks.gap('missing index → isError (dz #3)', 'no index-backed tool exposed yet');
+    checks.gap('missing index → isError (dz contract item 3)', 'no index-backed tool exposed yet');
     return;
   }
   const succeeded: string[] = [];
@@ -222,7 +222,7 @@ async function missingIndex(bin: string, scratch: Scratch, checks: Checks, argCt
     if (resultOf(r.msg)?.isError !== true) succeeded.push(t.name);
   }
   checks.add(
-    'missing index → isError (dz #3)',
+    'missing index → isError (dz contract item 3)',
     succeeded.length === 0,
     succeeded.length
       ? `answered without an index: ${succeeded.join(', ')}`

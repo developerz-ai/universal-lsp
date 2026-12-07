@@ -180,7 +180,7 @@ graph_lite_status graph_lite_graph_create(graph_lite_graph** out);
 GRAPH_LITE_API
 void graph_lite_graph_destroy(graph_lite_graph* g);
 
-/* Adds a node with the given tag; its new id is written to *out_id. */
+/* Adds a tagged node; its id goes to *out_id. UINT64_MAX is never issued: OUT_OF_MEMORY. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_add_node(graph_lite_graph* g, graph_lite_tag tag,
                                       graph_lite_id* out_id);
@@ -197,7 +197,7 @@ graph_lite_status graph_lite_node_tag(const graph_lite_graph* g, graph_lite_id i
                                       graph_lite_tag* out_tag);
 
 /* Adds a directed edge from -> to. NOT_FOUND if either endpoint is absent.
- * Self-loops and parallel edges are allowed. */
+ * Self-loops and parallel edges are allowed. Ids spent: as add_node. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, graph_lite_id to,
                                       graph_lite_tag tag, graph_lite_id* out_id);

@@ -49,6 +49,12 @@ public:
 // Dense indices are u32 with kNoIndex reserved.
 inline constexpr uint32_t kMaxSlots = kNoIndex - 1;
 
+// An id counter that reaches this value is spent: the value itself is never
+// issued, so the counter saturates instead of wrapping to the invalid id 0, and
+// a saved counter always stays above every id it issued. An add on a spent
+// counter is OUT_OF_MEMORY, like an exhausted slot space.
+inline constexpr uint64_t kSpentId = UINT64_MAX;
+
 // Everything a compaction builds before it commits; adopt() moves it in.
 struct Compaction {
     BaseSegment base;

@@ -29,7 +29,9 @@ to compile, it reads garbage.
 - Ids are `uint64_t`. 0 is never a valid id (`GRAPH_LITE_INVALID_ID`); a lookup of
   0 is NOT_FOUND.
 - Node ids and edge ids are separate spaces, each issued from its own counter that
-  starts at 1, only goes up, and never reuses an id after removal.
+  starts at 1, only goes up, and never reuses an id after removal. `UINT64_MAX` is
+  never issued: a counter that reaches it is spent, and an add from it is
+  OUT_OF_MEMORY with nothing changed — it saturates, never wraps to 0.
 - Ids are plain identities with no meaning in their bits, so a later save/load can
   restore them verbatim together with the two counters. No file layout is chosen
   here — see [persistence.md](persistence.md).

@@ -5,6 +5,7 @@
 #include "graph-lite.h"
 
 #include "model_test_support.h"
+#include "persistence_temp_file.h"
 #include "store.hpp"
 
 #include <gtest/gtest.h>
@@ -363,6 +364,51 @@ TEST(StoreCsr, FootprintStaysWithinBudget) {
     EXPECT_LE(bytes, budget) << "compacted: " << bytes << " bytes";
     EXPECT_LE(bytes, kSegmentNodeBytes * kNodes + kSegmentEdgeBytes * kEdges + 64 * 1024)
         << "a compacted store is its segment plus bitmaps";
+}
+
+// A counter one short of UINT64_MAX — legal in a loaded file — issues that last
+// id once; every add after it is refused with OUT_OF_MEMORY (the space is
+// spent, like a full slot space) before anything is reserved. Never a wrap,
+// never id 0, never a half-added entity; and the spent graph saves to a file
+// that loads back and refuses the same way.
+TEST(StoreCsr, ExhaustedIdCountersRefuseCleanly) {
+    constexpr graph_lite_id kLast = UINT64_MAX - 1;
+    GraphPtr g = make_graph();
+    const graph_lite_id seed = add_node(g.get());
+    g->store.reserve_ids(kLast, kLast);
+    const graph_lite_id last_node = add_node(g.get(), 5);
+    ASSERT_EQ(last_node, kLast);
+    const graph_lite_id last_edge = add_edge(g.get(), seed, last_node, 6);
+    ASSERT_EQ(last_edge, kLast);
+
+    const auto expect_spent = [](graph_lite_graph* graph, graph_lite_id a, graph_lite_id b) {
+        graph_lite_id id = kInvalidId;
+        EXPECT_EQ(graph_lite_add_node(graph, 1, &id), GRAPH_LITE_ERR_OUT_OF_MEMORY);
+        EXPECT_EQ(graph_lite_add_node(graph, 1, &id), GRAPH_LITE_ERR_OUT_OF_MEMORY);
+        EXPECT_EQ(graph_lite_add_edge(graph, a, b, 1, &id), GRAPH_LITE_ERR_OUT_OF_MEMORY);
+        EXPECT_EQ(graph_lite_add_edge(graph, a, b, 1, &id), GRAPH_LITE_ERR_OUT_OF_MEMORY);
+        EXPECT_EQ(id, kInvalidId);
+        EXPECT_EQ(graph->store.next_node_id(), UINT64_MAX);
+        EXPECT_EQ(graph->store.next_edge_id(), UINT64_MAX);
+        EXPECT_EQ(graph_lite_node_count(graph), 2u);
+        EXPECT_EQ(graph_lite_edge_count(graph), 1u);
+        graph_lite_tag tag = 0;
+        EXPECT_EQ(graph_lite_node_tag(graph, 0, &tag), GRAPH_LITE_ERR_NOT_FOUND);
+        EXPECT_EQ(graph_lite_node_tag(graph, UINT64_MAX, &tag), GRAPH_LITE_ERR_NOT_FOUND);
+        EXPECT_EQ(graph_lite_edge_info(graph, 0, nullptr, nullptr, nullptr),
+                  GRAPH_LITE_ERR_NOT_FOUND);
+        EXPECT_EQ(graph_lite_node_tag(graph, b, &tag), GRAPH_LITE_OK);
+        EXPECT_EQ(tag, 5u);
+        EXPECT_EQ(out_of(graph, a), Ids{kLast});
+    };
+    expect_spent(g.get(), seed, last_node);
+
+    TempFile file("spent.glite");
+    ASSERT_EQ(graph_lite_save(g.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    graph_lite_graph* raw = nullptr;
+    ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+    const GraphPtr loaded(raw);
+    expect_spent(loaded.get(), seed, last_node);
 }
 
 } // namespace

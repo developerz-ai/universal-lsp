@@ -16,6 +16,11 @@
 // (src/columns.hpp) keyed by owner dense index, so a walk of the adjacency never
 // touches property storage. Adds give the graph its chance to compact first.
 //
+// Order at every mutating entry: existence, then maintenance, then the dense
+// index. A miss is NOT_FOUND whatever maintenance would cost (it may be refused
+// for memory), and maintenance may move dense indices, so they are resolved
+// only after it.
+//
 // Tags are opaque 64-bit values. They are stored and compared by == in callers'
 // code; nothing here inspects, registers or validates one.
 
@@ -54,10 +59,10 @@ graph_lite_status set_property(graph_lite_graph* g, graph_lite_kind kind, graph_
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     if (cell.kind == GRAPH_LITE_VALUE_STRING && !string_value)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    g->maintain(); // first: it may move dense indices
-    const uint32_t owner = g->owner_dense(kind, id);
-    if (owner == kNoIndex)
+    if (g->owner_dense(kind, id) == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
+    g->maintain();
+    const uint32_t owner = g->owner_dense(kind, id); // maintenance may move it
     g->properties.set(static_cast<unsigned>(kind), owner, g->owner_slots(kind), key, cell,
                       string_value);
     return GRAPH_LITE_OK;
@@ -129,11 +134,11 @@ graph_lite_status graph_lite_remove_node(graph_lite_graph* g, graph_lite_id id) 
     // the node and of every incident edge are dropped (string bytes freed at
     // once), and the store tombstones the lot. Tombstones count toward
     // compaction, which this call's successors run even if nothing is added.
+    if (!g->store.has_node(id))
+        return GRAPH_LITE_ERR_NOT_FOUND;
     return guarded([&] {
         g->maintain();
-        const uint32_t node = g->store.node_dense(id);
-        if (node == kNoIndex)
-            return GRAPH_LITE_ERR_NOT_FOUND;
+        const uint32_t node = g->store.node_dense(id); // maintenance may move it
         g->store.prepare_node_remove(node);
         const auto drop = [g](uint32_t, uint32_t edge) noexcept {
             g->properties.erase_owner(GRAPH_LITE_EDGE, edge);
@@ -159,6 +164,8 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
                                       graph_lite_tag tag, graph_lite_id* out_id) {
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    if (!g->store.has_node(from) || !g->store.has_node(to))
+        return GRAPH_LITE_ERR_NOT_FOUND;
     return guarded([&] {
         g->maintain();
         return g->store.edge_add(from, to, tag, out_id);
@@ -168,11 +175,11 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
 graph_lite_status graph_lite_remove_edge(graph_lite_graph* g, graph_lite_id id) {
     if (!g)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    if (!g->store.has_edge(id))
+        return GRAPH_LITE_ERR_NOT_FOUND;
     return guarded([&] {
         g->maintain();
-        const uint32_t edge = g->store.edge_dense(id);
-        if (edge == kNoIndex)
-            return GRAPH_LITE_ERR_NOT_FOUND;
+        const uint32_t edge = g->store.edge_dense(id); // maintenance may move it
         g->store.prepare_edge_remove(edge);
         g->properties.erase_owner(GRAPH_LITE_EDGE, edge); // its properties die with it
         g->store.commit_edge_remove(edge);

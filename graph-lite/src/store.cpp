@@ -14,6 +14,8 @@ namespace graph_lite::internal {
 
 graph_lite_status Store::node_add(uint64_t tag, graph_lite_id* out_id) {
     assert(out_id != nullptr && "null out_id is rejected at the C seam");
+    if (next_node_id_ == kSpentId)
+        return GRAPH_LITE_ERR_OUT_OF_MEMORY; // checked before anything is reserved
     if (node_slots() >= kMaxSlots)
         throw CapacityError("graph-lite: node slots exhausted before compaction");
     const graph_lite_id id = next_node_id_;
@@ -38,6 +40,8 @@ graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t
     const uint32_t target = node_dense(to);
     if (source == kNoIndex || target == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
+    if (next_edge_id_ == kSpentId)
+        return GRAPH_LITE_ERR_OUT_OF_MEMORY; // checked before anything is reserved
     if (edge_slots() >= kMaxSlots)
         throw CapacityError("graph-lite: edge slots exhausted before compaction");
     const graph_lite_id id = next_edge_id_;
@@ -100,7 +104,7 @@ void Store::commit_edge_remove(uint32_t edge) noexcept {
 }
 
 graph_lite_status Store::restore_node(graph_lite_id id, uint64_t tag) {
-    if (id == 0 || id < next_node_id_)
+    if (id == 0 || id == kSpentId || id < next_node_id_)
         return GRAPH_LITE_ERR_CORRUPT;
     const graph_lite_id previous = next_node_id_;
     next_node_id_ = id;
@@ -115,7 +119,7 @@ graph_lite_status Store::restore_node(graph_lite_id id, uint64_t tag) {
 
 graph_lite_status Store::restore_edge(graph_lite_id id, graph_lite_id from, graph_lite_id to,
                                       uint64_t tag) {
-    if (id == 0 || id < next_edge_id_)
+    if (id == 0 || id == kSpentId || id < next_edge_id_)
         return GRAPH_LITE_ERR_CORRUPT;
     const graph_lite_id previous = next_edge_id_;
     next_edge_id_ = id;

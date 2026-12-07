@@ -1,0 +1,4 @@
+2 hops from main to defaults
+  function   main                         src/main.ts:4  #3fd5ab
+  function   parseConfig                  src/config.ts:2  #ca17fc
+  function   defaults                     src/config.ts:6  #4db975

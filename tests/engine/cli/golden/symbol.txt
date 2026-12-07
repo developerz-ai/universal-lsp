@@ -1,0 +1,6 @@
+1 symbols match "parseConfig"
+
+function parseConfig  src/config.ts:2-4  #ca17fc
+  function parseConfig(path: string): Config
+  doc: Parses the configuration file at `path`.
+  in 2, out 2, pagerank 0.040578

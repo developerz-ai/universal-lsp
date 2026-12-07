@@ -17,6 +17,8 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [concurrency.md](concurrency.md)               | adding a thread, a queue, or shared state                 |
 | [performance.md](performance.md)               | claiming a speed or memory number, or adding a bench      |
 | [releasing.md](releasing.md)                   | tagging a release, or touching `docker/` or its workflows |
+| [cache.md](cache.md)                           | the engine cache, checkpoints, warm start, overlays       |
+| [cli.md](cli.md)                               | the `ulsp` verbs, exit codes, the `--json` envelope       |
 
 ## Shape
 

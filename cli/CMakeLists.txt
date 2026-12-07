@@ -1,10 +1,8 @@
 # cli — the `ulsp` binary. Wiring only: main.cpp forwards argv to
-# ulsp::runner::run_cli (engine/include/engine/runner/runner.hpp).
-#
-#   ulsp --version                  bare X.Y.Z
-#   ulsp serve --lsp|--mcp --no-daemon   runner mode over stdio (ADR 0013)
+# ulsp::cli::run_main (engine/include/engine/cli/cli.hpp): the batch verbs
+# (init, sync, status, search, impact, ...), `--version` and `serve`.
 add_executable(ulsp main.cpp)
-target_link_libraries(ulsp PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)
+target_link_libraries(ulsp PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
 # `bin/dev run ulsp` and the CLI smoke test find it at the build root.
 set_target_properties(ulsp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")
 

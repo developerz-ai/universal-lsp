@@ -1,0 +1,54 @@
+// A stacked index (Glean-style): an immutable base checkpoint — the main
+// checkout's cache for a linked worktree, a snapshot for review-at-sha — under
+// a workspace that starts from it. The base is read-only: its facts answer
+// lookups for unchanged content, its file table and records seed the first
+// sync, and the workspace's own checkpoints store only the delta.
+#ifndef ULSP_ENGINE_CACHE_OVERLAY_HPP
+#define ULSP_ENGINE_CACHE_OVERLAY_HPP
+
+#include "engine/cache/checkpoint.hpp"
+#include "engine/cache/location.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <optional>
+
+namespace ulsp::cache {
+
+class OverlayBase {
+public:
+    /// Loads `dir`'s checkpoint and, transitively, the base it names (a
+    /// worktree cache over a main checkout cache), at most `max_depth` deep.
+    /// Throws CacheRejected when any of them is unusable.
+    static std::unique_ptr<OverlayBase> open(const std::filesystem::path& dir);
+
+    static constexpr int max_depth = 4;
+
+    /// Thread-safe: reads immutable maps only.
+    indexer::FactsLookup lookup() const;
+
+    const std::filesystem::path& dir() const noexcept { return dir_; }
+
+    const LoadedCheckpoint& checkpoint() const noexcept { return checkpoint_; }
+
+private:
+    OverlayBase(std::filesystem::path dir, std::unique_ptr<OverlayBase> below);
+
+    std::shared_ptr<const indexer::Extracted> find(const analysis::extract::FactsKey& key) const;
+
+    static std::unique_ptr<OverlayBase> open_at(const std::filesystem::path& dir, int depth);
+
+    std::filesystem::path dir_;
+    std::unique_ptr<OverlayBase> below_;
+    LoadedCheckpoint checkpoint_;
+};
+
+/// The base a workspace overlays by default: for a linked git worktree, its
+/// main checkout's cache directory when that holds a checkpoint. nullopt
+/// otherwise (plain checkout, no main cache yet).
+std::optional<std::filesystem::path> default_base_dir(const std::filesystem::path& root,
+                                                      const CacheEnv& env);
+
+} // namespace ulsp::cache
+
+#endif // ULSP_ENGINE_CACHE_OVERLAY_HPP

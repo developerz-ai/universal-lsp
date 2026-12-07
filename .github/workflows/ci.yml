@@ -252,6 +252,11 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+  # clang-tidy is the slowest thing per file in this workflow, and it has no
+  # parallel mode: scripts/tidy.ts runs one process per file on every core. A
+  # pull request lints only what its diff can reach (scripts/lib/tidy-scope.ts,
+  # which widens to everything by itself on a build-config change or an unknown
+  # base); main, the merge queue and a manual run lint everything.
   static:
     name: clang-tidy + actionlint
     needs: detect
@@ -260,18 +265,25 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Fetch the PR base branch
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_BRANCH: ${{ github.base_ref }}
+        run: git fetch --no-tags --depth=200 origin "+refs/heads/${BASE_BRANCH}:refs/remotes/origin/${BASE_BRANCH}"
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-tidy-18
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy
-        # graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp (they
-        # #error when included alone); HeaderFilterRegex lints them through it.
-        run: |
-          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v -e '^tests/' -e 'third_party/' -e '^graph-lite/include/graph-lite/.*\.hpp$')
-          if [ ${#files[@]} -eq 0 ]; then echo "no sources yet"; exit 0; fi
-          clang-tidy-18 -p build/dev "${files[@]}"
+        env:
+          TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
+          BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
+        run: bun run scripts/tidy.ts "$TIDY_SCOPE"
       # A pinned release, verified by checksum. The download script on the
       # project's main branch would run whatever that branch holds today.
       - name: actionlint

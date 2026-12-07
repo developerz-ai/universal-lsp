@@ -1,0 +1,65 @@
+## outline
+L5 namespace Shop.Orders
+L7 interface IPricer
+L9 Price
+L12 enum Status
+L12 Open
+L12 Paid
+L14 record Line
+L16 struct Money
+L18 Amount
+L21 class Order
+L23 _lines
+L25 Status
+L27 Order
+L32 Customer
+L34 Add
+L39 Region
+L45 class FlatPricer
+L47 Price
+L53 class OrderTests
+L55 AddsALine
+
+## facts
+language csharp
+def module Shop.Orders @5:1-62:2 name@5:11-5:22 sig="namespace Shop.Orders"
+  def interface Shop.Orders.IPricer @7:5-10:6 name@7:22-7:29 vis=public sig="public interface IPricer"
+    def method Shop.Orders.IPricer.Price @9:9-9:36 name@9:17-9:22 sig="decimal Price(Order order);"
+  def type Shop.Orders.Status @12:5-12:38 name@12:17-12:23 vis=public sig="public enum Status"
+    def constant Shop.Orders.Status.Open @12:26-12:30 name@12:26-12:30 sig="Open"
+    def constant Shop.Orders.Status.Paid @12:32-12:36 name@12:32-12:36 sig="Paid"
+  def class Shop.Orders.Line @14:5-14:50 name@14:19-14:23 vis=public sig="public record Line(string Sku, int Quantity);"
+  def type Shop.Orders.Money @16:5-19:6 name@16:19-16:24 vis=public sig="public struct Money"
+    def field Shop.Orders.Money.Amount @18:9-18:31 name@18:24-18:30 vis=public sig="public decimal Amount;"
+  def class Shop.Orders.Order @21:5-43:6 name@21:18-21:23 vis=public sig="public class Order"
+    def field Shop.Orders.Order._lines @23:9-23:63 name@23:37-23:43 vis=private mods=readonly sig="private readonly List<Line> _lines = new List<Line>();"
+    def field Shop.Orders.Order.Status @25:9-25:51 name@25:23-25:29 vis=public sig="public Status Status { get; private set; }"
+    def method Shop.Orders.Order.Order @27:9-30:10 name@27:16-27:21 vis=public sig="public Order(string customer)"
+    def field Shop.Orders.Order.Customer @32:9-32:40 name@32:23-32:31 vis=public sig="public string Customer { get; }"
+    def method Shop.Orders.Order.Add @34:9-37:10 name@34:21-34:24 vis=public sig="public void Add(Line line)"
+    def method Shop.Orders.Order.Region @39:9-42:10 name@39:30-39:36 vis=public mods=static sig="public static string Region()"
+  def class Shop.Orders.FlatPricer @45:5-51:6 name@45:18-45:28 vis=public sig="public class FlatPricer : IPricer"
+    def method Shop.Orders.FlatPricer.Price @47:9-50:10 name@47:24-47:29 vis=public sig="public decimal Price(Order order)"
+  def class Shop.Orders.OrderTests @53:5-61:6 name@53:18-53:28 vis=public sig="public class OrderTests"
+    def method Shop.Orders.OrderTests.AddsALine @55:9-60:10 name@56:21-56:30 vis=public sig="[Fact] public void AddsALine()"
+ref call Add @36:20-36:23 in=Shop.Orders.Order.Add recv=_lines
+ref call GetEnvironmentVariable @41:32-41:54 in=Shop.Orders.Order.Region recv=Environment
+ref inherit IPricer @45:31-45:38 in=Shop.Orders.FlatPricer
+ref call Region @49:26-49:32 in=Shop.Orders.FlatPricer.Price recv=Order
+ref instantiate Order @58:29-58:34 in=Shop.Orders.OrderTests.AddsALine
+ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order
+ref instantiate Line @59:27-59:31 in=Shop.Orders.OrderTests.AddsALine
+bind order: Order in=Shop.Orders.OrderTests.AddsALine
+import "System" @1:1-1:14
+import "System.Collections.Generic" @2:1-2:34
+import "Xunit" @3:1-3:13
+test test "AddsALine" @55:9-60:10 def=Shop.Orders.OrderTests.AddsALine
+literal env_var "SHOP_REGION" @41:55-41:68
+
+## edges
+Orders.cs:Shop.Orders.FlatPricer -extends[resolved]-> Orders.cs:Shop.Orders.IPricer
+Orders.cs:Shop.Orders.FlatPricer.Price -calls[resolved]-> Orders.cs:Shop.Orders.Order.Region
+Orders.cs:Shop.Orders.Order.Add -calls_candidate[heuristic of 1]-> Orders.cs:Shop.Orders.Order.Add
+Orders.cs:Shop.Orders.OrderTests.AddsALine -calls[heuristic]-> Orders.cs:Shop.Orders.Order.Add
+Orders.cs:Shop.Orders.OrderTests.AddsALine -instantiates[resolved]-> Orders.cs:Shop.Orders.Line
+Orders.cs:Shop.Orders.OrderTests.AddsALine -instantiates[resolved]-> Orders.cs:Shop.Orders.Order

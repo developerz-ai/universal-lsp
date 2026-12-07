@@ -19,6 +19,10 @@ import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 
+// One ctest worker per core, as bin/dev and CI set it: the test presets leave
+// `jobs` unset, and CMake >= 3.29 would read `jobs: 0` as every test at once.
+process.env.CTEST_PARALLEL_LEVEL ??= String(navigator.hardwareConcurrency);
+
 const argv = process.argv.slice(2);
 const fileIndex = argv.indexOf('--files');
 const files = fileIndex === -1 ? [] : argv.slice(fileIndex + 1).filter((a) => !a.startsWith('--'));

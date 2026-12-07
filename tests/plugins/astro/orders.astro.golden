@@ -1,0 +1,33 @@
+## outline
+L1 ---
+L19 section orders
+L25 script
+L33 style
+
+## facts
+language astro
+def interface Order @6:1-9:2 name@6:11-6:16 sig="interface Order"
+  def field Order.id @7:3-7:13 name@7:3-7:5 sig="id: number"
+  def field Order.cents @8:3-8:16 name@8:3-8:8 sig="cents: number"
+def function sum @13:1-15:2 name@13:10-13:13 sig="function sum(list: Order[]): number"
+def section orders @19:3-19:43 name@19:16-19:22 sig="<section id=\"orders\" class=\"order-list\">"
+def function track @26:3-28:4 name@26:12-26:17 sig="function track(name: string): void"
+def class order-list @34:4-34:14 name@34:4-34:14 sig="order-list"
+ref import Layout @2:8-2:14
+ref import OrderRow @3:8-3:16
+ref import formatTotal @4:10-4:21
+ref call loadOrders @11:31-11:41
+ref call reduce @14:15-14:21 in=sum recv=list
+ref call Layout @18:2-18:8
+ref call OrderRow @20:29-20:37
+ref call formatTotal @21:23-21:34
+ref call sum @21:35-21:38
+ref call log @27:13-27:16 in=track recv=console
+ref call track @30:3-30:8
+import "../layouts/Layout.astro" @2:1-2:46 names=Layout
+import "../components/OrderRow.astro" @3:1-3:53 names=OrderRow
+import "../lib/money" @4:1-4:44 names=formatTotal
+
+## edges
+orders.astro -calls[resolved]-> orders.astro:sum
+orders.astro -calls[resolved]-> orders.astro:track

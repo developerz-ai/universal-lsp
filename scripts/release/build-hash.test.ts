@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { buildHash, copySources } from './build-hash.ts';
 
@@ -38,6 +43,38 @@ describe('image build hash', () => {
     expect(release).toMatch(/^[0-9a-f]{16}$/);
     expect(await buildHash(RELEASE)).toBe(release);
     expect(await buildHash(CI)).not.toBe(release);
+  });
+
+  it('sees the worktree, not the index: an edit, a new file and a revert all count', async () => {
+    // Untouched tracked files take their blob id from the index; this pins that
+    // the shortcut never hides an unstaged edit or an untracked file.
+    const root = mkdtempSync(join(tmpdir(), 'build-hash-'));
+    try {
+      const git = async (...args: string[]) => {
+        const r = await run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', ...args], root);
+        expect(r.code).toBe(0);
+      };
+      await git('init', '-q');
+      writeFileSync(join(root, 'Dockerfile'), 'FROM scratch\nCOPY src /src\n');
+      writeFileSync(join(root, '.dockerignore'), '*\n!src\n');
+      writeFileSync(join(root, 'src.txt'), 'unrelated');
+      await Bun.write(join(root, 'src', 'a.c'), 'int a;\n');
+      await git('add', '-A');
+      await git('commit', '-qm', 'base');
+      const base = await buildHash('Dockerfile', root);
+
+      writeFileSync(join(root, 'src', 'a.c'), 'int b;\n');
+      const edited = await buildHash('Dockerfile', root);
+      expect(edited).not.toBe(base);
+
+      writeFileSync(join(root, 'src', 'a.c'), 'int a;\n');
+      expect(await buildHash('Dockerfile', root)).toBe(base);
+
+      writeFileSync(join(root, 'src', 'b.c'), 'int c;\n');
+      expect(await buildHash('Dockerfile', root)).not.toBe(base);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('fails on a Dockerfile that does not exist rather than hashing nothing', async () => {

@@ -29,7 +29,7 @@ protected:
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
     const std::string before = first_checkpoint();
-    for (const std::string step : {"graph", "write", "write-half", "fsync", "rename"}) {
+    for (const std::string step : {"facts", "graph", "write", "write-half", "fsync", "rename"}) {
         SCOPED_TRACE(step);
         spit(repo() / "go/crash.go", "package main\n\nfunc crash_" + step.substr(0, 5) + "() {}\n");
         {
@@ -89,18 +89,29 @@ TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
     EXPECT_EQ(symbols(*report.snapshot), before);
 }
 
-TEST_F(CacheTest, ATruncatedOrMissingGraphFileIsDiscarded) {
-    first_checkpoint();
+TEST_F(CacheTest, ATruncatedGraphFileIsRebuiltWhenGoingLive) {
+    const std::string before = first_checkpoint();
     for (const auto& entry : fs::directory_iterator(cache())) {
         if (entry.path().filename().string().starts_with("graph-")) {
             spit(entry.path(), "truncated");
         }
     }
+    // Answers come from the checksummed read model: the graph is not read.
     auto index = open();
-    index->load_answers(); // the graph is read with the body, after the cheap head
-    EXPECT_EQ(index->load_report().source, LoadReport::Source::none);
-    EXPECT_NE(index->load_report().discarded.find("graph"), std::string::npos);
-    EXPECT_EQ(index->settle().snapshot->files().size(), 10U); // rebuilt from source
+    index->load_answers();
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
+    EXPECT_EQ(symbols(*index->snapshot()), before);
+    // Integrating a change needs the graph: it is rejected and rebuilt from
+    // the records, never trusted.
+    spit(repo() / "go/later.go", "package main\n\nfunc later() {}\n");
+    const auto report = index->settle();
+    EXPECT_FALSE(report.apply.restored);
+    EXPECT_TRUE(report.apply.materialized);
+    ASSERT_FALSE(report.apply.problems.empty());
+    EXPECT_NE(report.apply.problems.front().find("graph"), std::string::npos);
+    EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "later").size(), 1U);
+    auto fresh = open(options(scratch_.path() / "fresh"));
+    EXPECT_EQ(edges(*report.snapshot), edges(*fresh->settle().snapshot));
 }
 
 TEST_F(CacheTest, ACheckpointOfAnotherRootIsNotUsed) {

@@ -9,6 +9,8 @@
 
 #include <cstdint>
 #include <limits>
+#include <string>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -38,6 +40,41 @@ struct ResolvedEdge {
     std::uint32_t candidates = 0;
 
     friend constexpr bool operator==(const ResolvedEdge&, const ResolvedEdge&) noexcept = default;
+};
+
+/// What one import statement resolved to.
+struct ImportResolution {
+    std::vector<FileId> targets;
+    /// Names nothing in the workspace: a library or the standard library.
+    bool external = false;
+    /// Brings every top-level name of the targets into scope (C `#include`,
+    /// Ruby `require`, Rust `::*`, Python `import *`, Java `.*`).
+    bool wildcard = false;
+    /// The imported name when the spec renames it (`Shape as BaseShape` ->
+    /// `Shape`); empty when the bound name is the imported one.
+    std::string original;
+    /// The name the import binds when the statement does not say (Go: the
+    /// package's last path segment).
+    std::string implicit_binding;
+
+    friend bool operator==(const ImportResolution&, const ImportResolution&) = default;
+};
+
+/// One file's last resolution, in a form a cache can persist and hand back
+/// to Resolver::restore — so a warm start re-resolves only what changed.
+/// FileIds are the resolver's own; a cache that renumbers files maps them.
+struct FileResolution {
+    /// One per import statement of the facts.
+    std::vector<ImportResolution> imports;
+    std::vector<ResolvedEdge> edges;
+    /// Names the resolution consulted (the reverse index's input), sorted.
+    std::vector<std::string> consulted;
+    std::vector<std::string> import_stems;
+    std::uint32_t parked = 0;
+    std::uint32_t over_cap = 0;
+    std::uint32_t external = 0;
+
+    friend bool operator==(const FileResolution&, const FileResolution&) = default;
 };
 
 struct ResolveStats {

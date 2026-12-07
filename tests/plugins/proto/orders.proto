@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package shop.orders.v1;
+
+import "google/protobuf/timestamp.proto";
+import "shop/common/money.proto";
+
+option go_package = "example.com/shop/orders/v1;ordersv1";
+
+// Lifecycle of an order.
+enum OrderStatus {
+  ORDER_STATUS_UNSPECIFIED = 0;
+  ORDER_STATUS_OPEN = 1;
+  ORDER_STATUS_PAID = 2;
+}
+
+message Order {
+  string id = 1;
+  OrderStatus status = 2;
+  shop.common.Money total = 3;
+  repeated LineItem items = 4;
+  google.protobuf.Timestamp created_at = 5;
+
+  message LineItem {
+    string sku = 1;
+    int32 quantity = 2;
+  }
+}
+
+message GetOrderRequest {
+  string id = 1;
+}
+
+service OrderService {
+  rpc GetOrder(GetOrderRequest) returns (Order);
+  rpc WatchOrders(GetOrderRequest) returns (stream Order);
+}

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Orders</title>
+    <link rel="stylesheet" href="css/site.css" />
+    <style>
+      .order-row { padding: 4px; }
+      #total { font-weight: bold; }
+    </style>
+    <script src="js/vendor.js"></script>
+  </head>
+  <body>
+    <header id="top">
+      <h1 class="title main">Orders</h1>
+    </header>
+    <main id="orders">
+      <ul class="order-list"></ul>
+      <p id="total"></p>
+    </main>
+    <script>
+      function formatTotal(cents) {
+        return (cents / 100).toFixed(2);
+      }
+
+      function render(orders) {
+        const total = orders.reduce((sum, o) => sum + o.cents, 0);
+        document.getElementById("total").textContent = formatTotal(total);
+      }
+
+      render([]);
+    </script>
+    <script type="application/json">
+      { "orders": [] }
+    </script>
+  </body>
+</html>

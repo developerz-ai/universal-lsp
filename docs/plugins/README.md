@@ -8,10 +8,11 @@ repository by design — they need no approval and no place here.
 | ---------------------------- | ---------------------------------------------------------------------- |
 | [authoring.md](authoring.md) | writing a plugin for a new language, tier by tier                      |
 | [schema.md](schema.md)       | every `plugin.lua` key (generated from `engine/src/plugin/schema.cpp`) |
+| [languages.md](languages.md) | every shipped language and its level (generated from the registry)     |
 
-## Launch languages
+## Languages
 
-TypeScript · JavaScript · Ruby · C · C++ · Lua · Python · Java · Kotlin · Swift · Rust
+The shipped set, with the level each one declares: [languages.md](languages.md).
 
 Lua is the first official plugin ([`plugins/lua/`](../../plugins/lua/plugin.lua))
 and the reference the authoring guide walks through. Depth per language is

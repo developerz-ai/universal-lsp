@@ -1,0 +1,341 @@
+#include "engine/workspace/workspace.hpp"
+
+#include "engine/core/error.hpp"
+#include "engine/workspace/defaults.hpp"
+#include "workspace/dir_reader.hpp"
+#include "workspace/read_text.hpp"
+
+#include <algorithm>
+#include <map>
+#include <set>
+#include <system_error>
+#include <utility>
+
+namespace ulsp::workspace {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string parent_dir(std::string_view path) {
+    if (path.ends_with('/')) {
+        path.remove_suffix(1);
+    }
+    const std::size_t slash = path.rfind('/');
+    return slash == std::string_view::npos ? std::string() : std::string(path.substr(0, slash + 1));
+}
+
+fs::path canonical_root(const fs::path& root) {
+    std::error_code ec;
+    fs::path canonical = fs::canonical(root, ec);
+    if (ec || !fs::is_directory(canonical, ec)) {
+        throw core::IoError("workspace::Workspace",
+                            "workspace root '" + root.string() + "' is not a directory",
+                            "pass an existing directory as the workspace root");
+    }
+    return canonical;
+}
+
+std::string prefix_for(const fs::path& root, const std::optional<GitLayout>& git) {
+    if (!git) {
+        return {};
+    }
+    const std::string rel = root.lexically_relative(git->work_root).generic_string();
+    return rel.empty() || rel == "." ? std::string() : rel + "/";
+}
+
+} // namespace
+
+/// One commit's working set. Maps, not vectors: a path reached twice (an
+/// event and a rescan of its directory) must be observed once.
+struct Workspace::Scan {
+    std::map<std::string, FileStat, std::less<>> candidates;
+    std::set<std::string, std::less<>> gone;
+    std::vector<std::string> subtrees;
+};
+
+Workspace::Workspace(fs::path root, core::BackgroundPool& pool, const core::Clock& clock,
+                     std::unique_ptr<watch::Watcher> watcher, GitEnv git_env)
+    : root_(canonical_root(root)), pool_(pool), clock_(clock), watcher_(std::move(watcher)),
+      git_env_(std::move(git_env)), git_(find_git_layout(root_)), prefix_(prefix_for(root_, git_)),
+      config_(Config::load(root_, prefix_)), debouncer_(config_.debounce(), clock_) {
+    if (watcher_ == nullptr) {
+        throw core::InvariantError("workspace::Workspace", "no watcher",
+                                   "pass watch::make_native_watcher(root), or a fake in tests");
+    }
+    commit(watch::Batch{{}, {}, {""}, 0});
+}
+
+void Workspace::pump(std::chrono::milliseconds max_wait) {
+    const auto now = clock_.now();
+    if (next_degraded_rescan_ && now >= *next_degraded_rescan_) {
+        debouncer_.add("", watch::ChangeKind::subtree, watch::Priority::background);
+        next_degraded_rescan_ = now + degraded_rescan_interval;
+    }
+    auto wait = max_wait;
+    if (const auto due = debouncer_.due()) {
+        const auto until_due = std::chrono::ceil<std::chrono::milliseconds>(*due - now);
+        wait = std::clamp(until_due, std::chrono::milliseconds(0), max_wait);
+    }
+    events_.clear();
+    watcher_->poll(wait, events_);
+    for (const watch::WatchEvent& event : events_) {
+        feed(event);
+    }
+    if (const auto batch = debouncer_.take_due()) {
+        commit(*batch);
+    }
+}
+
+SettleResult Workspace::settle(std::optional<Epoch> since) {
+    const Epoch from = since.value_or(log_.current());
+    static_cast<void>(log_.since(from)); // validates a client-supplied epoch first
+    watcher_->flush();
+    events_.clear();
+    watcher_->poll(std::chrono::milliseconds(0), events_);
+    for (const watch::WatchEvent& event : events_) {
+        feed(event);
+    }
+    if (const auto batch = debouncer_.flush()) {
+        commit(*batch);
+    }
+    return log_.since(from);
+}
+
+void Workspace::set_interactive(const std::string& path, bool interactive) {
+    if (!interactive) {
+        interactive_.erase(path);
+        return;
+    }
+    interactive_.insert(path);
+    if (const auto id = table_.find(path)) {
+        generations_.supersede(*id); // background work on it is already stale
+    }
+}
+
+void Workspace::feed(const watch::WatchEvent& event) {
+    using Kind = watch::WatchEvent::Kind;
+    switch (event.kind) {
+    case Kind::overflow:
+        ++status_.overflows;
+        degrade("watcher lost events (queue overflow); rescanned the workspace");
+        debouncer_.add("", watch::ChangeKind::subtree, watch::Priority::background);
+        return;
+    case Kind::subtree:
+        debouncer_.add(event.path, watch::ChangeKind::subtree, watch::Priority::background);
+        return;
+    case Kind::path:
+        debouncer_.add(event.path, watch::ChangeKind::path,
+                       interactive_.contains(event.path) ? watch::Priority::interactive
+                                                         : watch::Priority::background);
+        return;
+    }
+}
+
+void Workspace::commit(const watch::Batch& batch) {
+    const std::int64_t verified = wall_ns(); // before any stat: the racy-clean reference
+    Scan scan;
+    scan.subtrees = batch.subtrees;
+    bool full = std::find(scan.subtrees.begin(), scan.subtrees.end(), "") != scan.subtrees.end();
+    for (const auto* paths : {&batch.interactive, &batch.background}) {
+        for (const std::string& path : *paths) {
+            // A changed ignore file re-decides every path below it: rescan all.
+            full = full || path == ".gitignore" || path.ends_with("/.gitignore");
+            if (!full) {
+                check_path(path, scan);
+            }
+        }
+    }
+    if (full) {
+        rebuild_ignores();
+        scan = Scan{};
+        walk_into("", above_root_, scan);
+        ++status_.full_rescans;
+    } else {
+        for (const std::string& dir : scan.subtrees) {
+            const IgnoreLayer* parent = ignores_->layer_for_dir(prefix_ + parent_dir(dir));
+            const auto info = detail::stat_path(root_ / dir);
+            const bool present = parent != nullptr && info && info.value() &&
+                                 info.value()->kind == detail::EntryKind::directory;
+            if (!present ||
+                config_.ignores(parent, prefix_ + dir.substr(0, dir.size() - 1), true)) {
+                for (const core::FileId id : table_.live_under(dir)) {
+                    scan.gone.insert(table_.path(id));
+                }
+                continue;
+            }
+            walk_into(dir, parent, scan);
+        }
+    }
+
+    std::vector<std::string> paths;
+    std::vector<std::uint64_t> sizes;
+    for (const auto& [path, stat] : scan.candidates) {
+        scan.gone.erase(path);
+        const auto id = table_.find(path);
+        if (depth_for_size(stat.size) == IndexDepth::skip) {
+            if (id) {
+                scan.gone.insert(path);
+            }
+            continue;
+        }
+        if (!id || !table_.unchanged(*id, stat)) {
+            paths.push_back(path);
+            sizes.push_back(stat.size);
+        }
+    }
+    const std::vector<ContentRead> reads = read_contents(root_, paths, sizes, pool_);
+    std::vector<ObservedFile> observed;
+    std::vector<WalkProblem> problems;
+    for (std::size_t i = 0; i < paths.size(); ++i) {
+        const std::string& path = paths[i];
+        if (!reads[i].content) {
+            const auto info = detail::stat_path(root_ / path);
+            if (info && !info.value()) {
+                scan.gone.insert(path); // vanished between stat and read
+            } else {
+                problems.push_back({path, reads[i].problem});
+            }
+            continue;
+        }
+        const std::string git_path = prefix_ + path;
+        const FileStat& stat = scan.candidates.find(path)->second;
+        std::uint8_t flags = 0;
+        if (depth_for_size(stat.size) == IndexDepth::file_only || reads[i].content->generated) {
+            flags |= file_node_only;
+        }
+        if (config_.deprioritized(git_path)) {
+            flags |= file_deprioritized;
+        }
+        observed.push_back({path, stat, *reads[i].content, flags, config_.language(git_path)});
+    }
+    report(std::move(problems));
+
+    const std::vector<std::string> gone(scan.gone.begin(), scan.gone.end());
+    const TableDelta delta = table_.apply(std::move(observed), gone, verified);
+    std::vector<std::string> changed;
+    for (const auto* ids : {&delta.added, &delta.modified, &delta.removed}) {
+        for (const core::FileId id : *ids) {
+            changed.push_back(table_.path(id));
+        }
+    }
+    for (const Renamed& rename : delta.renamed) {
+        changed.push_back(rename.from);
+        changed.push_back(table_.path(rename.file));
+    }
+    for (const auto* ids : {&delta.modified, &delta.removed}) {
+        for (const core::FileId id : *ids) {
+            generations_.supersede(id);
+        }
+    }
+    for (const Renamed& rename : delta.renamed) {
+        generations_.supersede(rename.file);
+    }
+    log_.commit(std::move(changed));
+}
+
+void Workspace::check_path(const std::string& path, Scan& scan) {
+    const auto info = detail::stat_path(root_ / path);
+    if (!info) {
+        report({{path, info.error().problem()}});
+        return;
+    }
+    if (!info.value()) {
+        scan.gone.insert(path);
+        for (const core::FileId id : table_.live_under(path + "/")) {
+            scan.gone.insert(table_.path(id)); // a removed directory (backends that cannot tell)
+        }
+        return;
+    }
+    if (info.value()->kind == detail::EntryKind::directory) {
+        scan.subtrees.push_back(path + "/");
+        return;
+    }
+    const IgnoreLayer* layer = ignores_->layer_for_dir(prefix_ + parent_dir(path));
+    const std::string git_path = prefix_ + path;
+    const bool ignored = layer == nullptr || info.value()->kind != detail::EntryKind::file ||
+                         config_.ignores(layer, git_path, false) || !config_.wants_file(git_path);
+    if (ignored) {
+        scan.gone.insert(path);
+        return;
+    }
+    scan.candidates.insert_or_assign(path, info.value()->stat);
+}
+
+void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan) {
+    WalkResult result = walk(WalkSpec{root_, prefix_, dir, parent, &config_}, pool_);
+    for (auto& layer : result.owned_layers) {
+        ignores_->adopt(std::move(layer));
+    }
+    for (auto& [git_dir, layer] : result.layers) {
+        ignores_->set_dir(std::move(git_dir), layer);
+    }
+    watch_dirs(result.dirs);
+    for (WalkedFile& file : result.files) {
+        scan.candidates.insert_or_assign(std::move(file.path), file.stat);
+    }
+    for (const core::FileId id : table_.live_under(dir)) {
+        if (!scan.candidates.contains(table_.path(id))) {
+            scan.gone.insert(table_.path(id));
+        }
+    }
+    if (dir.empty()) {
+        status_.symlinks_skipped = result.symlinks_skipped;
+    }
+    report(std::move(result.problems));
+}
+
+void Workspace::watch_dirs(const std::vector<std::string>& dirs) {
+    for (const std::string& dir : dirs) {
+        if (watcher_->add_directory(dir) == watch::AddResult::limit_reached &&
+            !status_.watch_limit_reached) {
+            status_.watch_limit_reached = true;
+            next_degraded_rescan_ = clock_.now() + degraded_rescan_interval;
+            degrade("watch limit reached at '" + dir +
+                    "' (raise fs.inotify.max_user_watches, or exclude directories in "
+                    "ulsp.toml); rescanning every " +
+                    std::to_string(degraded_rescan_interval.count()) + " s");
+        }
+    }
+}
+
+void Workspace::rebuild_ignores() {
+    auto tree = std::make_unique<IgnoreTree>();
+    const IgnoreLayer* top = git_ ? load_base_layers(*tree, *git_, git_env_)
+                                  : tree->adopt(std::make_unique<IgnoreLayer>());
+    // `.gitignore` files between the git root and the workspace root apply too.
+    for (std::size_t slash = 0; git_ && slash < prefix_.size(); ++slash) {
+        if (slash != 0 && prefix_[slash - 1] != '/') {
+            continue;
+        }
+        const std::string dir = prefix_.substr(0, slash);
+        if (auto text = read_text_if_exists(git_->work_root / dir / ".gitignore")) {
+            top = tree->adopt(
+                std::make_unique<IgnoreLayer>(IgnoreLayer{top, IgnoreRules::parse(*text, dir)}));
+        }
+    }
+    ignores_ = std::move(tree);
+    above_root_ = top;
+}
+
+void Workspace::degrade(std::string reason) {
+    status_.watch = WorkspaceStatus::Watch::degraded;
+    status_.degraded_reason = std::move(reason);
+}
+
+void Workspace::report(std::vector<WalkProblem> problems) {
+    for (WalkProblem& problem : problems) {
+        status_.problems.push_back(std::move(problem));
+    }
+    if (status_.problems.size() > max_problems) {
+        status_.problems.erase(status_.problems.begin(),
+                               status_.problems.end() - static_cast<std::ptrdiff_t>(max_problems));
+    }
+}
+
+std::int64_t Workspace::wall_ns() const {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+               clock_.wall_now().time_since_epoch())
+        .count();
+}
+
+} // namespace ulsp::workspace

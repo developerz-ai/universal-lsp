@@ -1,0 +1,21 @@
+# Comments, blank lines, basename patterns at any depth, negation, escapes.
+=== file .gitignore
+# a comment line
+
+*.log
+!important.log
+\#hash.txt
+\!bang.txt
+secret
+=== query
+a.log
+deep/er/b.log
+important.log
+deep/important.log
+#hash.txt
+!bang.txt
+secret
+nested/secret/
+nested/secret/inner.c
+secretive
+src/main.c

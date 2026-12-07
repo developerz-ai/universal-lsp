@@ -1,0 +1,7 @@
+ignored a.bak
+kept keep.bak
+ignored a.swp
+ignored from-global
+ignored from-info
+ignored sub/from-info
+kept src/a.c

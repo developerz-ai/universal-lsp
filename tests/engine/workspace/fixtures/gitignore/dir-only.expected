@@ -1,0 +1,7 @@
+ignored output/
+ignored output/a.txt
+ignored nested/output/
+ignored nested/output/b.txt
+kept cache
+kept nested/cache
+kept src/output.c

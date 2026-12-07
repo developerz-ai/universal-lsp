@@ -1,0 +1,20 @@
+# info/exclude and core.excludesFile (~/ expanded against HOME); .gitignore beats both.
+=== file .git/config
+[core]
+	excludesFile = ~/global-ignore
+=== file HOME/global-ignore
+*.bak
+from-global
+=== file .git/info/exclude
+*.swp
+from-info
+=== file .gitignore
+!keep.bak
+=== query
+a.bak
+keep.bak
+a.swp
+from-global
+from-info
+sub/from-info
+src/a.c

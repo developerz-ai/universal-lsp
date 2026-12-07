@@ -1,0 +1,15 @@
+ignored foo
+ignored d/foo
+ignored d/e/foo
+ignored abc/one
+ignored abc/two/three
+kept abc/
+ignored a/b
+ignored a/x1/b
+ignored a/x1/x2/b
+kept a/bb
+ignored y/x/z.c
+ignored x/z.c
+ignored mn.txt
+ignored mxyzn.txt
+kept m/n.txt

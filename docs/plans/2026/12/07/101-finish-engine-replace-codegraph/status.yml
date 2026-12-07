@@ -26,7 +26,12 @@ slices:
       evidence: "feat/vendored-deps: 7 deps + 14 grammars vendored; release .text+.data grammars 13.4 MB, vendor libs 0.87 MB (no shipped binary links them yet). Open: scripts/lint/binary-size.ts, gtest into cmake/deps/",
     }
   - { file: 07-runtime-core.md, status: not_started, percent: 0 }
-  - { file: 08-workspace-walk-watch.md, status: not_started, percent: 0 }
+  - {
+      file: 08-workspace-walk-watch.md,
+      status: in_progress,
+      percent: 90,
+      evidence: "feat/workspace-watch: walk+gitignore(golden vs git check-ignore)+config+file table+inotify/debounce/settle; 100k walk+hash warm 144-252 ms on 4 cores (RelWithDebInfo). Open: fsevents/rdcw compiled on no CI lane yet; worktree cache overlay is slice 12",
+    }
   - { file: 09-parsing-extraction.md, status: not_started, percent: 0 }
   - { file: 10-resolution-graph.md, status: not_started, percent: 0 }
   - { file: 11-symbol-index-search.md, status: not_started, percent: 0 }

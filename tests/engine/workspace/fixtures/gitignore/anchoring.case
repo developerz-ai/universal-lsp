@@ -1,0 +1,25 @@
+# A slash anywhere but the end anchors the pattern to the .gitignore's directory.
+=== file .gitignore
+/root-only.txt
+doc/frotz/
+a/b
+/out
+=== file sub/.gitignore
+/local.txt
+x/y.txt
+=== query
+root-only.txt
+sub/root-only.txt
+doc/frotz/
+other/doc/frotz/
+a/b
+z/a/b
+out/
+out/file.c
+sub/out/
+sub/local.txt
+local.txt
+sub/deeper/local.txt
+sub/x/y.txt
+x/y.txt
+sub/z/x/y.txt

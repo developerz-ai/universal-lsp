@@ -1,0 +1,12 @@
+# CRLF lines, a UTF-8 BOM, trailing spaces (stripped unless escaped).
+=== bytes .gitignore
+"﻿first\r\n"
+"crlf\r\n"
+"trailing   \n"
+"kept\\ \n"
+=== query
+first
+crlf
+trailing
+"kept "
+kept

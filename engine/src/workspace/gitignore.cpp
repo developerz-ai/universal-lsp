@@ -1,0 +1,425 @@
+#include "engine/workspace/gitignore.hpp"
+
+#include "workspace/read_text.hpp"
+
+#include <algorithm>
+#include <cctype>
+#include <cstdlib>
+#include <utility>
+
+namespace ulsp::workspace {
+namespace {
+
+namespace fs = std::filesystem;
+
+bool in_named_class(std::string_view name, char c) {
+    const auto u = static_cast<unsigned char>(c);
+    if (name == "alnum") {
+        return std::isalnum(u) != 0;
+    }
+    if (name == "alpha") {
+        return std::isalpha(u) != 0;
+    }
+    if (name == "blank") {
+        return c == ' ' || c == '\t';
+    }
+    if (name == "cntrl") {
+        return std::iscntrl(u) != 0;
+    }
+    if (name == "digit") {
+        return std::isdigit(u) != 0;
+    }
+    if (name == "graph") {
+        return std::isgraph(u) != 0;
+    }
+    if (name == "lower") {
+        return std::islower(u) != 0;
+    }
+    if (name == "print") {
+        return std::isprint(u) != 0;
+    }
+    if (name == "punct") {
+        return std::ispunct(u) != 0;
+    }
+    if (name == "space") {
+        return std::isspace(u) != 0;
+    }
+    if (name == "upper") {
+        return std::isupper(u) != 0;
+    }
+    if (name == "xdigit") {
+        return std::isxdigit(u) != 0;
+    }
+    return false;
+}
+
+enum class Bracket { match, no_match, malformed };
+
+/// `p[pi]` is '['. On return `pi` is past the closing ']'.
+Bracket match_bracket(std::string_view p, std::size_t& pi, char c) {
+    ++pi;
+    bool negate = false;
+    if (pi < p.size() && (p[pi] == '!' || p[pi] == '^')) {
+        negate = true;
+        ++pi;
+    }
+    bool matched = false;
+    bool first = true;
+    for (;;) {
+        if (pi >= p.size()) {
+            return Bracket::malformed;
+        }
+        char lo = p[pi];
+        if (lo == ']' && !first) {
+            ++pi;
+            break;
+        }
+        first = false;
+        if (lo == '[' && pi + 1 < p.size() && p[pi + 1] == ':') {
+            const std::size_t end = p.find(":]", pi + 2);
+            if (end == std::string_view::npos) {
+                return Bracket::malformed;
+            }
+            matched = matched || in_named_class(p.substr(pi + 2, end - (pi + 2)), c);
+            pi = end + 2;
+            continue;
+        }
+        if (lo == '\\') {
+            if (++pi >= p.size()) {
+                return Bracket::malformed;
+            }
+            lo = p[pi];
+        }
+        ++pi;
+        char hi = lo;
+        if (pi + 1 < p.size() && p[pi] == '-' && p[pi + 1] != ']') {
+            hi = p[pi + 1];
+            pi += 2;
+            if (hi == '\\') {
+                if (pi >= p.size()) {
+                    return Bracket::malformed;
+                }
+                hi = p[pi++];
+            }
+        }
+        matched = matched || (c >= lo && c <= hi);
+    }
+    return matched != negate ? Bracket::match : Bracket::no_match;
+}
+
+bool match_from(std::string_view p, std::size_t pi, std::string_view t, std::size_t ti) {
+    while (pi < p.size()) {
+        const char c = p[pi];
+        if (c == '*') {
+            const bool globstar = pi + 1 < p.size() && p[pi + 1] == '*' &&
+                                  (pi == 0 || p[pi - 1] == '/') &&
+                                  (pi + 2 == p.size() || p[pi + 2] == '/');
+            if (globstar) {
+                if (pi + 2 == p.size()) {
+                    return true;
+                }
+                // "**/": zero or more whole directories.
+                if (match_from(p, pi + 3, t, ti)) {
+                    return true;
+                }
+                for (std::size_t j = ti; j < t.size(); ++j) {
+                    if (t[j] == '/' && match_from(p, pi + 3, t, j + 1)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            while (pi < p.size() && p[pi] == '*') {
+                ++pi;
+            }
+            if (pi == p.size()) {
+                return t.find('/', ti) == std::string_view::npos;
+            }
+            for (std::size_t j = ti; j <= t.size(); ++j) {
+                if (match_from(p, pi, t, j)) {
+                    return true;
+                }
+                if (j < t.size() && t[j] == '/') {
+                    return false;
+                }
+            }
+            return false;
+        }
+        if (ti >= t.size()) {
+            return false;
+        }
+        if (c == '?') {
+            if (t[ti] == '/') {
+                return false;
+            }
+        } else if (c == '[') {
+            if (t[ti] == '/') {
+                return false;
+            }
+            if (match_bracket(p, pi, t[ti]) != Bracket::match) {
+                return false;
+            }
+            ++ti;
+            continue;
+        } else if (c == '\\' && pi + 1 < p.size()) {
+            ++pi;
+            if (p[pi] != t[ti]) {
+                return false;
+            }
+        } else if (c != t[ti]) {
+            return false;
+        }
+        ++pi;
+        ++ti;
+    }
+    return ti == t.size();
+}
+
+std::string_view basename(std::string_view path) {
+    const std::size_t slash = path.rfind('/');
+    return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
+std::string lower(std::string_view text) {
+    std::string out(text);
+    std::transform(out.begin(), out.end(), out.begin(), [](char ch) {
+        return static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    });
+    return out;
+}
+
+std::string_view trim_left(std::string_view s) {
+    while (!s.empty() && (s.front() == ' ' || s.front() == '\t')) {
+        s.remove_prefix(1);
+    }
+    return s;
+}
+
+/// A git-config value: quotes removed, escapes resolved, comments and the
+/// trailing blanks outside quotes dropped.
+std::string config_value(std::string_view raw) {
+    std::string out;
+    std::size_t keep = 0; // length of `out` without trailing unquoted blanks
+    bool quoted = false;
+    for (std::size_t i = 0; i < raw.size(); ++i) {
+        const char c = raw[i];
+        if (c == '"') {
+            quoted = !quoted;
+            keep = out.size();
+            continue;
+        }
+        if (!quoted && (c == '#' || c == ';')) {
+            break;
+        }
+        if (c == '\\' && i + 1 < raw.size()) {
+            const char e = raw[++i];
+            out.push_back(e == 'n' ? '\n' : e == 't' ? '\t' : e == 'b' ? '\b' : e);
+            keep = out.size();
+            continue;
+        }
+        out.push_back(c);
+        if (quoted || (c != ' ' && c != '\t' && c != '\r')) {
+            keep = out.size();
+        }
+    }
+    out.resize(keep);
+    return out;
+}
+
+std::string read_or_empty(const fs::path& path) {
+    return path.empty() ? std::string() : read_text_if_exists(path).value_or(std::string());
+}
+
+} // namespace
+
+bool wildmatch(std::string_view pattern, std::string_view text) {
+    return match_from(pattern, 0, text, 0);
+}
+
+std::optional<PathPattern> PathPattern::parse(std::string_view line, std::string_view base) {
+    if (line.ends_with('\r')) {
+        line.remove_suffix(1);
+    }
+    if (line.empty() || line.front() == '#') {
+        return std::nullopt;
+    }
+    // Trailing spaces go, unless escaped with a backslash.
+    while (line.ends_with(' ') && !(line.size() >= 2 && line[line.size() - 2] == '\\')) {
+        line.remove_suffix(1);
+    }
+    PathPattern pattern;
+    if (line.starts_with('!')) {
+        pattern.negated_ = true;
+        line.remove_prefix(1);
+    }
+    if (line.ends_with('/')) {
+        pattern.dir_only_ = true;
+        line.remove_suffix(1);
+    }
+    if (line.empty()) {
+        return std::nullopt;
+    }
+    pattern.anchored_ = line.find('/') != std::string_view::npos;
+    if (line.starts_with('/')) {
+        line.remove_prefix(1);
+    }
+    pattern.base_ = std::string(base);
+    pattern.glob_ = std::string(line);
+    return pattern;
+}
+
+bool PathPattern::matches(std::string_view path, bool is_dir) const {
+    if ((dir_only_ && !is_dir) || !path.starts_with(base_)) {
+        return false;
+    }
+    const std::string_view rel = path.substr(base_.size());
+    return wildmatch(glob_, anchored_ ? rel : basename(rel));
+}
+
+bool PathPattern::covers(std::string_view path) const {
+    for (std::size_t slash = path.find('/'); slash != std::string_view::npos;
+         slash = path.find('/', slash + 1)) {
+        if (matches(path.substr(0, slash), true)) {
+            return true;
+        }
+    }
+    return matches(path, false);
+}
+
+IgnoreRules IgnoreRules::parse(std::string_view text, std::string_view base) {
+    IgnoreRules rules;
+    if (text.starts_with("\xEF\xBB\xBF")) {
+        text.remove_prefix(3);
+    }
+    while (!text.empty()) {
+        const std::size_t nl = text.find('\n');
+        if (auto pattern = PathPattern::parse(text.substr(0, nl), base)) {
+            rules.patterns_.push_back(std::move(*pattern));
+        }
+        text = nl == std::string_view::npos ? std::string_view() : text.substr(nl + 1);
+    }
+    return rules;
+}
+
+std::optional<bool> IgnoreRules::match(std::string_view path, bool is_dir) const {
+    for (auto it = patterns_.rbegin(); it != patterns_.rend(); ++it) {
+        if (it->matches(path, is_dir)) {
+            return !it->negated();
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<bool> IgnoreLayer::verdict(std::string_view path, bool is_dir) const {
+    for (const IgnoreLayer* layer = this; layer != nullptr; layer = layer->parent) {
+        if (const auto v = layer->rules.match(path, is_dir)) {
+            return v;
+        }
+    }
+    return std::nullopt;
+}
+
+bool IgnoreLayer::ignored_path(std::string_view path, bool is_dir) const {
+    for (std::size_t slash = path.find('/'); slash != std::string_view::npos;
+         slash = path.find('/', slash + 1)) {
+        if (verdict(path.substr(0, slash), true).value_or(false)) {
+            return true;
+        }
+    }
+    return verdict(path, is_dir).value_or(false);
+}
+
+const IgnoreLayer* IgnoreTree::adopt(std::unique_ptr<IgnoreLayer> layer) {
+    layers_.push_back(std::move(layer));
+    return layers_.back().get();
+}
+
+void IgnoreTree::set_dir(std::string dir, const IgnoreLayer* layer) {
+    dirs_.insert_or_assign(std::move(dir), layer);
+}
+
+const IgnoreLayer* IgnoreTree::layer_for_dir(std::string_view dir) const {
+    const auto it = dirs_.find(std::string(dir));
+    return it == dirs_.end() ? nullptr : it->second;
+}
+
+GitEnv GitEnv::from_environment() {
+    GitEnv env;
+#if defined(_WIN32)
+    const char* home = std::getenv("USERPROFILE");
+#else
+    const char* home = std::getenv("HOME");
+#endif
+    if (home != nullptr) {
+        env.home = home;
+    }
+    if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg != nullptr && *xdg != '\0') {
+        env.xdg_config_home = xdg;
+    }
+    return env;
+}
+
+std::optional<std::string> git_config_value(std::string_view text, std::string_view section,
+                                            std::string_view key) {
+    std::optional<std::string> found;
+    std::string current;
+    while (!text.empty()) {
+        const std::size_t nl = text.find('\n');
+        std::string_view line = trim_left(text.substr(0, nl));
+        text = nl == std::string_view::npos ? std::string_view() : text.substr(nl + 1);
+        if (line.starts_with('[')) {
+            const std::size_t close = line.find(']');
+            if (close == std::string_view::npos) {
+                current.clear();
+                continue;
+            }
+            // `[core]` matches; `[core "sub"]` and `[core.sub]` are subsections.
+            current = lower(line.substr(1, close - 1));
+            line = trim_left(line.substr(close + 1));
+        }
+        if (line.empty() || line.front() == '#' || line.front() == ';') {
+            continue;
+        }
+        std::size_t k = 0;
+        while (k < line.size() &&
+               (std::isalnum(static_cast<unsigned char>(line[k])) != 0 || line[k] == '-')) {
+            ++k;
+        }
+        if (current != lower(section) || lower(line.substr(0, k)) != lower(key)) {
+            continue;
+        }
+        const std::string_view rest = trim_left(line.substr(k));
+        found = rest.starts_with('=') ? config_value(trim_left(rest.substr(1))) : "true";
+    }
+    return found;
+}
+
+const IgnoreLayer* load_base_layers(IgnoreTree& tree, const GitLayout& layout, const GitEnv& env) {
+    const fs::path xdg = !env.xdg_config_home.empty() ? env.xdg_config_home
+                         : env.home.empty()           ? fs::path()
+                                                      : env.home / ".config";
+    std::optional<std::string> excludes;
+    const fs::path configs[] = {xdg.empty() ? fs::path() : xdg / "git" / "config",
+                                env.home.empty() ? fs::path() : env.home / ".gitconfig",
+                                layout.common_dir / "config"};
+    for (const fs::path& config : configs) {
+        if (auto v = git_config_value(read_or_empty(config), "core", "excludesfile")) {
+            excludes = std::move(v);
+        }
+    }
+    fs::path excludes_path;
+    if (!excludes) {
+        excludes_path = xdg.empty() ? fs::path() : xdg / "git" / "ignore";
+    } else if (excludes->starts_with("~/")) {
+        excludes_path = env.home.empty() ? fs::path() : env.home / excludes->substr(2);
+    } else {
+        // Relative values are relative to where git runs; for us, the work root.
+        excludes_path = layout.work_root / *excludes;
+    }
+    const IgnoreLayer* global = tree.adopt(std::make_unique<IgnoreLayer>(
+        IgnoreLayer{nullptr, IgnoreRules::parse(read_or_empty(excludes_path), "")}));
+    return tree.adopt(std::make_unique<IgnoreLayer>(IgnoreLayer{
+        global, IgnoreRules::parse(read_or_empty(layout.common_dir / "info" / "exclude"), "")}));
+}
+
+} // namespace ulsp::workspace

@@ -29,7 +29,6 @@ ref call describe @22:1-22:9
 ref call it @23:3-23:5
 ref call loadUser @23:28-23:36
 ref call skip @24:6-24:10 recv=it
-bind app: express
 import "express" @1:1-1:36 names=express
 import "./db.js" @2:1-2:33 names=query
 test suite "loadUser" @22:1-25:3

@@ -3,8 +3,8 @@
 > **Shipped in 0.1.0 (through the C ABI in `graph-lite.h`):** stable ids, type
 > tags, directed edges with first-class reverse adjacency, and properties as
 > described here. The property store stays separate from the adjacency arrays (see
-> Properties below). Native traversal and persistence v1 ship too
-> ([traversal.md](traversal.md), [persistence.md](persistence.md)).
+> Properties below). Native traversal and persistence v1 shipped with it; persistence
+> v2 is unreleased 0.2.0 ([traversal.md](traversal.md), [persistence.md](persistence.md)).
 
 ## Nodes
 
@@ -29,7 +29,9 @@ to compile, it reads garbage.
 - Ids are `uint64_t`. 0 is never a valid id (`GRAPH_LITE_INVALID_ID`); a lookup of
   0 is NOT_FOUND.
 - Node ids and edge ids are separate spaces, each issued from its own counter that
-  starts at 1, only goes up, and never reuses an id after removal.
+  starts at 1, only goes up, and never reuses an id after removal. `UINT64_MAX` is
+  never issued: a counter that reaches it is spent, and an add from it is
+  OUT_OF_MEMORY with nothing changed — it saturates, never wraps to 0.
 - Ids are plain identities with no meaning in their bits, so a later save/load can
   restore them verbatim together with the two counters. No file layout is chosen
   here — see [persistence.md](persistence.md).
@@ -65,7 +67,9 @@ Small, typed values — `int64`, `double`, `bool`, string — keyed by short nam
 (any non-NULL string, the empty one included). Setting an existing key overwrites
 it and may change its value kind; reading with the wrong kind is an error.
 The property store is separate from the adjacency arrays: traversal must not pull
-property bytes into cache lines it does not read.
+property bytes into cache lines it does not read. Properties are held in one column
+per key, so a key only a few owners carry costs only those owners (layout:
+[README.md](README.md#storage)).
 
 ## What is deliberately absent
 

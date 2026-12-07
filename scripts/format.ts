@@ -14,38 +14,30 @@
  * THE VERSION IS PINNED. clang-format's output changes between major releases,
  * so an unpinned formatter means CI and a developer disagree about what
  * "formatted" means — which is the same class of bug as the local gate and CI
- * running different commands.
+ * running different commands. `resolveClangFormat` finds the pinned major
+ * (`clang-format-18`, then `$CLANG_FORMAT`, then `clang-format`) or the gate fails.
  */
 import { Glob } from 'bun';
 
 import { has, run, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
-import { CLANG_FORMAT_MAJOR } from './lib/prereqs.ts';
-
-const REQUIRED_MAJOR = CLANG_FORMAT_MAJOR;
-const BIN = process.env.CLANG_FORMAT || 'clang-format';
+import { PINNED_CLANG_FORMAT, resolveClangFormat } from './lib/prereqs.ts';
 
 const SOURCES = '{graph-lite,engine,analysis,daemon,cli,tests,plugins}/**/*.{cpp,h,hpp,c,cc}';
 
 const check = process.argv.includes('--check');
 
-if (!(await has(BIN))) {
-  fail(`${BIN} not found — run bin/setup, or: sudo apt install clang-format-${REQUIRED_MAJOR}`);
+const probe = await resolveClangFormat(process.env.CLANG_FORMAT, { has, run });
+if (probe.bin === null) {
+  fail(
+    `no ${PINNED_CLANG_FORMAT} found. Output differs between majors, so another one means ` +
+      `your "formatted" and CI's disagree. Probed:\n  ${probe.rejected.join('\n  ')}\n` +
+      `Fix: bin/setup, or: sudo apt install ${PINNED_CLANG_FORMAT}`,
+  );
   process.exit(127);
 }
-
-const version = (await run([BIN, '--version'])).stdout;
-const major = Number(version.match(/version (\d+)/)?.[1] ?? 0);
-if (major !== REQUIRED_MAJOR) {
-  fail(
-    `${BIN} is version ${major}, this repo formats with ${REQUIRED_MAJOR}. ` +
-      `Output differs between majors, so a mismatch means your "formatted" and CI's ` +
-      `disagree. Install clang-format-${REQUIRED_MAJOR} and re-run, or set ` +
-      `CLANG_FORMAT=clang-format-${REQUIRED_MAJOR}.`,
-  );
-  process.exit(1);
-}
+const BIN = probe.bin;
 
 const files: string[] = [];
 for await (const rel of new Glob(SOURCES).scan({ cwd: REPO_ROOT })) files.push(rel);

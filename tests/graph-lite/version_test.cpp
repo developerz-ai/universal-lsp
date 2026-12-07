@@ -12,6 +12,7 @@
 #include <string>
 
 extern "C" int graph_lite_c_abi_smoke(void);
+extern "C" int graph_lite_c_abi_concurrency_smoke(void);
 
 TEST(Version, LinkedLibraryMatchesHeader) {
     const auto v = graph_lite::version();
@@ -43,6 +44,11 @@ TEST(CAbi, HeaderCompilesAndLinksAsC) {
     EXPECT_EQ(graph_lite_c_abi_smoke(), 0);
 }
 
+// Every snapshot, batch, filter and algorithm entry point once, from C.
+TEST(CAbi, ConcurrencyAndAlgorithmSurfaceIsCallableFromC) {
+    EXPECT_EQ(graph_lite_c_abi_concurrency_smoke(), 0);
+}
+
 TEST(CAbi, StatusStringIsNeverNull) {
     EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_OK), "ok");
     EXPECT_NE(graph_lite_status_string(static_cast<graph_lite_status>(9999)), nullptr);
@@ -53,10 +59,19 @@ TEST(CAbi, DefinedStatusesHaveDistinctMessages) {
     EXPECT_EQ(static_cast<int>(GRAPH_LITE_ERR_NO_PATH), 9);
     EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_END), "end of iteration");
     EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_NO_PATH), "no path");
+    EXPECT_EQ(static_cast<int>(GRAPH_LITE_ERR_UNSUPPORTED), 10);
+    EXPECT_EQ(static_cast<int>(GRAPH_LITE_ERR_READ_ONLY), 11);
+    EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_READ_ONLY), "read only");
+    EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_UNSUPPORTED),
+                 "unsupported on this platform");
+    // A refused file version names the fix, not just the reason.
+    EXPECT_NE(
+        std::string(graph_lite_status_string(GRAPH_LITE_ERR_VERSION_MISMATCH)).find("re-create"),
+        std::string::npos);
 
     // Every defined code has a distinct, non-empty, known message.
     std::set<std::string> seen;
-    for (int code = 0; code <= static_cast<int>(GRAPH_LITE_ERR_NO_PATH); ++code) {
+    for (int code = 0; code <= static_cast<int>(GRAPH_LITE_ERR_READ_ONLY); ++code) {
         const char* text = graph_lite_status_string(static_cast<graph_lite_status>(code));
         ASSERT_NE(text, nullptr) << "code " << code;
         EXPECT_NE(std::string(text), "") << "code " << code;
@@ -70,7 +85,7 @@ TEST(CAbi, UnknownStatusCodesGetTheSameNonNullString) {
     for (int code = -5; code <= 64; ++code) {
         const char* text = graph_lite_status_string(static_cast<graph_lite_status>(code));
         ASSERT_NE(text, nullptr) << "code " << code;
-        if (code < 0 || code >= 10) {
+        if (code < 0 || code > static_cast<int>(GRAPH_LITE_ERR_READ_ONLY)) {
             EXPECT_EQ(std::string(text), unknown) << "code " << code;
         }
     }

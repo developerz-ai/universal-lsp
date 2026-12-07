@@ -35,7 +35,9 @@ void apply_keyword(std::string_view token, const ExtractionRules& rules, HeadAtt
     }
 }
 
-// Visits leaf tokens of `root` in document order that start before `limit`.
+// Visits leaf tokens of `root` in document order that start before `limit`,
+// skipping every `body` below the root: `typedef struct { const char* s; } X`
+// has its name after the body, and a keyword in there modifies a member, not X.
 void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
                const ExtractionRules& rules, HeadAttributes& out) {
     parse::TreeCursor cursor(root);
@@ -44,11 +46,15 @@ void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
         if (ts_node_start_byte(node) >= limit) {
             return;
         }
-        if (ts_tree_cursor_goto_first_child(cursor.get())) {
+        const char* field = ts_tree_cursor_current_field_name(cursor.get());
+        const bool body = field != nullptr && std::string_view(field) == "body";
+        if (!body && ts_tree_cursor_goto_first_child(cursor.get())) {
             continue;
         }
-        --budget; // a leaf: a token
-        apply_keyword(parse::node_text(node, source), rules, out);
+        if (!body) {
+            --budget; // a leaf: a token
+            apply_keyword(parse::node_text(node, source), rules, out);
+        }
         // Next in document order: a sibling, else an ancestor's sibling; past the root, done.
         while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
             if (!ts_tree_cursor_goto_parent(cursor.get())) {

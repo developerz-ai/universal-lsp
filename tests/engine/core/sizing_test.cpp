@@ -100,6 +100,13 @@ TEST(EnginePoolSizing, TheV2LineIsFoundAmongV1Lines) {
     EXPECT_EQ(tree.limit_for("0::/svc"), 3U); // no trailing newline
 }
 
+TEST(EnginePoolSizing, OnlyAWholeDotDotComponentLeavesTheRoot) {
+    const CgroupTree tree;
+    tree.set("build..test", "100000 100000");
+    EXPECT_EQ(tree.limit_for("0::/build..test\n"), 1U);
+    EXPECT_EQ(tree.limit_for("0::/build..test/..\n"), std::nullopt);
+}
+
 TEST(EnginePoolSizing, LiveDefaultIsPositive) {
     EXPECT_GE(ulsp::core::default_thread_count(), 1U);
 }

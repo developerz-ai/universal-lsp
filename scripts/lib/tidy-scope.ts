@@ -58,15 +58,18 @@ export interface TidyScopeInput {
 /**
  * The word `include` (or `include_next`, `import`) with no literal target right
  * after it: `#include HEADER(store)`, a comment before the target, and prose. The
- * target could be any header, so such a file reaches every one of them.
+ * target could be any header, so such a file reaches every one of them. A
+ * computed `__has_include` probe counts too: a header appearing flips its branch.
  */
-const COMPUTED_INCLUDE = /\b(?:include|include_next|import)\b(?!\s*["<])/;
+const COMPUTED_INCLUDE =
+  /\b(?:(?:include|include_next|import)\b(?!\s*["<])|__has_include(?:_next)?\b\s*\((?!\s*["<]))/;
 
 /** `headers` plus every scanned file that mentions one of them, transitively. */
 function mentioners(headers: string[], sources: Record<string, string>): Set<string> {
-  // A backslash-newline may split a file name in two; the preprocessor joins it first.
+  // A backslash-newline may split a name or a keyword in two; the preprocessor
+  // joins it first, and clang and gcc do so with blanks after the backslash too.
   const texts = Object.entries(sources).map(
-    ([file, text]) => [file, text.replace(/\\\r?\n/g, '')] as const,
+    ([file, text]) => [file, text.replace(/\\[ \t]*\r?\n/g, '')] as const,
   );
   const reached = new Set(headers);
   const frontier = [...headers];

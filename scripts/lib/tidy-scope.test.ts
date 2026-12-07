@@ -85,6 +85,10 @@ describe('tidyScope', () => {
     ['a pasted name', '#define STR(x) #x\n#define H(x) STR(x.hpp)\n#include H(store)\n'],
     ['a macro defined elsewhere', '#include "macros.hpp"\n#include HEADER(store)\n'],
     ['a computed include behind a splice', '#inc\\\nlude HEADER(store)\n'],
+    ['a computed include behind a splice with a trailing blank', '#inc\\ \t\nlude HEADER(store)\n'],
+    ['a name split by a splice with a trailing blank', '#include "sto\\ \nre.hpp"\n'],
+    ['a computed __has_include probe', '#if __has_include(H(store))\n#endif\n'],
+    ['a computed __has_include_next probe', '#if __has_include_next (H(store))\n#endif\n'],
     ['a spliced directive', '#include \\\n"store.hpp"\n'],
     ['a name split by a splice', '#include "sto\\\r\nre.hpp"\n'],
     ['a digraph directive', '%:include "store.hpp"\n'],
@@ -95,7 +99,8 @@ describe('tidyScope', () => {
     const sources = {
       'graph-lite/src/store.hpp': '',
       'graph-lite/src/csr.cpp': text,
-      'graph-lite/src/other.cpp': '#include <vector>\n#  include "csr.hpp"\n#import <a.h>\n',
+      'graph-lite/src/other.cpp':
+        '#include <vector>\n#  include "csr.hpp"\n#import <a.h>\n#if __has_include(<b.h>)\n#endif\n',
     };
     expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], sources }).files).toEqual([
       'graph-lite/src/csr.cpp',

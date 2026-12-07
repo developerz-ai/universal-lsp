@@ -116,7 +116,12 @@ slices:
         F14: not_started,
         F15: not_started,
       }
-  - { file: 22-qa-strategy.md, status: not_started, percent: 0 }
+  - {
+      file: 22-qa-strategy.md,
+      status: in_progress,
+      percent: 40,
+      evidence: "feat/qa-harness: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals/all (scripts/qa, pure logic unit-tested), tests/corpus/manifest.json (8 pinned tarballs + local siblings), tests/qa/sandbox/Dockerfile, evals/ skeleton, nightly.yml (smoke fastapi+ripgrep, fuzz 10 min/target, soak 10 min) guarded by ci-parity. Open: SCIP ground truth, crash-consistency shim, TSan lane, LLM judge, differential triage records, 7 green nightlies",
+    }
   - { file: 23-perf-benchmarks.md, status: not_started, percent: 0 }
   - { file: 24-ci-release-packaging.md, status: not_started, percent: 0 }
   - { file: 25-devex-agent-config.md, status: in_progress, percent: 5 }

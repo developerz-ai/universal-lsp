@@ -6,11 +6,20 @@
 import { has, run, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
-import { clangFormatMismatch, installMissing, missingRequired, prereqs } from './lib/prereqs.ts';
+import {
+  clangFormatMismatch,
+  installMissing,
+  missingRequired,
+  PINNED_CLANG_FORMAT,
+  prereqs,
+  resolveClangFormat,
+} from './lib/prereqs.ts';
 
-const CLANG_FORMAT = process.env.CLANG_FORMAT || 'clang-format';
-const PREREQS = prereqs(CLANG_FORMAT);
 const shell = { has, run, runOrThrow };
+// The binary the format gate will run; when the box has none, the pinned one is missing.
+const CLANG_FORMAT =
+  (await resolveClangFormat(process.env.CLANG_FORMAT, shell)).bin ?? PINNED_CLANG_FORMAT;
+const PREREQS = prereqs(CLANG_FORMAT);
 
 const installed = await installMissing(await missingRequired(PREREQS, shell), shell);
 if (installed.length > 0) ok(`installed (apt, passwordless sudo): ${installed.join(' ')}`);

@@ -11,8 +11,52 @@ an agent pays it on **every edit**.
 | is the repo green?                                | `bin/check`                 | ~1 min |
 
 `bin/check` configures three build trees and runs the suite twice, once under ASan
+and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
-- UBSan. Run it **once**, before pushing — in the background if that is slow.
+## Speed budgets
+
+Budgets, not rituals: every check has to earn its seconds, and a loop that runs
+over its budget is a bug to fix, not a cost to absorb.
+
+| Loop                                      | Budget                     | What keeps it there                                                      |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache, the `dev-lite` preset, `bin/dev test <regex>`                    |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                 |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                          |
+| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)      |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                      |
+| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main |
+
+Nothing measures these automatically yet — time the command (`time bin/check
+--changed`) when a loop feels slow, and treat a miss as a defect.
+
+## What makes a build fast here
+
+`cmake/BuildSpeed.cmake` probes for two tools and uses them when found. Neither
+is required; `bin/dev doctor` has a row for each.
+
+| Tool             | Effect                                                    | Install                   |
+| ---------------- | --------------------------------------------------------- | ------------------------- |
+| `ccache`         | every preset compiles through it; a rebuild is cache hits | `sudo apt install ccache` |
+| `mold`, or `lld` | replaces the default linker (mold first)                  | `sudo apt install mold`   |
+
+## Presets
+
+| Preset     | For                                              | Run it with                                             |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests       | `bin/dev test [regex]`                                  |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets  | `bin/dev build dev-lite` then `ctest --preset dev-lite` |
+| `asan`     | ASan + UBSan, part of the full gate              | `bin/dev asan`                                          |
+| `tsan`     | ThreadSanitizer; not in the gate, run it by hand | `bin/dev tsan [regex]`                                  |
+| `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`       | `bin/dev build fuzz` (no fuzz targets yet)              |
+| `bench`    | Release with frame pointers, `graph_lite_bench`  | `bin/dev bench`                                         |
+| `release`  | what ships                                       | `bin/dev build release`                                 |
+
+`dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
+delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`
+fires on correct code, which `-Werror` turns into a failed build.
+
+`bin/stop` removes daemon sockets left under `$XDG_RUNTIME_DIR/ulsp/`.
 
 ## How "changed" is computed
 

@@ -2,11 +2,12 @@ import { describe, expect, it } from 'bun:test';
 
 import type { RunResult } from './cmd.ts';
 import {
-  CLANG_FORMAT_MAJOR,
   clangFormatMismatch,
   installMissing,
   missingRequired,
+  PINNED_CLANG_FORMAT,
   prereqs,
+  resolveClangFormat,
   type Shell,
 } from './prereqs.ts';
 
@@ -39,20 +40,20 @@ function box(bins: string[], sudoCode = 0, updateCode = 0): Shell & { ran: strin
 const installs = (sh: { ran: string[][] }) => sh.ran.filter((a) => a.includes('apt-get'));
 
 describe('installMissing', () => {
-  const missing = prereqs().filter((p) => p.bin === 'cmake' || p.bin === 'clang-format');
+  const missing = prereqs().filter((p) => p.bin === 'cmake' || p.bin === PINNED_CLANG_FORMAT);
 
   it('installs the missing required packages on a passwordless-sudo apt box', async () => {
     const sh = box(['apt-get', 'sudo']);
-    expect(await installMissing(missing, sh)).toEqual(['cmake', 'clang-format']);
-    expect(installs(sh).at(-1)?.slice(-2)).toEqual(['cmake', 'clang-format']);
+    expect(await installMissing(missing, sh)).toEqual(['cmake', 'clang-format-18']);
+    expect(installs(sh).at(-1)?.slice(-2)).toEqual(['cmake', 'clang-format-18']);
   });
 
   it('still installs when apt-get update could not refresh every index', async () => {
     // A mirror that drops one Packages.xz makes `apt-get update` exit 100 (measured on a
     // fleet box, 2026-11-10); the lists already on disk still resolve the packages.
     const sh = box(['apt-get', 'sudo'], 0, 100);
-    expect(await installMissing(missing, sh)).toEqual(['cmake', 'clang-format']);
-    expect(installs(sh).at(-1)?.slice(-2)).toEqual(['cmake', 'clang-format']);
+    expect(await installMissing(missing, sh)).toEqual(['cmake', 'clang-format-18']);
+    expect(installs(sh).at(-1)?.slice(-2)).toEqual(['cmake', 'clang-format-18']);
   });
 
   it('installs nothing when sudo would prompt for a password', async () => {
@@ -93,11 +94,14 @@ describe('missingRequired', () => {
 });
 
 describe('the clang-format prerequisite', () => {
-  it('checks the binary CLANG_FORMAT names, installed from the pinned package', () => {
-    const p = prereqs(`clang-format-${CLANG_FORMAT_MAJOR}`).find(
-      (x) => x.why === 'the format gate',
-    );
-    expect(p).toMatchObject({ bin: 'clang-format-18', apt: 'clang-format-18' });
+  it('is the pinned binary, installed from the pinned package', () => {
+    const p = prereqs().find((x) => x.why === 'the format gate');
+    expect(p).toMatchObject({ bin: 'clang-format-18', apt: 'clang-format-18', required: true });
+  });
+
+  it('checks the binary the probe resolved, still installed from the pinned package', () => {
+    const p = prereqs('clang-format').find((x) => x.why === 'the format gate');
+    expect(p).toMatchObject({ bin: 'clang-format', apt: 'clang-format-18' });
   });
 
   it('accepts the pinned major', () => {
@@ -108,6 +112,63 @@ describe('the clang-format prerequisite', () => {
     // Ubuntu 22.04's `clang-format` package is 14: present, but format.ts exits 1 on it.
     const why = clangFormatMismatch('Ubuntu clang-format version 14.0.0-1ubuntu1.1');
     expect(why).toContain('is version 14');
-    expect(why).toContain('CLANG_FORMAT=clang-format-18');
+    expect(why).toContain('sudo apt install clang-format-18');
+  });
+});
+
+describe('resolveClangFormat', () => {
+  /** A PATH where each named binary reports the given major; `probed` records lookup order. */
+  function path(majors: Record<string, number>) {
+    const probed: string[] = [];
+    return {
+      probed,
+      has: async (bin: string) => {
+        probed.push(bin);
+        return bin in majors;
+      },
+      run: async (argv: string[]): Promise<RunResult> => ({
+        code: 0,
+        stdout: `Ubuntu clang-format version ${majors[argv[0] ?? '']}.1.8\n`,
+        stderr: '',
+      }),
+    };
+  }
+
+  it('picks clang-format-18 first, on a box whose default clang-format is 22', async () => {
+    const sh = path({ 'clang-format-18': 18, 'clang-format': 22, '/opt/cf': 18 });
+    expect((await resolveClangFormat('/opt/cf', sh)).bin).toBe('clang-format-18');
+    expect(sh.probed).toEqual(['clang-format-18']);
+  });
+
+  it('falls back to $CLANG_FORMAT, then to bare clang-format, in that order', async () => {
+    const sh = path({ 'clang-format': 18, '/opt/cf': 18 });
+    expect((await resolveClangFormat('/opt/cf', sh)).bin).toBe('/opt/cf');
+    expect(sh.probed).toEqual(['clang-format-18', '/opt/cf']);
+
+    const bare = path({ 'clang-format': 18 });
+    expect((await resolveClangFormat('/opt/cf', bare)).bin).toBe('clang-format');
+    expect(bare.probed).toEqual(['clang-format-18', '/opt/cf', 'clang-format']);
+  });
+
+  it('skips an unset $CLANG_FORMAT', async () => {
+    for (const unset of [undefined, '']) {
+      const sh = path({ 'clang-format': 18 });
+      expect((await resolveClangFormat(unset, sh)).bin).toBe('clang-format');
+      expect(sh.probed).toEqual(['clang-format-18', 'clang-format']);
+    }
+  });
+
+  it('skips a candidate of another major instead of formatting with it', async () => {
+    const sh = path({ '/opt/cf': 22, 'clang-format': 18 });
+    expect((await resolveClangFormat('/opt/cf', sh)).bin).toBe('clang-format');
+  });
+
+  it('resolves nothing and says why per candidate when no binary is the pinned major', async () => {
+    const probe = await resolveClangFormat(undefined, path({ 'clang-format': 22 }));
+    expect(probe.bin).toBeNull();
+    expect(probe.rejected).toEqual([
+      'clang-format-18: not on PATH',
+      expect.stringContaining('clang-format: is version 22'),
+    ]);
   });
 });

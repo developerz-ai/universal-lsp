@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import { has, run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, warn } from './lib/log.ts';
+import { resolveClangFormat } from './lib/prereqs.ts';
 
 interface Row {
   name: string;
@@ -42,10 +43,12 @@ const ROWS: Row[] = [
   },
   {
     name: 'clang-format',
-    probe: async () =>
-      (await has('clang-format'))
-        ? { good: true, detail: await version('clang-format') }
-        : { good: false, detail: 'missing — the format gate cannot run' },
+    probe: async () => {
+      const { bin, rejected } = await resolveClangFormat(process.env.CLANG_FORMAT, { has, run });
+      return bin
+        ? { good: true, detail: `${bin}: ${await version(bin)}` }
+        : { good: false, detail: `the format gate cannot run — ${rejected.join('; ')}` };
+    },
   },
   {
     name: 'clang-tidy',
@@ -57,6 +60,30 @@ const ROWS: Row[] = [
             optional: true,
             detail: 'missing — CI still runs it; local static analysis is off',
           },
+  },
+  {
+    name: 'ccache',
+    probe: async () =>
+      (await has('ccache'))
+        ? { good: true, detail: `${await version('ccache')} — every preset compiles through it` }
+        : { good: false, optional: true, detail: 'missing — rebuilds recompile from scratch' },
+  },
+  {
+    // Same order cmake/BuildSpeed.cmake probes in.
+    name: 'linker',
+    probe: async () => {
+      for (const bin of ['mold', 'ld.lld']) {
+        if (await has(bin)) return { good: true, detail: await version(bin) };
+      }
+      return { good: false, optional: true, detail: 'no mold or lld — links use the default ld' };
+    },
+  },
+  {
+    name: 'clang++',
+    probe: async () =>
+      (await has('clang++'))
+        ? { good: true, detail: await version('clang++') }
+        : { good: false, optional: true, detail: 'missing — the fuzz preset cannot configure' },
   },
   {
     name: 'build tree',

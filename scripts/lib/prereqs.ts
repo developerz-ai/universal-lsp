@@ -1,7 +1,7 @@
 /**
  * bin/setup's prerequisite logic, apart from the script so it can be tested:
- * which tools a box needs, when setup may install them, and whether the
- * clang-format it found is the major the format gate pins.
+ * which tools a box needs, when setup may install them, and which clang-format
+ * on the box is the major the format gate pins.
  */
 import type { RunResult } from './cmd.ts';
 import { warn } from './log.ts';
@@ -17,32 +17,30 @@ export interface Prereq {
   required: boolean;
 }
 
+/** The binary the pin names. Ubuntu's `clang-format-18` package provides it. */
+export const PINNED_CLANG_FORMAT = `clang-format-${CLANG_FORMAT_MAJOR}`;
+
 /**
- * What setup checks. `clangFormat` is the binary the format gate calls — the
- * same `CLANG_FORMAT || 'clang-format'` scripts/format.ts resolves.
+ * What setup checks. `clangFormat` is the binary `resolveClangFormat` settled on;
+ * when it settled on none, the pinned one is what is missing.
  */
-export function prereqs(clangFormat = 'clang-format'): Prereq[] {
+export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
   return [
     { bin: 'cmake', why: 'build system (≥3.24)', apt: 'cmake', required: true },
     { bin: 'ninja', why: 'generator used by every preset', apt: 'ninja-build', required: true },
     { bin: 'g++', why: 'C++20 compiler', apt: 'g++', required: true },
     { bin: 'git', why: 'dependency fetch + change detection', apt: 'git', required: true },
-    // The bare `clang-format` package, not `clang-format-18`: only it provides the
-    // bare binary the gate calls by default. Its major is checked after install
-    // (`clangFormatMismatch`).
-    {
-      bin: clangFormat,
-      why: 'the format gate',
-      apt: clangFormat === 'clang-format' ? 'clang-format' : `clang-format-${CLANG_FORMAT_MAJOR}`,
-      required: true,
-    },
+    { bin: clangFormat, why: 'the format gate', apt: PINNED_CLANG_FORMAT, required: true },
     {
       bin: 'clang-tidy',
       why: 'static analysis job (CI runs it regardless)',
       apt: 'clang-tidy',
       required: false,
     },
+    // Probed by cmake/BuildSpeed.cmake and used when found, never required.
     { bin: 'ccache', why: 'faster rebuilds', apt: 'ccache', required: false },
+    { bin: 'mold', why: 'faster links (lld is the fallback)', apt: 'mold', required: false },
+    { bin: 'clang++', why: 'the fuzz preset', apt: 'clang', required: false },
   ];
 }
 
@@ -101,7 +99,40 @@ export function clangFormatMismatch(versionOutput: string): string | null {
   if (major === CLANG_FORMAT_MAJOR) return null;
   return (
     `is version ${major}, the format gate pins ${CLANG_FORMAT_MAJOR}. ` +
-    `Install: sudo apt install clang-format-${CLANG_FORMAT_MAJOR}, ` +
-    `then set CLANG_FORMAT=clang-format-${CLANG_FORMAT_MAJOR}`
+    `Install: sudo apt install ${PINNED_CLANG_FORMAT} (found on PATH by name, no env needed)`
   );
+}
+
+export interface ClangFormatProbe {
+  /** The first candidate that is on PATH and is the pinned major; `null` when none is. */
+  bin: string | null;
+  /** One `<bin>: <why not>` per candidate passed over, in probe order. */
+  rejected: string[];
+}
+
+/**
+ * The ONE place the format gate, bin/setup and the doctor decide which
+ * clang-format to run. Probe order: `clang-format-18`, then `$CLANG_FORMAT`,
+ * then bare `clang-format` — each accepted only at the pinned major.
+ *
+ * The pinned name goes first because a box's default `clang-format` drifts ahead
+ * (22 on a current Ubuntu) while `clang-format-18` sits installed beside it; the
+ * gate used to refuse that box until someone exported CLANG_FORMAT.
+ */
+export async function resolveClangFormat(
+  envOverride: string | undefined,
+  sh: Pick<Shell, 'has' | 'run'>,
+): Promise<ClangFormatProbe> {
+  const candidates = [PINNED_CLANG_FORMAT, ...(envOverride ? [envOverride] : []), 'clang-format'];
+  const rejected: string[] = [];
+  for (const bin of new Set(candidates)) {
+    if (!(await sh.has(bin))) {
+      rejected.push(`${bin}: not on PATH`);
+      continue;
+    }
+    const mismatch = clangFormatMismatch((await sh.run([bin, '--version'])).stdout);
+    if (mismatch === null) return { bin, rejected };
+    rejected.push(`${bin}: ${mismatch}`);
+  }
+  return { bin: null, rejected };
 }

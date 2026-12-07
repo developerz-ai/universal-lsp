@@ -133,6 +133,12 @@ bool PageRankJob::update(const graph::CodeGraph& g) {
     return true;
 }
 
+void PageRankJob::restore(FlatMap<graph::GraphId, float> scores, const graph::CodeGraph& g) {
+    scores_ = std::move(scores);
+    changes_at_last_run_ = changes(g);
+    ran_ = true;
+}
+
 float PageRankJob::score(graph::GraphId node) const noexcept {
     const auto it = scores_.find(node);
     return it == scores_.end() ? 0.0F : it->second;
@@ -140,7 +146,7 @@ float PageRankJob::score(graph::GraphId node) const noexcept {
 
 void PageRankJob::apply(index::SymbolTable& table) const {
     for (index::Row r = 0; r < table.size(); ++r) {
-        table.pr_score[r] = score(table.node_id[r]);
+        table.pr_score.set(r, score(table.node_id[r]));
     }
 }
 

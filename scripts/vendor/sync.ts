@@ -10,7 +10,9 @@
  *
  * Without `--pin` the fetched commit (git) or archive sha256 (tarball) must equal
  * the manifest's; a moved tag fails loudly instead of silently changing code.
- * With `--pin` the resolved value is written back into the manifest.
+ * With `--pin` the resolved value is written back into the manifest. A git row with
+ * an `archive` is fetched as that snapshot (pinned by `sha256`), not by cloning
+ * `tag`: the way to vendor a commit no tag names.
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -46,9 +48,10 @@ function checkPin(dep: Dependency, field: 'commit' | 'sha256', got: string, pin:
 
 /** Returns the directory holding the upstream tree. */
 async function fetchUpstream(dep: Dependency, work: string, pin: boolean): Promise<string> {
-  if (isTarball(dep)) {
+  const tarball = dep.archive ?? (isTarball(dep) ? dep.url : undefined);
+  if (tarball) {
     const archive = join(work, 'archive.tar.gz');
-    await must(['curl', '-fsSL', '-o', archive, dep.url]);
+    await must(['curl', '-fsSL', '-o', archive, tarball]);
     const hasher = new Bun.CryptoHasher('sha256');
     hasher.update(await Bun.file(archive).arrayBuffer());
     checkPin(dep, 'sha256', hasher.digest('hex'), pin);

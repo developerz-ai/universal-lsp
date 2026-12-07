@@ -33,6 +33,7 @@ option(ULSP_SANITIZE    "Sanitizers to enable: OFF | address | undefined | addre
 option(ULSP_BUILD_FUZZ  "Build the libFuzzer targets (clang only; tests/analysis, tests/engine/fuzz)" OFF)
 
 include(BuildSpeed)
+include(ReleaseStatic)
 include(CompilerWarnings)
 include(Sanitizers)
 include(Vendored)

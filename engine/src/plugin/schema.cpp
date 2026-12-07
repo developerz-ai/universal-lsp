@@ -30,6 +30,8 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"languages[].filenames[]", string, false, "A file name.", {}},
     {"languages[].shebangs", list, false, "Interpreter names for a `#!` first line; `lua` matches `#!/usr/bin/env lua5.4`.", {}},
     {"languages[].shebangs[]", string, false, "An interpreter name.", {}},
+    {"languages[].aliases", list, false, "Other names for the language: editor modelines (`ft=py`), Markdown fence info strings.", {}},
+    {"languages[].aliases[]", string, false, "An alias.", {}},
 
     {"grammar", record, true, "The tree-sitter grammar: exactly one of `official` or `path`.", {}},
     {"grammar.official", string, false, "Id of a grammar compiled into the engine (`ulsp status` lists them).", {}},
@@ -47,6 +49,19 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"queries.outline", string, false, "Document outline (`@item`, `@name`, `@context`).", {}},
     {"queries.injections", string, false, "Embedded languages (`@injection.content`, `@injection.language`).", {}},
     {"queries.textobjects", string, false, "Function/class/parameter text objects (`@function.outer`, ...).", {}},
+    {"queries.facts", string, false, "Extraction patterns run after `tags`, in the FileFacts capture vocabulary (`@definition.*`, `@reference.*`, `@import`, `@test`, `@literal.<kind>`; analysis/extract/rules.hpp).", {}},
+
+    {"extraction", record, false, "How definitions read: name qualification, head keywords, visibility by spelling.", {}},
+    {"extraction.qualifier", string, false, "Joins nested definition names into a qualified name; default `.`.", {}},
+    {"extraction.keywords", list, false, "Tokens before a definition's name that set its visibility or modifiers.", {}},
+    {"extraction.keywords[]", record, false, "One token; give `visibility`, `modifiers` or both.", {}},
+    {"extraction.keywords[].token", string, true, "The token as written, e.g. `pub`.", {}},
+    {"extraction.keywords[].visibility", string, false, "The visibility it sets.", visibility_names},
+    {"extraction.keywords[].modifiers", list, false, "The modifiers it sets.", {}},
+    {"extraction.keywords[].modifiers[]", string, false, "A modifier.", modifier_names},
+    {"extraction.wrappers", list, false, "Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.", {}},
+    {"extraction.wrappers[]", string, false, "A node type.", {}},
+    {"extraction.name_visibility", string, false, "Visibility implied by the name's spelling.", name_visibility_names},
 
     {"scopes", record, false, "Tier 2: lexical scopes and bindings by node type.", {}},
     {"scopes.scopes", list, false, "Node types that open a lexical scope.", {}},
@@ -64,13 +79,14 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"imports.calls[]", string, false, "A callee name.", {}},
     {"imports.nodes", list, false, "Node types holding an import spec in a string child, e.g. `import_statement`.", {}},
     {"imports.nodes[]", string, false, "A node type.", {}},
+    {"imports.wildcard", boolean, false, "An import brings every top-level name of its target into scope (Ruby `require`); default false.", {}},
     {"imports.resolvers", list, false, "Tried in order; the first that names an existing file wins. None: imports stay unresolved.", {}},
     {"imports.resolvers[]", record, false, "One resolution rule.", {}},
     {"imports.resolvers[].kind", string, true, "`relative`: from the importing file's dir. `rooted`: from each of `roots`. `module`: `separator` becomes `/`, then `roots`. `callback`: `fn` decides.", resolver_kind_names},
-    {"imports.resolvers[].separator", string, false, "`module`: the spec's path separator, e.g. `.`.", {}},
+    {"imports.resolvers[].separator", string, false, "`module` (required), `relative`: the spec's path separator, e.g. `.`, replaced by `/`.", {}},
     {"imports.resolvers[].roots", list, false, "`rooted`/`module`: dirs relative to the workspace root; `\"\"` is the root. Default `{ \"\" }`.", {}},
     {"imports.resolvers[].roots[]", string, false, "A directory.", {}},
-    {"imports.resolvers[].suffixes", list, false, "Candidates appended in order, e.g. `.lua`, `/init.lua`. Default: the spec as written.", {}},
+    {"imports.resolvers[].suffixes", list, false, "Candidates appended in order, e.g. `.lua`, `/init.lua`; one the spec already ends with is not appended again. The first root with any existing candidate wins, with all of its candidates. Default: the spec as written.", {}},
     {"imports.resolvers[].suffixes[]", string, false, "A suffix.", {}},
     {"imports.resolvers[].fn", function, false, "`callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.", {}},
 
@@ -406,81 +422,6 @@ std::string render_schema_markdown() {
         }
         out += "\n## `" + std::string(top->path) + "`\n\n" + std::string(top->summary) + "\n\n" +
                markdown_table(section);
-    }
-    return out;
-}
-
-const Table* table_at(const Table& table, std::string_view key) {
-    const Tree* v = table.find(key);
-    if (v == nullptr) {
-        return nullptr;
-    }
-    const auto* t = std::get_if<Table>(&v->value);
-    if (t == nullptr) {
-        throw core::InvariantError("plugin::table_at", "key '" + std::string(key) + "' is no table",
-                                   "the schema row for this key must say list or record");
-    }
-    return t;
-}
-
-const std::string* string_at(const Table& table, std::string_view key) {
-    const Tree* v = table.find(key);
-    if (v == nullptr) {
-        return nullptr;
-    }
-    const auto* s = std::get_if<std::string>(&v->value);
-    if (s == nullptr) {
-        throw core::InvariantError("plugin::string_at",
-                                   "key '" + std::string(key) + "' is no string",
-                                   "the schema row for this key must say string");
-    }
-    return s;
-}
-
-std::optional<std::int64_t> integer_at(const Table& table, std::string_view key) {
-    const Tree* v = table.find(key);
-    if (v == nullptr) {
-        return std::nullopt;
-    }
-    const auto* i = std::get_if<std::int64_t>(&v->value);
-    if (i == nullptr) {
-        throw core::InvariantError("plugin::integer_at",
-                                   "key '" + std::string(key) + "' is no integer",
-                                   "the schema row for this key must say integer");
-    }
-    return *i;
-}
-
-std::optional<FunctionSlot> function_at(const Table& table, std::string_view key) {
-    const Tree* v = table.find(key);
-    if (v == nullptr) {
-        return std::nullopt;
-    }
-    const auto* f = std::get_if<FunctionSlot>(&v->value);
-    if (f == nullptr) {
-        throw core::InvariantError("plugin::function_at",
-                                   "key '" + std::string(key) + "' is no function",
-                                   "the schema row for this key must say function");
-    }
-    return *f;
-}
-
-std::vector<std::string> strings_at(const Table& table, std::string_view key) {
-    std::vector<std::string> out;
-    if (const Table* list = table_at(table, key)) {
-        for (const Tree& item : list->items) {
-            out.push_back(std::get<std::string>(item.value));
-        }
-    }
-    return out;
-}
-
-std::vector<const Table*> tables_at(const Table& table, std::string_view key) {
-    std::vector<const Table*> out;
-    if (const Table* list = table_at(table, key)) {
-        for (const Tree& item : list->items) {
-            out.push_back(&std::get<Table>(item.value));
-        }
     }
     return out;
 }

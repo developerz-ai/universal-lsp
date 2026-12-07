@@ -309,6 +309,14 @@ std::uint32_t CompiledQuery::capture_id(std::string_view name) const noexcept {
                                       : static_cast<std::uint32_t>(it - capture_names_.begin());
 }
 
+bool CompiledQuery::uses_locals() const noexcept {
+    return std::ranges::any_of(patterns_, [](const Pattern& p) {
+        return std::ranges::any_of(p.predicates, [](const Predicate& pred) {
+            return pred.op == PredicateOp::is_local || pred.op == PredicateOp::is_not_local;
+        });
+    });
+}
+
 std::optional<std::string_view> CompiledQuery::property(std::uint32_t pattern,
                                                         std::string_view key) const {
     for (const auto& p : patterns_.at(pattern).properties) {

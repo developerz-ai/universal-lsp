@@ -1,0 +1,30 @@
+## outline
+L7 style
+L11 script
+L14 header top
+L17 main orders
+L19 p total
+L21 script
+L33 script
+
+## facts
+language html
+def class order-row @8:8-8:17 name@8:8-8:17 sig="order-row"
+def constant total @9:8-9:13 name@9:8-9:13 sig="total"
+def section top @14:5-14:22 name@14:17-14:20 sig="<header id=\"top\">"
+def section orders @17:5-17:23 name@17:15-17:21 sig="<main id=\"orders\">"
+def section total @19:7-19:21 name@19:14-19:19 sig="<p id=\"total\">"
+def function formatTotal @22:7-24:8 name@22:16-22:27 sig="function formatTotal(cents)"
+def function render @26:7-29:8 name@26:16-26:22 sig="function render(orders)"
+def field orders @34:9-34:21 name@34:10-34:16 sig="\"orders\": []"
+ref call toFixed @23:30-23:37 in=formatTotal recv=?
+ref call reduce @27:30-27:36 in=render recv=orders
+ref call getElementById @28:18-28:32 in=render recv=document
+ref call formatTotal @28:56-28:67 in=render
+ref call render @31:7-31:13
+import "css/site.css" @6:5-6:50
+import "js/vendor.js" @11:5-11:41
+
+## edges
+page.html -calls[resolved]-> page.html:render
+page.html:render -calls[resolved]-> page.html:formatTotal

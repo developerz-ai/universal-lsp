@@ -12,6 +12,7 @@ add_library(ulsp_engine
     src/core/mapped_file.cpp
     src/core/metrics.cpp
     src/core/strand.cpp
+    src/core/string_store.cpp
     src/core/thread_pool.cpp
     src/lsp/document_store.cpp
     src/lsp/server.cpp
@@ -25,6 +26,7 @@ add_library(ulsp_engine
     src/plugin/registry.cpp
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
+    src/plugin/table_readers.cpp
     src/rpc/dispatcher.cpp
     src/rpc/envelope.cpp
     src/rpc/json.cpp
@@ -70,7 +72,7 @@ find_package(Threads REQUIRED)
 # yyjson is PUBLIC: rpc/json.hpp hands its value types to handlers. Asio stays
 # PRIVATE: no public header names an Asio type.
 target_link_libraries(ulsp_engine
-    PUBLIC  graph-lite::graph-lite Threads::Threads vendor::yyjson
+    PUBLIC  graph-lite::graph-lite Threads::Threads vendor::yyjson vendor::unordered_dense
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua vendor::asio)
 
 # Official plugins (plugins/<dir>/) compiled in: the binary reads no plugin file at
@@ -100,12 +102,15 @@ target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
 add_library(ulsp_index
     src/cache/checkpoint.cpp
     src/cache/facts_codec.cpp
+    src/cache/facts_store.cpp
     src/cache/location.cpp
     src/cache/marker.cpp
     src/cache/merkle.cpp
     src/cache/overlay.cpp
+    src/cache/resolve_codec.cpp
     src/cache/snapshot_export.cpp
     src/cache/ulix.cpp
+    src/cache/view_codec.cpp
     src/cli/args.cpp
     src/cli/cli.cpp
     src/cli/session.cpp
@@ -121,9 +126,11 @@ add_library(ulsp_index
     src/index/index_stats.cpp
     src/index/live_index.cpp
     src/index/queries.cpp
+    src/index/read_model.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/structural.cpp
+    src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/mcp/code_tools.cpp
     src/mcp/index_host.cpp

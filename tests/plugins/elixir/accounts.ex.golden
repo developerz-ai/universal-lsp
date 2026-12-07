@@ -1,0 +1,52 @@
+## outline
+L1 defmodule Shop.Accounts
+L11 def region
+L15 def get
+L19 def greet
+L25 defp display_name
+L27 defmacro traced
+L34 defprotocol Shop.Describable
+L35 def describe
+L38 defimpl Shop.Describable
+L39 def describe
+L42 defmodule Shop.AccountsTest
+
+## facts
+language elixir
+def module Shop.Accounts @1:1-32:4 name@1:11-1:24 sig="defmodule Shop.Accounts do"
+  def constant Shop.Accounts.default_region @9:3-9:23 name@9:4-9:18 sig="@default_region \"eu\""
+  def function Shop.Accounts.region @11:3-13:6 name@11:7-11:13 sig="def region do"
+  def function Shop.Accounts.get @15:3-17:6 name@15:7-15:10 sig="def get(id) when is_integer(id) do"
+  def function Shop.Accounts.greet @19:3-23:6 name@19:7-19:12 sig="def greet(account) do"
+  def function Shop.Accounts.display_name @25:3-25:45 name@25:8-25:20 vis=private sig="defp display_name(%{name: name}), do: name"
+  def macro Shop.Accounts.traced @27:3-31:6 name@27:12-27:18 sig="defmacro traced(do: block) do"
+def interface Shop.Describable @34:1-36:4 name@34:13-34:29 sig="defprotocol Shop.Describable do"
+  def function Shop.Describable.describe @35:3-35:22 name@35:7-35:15 sig="def describe(value)"
+def function describe @39:3-39:58 name@39:7-39:15 sig="def describe(account), do: Shop.Accounts.greet(account)"
+def module Shop.AccountsTest @42:1-50:4 name@42:11-42:28 sig="defmodule Shop.AccountsTest do"
+ref call get_env @12:12-12:19 in=Shop.Accounts.region recv=System
+ref read default_region @12:39-12:53 in=Shop.Accounts.region
+ref call is_integer @15:20-15:30 in=Shop.Accounts.get
+ref call get @16:10-16:13 in=Shop.Accounts.get recv=Repo
+ref call display_name @21:8-21:20 in=Shop.Accounts.greet
+ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String
+ref inherit Shop.Describable @38:9-38:25
+ref call greet @39:44-39:49 in=describe recv=Accounts
+ref call describe @45:3-45:11 in=Shop.AccountsTest
+ref call test @46:5-46:9 in=Shop.AccountsTest
+ref call assert @47:7-47:13 in=Shop.AccountsTest
+ref call greet @47:28-47:33 in=Shop.AccountsTest recv=Accounts
+import "Shop.Repo" @4:3-4:18
+import "Ecto.Query" @5:3-5:37
+import "ExUnit.Case" @43:3-43:18
+test suite "greet/1" @45:3-49:6
+test test "upcases the name" @46:5-48:8
+literal env_var "SHOP_REGION" @12:20-12:33
+
+## edges
+accounts.ex:Shop.Accounts.get -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.get
+accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.display_name
+accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
+accounts.ex:Shop.AccountsTest -calls[resolved]-> accounts.ex:describe
+accounts.ex:Shop.AccountsTest -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.greet
+accounts.ex:describe -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.greet

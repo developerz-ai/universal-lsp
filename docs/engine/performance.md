@@ -36,3 +36,55 @@ Numeric targets for spec §13. Pinned 2026-12-07 by
 When you add a bench for a target above, follow
 [slice 23](../plans/2026/12/07/101-finish-engine-replace-codegraph/23-perf-benchmarks.md)
 §Harness.
+
+## Measured: indexer, developerz.ai (2026-12-07)
+
+`bun run bench/index_bench.ts <corpus> --ulsp build/prof/ulsp --settle-bench
+build/prof/tests/engine/index/engine_settle_bench --edit <file> --query <name>`
+(clang -O2 `release` preset with tests on; the corpus copied to scratch, cache in a
+scratch `XDG_CACHE_HOME`, `--no-marker`). Box: 16 cores, shared and loaded (load
+average 15–28 during the runs) — not the 4-core reference box; treat as a trend.
+Corpus: developerz.ai, 22.6k indexed files, 365k symbols. Before = `feat/indexer-cache-cli`
+(#70), after = `perf/indexer-incremental`, same box, same hour.
+
+| Metric                                    | Before                  | After                                                               | Target            |
+| ----------------------------------------- | ----------------------- | ------------------------------------------------------------------- | ----------------- |
+| cold `init`                               | 17.4 s, 3.1 GB RSS      | 11.6 s, 3.3 GB RSS                                                  | 1M LOC ≤ 8 s      |
+| no-op `sync`                              | 120 ms                  | 100 ms                                                              | ≤ 200 ms          |
+| warm CLI `search` / `symbol`              | 3.07 s / 3.21 s, 2.0 GB | 180 ms / 190 ms, 0.74 GB RSS                                        | ≤ 250 ms          |
+| warm CLI `relations` / `impact`           | 2.19 s / 2.20 s         | 180 ms / 190 ms                                                     | ≤ 250 ms          |
+| warm in-process open + answers            | 2.58 s                  | 159 ms (anon 244 MB)                                                | ≤ 250 ms          |
+| single save → settled (daemon), p50 / p99 | 430 ms / 4.25 s         | 4.0 ms / 73 ms                                                      | ≤ 20 / ≤ 100 ms   |
+| CLI `sync` after a 1-file edit            | 6.9 s, 3.6 GB           | 3.8 s, 2.9 GB (graph load ≈ 1.3 s)                                  | —                 |
+| checkpoint bytes per 1-file edit          | 395 MB                  | 10 KB facts + 213 MB index.ulix (+197 MB graph if topology changed) | —                 |
+| cache size                                | 395 MB                  | 594 MB                                                              | ≤ 0.5× source     |
+| live committer anon RSS                   | 3.8 GB (peak)           | 1.9 GB                                                              | ≤ 150 MB / 1M LOC |
+
+What moved it:
+
+- **Warm answers never load the graph.** The read model is persisted (VIEW) and mapped
+  zero-copy; the search postings persist (SEARCH). graph-lite v1 load (~1.3–1.6 s) now
+  happens only when a process integrates a change — the _graph share_ of the edit
+  `sync`; v2 (#64, mmap) removes it.
+- **Incremental read model.** Copy-on-write columns, append + tombstone rows, adjacency
+  rewritten only where it changed: a save costs O(change), not O(symbols).
+- **Persisted resolution.** RESOLVE restores the resolver and materializer; a change
+  re-resolves its dependents only, never the workspace (`engine_incremental_test`).
+  A daemon restores in the background (`prepare_live`, ~3 s here, graph load included).
+- **Incremental checkpoint.** Facts in append-only segments; the graph file kept when
+  the graph did not change.
+- **One copy of the facts.** The resolver shares the records' `FileFacts`.
+
+Known gaps, not hidden:
+
+- `index.ulix` (read model + resolutions + search, 213 MB here) is still rewritten per
+  checkpoint; a segment-level delta of the copy-on-write columns is the next step.
+- Memory is far from the 150 MB / 1M LOC target: a live committer holds the graph-lite
+  graph (v1, ~620 B/node, ~170 B/edge), the resolver's and materializer's maps and the
+  facts in heap. Answers-only processes hold 244 MB anon (facts). Zero-copy facts and
+  graph-lite v2 are the levers.
+- The cache grew (VIEW, RESOLVE and SEARCH beside the facts and the graph).
+- A compaction of the read model is O(N) on the committer, at most once per 25%
+  garbage; edits that do not change topology produce none.
+- Deterministic allocation budgets per warm-start phase are pinned by
+  `engine_memory_test` (polyglot fixture).

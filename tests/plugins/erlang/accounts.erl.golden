@@ -1,0 +1,67 @@
+## outline
+L1 module accounts
+L10 define DEFAULT_REGION
+L12 record state
+L14 type name
+L17 greet
+L19 greet
+L22 region
+L28 start_link
+L31 init
+L34 handle_call
+L37 handle_cast
+L40 display_name
+L43 greet_test
+
+## facts
+language erlang
+def module accounts @1:1-1:19 name@1:9-1:17 sig="-module(accounts)."
+def macro DEFAULT_REGION @10:1-10:31 name@10:9-10:23 sig="-define(DEFAULT_REGION, \"eu\")."
+def type state @12:1-12:50 name@12:9-12:14 sig="-record(state, {count = 0 :: non_neg_integer()})."
+  def field state.count @12:17-12:47 name@12:17-12:22 sig="count = 0 :: non_neg_integer()"
+def type name @14:1-14:37 name@14:7-14:11 sig="-type name() :: binary() | string()."
+def function greet @17:1-18:33 name@17:1-17:6 sig="greet(Name) when is_binary(Name) ->"
+def function greet#1 @19:1-20:42 name@19:1-19:6 sig="greet(Name) ->"
+def function region @22:1-26:9 name@22:1-22:7 sig="region() ->"
+def function start_link @28:1-29:62 name@28:1-28:11 sig="start_link() ->"
+def function init @31:1-32:20 name@31:1-31:5 sig="init([]) ->"
+def function handle_call @34:1-35:52 name@34:1-34:12 sig="handle_call(count, _From, State = #state{count = Count}) ->"
+def function handle_cast @37:1-38:22 name@37:1-37:12 sig="handle_cast(_Msg, State) ->"
+def function display_name @40:1-41:19 name@40:1-40:13 sig="display_name(Name) ->"
+def function greet_test @43:1-44:42 name@43:1-43:11 sig="greet_test() ->"
+ref inherit gen_server @2:12-2:22
+ref call non_neg_integer @12:30-12:45 in=state.count recv=?
+ref call binary @14:17-14:23 in=name recv=?
+ref call string @14:28-14:34 in=name
+ref call name @16:13-16:17
+ref call string @16:24-16:30
+ref call is_binary @17:18-17:27 in=greet
+ref call greet @18:5-18:10 in=greet
+ref call binary_to_list @18:11-18:25 in=greet
+ref call uppercase @20:12-20:21 in=greet
+ref call display_name @20:22-20:34 in=greet
+ref call getenv @23:13-23:19 in=region
+ref call DEFAULT_REGION @24:19-24:33 in=region
+ref call start_link @29:16-29:26 in=start_link
+ref call MODULE @29:36-29:42 in=start_link
+ref call MODULE @29:46-29:52 in=start_link
+ref type state @32:11-32:16 in=init
+ref type state @34:36-34:41 in=handle_call
+ref type state @35:26-35:31 in=handle_call
+ref call assertEqual @44:6-44:17 in=greet_test
+ref call greet @44:28-44:33 in=greet_test
+import "accounts.hrl" @4:1-4:26
+test test "greet_test" @43:1-44:42 def=greet_test
+literal env_var "SHOP_REGION" @23:20-23:33
+
+## edges
+accounts.erl -calls[resolved]-> accounts.erl:name
+accounts.erl:greet -calls[resolved]-> accounts.erl:display_name
+accounts.erl:greet -calls_candidate[heuristic of 2]-> accounts.erl:greet
+accounts.erl:greet -calls_candidate[heuristic of 2]-> accounts.erl:greet
+accounts.erl:greet_test -calls_candidate[heuristic of 2]-> accounts.erl:greet
+accounts.erl:greet_test -calls_candidate[heuristic of 2]-> accounts.erl:greet
+accounts.erl:handle_call -references[resolved]-> accounts.erl:state
+accounts.erl:init -references[resolved]-> accounts.erl:state
+accounts.erl:region -calls[resolved]-> accounts.erl:DEFAULT_REGION
+accounts.erl:start_link -calls[resolved]-> accounts.erl:start_link

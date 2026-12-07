@@ -1,0 +1,56 @@
+## outline
+L4 module Shop
+L5 class User
+L9 def self . find_by_email
+L13 def display_name
+L28 describe Shop::User
+L29 it "finds by email"
+
+## facts
+language ruby
+def module Shop @4:1-18:4 name@4:8-4:12 sig="module Shop"
+  def class Shop::User @5:3-17:6 name@5:9-5:13 sig="class User < ApplicationRecord"
+    def method Shop::User::find_by_email @9:5-11:8 name@9:14-9:27 sig="def self.find_by_email(email)"
+    def method Shop::User::display_name @13:5-16:8 name@13:9-13:21 sig="def display_name"
+ref call require @1:1-1:8
+ref call require_relative @2:1-2:17
+ref inherit ApplicationRecord @5:16-5:33 in=Shop::User
+ref call table_name @6:10-6:20 in=Shop::User recv=self
+ref call include @7:5-7:12 in=Shop::User
+ref inherit Comparable @7:13-7:23 in=Shop::User
+ref call where @10:7-10:12 in=Shop::User::find_by_email
+ref call first @10:27-10:32 in=Shop::User::find_by_email recv=?
+ref write name @14:7-14:11 in=Shop::User::display_name
+ref call full_name @14:14-14:23 in=Shop::User::display_name
+ref call upcase @15:12-15:18 in=Shop::User::display_name recv=name
+ref call Rails @20:1-20:6
+ref call application @20:7-20:18 recv=Rails
+ref call routes @20:19-20:25 recv=application
+ref call draw @20:26-20:30 recv=routes
+ref call get @21:3-21:6
+ref call post @22:3-22:7
+ref write api_key @25:1-25:8
+ref call ENV @25:11-25:14
+ref write region @26:1-26:7
+ref call ENV @26:10-26:13
+ref call fetch @26:14-26:19 recv=ENV
+ref call describe @28:1-28:9
+ref call Shop @28:10-28:14
+ref call User @28:16-28:20 recv=Shop
+ref call it @29:3-29:5
+ref call Shop @30:5-30:9
+ref call User @30:11-30:15 recv=Shop
+ref call find_by_email @30:16-30:29 recv=User
+import "json" @1:1-1:15
+import "lib/user" @2:1-2:28
+test suite "Shop::User" @28:1-32:4
+test test "finds by email" @29:3-31:6
+literal sql_table "shop_users" @6:23-6:35
+literal route "/users/:id" @21:7-21:19
+literal route "users" @22:8-22:15
+literal env_var "API_KEY" @25:15-25:24
+literal env_var "AWS_REGION" @26:20-26:32
+
+## edges
+routes.rb -calls[name_unique]-> routes.rb:Shop::User::find_by_email
+routes.rb -calls[resolved]-> routes.rb:Shop::User

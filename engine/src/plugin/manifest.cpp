@@ -108,7 +108,8 @@ LanguageSpec read_language(const Table& table, std::string_view source, const st
     LanguageSpec lang{.id = *string_at(table, "id"),
                       .extensions = strings_at(table, "extensions"),
                       .filenames = strings_at(table, "filenames"),
-                      .shebangs = strings_at(table, "shebangs")};
+                      .shebangs = strings_at(table, "shebangs"),
+                      .aliases = strings_at(table, "aliases")};
     if (!identifier(lang.id, "_-+.")) {
         fail_at(source, key + ".id", "is \"" + lang.id + "\", not a language id",
                 "use lowercase letters, digits, '_', '-', '+', '.', starting with a letter");
@@ -137,6 +138,13 @@ LanguageSpec read_language(const Table& table, std::string_view source, const st
             fail_at(source, item(key + ".shebangs", i),
                     "is \"" + name + "\", not an interpreter name",
                     "write the bare interpreter, e.g. \"lua\" for #!/usr/bin/env lua5.4");
+        }
+    }
+    for (std::size_t i = 0; i < lang.aliases.size(); ++i) {
+        if (!identifier(lang.aliases[i], "_-+.")) {
+            fail_at(source, item(key + ".aliases", i),
+                    "is \"" + lang.aliases[i] + "\", not a language name",
+                    "use lowercase letters, digits, '_', '-', '+', '.', starting with a letter");
         }
     }
     return lang;

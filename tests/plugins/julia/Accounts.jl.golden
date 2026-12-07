@@ -1,0 +1,58 @@
+## outline
+L1 module Accounts
+L10 const DEFAULT_REGION
+L12 abstract type Describable
+L14 struct Account <: Describable
+L19 mutable struct Counter
+L23 display_name(account::Account)
+L25 function greet(account::Account)
+L29 function region()
+L33 function Base.show(io::IO, account::Account)
+L37 macro traced(expr)
+L41 function find_account(id::Int)
+
+## facts
+language julia
+def module Accounts @1:1-46:4 name@1:8-1:16 sig="module Accounts"
+  def constant Accounts.DEFAULT_REGION @10:1-10:28 name@10:7-10:21 sig="const DEFAULT_REGION = \"eu\""
+  def type Accounts.Describable @12:1-12:30 name@12:15-12:26 sig="abstract type Describable end"
+  def type Accounts.Account @14:1-17:4 name@14:8-14:15 sig="struct Account <: Describable"
+    def field Accounts.Account.id @15:5-15:12 name@15:5-15:7 sig="id::Int"
+    def field Accounts.Account.name @16:5-16:17 name@16:5-16:9 sig="name::String"
+  def type Accounts.Counter @19:1-21:4 name@19:16-19:23 sig="mutable struct Counter"
+    def field Accounts.Counter.count @20:5-20:15 name@20:5-20:10 sig="count::Int"
+  def function Accounts.display_name @23:1-23:54 name@23:1-23:13 sig="display_name(account::Account) = \"hi \" * account.name"
+  def function Accounts.greet @25:1-27:4 name@25:10-25:15 sig="function greet(account::Account)"
+  def function Accounts.region @29:1-31:4 name@29:10-29:16 sig="function region()"
+  def function Accounts.show @33:1-35:4 name@33:15-33:19 sig="function Base.show(io::IO, account::Account)"
+  def macro Accounts.traced @37:1-39:4 name@37:7-37:13 sig="macro traced(expr)"
+  def function Accounts.find_account @41:1-44:4 name@41:10-41:22 sig="function find_account(id::Int)"
+ref import show @4:14-4:18 in=Accounts
+ref call include @6:1-6:8 in=Accounts
+ref inherit Describable @14:19-14:30 in=Accounts.Account
+ref type Int @15:9-15:12 in=Accounts.Account.id recv=id
+ref type String @16:11-16:17 in=Accounts.Account.name recv=name
+ref type Int @20:12-20:15 in=Accounts.Counter.count recv=count
+ref type Account @23:23-23:30 in=Accounts.display_name recv=account
+ref type Account @25:25-25:32 in=Accounts.greet recv=account
+ref call uppercase @26:12-26:21 in=Accounts.greet
+ref call display_name @26:22-26:34 in=Accounts.greet
+ref call get @30:12-30:15 in=Accounts.region
+ref type IO @33:24-33:26 in=Accounts.show recv=io
+ref type Account @33:37-33:44 in=Accounts.show recv=account
+ref call printf @34:6-34:12 in=Accounts.show
+ref call greet @34:23-34:28 in=Accounts.show
+ref call esc @38:12-38:15 in=Accounts.traced
+ref type Int @41:27-41:30 in=Accounts.find_account recv=id
+ref call find_by_id @42:16-42:26 in=Accounts.find_account recv=Repo
+ref call Account @43:12-43:19 in=Accounts.find_account
+import "Printf" @3:7-3:13
+import "Base" @4:8-4:18 names=show
+import "repo.jl" @6:1-6:19
+literal env_var "SHOP_REGION" @30:21-30:34
+
+## edges
+Accounts.jl:Accounts.Account -extends[resolved]-> Accounts.jl:Accounts.Describable
+Accounts.jl:Accounts.find_account -calls[resolved]-> Accounts.jl:Accounts.Account
+Accounts.jl:Accounts.greet -calls[resolved]-> Accounts.jl:Accounts.display_name
+Accounts.jl:Accounts.show -calls[resolved]-> Accounts.jl:Accounts.greet

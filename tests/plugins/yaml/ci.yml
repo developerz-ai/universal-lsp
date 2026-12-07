@@ -1,0 +1,33 @@
+# CI pipeline for the service.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+env:
+  GO_VERSION: "1.22"
+  REGISTRY: ghcr.io
+
+defaults: &defaults
+  runs-on: ubuntu-latest
+  timeout-minutes: 15
+
+jobs:
+  test:
+    <<: *defaults
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run tests
+        run: |
+          go test ./...
+        env:
+          CGO_ENABLED: "0"
+  build:
+    <<: *defaults
+    needs: [test]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -t "$REGISTRY/app" .

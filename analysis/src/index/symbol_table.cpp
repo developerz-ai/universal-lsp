@@ -79,6 +79,8 @@ std::uint8_t path_flags(std::string_view path) {
     return out;
 }
 
+SymbolTable::SymbolTable() : strings_(std::make_shared<core::StringStore>()) {}
+
 void SymbolTable::add_file(std::string_view path, const extract::FileFacts& facts,
                            std::string_view text, std::span<const std::uint64_t> nodes) {
     if (!nodes.empty() && nodes.size() != facts.defs.size()) {
@@ -89,7 +91,8 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
                                    "pass one node per definition, or none");
     }
     remove_file(path);
-    const auto path_sid = strings_.intern(path);
+    auto& strings = *strings_;
+    const auto path_sid = strings.intern(path);
     auto lang_it = std::ranges::find(languages_, facts.language);
     if (lang_it == languages_.end()) {
         languages_.push_back(facts.language);
@@ -97,13 +100,11 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
     }
     const auto lang_id = static_cast<std::uint8_t>(lang_it - languages_.begin());
     const auto base_flags = path_flags(path);
-    auto& rows = by_file_[std::string(path)];
     const auto first = static_cast<Row>(size());
     const auto& d = facts.defs;
     for (std::uint32_t i = 0; i < d.size(); ++i) {
-        rows.push_back(static_cast<Row>(size()));
-        name_sid.push_back(strings_.intern(facts.str(d.name[i])));
-        qname_sid.push_back(strings_.intern(facts.str(d.qualified_name[i])));
+        name_sid.push_back(strings.intern(facts.str(d.name[i])));
+        qname_sid.push_back(strings.intern(facts.str(d.qualified_name[i])));
         kind.push_back(graph::node_kind(d.kind[i]));
         lang.push_back(lang_id);
         file.push_back(path_sid);
@@ -115,13 +116,15 @@ void SymbolTable::add_file(std::string_view path, const extract::FileFacts& fact
         node_id.push_back(nodes.empty() ? 0 : nodes[i]);
         body_xxh3.push_back(core::hash64(slice(text, d.range[i].bytes)));
         sig_xxh3.push_back(core::hash64(slice(text, d.signature[i])));
-        doc_sid.push_back(strings_.intern(doc_head_of(slice(text, d.doc[i]))));
+        doc_sid.push_back(strings.intern(doc_head_of(slice(text, d.doc[i]))));
         pr_score.push_back(0.0F);
         const bool exported = (d.modifiers[i] & extract::modifier::exported) != 0 ||
                               d.visibility[i] == extract::Visibility::public_;
         flags.push_back(
             static_cast<std::uint8_t>(base_flags | (exported ? symbol_flags::exported : 0)));
     }
+    by_file_[strings.str(path_sid)] = {first, static_cast<Row>(d.size())};
+    live_ += d.size();
 }
 
 void SymbolTable::remove_file(std::string_view path) {
@@ -129,9 +132,11 @@ void SymbolTable::remove_file(std::string_view path) {
     if (it == by_file_.end()) {
         return;
     }
-    for (const auto r : it->second) {
-        flags[r] |= symbol_flags::dead;
+    const auto [first, count] = it->second;
+    for (Row r = first; r < first + count; ++r) {
+        flags.mut(r) |= symbol_flags::dead;
     }
+    live_ -= count;
     by_file_.erase(it);
 }
 
@@ -142,14 +147,59 @@ void SymbolTable::set_text_digest(Row r, std::string_view doc_head, std::uint64_
                                    "row " + std::to_string(r) + " of " + std::to_string(size()),
                                    "digest only rows add_file created");
     }
-    doc_sid[r] = strings_.intern(doc_head);
-    body_xxh3[r] = body;
-    sig_xxh3[r] = signature;
+    doc_sid.set(r, strings_->intern(doc_head));
+    body_xxh3.set(r, body);
+    sig_xxh3.set(r, signature);
 }
 
-std::span<const Row> SymbolTable::rows_of(std::string_view path) const {
+RowRange SymbolTable::rows_of(std::string_view path) const {
     const auto it = by_file_.find(path);
-    return it == by_file_.end() ? std::span<const Row>{} : std::span<const Row>(it->second);
+    return it == by_file_.end() ? RowRange{}
+                                : RowRange(it->second.first, it->second.first + it->second.count);
+}
+
+std::vector<SymbolTable::FileRows> SymbolTable::file_rows() const {
+    std::vector<FileRows> out;
+    out.reserve(by_file_.size());
+    for (const auto& [path, span] : by_file_) {
+        if (span.count != 0) { // a file without definitions has no row to name its path
+            out.push_back({file[span.first], span.first, span.count});
+        }
+    }
+    return out;
+}
+
+void SymbolTable::restore(std::shared_ptr<core::StringStore> strings,
+                          std::vector<std::string> languages, std::span<const FileRows> files) {
+    const auto rows = size();
+    const std::array sizes{qname_sid.size(),  kind.size(),     lang.size(),       file.size(),
+                           start_byte.size(), end_byte.size(), start_line.size(), end_line.size(),
+                           parent.size(),     node_id.size(),  body_xxh3.size(),  sig_xxh3.size(),
+                           doc_sid.size(),    pr_score.size(), flags.size()};
+    for (const auto n : sizes) {
+        if (n != rows) {
+            throw core::InvariantError("index::SymbolTable::restore",
+                                       "columns of " + std::to_string(rows) + " and " +
+                                           std::to_string(n) + " rows",
+                                       "restore every column from the same table");
+        }
+    }
+    strings_ = std::move(strings);
+    languages_ = std::move(languages);
+    by_file_.clear();
+    by_file_.reserve(files.size());
+    live_ = 0;
+    for (const auto& f : files) {
+        if (f.count == 0 || f.first + f.count > rows || f.first + f.count < f.first ||
+            file[f.first] != f.path) {
+            throw core::InvariantError("index::SymbolTable::restore",
+                                       "file rows " + std::to_string(f.first) + "+" +
+                                           std::to_string(f.count) + " of " + std::to_string(rows),
+                                       "restore the file index saved with these columns");
+        }
+        by_file_[strings_->str(f.path)] = {f.first, f.count};
+        live_ += f.count;
+    }
 }
 
 } // namespace ulsp::analysis::index

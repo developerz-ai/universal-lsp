@@ -1,6 +1,5 @@
 #include "engine/index/workspace_index.hpp"
 
-#include "engine/version.h"
 #include "engine/watch/null_watcher.hpp"
 
 #include <future>
@@ -36,7 +35,7 @@ IndexOptions checked(IndexOptions options) {
 
 WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
     : root_(canonical_root(root)), options_(checked(std::move(options))), live_(root_.string()),
-      published_(live_.publish({})), committer_(*options_.pool) {
+      published_(live_.publish({}, nullptr)), committer_(*options_.pool) {
     if (options_.cache_dir) {
         cache::ensure_private_dir(*options_.cache_dir);
     }
@@ -44,26 +43,14 @@ WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
 }
 
 WorkspaceIndex::~WorkspaceIndex() {
+    if (prefetch_.valid()) {
+        prefetch_.wait(); // it reads body_, which dies with this
+    }
     try {
         checkpoint();
     } catch (const std::exception& e) {
         log(core::LogLevel::error, std::string("shutdown checkpoint failed: ") + e.what());
     }
-}
-
-template <class F>
-void WorkspaceIndex::on_committer(F&& fn) {
-    std::promise<void> done;
-    auto finished = done.get_future();
-    committer_.post([&fn, &done] {
-        try {
-            fn();
-            done.set_value();
-        } catch (...) {
-            done.set_exception(std::current_exception());
-        }
-    });
-    finished.get();
 }
 
 void WorkspaceIndex::log(core::LogLevel level, const std::string& message) const {
@@ -77,6 +64,9 @@ FactsLookup WorkspaceIndex::lookup() const {
     return [this, below = std::move(below)](const analysis::extract::FactsKey& key) {
         if (auto hit = live_.find(key)) {
             return hit;
+        }
+        if (const auto it = reuse_.find(key); it != reuse_.end()) {
+            return it->second;
         }
         return below ? below(key) : std::shared_ptr<const Extracted>{};
     };
@@ -108,6 +98,16 @@ void WorkspaceIndex::load() {
                 throw cache::CacheRejected("indexer::WorkspaceIndex",
                                            "checkpoint is of '" + reader->meta().root +
                                                "', not of '" + root_.string() + "'");
+            }
+            // A checkpoint taken over a base (`sync --base`) keeps only its
+            // delta: follow the base it names when none was given.
+            if (!base_ && !reader->meta().base_dir.empty()) {
+                try {
+                    base_ = cache::OverlayBase::open(reader->meta().base_dir);
+                } catch (const cache::CacheRejected& e) {
+                    log(core::LogLevel::warn,
+                        "the checkpoint's overlay base is unusable: " + e.problem());
+                }
             }
             open_head(std::move(reader), LoadReport::Source::own);
         } catch (const cache::CacheRejected& e) {
@@ -157,6 +157,24 @@ void WorkspaceIndex::open_head(std::unique_ptr<cache::CheckpointReader> reader,
     body_ = std::move(reader);
 }
 
+void WorkspaceIndex::prefetch_answers() {
+    if (!body_ || prefetch_.valid()) {
+        return;
+    }
+    auto done = std::make_shared<std::promise<cache::LoadedCheckpoint>>();
+    prefetch_ = done->get_future();
+    // The reader stays in body_ until load_answers, which waits for this.
+    options_.pool->submit(
+        0, [done, reader = body_.get(),
+            lookup = base_ ? base_->lookup() : FactsLookup{}](const std::stop_token& /*stop*/) {
+            try {
+                done->set_value(reader->load(lookup));
+            } catch (...) {
+                done->set_exception(std::current_exception());
+            }
+        });
+}
+
 void WorkspaceIndex::load_answers() {
     if (!body_) {
         return;
@@ -164,7 +182,8 @@ void WorkspaceIndex::load_answers() {
     const auto reader = std::move(body_);
     const auto start = options_.clock->now();
     try {
-        auto loaded = reader->load(base_ ? base_->lookup() : FactsLookup{});
+        auto loaded = prefetch_.valid() ? prefetch_.get()
+                                        : reader->load(base_ ? base_->lookup() : FactsLookup{});
         load_.decode = options_.clock->now() - start;
         adopt(std::move(loaded));
         load_.publish = options_.clock->now() - start - load_.decode;
@@ -200,24 +219,40 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
             languages.insert(id);
         }
     }
-    for (const std::string& path : loaded.missing_facts) {
-        stale.insert(path);
+    load_.bytes = loaded.bytes;
+    if (loaded.state.model == nullptr) {
+        // The base lost facts some records need: the view names records that
+        // are gone. Start empty; every file re-integrates, reusing every fact
+        // that is left (only the missing ones parse).
+        for (auto& [key, extracted] : loaded.extracted) {
+            reuse_.emplace(key, std::move(extracted));
+        }
+        for (const auto& record : loaded.state.records) {
+            if (!record->is_config()) {
+                reuse_.emplace(record->extracted->key, record->extracted);
+            }
+        }
+        for (const auto& stored : ws_ ? ws_->files().stored() : seed_.stored()) {
+            forced_.insert(stored.path);
+        }
+        load_.stale_files = loaded.missing_facts.size();
+        dirty_ = true;
+        log(core::LogLevel::info, std::to_string(loaded.missing_facts.size()) +
+                                      " files' facts are gone from the overlay base: "
+                                      "re-integrating the workspace");
+        return;
     }
-    RecordMap records;
-    for (auto& record : loaded.state.records) {
-        std::string path = record->path;
-        records.emplace(std::move(path), std::move(record));
+    if (load_.source == LoadReport::Source::own) {
+        segments_ = loaded.state.segments;
+        graph_file_ = loaded.state.meta.graph_file;
     }
     LiveIndex live(root_.string());
-    live.adopt(std::move(records), std::move(loaded.graph), std::move(loaded.state.pagerank));
+    live.adopt(loaded.state.model, std::move(loaded.graph), std::move(loaded.resolutions));
     forced_.insert(stale.begin(), stale.end());
-    // Built before anything is committed: a graph that disagrees with its
-    // records throws here and leaves this index untouched.
     auto first = live.publish(
-        {epoch_, pending_paths(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0});
+        {epoch_, pending_paths(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0}, nullptr);
     on_committer([&] { live_ = std::move(live); });
     published_.publish(std::move(first));
-    load_.bytes = loaded.bytes;
     load_.stale_files = stale.size();
     load_.invalidated_languages.assign(languages.begin(), languages.end());
     if (!languages.empty()) {
@@ -228,6 +263,24 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
         log(core::LogLevel::info, "extractor version changed for " + list + ": re-extracting " +
                                       std::to_string(stale.size()) + " files");
     }
+}
+
+std::future<void> WorkspaceIndex::prepare_live() {
+    load_answers();
+    auto done = std::make_shared<std::promise<void>>();
+    auto ready = done->get_future();
+    committer_.post([this, done] {
+        try {
+            for (const std::string& problem : live_.prepare().problems) {
+                log(core::LogLevel::warn, problem);
+            }
+        } catch (const std::exception& e) {
+            // The next apply retries going live and reports the failure there.
+            log(core::LogLevel::warn, std::string("preparing the committer failed: ") + e.what());
+        }
+        done->set_value();
+    });
+    return ready;
 }
 
 void WorkspaceIndex::reconcile() {
@@ -259,7 +312,7 @@ void WorkspaceIndex::publish(bool rebuilt) {
         published_.publish(IndexSnapshot::restatus(*published_.acquire(), std::move(status)));
         return;
     }
-    on_committer([&] { published_.publish(live_.publish(std::move(status))); });
+    on_committer([&] { published_.publish(live_.publish(status, published_.acquire().get())); });
 }
 
 bool WorkspaceIndex::complete() const noexcept {
@@ -300,8 +353,8 @@ SettleReport WorkspaceIndex::integrate() {
         for (const auto& stored : table.stored()) {
             paths.insert(stored.path);
         }
-        for (const auto& [path, record] : live_.records()) {
-            paths.insert(path);
+        for (const auto& record : live_.records()) {
+            paths.insert(record->path);
         }
     }
     std::vector<ExtractRequest> requests;
@@ -315,7 +368,7 @@ SettleReport WorkspaceIndex::integrate() {
                                 (table.flags(*id) & workspace::file_node_only) != 0,
                                 std::string(table.language(*id)), ticket.stop});
             tickets.push_back(std::move(ticket));
-        } else if (live_.records().contains(path)) {
+        } else if (live_.holds(path)) {
             removals.push_back(path);
         }
     }
@@ -346,7 +399,7 @@ SettleReport WorkspaceIndex::integrate() {
             break;
         case ExtractOutcome::Kind::no_language:
         case ExtractOutcome::Kind::vanished:
-            if (live_.records().contains(path)) {
+            if (live_.holds(path)) {
                 removals.push_back(path);
             }
             break;
@@ -357,7 +410,7 @@ SettleReport WorkspaceIndex::integrate() {
     report.failed = counters_.failed.load() - failed_before;
     report.changed = upserts.size() + removals.size();
     if (report.changed != 0) {
-        on_committer([&] { report.apply = live_.apply(std::move(upserts), removals); });
+        on_committer([&] { report.apply = live_.apply(upserts, removals); });
     }
     for (const std::string& problem : report.apply.problems) {
         log(core::LogLevel::warn, problem);
@@ -370,54 +423,6 @@ SettleReport WorkspaceIndex::integrate() {
     publish(report.changed != 0);
     report.snapshot = snapshot();
     return report;
-}
-
-std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
-    if (!options_.cache_dir || !dirty_) {
-        return std::nullopt;
-    }
-    load_answers(); // a base-started index writes its own copy of the records
-    cache::CheckpointState state;
-    state.meta.engine_version = std::string(version_string());
-    state.meta.root = root_.string();
-    state.meta.epoch = epoch_;
-    state.meta.sequence = sequence_ + 1;
-    state.meta.complete = complete();
-    state.meta.base_dir = base_ ? base_->dir().string() : std::string();
-    for (const auto& language : options_.registry->languages()) {
-        state.languages.emplace_back(std::string(language->id()), language->extractor_version());
-    }
-    state.files = ws_ ? ws_->files().stored() : seed_.stored();
-    const graph_lite_graph* graph = nullptr;
-    on_committer([&] {
-        for (const auto& [path, record] : live_.records()) {
-            state.records.push_back(record);
-            for (const auto node : record->def_nodes) {
-                if (const float score = live_.pagerank(node); score != 0.0F) {
-                    state.pagerank.emplace(node, score);
-                }
-            }
-        }
-        graph = live_.graph();
-    });
-    // The I/O runs here, on the owner thread: the committer only applies on
-    // this thread's behalf, so the graph cannot change until this returns,
-    // and a disk failure surfaces where the caller can handle it.
-    const cache::Written written =
-        cache::write_checkpoint(*options_.cache_dir, std::move(state), graph,
-                                base_ ? base_->lookup() : FactsLookup{}, options_.checkpoint_fault);
-    sequence_ = written.sequence;
-    dirty_ = false;
-    last_checkpoint_ = options_.clock->now();
-    return written.bytes;
-}
-
-std::optional<std::uint64_t> WorkspaceIndex::maybe_checkpoint() {
-    if (!dirty_ ||
-        (last_checkpoint_ && options_.clock->now() - *last_checkpoint_ < checkpoint_interval)) {
-        return std::nullopt;
-    }
-    return checkpoint();
 }
 
 } // namespace ulsp::indexer

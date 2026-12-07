@@ -31,3 +31,19 @@ ulsp_add_test(engine_path_test
     SOURCES path_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_incremental_test
+    SOURCES incremental_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_incremental_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# Replaces the global allocator to count bytes per warm-start phase.
+ulsp_add_test(engine_memory_test
+    SOURCES memory_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_memory_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_read_model_test
+    SOURCES read_model_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_read_model_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

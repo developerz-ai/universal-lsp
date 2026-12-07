@@ -1,8 +1,11 @@
 // P1 import resolution: an import spec as written -> the workspace files it
-// names. One function per language family, each a fixed rule set over the
-// file set and the project's build files (project_config) — never a guess
-// across the whole workspace. A spec that names nothing in the workspace is
-// `external` (std, node_modules, crates.io): not an error, not parked.
+// names. Families with project semantics (tsconfig paths, Python packages,
+// Rust crates, Go modules, Java packages, C include dirs) resolve natively;
+// every other language by its plugin's `imports.resolvers` table. Either way a
+// fixed rule set over the file set and the project's build files
+// (project_config) — never a guess across the whole workspace. A spec that
+// names nothing in the workspace is `external` (std, node_modules, crates.io):
+// not an error, not parked.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 
@@ -26,21 +29,6 @@ struct ImportRequest {
     /// Rust: how many inline `mod x { }` blocks enclose the `use`; `super`
     /// leaves those before it leaves the file.
     std::uint32_t inline_modules = 0;
-};
-
-struct ImportResolution {
-    std::vector<FileId> targets;
-    /// Names nothing in the workspace: a library or the standard library.
-    bool external = false;
-    /// Brings every top-level name of the targets into scope (C `#include`,
-    /// Ruby `require`, Rust `::*`, Python `import *`, Java `.*`).
-    bool wildcard = false;
-    /// The imported name when the spec renames it (`Shape as BaseShape` ->
-    /// `Shape`); empty when the bound name is the imported one.
-    std::string original;
-    /// The name the import binds when the statement does not say (Go: the
-    /// package's last path segment).
-    std::string implicit_binding;
 };
 
 ImportResolution resolve_import(const ImportRequest& request, const FileSet& files,

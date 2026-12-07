@@ -1,0 +1,18 @@
+language tsx
+def interface Props @4:1-6:2 name@4:11-4:16 sig="interface Props"
+  def field Props.label @5:3-5:16 name@5:3-5:8 sig="label: string"
+def function Counter @9:8-12:2 name@9:17-9:24 mods=export sig="function Counter({ label }: Props)" doc="/** A counter. */"
+def function Wrapper @14:14-14:73 name@14:14-14:21 sig="Wrapper = (props: Props) =>"
+ref import React @1:8-1:13
+ref import useState @1:17-1:25
+ref import Button @2:10-2:16
+ref type Props @9:36-9:41 in=Counter
+ref call useState @10:29-10:37 in=Counter
+ref call setCount @11:33-11:41 in=Counter
+ref type Props @14:32-14:37 in=Wrapper
+ref call it @16:1-16:3
+ref call render @17:3-17:9
+bind props: Props in=Wrapper
+import "react" @1:1-1:41 names=React,useState
+import "./button" @2:1-2:35 names=Button
+test test "renders" @16:1-18:3

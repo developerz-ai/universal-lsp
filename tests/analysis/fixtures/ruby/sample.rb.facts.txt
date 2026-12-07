@@ -1,0 +1,39 @@
+language ruby
+def module Shapes @4:1-22:4 name@4:8-4:14 sig="module Shapes"
+  def class Shapes::Circle @6:3-21:6 name@6:9-6:15 sig="class Circle < Base"
+    def method Shapes::Circle::initialize @9:5-11:8 name@9:9-9:19 sig="def initialize(radius)"
+    def method Shapes::Circle::area @13:5-16:8 name@13:9-13:13 sig="def area"
+    def method Shapes::Circle::unit @18:5-20:8 name@18:14-18:18 sig="def self.unit"
+def class CircleTest @30:1-34:4 name@30:7-30:17 sig="class CircleTest < Minitest::Test"
+  def method CircleTest::test_area @31:3-33:6 name@31:7-31:16 sig="def test_area"
+ref call require @1:1-1:8
+ref call require_relative @2:1-2:17
+ref inherit Base @6:18-6:22 in=Shapes::Circle
+ref call include @7:5-7:12 in=Shapes::Circle
+ref inherit Comparable @7:13-7:23 in=Shapes::Circle
+ref write scale @14:7-14:12 in=Shapes::Circle::area
+ref instantiate Circle @19:7-19:13 in=Shapes::Circle::unit
+ref call new @19:14-19:17 in=Shapes::Circle::unit recv=Circle
+ref call describe @24:1-24:9
+ref call Shapes @24:10-24:16
+ref call Circle @24:18-24:24 recv=Shapes
+ref call it @25:3-25:5
+ref call expect @26:5-26:11
+ref call Shapes @26:12-26:18
+ref call Circle @26:20-26:26 recv=Shapes
+ref call unit @26:27-26:31 recv=Circle
+ref call area @26:32-26:36 recv=unit
+ref call to @26:38-26:40 recv=?
+ref call be @26:41-26:43
+ref call Minitest @30:20-30:28 in=CircleTest
+ref inherit Test @30:30-30:34 in=CircleTest recv=Minitest
+ref call assert @32:5-32:11 in=CircleTest::test_area
+ref call Shapes @32:12-32:18 in=CircleTest::test_area
+ref call Circle @32:20-32:26 in=CircleTest::test_area recv=Shapes
+ref call unit @32:27-32:31 in=CircleTest::test_area recv=Circle
+ref call area @32:32-32:36 in=CircleTest::test_area recv=unit
+import "json" @1:1-1:15
+import "base" @2:1-2:24
+test suite "Shapes::Circle" @24:1-28:4
+test test "has an area" @25:3-27:6
+test test "test_area" @31:3-33:6 def=CircleTest::test_area

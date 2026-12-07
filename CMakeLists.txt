@@ -30,6 +30,7 @@ list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 option(ULSP_BUILD_TESTS "Build the test suites" ON)
 option(ULSP_WERROR      "Treat compiler warnings as errors" ON)
 option(ULSP_SANITIZE    "Sanitizers to enable: OFF | address | undefined | address,undefined | thread | fuzzer-no-link,address" "OFF")
+option(ULSP_BUILD_FUZZ  "Build libFuzzer targets (clang only)" OFF)
 
 include(BuildSpeed)
 include(CompilerWarnings)

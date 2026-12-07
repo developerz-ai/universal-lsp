@@ -13,6 +13,7 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/dev asan', 'configure + build + test under ASan/UBSan'],
   ['bin/dev tsan [regex]', 'configure + build + test under ThreadSanitizer'],
   ['bin/dev bench [args]', 'build the bench preset, run graph_lite_bench with args'],
+  ['bin/dev golden', 'regenerate golden files (ULSP_UPDATE_GOLDEN=1); review the diff'],
   ['bin/dev run <target>', 'build + run one binary'],
   [
     'bin/dev tidy [--changed|--all]',

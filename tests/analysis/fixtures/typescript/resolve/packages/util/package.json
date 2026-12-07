@@ -1,0 +1,1 @@
+{ "name": "@acme/util", "exports": { ".": { "import": "./src/index.ts" }, "./math": "./src/math.ts" } }

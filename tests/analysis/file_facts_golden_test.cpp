@@ -1,0 +1,82 @@
+// Golden FileFacts: every fixture under tests/analysis/fixtures/<language>/ is
+// extracted and dumped (extract/facts_dump) and compared with
+// `<fixture>.facts.txt` beside it. An intended change is accepted by
+// regenerating — `bin/dev golden` (ULSP_UPDATE_GOLDEN=1) — and reviewing the
+// diff in the PR; the test never rewrites a golden on its own.
+#include "analysis/extract/facts_dump.hpp"
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+using ulsp::analysis::test::extract;
+using ulsp::analysis::test::read_file;
+
+constexpr std::string_view kGoldenSuffix = ".facts.txt";
+
+bool updating() {
+    const char* v = std::getenv(
+        "ULSP_UPDATE_GOLDEN"); // NOLINT(concurrency-mt-unsafe): read once, before threads
+    return v != nullptr && std::string_view(v) == "1";
+}
+
+std::vector<fs::path> fixtures(const fs::path& dir) {
+    std::vector<fs::path> out;
+    for (const auto& entry : fs::directory_iterator(dir)) {
+        if (entry.is_regular_file() && !entry.path().string().ends_with(kGoldenSuffix)) {
+            out.push_back(entry.path());
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+class GoldenTest : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(GoldenTest, MatchesFactsDump) {
+    const fs::path dir = fs::path(ULSP_ANALYSIS_FIXTURES) / GetParam();
+    const auto files = fixtures(dir);
+    ASSERT_FALSE(files.empty()) << "no fixture in " << dir;
+    for (const auto& file : files) {
+        const auto source = read_file(file.string());
+        const auto actual = ulsp::analysis::extract::dump(extract(GetParam(), source), source);
+        const auto golden = file.string() + std::string(kGoldenSuffix);
+        if (updating()) {
+            std::ofstream(golden, std::ios::binary) << actual;
+            continue;
+        }
+        ASSERT_TRUE(fs::exists(golden)) << golden << " missing; generate it with `bin/dev golden`";
+        EXPECT_EQ(read_file(golden), actual)
+            << file << ": FileFacts changed. If intended: `bin/dev golden`, then review the diff.";
+    }
+}
+
+// The required set; a fixture directory not listed here fails below.
+const std::vector<std::string> kLanguages{
+    "c", "cpp", "go", "java", "javascript", "lua", "python", "ruby", "rust", "typescript", "tsx"};
+
+INSTANTIATE_TEST_SUITE_P(Languages, GoldenTest, ::testing::ValuesIn(kLanguages),
+                         [](const auto& param_info) { return param_info.param; });
+
+TEST(GoldenFixtures, EveryFixtureDirectoryIsTested) {
+    const std::set<std::string> listed(kLanguages.begin(), kLanguages.end());
+    for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
+        // search/ is the search suite's corpus, not a language (search_quality_test).
+        if (entry.is_directory() && entry.path().filename() != "search") {
+            EXPECT_TRUE(listed.contains(entry.path().filename().string()))
+                << entry.path() << " has fixtures no test runs; add it to kLanguages";
+        }
+    }
+}
+
+} // namespace

@@ -1,0 +1,5 @@
+lib/index.js:Greeter.hello -calls[resolved]-> lib/index.js:greet
+main.js -calls[heuristic]-> lib/index.js:Greeter.hello
+main.js -calls[resolved]-> lib/index.js:greet
+main.js -imports[resolved]-> lib/index.js
+main.js -instantiates[resolved]-> lib/index.js:Greeter

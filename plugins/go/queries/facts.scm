@@ -17,3 +17,29 @@
 ; go test: TestX, BenchmarkX, FuzzX, ExampleX.
 ((function_declaration name: (identifier) @name) @test
   (#match? @name "^(Test|Benchmark|Fuzz|Example)"))
+
+; Routes. net/http, Gin, Echo, Chi: mux.HandleFunc("/users/", h),
+; r.GET("/users/:id", h), Go 1.22 "GET /users/{id}" patterns.
+(call_expression
+  function: (selector_expression
+    field: (field_identifier) @_m
+      (#any-of? @_m "HandleFunc" "Handle" "GET" "POST" "PUT" "PATCH" "DELETE" "Any" "Group"
+                    "Get" "Post" "Put" "Patch" "Delete" "Route" "Mount"))
+  arguments: (argument_list
+    .
+    [(interpreted_string_literal) (raw_string_literal)] @literal.route
+    (#match? @literal.route "^.(/|(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) /)")))
+
+; Environment variables: os.Getenv("X"), os.LookupEnv("X").
+(call_expression
+  function: (selector_expression
+    operand: (identifier) @_os (#eq? @_os "os")
+    field: (field_identifier) @_g (#any-of? @_g "Getenv" "LookupEnv"))
+  arguments: (argument_list . (interpreted_string_literal) @literal.env_var))
+
+; SQL table names: GORM's func (User) TableName() string { return "users" }.
+(method_declaration
+  name: (field_identifier) @_n (#eq? @_n "TableName")
+  body: (block
+    (statement_list
+      (return_statement (expression_list . (interpreted_string_literal) @literal.sql_table)))))

@@ -1,0 +1,43 @@
+## outline
+L5 #define MAX_CLIENTS
+L7 typedef config
+L7 struct config
+L8 port
+L12 enum mode
+L12 MODE_DEV
+L12 MODE_PROD
+L14 parse_port
+L18 load_config
+L25 main
+
+## facts
+language c
+def type config @7:1-10:10 name@10:3-10:9 mods=const sig="typedef struct config {"
+  def class config.config @7:9-10:2 name@7:16-7:22 sig="struct config"
+def type mode @12:1-12:34 name@12:6-12:10 sig="enum mode"
+def function parse_port @14:1-16:2 name@14:12-14:22 mods=static sig="static int parse_port(const char* text)"
+def function load_config @18:1-23:2 name@18:8-18:19 sig="config load_config(void)"
+def function main @25:1-28:2 name@25:5-25:9 sig="int main(int argc, char** argv)"
+ref call atoi @15:12-15:16 in=parse_port
+ref type config @18:1-18:7 in=load_config
+ref type config @19:5-19:11 in=load_config
+ref call getenv @20:14-20:20 in=load_config
+ref call parse_port @21:14-21:24 in=load_config
+ref call getenv @21:25-21:31 in=load_config
+ref type config @26:5-26:11 in=main
+ref call load_config @26:16-26:27 in=main
+bind c: config in=load_config
+bind host: getenv in=load_config
+bind port: parse_port in=load_config
+bind c: config in=main
+bind c: load_config in=main
+import "server.h" @1:1-2:1
+import "stdlib.h" @3:1-4:1
+literal env_var "APP_HOST" @20:21-20:31
+literal env_var "APP_PORT" @21:32-21:42
+
+## edges
+server.c:load_config -calls[resolved]-> server.c:parse_port
+server.c:load_config -references[resolved]-> server.c:config
+server.c:main -calls[resolved]-> server.c:load_config
+server.c:main -references[resolved]-> server.c:config

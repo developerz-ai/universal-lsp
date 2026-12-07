@@ -27,3 +27,9 @@
   declarator: (function_declarator
     declarator: (identifier) @_m (#any-of? @_m "TEST" "TEST_F" "TEST_P")
     parameters: (parameter_list) @name)) @test
+
+; Environment variables: getenv("X"), std::getenv("X").
+(call_expression
+  function: [(identifier) (qualified_identifier)] @_g
+    (#any-of? @_g "getenv" "std::getenv" "secure_getenv")
+  arguments: (argument_list . (string_literal) @literal.env_var))

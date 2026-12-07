@@ -28,3 +28,18 @@
 (function_call
   name: (identifier) @_f (#eq? @_f "it")
   arguments: (arguments . (string content: (string_content) @name))) @test
+
+; Environment variables: os.getenv("X").
+(function_call
+  name: (dot_index_expression
+    table: (identifier) @_os (#eq? @_os "os")
+    field: (identifier) @_g (#eq? @_g "getenv"))
+  arguments: (arguments . (string) @literal.env_var))
+
+; Routes. Lapis: app:get("/users/:id", handler); a path starts with "/"
+; (app:match may name the route first).
+(function_call
+  name: (method_index_expression
+    table: (identifier) @_app (#eq? @_app "app")
+    method: (identifier) @_m (#any-of? @_m "get" "post" "put" "delete" "match"))
+  arguments: (arguments (string) @literal.route (#match? @literal.route "^.\/")))

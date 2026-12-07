@@ -109,6 +109,6 @@ return {
 
   string_literals = {
     -- `os.environ["X"]` is a subscript, matched in facts.scm.
-    { kind = "env_var", calls = { "os.getenv", "os.environ.get", "getenv" } },
+    { kind = "env_var", calls = { "os.getenv", "os.environ.get" } },
   },
 }

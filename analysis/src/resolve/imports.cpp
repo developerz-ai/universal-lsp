@@ -105,15 +105,16 @@ ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files
             }
         }
         for (const auto root : roots) {
-            const auto base = paths::join(root, rel);
-            if (!base) {
-                continue;
+            const auto joined = paths::join(root, rel);
+            if (!joined) {
+                continue; // climbs above the workspace root
             }
+            const std::string& base = *joined;
             if (resolver.suffixes.empty()) {
-                add_if(files, *base, out.targets);
+                add_if(files, base, out.targets);
             }
             for (const auto& suffix : resolver.suffixes) {
-                add_if(files, base->ends_with(suffix) ? *base : *base + suffix, out.targets);
+                add_if(files, base.ends_with(suffix) ? base : base + suffix, out.targets);
             }
             if (!out.targets.empty()) {
                 return out;

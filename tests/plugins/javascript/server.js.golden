@@ -1,0 +1,45 @@
+## outline
+L1 const express
+L4 const app
+L5 const port
+L6 const secret
+L9 async function loadUser
+L13 class UserRoutes
+L14 static mount
+L22 describe loadUser
+L23 it finds a user
+
+## facts
+language javascript
+def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export sig="async function loadUser(id)" doc="/** Loads one user. */"
+def class UserRoutes @13:8-17:2 name@13:14-13:24 mods=export sig="class UserRoutes extends Router"
+  def method UserRoutes.mount @14:3-16:4 name@14:10-14:15 mods=static sig="static mount(router)"
+ref import express @1:7-1:14
+ref import query @2:10-2:15
+ref call express @4:13-4:20
+ref call knex @10:10-10:14 in=loadUser
+ref call where @10:24-10:29 in=loadUser recv=?
+ref inherit Router @13:33-13:39 in=UserRoutes
+ref call post @15:12-15:16 in=UserRoutes.mount recv=router
+ref call get @19:5-19:8 recv=app
+ref call json @19:47-19:51 recv=res
+ref call loadUser @19:58-19:66
+ref call get @20:7-20:10 recv=cache
+ref call describe @22:1-22:9
+ref call it @23:3-23:5
+ref call loadUser @23:28-23:36
+ref call skip @24:6-24:10 recv=it
+bind app: express
+import "express" @1:1-1:36 names=express
+import "./db.js" @2:1-2:33 names=query
+test suite "loadUser" @22:1-25:3
+test test "finds a user" @23:3-23:40
+test test "finds nobody" @24:3-24:36
+literal env_var "PORT" @5:26-5:30
+literal env_var "SESSION_SECRET" @6:29-6:43
+literal sql_table "users" @10:16-10:21
+literal route "/users" @15:18-15:24
+literal route "/users/:id" @19:10-19:20
+
+## edges
+server.js -calls[resolved]-> server.js:loadUser

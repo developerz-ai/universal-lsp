@@ -322,6 +322,14 @@ so a plugin cannot declare them early by accident.
 ## Testing a plugin
 
 - `plugin::check_plugin_dir` (`ulsp plugin check`) for the load itself.
-- Golden files under `tests/plugins/<language>/`: feed a sample file, assert the
-  outline, tags, highlights and scope tree equal a checked-in expectation. A
-  change that alters output alters a golden, visibly, in the diff.
+- `plugins_official_test`: every query of every official plugin compiles
+  against its grammar; every `string_literals` kind and every framework with
+  `routes` has its `@literal.<kind>` capture in `facts.scm`; `typescript` and
+  `tsx` (and the ECMAScript part of `javascript`) carry the same queries.
+- `plugins_golden_test`: each sample under `tests/plugins/<language>/` is run
+  through its plugin; the outline, the FileFacts (definitions, references,
+  imports, tests, routes, env vars, SQL tables) and the resolved edges with
+  provenance must equal `<sample>.golden`. A change that alters output alters a
+  golden, visibly, in the diff: `bin/dev golden`, then review it.
+- `analysis_file_facts_golden_test` and `analysis_resolve_golden_test` pin the
+  same plugins over the analysis fixtures (multi-file resolution included).

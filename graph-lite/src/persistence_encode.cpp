@@ -2,6 +2,7 @@
 // replacement helper. The base segment's arrays are copied verbatim — the
 // seam refuses big-endian hosts, so host order IS the file's little-endian
 // order — and every header and row field is written byte by byte.
+#include "coordination.hpp"
 #include "persistence.hpp"
 #include "store.hpp"
 
@@ -110,6 +111,14 @@ uint64_t align_up(uint64_t value, uint64_t alignment) {
 
 std::vector<unsigned char> encode(const graph_lite_graph& graph) {
     const Store& store = graph.store;
+    // Ids issued so far, reservations included (another thread may be making
+    // one, hence the lock): a reloaded graph must never issue them again. A
+    // snapshot carries them already (coordination.cpp).
+    std::pair<uint64_t, uint64_t> issued{store.next_node_id(), store.next_edge_id()};
+    if (graph.coordination) {
+        const std::lock_guard<std::mutex> lock(graph.coordination->mutex);
+        issued = issued_ids(graph);
+    }
     // The file holds the canonical compacted base; a store with pending work
     // is compacted aside, read-only.
     std::optional<Compaction> rebuilt;
@@ -176,8 +185,8 @@ std::vector<unsigned char> encode(const graph_lite_graph& graph) {
     std::memcpy(image + kMagicOffset, kMagicAndVersion, sizeof(kMagicAndVersion));
     store32(image + kCountOffset, static_cast<uint32_t>(rows));
     store64(image + kTotalSizeOffset, total);
-    store64(image + kNextNodeOffset, store.next_node_id());
-    store64(image + kNextEdgeOffset, store.next_edge_id());
+    store64(image + kNextNodeOffset, issued.first);
+    store64(image + kNextEdgeOffset, issued.second);
 
     sections.push_back(blocks);
     unsigned char* row = image + kHeaderBytes;

@@ -129,17 +129,4 @@ TEST(GraphLiteSnapshot, CompactionDebtFallsOnInstall) {
     EXPECT_EQ(graph_lite_compact(nullptr), GRAPH_LITE_ERR_INVALID_ARGUMENT);
 }
 
-// A compaction overtaken by a newer base (the writer compacted on its own
-// in between) is discarded, not installed over newer state.
-TEST(GraphLiteSnapshot, StaleCompactionIsDiscarded) {
-    GraphPtr g = make_sample(200);
-    GraphPtr reference = make_sample(200);
-    ASSERT_EQ(graph_lite_compact(g.get()), GRAPH_LITE_OK);
-    for (int i = 0; i < 5000; ++i) { // enough adds for the writer's own compaction
-        (void)add_node(g.get(), 2);
-        (void)add_node(reference.get(), 2);
-    }
-    EXPECT_EQ(dump(g.get(), kKeys), dump(reference.get(), kKeys));
-}
-
 } // namespace

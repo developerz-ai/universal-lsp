@@ -195,3 +195,9 @@ ulsp_add_test(graph_lite_walk_kernels_test
 ulsp_add_test(graph_lite_hpp_handles_test
     SOURCES hpp_handles_test.cpp
     LINK    graph-lite::graph-lite)
+
+# The thread hand-off driven step by step: compaction offers in orders only
+# threads produce, the snapshot cache, reservations across saves. Internals.
+ulsp_add_test(graph_lite_coordination_test
+    SOURCES coordination_test.cpp
+    LINK    graph_lite_internal)

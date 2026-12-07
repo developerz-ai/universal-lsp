@@ -159,7 +159,8 @@ graph_lite_status graph_lite_batch_apply(graph_lite_graph* g, const graph_lite_b
  * and without blocking the writer, then hands it over; the writer's next write
  * installs it, folding in whatever was written meanwhile. Until then reads see
  * the uncompacted state, which answers identically. A compaction that a newer
- * one superseded is discarded. Call it from a thread the embedder owns: the
+ * one superseded, or whose base the writer replaced meanwhile, is discarded.
+ * The install takes time linear in the whole graph, under the writer's lock. Call it from a thread the embedder owns: the
  * library never starts one.
  * ------------------------------------------------------------------------ */
 

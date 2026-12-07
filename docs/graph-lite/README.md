@@ -143,10 +143,15 @@ How it holds:
   new base.
 - **Compaction** runs where the embedder says: `graph_lite_compact` builds the new
   base from a snapshot on the calling thread, without blocking the writer, and
-  leaves it for the writer's next write to install — replaying what was written in
-  between, under the lock, in time proportional to that delta plus the property
-  columns. Installing on the compactor's thread would race the writer's own reads,
-  so it never does. `graph_lite_compaction_debt` reports pending work over base
+  leaves it for the writer's next write to install — under the lock, replaying
+  what was written in between. That install is not proportional to the delta
+  alone: it scans every slot the snapshot had and allocates node and edge remaps
+  for the whole graph, then remaps the property columns, even when nothing was
+  written in between. Budget it as writer latency linear in the graph (~20 ms at
+  1M nodes / 5M edges, [benchmark.md](benchmark.md)). A build is not queued when
+  the writer has replaced the base since its snapshot, or a build of a newer state
+  is queued already. Installing on the compactor's thread would race the writer's
+  own reads, so it never does. `graph_lite_compaction_debt` reports pending work over base
   size; the writer still compacts on its own at 1.0 (or at tombstones reaching half
   the base).
 

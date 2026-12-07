@@ -20,13 +20,18 @@ graph_lite_status guarded(Fn&& fn) {
 }
 
 // A new reference to a frozen copy of the graph as it is now. Caller holds
-// the mutex; reuses the cached copy while no write happened since.
+// the mutex; reuses the cached copy while no write or reservation happened
+// since (both drop the cache).
 SnapshotRef acquire_snapshot(const graph_lite_graph& graph) {
     Coordination& coord = *graph.coordination;
     if (!coord.cached || coord.cached_version != coord.version) {
         auto copy = std::make_unique<graph_lite_graph>();
         copy->store = graph.store;
         copy->properties = graph.properties;
+        // Reserved ids are issued: a save of the copy must not hand them out
+        // again. The copy is private until published, so this is safe.
+        const auto [next_node, next_edge] = issued_ids(graph);
+        copy->store.reserve_ids(next_node, next_edge);
         copy->read_only = true;
         coord.cached.reset(copy.release()); // refs == 1: the cache's
         coord.cached_version = coord.version;
@@ -79,12 +84,44 @@ graph_lite_status reserve(graph_lite_graph* g, uint64_t count, graph_lite_id* ou
             return GRAPH_LITE_ERR_INVALID_ARGUMENT;
         (nodes ? coord.reserved_nodes : coord.reserved_edges).add(first, count);
         counter = first + count;
+        coord.cached.reset(); // its id counters predate this reservation
         *out_first = first;
         return GRAPH_LITE_OK;
     });
 }
 
 } // namespace
+
+std::pair<uint64_t, uint64_t> issued_ids(const graph_lite_graph& graph) noexcept {
+    const Coordination& coord = *graph.coordination;
+    return {std::max(coord.next_node_id, graph.store.next_node_id()),
+            std::max(coord.next_edge_id, graph.store.next_edge_id())};
+}
+
+std::unique_ptr<PendingCompaction> build_pending(graph_lite_graph& graph) {
+    Coordination& coord = *graph.coordination;
+    auto pending = std::make_unique<PendingCompaction>();
+    {
+        const std::lock_guard<std::mutex> lock(coord.mutex);
+        pending->source = acquire_snapshot(graph);
+        pending->version = coord.version;
+    }
+    // The expensive part, holding nothing: the snapshot is immutable and its
+    // base is shared read-only.
+    pending->built = pending->source->store.build_compaction();
+    return pending;
+}
+
+bool offer_pending(graph_lite_graph& graph, std::unique_ptr<PendingCompaction> built) {
+    Coordination& coord = *graph.coordination;
+    const std::lock_guard<std::mutex> lock(coord.mutex);
+    if (built->source->store.shared_base() != graph.store.shared_base())
+        return false; // the writer replaced the base: the install would refuse it
+    if (coord.pending && coord.pending->version >= built->version)
+        return false; // a build of a newer (or the same) state is queued
+    coord.pending = std::move(built);
+    return true;
+}
 
 void release_snapshot(graph_lite_graph* snapshot) noexcept {
     if (snapshot && snapshot->refs.fetch_sub(1, std::memory_order_acq_rel) == 1)
@@ -104,6 +141,9 @@ WriteScope::~WriteScope() {
     coord.next_node_id = std::max(coord.next_node_id, graph_.store.next_node_id());
     coord.next_edge_id = std::max(coord.next_edge_id, graph_.store.next_edge_id());
     ++coord.version;
+    // Stale now: only callers' references may keep that copy alive. Freed
+    // here, under the lock, when the cache held the last one.
+    coord.cached.reset();
 }
 
 } // namespace graph_lite::internal
@@ -160,19 +200,8 @@ graph_lite_status graph_lite_compact(graph_lite_graph* g) {
     if (g->read_only)
         return GRAPH_LITE_ERR_READ_ONLY;
     return guarded([&] {
-        Coordination& coord = *g->coordination;
-        SnapshotRef source;
-        {
-            const std::lock_guard<std::mutex> lock(coord.mutex);
-            source = graph_lite::internal::acquire_snapshot(*g);
-        }
-        // The expensive part, on the caller's thread, holding nothing: the
-        // snapshot is immutable and its base is shared read-only.
-        auto pending = std::make_unique<graph_lite::internal::PendingCompaction>();
-        pending->built = source->store.build_compaction();
-        pending->source = std::move(source);
-        const std::lock_guard<std::mutex> lock(coord.mutex);
-        coord.pending = std::move(pending); // a newer build supersedes an older one
+        // Not queued means superseded: still a success for the caller.
+        (void)graph_lite::internal::offer_pending(*g, graph_lite::internal::build_pending(*g));
         return GRAPH_LITE_OK;
     });
 }

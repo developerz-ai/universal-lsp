@@ -75,7 +75,8 @@ private:
 
 // A base built off the writer's path, waiting for the writer to install it.
 struct PendingCompaction {
-    SnapshotRef source; // the state it was built from
+    SnapshotRef source;  // the state it was built from
+    uint64_t version{0}; // Coordination::version when that state was frozen
     Compaction built;
 };
 
@@ -95,8 +96,22 @@ struct Coordination {
     IdRanges reserved_edges;
 };
 
+// graph_lite_compact in its two halves, so a test can interleave them as
+// threads do. build_pending snapshots the graph (holding the mutex only for
+// that) and builds on the calling thread. offer_pending queues the result for
+// the writer's next write unless it could never install — built on a base the
+// writer has since replaced — or a build of a newer state is queued already;
+// returns whether it was queued.
+[[nodiscard]] std::unique_ptr<PendingCompaction> build_pending(graph_lite_graph& graph);
+bool offer_pending(graph_lite_graph& graph, std::unique_ptr<PendingCompaction> built);
+
+// The id counters a frozen copy must carry: the store's, raised to what
+// reservations have handed out. Caller holds the mutex.
+[[nodiscard]] std::pair<uint64_t, uint64_t> issued_ids(const graph_lite_graph& graph) noexcept;
+
 // Held by every write on a writable graph: locks, installs a pending
-// compaction, syncs the id counters; on exit bumps the version.
+// compaction, syncs the id counters; on exit bumps the version and drops the
+// snapshot cache, which the write made stale.
 class WriteScope {
 public:
     explicit WriteScope(graph_lite_graph& graph) noexcept;

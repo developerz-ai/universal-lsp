@@ -34,7 +34,7 @@ export interface GrammarLanguage {
 
 export interface Dependency {
   name: string;
-  /** git remote, or a `.tar.gz` URL for a tarball row. */
+  /** git remote, or a `.tar.gz` / `.tar.bz2` URL for a tarball row. */
   url: string;
   /** git rows: the tag fetched and the commit it must resolve to. */
   tag?: string;
@@ -56,7 +56,7 @@ export interface Manifest {
   dependencies: Dependency[];
 }
 
-export const isTarball = (dep: Dependency) => dep.url.endsWith('.tar.gz');
+export const isTarball = (dep: Dependency) => /\.tar\.(gz|bz2)$/.test(dep.url);
 
 /** Pinned means content-addressed: a full commit sha, or a tarball sha256. */
 export function pinProblem(dep: Dependency): string | null {

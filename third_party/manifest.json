@@ -484,6 +484,54 @@
           ]
         }
       ]
+    },
+    {
+      "name": "mbedtls",
+      "url": "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
+      "version": "3.6.8",
+      "sha256": "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b",
+      "spdx": "Apache-2.0",
+      "path": "third_party/mbedtls",
+      "license": "LICENSE",
+      "keep": [
+        "include",
+        "library"
+      ],
+      "drop": [
+        "include/CMakeLists.txt",
+        "library/CMakeLists.txt",
+        "library/Makefile"
+      ]
+    },
+    {
+      "name": "monocypher",
+      "url": "https://github.com/LoupVaillant/Monocypher",
+      "tag": "4.0.2",
+      "commit": "0d85f98c9d9b0227e42cf795cb527dff372b40a4",
+      "spdx": "BSD-2-Clause",
+      "path": "third_party/monocypher",
+      "license": "LICENCE.md",
+      "keep": [
+        "src/monocypher.c",
+        "src/monocypher.h",
+        "src/optional/monocypher-ed25519.c",
+        "src/optional/monocypher-ed25519.h"
+      ]
+    },
+    {
+      "name": "tinf",
+      "url": "https://github.com/jibsen/tinf",
+      "tag": "v1.2.1",
+      "commit": "9929246b87f0946b124cfa2a89894b8943b0b072",
+      "spdx": "Zlib",
+      "path": "third_party/tinf",
+      "license": "LICENSE",
+      "keep": [
+        "src/tinf.h",
+        "src/tinflate.c",
+        "src/tinfgzip.c",
+        "src/crc32.c"
+      ]
     }
   ]
 }

@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -218,28 +219,33 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
 
     // Every byte is verified. Build the graph; nothing is published unless all
     // of this succeeds.
-    graph_lite_graph* graph = nullptr;
-    const graph_lite_status created = graph_lite_graph_create(&graph);
+    graph_lite_graph* raw = nullptr;
+    const graph_lite_status created = graph_lite_graph_create(&raw);
     if (created != GRAPH_LITE_OK)
         return fail(created, 0, error_offset, size);
+    // Owns the graph until it is published: a refusal or a throw below
+    // destroys it, never leaks it.
+    std::unique_ptr<graph_lite_graph, void (*)(graph_lite_graph*)> graph(raw,
+                                                                         graph_lite_graph_destroy);
 
     for (uint64_t i = 0; i < node_count; ++i) {
         const size_t offset = kHeaderBytes + i * kNodeRecordBytes;
+        graph->maybe_compact();
         if (graph->store.restore_node(get64(bytes, offset), get64(bytes, offset + 8)) !=
-            GRAPH_LITE_OK) {
-            graph_lite_graph_destroy(graph);
+            GRAPH_LITE_OK)
             return fail(GRAPH_LITE_ERR_CORRUPT, offset, error_offset, size);
-        }
     }
     for (uint64_t i = 0; i < edge_count; ++i) {
         const size_t offset = kHeaderBytes + node_count * kNodeRecordBytes + i * kEdgeRecordBytes;
+        graph->maybe_compact();
         if (graph->store.restore_edge(get64(bytes, offset), get64(bytes, offset + 8),
                                       get64(bytes, offset + 16),
-                                      get64(bytes, offset + 24)) != GRAPH_LITE_OK) {
-            graph_lite_graph_destroy(graph);
+                                      get64(bytes, offset + 24)) != GRAPH_LITE_OK)
             return fail(GRAPH_LITE_ERR_CORRUPT, offset, error_offset, size);
-        }
     }
+    // One frozen base for the whole file, so a loaded graph reads at CSR speed
+    // and owner slots are final before the properties land.
+    graph->compact();
     for (const auto& record : pending) {
         const char* key = reinterpret_cast<const char*>(bytes.data() + record.key_offset);
         const graph_lite_kind kind = record.owner_kind == 0 ? GRAPH_LITE_NODE : GRAPH_LITE_EDGE;
@@ -247,27 +253,26 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
         if (record.value_kind == 0) {
             int64_t value = 0;
             std::memcpy(&value, &record.value_slot, sizeof(value));
-            status = graph_lite_set_int(graph, kind, record.owner_id, key, value);
+            status = graph_lite_set_int(graph.get(), kind, record.owner_id, key, value);
         } else if (record.value_kind == 1) {
             double value = 0;
             std::memcpy(&value, &record.value_slot, sizeof(value));
-            status = graph_lite_set_double(graph, kind, record.owner_id, key, value);
+            status = graph_lite_set_double(graph.get(), kind, record.owner_id, key, value);
         } else if (record.value_kind == 2) {
-            status = graph_lite_set_bool(graph, kind, record.owner_id, key, record.value_slot != 0);
+            status = graph_lite_set_bool(graph.get(), kind, record.owner_id, key,
+                                         record.value_slot != 0);
         } else {
             status =
-                graph_lite_set_string(graph, kind, record.owner_id, key,
+                graph_lite_set_string(graph.get(), kind, record.owner_id, key,
                                       reinterpret_cast<const char*>(
                                           bytes.data() + static_cast<size_t>(record.value_slot)));
         }
-        if (status != GRAPH_LITE_OK) {
-            graph_lite_graph_destroy(graph);
+        if (status != GRAPH_LITE_OK)
             return fail(status, record.key_offset, error_offset, size);
-        }
     }
 
     graph->store.reserve_ids(next_node, next_edge);
-    *out = graph;
+    *out = graph.release(); // published: nothing below can fail
     return fail(GRAPH_LITE_OK, 0, error_offset, size);
 }
 

@@ -29,7 +29,13 @@ set(GRAPH_LITE_VERSION_PATCH 0)
 # is what is constrained, not the implementation language.
 add_library(graph-lite SHARED
     src/version.cpp
+    src/id_rank.cpp
+    src/intern.cpp
+    src/base_segment.cpp
+    src/delta.cpp
+    src/columns.cpp
     src/store.cpp
+    src/store_compact.cpp
     src/graph.cpp
     src/model.cpp
     src/cursor.cpp

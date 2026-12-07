@@ -6,8 +6,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 struct graph_lite_traversal {
@@ -18,10 +16,8 @@ struct graph_lite_traversal {
 
 namespace {
 
-struct Work {
-    graph_lite_id id;
-    uint64_t depth;
-};
+using graph_lite::internal::kNoIndex;
+using graph_lite::internal::Store;
 
 bool valid_order(graph_lite_walk_order order) {
     return order == GRAPH_LITE_WALK_BREADTH_FIRST || order == GRAPH_LITE_WALK_DEPTH_FIRST;
@@ -40,24 +36,77 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
+// One bit per dense node slot.
+class NodeSet {
+public:
+    explicit NodeSet(uint32_t slots) : words_((static_cast<size_t>(slots) + 63) / 64, 0) {}
+
+    bool contains(uint32_t node) const noexcept { return (words_[node / 64] >> (node % 64)) & 1U; }
+
+    void insert(uint32_t node) noexcept { words_[node / 64] |= uint64_t{1} << (node % 64); }
+
+private:
+    std::vector<uint64_t> words_;
+};
+
+// Tag filters resolved to codes once per walk. A filter on a tag no entity
+// ever carried admits nothing: kNoIndex matches no stored code.
+struct Filter {
+    bool on_node;
+    uint32_t node_code;
+    bool on_edge;
+    uint32_t edge_code;
+
+    Filter(const Store& store, int filter_node_tag, graph_lite_tag node_tag, int filter_edge_tag,
+           graph_lite_tag edge_tag) noexcept
+        : on_node(filter_node_tag != 0), node_code(store.find_node_tag(node_tag)),
+          on_edge(filter_edge_tag != 0), edge_code(store.find_edge_tag(edge_tag)) {}
+
+    bool admits_edge(const Store& store, uint32_t edge) const noexcept {
+        return !on_edge || store.edge_tag_code(edge) == edge_code;
+    }
+
+    bool admits_node(const Store& store, uint32_t node) const noexcept {
+        return !on_node || store.node_tag_code(node) == node_code;
+    }
+};
+
+// Visit the live edges of node in ascending edge-id order — the order every
+// walk below is defined by (docs/graph-lite/traversal.md).
+template <typename Fn>
+void for_each_step(const Store& store, uint32_t node, bool reverse, Fn&& fn) {
+    if (reverse)
+        store.for_each_adjacent<false>(node, fn);
+    else
+        store.for_each_adjacent<true>(node, fn);
+}
+
+struct Work {
+    uint32_t node;
+    uint64_t depth;
+};
+
 graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
                              graph_lite_walk_order order, graph_lite_walk_direction direction,
-                             int filter_node_tag, graph_lite_tag node_tag, int filter_edge_tag,
-                             graph_lite_tag edge_tag, uint64_t max_depth, uint64_t max_results,
+                             const Filter& filter, uint64_t max_depth, uint64_t max_results,
                              graph_lite_traversal& traversal) {
-    if (!graph.store.has_node(start))
+    const Store& store = graph.store;
+    const uint32_t origin = store.node_dense(start);
+    if (origin == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
 
-    std::unordered_set<graph_lite_id> discovered;
-    std::unordered_set<graph_lite_id> depth_blocked;
+    NodeSet discovered(store.node_slots());
+    NodeSet depth_blocked(store.node_slots());
+    std::vector<uint32_t> blocked;
     std::vector<Work> work;
-    discovered.insert(start);
+    discovered.insert(origin);
     if (max_results == 0) {
         traversal.partial = true;
         return GRAPH_LITE_OK;
     }
-    work.push_back({start, 0});
+    work.push_back({origin, 0});
     uint64_t admitted = 1;
+    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
 
     size_t next = 0;
     while (order == GRAPH_LITE_WALK_BREADTH_FIRST ? next < work.size() : !work.empty()) {
@@ -68,53 +117,29 @@ graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
             current = work.back();
             work.pop_back();
         }
-        traversal.ids.push_back(current.id);
+        traversal.ids.push_back(store.node_id_at(current.node));
 
-        const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
-        uint64_t edge_count = 0;
-        graph_lite_status status =
-            reverse ? graph.store.in_edge_ids(current.id, nullptr, 0, &edge_count)
-                    : graph.store.out_edge_ids(current.id, nullptr, 0, &edge_count);
-        if (status != GRAPH_LITE_OK && status != GRAPH_LITE_ERR_BUFFER_TOO_SMALL)
-            return status;
-        std::vector<graph_lite_id> edges(edge_count);
-        status = reverse
-                     ? graph.store.in_edge_ids(current.id, edges.data(), edge_count, &edge_count)
-                     : graph.store.out_edge_ids(current.id, edges.data(), edge_count, &edge_count);
-        if (status != GRAPH_LITE_OK)
-            return status;
-        for (const graph_lite_id edge : edges) {
-            graph_lite_id candidate = 0;
-            graph_lite_tag candidate_edge_tag = 0;
-            graph_lite_id from = 0;
-            graph_lite_id to = 0;
-            status = graph.store.edge_info(edge, &from, &to, &candidate_edge_tag);
-            if (status != GRAPH_LITE_OK)
-                return status;
-            candidate = reverse ? from : to;
-            if ((filter_edge_tag != 0 && candidate_edge_tag != edge_tag) ||
-                discovered.contains(candidate))
-                continue;
-            graph_lite_tag candidate_node_tag = 0;
-            status = graph.store.node_type(candidate, &candidate_node_tag);
-            if (status != GRAPH_LITE_OK)
-                return status;
-            if (filter_node_tag != 0 && candidate_node_tag != node_tag)
-                continue;
+        for_each_step(store, current.node, reverse, [&](uint32_t candidate, uint32_t edge) {
+            if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
+                !filter.admits_node(store, candidate))
+                return;
             if (current.depth >= max_depth) {
-                depth_blocked.insert(candidate);
-                continue;
+                if (!depth_blocked.contains(candidate)) {
+                    depth_blocked.insert(candidate);
+                    blocked.push_back(candidate);
+                }
+                return;
             }
             if (admitted >= max_results) {
                 traversal.partial = true;
-                continue;
+                return;
             }
             discovered.insert(candidate);
             ++admitted;
             work.push_back({candidate, current.depth + 1});
-        }
+        });
     }
-    for (const graph_lite_id candidate : depth_blocked)
+    for (const uint32_t candidate : blocked)
         if (!discovered.contains(candidate))
             traversal.partial = true;
     return GRAPH_LITE_OK;
@@ -122,66 +147,47 @@ graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
 
 graph_lite_status build_shortest_path(const graph_lite_graph& graph, graph_lite_id start,
                                       graph_lite_id target, graph_lite_walk_direction direction,
-                                      int filter_node_tag, graph_lite_tag node_tag,
-                                      int filter_edge_tag, graph_lite_tag edge_tag,
-                                      std::vector<graph_lite_id>& path) {
-    if (!graph.store.has_node(start) || !graph.store.has_node(target))
+                                      const Filter& filter, std::vector<graph_lite_id>& path) {
+    const Store& store = graph.store;
+    const uint32_t origin = store.node_dense(start);
+    const uint32_t goal = store.node_dense(target);
+    if (origin == kNoIndex || goal == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
-    if (start == target) {
+    if (origin == goal) {
         path.push_back(start);
         return GRAPH_LITE_OK;
     }
 
-    std::unordered_set<graph_lite_id> discovered{start};
-    std::unordered_map<graph_lite_id, graph_lite_id> parent;
-    std::vector<graph_lite_id> work{start};
-    size_t next = 0;
-    while (next < work.size()) {
-        const graph_lite_id current = work[next++];
-        uint64_t edge_count = 0;
-        const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
-        graph_lite_status status = reverse
-                                       ? graph.store.in_edge_ids(current, nullptr, 0, &edge_count)
-                                       : graph.store.out_edge_ids(current, nullptr, 0, &edge_count);
-        if (status != GRAPH_LITE_ERR_BUFFER_TOO_SMALL && status != GRAPH_LITE_OK)
-            return status;
-        std::vector<graph_lite_id> edges(edge_count);
-        status = reverse ? graph.store.in_edge_ids(current, edges.data(), edge_count, &edge_count)
-                         : graph.store.out_edge_ids(current, edges.data(), edge_count, &edge_count);
-        if (status != GRAPH_LITE_OK)
-            return status;
-        for (const graph_lite_id edge : edges) {
-            graph_lite_id from = 0;
-            graph_lite_id to = 0;
-            graph_lite_tag candidate_edge_tag = 0;
-            status = graph.store.edge_info(edge, &from, &to, &candidate_edge_tag);
-            if (status != GRAPH_LITE_OK)
-                return status;
-            const graph_lite_id candidate = reverse ? from : to;
-            if ((filter_edge_tag != 0 && candidate_edge_tag != edge_tag) ||
-                discovered.contains(candidate))
-                continue;
-            graph_lite_tag candidate_node_tag = 0;
-            status = graph.store.node_type(candidate, &candidate_node_tag);
-            if (status != GRAPH_LITE_OK)
-                return status;
-            if (filter_node_tag != 0 && candidate_node_tag != node_tag)
-                continue;
+    // Breadth-first; each queue entry remembers the entry that discovered it,
+    // so the path is read back through the queue itself.
+    struct Step {
+        uint32_t node;
+        uint32_t parent; // queue index; kNoIndex for the origin
+    };
+
+    NodeSet discovered(store.node_slots());
+    discovered.insert(origin);
+    std::vector<Step> queue{{origin, kNoIndex}};
+    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
+    bool found = false;
+    for (size_t next = 0; next < queue.size() && !found; ++next) {
+        const uint32_t current = queue[next].node;
+        for_each_step(store, current, reverse, [&](uint32_t candidate, uint32_t edge) {
+            if (found || !filter.admits_edge(store, edge) || discovered.contains(candidate) ||
+                !filter.admits_node(store, candidate))
+                return;
             discovered.insert(candidate);
-            parent.emplace(candidate, current);
-            if (candidate == target) {
-                for (graph_lite_id node = target;; node = parent.at(node)) {
-                    path.push_back(node);
-                    if (node == start)
-                        break;
-                }
-                std::reverse(path.begin(), path.end());
-                return GRAPH_LITE_OK;
-            }
-            work.push_back(candidate);
-        }
+            queue.push_back({candidate, static_cast<uint32_t>(next)});
+            found = candidate == goal;
+        });
     }
-    return GRAPH_LITE_ERR_NO_PATH;
+    if (!found)
+        return GRAPH_LITE_ERR_NO_PATH;
+    for (uint32_t at = static_cast<uint32_t>(queue.size() - 1); at != kNoIndex;
+         at = queue[at].parent)
+        path.push_back(store.node_id_at(queue[at].node));
+    std::reverse(path.begin(), path.end());
+    return GRAPH_LITE_OK;
 }
 
 graph_lite_status find_path(const graph_lite_graph* graph, graph_lite_id start,
@@ -193,9 +199,9 @@ graph_lite_status find_path(const graph_lite_graph* graph, graph_lite_id start,
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
         std::vector<graph_lite_id> path;
+        const Filter filter(graph->store, filter_node_tag, node_tag, filter_edge_tag, edge_tag);
         const graph_lite_status status =
-            build_shortest_path(*graph, start, target, direction, filter_node_tag, node_tag,
-                                filter_edge_tag, edge_tag, path);
+            build_shortest_path(*graph, start, target, direction, filter, path);
         if (status == GRAPH_LITE_ERR_NO_PATH) {
             *out_count = 0;
             return status;
@@ -226,9 +232,9 @@ graph_lite_status graph_lite_traversal_open(const graph_lite_graph* graph, graph
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
         auto traversal = std::make_unique<graph_lite_traversal>();
+        const Filter filter(graph->store, filter_node_tag, node_tag, filter_edge_tag, edge_tag);
         const graph_lite_status status =
-            build_walk(*graph, start, order, direction, filter_node_tag, node_tag, filter_edge_tag,
-                       edge_tag, max_depth, max_results, *traversal);
+            build_walk(*graph, start, order, direction, filter, max_depth, max_results, *traversal);
         if (status != GRAPH_LITE_OK)
             return status;
         *out = traversal.release();

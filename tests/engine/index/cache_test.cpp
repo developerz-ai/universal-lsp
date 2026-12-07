@@ -157,14 +157,14 @@ TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {
     const fs::path root = dir.path() / "ws";
     fs::create_directories(root);
     fs::create_directory_symlink(root, dir.path() / "link");
-    const cache::CacheEnv env{(dir.path() / "xdg").string(), "/home/nobody", std::nullopt};
+    const cache::CacheEnv env{(dir.path() / "xdg").string(), "/home/someone", std::nullopt};
     const auto a = cache::cache_dir_for(root, env);
     EXPECT_EQ(a, cache::cache_dir_for(dir.path() / "link", env)); // one realpath, one cache
     EXPECT_EQ(a.parent_path(), dir.path() / "xdg" / "ulsp");
     EXPECT_EQ(a.filename().string().size(), 16U);
-    const cache::CacheEnv home_only{std::nullopt, "/home/nobody", std::nullopt};
+    const cache::CacheEnv home_only{std::nullopt, "/home/someone", std::nullopt};
     EXPECT_EQ(cache::cache_dir_for(root, home_only).parent_path(),
-              fs::path("/home/nobody/.cache/ulsp"));
+              fs::path("/home/someone/.cache/ulsp"));
     EXPECT_THROW(cache::cache_base({}), core::ConfigError);
 }
 

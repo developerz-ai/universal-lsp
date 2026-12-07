@@ -45,6 +45,12 @@ case "$cmd" in
     cmake --build --preset dev --target "$target"
     exec "./build/dev/$target"
     ;;
+  tidy)
+    # clang-tidy, in parallel: what the change reaches (the default) or --all.
+    cmake --preset dev >/dev/null
+    cmake --build build/dev --target ulsp_generated >/dev/null
+    exec bun run scripts/tidy.ts "$@"
+    ;;
   build-times)
     exec bun run scripts/build-times.ts "$@"
     ;;
@@ -58,7 +64,7 @@ case "$cmd" in
     exec bun run scripts/help.ts
     ;;
   *)
-    echo "usage: bin/dev [build|test|asan|tsan|bench|golden|run|build-times|clean|doctor|help]" >&2
+    echo "usage: bin/dev [build|test|asan|tsan|bench|golden|run|tidy|build-times|clean|doctor|help]" >&2
     exit 2
     ;;
 esac

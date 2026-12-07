@@ -1,0 +1,307 @@
+// The daemon at rest (docs/engine/daemon.md, "Resource footprint"): freshly
+// started, and again after its last workspace is evicted, it is one thread
+// blocked in the kernel — no pool, no host thread, no watch, no periodic
+// timer — with a small heap. And under socket activation it exits when idle
+// without giving up the socket, so the manager starts it on the next connect.
+//
+// Wake-ups are measured over a real quiet window: there is no clock to
+// inject, because what is measured is whether the process wakes at all.
+#include "daemon_fixture.hpp"
+#include "engine/daemon/activation.hpp"
+#include "engine/daemon/footprint.hpp"
+
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+#include <array>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <sstream>
+#include <vector>
+
+namespace {
+
+using namespace ulsp;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+using test::field;
+
+/// Long enough that a 1 s maintenance tick or a 100 ms host tick would show.
+constexpr auto quiet_window = 10s;
+constexpr std::uint64_t anon_budget = std::uint64_t{8} << 20;
+/// The I/O thread — plus, under ThreadSanitizer, the runtime's own background
+/// thread, started with the process's first thread and never stopped.
+#if defined(__SANITIZE_THREAD__)
+constexpr std::size_t rest_threads = 2;
+#else
+constexpr std::size_t rest_threads = 1;
+#endif
+
+bool at_rest(const std::string& stats) {
+    const std::string threads = test::field(stats, "threads");
+    return test::field(stats, "at_rest") == "true" && !threads.empty() &&
+           std::stoul(threads) <= rest_threads;
+}
+
+fs::path proc(pid_t pid) {
+    return fs::path("/proc") / std::to_string(pid);
+}
+
+/// utime + stime, in clock ticks.
+std::uint64_t cpu_ticks(pid_t pid) {
+    std::ifstream stat(proc(pid) / "stat");
+    std::string text((std::istreambuf_iterator<char>(stat)), std::istreambuf_iterator<char>());
+    std::istringstream rest(text.substr(text.rfind(')') + 2)); // comm may hold spaces
+    std::vector<std::string> fields((std::istream_iterator<std::string>(rest)),
+                                    std::istream_iterator<std::string>());
+    return std::stoull(fields.at(11)) + std::stoull(fields.at(12)); // fields 14 and 15
+}
+
+/// Open descriptors whose target names `kind` (e.g. "inotify").
+std::size_t descriptors(pid_t pid, const std::string& kind) {
+    std::size_t n = 0;
+    std::error_code ec;
+    for (const auto& fd : fs::directory_iterator(proc(pid) / "fd", ec)) {
+        if (fs::read_symlink(fd.path(), ec).string().find(kind) != std::string::npos) {
+            ++n;
+        }
+    }
+    return n;
+}
+
+/// Mappings of files under `dir` (the cache: an evicted workspace unmaps it).
+std::size_t mappings_under(pid_t pid, const fs::path& dir) {
+    std::ifstream maps(proc(pid) / "maps");
+    std::size_t n = 0;
+    for (std::string line; std::getline(maps, line);) {
+        n += line.find(dir.string()) != std::string::npos ? 1U : 0U;
+    }
+    return n;
+}
+
+void quiet() {
+    ::poll(nullptr, 0, static_cast<int>(std::chrono::milliseconds(quiet_window).count()));
+}
+
+class DaemonIdleTest : public test::DaemonWorld {
+protected:
+    std::string stats() const {
+        const auto p = ulsp({"daemon", "stats"}, home());
+        std::string text;
+        while (const auto line = p->read_line(10s)) {
+            text += *line + "\n";
+        }
+        p->wait();
+        return text;
+    }
+
+    /// The footprint over a quiet window, held to the at-rest budget.
+    void expect_at_rest(pid_t pid, const std::string& when) const {
+        const auto before = daemon::read_footprint(proc(pid));
+        const std::uint64_t cpu_before = cpu_ticks(pid);
+        ASSERT_TRUE(before) << when;
+        quiet();
+        const auto after = daemon::read_footprint(proc(pid));
+        ASSERT_TRUE(after) << when << ": the daemon died";
+        EXPECT_LE(after->threads, rest_threads) << when << ": only the I/O thread";
+#if !defined(__SANITIZE_THREAD__) // TSan's runtime thread wakes every 100 ms by itself
+        EXPECT_LE(after->context_switches - before->context_switches, 1U)
+            << when << ": woke up while idle";
+        EXPECT_EQ(cpu_ticks(pid), cpu_before) << when << ": used CPU while idle";
+#else
+        (void)cpu_before;
+#endif
+        EXPECT_EQ(descriptors(pid, "inotify"), 0U) << when << ": a watch outlived its workspace";
+        EXPECT_EQ(mappings_under(pid, cache()), 0U) << when << ": a cache file is still mapped";
+#if !ULSP_TEST_SANITIZED // a sanitizer's shadow memory is anonymous RSS of its own
+        EXPECT_LE(after->anon_rss, anon_budget) << when;
+#endif
+        RecordProperty(when + "_anon_kib", std::to_string(after->anon_rss / 1024));
+        RecordProperty(when + "_mapped_kib", std::to_string(after->mapped_rss / 1024));
+        RecordProperty(when + "_threads", std::to_string(after->threads));
+        RecordProperty(when + "_wakeups",
+                       std::to_string(after->context_switches - before->context_switches));
+    }
+};
+
+TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmallHeap) {
+    extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
+    extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "0"; // never: stays up to be measured
+    test::make_chain_repo(repo("a"), "alpha", 300);
+    auto daemon_process = ulsp({"daemon", "run"}, home());
+    ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
+    const pid_t pid = daemon_process->pid();
+    ASSERT_TRUE(test::wait_until([&] { return field(stats(), "at_rest") == "true"; }));
+    expect_at_rest(pid, "fresh");
+
+    {
+        auto session = mcp(repo("a"));
+        EXPECT_EQ(field(session.client->tool("settle"), "settled"), "true");
+        EXPECT_NE(session.client->tool("search", R"({"query":"alphaFn7"})").find("alphaFn7"),
+                  std::string::npos);
+        const std::string busy = stats();
+        EXPECT_EQ(field(busy, "workspaces_loaded"), "1") << busy;
+        EXPECT_NE(field(busy, "interactive_threads"), "0") << busy;
+        session.process->close_input();
+        EXPECT_EQ(session.process->wait(), 0);
+    }
+    ASSERT_TRUE(test::wait_until([&] { return at_rest(stats()); })) << stats();
+    expect_at_rest(pid, "evicted");
+    EXPECT_TRUE(alive(pid)) << "idle exit 0: never";
+
+    // Known gap, pinned (8.5 MiB measured with 4 workers, ~17 MiB with 16):
+    // every language a workspace parsed leaves its compiled tree-sitter queries
+    // in the process-wide LanguageRegistry::builtin() (analysis/), allocated on
+    // whichever worker parsed first, so they also pin that worker's heap pages
+    // after it exits. The fix is a droppable query cache there; then this bound
+    // becomes `anon_budget`.
+    const fs::path poly = repo("poly");
+    const std::vector<std::pair<std::string, std::string>> files{
+        {"a.c", "int c1(void) { return 1; }\n"},    {"b.cpp", "int cc1() { return 1; }\n"},
+        {"c.js", "function js1() { return 1; }\n"}, {"d.ts", "function ts1() { return 1; }\n"},
+        {"e.tsx", "const T = () => <div/>;\n"},     {"f.py", "def py1():\n    return 1\n"},
+        {"g.lua", "local function l1() end\n"},     {"h.rb", "def rb1\n  1\nend\n"},
+        {"i.rs", "fn rs1() -> i32 { 1 }\n"},        {"j.go", "package p\nfunc go1() {}\n"},
+        {"K.java", "class K { void j1() {} }\n"},   {"l.json", "{\"a\": 1}\n"},
+        {"m.sh", "sh1() {\n  echo 1\n}\n"},         {"n.md", "# Title\n"}};
+    for (const auto& [name, text] : files) {
+        test::write_file(poly / name, text);
+    }
+    {
+        auto session = mcp(poly);
+        EXPECT_EQ(field(session.client->tool("settle"), "settled"), "true");
+        session.process->close_input();
+        EXPECT_EQ(session.process->wait(), 0);
+    }
+    ASSERT_TRUE(test::wait_until([&] { return at_rest(stats()); }));
+    const auto every_language = daemon::read_footprint(proc(pid));
+    ASSERT_TRUE(every_language);
+#if !ULSP_TEST_SANITIZED
+    EXPECT_LE(every_language->anon_rss, std::uint64_t{12} << 20);
+#endif
+    RecordProperty("every_language_anon_kib", std::to_string(every_language->anon_rss / 1024));
+}
+
+/// A listening socket at `path`, as systemd's ulsp.socket would hold it.
+int listen_at(const fs::path& path) {
+    fs::create_directories(path.parent_path());
+    fs::permissions(path.parent_path(), fs::perms::owner_all);
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
+    EXPECT_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+    EXPECT_EQ(::listen(fd, 16), 0);
+    return fd;
+}
+
+/// A datagram socket at `path`, as systemd's $NOTIFY_SOCKET.
+int notify_at(const fs::path& path) {
+    const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    sockaddr_un address{};
+    address.sun_family = AF_UNIX;
+    path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
+    EXPECT_EQ(::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+    return fd;
+}
+
+std::vector<std::string> notifications(int fd) {
+    std::vector<std::string> out;
+    std::array<char, 256> buffer{};
+    for (ssize_t n = 0; (n = ::recv(fd, buffer.data(), buffer.size(), MSG_DONTWAIT)) > 0;) {
+        out.emplace_back(buffer.data(), static_cast<std::size_t>(n));
+    }
+    return out;
+}
+
+/// `ulsp daemon run` the way systemd starts it: the socket on fd 3,
+/// LISTEN_PID naming the child itself, LISTEN_FDS=1.
+pid_t start_activated(int listener, const std::map<std::string, std::string>& env) {
+    std::vector<std::string> flat;
+    for (const auto& [k, v] : env) {
+        flat.push_back(k + "=" + v);
+    }
+    flat.emplace_back("LISTEN_FDS=1");
+    std::string pid_var = "LISTEN_PID=" + std::string(24, '\0'); // filled in the child
+    std::vector<char*> envp;
+    for (auto& s : flat) {
+        envp.push_back(s.data());
+    }
+    envp.push_back(pid_var.data());
+    envp.push_back(nullptr);
+    std::string exe = ULSP_BINARY;
+    std::string daemon = "daemon";
+    std::string run = "run";
+    std::array<char*, 4> argv{exe.data(), daemon.data(), run.data(), nullptr};
+    const pid_t child = ::fork();
+    if (child == 0) {
+        // Async-signal-safe only: dup2, getpid, digits by hand, execve.
+        ::dup2(listener, daemon::listen_fds_start); // dup2 clears close-on-exec
+        char* digits = pid_var.data() + std::strlen("LISTEN_PID=");
+        char reversed[24];
+        int n = 0;
+        for (pid_t p = ::getpid(); p > 0; p /= 10) {
+            reversed[n++] = static_cast<char>('0' + p % 10);
+        }
+        while (n > 0) {
+            *digits++ = reversed[--n];
+        }
+        const int null = ::open("/dev/null", O_RDWR);
+        ::dup2(null, 0);
+        ::dup2(null, 1);
+        ::execve(argv[0], argv.data(), envp.data());
+        ::_exit(127);
+    }
+    return child;
+}
+
+int exit_status(pid_t pid) {
+    int status = 0;
+    ::waitpid(pid, &status, 0);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+TEST_F(DaemonIdleTest, SocketActivatedTheDaemonExitsWhenIdleAndTheSocketOutlivesIt) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    const int listener = listen_at(socket());
+    ASSERT_GT(listener, 2);
+    const fs::path notify_path = runtime_ / "notify";
+    const int notify = notify_at(notify_path);
+    auto env = this->env();
+    env["ULSP_WORKSPACE_GRACE_MS"] = "50";
+    env["ULSP_DAEMON_IDLE_EXIT_MS"] = "200";
+    env["NOTIFY_SOCKET"] = notify_path.string();
+    env["PATH"] = "/usr/bin:/bin";
+
+    for (int start = 0; start < 2; ++start) { // the second start is systemd's restart
+        const pid_t pid = start_activated(listener, env);
+        {
+            auto session = mcp(repo("a")); // the shim connects; nothing is spawned
+            const std::string status = session.client->tool("status");
+            EXPECT_EQ(field(status, "pid"), std::to_string(pid)) << "the activated daemon serves";
+            session.process->close_input();
+            EXPECT_EQ(session.process->wait(), 0);
+        }
+        EXPECT_EQ(exit_status(pid), 0) << "idle: exits by itself, status 0 (no restart loop)";
+        EXPECT_TRUE(fs::is_socket(socket())) << "the manager's socket is never unlinked";
+        EXPECT_EQ(notifications(notify), (std::vector<std::string>{"READY=1", "STOPPING=1"}));
+    }
+    ::close(listener);
+    ::close(notify);
+    fs::remove(socket());
+}
+
+TEST_F(DaemonIdleTest, AnActivatedSocketBoundElsewhereIsRefusedAtStart) {
+    const int listener = listen_at(runtime_ / "elsewhere" / "x.sock");
+    auto env = this->env();
+    env["PATH"] = "/usr/bin:/bin";
+    const pid_t pid = start_activated(listener, env);
+    EXPECT_EQ(exit_status(pid), 2) << "a ConfigError: the shim could never reach it";
+    EXPECT_FALSE(fs::exists(socket()));
+    ::close(listener);
+}
+
+} // namespace

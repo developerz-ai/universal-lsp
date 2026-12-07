@@ -75,11 +75,13 @@ serves one session over stdio and exits on EOF or parent death.
 
 ## Serving
 
-| Command                        | Does                                                                                                |
-| ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `ulsp serve --lsp\|--mcp`      | The shim: through the shared per-user daemon, spawned on first use ([daemon.md](daemon.md)).        |
-| `ulsp serve --mcp --no-daemon` | Runner mode: the engine in this process; exits on stdin EOF or parent death; writes only the cache. |
-| `ulsp daemon status` / `stop`  | Every workspace the daemon serves (exit 1 when none runs) / drain and exit.                         |
+| Command                                                                  | Does                                                                                                |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `ulsp serve --lsp\|--mcp`                                                | The shim: through the shared per-user daemon, spawned on first use ([daemon.md](daemon.md)).        |
+| `ulsp serve --mcp --no-daemon`                                           | Runner mode: the engine in this process; exits on stdin EOF or parent death; writes only the cache. |
+| `ulsp daemon status` / `stop`                                            | Every workspace the daemon serves (exit 1 when none runs) / drain and exit.                         |
+| `ulsp daemon stats`                                                      | Threads, anon/mapped RSS, context switches, sessions, loaded workspaces, at rest or not.            |
+| `ulsp service install\|uninstall\|status [--dry-run] [--memory-high 4G]` | Writes / removes the systemd (launchd) user units; prints the `systemctl` command, never runs it.   |
 
 Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
-`ULSP_DAEMON_IDLE_EXIT_MS`. A malformed value is exit 2, never a silent default.
+`ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit). A malformed value is exit 2, never a silent default.

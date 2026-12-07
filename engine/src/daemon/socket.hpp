@@ -40,7 +40,11 @@ class Listener {
 public:
     /// Removes a stale socket file first: the caller holds the instance lock,
     /// so whatever is at `path` belongs to a dead daemon. Throws IoError.
-    Listener(asio::io_context& io, const std::filesystem::path& path);
+    /// `inherited`: a listening socket a service manager bound at `path`
+    /// (activation.hpp) — adopted as is, and never unlinked: it is the
+    /// manager's, and outlives this process.
+    Listener(asio::io_context& io, const std::filesystem::path& path,
+             std::optional<int> inherited = std::nullopt);
     ~Listener();
     Listener(const Listener&) = delete;
     Listener& operator=(const Listener&) = delete;
@@ -50,7 +54,8 @@ public:
     /// Accepts connections until `close`; `on_accept` gets each one's descriptor.
     void start(std::function<void(int fd)> on_accept);
 
-    /// Stops accepting and unlinks the socket file if it is still ours.
+    /// Stops accepting and unlinks the socket file if it is still ours (never
+    /// an inherited one's).
     void close();
 
 private:

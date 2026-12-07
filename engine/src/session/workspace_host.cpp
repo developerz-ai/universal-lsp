@@ -92,13 +92,29 @@ WorkspaceHost::WorkspaceHost(fs::path root, HostOptions options)
     status_.root = root_.string();
     status_.cache_dir = cache_dir_.string();
     touch();
-    thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
 }
 
 WorkspaceHost::~WorkspaceHost() {
     thread_.request_stop();
     queue_cv_.notify_all();
-    thread_.join();
+    if (thread_.joinable()) {
+        thread_.join();
+    }
+}
+
+bool WorkspaceHost::has_thread() const {
+    const std::scoped_lock lock(queue_mutex_);
+    return thread_.joinable();
+}
+
+void WorkspaceHost::reap(bool wait) {
+    std::unique_lock lock(queue_mutex_);
+    if (wait) {
+        queue_cv_.wait(lock, [this] { return !running_ || loaded(); });
+    }
+    if (!running_ && thread_.joinable()) {
+        thread_.join(); // it returned from run() and takes the lock no more
+    }
 }
 
 void WorkspaceHost::log(core::LogLevel level, const std::string& message) const {
@@ -149,6 +165,13 @@ auto WorkspaceHost::post(F fn)
                 promise->set_exception(std::current_exception());
             }
         });
+        if (!running_) {
+            if (thread_.joinable()) {
+                thread_.join(); // the previous one exited by itself
+            }
+            running_ = true;
+            thread_ = std::jthread([this](const std::stop_token& stop) { run(stop); });
+        }
     }
     queue_cv_.notify_all();
     return future;
@@ -214,6 +237,11 @@ void WorkspaceHost::run(const std::stop_token& stop) {
         Task task;
         {
             std::unique_lock lock(queue_mutex_);
+            if (queue_.empty() && !loaded_) {
+                running_ = false; // nothing loaded, nothing asked: no thread at rest
+                queue_cv_.notify_all();
+                return;
+            }
             if (queue_.empty()) {
                 lock.unlock();
                 if (background_step()) {

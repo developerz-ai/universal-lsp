@@ -4,6 +4,8 @@
 #include "daemon/shim.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cli/cli.hpp"
+#include "engine/daemon/activation.hpp"
+#include "engine/daemon/service.hpp"
 #include "engine/runner/command_line.hpp"
 #include "engine/session/front_end.hpp"
 
@@ -70,6 +72,7 @@ int run_daemon() {
     DaemonConfig config;
     config.paths = daemon_paths_from_environment();
     cache::ensure_private_dir(config.paths.dir);
+    config.inherited_socket = activated_socket(config.paths.socket);
     const fs::path log_dir = cache::cache_base(cache::cache_env_from_environment());
     cache::ensure_private_dir(log_dir);
     core::LogConfig log_config;
@@ -81,9 +84,8 @@ int run_daemon() {
         return 0;
     }
     config.registry = registry_options(clock, log);
-    config.idle_exit = duration_from_env("ULSP_DAEMON_IDLE_EXIT_MS",
-                                         std::getenv("ULSP_DAEMON_IDLE_EXIT_MS"), config.idle_exit);
-    config.maintenance = std::min(config.maintenance, config.idle_exit);
+    config.idle_exit = idle_exit_from_env(std::getenv("ULSP_DAEMON_IDLE_EXIT_MS"));
+    config.maintenance = std::min(config.maintenance, config.registry.grace);
     return serve_daemon(std::move(config), std::move(*instance), log, clock);
 }
 
@@ -91,10 +93,10 @@ int run_daemon_command(std::span<const std::string_view> args) {
     if (args.size() == 1 && args[0] == "run") {
         return run_daemon();
     }
-    if (args.size() == 1 && (args[0] == "status" || args[0] == "stop")) {
+    if (args.size() == 1 && (args[0] == "status" || args[0] == "stats" || args[0] == "stop")) {
         return run_control(args[0], std::cout);
     }
-    std::cerr << "usage: ulsp daemon status|stop\n";
+    std::cerr << "usage: ulsp daemon run|status|stats|stop\n";
     return 2;
 }
 
@@ -117,10 +119,20 @@ std::chrono::milliseconds duration_from_env(const char* name, const char* value,
     return std::chrono::milliseconds{ms};
 }
 
+std::chrono::milliseconds idle_exit_from_env(const char* value) {
+    if (value != nullptr && std::string_view(value) == "0") {
+        return std::chrono::milliseconds{0};
+    }
+    return duration_from_env("ULSP_DAEMON_IDLE_EXIT_MS", value, default_idle_exit);
+}
+
 int run_main(std::span<const std::string_view> args) {
     try {
         if (!args.empty() && args[0] == "daemon") {
             return run_daemon_command(args.subspan(1));
+        }
+        if (!args.empty() && args[0] == "service") {
+            return run_service_command(args.subspan(1), std::cout);
         }
         if (args.empty() || args[0] != "serve") {
             return cli::run_main(args);

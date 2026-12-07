@@ -147,6 +147,40 @@ TEST_F(RegistryTest, AWorkspaceWithNoSessionIsEvictedAfterTheGracePeriod) {
     EXPECT_EQ(registry.hosts().size(), 1U) << "evicted, still listed by status";
 }
 
+#if defined(__linux__)
+std::size_t live_threads() {
+    std::size_t n = 0;
+    for (const auto& entry : fs::directory_iterator("/proc/self/task")) {
+        (void)entry;
+        ++n;
+    }
+    return n;
+}
+
+TEST_F(RegistryTest, AWorkspaceHoldsThreadsOnlyWhileLoaded) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    std::thread([] {}).join(); // a sanitizer runtime's own thread, if any, starts now
+    const std::size_t before = live_threads();
+    session::WorkspaceRegistry registry(options());
+    {
+        const session::Lease lease = registry.acquire(repo("a"));
+        EXPECT_EQ(live_threads(), before) << "cold: nothing runs until a request";
+        ASSERT_TRUE(lease.host().settle({}, deadline).snapshot);
+        EXPECT_GT(live_threads(), before) << "loaded: the host thread and its pool";
+    }
+    clock_.advance(registry.options().grace + 1s);
+    EXPECT_EQ(registry.tick(true), 1U);
+    EXPECT_TRUE(registry.idle());
+    // Joined, but the kernel lists an exiting thread a moment past its join.
+    EXPECT_TRUE(test::wait_until([&] { return live_threads() == before; }))
+        << "evicted: host thread and pool joined; " << live_threads() << " vs " << before;
+
+    const session::Lease again = registry.acquire(repo("a"));
+    ASSERT_TRUE(again.host().settle({}, deadline).snapshot) << "a request restarts it";
+    EXPECT_GT(live_threads(), before);
+}
+#endif
+
 TEST_F(RegistryTest, OneWriterPerCacheDirectoryReadersReloadAndTakeOver) {
     test::make_chain_repo(repo("a"), "alpha", 30);
     auto writer_registry = std::make_unique<session::WorkspaceRegistry>(options());

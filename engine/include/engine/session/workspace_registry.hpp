@@ -74,14 +74,15 @@ public:
     /// Every host, sorted by root.
     std::vector<std::shared_ptr<WorkspaceHost>> hosts() const;
 
-    /// Evicts what outlived its grace period, then what the budget cannot
-    /// hold. Returns the evictions it started; `wait` blocks until they are done.
+    /// Joins host threads that exited, evicts what outlived its grace period,
+    /// then what the budget cannot hold. Returns the evictions it started;
+    /// `wait` blocks until they are done and their threads joined.
     std::size_t tick(bool wait = false);
 
     /// Sessions attached over all workspaces.
     std::size_t sessions() const;
 
-    /// No session attached and nothing loaded: the process could exit.
+    /// No session attached, nothing loaded, no host thread: the process could exit.
     bool idle() const;
 
     const RegistryOptions& options() const noexcept { return options_; }

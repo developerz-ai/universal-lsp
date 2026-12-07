@@ -60,7 +60,8 @@ struct Listener::Impl {
     HANDLE pipe = INVALID_HANDLE_VALUE;
 };
 
-Listener::Listener(asio::io_context& /*io*/, const fs::path& path) : impl_(new Impl) {
+Listener::Listener(asio::io_context& /*io*/, const fs::path& path, std::optional<int> /*inherited*/)
+    : impl_(new Impl) {
     impl_->pipe = owner_only_pipe(L"\\\\.\\pipe\\ulsp-" + path.stem().wstring());
     ::CloseHandle(impl_->pipe);
     impl_->pipe = INVALID_HANDLE_VALUE;
@@ -161,6 +162,7 @@ FileLock::~FileLock() {
 struct Listener::Impl {
     asio::local::stream_protocol::acceptor acceptor;
     fs::path path;
+    /// 0: not ours to unlink (inherited).
     ino_t inode = 0;
     std::function<void(int)> on_accept;
 
@@ -178,11 +180,21 @@ struct Listener::Impl {
     }
 };
 
-Listener::Listener(asio::io_context& io, const fs::path& path) : impl_(new Impl(io)) {
+Listener::Listener(asio::io_context& io, const fs::path& path, std::optional<int> inherited)
+    : impl_(new Impl(io)) {
     (void)address_of(path); // length check, with the fix in the message
-    std::error_code ec;
-    fs::remove(path, ec);
     impl_->path = path;
+    std::error_code ec;
+    if (inherited) {
+        impl_->acceptor.assign(asio::local::stream_protocol(), *inherited, ec);
+        if (ec) {
+            throw core::IoError("daemon::Listener",
+                                "cannot adopt the inherited socket: " + ec.message(),
+                                "check the service manager's socket unit");
+        }
+        return;
+    }
+    fs::remove(path, ec);
     const asio::local::stream_protocol::endpoint endpoint(path.string());
     impl_->acceptor.open(endpoint.protocol());
     impl_->acceptor.bind(endpoint, ec);
@@ -224,7 +236,7 @@ void Listener::close() {
     struct stat st {};
 
     // A successor may already listen at the same path: unlink only our own file.
-    if (::stat(impl_->path.c_str(), &st) == 0 && st.st_ino == impl_->inode) {
+    if (impl_->inode != 0 && ::stat(impl_->path.c_str(), &st) == 0 && st.st_ino == impl_->inode) {
         fs::remove(impl_->path, ignored);
     }
 }

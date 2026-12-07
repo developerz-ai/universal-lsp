@@ -1,6 +1,7 @@
 #include "engine/core/thread_pool.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <charconv>
 #include <chrono>
 #include <cstdlib>
@@ -14,6 +15,9 @@
 #else
 #include <sys/resource.h>
 #include <unistd.h>
+#endif
+#if defined(__linux__)
+#include <sys/syscall.h>
 #endif
 
 namespace ulsp::core {
@@ -54,15 +58,31 @@ void complete_cancelled(std::deque<QueuedTask>& tasks) {
 
 namespace {
 
-/// Nice value of a background thread: well below interactive (0), not idle-only.
+/// Nice steps a background thread runs below the thread that created it.
 constexpr int background_nice = 10;
 
+#if defined(__linux__)
+constexpr int max_nice = 19;
+// <linux/ioprio.h>: (class << 13) | level; class 2 is best effort, 7 its lowest.
+constexpr long ioprio_who_process = 1;
+constexpr long ioprio_best_effort_lowest = (2L << 13) | 7;
+#endif
+
 /// Best effort (see Priority): a refusal leaves the thread at normal priority.
+/// Lower, never starved: no SCHED_IDLE and no idle I/O class, because the
+/// background pool also runs the demand indexing a waiting request needs
+/// (session/demand.hpp) — under a build on every core those would never run.
 void lower_this_thread() noexcept {
 #if defined(__linux__)
-    ::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), background_nice);
+    const auto tid = static_cast<id_t>(::gettid());
+    errno = 0;
+    const int nice = ::getpriority(PRIO_PROCESS, tid);
+    if (errno == 0) {
+        ::setpriority(PRIO_PROCESS, tid, std::min(nice + background_nice, max_nice));
+    }
+    ::syscall(SYS_ioprio_set, ioprio_who_process, tid, ioprio_best_effort_lowest);
 #elif defined(__APPLE__)
-    ::setpriority(PRIO_DARWIN_THREAD, 0, PRIO_DARWIN_BG);
+    ::setpriority(PRIO_DARWIN_THREAD, 0, PRIO_DARWIN_BG); // CPU and I/O both throttled
 #elif defined(_WIN32)
     ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 #endif

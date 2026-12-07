@@ -1,0 +1,96 @@
+plan: 101-finish-engine-replace-codegraph
+title: Finish the engine, QA it, replace codegraph
+status: not_started
+created_by: sebi
+worked_by: ""
+owner: sebi
+percent: 0
+current_focus: "M0 — 01 ADRs, 06 vendoring, 07 runtime core, 25 dev-exp, 24 CI speed"
+milestones:
+  - { id: M0, name: Ground, slices: [01, 06, 07, 25, 24, 23], status: not_started }
+  - { id: M1, name: graph-lite v2, slices: [02, 03, 04, 05], status: not_started }
+  - { id: M2, name: Index pipeline, slices: [08, 09, 10, 11, 12, 18, 19], status: not_started }
+  - { id: M3, name: Agent surface + dogfood, slices: [13, 14, 16, 21], status: not_started }
+  - { id: M4, name: Editors + depth, slices: [15, 16, 17, 18, 19, 20], status: not_started }
+  - { id: M5, name: Parity + cutover, slices: [21, 22, 23, 24, 26], status: not_started }
+slices:
+  - { file: 01-adrs-and-spec.md, status: not_started, percent: 0 }
+  - { file: 02-graph-lite-csr-storage.md, status: not_started, percent: 0 }
+  - { file: 03-graph-lite-format-v2.md, status: not_started, percent: 0 }
+  - { file: 04-graph-lite-concurrency-abi.md, status: not_started, percent: 0 }
+  - { file: 05-graph-lite-algorithms.md, status: not_started, percent: 0 }
+  - { file: 06-vendored-deps.md, status: not_started, percent: 0 }
+  - { file: 07-runtime-core.md, status: not_started, percent: 0 }
+  - { file: 08-workspace-walk-watch.md, status: not_started, percent: 0 }
+  - { file: 09-parsing-extraction.md, status: not_started, percent: 0 }
+  - { file: 10-resolution-graph.md, status: not_started, percent: 0 }
+  - { file: 11-symbol-index-search.md, status: not_started, percent: 0 }
+  - { file: 12-engine-cache.md, status: not_started, percent: 0 }
+  - { file: 13-mcp-server.md, status: not_started, percent: 0 }
+  - { file: 14-cli.md, status: not_started, percent: 0 }
+  - { file: 15-lsp-surface.md, status: not_started, percent: 0 }
+  - { file: 16-daemon-shim.md, status: not_started, percent: 0 }
+  - { file: 17-plugin-system.md, status: not_started, percent: 0 }
+  - file: 18-languages-deep.md
+    status: not_started
+    percent: 0
+    languages:
+      {
+        lua: not_started,
+        c: not_started,
+        typescript: not_started,
+        javascript: not_started,
+        python: not_started,
+        ruby: not_started,
+        rust: not_started,
+        cpp: not_started,
+        go: not_started,
+        java: not_started,
+        kotlin: not_started,
+        swift: not_started,
+        elixir: not_started,
+        csharp: not_started,
+        php: not_started,
+      }
+  - {
+      file: 19-languages-breadth.md,
+      status: not_started,
+      percent: 0,
+      languages_done: 0,
+      languages_target: 45,
+    }
+  - { file: 20-tier3-types.md, status: not_started, percent: 0 }
+  - file: 21-agent-power-features.md
+    status: not_started
+    percent: 0
+    features:
+      {
+        F1: not_started,
+        F2: not_started,
+        F3: not_started,
+        F4: not_started,
+        F5: not_started,
+        F6: not_started,
+        F7: not_started,
+        F8: not_started,
+        F9: not_started,
+        F10: not_started,
+        F11: not_started,
+        F12: not_started,
+        F13: not_started,
+        F14: not_started,
+        F15: not_started,
+      }
+  - { file: 22-qa-strategy.md, status: not_started, percent: 0 }
+  - { file: 23-perf-benchmarks.md, status: not_started, percent: 0 }
+  - { file: 24-ci-release-packaging.md, status: not_started, percent: 0 }
+  - { file: 25-devex-agent-config.md, status: in_progress, percent: 5 }
+  - { file: 26-dz-cutover.md, status: not_started, percent: 0 }
+evidence: []
+notes: >
+  25 is at 5%: the .claude/settings.json format hook was removed during planning at
+  the user's request. Its root cause (scripts/format.ts:27 should probe clang-format-18)
+  is still open. Batch slices into at most 5 PRs/day (overview PR batches).
+  graph-lite slices 02–05 must not use the banned vocabulary
+  (scripts/lint/graph-lite-vocabulary.ts:49-69).
+last_updated: 2026-12-07

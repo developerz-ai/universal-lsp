@@ -34,6 +34,7 @@ docs/plans/<YYYY>/<MM>/<DD>/<1NN>-<slug>/
 The plan maps 1:1 onto GitHub: the plan dir is a milestone, each slice is an
 issue, `status.yml` `evidence` holds the PRs that closed them.
 
-| Plan                                                                         | What                                                              |
-| ---------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [2026/08/22/101-repo-foundation](2026/08/22/101-repo-foundation/overview.md) | Repository, gates, CI and docs scaffolding (this one is complete) |
+| Plan                                                                                                         | What                                                                      |
+| ------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
+| [2026/08/22/101-repo-foundation](2026/08/22/101-repo-foundation/overview.md)                                 | Repository, gates, CI and docs scaffolding (this one is complete)         |
+| [2026/12/07/101-finish-engine-replace-codegraph](2026/12/07/101-finish-engine-replace-codegraph/overview.md) | Finish engine + graph-lite v2, QA, 50+ languages, replace codegraph in dz |

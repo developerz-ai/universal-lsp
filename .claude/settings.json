@@ -25,19 +25,5 @@
     ],
     "deny": ["Bash(git push --force*)", "Bash(git stash*)", "Bash(rm -rf /*)"],
     "defaultMode": "acceptEdits"
-  },
-  "hooks": {
-    "PostToolUse": [
-      {
-        "matcher": "Edit|Write|MultiEdit",
-        "paths": ["**/*.cpp", "**/*.h", "**/*.hpp", "**/*.c"],
-        "hooks": [
-          {
-            "type": "command",
-            "command": "bun run \"${CLAUDE_PROJECT_DIR:-.}/scripts/format.ts\""
-          }
-        ]
-      }
-    ]
   }
 }

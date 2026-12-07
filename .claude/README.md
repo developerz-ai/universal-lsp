@@ -3,12 +3,12 @@
 Agent configuration for this repo. Everything here is read by an agent, so every
 file pays its token cost on activation — keep them short.
 
-| Path                | Is                                          | Triggered by                       |
-| ------------------- | ------------------------------------------- | ---------------------------------- |
-| `settings.json`     | permissions + a post-edit clang-format hook | the harness                        |
-| `commands/*.md`     | canned workflows                            | `/name` typed by the user          |
-| `agents/*.md`       | subsystem specialists                       | delegation from the main agent     |
-| `skills/*/SKILL.md` | domain expertise packages                   | the agent matching the description |
+| Path                | Is                                                          | Triggered by                       |
+| ------------------- | ----------------------------------------------------------- | ---------------------------------- |
+| `settings.json`     | permissions (no hooks — formatting is `bin/fmt` + the gate) | the harness                        |
+| `commands/*.md`     | canned workflows                                            | `/name` typed by the user          |
+| `agents/*.md`       | subsystem specialists                                       | delegation from the main agent     |
+| `skills/*/SKILL.md` | domain expertise packages                                   | the agent matching the description |
 
 ## Budgets
 

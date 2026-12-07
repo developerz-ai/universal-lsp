@@ -1,11 +1,29 @@
 #!/usr/bin/env bun
-/** The script catalog. CLAUDE.md points here rather than listing every command. */
-const CATALOG: Array<[string, string]> = [
-  ['bin/setup', 'prerequisites → configure build/dev → link compile_commands.json'],
-  ['bin/dev build [preset]', 'build (default preset: dev)'],
+/**
+ * The script catalog. CLAUDE.md points here rather than listing every command;
+ * help.test.ts fails when a bin/ command is missing from it.
+ */
+export const CATALOG: Array<[string, string]> = [
+  ['bin/setup', 'prerequisites → configure build/dev (clangd reads its compile database)'],
+  [
+    'bin/dev build [preset]',
+    'build (dev | dev-lite | asan | tsan | fuzz | trace | bench | release)',
+  ],
   ['bin/dev test [regex]', 'run the suite, or the tests matching regex'],
+  ['bin/dev asan', 'configure + build + test under ASan/UBSan'],
+  ['bin/dev tsan [regex]', 'configure + build + test under ThreadSanitizer'],
+  ['bin/dev bench [args]', 'build the bench preset, run graph_lite_bench with args'],
   ['bin/dev run <target>', 'build + run one binary'],
+  [
+    'bin/dev build-times [N] [preset]',
+    'the N slowest compiles in build/<preset> (default 15, dev)',
+  ],
+  ['bin/dev build-times [N] --trace', 'clang -ftime-trace rebuild: which headers cost the most'],
+  ['bin/dev clean [preset|--all]', 'delete build/<preset> (default dev), or all of build/'],
   ['bin/dev doctor', 'one row per thing that can drift'],
+  ['bin/dev doctor --fix', 'also quarantine stale agent worktrees (clean + merged only)'],
+  ['bin/dev help', 'this list'],
+  ['bin/stop', 'remove stale daemon sockets under $XDG_RUNTIME_DIR/ulsp'],
   ['bin/check --files <paths>', 'tightest tier — format + guards on those files'],
   ['bin/check --changed', 'scoped tier — the affected subsystems only'],
   ['bin/check', 'full gate ≡ CI, sanitizers included. Once, before push'],
@@ -16,6 +34,8 @@ const CATALOG: Array<[string, string]> = [
   ['bun run scripts/changed.ts', 'print the affected-subsystem JSON (CI reads the same function)'],
 ];
 
-console.log('\nUniversal LSP — commands\n');
-for (const [cmd, what] of CATALOG) console.log(`  ${cmd.padEnd(30)} ${what}`);
-console.log('\nDocs: docs/README.md · Conventions: CLAUDE.md\n');
+if (import.meta.main) {
+  console.log('\nUniversal LSP — commands\n');
+  for (const [cmd, what] of CATALOG) console.log(`  ${cmd.padEnd(33)} ${what}`);
+  console.log('\nDocs: docs/README.md · Conventions: CLAUDE.md\n');
+}

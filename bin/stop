@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Clear the daemon's runtime sockets: $XDG_RUNTIME_DIR/ulsp/*.sock.
+#
+# There is no daemon process to stop yet. When one exists, stopping it belongs
+# here too, before the sockets go. A socket left behind by a killed daemon makes
+# the next start look like "already running".
+set -euo pipefail
+
+runtime="${XDG_RUNTIME_DIR:?bin/stop: XDG_RUNTIME_DIR is unset, so there is no runtime dir to clear}"
+dir="$runtime/ulsp"
+
+# Through a symlink the glob below would name another service's sockets.
+if [ -L "$dir" ]; then
+  echo "bin/stop: $dir is a symlink to $(readlink -- "$dir") — refusing to clear sockets through it. Remove the link: rm $dir" >&2
+  exit 1
+fi
+
+# `.sock` is only a name: a regular file called trace.sock is not ours to delete.
+shopt -s nullglob
+sockets=()
+for path in "$dir"/*.sock; do
+  if [ -S "$path" ]; then sockets+=("$path"); fi
+done
+if [ ${#sockets[@]} -eq 0 ]; then
+  echo "bin/stop: no sockets under $dir"
+  exit 0
+fi
+rm -f -- "${sockets[@]}"
+echo "bin/stop: removed ${#sockets[@]} socket(s) under $dir"

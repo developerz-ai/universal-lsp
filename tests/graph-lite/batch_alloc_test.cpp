@@ -259,7 +259,7 @@ TEST(GraphLiteBatchAlloc, RepeatedWritesToOneOwnerStaySparse) {
     ASSERT_EQ(graph_lite_graph_memory_usage(g.get(), &before), GRAPH_LITE_OK);
     ASSERT_EQ(graph_lite_batch_apply(g.get(), b.get(), nullptr), GRAPH_LITE_OK);
     ASSERT_EQ(graph_lite_graph_memory_usage(g.get(), &after), GRAPH_LITE_OK);
-    EXPECT_LT(after, before + 64 * 1024) << "a dense column over 80,000 slots is ~720 KB";
+    EXPECT_LT(after, before + uint64_t{64} * 1024) << "a dense column over 80,000 slots is ~720 KB";
 }
 
 } // namespace

@@ -16,6 +16,7 @@
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <filesystem>
 #include <random>
 #include <string>
@@ -67,9 +68,7 @@ struct RemoveOnExit {
     }
 };
 
-} // namespace
-
-int main(int argc, char** argv) {
+int run(int argc, char** argv) {
     const std::filesystem::path dir = fresh_dir(argc > 1 ? std::filesystem::path(argv[1])
                                                          : std::filesystem::temp_directory_path());
     const RemoveOnExit cleanup{dir};
@@ -112,4 +111,15 @@ int main(int argc, char** argv) {
     std::printf("warm load: min %.1f ms, median %.1f ms, max %.1f ms (%d runs)\n", ms.front(),
                 ms[ms.size() / 2], ms.back(), kRuns);
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    try {
+        return run(argc, argv);
+    } catch (const std::exception& error) { // a filesystem failure: say which, and stop
+        std::fprintf(stderr, "load_bench: %s\n", error.what());
+        return 1;
+    }
 }

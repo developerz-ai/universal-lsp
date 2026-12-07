@@ -8,7 +8,8 @@
  *
  *   everything   the base is unknown, computeAffected() calls it a full-gate
  *                change (build config, .clang-tidy, tooling, vendored code), or
- *                a header changed that no subsystem owns.
+ *                a file no subsystem owns changed that is neither a translation
+ *                unit nor prose (a header, `.inl`, `.def`, generator input).
  *   a subsystem  anything but a translation unit changed inside a subsystem: a
  *   + dependents header, public or private, or a non-C++ file. The one-way
  *                dependency graph in affected.ts bounds the reach. A linted
@@ -29,10 +30,13 @@ import { PINNED_CLANG_TIDY } from './prereqs.ts';
 /** The build tree whose compile_commands.json clang-tidy reads. */
 export const TIDY_BUILD_DIR = 'build/dev';
 
-/** A file other files can include: its reach is its subsystem, never itself. */
-const HEADER = /\.(?:h|hpp|inc|ipp)$/;
 /** The one kind of file nothing includes. */
 const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
+/**
+ * Text no compiler reads. Everything else no subsystem owns runs the full set:
+ * any extension (`.inl`, `.def`, a generator's input) can be included.
+ */
+const PROSE = /(?:^docs\/|\.(?:md|rst)$|(?:^|\/)(?:LICENSE|NOTICE|COPYING)[^/]*$)/;
 const vendored = (path: string) => path.includes('third_party/');
 /**
  * graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp: they
@@ -70,7 +74,12 @@ export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
 
   const trigger =
     changed.find((file) => computeAffected([file]).fullGate) ??
-    changed.find((file) => HEADER.test(file) && computeAffected([file]).subsystems.length === 0);
+    changed.find(
+      (file) =>
+        !TRANSLATION_UNIT.test(file) &&
+        !PROSE.test(file) &&
+        computeAffected([file]).subsystems.length === 0,
+    );
   if (trigger !== undefined) {
     return { full: true, files: all, reason: `${trigger} changed: its reach is unknown` };
   }
@@ -94,7 +103,8 @@ export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
 }
 
 /**
- * The one clang-tidy command line. `extra` goes straight to clang-tidy. A file
+ * The one clang-tidy command line. `extra` goes straight to clang-tidy, after the
+ * file: an `extra` holding `--` turns what follows into compiler flags. A file
  * named `@x.cpp` or `-x.cpp` would be read as a response file or a flag, so it
  * is anchored with `./`.
  */
@@ -102,8 +112,8 @@ export const tidyArgv = (file: string, extra: string[]) => [
   PINNED_CLANG_TIDY,
   '-p',
   TIDY_BUILD_DIR,
-  ...extra,
   /^[@-]/.test(file) ? `./${file}` : file,
+  ...extra,
 ];
 
 export class TidyUsageError extends Error {

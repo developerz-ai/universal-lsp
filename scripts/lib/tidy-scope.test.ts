@@ -120,13 +120,35 @@ describe('tidyScope', () => {
     expect(scope(['engine/src/text/added.hpp']).files).toEqual(ENGINE_REACH);
   });
 
-  it.each(['tools/gen/table.h', 'include/shared.hpp', 'config.inc', 'docs/snippets/x.ipp'])(
+  it.each(['tools/gen/table.h', 'include/shared.hpp', 'config.inc'])(
     'runs everything when %s, a header no subsystem owns, changes',
     (header) => {
       const s = scope(['engine/src/core/arena.cpp', header]);
       expect(s.full).toBe(true);
       expect(s.files).toEqual(ALL);
       expect(s.reason).toContain(header);
+    },
+  );
+
+  it.each([
+    'include/shared.inl',
+    'tools/gen/rules.def',
+    'config/tidy.yaml',
+    'tools/CMakeLists.txt',
+  ])('runs everything when %s, a non-C++-unit file no subsystem owns, changes', (path) => {
+    // Any extension can be included or generate an include; fail closed.
+    const s = scope(['engine/src/core/arena.cpp', path]);
+    expect(s.full).toBe(true);
+    expect(s.files).toEqual(ALL);
+    expect(s.reason).toContain(path);
+  });
+
+  it.each(['docs/engine/x.ipp.md', 'docs/snippets/table.inl', 'NOTES.md', 'LICENSE', 'NOTICE'])(
+    'exempts prose: %s widens nothing',
+    (path) => {
+      expect(scope(['engine/src/core/arena.cpp', path]).files).toEqual([
+        'engine/src/core/arena.cpp',
+      ]);
     },
   );
 
@@ -169,7 +191,20 @@ describe('tidyScope', () => {
 
 describe('tidyArgv', () => {
   it.each(['@café.cpp', '-x.cpp'])('anchors %s so it is a file, not an argument', (file) => {
-    expect(tidyArgv(file, []).at(-1)).toBe(`./${file}`);
+    expect(tidyArgv(file, ['--extra-arg=-v'])[3]).toBe(`./${file}`);
+  });
+
+  it('names the file before passthrough args, so a `--` among them cannot swallow it', () => {
+    // `bin/dev tidy --all -- -- -std=c++20`: after clang-tidy's own `--`
+    // everything is a compiler flag, the source path included.
+    expect(tidyArgv('engine/src/x.cpp', ['--', '-std=c++20'])).toEqual([
+      PINNED_CLANG_TIDY,
+      '-p',
+      'build/dev',
+      'engine/src/x.cpp',
+      '--',
+      '-std=c++20',
+    ]);
   });
 
   it('runs the pinned binary against the dev compile database', () => {
@@ -177,8 +212,8 @@ describe('tidyArgv', () => {
       PINNED_CLANG_TIDY,
       '-p',
       'build/dev',
-      '--extra-arg=-v',
       'engine/src/x.cpp',
+      '--extra-arg=-v',
     ]);
   });
 });

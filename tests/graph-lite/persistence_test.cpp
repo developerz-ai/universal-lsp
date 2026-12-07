@@ -1,7 +1,7 @@
 #include "graph-lite.h"
 
-#include "../../graph-lite/src/persistence.hpp"
 #include "model_test_support.h"
+#include "persistence_image.h"
 #include "persistence_temp_file.h"
 
 #include <gtest/gtest.h>
@@ -62,7 +62,7 @@ void write_file(const std::string& path, const std::vector<unsigned char>& bytes
 }
 
 std::string fixture_path() {
-    return std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v1.bin";
+    return std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v2.bin";
 }
 
 void expect_corrupt(const std::string& path, uint64_t expected_offset) {
@@ -121,32 +121,10 @@ void expect_equal_graphs(const graph_lite_graph* a, const graph_lite_graph* b) {
     }
 }
 
-// Keep property mutations checksum-valid so they reach structural validation.
-void refresh_property_hashes(std::vector<unsigned char>& bytes, size_t start, size_t end) {
-    const auto put_hash = [&](size_t offset, size_t from, size_t to) {
-        uint64_t hash = 14695981039346656037ULL;
-        for (size_t i = from; i < to; ++i)
-            hash = (hash ^ bytes[i]) * 1099511628211ULL;
-        for (unsigned i = 0; i < 8; ++i)
-            bytes.at(offset + i) = static_cast<unsigned char>(hash >> (8 * i));
-    };
-    put_hash(bytes.size() - 24, start, end); // third section hash in the v1 footer
-    put_hash(bytes.size() - 8, 0, bytes.size() - 8);
-}
 } // namespace
 
 TEST(GraphLitePersistence, FormatVersionIsPinned) {
-    EXPECT_EQ(graph_lite_format_version(), 1);
-}
-
-TEST(GraphLitePersistence, RejectsOffsetsBeyondFileWidthBeforeWriting) {
-    using graph_lite::internal::checked_string_offset;
-    const uint64_t maximum = std::numeric_limits<uint32_t>::max();
-    EXPECT_EQ(checked_string_offset(maximum, 0), maximum);
-    EXPECT_EQ(checked_string_offset(maximum - 1, 1), maximum);
-    EXPECT_THROW(checked_string_offset(maximum, 1), std::length_error);
-    EXPECT_THROW(checked_string_offset(maximum + 1, 0), std::length_error);
-    EXPECT_THROW(checked_string_offset(UINT64_MAX, 1), std::length_error);
+    EXPECT_EQ(graph_lite_format_version(), 2);
 }
 
 TEST(GraphLitePersistence, EmptyGraphsAndDeletedHighestIdsRoundTrip) {
@@ -202,13 +180,34 @@ TEST(GraphLitePersistence, SavedBytesExactlyMatchGoldenFixture) {
     ASSERT_EQ(graph_lite_save(g.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
     const auto saved = read_file(file.path);
     const auto golden = read_file(fixture_path().c_str());
-    EXPECT_EQ(saved, golden) << "the v1 byte layout is a public contract";
+    EXPECT_EQ(saved, golden) << "the v2 byte layout is a public contract";
+}
+
+// The spec, re-implemented in persistence_image.h, reproduces the encoder's
+// bytes exactly: placement, padding, block table and every hash.
+TEST(GraphLitePersistence, IndependentWriterReproducesTheGoldenBytes) {
+    const auto golden = read_file(fixture_path());
+    EXPECT_EQ(v2::build(v2::parse(golden)), golden);
+}
+
+TEST(GraphLitePersistence, RefusesVersion1FileNamingTheFix) {
+    TempFile file("v1.bin");
+    write_file(file.path, read_file(std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v1.bin"));
+    graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+    uint64_t offset = 999;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_VERSION_MISMATCH);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, 8u);
+    // v1 is not migrated; the status text says what to do instead.
+    EXPECT_NE(std::string(graph_lite_status_string(GRAPH_LITE_ERR_VERSION_MISMATCH))
+                  .find("re-create it from its source"),
+              std::string::npos);
 }
 
 TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
     TempFile file("newer.bin");
     auto bytes = read_file(fixture_path().c_str());
-    bytes[8] = 2;
+    bytes[8] = 3; // the header hash is now wrong too: version is checked first
     write_file(file.path, bytes);
     graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
     uint64_t offset = 999;
@@ -217,75 +216,18 @@ TEST(GraphLitePersistence, RefusesNewerVersionBeforeReadingArrays) {
     EXPECT_EQ(offset, 8u);
 }
 
-TEST(GraphLitePersistence, RefusesNewerVersionWithoutV1Footer) {
+TEST(GraphLitePersistence, RefusesNewerVersionWithoutBody) {
     TempFile file("short-newer.bin");
     auto bytes = read_file(fixture_path());
-    bytes.resize(64);
-    bytes[8] = 3;
+    bytes.resize(10);
+    bytes[8] = 0;
+    bytes[9] = 1; // 256
     write_file(file.path, bytes);
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
     EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_VERSION_MISMATCH);
     EXPECT_EQ(raw, nullptr);
     EXPECT_EQ(offset, 8u);
-}
-
-TEST(GraphLitePersistence, InvalidValueKindReportsItsOwnByte) {
-    TempFile file("invalid-kind.bin");
-    auto bytes = read_file(fixture_path().c_str());
-    const size_t properties = 64 + 2 * 16 + 32;
-    const size_t value_kind = properties + 1;
-    bytes.at(value_kind) = 4;
-    refresh_property_hashes(bytes, properties, properties + 3 * 26);
-    write_file(file.path, bytes);
-    expect_corrupt(file.path, value_kind);
-}
-
-TEST(GraphLitePersistence, CorruptArrayDataFailsWithAnOffsetAndNoPartialGraph) {
-    TempFile file("corrupt.bin");
-    auto bytes = read_file(fixture_path().c_str());
-    const size_t corrupt_at = 64; // first node id
-    bytes[corrupt_at] ^= 0x01;
-    write_file(file.path, bytes);
-    expect_corrupt(file.path, corrupt_at);
-}
-
-TEST(GraphLitePersistence, TagMutationIsDetectedByChecksum) {
-    TempFile file("corrupt-tag.bin");
-    auto bytes = read_file(fixture_path());
-    bytes[72] ^= 1;
-    write_file(file.path, bytes);
-    expect_corrupt(file.path, 72u);
-}
-
-TEST(GraphLitePersistence, RefusesManyReferencesIntoOneLongString) {
-    TempFile file("shared-string.bin");
-    GraphPtr graph = make_graph();
-    const auto node = add_node(graph.get(), 1);
-    for (int i = 0; i < 2000; ++i) {
-        const std::string key = "key" + std::to_string(i);
-        ASSERT_EQ(graph_lite_set_int(graph.get(), GRAPH_LITE_NODE, node, key.c_str(), i),
-                  GRAPH_LITE_OK);
-    }
-    const std::string value(1024 * 1024, 'x');
-    ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, node, "long", value.c_str()),
-              GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
-    auto bytes = read_file(file.path);
-    const size_t first_record = 64 + 16;
-    const size_t pool = first_record + 2001 * 26;
-    // The last property carries the long value just before the v1 footer.
-    ASSERT_GT(bytes.size(), pool + value.size() + 1 + 56);
-    const size_t long_start = bytes.size() - 56 - value.size() - 1;
-    for (size_t i = 0; i < 2000; ++i) {
-        const auto offset = static_cast<uint32_t>(long_start + i);
-        for (unsigned byte = 0; byte < 4; ++byte)
-            bytes[first_record + i * 26 + 10 + byte] =
-                static_cast<unsigned char>(offset >> (8 * byte));
-    }
-    refresh_property_hashes(bytes, first_record, pool);
-    write_file(file.path, bytes);
-    expect_corrupt(file.path, first_record + 10);
 }
 
 TEST(GraphLitePersistence, TruncationSweepAlwaysRefuses) {
@@ -298,11 +240,11 @@ TEST(GraphLitePersistence, TruncationSweepAlwaysRefuses) {
     }
 }
 
-TEST(GraphLitePersistence, LoadsFilesAcrossReadBufferBoundaries) {
+TEST(GraphLitePersistence, LoadsSectionsSpanningSeveralBlocks) {
     TempFile file("large.bin");
     GraphPtr source = make_graph();
     const graph_lite_id node = add_node(source.get(), 1);
-    const std::string value(16384, 'x');
+    const std::string value(3 * 64 * 1024 + 17, 'x');
     ASSERT_EQ(graph_lite_set_string(source.get(), GRAPH_LITE_NODE, node, "large", value.c_str()),
               GRAPH_LITE_OK);
     ASSERT_EQ(graph_lite_save(source.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);

@@ -11,8 +11,99 @@ an agent pays it on **every edit**.
 | is the repo green?                                | `bin/check`                 | ~1 min |
 
 `bin/check` configures three build trees and runs the suite twice, once under ASan
+and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
-- UBSan. Run it **once**, before pushing — in the background if that is slow.
+## First 5 minutes
+
+```bash
+bin/setup                              # prerequisites, then configures build/dev
+bin/dev doctor                         # every row green, or the row says what to run
+bin/dev build                          # first build compiles; later ones are ccache hits
+bin/dev test graph_lite_store_test     # one suite, by ctest regex
+bin/check --changed                    # the tier to run after each slice
+```
+
+clangd needs nothing else: the committed `.clangd` reads the compile database
+`bin/setup` just wrote. `bun run scripts/help.ts` lists every other command.
+
+## Speed budgets
+
+Budgets, not rituals: every check has to earn its seconds, and a loop that runs
+over its budget is a bug to fix, not a cost to absorb.
+
+| Loop                                      | Budget                     | What keeps it there                                                             |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>` |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                        |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                 |
+| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)             |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
+| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main        |
+
+Nothing measures these automatically yet — time the command (`time bin/check
+--changed`) when a loop feels slow, and treat a miss as a defect.
+
+## What makes a build fast here
+
+`cmake/BuildSpeed.cmake` probes for two tools and uses them when found. Neither
+is required; `bin/dev doctor` has a row for each.
+
+| Tool             | Effect                                                    | Install                   |
+| ---------------- | --------------------------------------------------------- | ------------------------- |
+| `ccache`         | every preset compiles through it; a rebuild is cache hits | `sudo apt install ccache` |
+| `mold`, or `lld` | replaces the default linker (mold first)                  | `sudo apt install mold`   |
+
+**The cache is shared by every checkout and worktree of this repo.** The launcher
+carries the ccache settings itself (`CCACHE_BASEDIR` = the repo root, no cwd in
+the hash, depend mode), and `-ffile-prefix-map` keeps the absolute path out of
+the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
+
+- Paths in debug info, `__FILE__` and sanitizer reports are relative to the repo
+  root (`./tests/graph-lite/store_test.cpp`). **Run gdb from the repo root.**
+- A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
+  that one translation unit miss in every other checkout. Three do today.
+
+The test suites share one precompiled `gtest.h` (`ulsp_add_test` wires it), and
+links run at most one per 4 GB of RAM so a small box does not swap.
+
+When a build feels slow, measure before guessing:
+
+```bash
+bin/dev build-times 20          # the 20 slowest compiles in build/dev
+bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
+bin/dev clean [preset|--all]    # start over; ccache keeps the objects
+```
+
+## Presets
+
+| Preset     | For                                              | Run it with                                             |
+| ---------- | ------------------------------------------------ | ------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests       | `bin/dev test [regex]`                                  |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets  | `bin/dev build dev-lite` then `ctest --preset dev-lite` |
+| `asan`     | ASan + UBSan, part of the full gate              | `bin/dev asan`                                          |
+| `tsan`     | ThreadSanitizer; not in the gate, run it by hand | `bin/dev tsan [regex]`                                  |
+| `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`       | `bin/dev build fuzz` (no fuzz targets yet)              |
+| `trace`    | clang `-ftime-trace`, one JSON per object        | `bin/dev build-times --trace`                           |
+| `bench`    | Release with frame pointers, `graph_lite_bench`  | `bin/dev bench`                                         |
+| `release`  | what ships                                       | `bin/dev build release`                                 |
+
+`dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
+delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`
+fires on correct code, which `-Werror` turns into a failed build.
+
+`bin/stop` removes daemon sockets left under `$XDG_RUNTIME_DIR/ulsp/`.
+
+## Worktrees
+
+A second branch in flight lives under `.claude/worktrees/`, and outlives its PR
+unless someone removes it — with its build tree. `bin/dev doctor` lists the stale
+ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev doctor
+--fix` moves those that are clean **and** merged into
+`.claude/worktrees-quarantine/` and prints why it kept each of the others. Moved,
+not deleted: `git worktree remove` deletes ignored files without asking, and an
+ignored `.env` or note may be the only copy. Each stays a worktree at its new
+path; `git worktree remove` it once nothing in it is needed — that is what frees
+the disk. A locked worktree is in use and is never touched.
 
 ## How "changed" is computed
 

@@ -38,10 +38,12 @@ void fill_direction(std::span<const uint32_t> owner, std::span<const uint32_t> o
         nbr[p] = other[edge[p]];
 }
 
-template <typename T>
-uint64_t bytes_of(const std::vector<T>& v) noexcept {
-    return static_cast<uint64_t>(v.capacity()) * sizeof(T);
-}
+// The heap arrays behind a segment built by compaction.
+struct OwnedArrays {
+    SegmentRows rows;
+    std::vector<uint64_t> out_off, in_off, node_posting_off, edge_posting_off;
+    std::vector<uint32_t> out_nbr, out_edge, in_nbr, in_edge, node_members, edge_members;
+};
 
 } // namespace
 
@@ -51,35 +53,46 @@ BaseSegment build_base_segment(SegmentRows&& rows, uint32_t node_tag_codes,
     assert(rows.edge_ids.size() == rows.edge_from.size() &&
            rows.edge_ids.size() == rows.edge_to.size() &&
            rows.edge_ids.size() == rows.edge_tags.size());
-    BaseSegment segment;
+    auto owned = std::make_shared<OwnedArrays>();
+    OwnedArrays& a = *owned;
     const auto nodes = static_cast<uint32_t>(rows.node_ids.size());
     if (nodes > 0) {
-        fill_direction(rows.edge_from, rows.edge_to, nodes, segment.out_off, segment.out_nbr,
-                       segment.out_edge);
-        fill_direction(rows.edge_to, rows.edge_from, nodes, segment.in_off, segment.in_nbr,
-                       segment.in_edge);
+        fill_direction(rows.edge_from, rows.edge_to, nodes, a.out_off, a.out_nbr, a.out_edge);
+        fill_direction(rows.edge_to, rows.edge_from, nodes, a.in_off, a.in_nbr, a.in_edge);
     }
-    segment.node_postings.offsets = bucket_offsets(rows.node_tags, node_tag_codes);
-    segment.node_postings.members = scatter(rows.node_tags, segment.node_postings.offsets);
-    segment.edge_postings.offsets = bucket_offsets(rows.edge_tags, edge_tag_codes);
-    segment.edge_postings.members = scatter(rows.edge_tags, segment.edge_postings.offsets);
+    a.node_posting_off = bucket_offsets(rows.node_tags, node_tag_codes);
+    a.node_members = scatter(rows.node_tags, a.node_posting_off);
+    a.edge_posting_off = bucket_offsets(rows.edge_tags, edge_tag_codes);
+    a.edge_members = scatter(rows.edge_tags, a.edge_posting_off);
 
     // Nothing below can throw: the row vectors move in.
-    segment.node_ids = std::move(rows.node_ids);
-    segment.node_tags = std::move(rows.node_tags);
-    segment.edge_ids = std::move(rows.edge_ids);
-    segment.edge_from = std::move(rows.edge_from);
-    segment.edge_to = std::move(rows.edge_to);
-    segment.edge_tags = std::move(rows.edge_tags);
+    a.rows = std::move(rows);
+    BaseSegment segment;
+    segment.node_ids = a.rows.node_ids;
+    segment.node_tags = a.rows.node_tags;
+    segment.out_off = a.out_off;
+    segment.in_off = a.in_off;
+    segment.out_nbr = a.out_nbr;
+    segment.out_edge = a.out_edge;
+    segment.in_nbr = a.in_nbr;
+    segment.in_edge = a.in_edge;
+    segment.edge_ids = a.rows.edge_ids;
+    segment.edge_from = a.rows.edge_from;
+    segment.edge_to = a.rows.edge_to;
+    segment.edge_tags = a.rows.edge_tags;
+    segment.node_postings = {a.node_posting_off, a.node_members};
+    segment.edge_postings = {a.edge_posting_off, a.edge_members};
+    segment.storage = std::move(owned);
     return segment;
 }
 
 uint64_t BaseSegment::memory_bytes() const noexcept {
-    return bytes_of(node_ids) + bytes_of(node_tags) + bytes_of(out_off) + bytes_of(in_off) +
-           bytes_of(out_nbr) + bytes_of(out_edge) + bytes_of(in_nbr) + bytes_of(in_edge) +
-           bytes_of(edge_ids) + bytes_of(edge_from) + bytes_of(edge_to) + bytes_of(edge_tags) +
-           bytes_of(node_postings.offsets) + bytes_of(node_postings.members) +
-           bytes_of(edge_postings.offsets) + bytes_of(edge_postings.members);
+    return node_ids.size_bytes() + node_tags.size_bytes() + out_off.size_bytes() +
+           in_off.size_bytes() + out_nbr.size_bytes() + out_edge.size_bytes() +
+           in_nbr.size_bytes() + in_edge.size_bytes() + edge_ids.size_bytes() +
+           edge_from.size_bytes() + edge_to.size_bytes() + edge_tags.size_bytes() +
+           node_postings.offsets.size_bytes() + node_postings.members.size_bytes() +
+           edge_postings.offsets.size_bytes() + edge_postings.members.size_bytes();
 }
 
 } // namespace graph_lite::internal

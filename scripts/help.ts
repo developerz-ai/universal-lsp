@@ -18,6 +18,10 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/dev golden', 'regenerate golden files (ULSP_UPDATE_GOLDEN=1); review the diff'],
   ['bin/dev run <target>', 'build + run one binary'],
   [
+    'bin/dev tidy [--changed|--all]',
+    'parallel clang-tidy: what the change reaches (default), or everything',
+  ],
+  [
     'bin/dev build-times [N] [preset]',
     'the N slowest compiles in build/<preset> (default 15, dev)',
   ],

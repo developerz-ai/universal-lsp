@@ -9,7 +9,13 @@
 # by hand is a suite that eventually stops being run.
 function(ulsp_add_test name)
     # LABELS adds to "unit" — e.g. `concurrency`, the suites the tsan lane runs.
-    cmake_parse_arguments(T "" "" "SOURCES;LINK;LABELS" ${ARGN})
+    # SERIAL: a wall-clock budget assertion; under a parallel ctest the scheduler
+    # owns the measurement, so the suite runs with nothing beside it.
+    cmake_parse_arguments(T "SERIAL" "" "SOURCES;LINK;LABELS" ${ARGN})
+    set(serial)
+    if(T_SERIAL)
+        set(serial RUN_SERIAL TRUE)
+    endif()
     add_executable(${name} ${T_SOURCES})
     target_link_libraries(${name} PRIVATE ${T_LINK} GTest::gtest_main ulsp_warnings ulsp_sanitizers)
     # gtest.h is most of every suite's compile time, so it is parsed once: the
@@ -30,7 +36,7 @@ function(ulsp_add_test name)
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)
         # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.
         TEST_PREFIX "${name}."
-        PROPERTIES LABELS "unit"
+        PROPERTIES LABELS "unit" ${serial}
         DISCOVERY_TIMEOUT 30)
     if(T_LABELS)
         # gtest_discover_tests passes PROPERTIES through a command line that

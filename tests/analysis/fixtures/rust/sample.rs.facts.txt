@@ -30,7 +30,6 @@ ref call Ok @32:5-32:7 in=load
 ref decorate test @38:7-38:11 in=tests
 ref call assert @40:9-40:15 in=tests::area_is_positive
 bind map: HashMap in=load
-bind total: values in=load
 import "std::collections::HashMap" @1:1-1:31 names=HashMap
 import "std::io::{self, Read}" @2:1-2:27 names=Read
 import "crate::shapes::Shape as BaseShape" @3:1-3:39 names=BaseShape

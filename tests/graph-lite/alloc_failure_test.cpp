@@ -441,3 +441,42 @@ TEST(AllocFailure, CreateRefusalReportsOom) {
     }
     EXPECT_TRUE(saw_refusal) << "refusing the first allocation must yield OOM, not an exception";
 }
+
+// An id that names nothing is NOT_FOUND whatever the allocator would say: with
+// 1024 pending nodes every mutation owes the graph a compaction, and refusing
+// its first allocation must not turn a miss into OUT_OF_MEMORY. Existence is
+// decided before maintenance; the graph is untouched either way.
+TEST(AllocFailure, MissingIdIsNotFoundEvenWhenMaintenanceWouldBeRefused) {
+    graph_lite_graph* g = nullptr;
+    ASSERT_EQ(graph_lite_graph_create(&g), GRAPH_LITE_OK);
+    Id node = 0;
+    for (int i = 0; i < 1024; ++i)
+        ASSERT_EQ(graph_lite_add_node(g, 1, &node), GRAPH_LITE_OK);
+    const Id missing = node + 1;
+    Id edge = 0;
+    graph_lite_status st[7] = {};
+    { // statuses only: gtest's failure messages would allocate under the ban
+        AllocProbe::Scope refusal(1);
+        st[0] = graph_lite_set_int(g, GRAPH_LITE_NODE, missing, "k", 1);
+        st[1] = graph_lite_set_string(g, GRAPH_LITE_EDGE, 1, "k", "v");
+        st[2] = graph_lite_remove_node(g, missing);
+        st[3] = graph_lite_remove_edge(g, 1);
+        st[4] = graph_lite_add_edge(g, node, missing, 1, &edge);
+        st[5] = graph_lite_add_edge(g, missing, node, 1, &edge);
+        st[6] = graph_lite_set_int(g, GRAPH_LITE_NODE, node, "k", 1);
+    }
+    for (int i = 0; i < 6; ++i)
+        EXPECT_EQ(st[i], GRAPH_LITE_ERR_NOT_FOUND) << "call " << i;
+    // A live owner still needs the refused maintenance: OOM, nothing set.
+    EXPECT_EQ(st[6], GRAPH_LITE_ERR_OUT_OF_MEMORY);
+    EXPECT_EQ(edge, 0u);
+    EXPECT_EQ(graph_lite_node_count(g), 1024u);
+    EXPECT_EQ(graph_lite_edge_count(g), 0u);
+    int64_t value = 0;
+    EXPECT_EQ(graph_lite_get_int(g, GRAPH_LITE_NODE, node, "k", &value), GRAPH_LITE_ERR_NOT_FOUND);
+    // Unrefused, the same live-owner write runs maintenance and lands.
+    ASSERT_EQ(graph_lite_set_int(g, GRAPH_LITE_NODE, node, "k", 7), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_get_int(g, GRAPH_LITE_NODE, node, "k", &value), GRAPH_LITE_OK);
+    EXPECT_EQ(value, 7);
+    graph_lite_graph_destroy(g);
+}

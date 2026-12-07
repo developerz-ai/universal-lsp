@@ -10,20 +10,30 @@ analysis compiles them into `ExtractionRules` and holds no per-language data.
 One plugin per grammar: `tsx` is `typescript` on the TSX grammar, so the two
 (and `javascript`) share most of their files; change them together.
 
-| Plugin                    | Level | Imports resolve                       | Frameworks                     |
-| ------------------------- | ----- | ------------------------------------- | ------------------------------ |
-| [c](c/)                   | T2    | native (include dirs)                 | —                              |
-| [cpp](cpp/)               | T2    | native (include dirs, compile db)     | —                              |
-| [go](go/)                 | T2    | native (go.mod)                       | net/http, Gin                  |
-| [java](java/)             | T2    | native (package dirs)                 | Spring                         |
-| [javascript](javascript/) | T2    | native (package.json, jsconfig)       | Express, Next.js (entrypoints) |
-| [lua](lua/)               | T2    | `imports.resolvers`                   | Lapis                          |
-| [markdown](markdown/)     | T1    | —                                     | —                              |
-| [python](python/)         | T2    | native (packages, relative dots)      | Django, FastAPI, Flask         |
-| [ruby](ruby/)             | T2    | `imports.resolvers` + native Zeitwerk | Rails                          |
-| [rust](rust/)             | T2    | native (crates, module files)         | Axum, Actix                    |
-| [tsx](tsx/)               | T2    | native (tsconfig, package.json)       | Next.js (entrypoints)          |
-| [typescript](typescript/) | T2    | native (tsconfig, package.json)       | Express, NestJS                |
+Every language, its level and what its plugin declares:
+[`../docs/plugins/languages.md`](../docs/plugins/languages.md), generated from
+the registry. The deep (T2) plugins, whose imports resolve with project
+semantics and which know frameworks:
+
+| Plugin                    | Imports resolve                       | Frameworks                     |
+| ------------------------- | ------------------------------------- | ------------------------------ |
+| [c](c/)                   | native (include dirs)                 | —                              |
+| [cpp](cpp/)               | native (include dirs, compile db)     | —                              |
+| [go](go/)                 | native (go.mod)                       | net/http, Gin                  |
+| [java](java/)             | native (package dirs)                 | Spring                         |
+| [javascript](javascript/) | native (package.json, jsconfig)       | Express, Next.js (entrypoints) |
+| [lua](lua/)               | `imports.resolvers`                   | Lapis                          |
+| [python](python/)         | native (packages, relative dots)      | Django, FastAPI, Flask         |
+| [ruby](ruby/)             | `imports.resolvers` + native Zeitwerk | Rails                          |
+| [rust](rust/)             | native (crates, module files)         | Axum, Actix                    |
+| [tsx](tsx/)               | native (tsconfig, package.json)       | Next.js (entrypoints)          |
+| [typescript](typescript/) | native (tsconfig, package.json)       | Express, NestJS                |
+
+Every other plugin is T1+tags
+([ADR 0005](../docs/architecture/decisions/0005-language-tiers-deep-and-breadth.md)):
+a grammar row in `third_party/manifest.json`, `plugin.lua`, queries (upstream's
+where it ships them, with attribution) and one golden sample under
+`tests/plugins/<id>/`. No C++.
 
 T4 (SCIP-measured accuracy, corpus smoke) is plan 101 slices 10 and 23; until
 then no language claims `T2+T4`.

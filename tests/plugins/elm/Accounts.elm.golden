@@ -1,0 +1,73 @@
+## outline
+L8 type alias Account
+L14 type Msg
+L15 Greet
+L16 Rename
+L19 port saveAccount
+L23 greet
+L28 displayName
+L33 update
+L43 view
+
+## facts
+language elm
+def module Shop.Accounts @1:1-1:75 name@1:13-1:26 sig="port module Shop.Accounts exposing (Account, Msg(..), greet,..."
+def type Account @8:1-11:6 name@8:12-8:19 sig="type alias Account ="
+  def field Account.id @9:7-9:15 name@9:7-9:9 sig="id : Int"
+  def field Account.name @10:7-10:20 name@10:7-10:11 sig="name : String"
+def type Msg @14:1-16:20 name@14:6-14:9 sig="type Msg"
+  def constant Msg.Greet @15:7-15:12 name@15:7-15:12 sig="Greet"
+  def constant Msg.Rename @16:7-16:20 name@16:7-16:13 sig="Rename String"
+def function saveAccount @19:1-19:37 name@19:6-19:17 sig="port saveAccount : String -> Cmd msg"
+def function greet @23:1-24:41 name@23:1-23:6 sig="greet account ="
+def function displayName @28:1-29:26 name@28:1-28:12 sig="displayName account ="
+def function update @33:1-39:37 name@33:1-33:7 sig="update msg account ="
+def function view @43:1-47:10 name@43:1-43:5 sig="view account ="
+ref import Html @3:23-3:27
+ref import button @3:29-3:35
+ref import div @3:37-3:40
+ref import text @3:42-3:46
+ref import onClick @4:30-4:37
+ref import Repo @5:21-5:25
+ref type Int @9:12-9:15 in=Account.id
+ref type String @10:14-10:20 in=Account.name
+ref type String @16:14-16:20 in=Msg.Rename
+ref type String @19:20-19:26 in=saveAccount
+ref type Cmd @19:30-19:33 in=saveAccount
+ref type Account @22:9-22:16
+ref type String @22:20-22:26
+ref call toUpper @24:12-24:19 in=greet recv=String
+ref call displayName @24:21-24:32 in=greet
+ref type Account @27:15-27:22
+ref type String @27:26-27:32
+ref type Msg @32:10-32:13
+ref type Account @32:17-32:24
+ref type Account @32:28-32:35
+ref call rename @39:18-39:24 in=update recv=Repo
+ref type Account @42:8-42:15
+ref type Html @42:19-42:23
+ref type Msg @42:24-42:27
+ref call div @44:5-44:8 in=view
+ref call text @45:11-45:15 in=view
+ref call greet @45:17-45:22 in=view
+ref call button @46:11-46:17 in=view
+ref call onClick @46:20-46:27 in=view
+ref read Greet @46:28-46:33 in=view
+ref call text @46:38-46:42 in=view
+bind id: Int in=Account
+bind name: String in=Account
+bind saveAccount: String in=saveAccount
+bind greet: Account
+bind displayName: Account
+bind update: Msg
+bind view: Account
+import "Html" @3:1-3:47 names=Html,button,div,text
+import "Html.Events" @4:1-4:38 names=onClick
+import "Shop.Repo" @5:1-5:25 names=Repo
+
+## edges
+Accounts.elm -references[resolved]-> Accounts.elm:Account
+Accounts.elm -references[resolved]-> Accounts.elm:Msg
+Accounts.elm:greet -calls[resolved]-> Accounts.elm:displayName
+Accounts.elm:view -calls[resolved]-> Accounts.elm:greet
+Accounts.elm:view -reads[name_unique]-> Accounts.elm:Msg.Greet

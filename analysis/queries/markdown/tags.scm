@@ -4,4 +4,5 @@
   (inline) @name) @definition.section
 
 (setext_heading
-  (paragraph) @name) @definition.section
+  (paragraph
+    (inline) @name)) @definition.section

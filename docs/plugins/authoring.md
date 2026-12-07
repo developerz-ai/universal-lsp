@@ -38,6 +38,8 @@ gives every language one of two declared depths:
 | T2+T4   | the above plus `scopes`, `imports`, `test_markers`, `entrypoints`, `frameworks`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
 
 Promotion from one to the other is a plugin change, never an engine change.
+What ships at which level: [languages.md](languages.md), generated from the
+registry.
 
 ## A T1+tags plugin in two files
 
@@ -331,5 +333,8 @@ so a plugin cannot declare them early by accident.
   imports, tests, routes, env vars, SQL tables) and the resolved edges with
   provenance must equal `<sample>.golden`. A change that alters output alters a
   golden, visibly, in the diff: `bin/dev golden`, then review it.
+- `plugins_languages_doc_test`: [languages.md](languages.md) equals what the
+  registry renders. After adding or changing a plugin:
+  `ULSP_REGENERATE=1 ctest --preset dev -R plugins_languages_doc`.
 - `analysis_file_facts_golden_test` and `analysis_resolve_golden_test` pin the
   same plugins over the analysis fixtures (multi-file resolution included).

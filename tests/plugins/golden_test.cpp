@@ -169,8 +169,16 @@ TEST_P(PluginGolden, MatchesGolden) {
 }
 
 // The required set; a sample directory not listed here fails below.
-const std::vector<std::string> kLanguages{"c",      "cpp",  "go",   "java", "javascript", "lua",
-                                          "python", "ruby", "rust", "tsx",  "typescript"};
+const std::vector<std::string> kLanguages{
+    "astro",      "bash",   "c",          "clojure", "cmake", "cpp",   "csharp",
+    "css",        "dart",   "dockerfile", "elixir",  "elm",   "erb",   "erlang",
+    "gdscript",   "go",     "graphql",    "haskell", "hcl",   "html",  "java",
+    "javascript", "json",   "julia",      "kotlin",  "lua",   "luau",  "make",
+    "markdown",   "nix",    "objc",       "ocaml",   "perl",  "php",   "powershell",
+    "proto",      "python", "r",          "ruby",    "rust",  "scala", "scss",
+    "solidity",   "sql",    "svelte",     "swift",   "toml",  "tsx",   "typescript",
+    "vue",        "yaml",   "zig",
+};
 
 INSTANTIATE_TEST_SUITE_P(Languages, PluginGolden, ::testing::ValuesIn(kLanguages),
                          [](const auto& param_info) { return param_info.param; });

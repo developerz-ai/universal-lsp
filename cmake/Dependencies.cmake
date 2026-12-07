@@ -1,6 +1,6 @@
 # Test-only dependencies. The shipped binaries have none beyond libstdc++ —
 # "runs with no network and no other developer tools installed" is a testable
-# requirement (docs/architecture/non-functional.md), so nothing here may leak
+# requirement (docs/spec.md §13), so nothing here may leak
 # into a non-test target.
 include(FetchContent)
 

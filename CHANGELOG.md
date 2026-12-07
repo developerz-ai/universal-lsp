@@ -19,11 +19,40 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `doc-links` — each with its own test.
 - The documentation set: [spec](docs/spec.md), [research findings](docs/research/things-to-know.md),
   per-subsystem design docs, three ADRs, and the standards.
+- External ABI reference bindings (Ruby, JavaScript, Python probes under
+  `bindings/`) that load graph-lite through its C ABI (#26).
+- PR cadence standard: fleet work batched into at most five PRs per day
+  ([pr-cadence.md](docs/standards/pr-cadence.md), #42).
+- Public-tree guard (`scripts/public-tree.test.ts`): no internal host, private
+  reference or home directory in the tree (#33).
+- ADRs 0005–0014 and spec amendments for plan 101: language tiers, graph-lite CSR
+  storage, format v2 and thread contract, symbol keys, candidate edges, vendored
+  dependencies, the MCP tool surface, process modes, cache location; numeric
+  targets in [performance.md](docs/engine/performance.md).
+
+### Fixed
+
+- `bin/setup`: a failed `apt-get update` no longer aborts before the install (#25).
+- Preset files declare schema v5 so CMake 3.24 reads them (#36).
+- CI never cancels runs on `main`; one toolchain pin and one local gate (#44).
+- graph-lite standalone isolation documented with its failure evidence
+  ([standalone-isolation.md](docs/graph-lite/standalone-isolation.md), #43).
 
 ### graph-lite
 
+- Persistence v1 (#46, #51, #52): `graph_lite_save` / `graph_lite_load` /
+  `graph_lite_format_version`; a pinned, checksummed format
+  ([persistence.md](docs/graph-lite/persistence.md)) with atomic replacement on
+  POSIX and Windows; a single corrupted byte is reported at its exact offset.
+- Shared-library exports restricted to the public C entry points, guarded by
+  `scripts/lint/graph-lite-exports.ts` (#29).
+- Direction-aware filtered any-path and unweighted shortest-path queries (#28).
+- BFS and DFS traversal (#27).
+- Cursor handles and the `END` status code in the C ABI (#24).
+- Stable-id node and edge model with typed properties stored apart from adjacency
+  (#23), on contiguous forward + reverse adjacency storage (#22).
 - `0.1.0` — synchronized build, public-header, and runtime version reporting,
-  plus startup detection of header/binary version incompatibility.
+  plus startup detection of header/binary version incompatibility (#31).
 - `0.0.1` — public surface established as a **C ABI** (`graph-lite.h`): C linkage,
   opaque handles, integer status codes. `graph-lite.hpp` is header-only C++
   ergonomics over it and exports nothing of its own. A C translation unit in the

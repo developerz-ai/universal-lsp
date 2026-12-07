@@ -14,7 +14,7 @@ milestones:
   - { id: M4, name: Editors + depth, slices: [15, 16, 17, 18, 19, 20], status: not_started }
   - { id: M5, name: Parity + cutover, slices: [21, 22, 23, 24, 26], status: not_started }
 slices:
-  - { file: 01-adrs-and-spec.md, status: not_started, percent: 0 }
+  - { file: 01-adrs-and-spec.md, status: in_progress, percent: 90 }
   - { file: 02-graph-lite-csr-storage.md, status: not_started, percent: 0 }
   - { file: 03-graph-lite-format-v2.md, status: not_started, percent: 0 }
   - { file: 04-graph-lite-concurrency-abi.md, status: not_started, percent: 0 }
@@ -90,7 +90,10 @@ evidence: []
 notes: >
   25 is at 5%: the .claude/settings.json format hook was removed during planning at
   the user's request. Its root cause (scripts/format.ts:27 should probe clang-format-18)
-  is still open. Batch slices into at most 5 PRs/day (overview PR batches).
+  is still open. 01 is at 90%: ADRs 0005–0014, spec pointers and doc staleness
+  landed on branch docs/adrs-0005-0014; the CLAUDE.md:7 status line and the
+  CLAUDE.md:218 cadence wording need the user's own edit (agents may not change
+  CLAUDE.md). Batch slices into at most 5 PRs/day (overview PR batches).
   graph-lite slices 02–05 must not use the banned vocabulary
   (scripts/lint/graph-lite-vocabulary.ts:49-69).
 last_updated: 2026-12-07

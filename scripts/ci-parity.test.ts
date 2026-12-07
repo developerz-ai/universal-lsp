@@ -12,6 +12,7 @@ const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 const release = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
 
 interface Step {
+  id?: string;
   name?: string;
   uses?: string;
   if?: string;
@@ -102,8 +103,23 @@ describe('CI parity', () => {
     }
     // The counters come back with the restored archive: unless they are zeroed
     // first, "misses" counts every earlier run and is never 0.
-    const zeroed = ciSteps.filter((s) => s.run === 'ccache --zero-stats');
-    expect(zeroed.length).toBe(saves.length);
+    // And zeroed BEFORE the build: after it, the reset erases the very misses
+    // that decide the save. So the order is asserted per job, not the count.
+    const ccache = (s: Step, action: string) =>
+      s.uses?.startsWith(`actions/cache/${action}@`) && s.with?.path === '.cache/ccache';
+    const jobs = Object.values(ciJobs).filter((job) => job.steps.some((s) => ccache(s, 'save')));
+    expect(jobs.length).toBe(saves.length);
+    for (const { steps } of jobs) {
+      const order = [
+        steps.findIndex((s) => ccache(s, 'restore')),
+        steps.findIndex((s) => s.run === 'ccache --zero-stats'),
+        steps.findIndex((s) => s.name === 'Build'),
+        steps.findIndex((s) => s.id === 'ccache-stats'),
+        steps.findIndex((s) => ccache(s, 'save')),
+      ];
+      expect(order).not.toContain(-1);
+      expect(order).toEqual([...order].sort((a, b) => a - b));
+    }
   });
 
   it('the aggregate job fails closed when detect did not succeed', async () => {

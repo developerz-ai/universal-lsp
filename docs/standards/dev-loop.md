@@ -31,14 +31,14 @@ clangd needs nothing else: the committed `.clangd` reads the compile database
 Budgets, not rituals: every check has to earn its seconds, and a loop that runs
 over its budget is a bug to fix, not a cost to absorb.
 
-| Loop                                      | Budget                     | What keeps it there                                                      |
-| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R`  |
-| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                 |
-| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                          |
-| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)      |
-| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                      |
-| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main |
+| Loop                                      | Budget                     | What keeps it there                                                             |
+| ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------------- |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R <regex>` |
+| `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                        |
+| `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                                 |
+| Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)             |
+| Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
+| A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main        |
 
 Nothing measures these automatically yet — time the command (`time bin/check
 --changed`) when a loop feels slow, and treat a miss as a defect.
@@ -98,9 +98,12 @@ fires on correct code, which `-Werror` turns into a failed build.
 A second branch in flight lives under `.claude/worktrees/`, and outlives its PR
 unless someone removes it — with its build tree. `bin/dev doctor` lists the stale
 ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev doctor
---fix` runs `git worktree remove` on those that are clean **and** merged, and
-prints why it kept each of the others. A locked worktree is in use and is never
-touched.
+--fix` moves those that are clean **and** merged into
+`.claude/worktrees-quarantine/` and prints why it kept each of the others. Moved,
+not deleted: `git worktree remove` deletes ignored files without asking, and an
+ignored `.env` or note may be the only copy. `rm -rf` the quarantine once nothing
+in it is needed — that is what frees the disk. A locked worktree is in use and is
+never touched.
 
 ## How "changed" is computed
 

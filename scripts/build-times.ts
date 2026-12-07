@@ -13,14 +13,13 @@
  * is slow because of what it includes.
  */
 import { existsSync } from 'node:fs';
-import { Glob } from 'bun';
 
 import { has, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, step } from './lib/log.ts';
 import { parseNinjaLog, slowestCompiles } from './lib/ninja-log.ts';
 import { presetNames } from './lib/presets.ts';
-import { summariseTraces, type TraceEvent } from './lib/time-trace.ts';
+import { clearTraces, summariseTraces, traceFiles } from './lib/time-trace.ts';
 
 const argv = process.argv.slice(2);
 const trace = argv.includes('--trace');
@@ -49,19 +48,19 @@ if (trace) {
   }
   // A cache hit compiles nothing and so traces nothing.
   process.env.CCACHE_DISABLE = '1';
+  const dir = `${REPO_ROOT}/build/trace`;
   step('Rebuilding the trace preset with clang -ftime-trace');
   await runOrThrow(['cmake', '--preset', 'trace'], REPO_ROOT);
+  // After the configure, which is what creates the tree on a first run.
+  await clearTraces(dir);
   await runOrThrow(['cmake', '--build', '--preset', 'trace', '--clean-first'], REPO_ROOT);
 
-  const units: TraceEvent[][] = [];
-  const dir = `${REPO_ROOT}/build/trace`;
-  for await (const rel of new Glob('**/CMakeFiles/**/*.{c,cc,cpp}.json').scan({ cwd: dir })) {
-    const json = (await Bun.file(`${dir}/${rel}`).json()) as { traceEvents: TraceEvent[] };
-    units.push(json.traceEvents);
+  async function* events() {
+    for await (const trace of traceFiles(dir)) yield trace.events;
   }
-  const summary = summariseTraces(units, n);
+  const summary = await summariseTraces(events(), n);
   console.log(
-    `\n${units.length} translation units — frontend (parse + instantiate) ` +
+    `\n${summary.units} compiles (precompiled headers included) — frontend (parse + instantiate) ` +
       `${seconds(summary.frontendMs).trim()}, backend (codegen) ${seconds(summary.backendMs).trim()}\n`,
   );
   console.log(`${'total'.padStart(8)}  units  header`);
@@ -71,7 +70,7 @@ if (trace) {
     );
   }
   console.log(
-    '\nPer-unit flame charts: build/trace/**/*.json in chrome://tracing or ui.perfetto.dev',
+    '\nPer-compile flame charts: build/trace/**/CMakeFiles/**/*.json in chrome://tracing or ui.perfetto.dev',
   );
   process.exit(0);
 }

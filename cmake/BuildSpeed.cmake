@@ -25,7 +25,8 @@ function(ulsp_forget_missing_program var)
 endfunction()
 
 # ccache, as the compiler launcher. A launcher the caller already chose (a cache
-# variable, or the CMAKE_<LANG>_COMPILER_LAUNCHER environment variable) wins.
+# variable, or the CMAKE_<LANG>_COMPILER_LAUNCHER environment variable) wins —
+# and so does one set to nothing, which is how a caller asks for no launcher.
 #
 # The settings ride on the launcher, not on the box's ccache.conf, so every
 # worktree and checkout of this repo shares hits with zero setup:
@@ -47,7 +48,7 @@ if(ULSP_CCACHE)
         CCACHE_DEPEND=true
         "${ULSP_CCACHE}")
     foreach(lang C CXX)
-        if(NOT CMAKE_${lang}_COMPILER_LAUNCHER)
+        if(NOT DEFINED CMAKE_${lang}_COMPILER_LAUNCHER)
             set(CMAKE_${lang}_COMPILER_LAUNCHER ${ulsp_ccache_launcher})
         endif()
     endforeach()
@@ -58,9 +59,22 @@ endif()
 # enough — the compiler driver has to accept `-fuse-ld=<name>` (gcc < 12.1 rejects
 # mold) — so the flag is link-checked before it is used. CMAKE_LINKER_TYPE would
 # say this in one line, but it needs CMake 3.29 and the floor here is 3.24.
+#
+# A caller who already chose a linker keeps it: link options land after
+# CMAKE_*_LINKER_FLAGS on the command line and the last -fuse-ld wins, so adding
+# one here would overrule `-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd` or LDFLAGS.
 # ULSP_LINKER records the answer for `bin/dev doctor`.
 set(ULSP_LINKER "default" CACHE INTERNAL "Linker cmake/BuildSpeed.cmake settled on")
-foreach(linker mold lld)
+set(ulsp_linker_candidates mold lld)
+if(DEFINED CMAKE_LINKER_TYPE
+   OR "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS} ${CMAKE_MODULE_LINKER_FLAGS}"
+      MATCHES "-fuse-ld="
+)
+    set(ulsp_linker_candidates "")
+    set(ULSP_LINKER "caller" CACHE INTERNAL "")
+    message(STATUS "Linker: the caller's choice")
+endif()
+foreach(linker IN LISTS ulsp_linker_candidates)
     ulsp_forget_missing_program(ULSP_LINKER_${linker} ULSP_HAS_FUSE_LD_${linker})
     find_program(ULSP_LINKER_${linker} NAMES ${linker} ld.${linker})
     if(ULSP_LINKER_${linker})

@@ -21,7 +21,7 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/dev build-times [N] --trace', 'clang -ftime-trace rebuild: which headers cost the most'],
   ['bin/dev clean [preset|--all]', 'delete build/<preset> (default dev), or all of build/'],
   ['bin/dev doctor', 'one row per thing that can drift'],
-  ['bin/dev doctor --fix', 'also remove stale agent worktrees (clean + merged only)'],
+  ['bin/dev doctor --fix', 'also quarantine stale agent worktrees (clean + merged only)'],
   ['bin/dev help', 'this list'],
   ['bin/stop', 'remove stale daemon sockets under $XDG_RUNTIME_DIR/ulsp'],
   ['bin/check --files <paths>', 'tightest tier — format + guards on those files'],

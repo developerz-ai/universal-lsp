@@ -138,7 +138,7 @@ bin/stop                        # stop dev daemon, clear runtime sockets
 bin/dev run <target>            # build + run one binary
 bin/dev build-times [N]         # N slowest compiles in build/dev (--trace: costliest headers)
 bin/dev clean [preset|--all]    # delete build/<preset>, or all of build/
-bin/dev doctor [--fix]          # one row per thing that can drift; --fix removes stale worktrees
+bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
 bin/check [--files … | --changed | --fast]
 bin/fmt                         # clang-format --write over tracked C/C++
 bun run scripts/lint/index.ts   # repo guards only

@@ -54,4 +54,28 @@ describe('removeBuildTree', () => {
       rmSync(base, { recursive: true, force: true });
     }
   });
+
+  it('refuses anything but build or one directory directly under it', () => {
+    const { base, mine, other } = checkouts();
+    try {
+      // A preset is named in a file anyone can edit; its name is not a path.
+      for (const rel of [
+        'build/../../other',
+        'build/..',
+        'build/.',
+        'build/dev/x',
+        'build/',
+        '..',
+      ]) {
+        expect(() => removeBuildTree(mine, rel)).toThrow(CleanError);
+      }
+      expect(() => removeBuildTree(mine, 'build/../../other')).toThrow(
+        /"build\/\.\.\/\.\.\/other" is not build or build\/<preset>/,
+      );
+      expect(existsSync(`${other}/build/dev`)).toBe(true);
+      expect(existsSync(`${mine}/build/dev`)).toBe(true);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  });
 });

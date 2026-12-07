@@ -4,8 +4,8 @@
  * answered, never that a file happens to exist — half of "the agent is broken"
  * is "the box is wrong", and a doctor that lies costs more than no doctor.
  *
- * `--fix` removes the stale agent worktrees that are provably safe to remove
- * (scripts/lib/worktrees.ts) and says why it left the others.
+ * `--fix` moves the stale agent worktrees that are clean and merged into a
+ * quarantine directory (scripts/lib/worktrees.ts) and says why it left the others.
  */
 import { existsSync, statSync } from 'node:fs';
 
@@ -100,7 +100,13 @@ const ROWS: Row[] = [
             optional: true,
             detail: 'default ld (bfd) — install mold, then cmake --preset dev, for faster links',
           }
-        : { good: true, detail: `${linker} — build/dev links with it` };
+        : {
+            good: true,
+            detail:
+              linker === 'caller'
+                ? "set by the configure's own link flags (-fuse-ld), left alone"
+                : `${linker} — build/dev links with it`,
+          };
     },
   },
   {
@@ -178,9 +184,9 @@ for (const row of ROWS) {
 }
 
 if (process.argv.includes('--fix')) {
-  step(`Removing stale worktrees (${staleWorktrees.length})`);
+  step(`Quarantining stale worktrees (${staleWorktrees.length})`);
   for (const r of await removeStale(REPO_ROOT, staleWorktrees)) {
-    if (r.removed) ok(`removed ${r.path} (${r.note})`);
+    if (r.removed) ok(`moved   ${r.path} — ${r.note}`);
     else if (r.failed) {
       fail(`${r.path} — ${r.note}`);
       bad++;

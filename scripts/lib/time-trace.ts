@@ -2,13 +2,16 @@
  * Summarise clang `-ftime-trace` output: one JSON per translation unit, written
  * beside its object. A "Source" event is one header's parse, nested includes
  * included — summed over every unit that pulled it in, that is the header's
- * price to the whole build. A header inside a precompiled header is not parsed
- * and so does not appear.
+ * price to the whole build. A header inside a precompiled header is parsed once,
+ * by the compile that builds the PCH, and that compile writes a trace too.
  *
  * Clang writes "Source" either as one complete event (`ph: "X"`, with `dur`) or,
  * in newer releases, as a begin/end pair (`"b"` carries the path, the next
  * unmatched `"e"` closes it). Both are read.
  */
+import { rmSync } from 'node:fs';
+import { Glob } from 'bun';
+
 export interface TraceEvent {
   name: string;
   ph?: string;
@@ -27,17 +30,52 @@ export interface HeaderCost {
 }
 
 export interface TraceSummary {
+  /** How many traces were read: one per compile, a PCH's included. */
+  units: number;
   frontendMs: number;
   backendMs: number;
   headers: HeaderCost[];
 }
 
-export function summariseTraces(units: TraceEvent[][], top: number): TraceSummary {
+export interface TraceFile {
+  path: string;
+  events: TraceEvent[];
+}
+
+/**
+ * Every trace under the build tree `dir`, one at a time. Clang names a trace
+ * after its object, and a PCH's object is not a `.cpp`: so this takes every JSON
+ * beside the objects and keeps the ones that are traces, by what they hold.
+ */
+export async function* traceFiles(dir: string): AsyncGenerator<TraceFile> {
+  for await (const rel of new Glob('**/CMakeFiles/**/*.json').scan({ cwd: dir })) {
+    const path = `${dir}/${rel}`;
+    const json = (await Bun.file(path).json()) as { traceEvents?: unknown };
+    if (Array.isArray(json.traceEvents)) yield { path, events: json.traceEvents as TraceEvent[] };
+  }
+}
+
+/**
+ * Delete every trace under `dir`. The build system does not know these files —
+ * they are a side effect of a compiler flag — so no clean removes the trace of
+ * a source that has since left its target, and the next report would count it.
+ */
+export async function clearTraces(dir: string): Promise<void> {
+  for await (const { path } of traceFiles(dir)) rmSync(path);
+}
+
+/** Folds the traces in one at a time: a whole build's events never sit in memory together. */
+export async function summariseTraces(
+  traces: Iterable<TraceEvent[]> | AsyncIterable<TraceEvent[]>,
+  top: number,
+): Promise<TraceSummary> {
+  let units = 0;
   let frontend = 0;
   let backend = 0;
   const headers = new Map<string, HeaderCost>();
 
-  for (const events of units) {
+  for await (const events of traces) {
+    units += 1;
     const seen = new Set<string>();
     const open: Array<{ header: string; ts: number }> = [];
     const charge = (header: string, us: number) => {
@@ -61,6 +99,7 @@ export function summariseTraces(units: TraceEvent[][], top: number): TraceSummar
   }
 
   return {
+    units,
     frontendMs: frontend / 1000,
     backendMs: backend / 1000,
     headers: [...headers.values()].sort((a, b) => b.ms - a.ms).slice(0, top),

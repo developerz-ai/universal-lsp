@@ -1,17 +1,26 @@
 /**
  * Agent worktrees under `.claude/worktrees/` outlive their branches: the PR
  * merges, the directory and its build tree stay. This decides which are stale
- * and which of those are safe to remove — `bin/dev doctor` lists them,
- * `bin/dev doctor --fix` removes the safe ones.
+ * and which of those can go — `bin/dev doctor` lists them, `bin/dev doctor
+ * --fix` moves the ones that can go into `QUARANTINE`.
  *
- * SAFE means nothing can be lost: the tree is clean, every commit on the branch
- * is already in `origin/main`, and the only ignored files are build outputs. A squash-merged branch is stale (its
- * upstream is gone) but NOT provably safe — its commits are not ancestors of
- * main — so it is reported with the command to run, never removed.
+ * Moved, never deleted. `git worktree remove` deletes ignored files without
+ * asking, and nothing about an ignored file — not its name, not its directory —
+ * proves it is build output and not someone's only copy of a `.env` or a note.
+ * A rename keeps every byte, including one written after the worktree was
+ * judged, and the person who knows what the files are deletes the quarantine.
+ *
+ * Only a clean worktree whose every commit is already in `origin/main` goes. A
+ * squash-merged branch is stale (its upstream is gone) but its commits are not
+ * ancestors of main, so it is reported with the command to run and left alone.
  */
-import { realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 import { run } from './cmd.ts';
+
+/** Where `--fix` moves a worktree, relative to the main checkout. Ignored by git. */
+export const QUARANTINE = '.claude/worktrees-quarantine';
 
 export interface Worktree {
   path: string;
@@ -50,26 +59,6 @@ export interface WorktreeFacts {
   upstreamGone: boolean;
   /** Modified or untracked files (ignored files do not count). */
   dirty: boolean;
-  /** Ignored paths that are not disposable build output — see `keptIgnored`. */
-  ignored: string[];
-}
-
-/** Ignored paths a rebuild or reinstall recreates; everything else was written by someone. */
-const DISPOSABLE =
-  /^(?:(?:build(?:-[^/]*)?|out|install|tmp|node_modules|\.cache)\/|compile_commands\.json$)/;
-
-/**
- * The ignored paths in `git status --porcelain --ignored` output that removing
- * the worktree would lose for good: a `.env`, local settings, a notes file.
- * `git worktree remove` deletes ignored files without asking, so this is the
- * only thing standing between `--fix` and the one copy of them.
- */
-export function keptIgnored(porcelain: string): string[] {
-  return porcelain
-    .split('\n')
-    .filter((line) => line.startsWith('!! '))
-    .map((line) => line.slice(3))
-    .filter((path) => !DISPOSABLE.test(path));
 }
 
 export type Verdict =
@@ -90,14 +79,6 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   if (facts.dirty) {
     return { stale: true, why, removable: false, blocker: 'it has uncommitted or untracked files' };
   }
-  if (facts.ignored.length > 0) {
-    return {
-      stale: true,
-      why,
-      removable: false,
-      blocker: `it has ignored files that exist nowhere else: ${facts.ignored.join(', ')}`,
-    };
-  }
   if (!facts.merged) {
     return {
       stale: true,
@@ -114,6 +95,8 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
 export interface Judged {
   worktree: Worktree;
   verdict: Verdict;
+  /** Where `removeStale` moves this worktree. */
+  quarantine: string;
 }
 
 /** Every worktree under `<main checkout>/.claude/worktrees/`, judged. */
@@ -121,7 +104,8 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   // The first entry is the main checkout, wherever this process runs from.
   const all = parseWorktrees((await git('worktree', 'list', '--porcelain')).stdout);
-  const prefix = `${all[0]?.path}/.claude/worktrees/`;
+  const main = all[0]?.path;
+  const prefix = `${main}/.claude/worktrees/`;
   const here = realpathSync(repoRoot);
 
   const judged: Judged[] = [];
@@ -130,15 +114,22 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
       ? (await git('for-each-ref', '--format=%(upstream:track)', `refs/heads/${worktree.branch}`))
           .stdout
       : '';
-    const status = (await git('-C', worktree.path, 'status', '--porcelain', '--ignored')).stdout;
     const facts: WorktreeFacts = {
       current: worktree.path === here,
       merged: (await git('merge-base', '--is-ancestor', worktree.head, 'origin/main')).code === 0,
       upstreamGone: track.includes('gone'),
-      dirty: status.split('\n').some((line) => line !== '' && !line.startsWith('!! ')),
-      ignored: keptIgnored(status),
+      dirty: false,
     };
-    judged.push({ worktree, verdict: judge(worktree, facts) });
+    // The status scan walks the whole checkout: only a worktree that would
+    // otherwise be stale is worth one, and a live, locked or current one never is.
+    if (judge(worktree, facts).stale) {
+      facts.dirty = (await git('-C', worktree.path, 'status', '--porcelain')).stdout.trim() !== '';
+    }
+    judged.push({
+      worktree,
+      verdict: judge(worktree, facts),
+      quarantine: `${main}/${QUARANTINE}/${worktree.path.slice(prefix.length)}`,
+    });
   }
   return judged;
 }
@@ -146,34 +137,45 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
 export interface Removal {
   path: string;
   removed: boolean;
-  /** Why it was removed, why it was kept, or what git said when the removal failed. */
+  /** Where it went, why it was kept, or what went wrong. */
   note: string;
-  /** `git worktree remove` itself failed — a defect to report, not a refusal. */
+  /** The move itself failed — a defect to report, not a refusal. */
   failed: boolean;
 }
 
-/** Remove the stale worktrees that are removable; report every stale one. */
+/** Quarantine the stale worktrees that are removable; report every stale one. */
 export async function removeStale(repoRoot: string, judged: Judged[]): Promise<Removal[]> {
   const removals: Removal[] = [];
-  for (const { worktree, verdict } of judged) {
+  for (const { worktree, verdict, quarantine } of judged) {
     if (!verdict.stale) continue;
+    const kept = (note: string, failed: boolean) =>
+      removals.push({ path: worktree.path, removed: false, note, failed });
     if (!verdict.removable) {
-      removals.push({ path: worktree.path, removed: false, note: verdict.blocker, failed: false });
+      kept(verdict.blocker, false);
       continue;
     }
-    // No --force: git itself refuses if the tree turned dirty since it was judged.
-    // It does NOT refuse for ignored files — `facts.ignored` is the check for those.
+    if (existsSync(quarantine)) {
+      kept(`${quarantine} already exists — delete it once nothing in it is needed`, true);
+      continue;
+    }
+    mkdirSync(dirname(quarantine), { recursive: true });
+    renameSync(worktree.path, quarantine);
+    // The directory is gone from its path, so this drops git's record of the
+    // worktree and nothing else: there is no file left there for it to delete.
     const res = await run(['git', 'worktree', 'remove', worktree.path], repoRoot);
-    removals.push(
-      res.code === 0
-        ? { path: worktree.path, removed: true, note: verdict.why, failed: false }
-        : {
-            path: worktree.path,
-            removed: false,
-            note: `git worktree remove exited ${res.code}: ${res.stderr.trim()}`,
-            failed: true,
-          },
-    );
+    if (res.code !== 0) {
+      kept(
+        `moved to ${quarantine}, but git worktree remove exited ${res.code}: ${res.stderr.trim()}`,
+        true,
+      );
+      continue;
+    }
+    removals.push({
+      path: worktree.path,
+      removed: true,
+      note: `${verdict.why}; moved to ${quarantine} — rm -rf it once nothing in it is needed`,
+      failed: false,
+    });
   }
   return removals;
 }

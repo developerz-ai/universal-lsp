@@ -6,53 +6,112 @@ import { join } from 'node:path';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 
+/** A CMake variable reference, spelled so no linter reads it as a broken template. */
+const v = (name: string) => `$\{${name}}`;
+
+/** What the box running the tests happens to export is an input here, not a given. */
+const INHERITED = ['CMAKE_C_COMPILER_LAUNCHER', 'CMAKE_CXX_COMPILER_LAUNCHER', 'LDFLAGS'];
+
 /**
- * cmake/BuildSpeed.cmake, configured for real in a throwaway project. Its
- * probes land in CMakeCache.txt, and a cache is exactly where a wrong answer
- * outlives the box that produced it.
+ * A throwaway project that includes cmake/BuildSpeed.cmake and writes down what
+ * it settled on, configured with an environment of the fixture's own.
+ */
+async function fixture() {
+  const root = mkdtempSync(join(tmpdir(), 'ulsp-build-speed-'));
+  const ccache = `${root}/tools/ccache`;
+  await Bun.write(
+    `${root}/src/CMakeLists.txt`,
+    [
+      'cmake_minimum_required(VERSION 3.24)',
+      'project(probe LANGUAGES C CXX)',
+      `include("${REPO_ROOT}/cmake/BuildSpeed.cmake")`,
+      `file(WRITE "${v('CMAKE_BINARY_DIR')}/launcher.txt" "${v('CMAKE_CXX_COMPILER_LAUNCHER')}")`,
+      'get_directory_property(link_options LINK_OPTIONS)',
+      `file(WRITE "${v('CMAKE_BINARY_DIR')}/link.txt" "${v('ULSP_LINKER')}|${v('link_options')}")`,
+      '',
+    ].join('\n'),
+  );
+  await Bun.write(ccache, '#!/bin/sh\nexec "$@"\n');
+  chmodSync(ccache, 0o755);
+
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !INHERITED.includes(name)),
+  );
+  let trees = 0;
+  /** Configure `dir` (a fresh tree when omitted) and return what the project wrote. */
+  const configure = async (
+    args: string[] = [],
+    extraEnv: Record<string, string> = {},
+    dir = `${root}/build-${trees++}`,
+  ) => {
+    const res = await run(
+      ['cmake', '-S', `${root}/src`, '-B', dir, `-DCMAKE_PROGRAM_PATH=${root}/tools`, ...args],
+      undefined,
+      { ...env, ...extraEnv },
+    );
+    if (res.code !== 0) throw new Error(`cmake configure failed:\n${res.stdout}${res.stderr}`);
+    const [linker, linkOptions] = readFileSync(`${dir}/link.txt`, 'utf8').split('|');
+    return { launcher: readFileSync(`${dir}/launcher.txt`, 'utf8'), linker, linkOptions };
+  };
+  return { root, ccache, configure };
+}
+
+/**
+ * cmake/BuildSpeed.cmake, configured for real. Its probes land in
+ * CMakeCache.txt, and a cache is exactly where a wrong answer outlives the box
+ * that produced it.
  */
 describe('cmake/BuildSpeed.cmake', () => {
   it('re-probes ccache after the cached one is uninstalled, and keeps the header time checks', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'ulsp-build-speed-'));
-    const fake = `${root}/tools/ccache`;
+    const { root, ccache, configure } = await fixture();
     try {
-      await Bun.write(
-        `${root}/src/CMakeLists.txt`,
-        [
-          'cmake_minimum_required(VERSION 3.24)',
-          'project(probe LANGUAGES C CXX)',
-          `include("${REPO_ROOT}/cmake/BuildSpeed.cmake")`,
-          // `$` + `{`, so the linter does not read CMake's syntax as a broken template.
-          'file(WRITE "$' +
-            '{CMAKE_BINARY_DIR}/launcher.txt" "$' +
-            '{CMAKE_CXX_COMPILER_LAUNCHER}")',
-          '',
-        ].join('\n'),
-      );
-      await Bun.write(fake, '#!/bin/sh\nexec "$@"\n');
-      chmodSync(fake, 0o755);
-
-      const configure = async () => {
-        const res = await run([
-          'cmake',
-          '-S',
-          `${root}/src`,
-          '-B',
-          `${root}/build`,
-          `-DCMAKE_PROGRAM_PATH=${root}/tools`,
-        ]);
-        if (res.code !== 0) throw new Error(`cmake configure failed:\n${res.stdout}${res.stderr}`);
-        return readFileSync(`${root}/build/launcher.txt`, 'utf8');
-      };
-
-      const first = await configure();
-      expect(first).toContain(fake);
+      const first = (await configure([], {}, `${root}/build`)).launcher;
+      expect(first).toContain(ccache);
       // These two sloppiness flags let a header saved mid-compile poison the cache.
       expect(first).not.toContain('include_file_mtime');
       expect(first).not.toContain('include_file_ctime');
 
-      rmSync(fake);
-      expect(await configure()).not.toContain(fake);
+      rmSync(ccache);
+      expect((await configure([], {}, `${root}/build`)).launcher).not.toContain(ccache);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("the caller's compiler launcher wins — a cache variable, the environment, or none at all", async () => {
+    const { root, ccache, configure } = await fixture();
+    try {
+      expect((await configure(['-DCMAKE_CXX_COMPILER_LAUNCHER=sccache'])).launcher).toBe('sccache');
+      expect((await configure([], { CMAKE_CXX_COMPILER_LAUNCHER: 'sccache' })).launcher).toBe(
+        'sccache',
+      );
+      // Set to nothing is a choice too: no launcher, not ccache.
+      expect((await configure(['-DCMAKE_CXX_COMPILER_LAUNCHER='])).launcher).toBe('');
+      expect((await configure()).launcher).toContain(ccache);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("adds no linker flag when the caller's link flags already choose a linker", async () => {
+    const { root, configure } = await fixture();
+    try {
+      // Link options follow CMAKE_*_LINKER_FLAGS on the command line and the last
+      // -fuse-ld wins: adding one here would overrule the caller.
+      for (const chosen of [
+        await configure(['-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd']),
+        await configure(['-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=bfd']),
+        await configure([], { LDFLAGS: '-fuse-ld=bfd' }),
+      ]) {
+        expect(chosen.linkOptions).toBe('');
+        expect(chosen.linker).toBe('caller');
+      }
+
+      // Left alone it reports what it added, or `default` on a box with neither.
+      const probed = await configure();
+      expect(probed.linkOptions).toBe(
+        probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

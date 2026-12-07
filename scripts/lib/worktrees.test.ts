@@ -7,8 +7,8 @@ import { run } from './cmd.ts';
 import {
   inspectWorktrees,
   judge,
-  keptIgnored,
   parseWorktrees,
+  QUARANTINE,
   removeStale,
   type Worktree,
   type WorktreeFacts,
@@ -83,7 +83,6 @@ describe('judge', () => {
     merged: false,
     upstreamGone: false,
     dirty: false,
-    ignored: [],
   };
 
   it('a live branch is not stale', () => {
@@ -102,14 +101,6 @@ describe('judge', () => {
     const verdict = judge(wt, { ...facts, merged: true, dirty: true });
     expect(verdict).toMatchObject({ stale: true, removable: false });
     expect(verdict.stale && !verdict.removable && verdict.blocker).toContain('uncommitted');
-  });
-
-  it('merged and clean but holding ignored files is not removable, and names them', () => {
-    const verdict = judge(wt, { ...facts, merged: true, ignored: ['.env', 'notes.local.md'] });
-    expect(verdict).toMatchObject({ stale: true, removable: false });
-    expect(verdict.stale && !verdict.removable && verdict.blocker).toContain(
-      '.env, notes.local.md',
-    );
   });
 
   it('upstream gone but unmerged is stale, not removable, and names the command', () => {
@@ -138,54 +129,31 @@ describe('judge', () => {
   });
 });
 
-describe('keptIgnored', () => {
-  it('keeps ignored paths that are not build output and drops the disposable ones', () => {
-    const porcelain = [
-      ' M engine/src/a.cpp',
-      '?? untracked.txt',
-      '!! .cache/',
-      '!! .claude/settings.local.json',
-      '!! .env',
-      '!! build/',
-      '!! build-old/',
-      '!! compile_commands.json',
-      '!! docs/compile_commands.json',
-      '!! node_modules/',
-      '!! notes/build/',
-      '',
-    ].join('\n');
-    expect(keptIgnored(porcelain)).toEqual([
-      '.claude/settings.local.json',
-      '.env',
-      'docs/compile_commands.json',
-      'notes/build/',
-    ]);
-  });
-});
+/** A repository with `origin/main` at its one commit; `.gitignore` as given. */
+async function repository(gitignore: string) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-worktrees-')));
+  const git = async (...args: string[]) => {
+    const res = await run(
+      ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+      root,
+    );
+    if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
+    return res.stdout;
+  };
+  await git('init', '--quiet', '--initial-branch=main');
+  await Bun.write(`${root}/.gitignore`, gitignore);
+  await git('add', '.gitignore');
+  await git('commit', '--quiet', '-m', 'base');
+  await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  return { root, git, agents: `${root}/.claude/worktrees`, quarantine: `${root}/${QUARANTINE}` };
+}
 
 describe('inspectWorktrees + removeStale, against a real repository', () => {
-  it('removes the merged clean worktree and keeps the dirty, unmerged and outside ones', async () => {
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-worktrees-')));
-    const git = async (...args: string[]) => {
-      const res = await run(
-        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
-        root,
-      );
-      if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
-    };
-    const agents = `${root}/.claude/worktrees`;
+  it('quarantines the merged clean worktree and keeps the dirty, unmerged and outside ones', async () => {
+    const { root, git, agents, quarantine } = await repository('/build/\n');
     try {
-      await git('init', '--quiet', '--initial-branch=main');
-      await Bun.write(`${root}/.gitignore`, '/build/\n*.local\n');
-      await git('add', '.gitignore');
-      await git('commit', '--quiet', '-m', 'base');
-      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
       await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
-      // Ignored build output is disposable and must not block the removal.
       await Bun.write(`${agents}/merged/build/dev/a.o`, 'rebuildable\n');
-      // Ignored but authored: git would delete it without asking.
-      await git('worktree', 'add', '--quiet', '-b', 'noted', `${agents}/noted`);
-      await Bun.write(`${agents}/noted/notes.local`, 'the only copy\n');
       await git('worktree', 'add', '--quiet', '-b', 'dirty', `${agents}/dirty`);
       await Bun.write(`${agents}/dirty/notes.txt`, 'not committed anywhere\n');
       await git('worktree', 'add', '--quiet', '-b', 'live', `${agents}/live`);
@@ -209,21 +177,70 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
         ['held', false],
         ['live', false],
         ['merged', true],
-        ['noted', true],
       ]);
 
       const removals = await removeStale(root, judged);
       expect(removals.map((r) => [r.path, r.removed, r.failed]).sort()).toEqual([
         [`${agents}/dirty`, false, false],
         [`${agents}/merged`, true, false],
-        [`${agents}/noted`, false, false],
       ]);
+      expect(removals.find((r) => r.removed)?.note).toContain(`${quarantine}/merged`);
       expect(existsSync(`${agents}/merged`)).toBe(false);
+      // Git no longer knows the worktree, and its branch is free again.
+      expect(await git('worktree', 'list', '--porcelain')).not.toContain('/merged\n');
       expect(existsSync(`${agents}/dirty/notes.txt`)).toBe(true);
-      expect(existsSync(`${agents}/noted/notes.local`)).toBe(true);
       expect(existsSync(`${agents}/live`)).toBe(true);
       expect(existsSync(`${agents}/held`)).toBe(true);
       expect(existsSync(`${root}/elsewhere`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('loses no ignored file, whatever its directory is called', async () => {
+    // `git worktree remove` deletes ignored files without asking, and no name
+    // proves a file is build output: all of these are one person's only copy.
+    const { root, git, agents, quarantine } = await repository('/build/\n/tmp/\n.env\n*.local\n');
+    const authored = ['build/notes.local', 'build/dev/plan.md', 'tmp/note.md', '.env'];
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      for (const rel of authored) await Bun.write(`${agents}/merged/${rel}`, `only copy: ${rel}\n`);
+
+      const removals = await removeStale(root, await inspectWorktrees(root));
+      expect(removals.map((r) => [r.removed, r.failed])).toEqual([[true, false]]);
+      for (const rel of authored) {
+        expect(await Bun.file(`${quarantine}/merged/${rel}`).text()).toBe(`only copy: ${rel}\n`);
+      }
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('loses no ignored file written after the worktree was judged', async () => {
+    const { root, git, agents, quarantine } = await repository('.env\n');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      const judged = await inspectWorktrees(root);
+      await Bun.write(`${agents}/merged/.env`, 'SECRET=late\n');
+
+      await removeStale(root, judged);
+      expect(await Bun.file(`${quarantine}/merged/.env`).text()).toBe('SECRET=late\n');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to overwrite an earlier quarantine of the same name', async () => {
+    const { root, git, agents, quarantine } = await repository('');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      await Bun.write(`${quarantine}/merged/earlier.txt`, 'kept\n');
+
+      const removals = await removeStale(root, await inspectWorktrees(root));
+      expect(removals.map((r) => [r.removed, r.failed])).toEqual([[false, true]]);
+      expect(removals[0]?.note).toContain(`${quarantine}/merged already exists`);
+      expect(existsSync(`${agents}/merged`)).toBe(true);
+      expect(existsSync(`${quarantine}/merged/earlier.txt`)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

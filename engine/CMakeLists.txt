@@ -6,22 +6,70 @@ add_library(ulsp_engine
     src/core/arena.cpp
     src/core/cancel.cpp
     src/core/error.cpp
+    src/core/hash.cpp
     src/core/handles.cpp
     src/core/log.cpp
     src/core/mapped_file.cpp
     src/core/metrics.cpp
     src/core/strand.cpp
     src/core/thread_pool.cpp
+    src/plugin/budget.cpp
+    src/plugin/compile_rules.cpp
+    src/plugin/lockfile.cpp
+    src/plugin/lua_state.cpp
+    src/plugin/manifest.cpp
+    src/plugin/registry.cpp
+    src/plugin/sandbox.cpp
+    src/plugin/schema.cpp
     src/text/line_index.cpp
     src/text/position.cpp
-    src/version.cpp)
+    src/version.cpp
+    src/watch/debounce.cpp
+    src/workspace/config.cpp
+    src/workspace/defaults.cpp
+    src/workspace/file_table.cpp
+    src/workspace/gitignore.cpp
+    src/workspace/settle.cpp
+    src/workspace/toml_lite.cpp
+    src/workspace/walker.cpp
+    src/workspace/workspace.cpp
+    src/workspace/worktree.cpp)
 add_library(ulsp::engine ALIAS ulsp_engine)
 
-target_include_directories(ulsp_engine PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+# One watcher backend and one directory lister per platform (engine/include/engine/watch/watcher.hpp).
+if(WIN32)
+    target_sources(ulsp_engine PRIVATE src/watch/rdcw.cpp src/workspace/dir_reader_win.cpp)
+elseif(APPLE)
+    target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
+    target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
+else()
+    target_sources(ulsp_engine PRIVATE src/watch/inotify.cpp src/workspace/dir_reader_posix.cpp)
+endif()
+
+target_include_directories(ulsp_engine
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 
 find_package(Threads REQUIRED)
 
 target_link_libraries(ulsp_engine
     PUBLIC  graph-lite::graph-lite Threads::Threads
-    PRIVATE ulsp_warnings ulsp_sanitizers)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua)
+
+# Official plugins (plugins/<dir>/) compiled in: the binary reads no plugin file at
+# runtime and has no install step. registry.cpp includes the generated table.
+#
+# Generated at configure time, not build time, so a configure-only consumer
+# (CI's clang-tidy job) sees the include. Every plugin file is a configure
+# dependency: editing one re-runs this, and the table is rewritten only when its
+# content changed.
+file(GLOB_RECURSE _official_plugin_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/plugins/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${_official_plugin_files} "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake")
+set(_plugin_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -DPLUGINS_DIR=${PROJECT_SOURCE_DIR}/plugins
+            -DOUT=${_plugin_gen}/official_plugins.inc
+            -P "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake"
+    COMMAND_ERROR_IS_FATAL ANY)
+target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")

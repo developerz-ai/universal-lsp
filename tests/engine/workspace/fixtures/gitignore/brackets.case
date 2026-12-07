@@ -1,0 +1,21 @@
+# Character classes: sets, ranges, negation, POSIX names, '?' and escapes.
+=== file .gitignore
+[abc].c
+[!a]*.h
+[a-c]x
+[[:digit:]]*.txt
+?.md
+\*star
+=== query
+a.c
+d.c
+b.h
+a.h
+ax
+dx
+7up.txt
+up.txt
+x.md
+xy.md
+*star
+xstar

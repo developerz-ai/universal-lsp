@@ -1,10 +1,19 @@
 # Writing a language plugin
 
-> Pre-implementation — the rule schema below is the design, not a shipped
-> contract. It will move before phase 3 lands. Do not build against it yet.
+A plugin is a directory with `plugin.lua` at its root. `plugin.lua` returns one
+table: who the plugin is, which files it serves, which tree-sitter grammar parses
+them, which queries to run, and the tier tables that teach the engine the
+language. Every key is listed in the generated [schema.md](schema.md); this page
+explains how to use them, tier by tier. The reference plugin is
+[`plugins/lua/`](../../plugins/lua/plugin.lua).
 
-A plugin is a self-contained unit written **entirely in Lua**, declaring support
-for one or more languages by file extension or file type.
+The engine reads the table once, validates it strictly, and compiles it to native
+structs. Lua is not consulted per syntax node. It runs only for the callbacks a
+plugin declares for irregular cases.
+
+> Status: loading, validation, budgets, the sandbox and the registry ship. The
+> analysis that consumes the compiled tier tables lands with plan 101 slices
+> 09-10 (extraction, resolution) and 18-19 (languages).
 
 ## What a plugin may never do
 
@@ -12,48 +21,268 @@ for one or more languages by file extension or file type.
 - Open a network connection.
 - Depend on an external binary.
 
-Everything is declarative rule tables plus small pure callbacks that the engine
-evaluates natively. This is not a sandbox policy, it is the product: a language's
-capability must never depend on what is installed on the machine.
+This is the product, not only a sandbox policy: a language's capability must never
+depend on what is installed on the machine (ADR
+[0003](../architecture/decisions/0003-no-external-language-servers.md)).
 
-## What a plugin declares, per tier
+## Depth: T1+tags or T2+T4
 
-| Tier | Declares                                                                                                                                                                            |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1    | a tree-sitter grammar reference, plus query files for highlighting, folding and symbol extraction                                                                                   |
-| 2    | which node types open scopes, bind names, or are references — plus optional pure Lua callbacks for the irregular cases (imports, macros, dynamic scoping quirks)                    |
-| 3    | how literals, expressions and calls produce and constrain types, in terms the engine's native unification core understands — plus callbacks for constructs too irregular to declare |
-| —    | static completion sources (keywords, snippets) and optional formatting rules                                                                                                        |
+[ADR 0005](../architecture/decisions/0005-language-tiers-deep-and-breadth.md)
+gives every language one of two declared depths:
 
-Plus a **minimum engine version**, so an incompatible pairing is detected and
-reported rather than behaving strangely.
+| Level   | Needs                                                                                                                                    |
+| ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                              |
+| T2+T4   | the above plus `scopes`, `imports`, `test_markers`, `entrypoints`, `frameworks`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
 
-## Rules for callbacks
+Promotion from one to the other is a plugin change, never an engine change.
 
-- **Pure.** Same input, same output. No I/O, no globals, no clock.
-- **Budgeted.** Each invocation gets an instruction-count or time budget. A
-  runaway callback must not be able to hang or unboundedly grow the daemon —
-  a budget is sufficient for that; a full sandboxed VM is not needed.
-- **Small.** A callback is an escape hatch for an irregular construct. If most of
-  a language is expressed in callbacks, the declarative schema is missing
-  something — say so, rather than working around it.
+## A T1+tags plugin in two files
+
+```
+plugins/toml/
+├── plugin.lua
+└── queries/
+    ├── tags.scm
+    └── highlights.scm
+```
+
+```lua
+return {
+  name = "toml",
+  version = "0.1.0",
+  engine = ">=0.0",
+  languages = {
+    { id = "toml", extensions = { ".toml" }, filenames = { "Cargo.lock" } },
+  },
+  grammar = { official = "toml" },
+  queries = {
+    tags = "queries/tags.scm",
+    highlights = "queries/highlights.scm",
+  },
+}
+```
+
+Then check it the way the daemon loads it (`ulsp plugin check <dir>`; the library
+function is `plugin::check_plugin_dir`). An error names the file, the key and the
+fix:
+
+```
+plugin error at plugins/toml/plugin.lua: key 'languages[1].extensions[1]' is "toml",
+not an extension (fix: write it with the leading dot, e.g. ".toml")
+```
+
+## Identity, files and grammar
+
+| Key         | Rule                                                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `name`      | `[a-z][a-z0-9_-]*`, unique among loaded plugins.                                                                             |
+| `version`   | The plugin's own `MAJOR.MINOR.PATCH`.                                                                                        |
+| `engine`    | `">=MAJOR.MINOR"`. A plugin needing a newer engine is refused, never half-loaded.                                            |
+| `languages` | One entry per language id. Each needs at least one of `extensions` (with the dot), `filenames`, `shebangs`.                  |
+| `grammar`   | `{ official = "<id>" }` for a grammar compiled into the engine. See [Bringing your own grammar](#bringing-your-own-grammar). |
+
+Two plugins claiming the same plugin name, language id, extension or file name is
+an error naming both. File selection: exact file name first, then the longest
+extension (`x.d.ts` tries `.d.ts` before `.ts`), then the `#!` line, where shebang
+`lua` matches `#!/usr/bin/env lua5.4`.
+
+## Tier 1: queries
+
+`queries` maps a kind to a `.scm` file relative to the plugin dir, or to inline
+query text. Capture names follow the Zed/Helix conventions, so existing query files
+port as they are.
+
+| Kind          | Drives                                 | Key captures                                            |
+| ------------- | -------------------------------------- | ------------------------------------------------------- |
+| `tags`        | definitions, references, symbol search | `@definition.<kind>`, `@reference.<kind>`, `@name`      |
+| `locals`      | scopes in query form                   | `@local.scope`, `@local.definition`, `@local.reference` |
+| `highlights`  | semantic tokens                        | `@keyword`, `@function`, ...                            |
+| `folds`       | folding ranges                         | `@fold`                                                 |
+| `outline`     | document symbols                       | `@item`, `@name`, `@context`                            |
+| `injections`  | embedded languages                     | `@injection.content`, `@injection.language`             |
+| `textobjects` | function/class/parameter selections    | `@function.outer`, `@class.inner`, ...                  |
+
+A query path must stay inside the plugin dir: no absolute path, no `..`. Official
+plugins have every query compiled against their grammar in `plugins_official_test`.
+
+## Tier 2: scopes and imports
+
+### `scopes`
+
+```lua
+scopes = {
+  scopes = { "chunk", "do_statement", "function_declaration", "function_definition" },
+  definitions = {
+    { node = "function_declaration", kind = "function" },        -- name field defaults to "name"
+    { node = "for_numeric_clause", kind = "variable" },
+  },
+  references = { "identifier" },
+},
+```
+
+`kind` is one of the node kinds of the code graph (`function`, `method`, `class`,
+`variable`, ... — [schema.md](schema.md#scopes)). The `locals` query states the
+same facts in query form; ship it either way, it is what editors reuse.
+
+### `imports`
+
+`calls` lists callees whose first string argument is an import spec (`require`);
+`nodes` lists node types holding a spec in a string child (`import_statement`).
+`resolvers` turn a spec into a file, tried in order; the first that names an
+existing file wins.
+
+| `kind`     | Resolves `spec` as                                                             | Keys                             |
+| ---------- | ------------------------------------------------------------------------------ | -------------------------------- |
+| `relative` | a path from the importing file's directory                                     | `suffixes`                       |
+| `rooted`   | a path from each of `roots` (default: the workspace root)                      | `roots`, `suffixes`              |
+| `module`   | `separator` replaced by `/`, then like `rooted`                                | `separator`, `roots`, `suffixes` |
+| `callback` | whatever `fn(spec, importing_file)` returns: a path, a list of paths, or `nil` | `fn`                             |
+
+Lua's `require("a.b")`:
+
+```lua
+imports = {
+  calls = { "require" },
+  resolvers = {
+    { kind = "module", separator = ".", roots = { "", "lua/", "src/" }, suffixes = { ".lua", "/init.lua" } },
+  },
+},
+```
+
+A convention no table expresses gets a callback
+([`tests/engine/plugin/fixtures/toy-lang`](../../tests/engine/plugin/fixtures/toy-lang/plugin.lua)):
+
+```lua
+{ kind = "callback", fn = function(spec, importing_file)
+    if spec:sub(1, 1) == "@" then return "vendor/" .. spec:sub(2) .. ".toy" end
+    return nil  -- no answer: the next resolver, or unresolved
+  end },
+```
+
+## Agent facts: tests, entry points, frameworks, string literals
+
+```lua
+test_markers = {
+  files = { "spec/**/*_spec.lua" },          -- globs over workspace-relative paths
+  calls = { "describe", "it" },              -- callees that declare a test
+  function_prefixes = { "test_" },
+  annotations = { "Test" },
+},
+entrypoints = { files = { "main.lua", "bin/*.lua" }, functions = { "main" } },
+frameworks = {
+  { name = "lapis", detect = { "config.lua" },   -- empty detect: always on
+    routes = {
+      { calls = { "app:get" }, method = "GET" },  -- path_argument = 1, handler_argument = 2
+    } },
+},
+string_literals = {
+  { kind = "env_var", calls = { "os.getenv" } }, -- argument = 1
+},
+```
+
+These feed the graph's `tests`, reachability, route-to-handler and cross-language
+`mentions` edges. Argument positions count from 1, as Lua does.
+
+## Completion
+
+```lua
+completion = {
+  keywords = { "and", "break", "do" },
+  snippets = { { label = "if", body = "if ${1:cond} then\n\t$0\nend", detail = "if block" } },
+},
+```
+
+Snippet bodies use LSP snippet syntax.
+
+## Callbacks
+
+A callback is a Lua function in a place [schema.md](schema.md) allows one (today:
+`imports.resolvers[].fn`). Rules:
+
+- **Pure.** Same input, same output. No I/O, no globals carried between calls.
+- **Small.** An escape hatch for an irregular construct. If most of a language is
+  callbacks, the declarative schema is missing something: say so in an issue.
+- **Values only.** Arguments and results are nil, booleans, numbers, strings or a
+  list of strings. Anything else is an error.
+- **Deterministic `plugin.lua`.** Each worker thread runs `plugin.lua` again in
+  its own Lua state and must find every function where the load found it.
+
+### Budgets
+
+| Limit                            | Default                             | On overrun                                                                            |
+| -------------------------------- | ----------------------------------- | ------------------------------------------------------------------------------------- |
+| VM instructions per callback     | 100 000                             | the construct resolves to **unknown**; the plugin's `budget_exceeded` counter goes up |
+| VM instructions for `plugin.lua` | 10 000 000                          | the plugin is refused at load                                                         |
+| Memory per Lua state             | 64 MiB (all plugins on that thread) | as above; a refused allocation is retried after a collection first                    |
+
+An overrun is sticky for the rest of the call: `pcall` cannot swallow it. A Lua
+error resolves to unknown too and counts under `errors`.
+
+### The sandbox
+
+Available: the base library, `string`, `table`, `math`, `utf8`, `os.clock`.
+Absent: `io`, the rest of `os`, `package`/`require`, `debug`, `coroutine`,
+`dofile`, `loadfile`, `print`, `collectgarbage`, `string.dump`. Changed, because
+the instruction hook cannot see inside a C function:
+
+- `load` takes text only (never bytecode), at most 1 MiB, in a fresh environment;
+- `setmetatable` refuses `__gc`;
+- `string.find/match/gmatch/gsub` refuse a pattern whose worst-case backtracking
+  cost, `(len+1)^(quantifiers+1)`, exceeds 10^8 — use a plain `find` or a shorter
+  subject;
+- `string.rep` of an empty string returns `""`; `table.move` refuses ranges over
+  2^24 elements.
+
+Each plugin has its own environment with its own copies of the library tables.
 
 ## Coverage is allowed to be partial
 
-Start with the common, everyday subset of a language and expand. An unsupported
-construct must degrade to **"unknown"**, never to a guess: an agent acts on a
-confident wrong answer, and a wrong type is worse than an absent one.
+Start with the everyday subset and expand. An unsupported construct degrades to
+**unknown**, never to a guess: an agent acts on a confident wrong answer.
+
+## Distribution
+
+- **Official plugins** live in `plugins/<dir>/` and are compiled into the binary
+  (`cmake/EmbedPlugins.cmake`): no install step, no plugin file read at runtime.
+- **Community plugins** live in their own git repositories. Until git install
+  lands (plan 101 slice 21 decides the transport), one loads from a local
+  directory.
+- **`ulsp.lock`** pins a project's community plugins, checked in beside
+  `ulsp.toml`:
+
+  ```toml
+  version = 1
+
+  [plugin.toy-lang]
+  git = "https://example.com/toy-lang.git"
+  commit = "0123456789abcdef0123456789abcdef01234567"
+  ```
+
+  Full commit ids only: a tag or a short hash can move.
 
 ## Bringing your own grammar
 
-tree-sitter grammars are authored in JavaScript and compiled to C. That is a
-**plugin-build-time** step, entirely separate from the Lua configuration the
-engine reads at runtime — the engine consumes the compiled grammar and never sees
-the JS toolchain.
+tree-sitter grammars are written in JavaScript and compiled to C: a
+plugin-build-time step the engine never sees. A plugin may declare a library it
+built:
+
+```lua
+grammar = { path = "grammar/libtree-sitter-toy.so", symbol = "tree_sitter_toy", abi = { min = 14, max = 15 } },
+```
+
+The declaration is validated today, then refused with a message saying community
+grammar loading is not supported yet. Until it is, use a grammar the engine ships
+(`grammar = { official = "<id>" }`).
+
+## Tier 3
+
+Type rules are not in the schema yet (plan 101 slice 20). Unknown keys are refused,
+so a plugin cannot declare them early by accident.
 
 ## Testing a plugin
 
-Golden-file tests under `tests/plugins/<language>/`: feed a sample file, assert
-the resulting scope tree, highlight ranges and diagnostics equal a checked-in
-expected output. A plugin change that alters output alters a golden file, visibly,
-in the diff — which is the entire point.
+- `plugin::check_plugin_dir` (`ulsp plugin check`) for the load itself.
+- Golden files under `tests/plugins/<language>/`: feed a sample file, assert the
+  outline, tags, highlights and scope tree equal a checked-in expectation. A
+  change that alters output alters a golden, visibly, in the diff.

@@ -17,12 +17,12 @@ stood alone, because that is what catches a leak before it becomes a rewrite.
 
 ## The subsystems
 
-| Dir                                   | Scope                                                                                                                                                                                       |
-| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [`graph-lite/`](graph-lite/README.md) | The embeddable graph library: [data model](graph-lite/data-model.md), [traversal](graph-lite/traversal.md), [persistence](graph-lite/persistence.md). No consumer vocabulary, enforced.     |
-| [`engine/`](engine/README.md)         | Daemon core: [position encoding](engine/position-encoding.md), [filesystem changes](engine/filesystem-changes.md), [daemon + shim](engine/daemon.md), [concurrency](engine/concurrency.md). |
-| [`analysis/`](analysis/README.md)     | The translation layer — the only place both vocabularies meet.                                                                                                                              |
-| [`plugins/`](plugins/README.md)       | The Lua plugin system and [how to author one](plugins/authoring.md).                                                                                                                        |
+| Dir                                   | Scope                                                                                                                                                                                                                   |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`graph-lite/`](graph-lite/README.md) | The embeddable graph library: [data model](graph-lite/data-model.md), [traversal](graph-lite/traversal.md), [persistence](graph-lite/persistence.md). No consumer vocabulary, enforced.                                 |
+| [`engine/`](engine/README.md)         | Daemon core: [position encoding](engine/position-encoding.md), [filesystem changes](engine/filesystem-changes.md), [config](engine/config.md), [daemon + shim](engine/daemon.md), [concurrency](engine/concurrency.md). |
+| [`analysis/`](analysis/README.md)     | The translation layer — the only place both vocabularies meet.                                                                                                                                                          |
+| [`plugins/`](plugins/README.md)       | The Lua plugin system and [how to author one](plugins/authoring.md).                                                                                                                                                    |
 
 ## Cross-cutting
 

@@ -1,0 +1,23 @@
+# Negation, and the rule that a file under an excluded directory cannot come back.
+=== file .gitignore
+out/
+!out/keep.txt
+/*
+!/src/
+!/README.md
+!/.gitignore
+dir2/*
+!dir2/keep
+=== file src/.gitignore
+*.tmp
+!keep.tmp
+=== query
+out/keep.txt
+out/other.txt
+README.md
+LICENSE
+src/a.c
+src/x.tmp
+src/keep.tmp
+dir2/keep
+dir2/drop

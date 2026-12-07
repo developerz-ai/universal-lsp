@@ -1,0 +1,129 @@
+// One workspace's file state, kept true to the disk without any protocol
+// signal — an agent writing files sends no `didChange`, and that is the
+// default case (docs/engine/filesystem-changes.md, path 2):
+//
+//   watcher ──▶ debounce ──▶ coalesce ──▶ stat / hash diff ──▶ FileTable + epoch
+//
+// Opening walks and hashes everything (in parallel on the background pool),
+// then watches every non-ignored directory. `pump` moves events through the
+// pipeline; `settle` is the deterministic "my writes are in" barrier.
+//
+// Driven by ONE owner thread (the daemon loop, a CLI verb, a test) that calls
+// `pump`, `settle` and the accessors; the pool does the parallel parts.
+// `pump`/`settle`/the constructor block that thread, so it must not be a
+// worker of `pool`.
+#ifndef ULSP_ENGINE_WORKSPACE_WORKSPACE_HPP
+#define ULSP_ENGINE_WORKSPACE_WORKSPACE_HPP
+
+#include "engine/core/cancel.hpp"
+#include "engine/core/clock.hpp"
+#include "engine/core/thread_pool.hpp"
+#include "engine/watch/debounce.hpp"
+#include "engine/watch/watcher.hpp"
+#include "engine/workspace/config.hpp"
+#include "engine/workspace/file_table.hpp"
+#include "engine/workspace/gitignore.hpp"
+#include "engine/workspace/settle.hpp"
+#include "engine/workspace/walker.hpp"
+#include "engine/workspace/worktree.hpp"
+
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ulsp::workspace {
+
+struct WorkspaceStatus {
+    enum class Watch : std::uint8_t { ok, degraded };
+
+    /// Degraded is sticky: events were lost at least once (rescanned), or the
+    /// watch limit is hit (rescanned periodically). Never silent.
+    Watch watch = Watch::ok;
+    std::string degraded_reason;
+    std::uint64_t overflows = 0;    // lost-event rescans
+    std::uint64_t full_rescans = 0; // including the initial walk
+    bool watch_limit_reached = false;
+    std::size_t symlinks_skipped = 0; // in the last full walk
+    /// Unreadable directories and files, most recent last, capped.
+    std::vector<WalkProblem> problems;
+};
+
+class Workspace {
+public:
+    /// Rescan cadence while the watch limit is exhausted.
+    static constexpr std::chrono::seconds degraded_rescan_interval{30};
+    static constexpr std::size_t max_problems = 256;
+
+    /// Throws `ConfigError` for an invalid `ulsp.toml` or a broken `.git`
+    /// file, `IoError` when the root cannot be opened.
+    Workspace(const std::filesystem::path& root, core::BackgroundPool& pool,
+              const core::Clock& clock, std::unique_ptr<watch::Watcher> watcher, GitEnv git_env);
+
+    /// Waits up to `max_wait` (less when a batch falls due sooner) for watcher
+    /// events, then commits the batch if its debounce window has closed.
+    void pump(std::chrono::milliseconds max_wait);
+
+    /// Takes every event already queued, commits it without waiting out the
+    /// debounce, and reports what changed since `since` (default: since the
+    /// epoch when this call started).
+    SettleResult settle(std::optional<Epoch> since = std::nullopt);
+
+    /// A client opened (`true`) or closed a file: its changes take the
+    /// interactive lane, and background work on it is superseded now.
+    void set_interactive(const std::string& path, bool interactive);
+
+    const std::filesystem::path& root() const noexcept { return root_; }
+
+    const std::optional<GitLayout>& git() const noexcept { return git_; }
+
+    const Config& config() const noexcept { return config_; }
+
+    const FileTable& files() const noexcept { return table_; }
+
+    const WorkspaceStatus& status() const noexcept { return status_; }
+
+    Epoch epoch() const noexcept { return log_.current(); }
+
+    core::FileGenerations& generations() noexcept { return generations_; }
+
+private:
+    struct Scan;
+
+    void feed(const watch::WatchEvent& event);
+    void commit(const watch::Batch& batch);
+    void rebuild_ignores();
+    void walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan);
+    void check_path(const std::string& path, Scan& scan);
+    void watch_dirs(const std::vector<std::string>& dirs);
+    void degrade(std::string reason);
+    void report(std::vector<WalkProblem> problems);
+    std::int64_t wall_ns() const;
+
+    std::filesystem::path root_;
+    core::BackgroundPool& pool_;
+    const core::Clock& clock_;
+    std::unique_ptr<watch::Watcher> watcher_;
+    GitEnv git_env_;
+    std::optional<GitLayout> git_;
+    std::string prefix_; // the root relative to the git root, trailing '/'
+    Config config_;
+    std::unique_ptr<IgnoreTree> ignores_;
+    const IgnoreLayer* above_root_ = nullptr; // base sources + ancestors' .gitignore
+    FileTable table_;
+    watch::Debouncer debouncer_;
+    EpochLog log_;
+    core::FileGenerations generations_;
+    std::set<std::string, std::less<>> interactive_;
+    WorkspaceStatus status_;
+    std::optional<std::chrono::steady_clock::time_point> next_degraded_rescan_;
+    std::vector<watch::WatchEvent> events_; // reused poll buffer
+};
+
+} // namespace ulsp::workspace
+
+#endif // ULSP_ENGINE_WORKSPACE_WORKSPACE_HPP

@@ -1,0 +1,133 @@
+#include "../core/temp_dir.hpp"
+#include "engine/core/error.hpp"
+#include "engine/workspace/config.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <string>
+
+namespace {
+
+using ulsp::core::ConfigError;
+using ulsp::workspace::Config;
+
+std::string error_of(std::string_view text) {
+    try {
+        static_cast<void>(Config::parse(text, "ulsp.toml", ""));
+    } catch (const ConfigError& e) {
+        return e.what();
+    }
+    return "<no error>";
+}
+
+TEST(EngineConfig, DefaultsExcludeDependencyAndBuildDirectories) {
+    const Config config;
+    for (const char* dir : {"node_modules", "vendor", "dist", "build", "target", ".venv", "Pods",
+                            ".next", ".git", ".ulsp", ".codegraph", "a/b/node_modules"}) {
+        EXPECT_EQ(config.excluded(dir, true), true) << dir;
+    }
+    EXPECT_EQ(config.excluded(".git", false), true) << "a worktree's .git is a file";
+    EXPECT_EQ(config.excluded("build", false), std::nullopt) << "dir-only: a file named build";
+    EXPECT_EQ(config.excluded("src", true), std::nullopt);
+    EXPECT_TRUE(config.wants_file("src/a.c"));
+    EXPECT_EQ(config.debounce().quiet.count(), 150);
+    EXPECT_EQ(config.debounce().max_wait.count(), 1000);
+}
+
+TEST(EngineConfig, FullSchema) {
+    const Config config = Config::parse(R"(
+[index]
+include = ["src/", "tools/*.py"]
+exclude = ["**/fixtures/", "!build/"]
+extensions = [".c", ".py"]
+deprioritize = ["src/gen/"]
+
+[languages]
+"*.h" = "cpp"
+"src/legacy/*.h" = "c"
+
+[watch]
+quiet_ms = 50
+max_wait_ms = 2000
+)",
+                                        "ulsp.toml", "");
+    EXPECT_EQ(config.excluded("src/fixtures", true), true);
+    EXPECT_EQ(config.excluded("build", true), false) << "'!' re-includes a default";
+    EXPECT_EQ(config.excluded("node_modules", true), true);
+    EXPECT_TRUE(config.wants_file("src/a/b.c"));
+    EXPECT_TRUE(config.wants_file("tools/x.py"));
+    EXPECT_FALSE(config.wants_file("tools/deep/x.py"));
+    EXPECT_FALSE(config.wants_file("src/a.rs")) << "extension filter";
+    EXPECT_FALSE(config.wants_file("docs/a.c")) << "include filter";
+    EXPECT_TRUE(config.deprioritized("src/gen/x.c"));
+    EXPECT_FALSE(config.deprioritized("src/x.c"));
+    EXPECT_EQ(config.language("include/a.h"), "cpp");
+    EXPECT_EQ(config.language("src/legacy/a.h"), "c") << "last matching override wins";
+    EXPECT_EQ(config.language("a.c"), "");
+    EXPECT_EQ(config.debounce().quiet.count(), 50);
+    EXPECT_EQ(config.debounce().max_wait.count(), 2000);
+}
+
+TEST(EngineConfig, PatternsAnchorAtTheWorkspaceRootInsideALargerRepo) {
+    const Config config = Config::parse("[index]\nexclude = [\"/gen/\"]\n", "t", "pkg/");
+    EXPECT_EQ(config.excluded("pkg/gen", true), true);
+    EXPECT_EQ(config.excluded("gen", true), std::nullopt);
+}
+
+TEST(EngineConfig, InvalidConfigThrowsNamingLineKeyAndFix) {
+    EXPECT_NE(error_of("[index]\nexclud = []\n").find("ulsp.toml:2: unknown key 'index.exclud'"),
+              std::string::npos);
+    EXPECT_NE(error_of("[index]\nexclud = []\n").find("known keys in [index]: include, exclude"),
+              std::string::npos);
+    EXPECT_NE(error_of("[indx]\n").find("ulsp.toml:1: unknown table [indx]"), std::string::npos);
+    EXPECT_NE(error_of("k = 1\n").find("outside any table"), std::string::npos);
+    EXPECT_NE(error_of("[index]\nexclude = \"a\"\n")
+                  .find("index.exclude is string, expected an array of strings"),
+              std::string::npos);
+    EXPECT_NE(error_of("[watch]\nquiet_ms = 0\n").find("watch.quiet_ms = 0 is out of range"),
+              std::string::npos);
+    EXPECT_NE(error_of("[watch]\nquiet_ms = 500\nmax_wait_ms = 100\n")
+                  .find("ulsp.toml:3: watch.max_wait_ms (100) is below watch.quiet_ms (500)"),
+              std::string::npos);
+    EXPECT_NE(error_of("[index]\nextensions = [\"rs\"]\n").find("is not an extension"),
+              std::string::npos);
+    EXPECT_NE(error_of("[index]\ninclude = [\"!src\"]\n").find("not a positive pattern"),
+              std::string::npos);
+    EXPECT_NE(error_of("[languages]\n\"*.h\" = \"C++ please\"\n").find("is not a language id"),
+              std::string::npos);
+    EXPECT_NE(error_of("[languages]\n\"*.h\" = 3\n").find("expected a string"), std::string::npos);
+    EXPECT_NE(error_of("[index]\nexclude = [\"\"]\n").find("empty or a comment"),
+              std::string::npos);
+    EXPECT_NE(error_of("[index]\nexclud = []\n").find("docs/engine/config.md"), std::string::npos);
+}
+
+TEST(EngineConfig, LoadsUlspTomlOrLocalConfigButNotBoth) {
+    const ulsp::test::TempDir dir;
+    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 150) << "no file: defaults";
+
+    dir.write("ulsp.toml", "[watch]\nquiet_ms = 10\n");
+    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 10);
+
+    std::filesystem::create_directories(dir.path() / ".ulsp");
+    dir.write(".ulsp/config.toml", "[watch]\nquiet_ms = 20\n");
+    EXPECT_THROW(static_cast<void>(Config::load(dir.path(), "")), ConfigError);
+
+    std::filesystem::remove(dir.path() / "ulsp.toml");
+    EXPECT_EQ(Config::load(dir.path(), "").debounce().quiet.count(), 20);
+}
+
+TEST(EngineConfig, LoadErrorsNameTheFile) {
+    const ulsp::test::TempDir dir;
+    dir.write("ulsp.toml", "[watch]\nbogus = 1\n");
+    try {
+        static_cast<void>(Config::load(dir.path(), ""));
+        FAIL() << "expected ConfigError";
+    } catch (const ConfigError& e) {
+        EXPECT_NE(std::string(e.what()).find("ulsp.toml:2: unknown key 'watch.bogus'"),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
+} // namespace

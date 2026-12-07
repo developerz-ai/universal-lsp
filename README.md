@@ -101,6 +101,31 @@ Dependencies flow one way and only one way: `analysis → graph-lite`, never bac
 Two lint guards and a standalone-build CI job keep it that way, because the
 alternative — noticing at extraction time — is a rewrite.
 
+## Install
+
+Each tagged release ships a static `ulsp` binary for `linux-x64`, `linux-arm64`,
+`darwin-arm64`, `darwin-x64` and `windows-x64`, with checksums, an SBOM and a
+keyless signature. Nothing else needs to be installed. (No release is tagged yet;
+until one is, build from source with the Quickstart below.)
+
+```bash
+version=v0.1.0 target=linux-x64
+base=https://github.com/developerz-ai/universal-lsp/releases/download/$version
+curl -fsSLO "$base/ulsp-$target.tar.gz" -O "$base/SHA256SUMS"
+sha256sum --check --ignore-missing SHA256SUMS
+mkdir -p ~/.local && tar -xzf "ulsp-$target.tar.gz" -C ~/.local --strip-components=1
+~/.local/bin/ulsp --version
+```
+
+Or run the MCP server from the multi-arch image, with your project as the workspace:
+
+```bash
+docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:v0.1.0
+```
+
+Verifying the signature and provenance, the image tags, and how a release is cut:
+[docs/engine/releasing.md](docs/engine/releasing.md).
+
 ## Quickstart
 
 ```bash

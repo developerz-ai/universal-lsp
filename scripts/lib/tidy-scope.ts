@@ -32,10 +32,20 @@ const HEADER = /\.(?:h|hpp|inc|ipp)$/;
 /** The one kind of file nothing includes. */
 const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
 const vendored = (path: string) => path.includes('third_party/');
+/**
+ * graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp: they
+ * #error when included alone, and HeaderFilterRegex lints them through it.
+ */
+const hppFragment = (path: string) => /^graph-lite\/include\/graph-lite\/.*\.hpp$/.test(path);
 
-/** What clang-tidy lints: the C++ the project owns — no tests, nothing vendored. */
+/** What clang-tidy lints: the C++ the project owns — no tests, nothing vendored, no fragments. */
 export const lintSources = (paths: string[]) =>
-  paths.filter((p) => /\.(?:cpp|h|hpp)$/.test(p) && !p.startsWith('tests/') && !vendored(p)).sort();
+  paths
+    .filter(
+      (p) =>
+        /\.(?:cpp|h|hpp)$/.test(p) && !p.startsWith('tests/') && !vendored(p) && !hppFragment(p),
+    )
+    .sort();
 
 export interface TidyScope {
   /** True when the whole lint set was selected because the change could reach anything. */

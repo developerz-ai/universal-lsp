@@ -7,6 +7,8 @@ import { lintSources, parseTidyArgs, TidyUsageError, tidyArgv, tidyScope } from 
 /** A small tree shaped like the real one. Paths only: the scope never reads a file. */
 const TREE = [
   'graph-lite/include/graph-lite/graph-lite.h',
+  'graph-lite/include/graph-lite.hpp',
+  'graph-lite/include/graph-lite/handles.hpp',
   'graph-lite/src/store.hpp',
   'graph-lite/src/csr.hpp',
   'graph-lite/src/store.cpp',
@@ -34,6 +36,12 @@ describe('lintSources', () => {
     expect(ALL).not.toContain('tests/engine/arena_test.cpp');
     expect(ALL).not.toContain('third_party/lua/lua.h');
     expect(ALL).toEqual([...ALL].sort());
+  });
+
+  it('skips graph-lite.hpp fragments: they #error alone and lint through graph-lite.hpp', () => {
+    expect(ALL).toContain('graph-lite/include/graph-lite.hpp');
+    expect(ALL).toContain('graph-lite/include/graph-lite/graph-lite.h');
+    expect(ALL).not.toContain('graph-lite/include/graph-lite/handles.hpp');
   });
 });
 

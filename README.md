@@ -38,11 +38,13 @@ symbol relationships across large codebases, under interactive latency — but
 graph-lite's API is kept free of any of that vocabulary, and is
 [mechanically prevented from learning it](docs/architecture/graph-lite-boundary.md).
 
-> **Status:** graph-lite store shipped (v0.0.1-wip): the typed node/edge store behind
-> the C ABI — stable, never-reused ids, both adjacency directions materialized.
-> Traversal, persistence and properties remain design; the engine itself is still
-> pre-implementation. Scope lives in [`docs/spec.md`](docs/spec.md); progress lives
-> in the [milestones](https://github.com/developerz-ai/universal-lsp/milestones).
+> **Status (2026-12-07):** graph-lite 0.1.0 shipped behind the C ABI — typed
+> node/edge store with stable, never-reused ids, typed properties, BFS/DFS and path
+> queries, and persistence v1 with checked, atomic saves. The engine itself is still
+> pre-implementation; the plan to finish it is
+> [plan 101](docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md).
+> Scope lives in [`docs/spec.md`](docs/spec.md); progress lives in the
+> [milestones](https://github.com/developerz-ai/universal-lsp/milestones).
 
 ## Why
 

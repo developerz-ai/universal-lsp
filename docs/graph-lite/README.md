@@ -9,7 +9,7 @@ Ruby, JavaScript, Python, Rust, Go — and C++ callers get a header-only ergonom
 layer over the same entry points. The implementation language is C++; the contract is
 not, because C++ has no stable ABI across compilers or standard library versions.
 
-> **Status: model shipped (v0.0.1-wip).** The typed node/edge store ships behind
+> **Status (0.1.0, 2026-12-07): model shipped.** The typed node/edge store ships behind
 > the C ABI: stable, never-reused ids, contiguous forward and reverse adjacency
 > (see [benchmark.md](benchmark.md)), typed properties, and native BFS/DFS
 > traversal, plus direction-aware filtered any-path and unweighted shortest-path

@@ -1,10 +1,10 @@
 # Data model
 
-> **Shipped in v0.0.1-wip (in-memory, through the C ABI in `graph-lite.h`):**
-> stable ids, type tags, directed edges with first-class reverse adjacency, and
-> properties as described here. The property store stays separate from the
-> adjacency arrays (see Properties below). Native traversal is shipped; persistence
-> remains design.
+> **Shipped in 0.1.0 (through the C ABI in `graph-lite.h`):** stable ids, type
+> tags, directed edges with first-class reverse adjacency, and properties as
+> described here. The property store stays separate from the adjacency arrays (see
+> Properties below). Native traversal and persistence v1 ship too
+> ([traversal.md](traversal.md), [persistence.md](persistence.md)).
 
 ## Nodes
 

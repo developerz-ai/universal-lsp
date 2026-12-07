@@ -13,6 +13,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [filesystem-changes.md](filesystem-changes.md) | the watcher, debounce, or reindex scheduling            |
 | [daemon.md](daemon.md)                         | the process model, the shim, session multiplexing       |
 | [concurrency.md](concurrency.md)               | adding a thread, a queue, or shared state               |
+| [performance.md](performance.md)               | claiming a speed or memory number, or adding a bench    |
 
 ## Shape
 

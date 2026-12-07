@@ -1,0 +1,81 @@
+# 0012 — The agent surface: twelve MCP tools, and `explore` text kept compatible with codegraph
+
+**Status:** Accepted
+**Date:** 2026-12-07
+
+## Context
+
+- The production consumer (dz) calls only `codegraph_explore {query}` and parses the
+  returned **text** with two regexes (`developerz.ai
+  packages/review/src/related-context.ts:373-460`, `packages/agent/src/repo-qa.ts:54`).
+- Agent-UX evidence ([research](../../plans/2026/12/07/101-finish-engine-replace-codegraph/research.md)):
+  few task-named tools; verbatim line-numbered source so no follow-up Read; flat
+  ~3–6k-token answers with paging; text with `path:line` over JSON. Adding tools
+  does not change agent behaviour; improving the one they call does. codegraph
+  removed `context` and `trace` because agents misused or ignored them.
+- codegraph returns success-shaped text when the index is missing; dz cannot tell
+  "no results" from "no index" (dz contract #3).
+- MCP tool names, parameters and the `explore` layout are a public contract: agent
+  prompts, dz code and user configs pin them.
+
+## Decision
+
+Server name `ulsp`. Tool set (parameters and return shapes:
+[slice 13](../../plans/2026/12/07/101-finish-engine-replace-codegraph/13-mcp-server.md)):
+
+| Tool                | Kind  | Purpose                                                                                           |
+| ------------------- | ----- | ------------------------------------------------------------------------------------------------- |
+| `explore`           | read  | Primary. Query → blast radius, relationships, ranked source grouped by file                       |
+| `search`            | read  | Ranked symbol search                                                                              |
+| `symbol`            | read  | One symbol (or file outline) with one-hop callee signatures                                       |
+| `relations`         | read  | callers / callees / implementations / overrides / tests / imports / importers                     |
+| `impact`            | read  | Handles, diff, ranges or git range → transitive dependents, tests, risk                           |
+| `path`              | read  | Path(s) between two symbols, source line per hop                                                  |
+| `map`               | read  | repo_map (personalised PageRank) / architecture / file_tree                                       |
+| `structural_search` | read  | Code-shaped pattern with metavariables                                                            |
+| `status`            | read  | Index state, per-language level ([0005](0005-language-tiers-deep-and-breadth.md)), epoch, pending |
+| `settle`            | read  | Wait until reanalysis catches up; returns new epoch and changed files                             |
+| `edit_symbol`       | write | Symbol-addressed edit; `apply` defaults false; rejects edits that add parse errors                |
+| `rename`            | write | Certain edits; refuses on candidates ([0010](0010-uncertain-resolution-candidate-edges.md))       |
+
+Contract rules:
+
+- **`explore` output is byte-compatible with codegraph's layout**: blast-radius line
+  ``- `Name` (path:LINE) — N caller(s) in `a`, `b` +K more; tests: `t` ``; source
+  blocks as ``**`path`**`` header + fenced `<lineNo>\t<text>` with `... (gap) ...`;
+  budget tiers 13k / 18k / 24k chars at 4 / 5 / 8 default files. Pinned by goldens
+  plus a test that runs dz's own regexes over our output.
+- **Tool names are ours, not aliases.** No `codegraph_explore` alias; dz switches
+  names in its cutover PRs. Compatibility is the text, not the name.
+- **Missing or unusable index ⇒ `isError: true`** with cause and fix. "Symbol not
+  found" is a normal result with nearest matches.
+- **Never block on indexing**: past the deadline (default 8 s) return partial results
+  with state and `retry_after`.
+- Every symbol line carries a handle ([0009](0009-symbol-key-and-wire-identity.md));
+  non-`resolved` edges show provenance.
+- Write tools are separate, carry destructive hints, and log an audit line.
+- **CLI parity**: every read tool is also an `ulsp` subcommand with the same text.
+- Renaming or removing a tool, or changing `explore`'s layout, needs a superseding
+  ADR. Adding a tool needs an amendment here.
+
+## Consequences
+
+- dz cuts over by changing names and command, not parsers; shadow mode can diff
+  answers line-for-line.
+- `explore` must stay good enough alone; most effort goes there, not into new tools.
+- The codegraph layout constrains `explore`'s format even where a better one exists;
+  improvements ship in other tools or behind new parameters with unchanged defaults.
+
+## Alternatives rejected
+
+- **Mirror codegraph's names (`codegraph_*`).** Two products answering to one name
+  confuse every config during shadow mode, when both run side by side.
+- **Alias both names.** A dual path forever, for a single consumer that is changing
+  anyway.
+- **JSON responses.** Agent-UX evidence favours text with `path:line`, and dz
+  already parses text. `--json` exists on the CLI for scripts.
+- **One tool per LSP request (hover, definition, references…).** Forces agents to
+  compose many calls for one question; the opposite of spec §6.2.
+- **Large tool catalogs (the closest rival ships 17).** codegraph's A/B and
+  GitNexus both found extra tools do not change agent behaviour; each one is more
+  surface to keep compatible.

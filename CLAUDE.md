@@ -5,7 +5,7 @@ language-server processes), plus **graph-lite** — the embeddable graph library
 runs on. Built for a terminal-first, agent-driven world; standard LSP for editors,
 MCP for agents.
 
-**Status:** graph-lite model shipped (v0.0.1-wip): the typed node/edge store behind
+**Status:** graph-lite model shipped (0.1.0): the typed node/edge store behind
 the C ABI — stable, never-reused ids, both adjacency directions materialized, typed
 properties and native traversal. Persistence v1 ships behind the C ABI with a pinned,
 checked on-disk format ([persistence.md](docs/graph-lite/persistence.md)) and atomic
@@ -97,7 +97,7 @@ Two products, one repo, one direction of dependency.
 
 | Layer    | Choice                             | The non-obvious constraint                                                                                                        |
 | -------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Language | C++20                              | No Boost, except possibly `Boost.Asio` for the daemon event loop. Everything else is the standard library.                        |
+| Language | C++20                              | No Boost; Asio vendored standalone (ADR 0011). Everything else: stdlib + vendored set in ADR 0011.                                |
 | Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `asan` · `release`. Never hand-roll a `cmake` invocation that a preset covers.                                            |
 | Tests    | GoogleTest + CTest                 | System GTest if present, pinned fetch otherwise.                                                                                  |
 | Memory   | arena / `std::pmr` on hot paths    | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash.                                             |
@@ -216,7 +216,7 @@ a sibling checkout).
 - Branch: `<type>/<slug>` — `feat/csr-storage`, `fix/utf16-surrogate-offset`.
 - Commits: conventional (`feat:`, `fix:`, `docs:`, `chore:`, `test:`, `refactor:`).
 - One concern per PR. Cap ~110 changed files — automated review skips past a limit, so the riskiest PR would get the least review.
-- `Closes #N` in the body. Plan slice → issue → PR is one continuous line.
+- `Closes #N` in the body. Plan slices group into PR batches (≤ 5 PRs/day, `docs/standards/pr-cadence.md`); one tracking issue per batch.
 - Never push red. `bin/check` before push, in the background if it is slow.
 - A PR with 0 checks registered is not a passing PR — wait for them to attach.
 

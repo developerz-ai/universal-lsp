@@ -20,6 +20,8 @@ The Universal LSP is graph-lite's first, heaviest, and most demanding real-world
 - **graph-lite is deliberately not launched or marketed as a stable, general-purpose database product on day one.** It is developed in the open, in this repository, under its own license and versioning scheme from the start, but its "prove it under real, demanding usage first" phase happens as part of building the LSP. A future decision to extract it into its own repository and formally release it as a standalone product is made after that real-world usage has validated (and likely reshaped) its API and edge-case handling — not before.
 - **The LSP is free to use more than one storage/query technology for different purposes**: graph-lite is the primary, latency-critical, in-process structure for call graphs, import graphs, and relationship queries (blast radius, call paths, workspace-wide symbol graphs). A separate, optional, non-critical-path store (SQLite, or an embeddable analytical engine with graph query support) may be used purely as an ad hoc, exportable query/debugging surface for humans and tooling — never as the source of truth, and never on any latency-sensitive request path.
 
+> **Amended 2026-12-07:** the optional SQLite/analytical debug store is **not built**. Humans and tooling get exports instead (CLI `--json`, `ulsp index snapshot`). See §15.
+
 > **Enforced, not merely stated.** Two guards run on every PR:
 > `scripts/lint/graph-lite-boundary.ts` (no include or link crosses back) and
 > `scripts/lint/graph-lite-vocabulary.ts` (no borrowed concept names in the
@@ -62,6 +64,8 @@ The Universal LSP is graph-lite's first, heaviest, and most demanding real-world
 - Explicitly avoid the SQL-recursive-CTE approach to traversal: research and real-world benchmarking consistently show that relational recursive-query engines cannot maintain visited-node state efficiently across iterations, leading to dramatic (100x+) slowdowns on deep or highly-connected graph traversal compared to a native in-memory adjacency-list traversal. graph-lite's core traversal engine must be native, not SQL-backed.
 - Single-writer-many-reader concurrency for an initial version is an acceptable starting scope, but the multi-agent usage pattern this project targets makes concurrent multi-writer support a meaningfully valuable differentiator versus prior art in this space (the most prominent predecessor library had a hard single-writer limitation, which was explicitly called out as a gap by at least one downstream fork targeting multi-agent use cases). Worth designing the concurrency model with eventual multi-writer support in mind, even if v1 ships single-writer.
 
+> **Amended 2026-12-07:** storage → [ADR 0006](architecture/decisions/0006-graph-lite-csr-base-delta-overlay.md) (CSR base + delta); persisted format → [ADR 0007](architecture/decisions/0007-graph-lite-format-v2.md) (v2, mmap); threads → [ADR 0008](architecture/decisions/0008-graph-lite-thread-contract-snapshot-batch.md).
+
 ### 5.3 Testing
 
 - graph-lite gets its own independent test suite, expressed purely in terms of its generic node/edge model — no LSP concepts should appear anywhere in graph-lite's tests, as a forcing function for API cleanliness.
@@ -85,6 +89,8 @@ The system is organized in tiers per language, each defined entirely through a p
 - **An MCP (Model Context Protocol) server interface, exposed as a co-equal front-end alongside LSP**, not an afterthought. In an editor-less, agent-only usage pattern, MCP is how the current generation of AI coding agents already consume structured code-intelligence tools. The MCP interface should expose batch/query-shaped operations well-suited to how agents actually ask questions (impact radius of a change, call path between two symbols, architecture/dependency overview) directly backed by the Tier 4 relationship graph, rather than forcing an agent to compose many individual LSP requests to answer a single composite question.
 - **An optional headless batch-query CLI mode**, separate from both the daemon/LSP and MCP paths — point it at a repository, ask for a single structured answer (diagnostics, symbol lookup, impact radius) as one command returning JSON, no session/handshake required. Useful for CI and for the simplest possible agent integrations.
 
+> **Amended 2026-12-07:** MCP tool list, `explore` text contract and CLI parity → [ADR 0012](architecture/decisions/0012-agent-surface-mcp-tools.md).
+
 ### 6.3 Process architecture: daemon plus thin client shim
 
 - The engine runs as a single, persistent background daemon per machine/user, not a fresh process per editor window or per invocation. This preserves warm caches and avoids repeated cold-start cost across multiple editor windows, multiple simultaneously-open unrelated projects, and multiple concurrently active AI agent sessions.
@@ -93,6 +99,8 @@ The system is organized in tiers per language, each defined entirely through a p
 - Workspace states for different, unrelated projects are fully independent within the daemon — no cross-project locking, and an internal memory budget with least-recently-used eviction protects against one large project starving others sharing the daemon.
 - The shim detects a dead or version-mismatched daemon (via a version handshake) and transparently respawns/reconnects, so editors see this as an ordinary server restart.
 - Request scheduling across concurrent sessions uses simple first-in-first-out ordering within each worker pool — no cross-session priority/fairness logic in the initial version. This is an accepted, documented simplification: it means a very large burst of requests from one aggressive agent session can measurably delay another session's (including a human's) interactive request, which is a known and intentional tradeoff for implementation simplicity, not an oversight. A cheap future refinement, if needed, is a two-queue split (currently-focused-document requests versus everything else), without building full multi-level fairness.
+
+> **Amended 2026-12-07:** a second, in-process **runner mode** (`--no-daemon`) for CI and sandboxes → [ADR 0013](architecture/decisions/0013-process-modes-daemon-and-runner.md). Cache location and in-repo index marker → [ADR 0014](architecture/decisions/0014-engine-cache-location-and-index-marker.md).
 
 ### 6.4 Concurrency model
 
@@ -164,6 +172,8 @@ TypeScript, JavaScript, Ruby, C, C++, Lua, Python, Java, Kotlin, Swift, Rust.
 
 For each, Tier 3 type rule coverage should be built incrementally, starting with the common, everyday subset of the language's type system and expanding over time; languages with especially intricate type systems (C++ templates, Rust's trait solver, Swift's protocol conformance) should be expected to reach full coverage more slowly and should degrade gracefully to "unknown type" for unsupported constructs rather than being wrong. Prioritize solid Tier 1/2 coverage across all eleven languages first — this is tractable quickly and already delivers most of the value agents and editors need (navigation, structure, relationship graph population) — then invest incrementally in Tier 3 depth per language based on real usage. Languages with simpler, more regular lexical scoping (Lua, C, JavaScript/TypeScript) are good early candidates for proving the Tier 1/2 declarative rule system before tackling languages with more irregular binding semantics.
 
+> **Amended 2026-12-07:** two declared depths — these eleven plus Go, Elixir, C#, PHP at T2+T4; ≥ 45 more at T1+tags → [ADR 0005](architecture/decisions/0005-language-tiers-deep-and-breadth.md). Breadth matrix: [slice 19](plans/2026/12/07/101-finish-engine-replace-codegraph/19-languages-breadth.md).
+
 ## 13. Non-functional requirements
 
 - **Memory**: low steady-state memory usage relative to typical per-language servers, especially with multiple workspaces/languages active at once — avoid duplicated parsed/analyzed state, offload infrequently-needed cached data to disk.
@@ -173,7 +183,11 @@ For each, Tier 3 type rule coverage should be built incrementally, starting with
 - **Data integrity (graph-lite specifically)**: silent corruption is the most severe possible failure mode for an embedded storage engine; the persistence layer needs disproportionate fuzzing/crash-consistency test investment relative to other subsystems.
 - **Observability**: expose engine state for debugging — memory usage, active plugins, in-flight background jobs, Tier 3 rule coverage per language, active daemon sessions.
 
+> **Amended 2026-12-07:** numeric targets → [`engine/performance.md`](engine/performance.md).
+
 ## 14. Suggested build phases
+
+> **Amended 2026-12-07:** execution order is now the milestone map M0–M5 in [plan 101](plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md#milestones-github-milestones-each-one-ends-shippable). The phases below remain the scope checklist.
 
 Each phase is a GitHub milestone. `gh issue list --milestone "<phase>"` is the current state of one.
 
@@ -191,3 +205,21 @@ Each phase is a GitHub milestone. `gh issue list --milestone "<phase>"` is the c
 12. **Hardening and observability**: persistent on-disk caching, debugging/introspection tooling, graph-lite persistence fuzzing hardened further based on real usage patterns from the LSP itself.
 13. **Community enablement**: plugin-authoring documentation (the declarative scope-binding and type-rule DSLs), example community-style plugins outside the official eleven to validate the plugin API for third parties.
 14. **graph-lite extraction decision point**: once graph-lite has been proven under real, sustained LSP usage, evaluate whether and how to extract it into its own standalone, independently versioned and released repository — informed by real API friction points discovered during phases 1–12, not decided speculatively up front.
+
+## 15. Replacing codegraph for agents
+
+Added 2026-12-07. Plan: [101](plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md).
+
+- **Goal**: replace codegraph in the agent fleet (dz) — one static binary, faster and
+  smaller on every row of [`engine/performance.md`](engine/performance.md), equal or
+  better answer quality on evals.
+- **Compatibility contract**: `explore` text layout kept byte-compatible
+  ([ADR 0012](architecture/decisions/0012-agent-surface-mcp-tools.md)); missing index is
+  an error; runner mode with no detached process and zero egress
+  ([ADR 0013](architecture/decisions/0013-process-modes-daemon-and-runner.md)); a
+  `stat`-able usable-index marker
+  ([ADR 0014](architecture/decisions/0014-engine-cache-location-and-index-marker.md)).
+  Full list: [slice 26](plans/2026/12/07/101-finish-engine-replace-codegraph/26-dz-cutover.md).
+- **Non-goals**: no SQLite or other relational store as source of truth or debug
+  surface (§2 amendment); no `codegraph_*` tool-name aliases; no embeddings unless
+  evals show a recall gap.

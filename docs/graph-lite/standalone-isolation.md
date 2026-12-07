@@ -29,7 +29,7 @@ When embedded via `add_subdirectory(graph-lite)` from the root build, graph-lite
 - `cmake/Dependencies.cmake` — `FetchContent` of GoogleTest from `https://github.com/google/googletest.git` (tag v1.17.0), unless a system GTest is found; this is the one network dependency, test-only
 - root `CMakeLists.txt` — `ULSP_BUILD_TESTS`, `include(Dependencies)`, `add_subdirectory(tests)`
 
-Test suites: `graph_lite_version_test`, `graph_lite_store_test`, `graph_lite_alloc_test`, `graph_lite_model_test`, `graph_lite_model_properties_test`, `graph_lite_traversal_test`. The C ABI is additionally exercised by `tests/graph-lite/c_abi_test.c`, compiled as C.
+Test suites (as of 2026-12-07, `tests/graph-lite/CMakeLists.txt`): `graph_lite_version_test`, `graph_lite_store_test`, `graph_lite_alloc_test`, `graph_lite_model_test`, `graph_lite_model_properties_test`, `graph_lite_traversal_test`, `graph_lite_persistence_test`, `graph_lite_persistence_load_test`, `graph_lite_persistence_failure_test` (Linux only), `graph_lite_offset_save_test` (not Windows), `graph_lite_persistence_windows_test` (Windows only). The C ABI is additionally exercised by `tests/graph-lite/c_abi_test.c`, compiled as C.
 
 ### CI
 

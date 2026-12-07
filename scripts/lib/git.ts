@@ -18,28 +18,56 @@ export const REPO_ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$
  * green over a build it never ran. Under-detection is the dangerous direction:
  * nothing errors.
  */
-export async function changedFiles(baseRef = 'origin/main'): Promise<string[]> {
+export async function changedFiles(baseRef = 'origin/main', root = REPO_ROOT): Promise<string[]> {
   const merged = new Set<string>();
   const add = (out: string) => {
-    for (const line of out.split('\n')) if (line.trim()) merged.add(line.trim());
+    for (const path of splitPaths(out)) merged.add(path);
   };
 
   const resolvable =
     Boolean(baseRef) &&
     !/^0{7,40}$/.test(baseRef) &&
-    (await run(['git', 'rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`], REPO_ROOT))
-      .code === 0;
+    (await run(['git', 'rev-parse', '--verify', '--quiet', `${baseRef}^{commit}`], root)).code ===
+      0;
 
   if (!resolvable) return [UNKNOWN_BASE];
 
-  const base = await run(['git', 'diff', '--name-only', `${baseRef}...`], REPO_ROOT);
+  // --no-renames: a rename is a delete plus an add. Reported as the new path
+  // alone, whatever still includes the old one is never looked at.
+  const base = await run(
+    ['git', 'diff', '-z', '--no-renames', '--name-only', `${baseRef}...`],
+    root,
+  );
   if (base.code !== 0) return [UNKNOWN_BASE];
   add(base.stdout);
 
-  add((await run(['git', 'diff', '--name-only', 'HEAD'], REPO_ROOT)).stdout);
-  add((await run(['git', 'ls-files', '--others', '--exclude-standard'], REPO_ROOT)).stdout);
+  add((await run(['git', 'diff', '-z', '--no-renames', '--name-only', 'HEAD'], root)).stdout);
+  add((await run(['git', 'ls-files', '-z', '--others', '--exclude-standard'], root)).stdout);
 
   return [...merged].sort();
+}
+
+/**
+ * NUL-delimited (`-z`) output, split. Without `-z` git C-quotes any path with a
+ * non-ASCII byte, and the quoted form matches no prefix and no extension.
+ */
+const splitPaths = (out: string) => out.split('\0').filter(Boolean);
+
+export class GitListError extends Error {
+  constructor(code: number, stderr: string) {
+    super(`git ls-files exited ${code}: ${stderr.trim()}`);
+    this.name = 'GitListError';
+  }
+}
+
+/** Every tracked and untracked-but-not-ignored path. A just-written file is not in the index. */
+export async function workingTreeFiles(root = REPO_ROOT): Promise<string[]> {
+  const res = await run(
+    ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+    root,
+  );
+  if (res.code !== 0) throw new GitListError(res.code, res.stderr);
+  return [...new Set(splitPaths(res.stdout))].sort();
 }
 
 export async function trackedFiles(globs: string[] = []): Promise<string[]> {

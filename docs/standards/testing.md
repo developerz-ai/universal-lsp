@@ -63,5 +63,6 @@ rather than a crash — the exact bug class that survives a green test run.
 bin/dev test                    # build + whole suite
 bin/dev test Position           # only tests matching a regex
 bin/dev asan                    # the same suite under ASan + UBSan
+bin/dev golden                  # regenerate golden files; review the diff in the PR
 bun test scripts/               # the repo tooling's own tests
 ```

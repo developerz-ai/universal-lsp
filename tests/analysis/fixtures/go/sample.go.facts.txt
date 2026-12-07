@@ -1,0 +1,27 @@
+language go
+def constant Pi @8:7-8:16 name@8:7-8:9 vis=public sig="Pi = 3.14"
+def variable registry @10:5-10:34 name@10:5-10:13 vis=private sig="registry = map[string]Shape{}"
+def type Shape @13:6-15:2 name@13:6-13:11 vis=public sig="Shape interface {"
+def type Circle @18:6-20:2 name@18:6-18:12 vis=public sig="Circle struct {"
+  def field Circle.Radius @19:2-19:16 name@19:2-19:8 vis=public sig="Radius float64"
+def method Circle.Area @23:1-25:2 name@23:18-23:22 vis=public sig="func (c *Circle) Area() float64" doc="// Area of the circle."
+def function describe @27:1-30:2 name@27:6-27:14 vis=private sig="func describe(s Shape) string"
+def function TestDescribe @32:1-35:2 name@32:6-32:18 vis=public sig="func TestDescribe(t *testing.T)"
+ref import str @5:2-5:5
+ref type string @10:20-10:26 in=registry
+ref type Shape @10:27-10:32 in=registry
+ref type float64 @14:9-14:16 in=Shape
+ref type float64 @19:9-19:16 in=Circle.Radius
+ref type Circle @23:10-23:16 in=Circle.Area
+ref type float64 @23:25-23:32 in=Circle.Area
+ref type Shape @27:17-27:22 in=describe
+ref type string @27:24-27:30 in=describe
+ref call ToUpper @28:14-28:21 in=describe
+ref call Sprintf @29:13-29:20 in=describe
+ref call Area @29:38-29:42 in=describe
+ref type T @32:30-32:31 in=TestDescribe
+ref instantiate Circle @33:19-33:25 in=TestDescribe
+ref call describe @34:2-34:10 in=TestDescribe
+import "fmt" @4:2-4:7
+import "strings" @5:2-5:15 names=str
+test test "TestDescribe" @32:1-35:2 def=TestDescribe

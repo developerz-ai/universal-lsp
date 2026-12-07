@@ -1,0 +1,128 @@
+#include "analysis/extract/facts_dump.hpp"
+
+#include <cstddef>
+#include <string>
+
+namespace ulsp::analysis::extract {
+namespace {
+
+constexpr std::size_t kMaxText = 60;
+
+std::string pos(const Range& r) {
+    return std::to_string(r.start_line + 1) + ":" + std::to_string(r.start_col + 1) + "-" +
+           std::to_string(r.end_line + 1) + ":" + std::to_string(r.end_col + 1);
+}
+
+// Whitespace runs collapsed to one space, quoted, capped.
+std::string quoted(std::string_view text) {
+    std::string out = "\"";
+    bool space = false;
+    for (const char c : text) {
+        if (out.size() > kMaxText) {
+            out += "...";
+            break;
+        }
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            space = true;
+            continue;
+        }
+        if (space && out.size() > 1) {
+            out += ' ';
+        }
+        space = false;
+        if (c == '"' || c == '\\') {
+            out += '\\';
+        }
+        out += c;
+    }
+    return out + "\"";
+}
+
+std::string_view slice(std::string_view source, Span s) {
+    return s.empty() || s.end > source.size() ? std::string_view{}
+                                              : source.substr(s.begin, s.end - s.begin);
+}
+
+} // namespace
+
+std::string dump(const FileFacts& f, std::string_view source) {
+    std::string out = "language " + f.language;
+    if (f.unparsed) {
+        out += " unparsed=" + std::string(to_string(f.skip));
+    }
+    if (f.partial) {
+        out += " partial";
+    }
+    if (f.syntax_errors) {
+        out += " syntax-errors";
+    }
+    out += '\n';
+
+    const auto& d = f.defs;
+    for (std::size_t i = 0; i < d.size(); ++i) {
+        std::string indent;
+        for (auto p = d.parent[i]; p != kNone; p = d.parent[p]) {
+            indent += "  ";
+        }
+        out += indent + "def " + std::string(to_string(d.kind[i])) + " " +
+               std::string(f.str(d.qualified_name[i]));
+        if (d.ordinal[i] != 0) {
+            out += "#" + std::to_string(d.ordinal[i]);
+        }
+        out += " @" + pos(d.range[i]) + " name@" + pos(d.name_range[i]);
+        if (d.visibility[i] != Visibility::unspecified) {
+            out += " vis=" + std::string(to_string(d.visibility[i]));
+        }
+        if (d.modifiers[i] != 0) {
+            out += " mods=";
+            bool first = true;
+            for (std::uint16_t b = 0; b < modifier::count; ++b) {
+                const auto bit = static_cast<std::uint16_t>(1U << b);
+                if ((d.modifiers[i] & bit) != 0) {
+                    out += (first ? "" : ",") + std::string(modifier_name(bit));
+                    first = false;
+                }
+            }
+        }
+        out += " sig=" + quoted(slice(source, d.signature[i]));
+        if (!d.doc[i].empty()) {
+            out += " doc=" + quoted(slice(source, d.doc[i]));
+        }
+        out += '\n';
+    }
+    for (std::size_t i = 0; i < f.refs.size(); ++i) {
+        out += "ref " + std::string(to_string(f.refs.context[i])) + " " +
+               std::string(f.str(f.refs.name[i])) + " @" + pos(f.refs.range[i]);
+        if (f.refs.enclosing[i] != kNone) {
+            out += " in=" + std::string(f.str(d.qualified_name[f.refs.enclosing[i]]));
+        }
+        out += '\n';
+    }
+    const auto& im = f.imports;
+    for (std::size_t i = 0; i < im.size(); ++i) {
+        out += "import " + quoted(f.str(im.spec[i])) + " @" + pos(im.range[i]);
+        if (im.bound_count[i] != 0) {
+            out += " names=";
+            for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+                out +=
+                    (k == 0 ? "" : ",") + std::string(f.str(im.bound_names[im.first_bound[i] + k]));
+            }
+        }
+        out += '\n';
+    }
+    for (std::size_t i = 0; i < f.tests.size(); ++i) {
+        out += "test " + std::string(to_string(f.tests.kind[i])) + " " +
+               quoted(f.str(f.tests.name[i])) + " @" + pos(f.tests.range[i]);
+        if (f.tests.def[i] != kNone) {
+            out += " def=" + std::string(f.str(d.qualified_name[f.tests.def[i]]));
+        }
+        out += '\n';
+    }
+    for (std::size_t i = 0; i < f.literals.size(); ++i) {
+        out += "literal " + std::string(f.str(f.literals.label[i])) + " " +
+               quoted(f.str(f.literals.value[i])) + " @" + pos(f.literals.range[i]) + '\n';
+    }
+    return out;
+}
+
+} // namespace ulsp::analysis::extract

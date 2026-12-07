@@ -1,0 +1,100 @@
+// Accumulates raw query matches (arena-allocated scratch) and finalizes them
+// into a FileFacts: dedup, document order, outline parents, qualified names,
+// ordinals, reference contexts and enclosing definitions.
+//
+// Raw records hold TSNodes: every tree they came from must outlive finalize().
+#ifndef ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_HPP
+#define ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_HPP
+
+#include "analysis/extract/file_facts.hpp"
+
+#include <memory_resource>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::extract::detail {
+
+enum class RoleKind : std::uint8_t {
+    none,
+    name,
+    doc,
+    qualifier,
+    def,
+    ref,
+    ref_class,
+    import,
+    import_source,
+    import_name,
+    test,
+    test_suite,
+    literal,
+};
+
+struct Role {
+    RoleKind kind = RoleKind::none;
+    DefKind def_kind = DefKind::function;
+    RefContext context = RefContext::call;
+    /// literal label (a view into the query's capture name).
+    std::string_view label;
+};
+
+/// One role per capture id of `query`.
+std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
+                                 std::pmr::memory_resource* scratch);
+
+class Collector {
+public:
+    Collector(std::string_view source, std::pmr::memory_resource* scratch);
+
+    /// `from_rules`: the match came from the language's facts query, which
+    /// overrides tags.scm on the kind of a definition both report.
+    void add(const parse::Match& match, std::span<const Role> roles, const ExtractionRules& rules,
+             bool from_rules);
+
+    FileFacts finalize(std::string language) &&;
+
+private:
+    struct RawDef {
+        DefKind kind;
+        TSNode node;
+        TSNode name;
+        TSNode qualifier; // may be null
+        Span doc;
+        const ExtractionRules* rules;
+        bool from_rules;
+    };
+
+    struct RawRef {
+        RefContext context;
+        TSNode name;
+    };
+
+    struct RawImportPiece {
+        TSNode statement;
+        TSNode source; // null when the piece only carries a name
+        TSNode name;   // null when the piece only carries the spec
+    };
+
+    struct RawTest {
+        TestKind kind;
+        TSNode node;
+        TSNode name; // may be null
+    };
+
+    struct RawLiteral {
+        std::string_view label;
+        TSNode node;
+    };
+
+    std::string_view source_;
+    std::pmr::memory_resource* scratch_;
+    std::pmr::vector<RawDef> defs_;
+    std::pmr::vector<RawRef> refs_;
+    std::pmr::vector<RawImportPiece> imports_;
+    std::pmr::vector<RawTest> tests_;
+    std::pmr::vector<RawLiteral> literals_;
+};
+
+} // namespace ulsp::analysis::extract::detail
+
+#endif // ULSP_ANALYSIS_SRC_EXTRACT_COLLECTOR_HPP

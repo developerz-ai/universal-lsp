@@ -13,6 +13,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [filesystem-changes.md](filesystem-changes.md) | the watcher, debounce, or reindex scheduling            |
 | [config.md](config.md)                         | `ulsp.toml`, ignore rules, what gets indexed            |
 | [daemon.md](daemon.md)                         | the process model, the shim, session multiplexing       |
+| [mcp.md](mcp.md)                               | the MCP front-end: protocol versions, lifecycle, tools  |
 | [concurrency.md](concurrency.md)               | adding a thread, a queue, or shared state               |
 | [performance.md](performance.md)               | claiming a speed or memory number, or adding a bench    |
 

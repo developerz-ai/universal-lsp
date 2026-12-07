@@ -8,6 +8,8 @@
 #ifndef ULSP_ENGINE_CORE_HANDLES_HPP
 #define ULSP_ENGINE_CORE_HANDLES_HPP
 
+#include <yyjson.h>
+
 #include <memory>
 #include <utility>
 
@@ -25,6 +27,15 @@ struct HandleDeleter {
 
 template <class T, auto FreeFn>
 using Handle = std::unique_ptr<T, HandleDeleter<FreeFn>>;
+
+// yyjson's free functions are `static inline`: an alias naming one directly
+// would be a different type in every translation unit. These out-of-line
+// forwarders are the one place `yyjson_*_free` is called.
+void free_yyjson_doc(yyjson_doc* doc) noexcept;
+void free_yyjson_mut_doc(yyjson_mut_doc* doc) noexcept;
+
+using YyjsonDoc = Handle<yyjson_doc, free_yyjson_doc>;
+using YyjsonMutDoc = Handle<yyjson_mut_doc, free_yyjson_mut_doc>;
 
 #if !defined(_WIN32)
 /// Owns a POSIX file descriptor; closes it exactly once.

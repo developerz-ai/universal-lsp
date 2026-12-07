@@ -1,0 +1,14 @@
+# libFuzzer targets — built only with -DULSP_BUILD_FUZZ=ON under clang, run by
+# hand or by a fuzzing lane, never by ctest:
+#   cmake -S . -B build/fuzz -G Ninja -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
+#         -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
+#   cmake --build build/fuzz --target fuzz_jsonrpc && build/fuzz/tests/engine/fuzz/fuzz_jsonrpc -close_fd_mask=2
+if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    message(FATAL_ERROR "ULSP_BUILD_FUZZ needs clang for libFuzzer; "
+                        "configure with -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang")
+endif()
+
+add_executable(fuzz_jsonrpc fuzz_jsonrpc.cpp)
+target_compile_options(fuzz_jsonrpc PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_jsonrpc PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_jsonrpc PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)

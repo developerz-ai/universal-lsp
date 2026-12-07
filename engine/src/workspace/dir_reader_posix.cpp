@@ -1,0 +1,180 @@
+#include "workspace/dir_reader.hpp"
+
+#include <dirent.h>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstring>
+#include <utility>
+
+namespace ulsp::workspace::detail {
+namespace {
+
+using DirHandle = core::Handle<DIR, closedir>;
+
+constexpr int dir_flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+
+core::IoError io_error(const std::string& what, const std::string& path, int err) {
+    return core::IoError("workspace::walk", what + " '" + path + "': " + std::strerror(err),
+                         "check permissions; the entry is skipped and reported, never fatal");
+}
+
+std::int64_t mtime_ns(const struct stat& st) {
+#if defined(__APPLE__)
+    const timespec& ts = st.st_mtimespec;
+#else
+    const timespec& ts = st.st_mtim;
+#endif
+    return (static_cast<std::int64_t>(ts.tv_sec) * 1'000'000'000) + ts.tv_nsec;
+}
+
+EntryKind kind_of_mode(mode_t mode) {
+    if (S_ISREG(mode)) {
+        return EntryKind::file;
+    }
+    if (S_ISDIR(mode)) {
+        return EntryKind::directory;
+    }
+    return S_ISLNK(mode) ? EntryKind::symlink : EntryKind::other;
+}
+
+} // namespace
+
+core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
+    struct stat st {};
+
+    if (::lstat(path.c_str(), &st) != 0) {
+        if (errno == ENOENT || errno == ENOTDIR) {
+            return std::optional<PathInfo>();
+        }
+        return core::fail(io_error("cannot stat", path.string(), errno));
+    }
+    return std::optional<PathInfo>(PathInfo{
+        kind_of_mode(st.st_mode), FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
+                                           static_cast<std::uint64_t>(st.st_ino)}});
+}
+
+struct DirReader::State {
+    DirHandle dir;
+    std::string rel;
+};
+
+core::Result<RootHandle> RootHandle::open(const std::filesystem::path& root) {
+    const int fd = ::open(root.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) {
+        return core::fail(io_error("cannot open workspace root", root.string(), errno));
+    }
+    RootHandle handle;
+    handle.path = root;
+    handle.fd = core::UniqueFd(fd);
+    return handle;
+}
+
+DirReader::DirReader(std::unique_ptr<State> state) : state_(std::move(state)) {}
+
+DirReader::~DirReader() = default;
+
+DirReader::DirReader(DirReader&& other) noexcept = default;
+
+core::Result<DirReader> DirReader::open(const RootHandle& root, const std::string& rel) {
+    const std::string at = rel.empty() ? std::string(".") : rel.substr(0, rel.size() - 1);
+    const int fd = ::openat(root.fd.get(), at.c_str(), dir_flags);
+    if (fd < 0) {
+        return core::fail(io_error("cannot open directory", rel, errno));
+    }
+    DIR* dir = ::fdopendir(fd); // on success the DIR owns `fd`
+    if (dir == nullptr) {
+        const int err = errno;
+        const core::UniqueFd owner(fd);
+        return core::fail(io_error("cannot list directory", rel, err));
+    }
+    auto state = std::make_unique<State>();
+    state->dir = DirHandle(dir);
+    state->rel = rel;
+    return DirReader(std::move(state));
+}
+
+core::Result<std::optional<std::string>> DirReader::read_gitignore() {
+    const core::UniqueFd fd(
+        ::openat(::dirfd(state_->dir.get()), ".gitignore", O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+    if (!fd.valid()) {
+        if (errno == ENOENT || errno == ELOOP) {
+            return std::optional<std::string>();
+        }
+        return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
+    }
+    std::string text;
+    char buffer[8192];
+    for (;;) {
+        const ssize_t n = ::read(fd.get(), buffer, sizeof buffer);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return core::fail(io_error("cannot read", state_->rel + ".gitignore", errno));
+        }
+        if (n == 0) {
+            return std::optional<std::string>(std::move(text));
+        }
+        text.append(buffer, static_cast<std::size_t>(n));
+    }
+}
+
+core::Result<std::optional<DirEntry>> DirReader::next() {
+    for (;;) {
+        errno = 0;
+        const dirent* ent = ::readdir(state_->dir.get());
+        if (ent == nullptr) {
+            if (errno != 0) {
+                return core::fail(io_error("cannot list directory", state_->rel, errno));
+            }
+            return std::optional<DirEntry>();
+        }
+        const std::string_view name(ent->d_name);
+        if (name == "." || name == "..") {
+            continue;
+        }
+        DirEntry entry{std::string(name), EntryKind::other};
+        switch (ent->d_type) {
+        case DT_REG:
+            entry.kind = EntryKind::file;
+            break;
+        case DT_DIR:
+            entry.kind = EntryKind::directory;
+            break;
+        case DT_LNK:
+            entry.kind = EntryKind::symlink;
+            break;
+        case DT_UNKNOWN: { // some filesystems (XFS v4, some FUSE) do not fill d_type
+
+            struct stat st {};
+
+            if (::fstatat(::dirfd(state_->dir.get()), ent->d_name, &st, AT_SYMLINK_NOFOLLOW) != 0) {
+                continue; // vanished between readdir and stat
+            }
+            entry.kind = kind_of_mode(st.st_mode);
+            break;
+        }
+        default:
+            break;
+        }
+        return std::optional<DirEntry>(std::move(entry));
+    }
+}
+
+core::Result<std::optional<FileStat>> DirReader::stat(const DirEntry& entry) {
+    struct stat st {};
+
+    if (::fstatat(::dirfd(state_->dir.get()), entry.name.c_str(), &st, AT_SYMLINK_NOFOLLOW) != 0) {
+        if (errno == ENOENT) {
+            return std::optional<FileStat>();
+        }
+        return core::fail(io_error("cannot stat", state_->rel + entry.name, errno));
+    }
+    return std::optional<FileStat>(FileStat{static_cast<std::uint64_t>(st.st_size), mtime_ns(st),
+                                            static_cast<std::uint64_t>(st.st_ino)});
+}
+
+} // namespace ulsp::workspace::detail

@@ -13,6 +13,10 @@ const CATALOG: Array<[string, string]> = [
   ['bun run scripts/lint/index.ts', 'repo guards only'],
   ['bun test scripts/', "the guards' own tests + the change detector's"],
   ['bun run scripts/vendor/sync.ts', 'fetch third_party/ at its pins (dev-time; --pin to bump)'],
+  [
+    'bun run scripts/fixtures/gitignore-golden.ts',
+    'regenerate gitignore golden expectations with real git (dev-time)',
+  ],
   ['bun run scripts/changed.ts', 'print the affected-subsystem JSON (CI reads the same function)'],
 ];
 

@@ -1,0 +1,128 @@
+// Linux: one inotify watch per non-ignored directory. inotify is not
+// recursive, so a directory created (or moved in) is reported as a `subtree`
+// event: the workspace walks it, which both finds files written before its
+// watch existed and adds watches for everything below.
+#include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
+#include "engine/watch/watcher.hpp"
+
+#include <poll.h>
+#include <sys/inotify.h>
+#include <unistd.h>
+
+#include <cerrno>
+#include <cstring>
+#include <unordered_map>
+
+namespace ulsp::watch {
+namespace {
+
+constexpr std::uint32_t watch_mask = IN_CREATE | IN_DELETE | IN_MODIFY | IN_CLOSE_WRITE |
+                                     IN_MOVED_FROM | IN_MOVED_TO | IN_DELETE_SELF | IN_MOVE_SELF |
+                                     IN_ONLYDIR | IN_DONT_FOLLOW | IN_EXCL_UNLINK;
+
+class InotifyWatcher final : public Watcher {
+public:
+    explicit InotifyWatcher(std::filesystem::path root)
+        : root_(std::move(root)), fd_(::inotify_init1(IN_NONBLOCK | IN_CLOEXEC)) {
+        if (!fd_.valid()) {
+            throw core::IoError("watch::inotify",
+                                std::string("inotify_init1 failed: ") + std::strerror(errno),
+                                "raise fs.inotify.max_user_instances, or close other watchers");
+        }
+    }
+
+    AddResult add_directory(std::string_view dir) override {
+        const std::filesystem::path full = dir.empty() ? root_ : root_ / dir;
+        const int wd = ::inotify_add_watch(fd_.get(), full.c_str(), watch_mask);
+        if (wd < 0) {
+            if (errno == ENOSPC) {
+                return AddResult::limit_reached; // fs.inotify.max_user_watches
+            }
+            return AddResult::ok; // vanished or not a directory: its parent reports that
+        }
+        // The same inode re-added (a moved directory) updates its path.
+        dirs_.insert_or_assign(wd, std::string(dir));
+        return AddResult::ok;
+    }
+
+    void poll(std::chrono::milliseconds timeout, std::vector<WatchEvent>& out) override {
+        pollfd pfd{fd_.get(), POLLIN, 0};
+        const int ready = ::poll(&pfd, 1, static_cast<int>(timeout.count()));
+        if (ready < 0 && errno != EINTR) {
+            throw core::IoError("watch::inotify",
+                                std::string("poll failed: ") + std::strerror(errno),
+                                "a bug or a closed descriptor; restart the workspace");
+        }
+        if (ready <= 0) {
+            return;
+        }
+        drain(out);
+    }
+
+private:
+    void drain(std::vector<WatchEvent>& out) {
+        alignas(inotify_event) char buffer[64 * 1024];
+        for (;;) {
+            const ssize_t n = ::read(fd_.get(), buffer, sizeof buffer);
+            if (n < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                if (errno == EAGAIN) {
+                    return;
+                }
+                throw core::IoError("watch::inotify",
+                                    std::string("read failed: ") + std::strerror(errno),
+                                    "a bug or a closed descriptor; restart the workspace");
+            }
+            for (ssize_t off = 0; off < n;) {
+                inotify_event event{};
+                std::memcpy(&event, buffer + off, sizeof event);
+                const char* name = buffer + off + sizeof event;
+                off += static_cast<ssize_t>(sizeof event + event.len);
+                translate(event, event.len > 0 ? std::string_view(name) : std::string_view(), out);
+            }
+        }
+    }
+
+    void translate(const inotify_event& event, std::string_view name,
+                   std::vector<WatchEvent>& out) {
+        if ((event.mask & IN_Q_OVERFLOW) != 0) {
+            out.push_back({WatchEvent::Kind::overflow, {}});
+            return;
+        }
+        const auto it = dirs_.find(event.wd);
+        if (it == dirs_.end()) {
+            return;
+        }
+        if ((event.mask & IN_IGNORED) != 0) {
+            dirs_.erase(it); // the directory is gone; the kernel dropped the watch
+            return;
+        }
+        if ((event.mask & (IN_DELETE_SELF | IN_MOVE_SELF)) != 0) {
+            if (it->second.empty()) {
+                out.push_back({WatchEvent::Kind::overflow, {}}); // the root itself moved
+            }
+            return; // a subdirectory: its parent reported the entry change
+        }
+        std::string path = it->second + std::string(name);
+        if ((event.mask & IN_ISDIR) != 0) {
+            out.push_back({WatchEvent::Kind::subtree, path + "/"});
+            return;
+        }
+        out.push_back({WatchEvent::Kind::path, std::move(path)});
+    }
+
+    std::filesystem::path root_;
+    core::UniqueFd fd_;
+    std::unordered_map<int, std::string> dirs_; // wd → workspace-relative dir, trailing '/'
+};
+
+} // namespace
+
+std::unique_ptr<Watcher> make_native_watcher(const std::filesystem::path& root) {
+    return std::make_unique<InotifyWatcher>(root);
+}
+
+} // namespace ulsp::watch

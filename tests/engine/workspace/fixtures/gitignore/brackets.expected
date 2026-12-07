@@ -1,0 +1,12 @@
+ignored a.c
+kept d.c
+ignored b.h
+kept a.h
+ignored ax
+kept dx
+ignored 7up.txt
+kept up.txt
+ignored x.md
+kept xy.md
+ignored *star
+kept xstar

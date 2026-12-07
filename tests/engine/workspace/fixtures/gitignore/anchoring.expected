@@ -1,0 +1,15 @@
+ignored root-only.txt
+kept sub/root-only.txt
+ignored doc/frotz/
+kept other/doc/frotz/
+ignored a/b
+kept z/a/b
+ignored out/
+ignored out/file.c
+kept sub/out/
+ignored sub/local.txt
+kept local.txt
+kept sub/deeper/local.txt
+ignored sub/x/y.txt
+kept x/y.txt
+kept sub/z/x/y.txt

@@ -1,0 +1,22 @@
+# Deeper .gitignore files beat shallower ones; last line wins within one file.
+=== file .gitignore
+*.tmp
+*.gen
+!*.gen
+data/
+=== file lib/.gitignore
+!*.tmp
+=== file lib/deep/.gitignore
+*.tmp
+=== file app/.gitignore
+!data/
+=== query
+a.tmp
+lib/a.tmp
+lib/deep/a.tmp
+lib/deep/deeper/a.tmp
+x.gen
+data/
+app/data/
+app/data/file.c
+lib/data/

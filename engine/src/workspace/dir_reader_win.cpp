@@ -1,0 +1,156 @@
+// Windows listing: FindFirstFileExW with the basic info level and large
+// fetches, so one call returns names, attributes, sizes and write times — no
+// per-file stat. Reparse points (symlinks, junctions) are never followed.
+#include "workspace/dir_reader.hpp"
+#include "workspace/read_text.hpp"
+
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
+#include <system_error>
+#include <utility>
+
+namespace ulsp::workspace::detail {
+namespace {
+
+// 100 ns ticks between 1601-01-01 (FILETIME) and 1970-01-01 (Unix).
+constexpr std::int64_t epoch_delta_ticks = 116'444'736'000'000'000;
+
+core::IoError io_error(const std::string& what, const std::string& path, DWORD err) {
+    return core::IoError("workspace::walk",
+                         what + " '" + path +
+                             "': " + std::system_category().message(static_cast<int>(err)),
+                         "check permissions; the entry is skipped and reported, never fatal");
+}
+
+std::string utf8(const wchar_t* name) {
+    const std::u8string u8 = std::filesystem::path(name).u8string();
+    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
+}
+
+std::filesystem::path native(const std::string& utf8_rel) {
+    return std::filesystem::path(std::u8string(utf8_rel.begin(), utf8_rel.end()));
+}
+
+std::int64_t unix_ns(FILETIME t) {
+    const auto ticks = static_cast<std::int64_t>(
+        (static_cast<std::uint64_t>(t.dwHighDateTime) << 32) | t.dwLowDateTime);
+    return (ticks - epoch_delta_ticks) * 100;
+}
+
+} // namespace
+
+core::Result<std::optional<PathInfo>> stat_path(const std::filesystem::path& path) {
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data)) {
+        const DWORD err = GetLastError();
+        if (err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND) {
+            return std::optional<PathInfo>();
+        }
+        return core::fail(io_error("cannot stat", path.string(), err));
+    }
+    PathInfo info;
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        info.kind = EntryKind::symlink;
+    } else if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+        info.kind = EntryKind::directory;
+    } else {
+        info.kind = EntryKind::file;
+    }
+    info.stat = FileStat{(static_cast<std::uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow,
+                         unix_ns(data.ftLastWriteTime), 0};
+    return std::optional<PathInfo>(info);
+}
+
+struct DirReader::State {
+    HANDLE find = INVALID_HANDLE_VALUE;
+    WIN32_FIND_DATAW data{};
+    bool have_pending = true; // FindFirstFileExW already returned the first entry
+    std::filesystem::path dir;
+    std::string rel;
+
+    ~State() {
+        if (find != INVALID_HANDLE_VALUE) {
+            FindClose(find);
+        }
+    }
+};
+
+core::Result<RootHandle> RootHandle::open(const std::filesystem::path& root) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(root, ec)) {
+        return core::fail(
+            io_error("cannot open workspace root", root.string(), ERROR_PATH_NOT_FOUND));
+    }
+    RootHandle handle;
+    handle.path = root;
+    return handle;
+}
+
+DirReader::DirReader(std::unique_ptr<State> state) : state_(std::move(state)) {}
+
+DirReader::~DirReader() = default;
+
+DirReader::DirReader(DirReader&& other) noexcept = default;
+
+core::Result<DirReader> DirReader::open(const RootHandle& root, const std::string& rel) {
+    auto state = std::make_unique<State>();
+    state->dir = rel.empty() ? root.path : root.path / native(rel);
+    state->rel = rel;
+    const std::wstring pattern = (state->dir / L"*").wstring();
+    state->find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &state->data,
+                                   FindExSearchNameMatch, nullptr, FIND_FIRST_EX_LARGE_FETCH);
+    if (state->find == INVALID_HANDLE_VALUE) {
+        return core::fail(io_error("cannot list directory", rel, GetLastError()));
+    }
+    return DirReader(std::move(state));
+}
+
+core::Result<std::optional<std::string>> DirReader::read_gitignore() {
+    const std::filesystem::path file = state_->dir / L".gitignore";
+    const DWORD attrs = GetFileAttributesW(file.c_str());
+    if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        return std::optional<std::string>();
+    }
+    return read_text_if_exists(file);
+}
+
+core::Result<std::optional<DirEntry>> DirReader::next() {
+    for (;;) {
+        if (!state_->have_pending) {
+            if (!FindNextFileW(state_->find, &state_->data)) {
+                const DWORD err = GetLastError();
+                if (err == ERROR_NO_MORE_FILES) {
+                    return std::optional<DirEntry>();
+                }
+                return core::fail(io_error("cannot list directory", state_->rel, err));
+            }
+        }
+        state_->have_pending = false;
+        const std::wstring_view name(state_->data.cFileName);
+        if (name == L"." || name == L"..") {
+            continue;
+        }
+        const DWORD attrs = state_->data.dwFileAttributes;
+        DirEntry entry{utf8(state_->data.cFileName), EntryKind::file};
+        if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+            entry.kind = EntryKind::symlink;
+        } else if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+            entry.kind = EntryKind::directory;
+        } else if ((attrs & FILE_ATTRIBUTE_DEVICE) != 0) {
+            entry.kind = EntryKind::other;
+        }
+        return std::optional<DirEntry>(std::move(entry));
+    }
+}
+
+core::Result<std::optional<FileStat>> DirReader::stat(const DirEntry& /*entry*/) {
+    // The find data of the entry `next` just returned already holds it.
+    const WIN32_FIND_DATAW& d = state_->data;
+    const std::uint64_t size = (static_cast<std::uint64_t>(d.nFileSizeHigh) << 32) | d.nFileSizeLow;
+    return std::optional<FileStat>(FileStat{size, unix_ns(d.ftLastWriteTime), 0});
+}
+
+} // namespace ulsp::workspace::detail

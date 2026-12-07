@@ -1,0 +1,203 @@
+#include "engine/workspace/walker.hpp"
+
+#include "workspace/dir_reader.hpp"
+
+#include <algorithm>
+#include <condition_variable>
+#include <exception>
+#include <iterator>
+#include <mutex>
+
+namespace ulsp::workspace {
+namespace {
+
+using detail::DirEntry;
+using detail::DirReader;
+using detail::EntryKind;
+using detail::RootHandle;
+
+struct DirTask {
+    std::string rel; // workspace-relative, trailing '/'
+    const IgnoreLayer* parent_layer = nullptr;
+};
+
+/// What one directory task found; merged into the result once, at its end.
+struct DirBatch {
+    std::vector<WalkedFile> files;
+    std::vector<WalkProblem> problems;
+    std::vector<DirTask> subdirs;
+    std::string dir;
+    std::pair<std::string, const IgnoreLayer*> layer;
+    std::unique_ptr<IgnoreLayer> owned_layer;
+    std::size_t symlinks = 0;
+    bool listed = false;
+};
+
+/// Shared by every task of one walk; lives on `walk`'s stack. The mutex
+/// guards `pending` and the merge into `result` — a handful of pointer moves
+/// per directory, never held across I/O. It is the walk's completion barrier:
+/// the last task notifies under it, so `walk` cannot return (and destroy this)
+/// while a task still touches it.
+class WalkState {
+public:
+    WalkState(const WalkSpec& spec, RootHandle root, core::BackgroundPool& pool,
+              std::stop_token stop)
+        : spec_(spec), root_(std::move(root)), pool_(pool), stop_(std::move(stop)) {}
+
+    void schedule(DirTask task) {
+        {
+            const std::scoped_lock lock(mutex_);
+            ++pending_;
+        }
+        pool_.submit(1, [this, task = std::move(task)](const std::stop_token&) mutable {
+            run(std::move(task));
+        });
+    }
+
+    WalkResult wait() {
+        std::unique_lock lock(mutex_);
+        done_.wait(lock, [this] { return pending_ == 0; });
+        if (failure_) {
+            std::rethrow_exception(failure_);
+        }
+        return std::move(result_);
+    }
+
+private:
+    void run(DirTask task) {
+        DirBatch batch;
+        std::exception_ptr failure;
+        try {
+            if (!stop_.stop_requested()) {
+                visit(task, batch);
+            }
+        } catch (...) {
+            failure = std::current_exception();
+        }
+        for (DirTask& sub : batch.subdirs) {
+            schedule(std::move(sub));
+        }
+        const std::scoped_lock lock(mutex_);
+        merge(std::move(batch));
+        if (failure && !failure_) {
+            failure_ = failure;
+        }
+        if (--pending_ == 0) {
+            done_.notify_all();
+        }
+    }
+
+    void merge(DirBatch&& batch) {
+        std::move(batch.files.begin(), batch.files.end(), std::back_inserter(result_.files));
+        std::move(batch.problems.begin(), batch.problems.end(),
+                  std::back_inserter(result_.problems));
+        result_.symlinks_skipped += batch.symlinks;
+        if (batch.owned_layer) {
+            result_.owned_layers.push_back(std::move(batch.owned_layer));
+        }
+        if (batch.listed) {
+            result_.dirs.push_back(std::move(batch.dir));
+            result_.layers.push_back(std::move(batch.layer));
+        }
+    }
+
+    void visit(const DirTask& task, DirBatch& batch) {
+        auto reader = DirReader::open(root_, task.rel);
+        if (!reader) {
+            batch.problems.push_back({task.rel, reader.error().problem()});
+            return;
+        }
+        const std::string git_dir = spec_.root_prefix + task.rel;
+        const IgnoreLayer* layer = task.parent_layer;
+        auto gitignore = reader.value().read_gitignore();
+        if (!gitignore) {
+            batch.problems.push_back({task.rel + ".gitignore", gitignore.error().problem()});
+        } else if (gitignore.value()) {
+            batch.owned_layer = std::make_unique<IgnoreLayer>(
+                IgnoreLayer{layer, IgnoreRules::parse(*gitignore.value(), git_dir)});
+            layer = batch.owned_layer.get();
+        }
+        batch.listed = true;
+        batch.dir = task.rel;
+        batch.layer = {git_dir, layer};
+
+        std::string path = git_dir; // reused buffer: git-root-relative entry path
+        for (;;) {
+            auto next = reader.value().next();
+            if (!next) {
+                batch.problems.push_back({task.rel, next.error().problem()});
+                return;
+            }
+            if (!next.value()) {
+                return;
+            }
+            const DirEntry& entry = *next.value();
+            if (entry.kind == EntryKind::symlink) {
+                ++batch.symlinks;
+                continue;
+            }
+            if (entry.kind == EntryKind::other) {
+                continue; // FIFOs, sockets, devices: never source
+            }
+            const bool is_dir = entry.kind == EntryKind::directory;
+            path.resize(git_dir.size());
+            path += entry.name;
+            if (spec_.config->ignores(layer, path, is_dir)) {
+                continue;
+            }
+            if (is_dir) {
+                batch.subdirs.push_back({task.rel + entry.name + "/", layer});
+                continue;
+            }
+            if (!spec_.config->wants_file(path)) {
+                continue;
+            }
+            auto stat = reader.value().stat(entry);
+            if (!stat) {
+                batch.problems.push_back({task.rel + entry.name, stat.error().problem()});
+            } else if (stat.value()) {
+                batch.files.push_back({task.rel + entry.name, *stat.value()});
+            }
+        }
+    }
+
+    const WalkSpec& spec_;
+    RootHandle root_;
+    core::BackgroundPool& pool_;
+    std::stop_token stop_;
+
+    std::mutex mutex_;
+    std::condition_variable done_;
+    std::size_t pending_ = 0;
+    WalkResult result_;
+    std::exception_ptr failure_;
+};
+
+} // namespace
+
+WalkResult walk(const WalkSpec& spec, core::BackgroundPool& pool, std::stop_token stop) {
+    if (spec.config == nullptr) {
+        throw core::InvariantError("workspace::walk", "WalkSpec::config is null",
+                                   "pass the workspace's Config; defaults are Config{}");
+    }
+    if (!spec.start.empty() && !spec.start.ends_with('/')) {
+        throw core::InvariantError("workspace::walk",
+                                   "WalkSpec::start '" + spec.start + "' lacks a trailing '/'",
+                                   "directories are spelled \"dir/\"; the root is \"\"");
+    }
+    auto root = RootHandle::open(spec.root);
+    if (!root) {
+        WalkResult failed;
+        failed.problems.push_back({"", root.error().problem()});
+        return failed;
+    }
+    WalkState state(spec, std::move(root).value(), pool, std::move(stop));
+    state.schedule({spec.start, spec.layer});
+    WalkResult result = state.wait();
+    std::sort(result.files.begin(), result.files.end(),
+              [](const WalkedFile& a, const WalkedFile& b) { return a.path < b.path; });
+    std::sort(result.dirs.begin(), result.dirs.end());
+    return result;
+}
+
+} // namespace ulsp::workspace

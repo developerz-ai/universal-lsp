@@ -77,9 +77,10 @@ private:
     // for the record pass to refuse, in record order).
     std::unordered_map<uint64_t, KeyInfo> rank_keys() const;
 
-    // A key offset names a whole string: in range, terminated, and at a
-    // string's first byte.
-    [[nodiscard]] bool key_at_boundary(uint64_t offset) const noexcept {
+    // An offset names a whole string: in range, terminated, and at a string's
+    // first byte. Keys and string values both must: a value pointing into the
+    // middle of a string would let a small image expand on every resave.
+    [[nodiscard]] bool starts_string(uint64_t offset) const noexcept {
         const Section& strings = at(Kind::Strings);
         return offset < terminated_below_ &&
                (offset == 0 || bytes_[static_cast<size_t>(strings.offset + offset - 1)] == 0);
@@ -323,7 +324,7 @@ std::unordered_map<uint64_t, KeyInfo> Decoder::rank_keys() const {
     std::vector<uint64_t> offsets;
     for (uint64_t i = 0; i < section.count; ++i) {
         const uint64_t key = load64(bytes_.data() + section.offset + i * kPropertyBytes + 16);
-        if (key_at_boundary(key))
+        if (starts_string(key))
             offsets.push_back(key);
     }
     std::sort(offsets.begin(), offsets.end());
@@ -369,7 +370,7 @@ graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
             if (r[pad] != 0)
                 return corrupt(row + pad);
         const uint64_t key_offset = load64(r + 16);
-        if (!key_at_boundary(key_offset))
+        if (!starts_string(key_offset))
             return corrupt(row + 16);
         KeyInfo& key = keys.at(key_offset);
         const bool same_owner = i > 0 && kind == previous_kind && owner_id == previous_owner;
@@ -385,6 +386,8 @@ graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
         if (value_kind == GRAPH_LITE_VALUE_STRING) {
             // One read of each distinct string offset: later references
             // share its handle, so a much-referenced long string costs once.
+            if (!starts_string(value))
+                return corrupt(row + 8);
             const char* string_value = nullptr;
             GRAPH_LITE_CHECK(text(value, row + 8, &string_value));
             cell.payload = handles.acquire(graph->properties, value, string_value);

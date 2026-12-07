@@ -6,7 +6,9 @@
 // The loader validates these bytes once and then indexes them directly, so
 // they must not change afterwards. Zero-copy is used only where that holds:
 //   - POSIX: the file is the caller's own and writable by nobody else (owner
-//     is the effective user, no group or other write bit). Anyone else could
+//     is the effective user, no group or other write bit, and on macOS no
+//     extended ACL, which can grant writes the mode bits do not show; a Linux
+//     POSIX ACL shows in the group bits as its mask). Anyone else could
 //     rewrite the bytes after validation, so such a file is read into a
 //     private anonymous mapping instead. The caller's own file is bound by the
 //     documented contract (persist.h): never modified in place while loaded.
@@ -38,14 +40,25 @@ public:
     MappedFile(const MappedFile&) = delete;
     MappedFile& operator=(const MappedFile&) = delete;
 
+    // What open() learned about the file before building any image: filled
+    // through the same handle, once the file is known to be regular, and kept
+    // when open() then fails, so the caller can still say what the file is.
+    struct Probe {
+        std::span<unsigned char> prefix; // in: where its first bytes go
+        size_t read = 0;                 // out: how many arrived
+        bool regular = false;            // out: a regular file, size and prefix valid
+        uint64_t size = 0;               // out: its size
+    };
+
+    // The caller's verdict on the prefix and size: false refuses the file
+    // before a byte past the prefix is mapped or copied.
+    using Admit = bool (*)(std::span<const unsigned char> prefix, uint64_t size) noexcept;
+
     // Opens a regular file into an image. False on any failure (missing file,
-    // not a regular file, mapping or copy refused); a FIFO is refused without
-    // blocking. An empty file is an empty span. Once the file is known to be
-    // regular, its first prefix.size() bytes are read into `prefix` through
-    // the same handle and *prefix_read says how many arrived — also when the
-    // image itself then fails, so a caller can still tell what the file is.
-    [[nodiscard]] static bool open(const char* path, MappedFile* out,
-                                   std::span<unsigned char> prefix, size_t* prefix_read) noexcept;
+    // not a regular file, refused by `admit`, mapping or copy refused); a FIFO
+    // is refused without blocking. An empty file is an empty span.
+    [[nodiscard]] static bool open(const char* path, MappedFile* out, Probe* probe,
+                                   Admit admit) noexcept;
 
     [[nodiscard]] std::span<const unsigned char> bytes() const noexcept {
         return {data_, static_cast<size_t>(size_)};

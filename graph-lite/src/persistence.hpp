@@ -203,6 +203,12 @@ struct Layout {
 // kVersionOffset + 2 bytes alone. CORRUPT or VERSION_MISMATCH, with the offset.
 graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_t* error_offset);
 
+// The fixed header, from the file's first kHeaderBytes (fewer for a shorter
+// file) and its size: identity, header hash, zero fields, declared total
+// size. Everything decidable before any byte past the header is read.
+graph_lite_status verify_header(std::span<const unsigned char> prefix, uint64_t file_size,
+                                uint64_t* error_offset);
+
 graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
                                 uint64_t* error_offset);
 

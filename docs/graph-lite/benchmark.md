@@ -89,8 +89,10 @@ What the rows say:
   direction-optimizing reach count roughly doubles the rate on the same graph by
   skipping most edges in the middle levels. Traversal keeps top-down order because
   its output order is a contract ([traversal.md](traversal.md)).
-- **PageRank** is 20 passes of 5M random f32 reads, each share added in double:
-  memory-bound at ~3.5–4 ns an edge here. The compacted row copies the base's
+- **PageRank** is 20 passes of 5M random reads: memory-bound at ~3.5–4 ns an edge
+  here. The rows above were measured with f32 state; PageRank now iterates in
+  double (scores rounded to f32 once, on output), twice the bytes per pass — a
+  re-run on this box (load ~12–19) was too noisy to replace them. The compacted row copies the base's
   forward CSR wholesale instead of walking the overlay to build it, and lands close
   to the uncompacted row, so building the copy is not the cost.
 - **Snapshots** copy overlay, bitmaps and property columns (no properties here)

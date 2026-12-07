@@ -36,17 +36,20 @@ GraphPtr small_graph() {
     return g;
 }
 
-// Per-node outputs: ids plus one 8-byte value per node.
-using Call = std::function<graph_lite_status(graph_lite_id* ids, void* values, uint64_t capacity,
+// Per-node outputs: ids plus one value of type V per node, each buffer typed
+// as the entry point writes it.
+template <typename V>
+using Call = std::function<graph_lite_status(graph_lite_id* ids, V* values, uint64_t capacity,
                                              uint64_t* out_count)>;
 
 // Sweeps every allocation point: each refusal is OOM with ids, values and the
 // count exactly as they were; the sweep must reach a threshold that succeeds.
-void expect_oom_writes_nothing(const Call& call, uint64_t n) {
+template <typename V>
+void expect_oom_writes_nothing(const Call<V>& call, uint64_t n, V sentinel) {
     bool succeeded = false;
     for (int threshold = 1; threshold <= kMaxThreshold && !succeeded; ++threshold) {
         std::vector<graph_lite_id> ids(n, kSentinel);
-        std::vector<graph_lite_id> values(n, kSentinel);
+        std::vector<V> values(n, sentinel);
         uint64_t count = kCountSentinel;
         graph_lite_status status = GRAPH_LITE_OK;
         {
@@ -62,7 +65,7 @@ void expect_oom_writes_nothing(const Call& call, uint64_t n) {
         EXPECT_EQ(count, kCountSentinel) << "threshold " << threshold;
         for (uint64_t i = 0; i < n; ++i) {
             EXPECT_EQ(ids[i], kSentinel) << "threshold " << threshold << " id " << i;
-            EXPECT_EQ(values[i], kSentinel) << "threshold " << threshold << " value " << i;
+            EXPECT_EQ(values[i], sentinel) << "threshold " << threshold << " value " << i;
         }
     }
     EXPECT_TRUE(succeeded) << "no threshold let the call complete";
@@ -72,31 +75,28 @@ TEST(GraphLiteAlgoAlloc, RefusalWritesNoOutput) {
     GraphPtr g = small_graph();
     const graph_lite_graph* graph = g.get();
     const uint64_t n = graph_lite_node_count(graph);
-    expect_oom_writes_nothing(
-        [&](graph_lite_id* ids, void* values, uint64_t capacity, uint64_t* count) {
-            return graph_lite_label_propagation(graph, nullptr, 5, ids,
-                                                static_cast<graph_lite_id*>(values), capacity,
-                                                count, nullptr);
+    expect_oom_writes_nothing<graph_lite_id>(
+        [&](graph_lite_id* ids, graph_lite_id* labels, uint64_t capacity, uint64_t* count) {
+            return graph_lite_label_propagation(graph, nullptr, 5, ids, labels, capacity, count,
+                                                nullptr);
         },
-        n);
-    expect_oom_writes_nothing(
-        [&](graph_lite_id* ids, void* values, uint64_t capacity, uint64_t* count) {
-            return graph_lite_scc(graph, nullptr, ids, static_cast<graph_lite_id*>(values),
-                                  capacity, count, nullptr);
+        n, kSentinel);
+    expect_oom_writes_nothing<graph_lite_id>(
+        [&](graph_lite_id* ids, graph_lite_id* labels, uint64_t capacity, uint64_t* count) {
+            return graph_lite_scc(graph, nullptr, ids, labels, capacity, count, nullptr);
         },
-        n);
-    expect_oom_writes_nothing(
-        [&](graph_lite_id* ids, void* values, uint64_t capacity, uint64_t* count) {
-            return graph_lite_wcc(graph, nullptr, ids, static_cast<graph_lite_id*>(values),
-                                  capacity, count, nullptr);
+        n, kSentinel);
+    expect_oom_writes_nothing<graph_lite_id>(
+        [&](graph_lite_id* ids, graph_lite_id* labels, uint64_t capacity, uint64_t* count) {
+            return graph_lite_wcc(graph, nullptr, ids, labels, capacity, count, nullptr);
         },
-        n);
-    expect_oom_writes_nothing( // f32 scores: the value buffer is merely oversized
-        [&](graph_lite_id* ids, void* values, uint64_t capacity, uint64_t* count) {
-            return graph_lite_pagerank(graph, nullptr, 0.85, 10, 0.0, nullptr, 0, ids,
-                                       static_cast<float*>(values), capacity, count);
+        n, kSentinel);
+    expect_oom_writes_nothing<float>(
+        [&](graph_lite_id* ids, float* scores, uint64_t capacity, uint64_t* count) {
+            return graph_lite_pagerank(graph, nullptr, 0.85, 10, 0.0, nullptr, 0, ids, scores,
+                                       capacity, count);
         },
-        n);
+        n, -1.0F);
 }
 
 // A missing seed is NOT_FOUND with nothing written, the count included.

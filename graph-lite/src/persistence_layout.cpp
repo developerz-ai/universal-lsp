@@ -44,22 +44,10 @@ private:
 };
 
 graph_lite_status Checker::header() {
-    if (const graph_lite_status status = verify_identity(bytes_, error_offset_);
+    if (const graph_lite_status status = verify_header(
+            bytes_.first(std::min<size_t>(bytes_.size(), kHeaderBytes)), size_, error_offset_);
         status != GRAPH_LITE_OK)
         return status;
-    if (size_ < kHeaderBytes)
-        return corrupt(size_);
-    if (load64(bytes_.data() + kHeaderHashOffset) != hash_bytes(bytes_.data(), kHeaderHashOffset))
-        return corrupt(0);
-    if (bytes_[kFlagsOffset] != 0 || bytes_[kFlagsOffset + 1] != 0)
-        return corrupt(kFlagsOffset);
-    if (load64(bytes_.data() + kReservedOffset) != 0)
-        return corrupt(kReservedOffset);
-    const uint64_t declared = load64(bytes_.data() + kTotalSizeOffset);
-    if (declared > size_)
-        return corrupt(size_); // truncated: the first missing byte
-    if (declared < size_)
-        return corrupt(kTotalSizeOffset);
     const uint32_t count = load32(bytes_.data() + kCountOffset);
     if (count == 0 || count > (size_ - kHeaderBytes) / kRowBytes)
         return corrupt(kCountOffset);
@@ -201,6 +189,33 @@ graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_
         static_cast<uint16_t>(prefix[kVersionOffset] | prefix[kVersionOffset + 1] << 8);
     if (version != kFormatVersion)
         return refuse(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset);
+    return GRAPH_LITE_OK;
+}
+
+graph_lite_status verify_header(std::span<const unsigned char> prefix, uint64_t file_size,
+                                uint64_t* error_offset) {
+    if (const graph_lite_status status = verify_identity(prefix, error_offset);
+        status != GRAPH_LITE_OK)
+        return status;
+    const auto corrupt = [error_offset](uint64_t at) {
+        if (error_offset)
+            *error_offset = at;
+        return GRAPH_LITE_ERR_CORRUPT;
+    };
+    if (file_size < kHeaderBytes || prefix.size() < kHeaderBytes)
+        return corrupt(std::min<uint64_t>(file_size, prefix.size()));
+    const unsigned char* h = prefix.data();
+    if (load64(h + kHeaderHashOffset) != hash_bytes(h, kHeaderHashOffset))
+        return corrupt(0);
+    if (h[kFlagsOffset] != 0 || h[kFlagsOffset + 1] != 0)
+        return corrupt(kFlagsOffset);
+    if (load64(h + kReservedOffset) != 0)
+        return corrupt(kReservedOffset);
+    const uint64_t declared = load64(h + kTotalSizeOffset);
+    if (declared > file_size)
+        return corrupt(file_size); // truncated: the first missing byte
+    if (declared < file_size)
+        return corrupt(kTotalSizeOffset);
     return GRAPH_LITE_OK;
 }
 

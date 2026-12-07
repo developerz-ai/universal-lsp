@@ -5,6 +5,14 @@
 
 namespace graph_lite::internal {
 
+// A page's value array starts at kNoIndex, "no value": entries a set-only
+// insert put there before the first valued one must keep reading as such.
+std::unique_ptr<uint32_t[]> Visited::valueless_page() {
+    auto values = std::make_unique_for_overwrite<uint32_t[]>(kPageSlots);
+    std::fill_n(values.get(), kPageSlots, kNoIndex);
+    return values;
+}
+
 bool Visited::add(uint32_t node, uint32_t value, bool valued) {
     assert(node < slots_ && "a visited node is a dense node");
     if (paged_) {
@@ -43,7 +51,7 @@ void Visited::add_paged(uint32_t node, uint32_t value, bool valued) {
         fresh = std::make_unique<Page>();
     Page& page = slot ? *slot : *fresh;
     if (valued && !page.values)
-        page.values = std::make_unique<uint32_t[]>(kPageSlots); // the last fallible step
+        page.values = valueless_page(); // the last fallible step
     if (fresh)
         slot = std::move(fresh);
     const uint32_t at = node % kPageSlots;
@@ -85,7 +93,7 @@ void Visited::page_out() {
         if (!page)
             page = std::make_unique<Page>();
         if (valued_ && !page->values)
-            page->values = std::make_unique<uint32_t[]>(kPageSlots);
+            page->values = valueless_page();
         const uint32_t at = e.node % kPageSlots;
         page->bits[at / 64] |= uint64_t{1} << (at % 64);
         if (page->values)

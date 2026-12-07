@@ -250,6 +250,12 @@ TEST(GraphLitePersistenceV2, StructuralDamageIsRefusedAtTheElement) {
         {"value kind out of range", property_byte(0, 25, 4), at(v2::kProperties, 25)},
         {"nonzero record padding", property_byte(0, 31, 1), at(v2::kProperties, 31)},
         {"key offset past the strings", property_byte(0, 16 + 7, 1), at(v2::kProperties, 16)},
+        {"string value offset inside a string",
+         [](v2::Image& i) {
+             v2::Section& records = i.at(v2::kProperties);
+             records.set64(1, records.u64(1) + 1); // record 0's value ("alpha"), one byte in
+         },
+         at(v2::kProperties, 8)},
         {"key offset inside a string",
          [](v2::Image& i) {
              v2::Section& records = i.at(v2::kProperties);
@@ -314,6 +320,26 @@ TEST(GraphLitePersistenceV2, DeclaredSizeBeyondTheFileIsTruncation) {
 
 #if defined(__linux__)
 // A terabyte-sized sparse file is refused from its header and table alone.
+// A file others may write is copied, not mapped — but only once its fixed
+// header passes: a 2 TiB sparse file whose header declares 1 TiB is refused
+// as CORRUPT at the size field, without copying a byte past the header.
+TEST(GraphLitePersistenceV2, SharedFileIsJudgedByItsHeaderBeforeTheCopy) {
+    TempFile file("shared_sparse.bin");
+    Bytes header = saved(sample().get());
+    header.resize(64);
+    v2::put64(&header[16], uint64_t{1} << 40);
+    v2::put64(&header[56], XXH3_64bits(header.data(), 56));
+    v2::write_file(file.path, header);
+    std::filesystem::resize_file(file.path, uint64_t{1} << 41);
+    std::filesystem::permissions(file.path, std::filesystem::perms::others_write,
+                                 std::filesystem::perm_options::add);
+    graph_lite_graph* raw = nullptr;
+    uint64_t offset = 0;
+    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+    EXPECT_EQ(raw, nullptr);
+    EXPECT_EQ(offset, 16u); // the declared total size
+}
+
 TEST(GraphLitePersistenceV2, SparseOversizedFileIsRefusedBeforeItsBody) {
     TempFile file("sparse.bin");
     Bytes header = saved(sample().get());

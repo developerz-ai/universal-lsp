@@ -184,8 +184,8 @@ TEST(GraphLiteAlgo, PageRankSumsManyContributionsWithoutDrift) {
               GRAPH_LITE_OK);
     // Round one from the uniform start: each source sends rank/3 per edge; the
     // hub is the only dangling node, so its own rank is spread by teleport.
-    const auto rank = static_cast<double>(1.0F / static_cast<float>(n));
-    const auto share = static_cast<double>(static_cast<float>(rank) / 3.0F);
+    const double rank = 1.0 / static_cast<double>(n);
+    const double share = rank / 3.0;
     const double want = (1.0 - kDamping) * rank + kDamping * (3.0 * kSources * share + rank * rank);
     const auto at = static_cast<size_t>(std::find(ids.begin(), ids.end(), hub) - ids.begin());
     ASSERT_LT(at, ids.size());

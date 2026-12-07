@@ -9,6 +9,7 @@
 #include "alloc_probe.hpp"
 #include "model_test_support.h"
 #include "store.hpp"
+#include "visited.hpp"
 
 #include <gtest/gtest.h>
 
@@ -263,6 +264,18 @@ TEST(StoreCsrBuilders, AddRefusedDuringTriggeredCompactionChangesNothing) {
         EXPECT_EQ(add_edge(g.get(), nodes.front(), nodes.back()), 1u); // first edge id
     }
     EXPECT_TRUE(succeeded);
+}
+
+// Set-only inserts carry no value; a later valued insert on the same page
+// must not make them read as value 0. Paged from the start (65 > 4096/64).
+TEST(VisitedTest, SetOnlyEntriesStayValuelessOnAValuedPage) {
+    graph_lite::internal::Visited seen(4096, UINT64_MAX);
+    for (uint32_t node = 0; node <= 64; ++node)
+        ASSERT_TRUE(seen.insert(node));
+    ASSERT_TRUE(seen.insert(65, 7));
+    EXPECT_EQ(seen.find(0), graph_lite::internal::kNoIndex);
+    EXPECT_EQ(seen.find(64), graph_lite::internal::kNoIndex);
+    EXPECT_EQ(seen.find(65), 7U);
 }
 
 } // namespace

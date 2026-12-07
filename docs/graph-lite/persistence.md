@@ -165,14 +165,16 @@ at load; afterwards the graph indexes its base arrays directly, so those bytes m
 never change. A private mapping does not freeze pages it has not yet read, so:
 
 - On POSIX the file is mapped only when it is the caller's own (owner is the
-  effective user) and nobody else may write it (no group or other write bit). Any
-  other file is read into a private, read-only anonymous copy first: another user
-  rewriting it after the load changes nothing.
+  effective user) and nobody else may write it (no group or other write bit, and on
+  macOS no extended ACL). Any other file is read into a private, read-only
+  anonymous copy first — once its fixed header has passed, read through the same
+  handle — so another user rewriting it after the load changes nothing.
 - On Windows the file stays open, denying write sharing, for as long as the graph
   lives: nobody can open it for writing, and a load of a file someone is writing
   fails with `IO`.
 - The caller's own mapped file is bound by contract instead: from the start of
-  `graph_lite_load` until the last graph loaded from it is destroyed, nothing may
+  `graph_lite_load` until the loaded graph and every snapshot taken from it are
+  destroyed (snapshots share the mapped base), nothing may
   write it in place or truncate it. An in-place edit can change answers the load
   verified; a truncation faults the process on the lost pages. Replace the file —
   write a new one and rename it over the old, which is what `graph_lite_save`

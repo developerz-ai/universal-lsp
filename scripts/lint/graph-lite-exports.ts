@@ -95,14 +95,14 @@ const EXPORTED_DECLARATION = /\bGRAPH_LITE_API\s+[\s\S]*?\b(graph_lite_[a-z0-9_]
 export const name = 'graph-lite-exports';
 export const describe = 'graph-lite exports only its audited C ABI';
 
-/** Every public header: the umbrella first, then each sub-header by name. */
+/**
+ * Every public header: the umbrella first, then each sub-header by name. The
+ * sub-header directory is required, and an error listing it propagates: a
+ * guard that scanned only the umbrella would pass while builds include
+ * unchecked headers.
+ */
 async function headers(root: string): Promise<string[]> {
-  let names: string[] = [];
-  try {
-    names = await readdir(`${root}/${SUB_HEADERS}`);
-  } catch {
-    names = []; // a header set without sub-headers scans the umbrella alone
-  }
+  const names = await readdir(`${root}/${SUB_HEADERS}`);
   return [
     UMBRELLA,
     ...names

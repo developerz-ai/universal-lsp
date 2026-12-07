@@ -10,6 +10,9 @@
 #else
 #include <fcntl.h>
 #include <sys/mman.h>
+#ifdef __APPLE__
+#include <sys/acl.h>
+#endif
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -58,9 +61,7 @@ void MappedFile::release() noexcept {
     size_ = 0;
 }
 
-bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char> prefix,
-                      size_t* prefix_read) noexcept {
-    *prefix_read = 0;
+bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit admit) noexcept {
     // No FILE_SHARE_WRITE: while this handle is open nobody may open the file
     // for writing, and the open fails if somebody already has. Delete sharing
     // stays: a rename over the name leaves the mapped file intact.
@@ -79,9 +80,13 @@ bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char
         return false;
     }
     DWORD read = 0;
-    if (ReadFile(file, prefix.data(), static_cast<DWORD>(prefix.size()), &read, nullptr))
-        *prefix_read = read;
-    if (static_cast<unsigned long long>(size.QuadPart) > SIZE_MAX) {
+    if (ReadFile(file, probe->prefix.data(), static_cast<DWORD>(probe->prefix.size()), &read,
+                 nullptr))
+        probe->read = read;
+    probe->regular = true;
+    probe->size = static_cast<uint64_t>(size.QuadPart);
+    if (!admit(probe->prefix.first(probe->read), probe->size) ||
+        static_cast<unsigned long long>(size.QuadPart) > SIZE_MAX) {
         CloseHandle(file);
         return false;
     }
@@ -145,11 +150,26 @@ const unsigned char* private_copy(int fd, size_t size) noexcept {
     return static_cast<const unsigned char*>(address);
 }
 
+// Zero-copy only for the caller's own file that nobody else may write;
+// anything else could change after validation, so it is copied.
+bool writable_only_by_caller(int fd, const struct stat& info) noexcept {
+    if (info.st_uid != ::geteuid() || (info.st_mode & 0022) != 0)
+        return false;
+#ifdef __APPLE__
+    acl_t acl = ::acl_get_fd_np(fd, ACL_TYPE_EXTENDED); // may grant writes the mode hides
+    if (acl != nullptr) {
+        ::acl_free(acl);
+        return false;
+    }
+#else
+    (void)fd;
+#endif
+    return true;
+}
+
 } // namespace
 
-bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char> prefix,
-                      size_t* prefix_read) noexcept {
-    *prefix_read = 0;
+bool MappedFile::open(const char* path, MappedFile* out, Probe* probe, Admit admit) noexcept {
     // O_NONBLOCK: opening a FIFO must not wait for a writer.
     const int fd = ::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
@@ -158,16 +178,18 @@ bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char
     struct stat info {};
 
     const bool regular = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_size >= 0;
+    bool admitted = false;
     if (regular) {
-        const ssize_t n = ::pread(fd, prefix.data(), prefix.size(), 0);
-        *prefix_read = n > 0 ? static_cast<size_t>(n) : 0;
+        const ssize_t n = ::pread(fd, probe->prefix.data(), probe->prefix.size(), 0);
+        probe->read = n > 0 ? static_cast<size_t>(n) : 0;
+        probe->regular = true;
+        probe->size = static_cast<uint64_t>(info.st_size);
+        admitted = admit(probe->prefix.first(probe->read), probe->size);
     }
-    // Zero-copy only for the caller's own file that nobody else may write;
-    // anything else could change after validation, so it is copied.
-    const bool trusted = info.st_uid == ::geteuid() && (info.st_mode & 0022) == 0;
+    const bool trusted = writable_only_by_caller(fd, info);
     MappedFile mapped;
     const bool fits = static_cast<unsigned long long>(info.st_size) <= SIZE_MAX;
-    if (regular && fits && info.st_size > 0) {
+    if (admitted && fits && info.st_size > 0) {
         const auto size = static_cast<size_t>(info.st_size);
         if (trusted) {
             void* address = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
@@ -180,7 +202,7 @@ bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char
             mapped.size_ = static_cast<uint64_t>(info.st_size);
     }
     ::close(fd); // a file mapping keeps its own reference
-    if (!regular || !fits || (info.st_size > 0 && !mapped.data_))
+    if (!admitted || !fits || (info.st_size > 0 && !mapped.data_))
         return false;
     *out = std::move(mapped);
     return true;

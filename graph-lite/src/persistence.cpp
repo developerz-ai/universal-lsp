@@ -60,18 +60,25 @@ graph_lite_status graph_lite_load(const char* path, graph_lite_graph** out,
     if constexpr (!kLittleEndian)
         return report(GRAPH_LITE_ERR_UNSUPPORTED, 0, error_offset);
     try {
+        // The fixed header is judged first, read through the same handle:
+        // nothing past it is mapped or copied for a file it refuses, and a
+        // file that cannot be mapped at all (larger than the address space,
+        // say) still gets the header's verdict — VERSION_MISMATCH for another
+        // format version — instead of IO.
+        std::array<unsigned char, graph_lite::internal::kHeaderBytes> header{};
+        MappedFile::Probe probe{header};
         MappedFile file;
-        // The identity prefix comes through the same handle: a file that
-        // cannot be mapped (larger than the address space, say) is still
-        // VERSION_MISMATCH when it is another format version, as promised.
-        std::array<unsigned char, graph_lite::internal::kVersionOffset + 2> prefix{};
-        size_t prefix_read = 0;
-        if (!MappedFile::open(path, &file, prefix, &prefix_read)) {
-            if (prefix_read == prefix.size() &&
-                graph_lite::internal::verify_identity(prefix, nullptr) ==
-                    GRAPH_LITE_ERR_VERSION_MISMATCH)
-                return report(GRAPH_LITE_ERR_VERSION_MISMATCH, graph_lite::internal::kVersionOffset,
-                              error_offset);
+        const MappedFile::Admit admit = [](std::span<const unsigned char> prefix,
+                                           uint64_t size) noexcept {
+            return graph_lite::internal::verify_header(prefix, size, nullptr) == GRAPH_LITE_OK;
+        };
+        if (!MappedFile::open(path, &file, &probe, admit)) {
+            if (probe.regular) {
+                const graph_lite_status verdict = graph_lite::internal::verify_header(
+                    probe.prefix.first(probe.read), probe.size, error_offset);
+                if (verdict != GRAPH_LITE_OK)
+                    return verdict;
+            }
             return report(GRAPH_LITE_ERR_IO, 0, error_offset);
         }
         auto mapping = std::make_shared<const MappedFile>(std::move(file));

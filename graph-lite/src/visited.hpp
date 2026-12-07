@@ -99,6 +99,7 @@ private:
         }
     }
 
+    static std::unique_ptr<uint32_t[]> valueless_page();
     bool add(uint32_t node, uint32_t value, bool valued);
     void add_paged(uint32_t node, uint32_t value, bool valued);
     void grow_small();

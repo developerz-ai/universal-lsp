@@ -110,6 +110,11 @@ describe('cmake/BuildSpeed.cmake', () => {
           '-DCMAKE_BUILD_TYPE=Debug',
           '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-fuse-ld=bfd',
         ]),
+        // A configuration of the caller's own naming is a configuration too.
+        await configure([
+          '-DCMAKE_BUILD_TYPE=Debug2',
+          '-DCMAKE_EXE_LINKER_FLAGS_DEBUG2=-fuse-ld=bfd',
+        ]),
       ]) {
         expect(chosen.linkOptions).toBe('');
         expect(chosen.linker).toBe('caller');

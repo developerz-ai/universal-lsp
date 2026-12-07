@@ -157,14 +157,27 @@ export interface Removal {
   failed: boolean;
 }
 
-/** Quarantine the stale worktrees that are removable; report every stale one. */
+/**
+ * Quarantine the stale worktrees that are removable; report every stale one.
+ *
+ * `judged` says which to consider; each is judged AGAIN just before it moves.
+ * Time passes between the report and the fix, and a worktree that was locked,
+ * committed to or edited since then is no longer the one that was judged.
+ */
 export async function removeStale(repoRoot: string, judged: Judged[]): Promise<Removal[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   const removals: Removal[] = [];
-  for (const { worktree, verdict, quarantine } of judged) {
-    if (!verdict.stale) continue;
+  for (const { worktree, verdict: reported, quarantine } of judged) {
+    if (!reported.stale) continue;
     const kept = (note: string, failed: boolean) =>
       removals.push({ path: worktree.path, removed: false, note, failed });
+    const verdict = (await inspectWorktrees(repoRoot)).find(
+      (j) => j.worktree.path === worktree.path,
+    )?.verdict;
+    if (!verdict?.stale) {
+      kept('it is no longer stale — locked, committed to or removed since it was judged', false);
+      continue;
+    }
     if (!verdict.removable) {
       kept(verdict.blocker, false);
       continue;
@@ -179,12 +192,6 @@ export async function removeStale(repoRoot: string, judged: Judged[]): Promise<R
     mkdirSync(parent, { recursive: true });
     if (realpathSync(parent) !== parent) {
       kept(`${parent} resolves to ${realpathSync(parent)}, outside this checkout`, true);
-      continue;
-    }
-    // Judged a moment ago; a lock taken since then means it has an owner now.
-    const listed = parseWorktrees((await git('worktree', 'list', '--porcelain')).stdout);
-    if (listed.some((wt) => wt.path === worktree.path && wt.locked !== null)) {
-      kept('it was locked after it was judged, so someone is using it', false);
       continue;
     }
     const res = await git('worktree', 'move', worktree.path, quarantine);

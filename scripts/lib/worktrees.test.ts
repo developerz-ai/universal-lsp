@@ -193,6 +193,7 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       expect(await git('worktree', 'list', '--porcelain')).toContain(
         `worktree ${quarantine}/merged\n`,
       );
+      expect(await git('-C', `${quarantine}/merged`, 'status', '--porcelain')).toBe('');
       expect(existsSync(`${agents}/dirty/notes.txt`)).toBe(true);
       expect(existsSync(`${agents}/live`)).toBe(true);
       expect(existsSync(`${agents}/held`)).toBe(true);
@@ -235,19 +236,29 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
     }
   });
 
-  it('keeps a version that exists only in the index, staged after the worktree was judged', async () => {
+  it('judges again before moving: staged or committed work since then keeps it in place', async () => {
     const { root, git, agents, quarantine } = await repository('');
     try {
-      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      await git('worktree', 'add', '--quiet', '-b', 'staged', `${agents}/staged`);
+      await git('worktree', 'add', '--quiet', '-b', 'committed', `${agents}/committed`);
       const judged = await inspectWorktrees(root);
-      await Bun.write(`${agents}/merged/draft.md`, 'staged, then gone from disk\n');
-      await git('-C', `${agents}/merged`, 'add', 'draft.md');
-      rmSync(`${agents}/merged/draft.md`);
+      expect(judged.map((j) => j.verdict.stale && j.verdict.removable)).toEqual([true, true]);
 
-      await removeStale(root, judged);
-      expect(await git('-C', `${quarantine}/merged`, 'show', ':draft.md')).toBe(
+      // A version that exists only in the index, and a commit main does not have.
+      await Bun.write(`${agents}/staged/draft.md`, 'staged, then gone from disk\n');
+      await git('-C', `${agents}/staged`, 'add', 'draft.md');
+      rmSync(`${agents}/staged/draft.md`);
+      await git('-C', `${agents}/committed`, 'commit', '--quiet', '--allow-empty', '-m', 'late');
+
+      const removals = await removeStale(root, judged);
+      expect(removals.map((r) => [r.path, r.removed, r.failed]).sort()).toEqual([
+        [`${agents}/committed`, false, false],
+        [`${agents}/staged`, false, false],
+      ]);
+      expect(await git('-C', `${agents}/staged`, 'show', ':draft.md')).toBe(
         'staged, then gone from disk\n',
       );
+      expect(existsSync(quarantine)).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

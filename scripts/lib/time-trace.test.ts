@@ -82,6 +82,9 @@ describe('traceFiles + clearTraces', () => {
       await Bun.write(stale, JSON.stringify({ traceEvents: [source('gone.h', 1000)] }));
       await Bun.write(truncated, '{"traceEvents":[{"pid":1,"na');
       await Bun.write(other, JSON.stringify({ unrelated: true }));
+      // Begins like a trace, but not in a target's object directory: not the compiler's.
+      const elsewhere = `${dir}/CMakeFiles/pkgRedirects/lookalike.json`;
+      await Bun.write(elsewhere, '{"traceEvents":false}');
       await Bun.write(reply, JSON.stringify({ traceEvents: [] }));
 
       // Reading says which file is broken; clearing never parses, so it cannot be stopped by one.
@@ -97,6 +100,7 @@ describe('traceFiles + clearTraces', () => {
       expect(existsSync(truncated)).toBe(false);
       expect(existsSync(stale)).toBe(false);
       expect(existsSync(other)).toBe(true);
+      expect(existsSync(elsewhere)).toBe(true);
       expect(existsSync(reply)).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });

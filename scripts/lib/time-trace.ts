@@ -49,11 +49,12 @@ const TRACE_HEAD = '{"traceEvents"';
 
 /**
  * The path of every trace under the build tree `dir`. Clang names a trace after
- * its object, and a PCH's object is not a `.cpp`: so this takes every JSON
- * beside the objects and keeps the ones that begin as a trace does.
+ * its object, and a PCH's object is not a `.cpp`: so this takes every JSON in a
+ * target's object directory (`CMakeFiles/<target>.dir/`, where only the
+ * compiler writes) and keeps the ones that begin as a trace does.
  */
 async function* tracePaths(dir: string): AsyncGenerator<string> {
-  for await (const rel of new Glob('**/CMakeFiles/**/*.json').scan({ cwd: dir })) {
+  for await (const rel of new Glob('**/CMakeFiles/*.dir/**/*.json').scan({ cwd: dir })) {
     const path = `${dir}/${rel}`;
     const head = await Bun.file(path).slice(0, TRACE_HEAD.length).text();
     if (head === TRACE_HEAD) yield path;

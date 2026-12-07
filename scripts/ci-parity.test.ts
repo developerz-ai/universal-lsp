@@ -199,14 +199,18 @@ describe('CI parity', () => {
       expect(job?.steps.some((s) => install.test(s.run ?? ''))).toBe(true);
     }
 
-    // And runs it: an install beside a deleted or commented-out command pins nothing.
+    // And runs it: an install beside a deleted, commented-out or `if: false`
+    // command pins nothing. So only the lines of unconditional steps count.
     const commands = (job?: Job) =>
-      (job?.steps ?? []).flatMap((s) => (s.run ?? '').split('\n').map((line) => line.trim()));
+      (job?.steps ?? [])
+        .filter((s) => s.if === undefined)
+        .flatMap((s) => (s.run ?? '').split('\n').map((line) => line.trim()));
     expect(commands(ciJobs.static).some((c) => c.startsWith(`${PINNED_CLANG_TIDY} -p `))).toBe(
       true,
     );
     const format = ciJobs.guards?.steps.find((s) => s.run === 'bun run scripts/format.ts --check');
     expect(format?.env?.CLANG_FORMAT).toBe(PINNED_CLANG_FORMAT);
+    expect(format?.if).toBeUndefined();
     expect(commands(releaseJobs.verify)).toContain('bin/check');
   });
 

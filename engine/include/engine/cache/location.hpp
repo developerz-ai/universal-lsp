@@ -1,0 +1,46 @@
+// Where a workspace's cache lives (ADR 0014): outside the repo, keyed by the
+// realpath of the root, private to the user.
+//
+//   $XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root), 16 hex>/   (else ~/.cache/ulsp/...)
+//   %LOCALAPPDATA%\ulsp\<...>\                                (Windows)
+//
+// Mode 0700, owner checked on open: a directory owned by someone else is
+// refused with its path and the fix — another user's cache is never read.
+#ifndef ULSP_ENGINE_CACHE_LOCATION_HPP
+#define ULSP_ENGINE_CACHE_LOCATION_HPP
+
+#include <filesystem>
+#include <optional>
+#include <string>
+
+namespace ulsp::cache {
+
+/// The values the location depends on, read from the environment by
+/// `from_environment` and injected in tests.
+struct CacheEnv {
+    std::optional<std::string> xdg_cache_home;
+    std::optional<std::string> home;
+    std::optional<std::string> local_app_data; // Windows
+};
+
+CacheEnv cache_env_from_environment();
+
+/// `<cache home>/ulsp`. Throws ConfigError when neither variable is set.
+std::filesystem::path cache_base(const CacheEnv& env);
+
+/// The cache directory for workspace `root` (made canonical here). Pure:
+/// creates nothing.
+std::filesystem::path cache_dir_for(const std::filesystem::path& root, const CacheEnv& env);
+
+/// Creates `dir` (and parents) mode 0700 if absent; verifies it is a
+/// directory owned by this user and not group/other writable. Throws
+/// ConfigError naming the path and the fix.
+void ensure_private_dir(const std::filesystem::path& dir);
+
+/// The file names inside a cache directory.
+inline constexpr const char* index_file = "index.ulix";
+inline constexpr const char* log_file = "ulsp.log";
+
+} // namespace ulsp::cache
+
+#endif // ULSP_ENGINE_CACHE_LOCATION_HPP

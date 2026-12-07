@@ -79,13 +79,9 @@ macro(ulsp_fetch _name _archive _sha256 _marker)
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
         ${ARGN})
 
-    # Also catches a marker path the archive does not have, and a CPM_<name>_SOURCE
+    # Also catches a license path the archive does not have, and a CPM_<name>_SOURCE
     # override pointing somewhere that is not this dependency.
-    if(NOT EXISTS "${${_name}_SOURCE_DIR}/${_marker}")
-        message(FATAL_ERROR "Dependency '${_name}': ${${_name}_SOURCE_DIR}/${_marker} "
-            "missing. The cache entry is incomplete or the pinned path is wrong. "
-            "Fix: delete ${_cached} and re-configure.")
-    endif()
+    ulsp_require_license(${_name} "${${_name}_SOURCE_DIR}" "${_marker}")
 endmacro()
 
 # Every manifest row is DOWNLOAD_ONLY: its build system never runs.

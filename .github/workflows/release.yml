@@ -40,7 +40,6 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-          restore-keys: cpm-${{ runner.os }}-
       # A tag is not exempt from the gate. Releasing an untested tree is how a
       # broken release becomes permanent — the tag is immutable, the mistake is not.
       - name: Full gate
@@ -69,7 +68,6 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-          restore-keys: cpm-${{ runner.os }}-
       - name: Build (release)
         if: matrix.preset == 'release'
         run: |

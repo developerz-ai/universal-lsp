@@ -130,13 +130,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ninja-build
       # Restored everywhere, saved from main only (build job): a PR can never
       # poison the cache main reads. A miss just downloads; the sha256 pins in the
-      # key's files decide what is fetched, never the cache.
+      # key's files decide what is fetched, never the cache. Exact key only, no
+      # restore-keys: a re-pin would restore the previous pins' sources and save
+      # them again under the new key, so the cache would only ever grow.
       - id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-          restore-keys: cpm-${{ runner.os }}-
       - name: Configure
         run: cmake --preset dev
       - name: Save the dependency cache
@@ -189,7 +190,6 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-          restore-keys: cpm-${{ runner.os }}-
       - name: Configure
         run: cmake --preset asan
       - name: Build
@@ -212,7 +212,6 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-          restore-keys: cpm-${{ runner.os }}-
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy

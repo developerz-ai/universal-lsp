@@ -28,6 +28,10 @@ build tree and worktree reuses it. No network at build or test time after that.
 | configure with downloads forbidden     | `cmake --preset dev -DULSP_DEPS_OFFLINE=ON`    |
 | build one dependency from a local copy | `cmake --preset dev -DCPM_<name>_SOURCE=<dir>` |
 
+`bin/dev deps` configures its own fresh tree (`build/deps`) in both modes, so it
+never inherits a build tree's remembered offline setting or cache path, and it
+hides a system GoogleTest so the pinned one is fetched and checked too.
+
 A configure error naming a dependency names its URL and the fix; an incomplete
 cache entry from an interrupted download is discarded and re-fetched on the next
 configure.

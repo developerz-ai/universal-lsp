@@ -87,7 +87,8 @@ the licenses and the allowlist above are unchanged; **where the bytes live** is 
 - **Cached, shared.** Archives land in `CPM_SOURCE_CACHE` (default
   `$XDG_CACHE_HOME/CPM` or `~/.cache/CPM`), at `<name>/<sha256>`: every build tree,
   worktree and CI run on a box shares one download; a re-pin is a new directory.
-  CI restores it keyed on the manifest and saves it from `main` only.
+  CI restores it by exact key on the manifest and saves it from `main` only — no
+  prefix fallback, so a re-pin never carries the superseded sources forward.
 - **Offline mode.** `-DULSP_DEPS_OFFLINE=ON` (or
   `FETCHCONTENT_FULLY_DISCONNECTED=ON`) configures from the cache only and fails
   naming the missing row. `bin/dev deps` prefetches; `bin/dev deps
@@ -103,7 +104,8 @@ the licenses and the allowlist above are unchanged; **where the bytes live** is 
   really contains the license file is checked at configure time.
 - GoogleTest goes through the same fetch helper (`cmake/Dependencies.cmake`, system
   package first) so it shares the cache and the offline mode; it stays out of the
-  manifest because the manifest lists what ships.
+  manifest because the manifest lists what ships. `bin/dev deps` hides the system
+  package, so a prefetched cache always holds the pinned one.
 - **graph-lite stays offline-buildable.** If graph-lite carries its own xxHash
   (one header + LICENSE under `graph-lite/third_party/`, [0007](0007-graph-lite-format-v2.md)),
   that copy stays committed: `cmake -S graph-lite` must build with no network and

@@ -11,15 +11,103 @@ import { REPO_ROOT } from './lib/git.ts';
 const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 const release = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
 
-/** [job id, job body] for each job under the workflow's top-level `jobs:`. */
-function jobBlocks(workflow: string): Array<[string, string]> {
-  const jobsBlock = workflow.slice(workflow.indexOf('\njobs:\n'));
-  const starts = [...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)];
-  return starts.map((m, i) => [
-    m[1] as string,
-    jobsBlock.slice(m.index, starts[i + 1]?.index ?? jobsBlock.length),
-  ]);
+interface Step {
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  with?: Record<string, string>;
 }
+interface Workflow {
+  env?: Record<string, string>;
+  jobs: Record<string, { steps: Step[] }>;
+}
+
+const MAIN_ONLY = "github.ref == 'refs/heads/main'";
+
+/**
+ * What is wrong with a workflow's use of the third-party dependency cache
+ * (cmake/ThirdParty.cmake fetches at configure time into CPM_SOURCE_CACHE).
+ * Reads the parsed steps, not the text: a rule matched by regex is passed by any
+ * step spelled a little differently.
+ */
+function dependencyCacheProblems(workflow: string): string[] {
+  const { env, jobs } = Bun.YAML.parse(workflow) as Workflow;
+  const problems: string[] = [];
+  if (!env?.CPM_SOURCE_CACHE) problems.push('no workflow-level CPM_SOURCE_CACHE');
+
+  for (const [job, { steps }] of Object.entries(jobs)) {
+    for (const step of steps) {
+      const uses = step.uses ?? '';
+      // A PR must never write the cache main reads: no read-write actions/cache,
+      // and every save is an `&&` conjunct away from any other ref.
+      if (uses.startsWith('actions/cache@')) {
+        problems.push(`${job}: read-write actions/cache — use cache/restore + cache/save`);
+      }
+      const condition = String(step.if ?? '');
+      const mainOnly =
+        !condition.includes('||') &&
+        condition
+          .split('&&')
+          .map((c) => c.trim())
+          .includes(MAIN_ONLY);
+      if (uses.startsWith('actions/cache/save@') && !mainOnly) {
+        problems.push(`${job}: a cache save without a main-only \`if\``);
+      }
+    }
+
+    // A job that configures without the cache re-downloads every archive on every
+    // run — and so does one that restores it after the step that needed it.
+    const consumer = steps.findIndex((s) => /cmake --preset|bin\/check/.test(s.run ?? ''));
+    if (consumer < 0) continue;
+    const restore = steps.findIndex((s) => s.uses?.startsWith('actions/cache/restore@'));
+    if (restore < 0) {
+      problems.push(`${job}: configures without restoring the dependency cache`);
+      continue;
+    }
+    if (restore > consumer) {
+      problems.push(`${job}: restores the dependency cache after the step that configures`);
+    }
+    const inputs = steps[restore]?.with ?? {};
+    // A key that ignores the manifest serves a cache from before a re-pin.
+    if (!inputs.key?.includes("hashFiles('third_party/manifest.json'")) {
+      problems.push(`${job}: the cache key does not hash third_party/manifest.json`);
+    }
+    if (!/^\$\{\{ env\.CPM_SOURCE_CACHE \}\}$/.test(inputs.path ?? '')) {
+      problems.push(`${job}: the cache path is not env.CPM_SOURCE_CACHE`);
+    }
+    // A prefix restore brings back the previous pins' sources, and the save then
+    // stores both: every re-pin grows the cache every later job downloads.
+    if ('restore-keys' in inputs) {
+      problems.push(`${job}: restore-keys carries superseded pins into the next save`);
+    }
+  }
+  return problems;
+}
+
+/** A one-job workflow around `steps`, for the rule's own tests. */
+function workflowWith(steps: string): string {
+  return `env:
+  CPM_SOURCE_CACHE: ~/.cache/CPM
+jobs:
+  build:
+    steps:
+${steps}`;
+}
+
+const RESTORE = `      - id: deps
+        uses: actions/cache/restore@v6
+        with:
+          path: \${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-\${{ hashFiles('third_party/manifest.json') }}
+`;
+const CONFIGURE = `      - name: Configure
+        run: cmake --preset dev
+`;
+const SAVE = `      - name: Save the dependency cache
+        if: github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+`;
 
 describe('CI parity', () => {
   it('CI runs every command bin/check runs', () => {
@@ -47,32 +135,65 @@ describe('CI parity', () => {
     expect(timeouts.length).toBe(jobs.length);
   });
 
-  it('every job that configures restores the dependency cache keyed on the pins', () => {
-    // Third-party code is fetched at configure time (cmake/ThirdParty.cmake). A job
-    // that configures without the cache re-downloads every archive on every run;
-    // a key that ignores the manifest serves a cache from before a re-pin.
-    for (const file of ['ci.yml', 'release.yml']) {
-      const text = file === 'ci.yml' ? ci : release;
-      expect(text).toMatch(/^ {2}CPM_SOURCE_CACHE: \S+$/m);
-      for (const [job, body] of jobBlocks(text)) {
-        if (!/cmake --preset|bin\/check/.test(body)) continue;
-        const restore = body.indexOf('actions/cache/restore@');
-        expect({ file, job, restores: restore >= 0 }).toEqual({ file, job, restores: true });
-        expect(body.slice(restore)).toContain("hashFiles('third_party/manifest.json'");
-        expect(body.slice(restore)).toMatch(/path: \$\{\{ env\.CPM_SOURCE_CACHE \}\}/);
-      }
-    }
+  it('both workflows restore the dependency cache before configuring and save it from main only', () => {
+    expect(dependencyCacheProblems(ci)).toEqual([]);
+    expect(dependencyCacheProblems(release)).toEqual([]);
+    expect(ci).toContain('actions/cache/save@'); // somebody has to write it
   });
 
-  it('the dependency cache is saved from main only', () => {
-    const saves = [
-      ...`${ci}\n${release}`.matchAll(
-        /^ {6}- (?:name: .*\n {8}if: (.*)\n {8})?uses: actions\/cache(\/save)?@/gm,
-      ),
-    ];
-    expect(saves.filter((m) => m[2] === undefined)).toEqual([]); // no read-write actions/cache
-    for (const m of saves) expect(m[1]).toContain("github.ref == 'refs/heads/main'");
-    expect(saves.length).toBeGreaterThan(0);
+  describe('the dependency cache rule', () => {
+    it('accepts restore, configure, main-only save', () => {
+      expect(dependencyCacheProblems(workflowWith(RESTORE + CONFIGURE + SAVE))).toEqual([]);
+    });
+
+    it('rejects a job that configures with no restore', () => {
+      expect(dependencyCacheProblems(workflowWith(CONFIGURE))).toEqual([
+        'build: configures without restoring the dependency cache',
+      ]);
+    });
+
+    it('rejects a restore placed after the configure step', () => {
+      expect(dependencyCacheProblems(workflowWith(CONFIGURE + RESTORE))).toEqual([
+        'build: restores the dependency cache after the step that configures',
+      ]);
+    });
+
+    it('rejects a second, unguarded save beside the guarded one', () => {
+      const unguarded = `      - name: Save again
+        uses: actions/cache/save@v6
+`;
+      expect(dependencyCacheProblems(workflowWith(RESTORE + CONFIGURE + SAVE + unguarded))).toEqual(
+        ['build: a cache save without a main-only `if`'],
+      );
+    });
+
+    it('rejects a save whose condition also admits another ref', () => {
+      const widened = SAVE.replace("!= 'true'", "!= 'true' || github.event_name == 'pull_request'");
+      expect(dependencyCacheProblems(workflowWith(RESTORE + CONFIGURE + widened))).toEqual([
+        'build: a cache save without a main-only `if`',
+      ]);
+    });
+
+    it('rejects the read-write actions/cache', () => {
+      const readWrite = RESTORE.replace('actions/cache/restore@', 'actions/cache@');
+      expect(dependencyCacheProblems(workflowWith(readWrite + CONFIGURE))).toContain(
+        'build: read-write actions/cache — use cache/restore + cache/save',
+      );
+    });
+
+    it('rejects restore-keys, which would carry superseded pins into the next save', () => {
+      const prefix = `${RESTORE}          restore-keys: cpm-\n`;
+      expect(dependencyCacheProblems(workflowWith(prefix + CONFIGURE))).toEqual([
+        'build: restore-keys carries superseded pins into the next save',
+      ]);
+    });
+
+    it('rejects a key that ignores the manifest', () => {
+      const stale = RESTORE.replace("hashFiles('third_party/manifest.json')", 'runner.os');
+      expect(dependencyCacheProblems(workflowWith(stale + CONFIGURE))).toEqual([
+        'build: the cache key does not hash third_party/manifest.json',
+      ]);
+    });
   });
 
   it('the aggregate job needs every other job, so a new job cannot be forgotten', () => {

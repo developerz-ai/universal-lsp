@@ -28,17 +28,21 @@ case "$cmd" in
     exec "./build/dev/$target"
     ;;
   deps)
-    # Prefetch every pinned dependency into the shared CPM cache — what a configure
-    # does anyway, without building. --offline-check proves the cache alone is
-    # enough: a throwaway tree configured with downloads forbidden.
+    # Prefetch every pinned dependency into the shared CPM cache, or with
+    # --offline-check prove the cache alone is enough (downloads forbidden).
+    # Always a fresh throwaway tree, never build/dev: a build tree remembers
+    # ULSP_DEPS_OFFLINE and CPM_SOURCE_CACHE from its last configure, so a failed
+    # offline configure would make the prefetch offline too. The system GoogleTest
+    # is hidden so the pinned one is fetched and checked like every other pin.
     case "${1:-}" in
-      "") dir=build/dev; cmake --preset dev ;;
-      --offline-check)
-        dir=build/deps-offline-check
-        cmake --preset dev -B "$dir" -DULSP_DEPS_OFFLINE=ON >/dev/null
-        echo "offline-check: every dependency is cached" ;;
+      "") offline=OFF ;;
+      --offline-check) offline=ON ;;
       *) echo "usage: bin/dev deps [--offline-check]" >&2; exit 2 ;;
     esac
+    dir=build/deps
+    cmake --preset dev --fresh -B "$dir" \
+      -DULSP_DEPS_OFFLINE="$offline" -DCMAKE_DISABLE_FIND_PACKAGE_GTest=ON
+    if [ "$offline" = ON ]; then echo "offline-check: every dependency is cached"; fi
     echo "dependency cache: $(cmake -N -L "$dir" 2>/dev/null | sed -n 's/^CPM_SOURCE_CACHE:PATH=//p')"
     ;;
   doctor)

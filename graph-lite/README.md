@@ -8,13 +8,15 @@ library, no server, no query language, no runtime dependencies.
 Ruby, JavaScript, Python, Rust, Go. C++ callers get a header-only ergonomics layer
 on top; nobody else has to care that the implementation is C++.
 
-> **v0.1.0 — work in progress.** The node/edge model ships behind the C ABI as an
-> in-memory store: contiguous forward and reverse adjacency, stable ids that are
-> never reused, tags and typed properties. Native BFS/DFS traversal ships with
-> forward/reverse directions, tag filters, limits, and partial-result status.
-> Direction-aware filtered any-path and unweighted shortest-path queries also
-> ship through the C ABI. Persistence v1 ships: pinned byte layout, verified checksums,
-> strict newer-version refusal and atomic replacement.
+> **v0.1.0 released; v0.2.0 work in progress.** 0.1.0 ships the node/edge model
+> behind the C ABI as an in-memory store: contiguous forward and reverse adjacency,
+> stable ids that are never reused, tags and typed properties, native BFS/DFS
+> traversal with forward/reverse directions, tag filters, limits and
+> partial-result status, direction-aware filtered any-path and unweighted
+> shortest-path queries, and persistence v1. The main line is unreleased 0.2.0: a
+> CSR base + overlay store, read-only snapshots, id reservation, all-or-nothing
+> batches, embedder-driven compaction, tag-set filters, whole-graph algorithms
+> (PageRank, SCC, WCC, label propagation, k-hop reach) and persistence format v2.
 
 ## Two headers, one contract
 
@@ -112,8 +114,9 @@ Find any admissible path or an unweighted shortest path in either direction with
 the same tag filters. Paths use caller-owned node-id buffers; `NO_PATH` distinguishes
 unreachable live endpoints from a successful one-node path.
 
-Storage is dense records with per-node contiguous runs in flat forward and reverse
-pools, cache-friendly to traverse without making persistence layout a promise.
+Storage is a frozen CSR base segment in both directions plus a mutable overlay,
+folded together by compaction; removal is a tombstone bit, so ids never move.
+Cache-friendly to traverse, without making persistence layout a promise.
 
 ## What it deliberately is not
 

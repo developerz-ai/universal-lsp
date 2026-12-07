@@ -13,25 +13,6 @@
 #include "store.hpp"
 
 #include <cstdint>
-#include <string>
-#include <utility>
-
-namespace {
-
-// Footprint estimate for one property table: its hash index at bucket
-// granularity plus, per owner, the owner's property map at bucket granularity.
-// Allocator overhead and string capacity are ignored — capacity planning, not
-// accounting, matching the store side of the estimate.
-uint64_t properties_bytes(const graph_lite::internal::PropertyTable& table) {
-    uint64_t bytes = table.bucket_count() *
-                     sizeof(std::pair<const graph_lite_id, graph_lite::internal::PropertyMap>);
-    for (const auto& [owner, properties] : table)
-        bytes += properties.bucket_count() *
-                 sizeof(std::pair<const std::string, graph_lite::internal::PropertyValue>);
-    return bytes;
-}
-
-} // namespace
 
 extern "C" {
 
@@ -39,8 +20,9 @@ graph_lite_status graph_lite_graph_memory_usage(const graph_lite_graph* graph,
                                                 uint64_t* out_bytes) {
     if (graph == nullptr || out_bytes == nullptr)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    *out_bytes = graph->store.memory_usage() + properties_bytes(graph->node_properties) +
-                 properties_bytes(graph->edge_properties);
+    // Capacity of every array, allocator overhead ignored: capacity planning,
+    // not accounting.
+    *out_bytes = graph->store.memory_usage() + graph->properties.memory_bytes();
     return GRAPH_LITE_OK;
 }
 

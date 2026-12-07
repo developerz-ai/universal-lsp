@@ -1,6 +1,6 @@
 # 0011 — A fixed, vendored, pinned dependency set behind a license allowlist
 
-**Status:** Accepted
+**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (three rows)
 **Date:** 2026-12-07
 
 ## Context
@@ -27,6 +27,9 @@
 | Lua 5.4 (PUC)                                       | MIT                    | engine                                                              |
 | Asio standalone (not Boost)                         | BSL-1.0                | engine, daemon                                                      |
 | mimalloc                                            | MIT                    | daemon and cli binaries only                                        |
+| mbedTLS 3.6 LTS (0016)                              | Apache-2.0             | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
+| Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0 | `ulsp_update` only                                                  |
+| tinf (0016)                                         | Zlib                   | `ulsp_update` only                                                  |
 | google-benchmark                                    | Apache-2.0             | bench targets only                                                  |
 | GoogleTest (existing)                               | BSD-3                  | tests only                                                          |
 

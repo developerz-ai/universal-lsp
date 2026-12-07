@@ -1,0 +1,26 @@
+{
+  "version": "{{version}}",
+  "description": "One language server for many languages, over LSP for editors and MCP for agents.",
+  "homepage": "https://github.com/developerz-ai/universal-lsp",
+  "license": "Apache-2.0",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/developerz-ai/universal-lsp/releases/download/v{{version}}/ulsp-windows-x64.zip",
+      "hash": "{{sha256:ulsp-windows-x64.zip}}",
+      "extract_dir": "ulsp-windows-x64"
+    }
+  },
+  "bin": "bin\\ulsp.exe",
+  "checkver": "github",
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/developerz-ai/universal-lsp/releases/download/v$version/ulsp-windows-x64.zip",
+        "hash": {
+          "url": "$baseurl/SHA256SUMS"
+        },
+        "extract_dir": "ulsp-windows-x64"
+      }
+    }
+  }
+}

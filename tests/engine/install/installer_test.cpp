@@ -1,0 +1,236 @@
+// `ulsp install --client` / `uninstall` against a throwaway home directory:
+// the round trip leaves every file byte-identical (slice 21's contract).
+#include "engine/install/clients.hpp"
+#include "engine/install/command.hpp"
+#include "engine/install/installer.hpp"
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <sstream>
+
+namespace {
+
+namespace fs = std::filesystem;
+using ulsp::install::Environment;
+using ulsp::install::LaunchCommand;
+using ulsp::install::plan_client;
+using ulsp::install::Platform;
+
+std::string slurp(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream text;
+    text << in.rdbuf();
+    return text.str();
+}
+
+void spit(const fs::path& path, std::string_view bytes) {
+    fs::create_directories(path.parent_path());
+    std::ofstream out(path, std::ios::binary);
+    out << bytes;
+}
+
+/// Every file (with its bytes) and directory under `root`.
+std::map<std::string, std::string> snapshot(const fs::path& root) {
+    std::map<std::string, std::string> tree;
+    for (const auto& entry : fs::recursive_directory_iterator(root)) {
+        const std::string rel = fs::relative(entry.path(), root).generic_string();
+        tree[rel] = entry.is_directory() ? "<dir>" : slurp(entry.path());
+    }
+    return tree;
+}
+
+class InstallTest : public ::testing::Test {
+protected:
+    void SetUp() override {
+        root_ = fs::temp_directory_path() /
+                ("ulsp-install-" +
+                 std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
+        fs::remove_all(root_);
+        env_.platform = Platform::linux_like;
+        env_.home = root_ / "home";
+        env_.config = env_.home / ".config";
+        env_.codex_home = env_.home / ".codex";
+        env_.appdata = env_.home / "AppData";
+        records_ = root_ / "state" / "install";
+        fs::create_directories(env_.home);
+    }
+
+    void TearDown() override { fs::remove_all(root_); }
+
+    ulsp::install::ClientPlan plan(std::string_view client) const {
+        return plan_client(client, env_, launch_).value();
+    }
+
+    std::string install(std::string_view client, bool dry_run = false) const {
+        const auto done = ulsp::install::install_client(plan(client), records_, dry_run);
+        EXPECT_TRUE(done) << (done ? "" : done.error().what());
+        return done ? done.value() : "";
+    }
+
+    std::string uninstall(std::string_view client, bool dry_run = false) const {
+        const auto done = ulsp::install::uninstall_client(plan(client), records_, dry_run);
+        EXPECT_TRUE(done) << (done ? "" : done.error().what());
+        return done ? done.value() : "";
+    }
+
+    fs::path root_;
+    Environment env_;
+    fs::path records_;
+    LaunchCommand launch_{"/opt/ulsp/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
+};
+
+TEST_F(InstallTest, RoundTripIntoAnEmptyHomeLeavesNothingBehind) {
+    for (const std::string_view client : ulsp::install::client_names()) {
+        const auto before = snapshot(env_.home);
+        install(client);
+        EXPECT_NE(snapshot(env_.home), before) << client;
+        uninstall(client);
+        EXPECT_EQ(snapshot(env_.home), before) << client;
+        EXPECT_FALSE(fs::exists(records_ / client)) << client;
+    }
+}
+
+TEST_F(InstallTest, RoundTripOverExistingConfigIsByteIdentical) {
+    spit(env_.home / ".claude.json", "{\n  \"numStartups\": 3,\n  \"mcpServers\": {\n    "
+                                     "\"other\": {\"command\": \"x\"}\n  }\n}\n");
+    spit(env_.home / ".claude" / "CLAUDE.md", "# Mine\n\nKeep this.");
+    spit(env_.codex_home / "config.toml",
+         "model = \"o4\"\n\n[mcp_servers.other]\ncommand = \"x\"\n");
+    spit(env_.codex_home / "AGENTS.md", "");
+    spit(env_.home / ".cursor" / "mcp.json", "{}");
+    spit(env_.config / "opencode" / "opencode.json",
+         "{\r\n  \"$schema\": \"https://opencode.ai/config.json\"\r\n}\r\n");
+    spit(env_.config / "zed" / "settings.json", "// Zed settings\n{\n  \"theme\": \"One Dark\", // "
+                                                "trailing comment\n  \"vim_mode\": true,\n}\n");
+    spit(env_.config / "Code" / "User" / "mcp.json", "{\n\t\"servers\": {}\n}");
+    const auto before = snapshot(env_.home);
+    for (const std::string_view client : ulsp::install::client_names()) {
+        install(client);
+    }
+    EXPECT_NE(slurp(env_.home / ".claude.json").find("\"ulsp\""), std::string::npos);
+    for (const std::string_view client : ulsp::install::client_names()) {
+        uninstall(client);
+    }
+    EXPECT_EQ(snapshot(env_.home), before);
+}
+
+TEST_F(InstallTest, WritesTheLaunchCommandEachClientExpects) {
+    for (const std::string_view client : ulsp::install::client_names()) {
+        install(client);
+    }
+    const std::string claude = slurp(env_.home / ".claude.json");
+    EXPECT_NE(claude.find("\"command\": \"/opt/ulsp/bin/ulsp\""), std::string::npos);
+    EXPECT_NE(claude.find("\"args\": [\"serve\", \"--mcp\", \"--no-daemon\"]"), std::string::npos);
+    EXPECT_NE(slurp(env_.codex_home / "config.toml").find("[mcp_servers.ulsp]\ncommand = "),
+              std::string::npos);
+    EXPECT_NE(slurp(env_.config / "opencode" / "opencode.json")
+                  .find("\"command\": [\"/opt/ulsp/bin/ulsp\", \"serve\""),
+              std::string::npos);
+    EXPECT_NE(slurp(env_.config / "zed" / "settings.json").find("\"context_servers\""),
+              std::string::npos);
+    EXPECT_NE(slurp(env_.home / ".claude" / "CLAUDE.md").find("explore"), std::string::npos);
+}
+
+TEST_F(InstallTest, AFileChangedSinceInstallLosesOnlyTheUlspEntry) {
+    spit(env_.home / ".claude.json", "{\n  \"numStartups\": 1\n}\n");
+    install("claude");
+    // Claude Code rewrites its file all the time.
+    std::string changed = slurp(env_.home / ".claude.json");
+    changed.replace(changed.find("\"numStartups\": 1"), 16, "\"numStartups\": 2");
+    spit(env_.home / ".claude.json", changed);
+    const std::string report = uninstall("claude");
+    EXPECT_NE(report.find("changed since install"), std::string::npos);
+    EXPECT_EQ(slurp(env_.home / ".claude.json"), "{\n  \"numStartups\": 2\n}\n");
+}
+
+TEST_F(InstallTest, DryRunPrintsTheDiffAndWritesNothing) {
+    const auto before = snapshot(env_.home);
+    const std::string diff = install("cursor", true);
+    EXPECT_NE(diff.find("+++ " + (env_.home / ".cursor" / "mcp.json").string()), std::string::npos);
+    EXPECT_NE(diff.find("+    \"ulsp\": {"), std::string::npos);
+    EXPECT_NE(diff.find("dry run"), std::string::npos);
+    EXPECT_EQ(snapshot(env_.home), before);
+    EXPECT_FALSE(fs::exists(records_));
+
+    install("cursor");
+    const auto installed = snapshot(env_.home);
+    EXPECT_NE(uninstall("cursor", true).find("-    \"ulsp\": {"), std::string::npos);
+    EXPECT_EQ(snapshot(env_.home), installed);
+}
+
+TEST_F(InstallTest, InstallingTwiceIsReportedNotRepeated) {
+    install("zed");
+    const auto once = snapshot(env_.home);
+    EXPECT_NE(install("zed").find("already installed"), std::string::npos);
+    EXPECT_EQ(snapshot(env_.home), once);
+}
+
+TEST_F(InstallTest, UninstallWithoutAnInstallIsANoOp) {
+    spit(env_.home / ".cursor" / "mcp.json", "{\"mcpServers\": {}}");
+    const auto before = snapshot(env_.home);
+    EXPECT_NE(uninstall("cursor").find("not installed"), std::string::npos);
+    EXPECT_EQ(snapshot(env_.home), before);
+}
+
+TEST_F(InstallTest, AnEntryTheUserWroteIsNeverOverwritten) {
+    spit(env_.home / ".cursor" / "mcp.json",
+         "{\"mcpServers\": {\"ulsp\": {\"command\": \"mine\"}}}");
+    const auto done = ulsp::install::install_client(plan("cursor"), records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("already configured"), std::string::npos);
+    EXPECT_FALSE(fs::exists(records_));
+
+    spit(env_.codex_home / "config.toml", "[mcp_servers.ulsp]\ncommand = \"mine\"\n");
+    const auto codex = ulsp::install::install_client(plan("codex"), records_, false);
+    ASSERT_FALSE(codex);
+    EXPECT_NE(std::string(codex.error().what()).find("already configured"), std::string::npos);
+    EXPECT_EQ(slurp(env_.codex_home / "config.toml"), "[mcp_servers.ulsp]\ncommand = \"mine\"\n");
+}
+
+TEST(EngineInstallClients, PlatformPathsAndUnknownClients) {
+    Environment mac;
+    mac.platform = Platform::macos;
+    mac.home = "/Users/u";
+    mac.config = "/Users/u/.config";
+    const LaunchCommand launch{"ulsp", {}};
+    EXPECT_EQ(plan_client("vscode", mac, launch).value().edits[0].file,
+              fs::path("/Users/u/Library/Application Support/Code/User/mcp.json"));
+    Environment win;
+    win.platform = Platform::windows;
+    win.appdata = "C:/Users/u/AppData/Roaming";
+    EXPECT_EQ(plan_client("zed", win, launch).value().edits[0].file,
+              fs::path("C:/Users/u/AppData/Roaming/Zed/settings.json"));
+    const auto unknown = plan_client("emacs", mac, launch);
+    ASSERT_FALSE(unknown);
+    EXPECT_NE(std::string(unknown.error().what()).find("claude, codex"), std::string::npos);
+}
+
+TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
+    const auto npm = ulsp::install::launch_command(
+        "/home/u/.npm/_npx/9/node_modules/@developerz-ai/ulsp-linux-x64/bin/ulsp");
+    EXPECT_EQ(npm.command, "npx");
+    EXPECT_EQ(npm.args.front(), "-y");
+    EXPECT_EQ(npm.args[1], "@developerz-ai/ulsp");
+    const auto direct = ulsp::install::launch_command("/home/u/.local/bin/ulsp");
+    EXPECT_EQ(direct.command, "/home/u/.local/bin/ulsp");
+    EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));
+}
+
+TEST(EngineInstallCommand, ParsesFlags) {
+    const std::array<std::string_view, 4> args{"uninstall", "--client", "codex", "--dry-run"};
+    const auto parsed = ulsp::install::parse_install_command(args);
+    ASSERT_TRUE(parsed);
+    EXPECT_TRUE(parsed.value().uninstall);
+    EXPECT_EQ(parsed.value().client, "codex");
+    EXPECT_TRUE(parsed.value().dry_run);
+    const std::array<std::string_view, 1> bare{"install"};
+    EXPECT_FALSE(ulsp::install::parse_install_command(bare));
+    const std::array<std::string_view, 2> unknown{"install", "--force"};
+    EXPECT_FALSE(ulsp::install::parse_install_command(unknown));
+}
+
+} // namespace

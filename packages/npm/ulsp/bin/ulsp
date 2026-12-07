@@ -1,0 +1,47 @@
+#!/usr/bin/env node
+// Launcher for the native ulsp binary. npm installs exactly one of the optional
+// platform packages (@developerz-ai/ulsp-<platform>-<arch>, selected by their
+// `os` and `cpu` fields); this finds it, runs its binary with our argv and stdio,
+// and exits the way the binary exited. No dependencies: it runs under bare node.
+// The version in package.json is stamped at release by scripts/release/npm.ts.
+'use strict';
+
+const { spawnSync } = require('node:child_process');
+const path = require('node:path');
+
+const PLATFORMS = ['linux-x64', 'linux-arm64', 'darwin-arm64', 'darwin-x64', 'win32-x64'];
+
+const platform = `${process.platform}-${process.arch}`;
+if (!PLATFORMS.includes(platform)) {
+  console.error(
+    `ulsp: no prebuilt binary for ${platform}; supported: ${PLATFORMS.join(', ')}. ` +
+      'Build from source: https://github.com/developerz-ai/universal-lsp',
+  );
+  process.exit(1);
+}
+
+const pkg = `@developerz-ai/ulsp-${platform}`;
+let root;
+try {
+  root = path.dirname(require.resolve(`${pkg}/package.json`));
+} catch {
+  console.error(
+    `ulsp: the platform package ${pkg} is not installed. It is an optional dependency of ` +
+      '@developerz-ai/ulsp, so it is skipped by --omit=optional or a lockfile made on another ' +
+      `platform. Fix: npm install ${pkg}, or reinstall @developerz-ai/ulsp with optional ` +
+      'dependencies.',
+  );
+  process.exit(1);
+}
+const binary = path.join(root, 'bin', process.platform === 'win32' ? 'ulsp.exe' : 'ulsp');
+
+const result = spawnSync(binary, process.argv.slice(2), { stdio: 'inherit' });
+if (result.error) {
+  console.error(`ulsp: could not run ${binary}: ${result.error.message}`);
+  process.exit(1);
+}
+if (result.signal) {
+  // Die by the same signal, so the caller sees what the binary saw.
+  process.kill(process.pid, result.signal);
+}
+process.exit(result.status ?? 1);

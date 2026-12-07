@@ -104,27 +104,38 @@ alternative — noticing at extraction time — is a rewrite.
 ## Install
 
 Each tagged release ships a static `ulsp` binary for `linux-x64`, `linux-arm64`,
-`darwin-arm64`, `darwin-x64` and `windows-x64`, with checksums, an SBOM and a
-keyless signature. Nothing else needs to be installed. (No release is tagged yet;
-until one is, build from source with the Quickstart below.)
+`darwin-arm64`, `darwin-x64` and `windows-x64`, signed (minisign + cosign) with
+checksums and an SBOM. Nothing else needs to be installed. (No release is tagged
+yet; until one is, build from source with the Quickstart below.)
 
 ```bash
-version=v0.1.0 target=linux-x64
-base=https://github.com/developerz-ai/universal-lsp/releases/download/$version
-curl -fsSLO "$base/ulsp-$target.tar.gz" -O "$base/SHA256SUMS"
-sha256sum --check --ignore-missing SHA256SUMS
-mkdir -p ~/.local && tar -xzf "ulsp-$target.tar.gz" -C ~/.local --strip-components=1
-~/.local/bin/ulsp --version
-```
-
-Or run the MCP server from the multi-arch image, with your project as the workspace:
-
-```bash
+# Linux / macOS: ~/.local/bin/ulsp, no sudo, sha256-checked
+curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh | sh
+# Windows (PowerShell)
+irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 | iex
+# npm: nothing to install, ideal in an MCP client config
+npx -y @developerz-ai/ulsp serve --mcp --no-daemon
+# Homebrew
+brew install developerz-ai/tap/ulsp
+# Scoop
+scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json
+# Debian/Ubuntu, Fedora/RHEL: the .deb / .rpm attached to each release
+sudo apt install ./ulsp_0.1.0_amd64.deb     # or: sudo dnf install ./ulsp-0.1.0-1.x86_64.rpm
+# A container, with your project as the workspace
 docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:v0.1.0
 ```
 
-Verifying the signature and provenance, the image tags, and how a release is cut:
-[docs/engine/releasing.md](docs/engine/releasing.md).
+Then register it with your agent or editor, and keep it current:
+
+```bash
+ulsp install --client claude    # or codex, cursor, opencode, zed, vscode; --dry-run shows the diff
+ulsp self-update                # verified (minisign + sha256), atomic; --rollback undoes it
+```
+
+`ulsp serve` never touches the network; `self-update` is the only command that
+does, and only when you run it. Channels, update policy, verification and
+rollback: [docs/engine/distribution.md](docs/engine/distribution.md). How a
+release is cut and signed: [docs/engine/releasing.md](docs/engine/releasing.md).
 
 ## Quickstart
 

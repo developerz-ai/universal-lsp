@@ -4,12 +4,14 @@ ulsp_add_test(engine_version_test
 
 add_subdirectory(cli)
 add_subdirectory(core)
+add_subdirectory(install)
 add_subdirectory(lsp)
 add_subdirectory(mcp)
 add_subdirectory(plugin)
 add_subdirectory(rpc)
 add_subdirectory(text)
 add_subdirectory(transport)
+add_subdirectory(update)
 add_subdirectory(workspace)
 
 if(ULSP_BUILD_FUZZ)

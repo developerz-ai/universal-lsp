@@ -17,6 +17,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [concurrency.md](concurrency.md)               | adding a thread, a queue, or shared state                 |
 | [performance.md](performance.md)               | claiming a speed or memory number, or adding a bench      |
 | [releasing.md](releasing.md)                   | tagging a release, or touching `docker/` or its workflows |
+| [distribution.md](distribution.md)             | install channels, `ulsp install`, `ulsp self-update`      |
 
 ## Shape
 

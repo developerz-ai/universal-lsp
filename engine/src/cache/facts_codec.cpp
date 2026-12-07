@@ -51,6 +51,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.pods(r.range);
     out.pods(r.enclosing);
     out.pods(r.receiver);
+    out.pods(r.receiver_is_path);
 
     const auto& i = f.imports;
     out.pods(i.spec);
@@ -114,6 +115,7 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
     read_column(in, r.receiver, refs, "refs.receiver");
+    read_column(in, r.receiver_is_path, refs, "refs.receiver_is_path");
 
     auto& i = f.imports;
     i.spec = in.pods<analysis::extract::StrRef>();

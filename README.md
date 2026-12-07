@@ -68,27 +68,29 @@ less, and never dependent on what is installed on the box.
 | **3 — Semantics**     | type-aware hover, type diagnostics, semantic completion      | declarative type rules over a shared native unification core  |
 | **4 — Relationships** | call graphs, import graphs, impact radius, call paths        | Tier 2/3 output materialised into graph-lite                  |
 
+_Tiers 3 and 4 are planned build phases — not yet shipped for any language._
+
 Tier 4 is what an agent actually wants: _what calls this, transitively_ and _what
 breaks if I change this_ — answered from a pre-computed graph instead of a hundred
 file reads.
 
 ## Architecture
 
-```
+```text
       editor  ──stdio LSP──┐
       agent   ──MCP────────┤
       CI      ──batch CLI──┘
-                           │
-                    ┌──────▼──────┐
-                    │  shim/cli   │  thin entrypoints, no logic
-                    └──────┬──────┘
-                           │ unix socket
-                  ┌────────▼─────────┐
-                  │     daemon       │  one per user, many sessions,
-                  │  engine/         │  warm caches, per-workspace state
-                  └────┬────────┬────┘
-              tree-sitter        │
-              + Lua rules        │
+                   │
+              ┌──────▼──────┐
+              │  shim/cli   │  thin entrypoints, no logic
+              └──────┬──────┘
+                     │ unix socket
+          ┌────────▼─────────┐
+          │     daemon       │  one per user, many sessions,
+          │  engine/         │  warm caches, per-workspace state
+          └────┬────────┬────┘
+      tree-sitter        │
+      + Lua rules        │
                    │             │
               ┌────▼─────┐  ┌────▼─────┐
               │ analysis │──▶ graph-lite│  generic nodes + typed edges
@@ -150,9 +152,10 @@ why C: [ADR 0004](docs/architecture/decisions/0004-graph-lite-c-abi.md).
 
 TypeScript · JavaScript · Ruby · C · C++ · Lua · Python · Java · Kotlin · Swift · Rust
 
-Tiers 1 and 2 come first across all eleven — that is most of the value for both
-editors and agents. Tier 3 depth grows per language from there, degrading to
-"unknown type" rather than to a wrong one.
+_Tier 3 and Tier 4 are planned build phases, not yet shipped for any language. Tier 1
+and 2 come first across all eleven — that is most of the value for both editors and
+agents. Plugin directories are empty until build phase 3 — the official eleven languages
+land there in phase 11._
 
 ## Documentation
 

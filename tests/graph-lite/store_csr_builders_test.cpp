@@ -9,6 +9,7 @@
 #include "alloc_probe.hpp"
 #include "model_test_support.h"
 #include "store.hpp"
+#include "visited.hpp"
 
 #include <gtest/gtest.h>
 
@@ -142,11 +143,15 @@ TEST(StoreCsrBuilders, SegmentBuildRefusalLeavesRowsIntact) {
             EXPECT_EQ(rows.edge_to, original.edge_to);
             EXPECT_EQ(rows.node_ids, original.node_ids);
         });
-    EXPECT_EQ(segment.out_off, (std::vector<uint64_t>{0, 2, 3, 4}));
-    EXPECT_EQ(segment.in_edge, (std::vector<uint32_t>{3, 0, 1, 2}));
-    EXPECT_EQ(segment.in_nbr, (std::vector<uint32_t>{2, 0, 0, 1}));
+    EXPECT_EQ(std::vector<uint64_t>(segment.out_off.begin(), segment.out_off.end()),
+              (std::vector<uint64_t>{0, 2, 3, 4}));
+    EXPECT_EQ(std::vector<uint32_t>(segment.in_edge.begin(), segment.in_edge.end()),
+              (std::vector<uint32_t>{3, 0, 1, 2}));
+    EXPECT_EQ(std::vector<uint32_t>(segment.in_nbr.begin(), segment.in_nbr.end()),
+              (std::vector<uint32_t>{2, 0, 0, 1}));
     EXPECT_EQ(segment.node_postings.of(0).size(), 2u);
-    EXPECT_EQ(segment.edge_ids, original.edge_ids);
+    EXPECT_EQ(std::vector<uint64_t>(segment.edge_ids.begin(), segment.edge_ids.end()),
+              original.edge_ids);
 }
 
 TEST(StoreCsrBuilders, TagInternRefusalLeavesTableUnchanged) {
@@ -259,6 +264,18 @@ TEST(StoreCsrBuilders, AddRefusedDuringTriggeredCompactionChangesNothing) {
         EXPECT_EQ(add_edge(g.get(), nodes.front(), nodes.back()), 1u); // first edge id
     }
     EXPECT_TRUE(succeeded);
+}
+
+// Set-only inserts carry no value; a later valued insert on the same page
+// must not make them read as value 0. Paged from the start (65 > 4096/64).
+TEST(VisitedTest, SetOnlyEntriesStayValuelessOnAValuedPage) {
+    graph_lite::internal::Visited seen(4096, UINT64_MAX);
+    for (uint32_t node = 0; node <= 64; ++node)
+        ASSERT_TRUE(seen.insert(node));
+    ASSERT_TRUE(seen.insert(65, 7));
+    EXPECT_EQ(seen.find(0), graph_lite::internal::kNoIndex);
+    EXPECT_EQ(seen.find(64), graph_lite::internal::kNoIndex);
+    EXPECT_EQ(seen.find(65), 7U);
 }
 
 } // namespace

@@ -29,6 +29,7 @@
 #include "u64_map.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 namespace graph_lite::internal {
@@ -100,6 +101,14 @@ public:
         if (!dense_) // dense: every node already has one
             add_record(node, node_slots);
     }
+
+    // Every prepare a batch of `nodes` node and `edges` edge commits needs at
+    // once (store_slots.cpp). touched lists, ascending and unique, every node
+    // whose record the batch adjusts — edge endpoints and the neighbours of
+    // removed nodes — and may name the batch's own nodes, which take dense
+    // indices node_slots, node_slots + 1, ... in commit order.
+    void prepare_batch(uint32_t nodes, uint32_t edges, std::span<const uint32_t> touched,
+                       uint32_t node_slots);
 
     // Cannot fail once the matching prepare succeeded.
     void commit_node(uint64_t id, uint32_t tag) noexcept;

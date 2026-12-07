@@ -107,6 +107,51 @@ void Column::set(uint32_t owner, Cell cell, uint32_t owner_slots, Cell* old) {
     *old = Cell{};
 }
 
+void Column::prepare(uint64_t count, uint32_t owner_slots) {
+    if (!dense_ && dense_enough(count_ + count, owner_slots))
+        make_dense(owner_slots);
+    if (dense_) {
+        if (kinds_.size() < owner_slots) {
+            reserve_for(kinds_, owner_slots);
+            reserve_for(values_, owner_slots);
+            kinds_.resize(owner_slots, 0); // reserved: cannot throw
+            values_.resize(owner_slots, 0);
+        }
+        return;
+    }
+    reserve_for(pending_, pending_.size() + static_cast<size_t>(count));
+    pending_index_.reserve(static_cast<size_t>(count));
+}
+
+void Column::set_prepared(uint32_t owner, Cell cell, Cell* old) noexcept {
+    if (dense_) {
+        assert(owner < kinds_.size() && "prepare() sized the column");
+        set_dense(owner, cell, old); // sized: allocates nothing
+        return;
+    }
+    const auto it = std::lower_bound(run_.begin(), run_.end(), owner, owner_less);
+    if (it != run_.end() && it->owner == owner) {
+        *old = Cell{it->kind, it->payload};
+        if (it->kind == kNoKind)
+            ++count_;
+        it->kind = cell.kind;
+        it->payload = cell.payload;
+        return;
+    }
+    if (const uint64_t* at = pending_index_.find(owner)) {
+        Entry& e = pending_[U64Map::value(at)];
+        *old = Cell{e.kind, e.payload};
+        e.kind = cell.kind;
+        e.payload = cell.payload;
+        return;
+    }
+    assert(pending_.size() < pending_.capacity() && "prepare() reserved the entry");
+    pending_index_.insert_reserved(owner, pending_.size());
+    pending_.push_back(Entry{owner, cell.kind, cell.payload}); // reserved: cannot throw
+    ++count_;
+    *old = Cell{};
+}
+
 void Column::make_dense(uint32_t owner_slots) {
     std::vector<uint8_t> kinds(owner_slots, 0);
     std::vector<uint64_t> values(owner_slots, 0);

@@ -1,0 +1,145 @@
+// Predicates and directives tree-sitter leaves to the host, run bounds, and
+// the one-run-per-thread cursor rule.
+#include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/query_runner.hpp"
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+using parse::CompiledQuery;
+
+class QueryRunner : public ::testing::Test {
+protected:
+    std::vector<std::string> names(std::string_view query_source, std::string_view text,
+                                   const parse::RunOptions& options = {}) {
+        source_ = std::string(text);
+        tree_ = parse::parse({.language = lang().ts_language(),
+                              .bytes = source_,
+                              .old_tree = nullptr,
+                              .included_ranges = {}},
+                             {})
+                    .value();
+        query_.emplace(lang().ts_language(), query_source, "test query");
+        std::vector<std::string> out;
+        last_ = parse::run_query(*query_, ts_tree_root_node(tree_.get()), source_, options,
+                                 [&](const parse::Match& m) {
+                                     for (const auto& c : m.captures) {
+                                         if (query_->capture_name(c.id) == "name") {
+                                             out.emplace_back(parse::node_text(c.node, source_));
+                                         }
+                                     }
+                                 });
+        return out;
+    }
+
+    static const parse::Language& lang() { return test::language("python"); }
+
+    std::string source_;
+    parse::TreeHandle tree_;
+    std::optional<CompiledQuery> query_;
+    parse::RunResult last_;
+};
+
+constexpr std::string_view kDefs = "def alpha(): pass\ndef beta(): pass\ndef gamma(): pass\n";
+
+TEST_F(QueryRunner, TextPredicatesFilterMatches) {
+    using V = std::vector<std::string>;
+    EXPECT_EQ(names(R"((function_definition name: (identifier) @name (#eq? @name "beta")))", kDefs),
+              V{"beta"});
+    EXPECT_EQ(
+        names(R"((function_definition name: (identifier) @name (#not-eq? @name "beta")))", kDefs),
+        (V{"alpha", "gamma"}));
+    EXPECT_EQ(
+        names(R"((function_definition name: (identifier) @name (#match? @name "^[ab]")))", kDefs),
+        (V{"alpha", "beta"}));
+    EXPECT_EQ(
+        names(
+            R"((function_definition name: (identifier) @name (#not-match? @name "^(alpha|gamma)$")))",
+            kDefs),
+        V{"beta"});
+    EXPECT_EQ(
+        names(R"((function_definition name: (identifier) @name (#any-of? @name "gamma" "alpha")))",
+              kDefs),
+        (V{"alpha", "gamma"}));
+}
+
+TEST_F(QueryRunner, UnknownPredicateIsRejectedAtCompileTime) {
+    EXPECT_THROW(
+        CompiledQuery(lang().ts_language(), R"(((identifier) @name (#frobnicate? @name)))", "q"),
+        ulsp::core::ConfigError);
+    EXPECT_THROW(CompiledQuery(lang().ts_language(), R"(((identifier) @name (#is? special)))", "q"),
+                 ulsp::core::ConfigError);
+}
+
+TEST_F(QueryRunner, StripAndSetDirectives) {
+    const CompiledQuery q(
+        lang().ts_language(),
+        R"(((comment) @doc (#strip! @doc "^#\\s*") (#set! kind "note") (#set! flag)))", "q");
+    EXPECT_EQ(q.strip(0, q.capture_id("doc"), "#   hello"), "hello");
+    EXPECT_EQ(q.property(0, "kind"), "note");
+    EXPECT_EQ(q.property(0, "flag"), "");
+    EXPECT_FALSE(q.property(0, "absent").has_value());
+}
+
+TEST_F(QueryRunner, SelectAdjacentDropsDetachedComments) {
+    source_ = "# detached\n\n# attached\ndef f(): pass\n";
+    auto tree = parse::parse({.language = lang().ts_language(),
+                              .bytes = source_,
+                              .old_tree = nullptr,
+                              .included_ranges = {}},
+                             {});
+    const CompiledQuery q(
+        lang().ts_language(),
+        R"(((comment)* @doc . (function_definition) @def (#select-adjacent! @doc @def)))", "q");
+    std::vector<std::string> docs;
+    (void)parse::run_query(q, ts_tree_root_node(tree.value().get()), source_, {},
+                           [&](const parse::Match& m) {
+                               docs.clear();
+                               for (const auto& c : m.captures) {
+                                   if (c.id == q.capture_id("doc")) {
+                                       docs.emplace_back(parse::node_text(c.node, source_));
+                                   }
+                               }
+                           });
+    EXPECT_EQ(docs, std::vector<std::string>{"# attached"});
+}
+
+TEST_F(QueryRunner, HittingTheMatchLimitIsReported) {
+    std::string text;
+    for (int i = 0; i < 2000; ++i) {
+        text += "# c\n";
+    }
+    text += "def f(): pass\n";
+    (void)names(R"(((comment)* @doc . (function_definition name: (identifier) @name)))", text,
+                {.match_limit = 2, .stop = {}, .locals = nullptr});
+    EXPECT_TRUE(last_.exceeded_match_limit);
+    (void)names(R"((function_definition name: (identifier) @name))", kDefs);
+    EXPECT_FALSE(last_.exceeded_match_limit);
+}
+
+TEST_F(QueryRunner, RunningAQueryInsideAMatchCallbackIsAnInvariantError) {
+    source_ = std::string(kDefs);
+    auto tree = parse::parse({.language = lang().ts_language(),
+                              .bytes = source_,
+                              .old_tree = nullptr,
+                              .included_ranges = {}},
+                             {});
+    const CompiledQuery q(lang().ts_language(), "(identifier) @name", "q");
+    const TSNode root = ts_tree_root_node(tree.value().get());
+    EXPECT_THROW((void)parse::run_query(q, root, source_, {},
+                                        [&](const parse::Match&) {
+                                            (void)parse::run_query(q, root, source_, {},
+                                                                   [](const parse::Match&) {});
+                                        }),
+                 ulsp::core::InvariantError);
+    // The lease is released on unwind: the cursor is usable again.
+    EXPECT_NO_THROW((void)parse::run_query(q, root, source_, {}, [](const parse::Match&) {}));
+}
+
+} // namespace

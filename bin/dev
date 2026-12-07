@@ -13,6 +13,8 @@ case "$cmd" in
     ;;
   test)
     # One test file, from a cold shell, no ceremony: bin/dev test <regex>
+    # --update-golden: golden suites rewrite their expected files (review the diff).
+    if [ "${1:-}" = "--update-golden" ]; then export ULSP_UPDATE_GOLDEN=1; shift; fi
     cmake --build --preset dev
     if [ $# -gt 0 ]; then exec ctest --preset dev -R "$1"; fi
     exec ctest --preset dev
@@ -21,6 +23,10 @@ case "$cmd" in
     cmake --preset asan >/dev/null
     cmake --build --preset asan
     exec ctest --preset asan
+    ;;
+  golden)
+    # Regenerate every golden file (analysis FileFacts dumps); review the diff.
+    exec "$0" test --update-golden "${1:-golden}"
     ;;
   run)
     target="${1:?usage: bin/dev run <target>}"
@@ -34,7 +40,7 @@ case "$cmd" in
     exec bun run scripts/help.ts
     ;;
   *)
-    echo "usage: bin/dev [build|test|asan|run|doctor|help]" >&2
+    echo "usage: bin/dev [build|test|asan|golden|run|doctor|help]" >&2
     exit 2
     ;;
 esac

@@ -1,0 +1,374 @@
+#include "analysis/parse/query_runner.hpp"
+
+#include "analysis/parse/locals.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "engine/core/error.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <string>
+#include <utility>
+
+namespace ulsp::analysis::parse {
+namespace {
+
+std::string_view query_error_name(TSQueryError error) {
+    switch (error) {
+    case TSQueryErrorSyntax:
+        return "syntax error";
+    case TSQueryErrorNodeType:
+        return "unknown node type";
+    case TSQueryErrorField:
+        return "unknown field";
+    case TSQueryErrorCapture:
+        return "unknown capture";
+    case TSQueryErrorStructure:
+        return "impossible pattern structure";
+    case TSQueryErrorLanguage:
+        return "incompatible language";
+    case TSQueryErrorNone:
+        break;
+    }
+    return "error";
+}
+
+bool is_word(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' ||
+           c == '-';
+}
+
+// `^(a|b|c)$` and `^abc$` are literal sets; matching them through std::regex on
+// every call reference costs more than the rest of the extraction.
+std::optional<TextSet> literal_alternatives(std::string_view re) {
+    if (re.size() < 2 || re.front() != '^' || re.back() != '$') {
+        return std::nullopt;
+    }
+    re = re.substr(1, re.size() - 2);
+    if (re.size() >= 2 && re.front() == '(' && re.back() == ')') {
+        re = re.substr(1, re.size() - 2);
+    }
+    TextSet out;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= re.size(); ++i) {
+        if (i == re.size() || re[i] == '|') {
+            if (i == start) {
+                return std::nullopt;
+            }
+            out.emplace(re.substr(start, i - start));
+            start = i + 1;
+        } else if (!is_word(re[i])) {
+            return std::nullopt;
+        }
+    }
+    return out;
+}
+
+std::regex compile_regex(std::string_view pattern, const std::string& what) {
+    try {
+        return std::regex(pattern.begin(), pattern.end(),
+                          std::regex::ECMAScript | std::regex::optimize);
+    } catch (const std::regex_error& error) {
+        throw core::ConfigError("parse::CompiledQuery",
+                                what + ": regex '" + std::string(pattern) +
+                                    "' does not compile: " + error.what(),
+                                "rewrite the predicate's regex in ECMAScript syntax");
+    }
+}
+
+// Thread-local guard: the query cursor is one per thread and one run at a time.
+thread_local bool g_cursor_busy = false;
+
+class CursorLease {
+public:
+    CursorLease() {
+        if (g_cursor_busy) {
+            throw core::InvariantError("parse::run_query",
+                                       "query run started inside another run on the same thread",
+                                       "collect matches first, then run the next query");
+        }
+        g_cursor_busy = true;
+    }
+
+    ~CursorLease() { g_cursor_busy = false; }
+
+    CursorLease(const CursorLease&) = delete;
+    CursorLease& operator=(const CursorLease&) = delete;
+    CursorLease(CursorLease&&) = delete;
+    CursorLease& operator=(CursorLease&&) = delete;
+};
+
+bool text_test(const Predicate& p, std::string_view text) {
+    switch (p.op) {
+    case PredicateOp::eq:
+    case PredicateOp::any_of:
+        return p.literals.contains(text);
+    case PredicateOp::not_eq_:
+    case PredicateOp::not_any_of:
+        return !p.literals.contains(text);
+    case PredicateOp::match:
+        return p.regex ? std::regex_search(text.begin(), text.end(), *p.regex)
+                       : p.literals.contains(text);
+    case PredicateOp::not_match:
+        return p.regex ? !std::regex_search(text.begin(), text.end(), *p.regex)
+                       : !p.literals.contains(text);
+    default:
+        return true;
+    }
+}
+
+bool satisfies(const Predicate& p, std::span<const Capture> captures, std::string_view source,
+               const LocalsIndex* locals) {
+    if (p.op == PredicateOp::strip || p.op == PredicateOp::select_adjacent) {
+        return true;
+    }
+    if (p.op == PredicateOp::is_local || p.op == PredicateOp::is_not_local) {
+        // tree-sitter-tags semantics: tests the @name capture (every capture
+        // when the pattern has none).
+        const bool want_local = p.op == PredicateOp::is_local;
+        for (const auto& c : captures) {
+            if (p.capture != kNoCapture && c.id != p.capture) {
+                continue;
+            }
+            const bool local = locals != nullptr && locals->is_local(c.node, source);
+            if (local != want_local) {
+                return false;
+            }
+        }
+        return true;
+    }
+    for (const auto& c : captures) {
+        if (c.id != p.capture) {
+            continue;
+        }
+        const auto text = node_text(c.node, source);
+        if (p.other_capture != kNoCapture) {
+            const bool want_equal = p.op == PredicateOp::eq;
+            for (const auto& o : captures) {
+                if (o.id == p.other_capture && (node_text(o.node, source) == text) != want_equal) {
+                    return false;
+                }
+            }
+        } else if (!text_test(p, text)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// #select-adjacent! @doc @anchor: keep only the run of @doc nodes that ends on
+// the line before (or the line of) the anchor, each at most one line from the next.
+void select_adjacent(const Predicate& p, std::vector<Capture>& captures) {
+    const auto anchor = std::ranges::find(captures, p.other_capture, &Capture::id);
+    if (anchor == captures.end()) {
+        return;
+    }
+    std::uint32_t next_row = ts_node_start_point(anchor->node).row;
+    bool detached = false; // everything before a gap is detached too
+    for (std::size_t i = captures.size(); i-- > 0;) {
+        if (captures[i].id != p.capture) {
+            continue;
+        }
+        const auto end_row = ts_node_end_point(captures[i].node).row;
+        detached = detached || end_row + 1 < next_row || end_row > next_row;
+        next_row = ts_node_start_point(captures[i].node).row;
+        if (detached) {
+            captures[i].id = kNoCapture;
+        }
+    }
+    std::erase_if(captures, [](const Capture& c) { return c.id == kNoCapture; });
+}
+
+bool progress_stop(TSQueryCursorState* state) {
+    return static_cast<const std::stop_token*>(state->payload)->stop_requested();
+}
+
+} // namespace
+
+CompiledQuery::CompiledQuery(const TSLanguage* language, std::string_view source, std::string what)
+    : what_(std::move(what)) {
+    std::uint32_t error_offset = 0;
+    TSQueryError error = TSQueryErrorNone;
+    query_.reset(ts_query_new(language, source.data(), static_cast<std::uint32_t>(source.size()),
+                              &error_offset, &error));
+    if (query_ == nullptr) {
+        const auto line_start = source.rfind('\n', error_offset);
+        const auto context =
+            source.substr(line_start == std::string_view::npos ? 0 : line_start + 1, 60);
+        throw core::ConfigError("parse::CompiledQuery",
+                                what_ + ": " + std::string(query_error_name(error)) + " at byte " +
+                                    std::to_string(error_offset) + " near '" +
+                                    std::string(context.substr(0, context.find('\n'))) + "'",
+                                "fix the query against the grammar's node-types.json");
+    }
+    const auto captures = ts_query_capture_count(query_.get());
+    capture_names_.reserve(captures);
+    for (std::uint32_t i = 0; i < captures; ++i) {
+        std::uint32_t length = 0;
+        const char* name = ts_query_capture_name_for_id(query_.get(), i, &length);
+        capture_names_.emplace_back(name, length);
+    }
+    const auto patterns = ts_query_pattern_count(query_.get());
+    patterns_.resize(patterns);
+    for (std::uint32_t i = 0; i < patterns; ++i) {
+        read_predicates(i);
+    }
+}
+
+void CompiledQuery::read_predicates(std::uint32_t pattern) {
+    std::uint32_t count = 0;
+    const TSQueryPredicateStep* steps =
+        ts_query_predicates_for_pattern(query_.get(), pattern, &count);
+    const std::span<const TSQueryPredicateStep> all(steps, count);
+    auto string_of = [&](const TSQueryPredicateStep& step) {
+        std::uint32_t length = 0;
+        const char* s = ts_query_string_value_for_id(query_.get(), step.value_id, &length);
+        return std::string(s, length);
+    };
+    auto fail = [&](const std::string& problem) {
+        return core::ConfigError("parse::CompiledQuery",
+                                 what_ + ": pattern " + std::to_string(pattern) + ": " + problem,
+                                 "use a predicate query_runner implements, or implement it there");
+    };
+
+    std::size_t i = 0;
+    while (i < all.size()) {
+        std::vector<TSQueryPredicateStep> args;
+        const std::string name = string_of(all[i]);
+        for (++i; i < all.size() && all[i].type != TSQueryPredicateStepTypeDone; ++i) {
+            args.push_back(all[i]);
+        }
+        ++i; // the Done step
+        auto capture_arg = [&](std::size_t k) {
+            if (k >= args.size() || args[k].type != TSQueryPredicateStepTypeCapture) {
+                throw fail("#" + name + " argument " + std::to_string(k + 1) +
+                           " must be a capture");
+            }
+            return args[k].value_id;
+        };
+        auto string_arg = [&](std::size_t k) {
+            if (k >= args.size() || args[k].type != TSQueryPredicateStepTypeString) {
+                throw fail("#" + name + " argument " + std::to_string(k + 1) + " must be a string");
+            }
+            return string_of(args[k]);
+        };
+
+        Predicate p;
+        if (name == "eq?" || name == "not-eq?" || name == "any-eq?") {
+            p.op = name == "not-eq?" ? PredicateOp::not_eq_ : PredicateOp::eq;
+            p.capture = capture_arg(0);
+            if (args.size() > 1 && args[1].type == TSQueryPredicateStepTypeCapture) {
+                p.other_capture = args[1].value_id;
+            } else {
+                p.literals.insert(string_arg(1));
+            }
+        } else if (name == "match?" || name == "not-match?" || name == "any-match?") {
+            p.op = name == "not-match?" ? PredicateOp::not_match : PredicateOp::match;
+            p.capture = capture_arg(0);
+            const auto re = string_arg(1);
+            if (auto literals = literal_alternatives(re)) {
+                p.literals = std::move(*literals);
+            } else {
+                p.regex = compile_regex(re, what_);
+            }
+        } else if (name == "any-of?" || name == "not-any-of?") {
+            p.op = name == "any-of?" ? PredicateOp::any_of : PredicateOp::not_any_of;
+            p.capture = capture_arg(0);
+            for (std::size_t k = 1; k < args.size(); ++k) {
+                p.literals.insert(string_arg(k));
+            }
+        } else if (name == "is?" || name == "is-not?") {
+            if (string_arg(0) != "local") {
+                throw fail("#" + name + " " + string_arg(0) + " is not supported (only 'local')");
+            }
+            p.op = name == "is?" ? PredicateOp::is_local : PredicateOp::is_not_local;
+            p.capture = capture_id("name");
+        } else if (name == "select-adjacent!" || name == "set-adjacent!") {
+            p.op = PredicateOp::select_adjacent;
+            p.capture = capture_arg(0);
+            p.other_capture = capture_arg(1);
+        } else if (name == "strip!") {
+            p.op = PredicateOp::strip;
+            p.capture = capture_arg(0);
+            p.regex = compile_regex(string_arg(1), what_);
+        } else if (name == "set!") {
+            const std::size_t k =
+                !args.empty() && args[0].type == TSQueryPredicateStepTypeCapture ? 1 : 0;
+            patterns_[pattern].properties.push_back(
+                {string_arg(k), k + 1 < args.size() ? string_arg(k + 1) : std::string{}});
+            continue;
+        } else {
+            throw fail("unknown predicate #" + name);
+        }
+        patterns_[pattern].predicates.push_back(std::move(p));
+    }
+}
+
+std::uint32_t CompiledQuery::capture_id(std::string_view name) const noexcept {
+    const auto it = std::ranges::find(capture_names_, name);
+    return it == capture_names_.end() ? kNoCapture
+                                      : static_cast<std::uint32_t>(it - capture_names_.begin());
+}
+
+std::optional<std::string_view> CompiledQuery::property(std::uint32_t pattern,
+                                                        std::string_view key) const {
+    for (const auto& p : patterns_.at(pattern).properties) {
+        if (p.key == key) {
+            return p.value;
+        }
+    }
+    return std::nullopt;
+}
+
+std::string CompiledQuery::strip(std::uint32_t pattern, std::uint32_t capture,
+                                 std::string_view text) const {
+    std::string out(text);
+    for (const auto& p : patterns_.at(pattern).predicates) {
+        if (p.op == PredicateOp::strip && p.capture == capture && p.regex) {
+            out = std::regex_replace(out, *p.regex, "");
+        }
+    }
+    return out;
+}
+
+RunResult run_query(const CompiledQuery& query, TSNode root, std::string_view source,
+                    const RunOptions& options, MatchFn on_match, const void* context) {
+    const CursorLease lease;
+    TSQueryCursor* cursor = thread_query_cursor();
+    ts_query_cursor_set_match_limit(cursor, options.match_limit);
+    std::stop_token token = options.stop;
+    TSQueryCursorOptions cursor_options{};
+    cursor_options.payload = &token;
+    cursor_options.progress_callback = &progress_stop;
+    ts_query_cursor_exec_with_options(cursor, query.get(), root, &cursor_options);
+
+    RunResult result;
+    std::vector<Capture> captures;
+    TSQueryMatch match{};
+    while (ts_query_cursor_next_match(cursor, &match)) {
+        if (token.stop_requested()) {
+            break;
+        }
+        captures.clear();
+        for (const auto& c : std::span(match.captures, match.capture_count)) {
+            captures.push_back({c.index, c.node});
+        }
+        const auto predicates = query.predicates(match.pattern_index);
+        const bool ok = std::ranges::all_of(predicates, [&](const Predicate& p) {
+            return satisfies(p, captures, source, options.locals);
+        });
+        if (!ok) {
+            continue;
+        }
+        for (const auto& p : predicates) {
+            if (p.op == PredicateOp::select_adjacent) {
+                select_adjacent(p, captures);
+            }
+        }
+        on_match(context, Match{match.pattern_index, captures});
+    }
+    result.cancelled = token.stop_requested();
+    result.exceeded_match_limit = ts_query_cursor_did_exceed_match_limit(cursor);
+    return result;
+}
+
+} // namespace ulsp::analysis::parse

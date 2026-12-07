@@ -1,0 +1,29 @@
+language typescript
+def interface Shape @4:8-7:2 name@4:18-4:23 mods=export sig="interface Shape"
+  def method Shape.area @5:3-5:17 name@5:3-5:7 sig="area(): number"
+  def field Shape.name @6:3-6:15 name@6:3-6:7 sig="name: string"
+def type ShapeList @9:8-9:33 name@9:13-9:22 mods=export sig="type ShapeList = Shape[];"
+def type Kind @11:1-14:2 name@11:6-11:10 sig="enum Kind"
+def class Base @17:8-20:2 name@17:23-17:27 mods=abstract,export sig="abstract class Base implements Shape" doc="/** A circle. */"
+  def method Base.area @18:3-18:26 name@18:12-18:16 mods=abstract sig="abstract area(): number"
+  def field Base.name @19:3-19:16 name@19:3-19:7 sig="name = \"base\""
+def class Circle @22:8-38:2 name@22:14-22:20 mods=export sig="class Circle extends Base"
+  def field Circle.radius @23:3-23:34 name@23:20-23:26 vis=private mods=readonly sig="private readonly radius: number"
+  def method Circle.area @30:3-32:4 name@30:10-30:14 vis=public sig="public area(): number"
+  def method Circle.load @34:3-37:4 name@34:16-34:20 mods=static,async sig="static async load(path: string, config: Config): Promise<Cir..."
+ref import readFile @1:10-1:18
+ref import Config @2:15-2:21
+ref inherit Shape @17:39-17:44 in=Base
+ref inherit Base @22:29-22:33 in=Circle
+ref type Config @34:43-34:49 in=Circle.load
+ref call readFile @35:24-35:32 in=Circle.load
+ref instantiate Circle @36:16-36:22 in=Circle.load
+ref call Number @36:23-36:29 in=Circle.load
+ref call describe @40:1-40:9
+ref call test @41:3-41:7
+ref instantiate Circle @42:9-42:15
+ref call area @42:19-42:23
+import "fs/promises" @1:1-1:40 names=readFile
+import "./config" @2:1-2:40 names=Config
+test suite "Circle" @40:1-44:3
+test test "area" @41:3-43:5

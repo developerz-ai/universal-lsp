@@ -1,0 +1,160 @@
+#include "def_attributes.hpp"
+
+#include "analysis/parse/query_runner.hpp"
+#include "analysis/parse/ts_handles.hpp"
+
+#include <algorithm>
+#include <cctype>
+
+namespace ulsp::analysis::extract::detail {
+namespace {
+
+// Head scans stop here: a definition's head is a handful of tokens, and a
+// pathological one (a decorator with a huge argument) must not cost more.
+constexpr int kMaxHeadTokens = 64;
+
+TSNode body_of(TSNode def) {
+    TSNode body = ts_node_child_by_field_name(def, "body", 4);
+    if (ts_node_is_null(body)) {
+        const TSNode value = ts_node_child_by_field_name(def, "value", 5);
+        if (!ts_node_is_null(value)) {
+            body = ts_node_child_by_field_name(value, "body", 4);
+        }
+    }
+    return body;
+}
+
+void apply_keyword(std::string_view token, const ExtractionRules& rules, HeadAttributes& out) {
+    for (const auto& k : rules.keywords) {
+        if (k.token == token) {
+            if (k.visibility != Visibility::unspecified) {
+                out.visibility = k.visibility;
+            }
+            out.modifiers = static_cast<std::uint16_t>(out.modifiers | k.modifiers);
+        }
+    }
+}
+
+// Visits leaf tokens of `root` in document order that start before `limit`.
+void scan_head(TSNode root, std::uint32_t limit, std::string_view source,
+               const ExtractionRules& rules, HeadAttributes& out) {
+    parse::TreeCursor cursor(root);
+    for (int budget = kMaxHeadTokens; budget > 0;) {
+        const TSNode node = cursor.node();
+        if (ts_node_start_byte(node) >= limit) {
+            return;
+        }
+        if (ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
+        }
+        --budget; // a leaf: a token
+        apply_keyword(parse::node_text(node, source), rules, out);
+        // Next in document order: a sibling, else an ancestor's sibling; past the root, done.
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return;
+            }
+        }
+    }
+}
+
+} // namespace
+
+Span signature_span(TSNode def, TSNode name, std::string_view source) {
+    const auto begin = ts_node_start_byte(def);
+    auto end = ts_node_end_byte(def);
+    const TSNode body = body_of(def);
+    if (!ts_node_is_null(body) && ts_node_start_byte(body) > begin) {
+        end = ts_node_start_byte(body);
+        // A comment between the head and the body is not part of the head.
+        const auto after_name = ts_node_end_byte(name);
+        for (std::uint32_t i = 0; i < ts_node_child_count(def); ++i) {
+            const TSNode child = ts_node_child(def, i);
+            const auto start = ts_node_start_byte(child);
+            if (start >= end) {
+                break;
+            }
+            if (start >= after_name &&
+                std::string_view(ts_node_type(child)).find("comment") != std::string_view::npos) {
+                end = start;
+                break;
+            }
+        }
+    } else {
+        const auto newline = source.find('\n', begin);
+        if (newline != std::string_view::npos && newline < end) {
+            end = static_cast<std::uint32_t>(newline);
+        }
+    }
+    while (end > begin && std::isspace(static_cast<unsigned char>(source[end - 1])) != 0) {
+        --end;
+    }
+    return {begin, end};
+}
+
+HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
+                               const ExtractionRules& rules) {
+    HeadAttributes out;
+    if (!rules.keywords.empty()) {
+        scan_head(def, ts_node_start_byte(name), source, rules, out);
+        for (TSNode wrapper = ts_node_parent(def); !ts_node_is_null(wrapper);
+             wrapper = ts_node_parent(wrapper)) {
+            const std::string_view type = ts_node_type(wrapper);
+            if (std::ranges::find(rules.wrappers, type) == rules.wrappers.end()) {
+                break;
+            }
+            scan_head(wrapper, ts_node_start_byte(def), source, rules, out);
+        }
+    }
+    if (out.visibility == Visibility::unspecified) {
+        const auto text = parse::node_text(name, source);
+        if (!text.empty()) {
+            switch (rules.name_visibility) {
+            case NameVisibility::capitalized_is_public:
+                out.visibility = std::isupper(static_cast<unsigned char>(text.front())) != 0
+                                     ? Visibility::public_
+                                     : Visibility::private_;
+                break;
+            case NameVisibility::underscore_is_private:
+                if (text.starts_with('_') && !text.ends_with("__")) {
+                    out.visibility = Visibility::private_;
+                }
+                break;
+            case NameVisibility::none:
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+std::string_view unquote(std::string_view text) {
+    for (const std::string_view q : {"\"\"\"", "'''"}) {
+        if (text.size() >= 6 && text.starts_with(q) && text.ends_with(q)) {
+            return text.substr(3, text.size() - 6);
+        }
+    }
+    if (text.size() >= 2) {
+        const char open = text.front();
+        const char close = text.back();
+        if ((open == '"' || open == '\'' || open == '`') && close == open) {
+            return text.substr(1, text.size() - 2);
+        }
+        if (open == '<' && close == '>') {
+            return text.substr(1, text.size() - 2);
+        }
+    }
+    return text;
+}
+
+Range range_of(TSNode node) {
+    const auto start = ts_node_start_point(node);
+    const auto end = ts_node_end_point(node);
+    return {.bytes = {ts_node_start_byte(node), ts_node_end_byte(node)},
+            .start_line = start.row,
+            .start_col = start.column,
+            .end_line = end.row,
+            .end_col = end.column};
+}
+
+} // namespace ulsp::analysis::extract::detail

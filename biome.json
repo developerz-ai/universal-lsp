@@ -20,5 +20,14 @@
       "yaml": { "formatter": { "quoteStyle": "single" } }
     }
   ],
-  "files": { "includes": ["**", "!**/build", "!**/node_modules", "!**/tmp", "!**/third_party"] }
+  "files": {
+    "includes": [
+      "**",
+      "!**/build",
+      "!**/node_modules",
+      "!**/tmp",
+      "!**/third_party",
+      "!tests/analysis/fixtures"
+    ]
+  }
 }

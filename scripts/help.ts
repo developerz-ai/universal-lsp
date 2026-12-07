@@ -4,6 +4,7 @@ const CATALOG: Array<[string, string]> = [
   ['bin/setup', 'prerequisites → configure build/dev → link compile_commands.json'],
   ['bin/dev build [preset]', 'build (default preset: dev)'],
   ['bin/dev test [regex]', 'run the suite, or the tests matching regex'],
+  ['bin/dev golden', 'regenerate golden files (ULSP_UPDATE_GOLDEN=1); review the diff'],
   ['bin/dev run <target>', 'build + run one binary'],
   ['bin/dev doctor', 'one row per thing that can drift'],
   ['bin/check --files <paths>', 'tightest tier — format + guards on those files'],

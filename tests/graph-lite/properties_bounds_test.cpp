@@ -90,7 +90,7 @@ TEST(PropertiesBounds, KeyChurnIsReclaimed) {
 // Removing an owner frees its property bytes in the same call — node, edge,
 // and an edge that dies with its endpoint — with no later insertion.
 TEST(PropertiesBounds, RemovalFreesPropertiesAtOnce) {
-    const std::string big(1 << 20, 'b');
+    const std::string big(size_t{1} << 20, 'b');
     GraphPtr g = make_graph();
     const graph_lite_id a = add_node(g.get());
     const graph_lite_id b = add_node(g.get());

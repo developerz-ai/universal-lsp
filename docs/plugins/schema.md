@@ -15,6 +15,7 @@
 | `languages`       | list of table | yes      | The languages this plugin serves; at least one.                                                                                      |
 | `grammar`         | table         | yes      | The tree-sitter grammar: exactly one of `official` or `path`.                                                                        |
 | `queries`         | table         | no       | Tree-sitter queries by kind (Zed/Helix capture names). Each value is a `.scm` path relative to the plugin dir, or inline query text. |
+| `extraction`      | table         | no       | How definitions read: name qualification, head keywords, visibility by spelling.                                                     |
 | `scopes`          | table         | no       | Tier 2: lexical scopes and bindings by node type.                                                                                    |
 | `imports`         | table         | no       | Tier 2: import forms and how a spec resolves to a file.                                                                              |
 | `test_markers`    | table         | no       | What makes a file or function a test.                                                                                                |
@@ -34,6 +35,7 @@ The languages this plugin serves; at least one.
 | `languages[].extensions` | list of string | no       | File extensions with the dot, e.g. `.lua`. The longest match wins (`.d.ts` before `.ts`). |
 | `languages[].filenames`  | list of string | no       | Exact file names, e.g. `Makefile`.                                                        |
 | `languages[].shebangs`   | list of string | no       | Interpreter names for a `#!` first line; `lua` matches `#!/usr/bin/env lua5.4`.           |
+| `languages[].aliases`    | list of string | no       | Other names for the language: editor modelines (`ft=py`), Markdown fence info strings.    |
 
 ## `grammar`
 
@@ -52,15 +54,31 @@ The tree-sitter grammar: exactly one of `official` or `path`.
 
 Tree-sitter queries by kind (Zed/Helix capture names). Each value is a `.scm` path relative to the plugin dir, or inline query text.
 
-| Key                   | Type   | Required | Meaning                                                                                             |
-| --------------------- | ------ | -------- | --------------------------------------------------------------------------------------------------- |
-| `queries.tags`        | string | no       | Definitions and references (`@definition.*`, `@reference.*`, `@name`).                              |
-| `queries.locals`      | string | no       | Scopes, local definitions and references (`@local.scope`, `@local.definition`, `@local.reference`). |
-| `queries.highlights`  | string | no       | Syntax highlighting captures.                                                                       |
-| `queries.folds`       | string | no       | Folding ranges (`@fold`).                                                                           |
-| `queries.outline`     | string | no       | Document outline (`@item`, `@name`, `@context`).                                                    |
-| `queries.injections`  | string | no       | Embedded languages (`@injection.content`, `@injection.language`).                                   |
-| `queries.textobjects` | string | no       | Function/class/parameter text objects (`@function.outer`, ...).                                     |
+| Key                   | Type   | Required | Meaning                                                                                                                                                                         |
+| --------------------- | ------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `queries.tags`        | string | no       | Definitions and references (`@definition.*`, `@reference.*`, `@name`).                                                                                                          |
+| `queries.locals`      | string | no       | Scopes, local definitions and references (`@local.scope`, `@local.definition`, `@local.reference`).                                                                             |
+| `queries.highlights`  | string | no       | Syntax highlighting captures.                                                                                                                                                   |
+| `queries.folds`       | string | no       | Folding ranges (`@fold`).                                                                                                                                                       |
+| `queries.outline`     | string | no       | Document outline (`@item`, `@name`, `@context`).                                                                                                                                |
+| `queries.injections`  | string | no       | Embedded languages (`@injection.content`, `@injection.language`).                                                                                                               |
+| `queries.textobjects` | string | no       | Function/class/parameter text objects (`@function.outer`, ...).                                                                                                                 |
+| `queries.facts`       | string | no       | Extraction patterns run after `tags`, in the FileFacts capture vocabulary (`@definition.*`, `@reference.*`, `@import`, `@test`, `@literal.<kind>`; analysis/extract/rules.hpp). |
+
+## `extraction`
+
+How definitions read: name qualification, head keywords, visibility by spelling.
+
+| Key                                | Type                                                                                                                | Required | Meaning                                                                                          |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `extraction.qualifier`             | string                                                                                                              | no       | Joins nested definition names into a qualified name; default `.`.                                |
+| `extraction.keywords`              | list of table                                                                                                       | no       | Tokens before a definition's name that set its visibility or modifiers.                          |
+| `extraction.keywords[]`            | table                                                                                                               | no       | One token; give `visibility`, `modifiers` or both.                                               |
+| `extraction.keywords[].token`      | string                                                                                                              | yes      | The token as written, e.g. `pub`.                                                                |
+| `extraction.keywords[].visibility` | string: one of `public`, `protected`, `private`, `internal`                                                         | no       | The visibility it sets.                                                                          |
+| `extraction.keywords[].modifiers`  | list of string: one of `static`, `async`, `abstract`, `const`, `export`, `override`, `virtual`, `final`, `readonly` | no       | The modifiers it sets.                                                                           |
+| `extraction.wrappers`              | list of string                                                                                                      | no       | Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`. |
+| `extraction.name_visibility`       | string: one of `capitalized_is_public`, `underscore_is_private`                                                     | no       | Visibility implied by the name's spelling.                                                       |
 
 ## `scopes`
 
@@ -80,17 +98,18 @@ Tier 2: lexical scopes and bindings by node type.
 
 Tier 2: import forms and how a spec resolves to a file.
 
-| Key                             | Type                                                      | Required | Meaning                                                                                                                                               |
-| ------------------------------- | --------------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `imports.calls`                 | list of string                                            | no       | Callee names whose first string argument is an import spec, e.g. `require`.                                                                           |
-| `imports.nodes`                 | list of string                                            | no       | Node types holding an import spec in a string child, e.g. `import_statement`.                                                                         |
-| `imports.resolvers`             | list of table                                             | no       | Tried in order; the first that names an existing file wins. None: imports stay unresolved.                                                            |
-| `imports.resolvers[]`           | table                                                     | no       | One resolution rule.                                                                                                                                  |
-| `imports.resolvers[].kind`      | string: one of `relative`, `rooted`, `module`, `callback` | yes      | `relative`: from the importing file's dir. `rooted`: from each of `roots`. `module`: `separator` becomes `/`, then `roots`. `callback`: `fn` decides. |
-| `imports.resolvers[].separator` | string                                                    | no       | `module`: the spec's path separator, e.g. `.`.                                                                                                        |
-| `imports.resolvers[].roots`     | list of string                                            | no       | `rooted`/`module`: dirs relative to the workspace root; `""` is the root. Default `{ "" }`.                                                           |
-| `imports.resolvers[].suffixes`  | list of string                                            | no       | Candidates appended in order, e.g. `.lua`, `/init.lua`. Default: the spec as written.                                                                 |
-| `imports.resolvers[].fn`        | function                                                  | no       | `callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.                                                    |
+| Key                             | Type                                                      | Required | Meaning                                                                                                                                                                                                                  |
+| ------------------------------- | --------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `imports.calls`                 | list of string                                            | no       | Callee names whose first string argument is an import spec, e.g. `require`.                                                                                                                                              |
+| `imports.nodes`                 | list of string                                            | no       | Node types holding an import spec in a string child, e.g. `import_statement`.                                                                                                                                            |
+| `imports.wildcard`              | boolean                                                   | no       | An import brings every top-level name of its target into scope (Ruby `require`); default false.                                                                                                                          |
+| `imports.resolvers`             | list of table                                             | no       | Tried in order; the first that names an existing file wins. None: imports stay unresolved.                                                                                                                               |
+| `imports.resolvers[]`           | table                                                     | no       | One resolution rule.                                                                                                                                                                                                     |
+| `imports.resolvers[].kind`      | string: one of `relative`, `rooted`, `module`, `callback` | yes      | `relative`: from the importing file's dir. `rooted`: from each of `roots`. `module`: `separator` becomes `/`, then `roots`. `callback`: `fn` decides.                                                                    |
+| `imports.resolvers[].separator` | string                                                    | no       | `module` (required), `relative`: the spec's path separator, e.g. `.`, replaced by `/`.                                                                                                                                   |
+| `imports.resolvers[].roots`     | list of string                                            | no       | `rooted`/`module`: dirs relative to the workspace root; `""` is the root. Default `{ "" }`.                                                                                                                              |
+| `imports.resolvers[].suffixes`  | list of string                                            | no       | Candidates appended in order, e.g. `.lua`, `/init.lua`; one the spec already ends with is not appended again. The first root with any existing candidate wins, with all of its candidates. Default: the spec as written. |
+| `imports.resolvers[].fn`        | function                                                  | no       | `callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.                                                                                                                       |
 
 ## `test_markers`
 

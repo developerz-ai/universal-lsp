@@ -61,7 +61,10 @@ TEST(EnginePluginManifest, OfficialLuaPluginIsCompiledIn) {
 
 TEST(EnginePluginManifest, LuaRulesCompileToNativeStructs) {
     const auto official = load_official_plugins(test::options());
-    const Rules& rules = official.front().rules;
+    const auto lua = std::find_if(official.begin(), official.end(),
+                                  [](const Plugin& p) { return p.manifest.name == "lua"; });
+    ASSERT_NE(lua, official.end());
+    const Rules& rules = lua->rules;
     EXPECT_EQ(rules.scopes.scope_nodes.front(), "chunk");
     ASSERT_EQ(rules.scopes.definitions.size(), 2U);
     EXPECT_EQ(rules.scopes.definitions[0].node, "function_declaration");
@@ -70,12 +73,21 @@ TEST(EnginePluginManifest, LuaRulesCompileToNativeStructs) {
     EXPECT_EQ(rules.scopes.reference_nodes, (std::vector<std::string>{"identifier"}));
 
     EXPECT_EQ(rules.imports.calls, (std::vector<std::string>{"require"}));
-    ASSERT_EQ(rules.imports.resolvers.size(), 1U);
+    EXPECT_FALSE(rules.imports.wildcard);
+    ASSERT_EQ(rules.imports.resolvers.size(), 2U);
     const ImportResolver& module = rules.imports.resolvers[0];
     EXPECT_EQ(module.kind, ResolverKind::module);
     EXPECT_EQ(module.separator, ".");
     EXPECT_EQ(module.roots, (std::vector<std::string>{"", "lua/", "src/"}));
     EXPECT_EQ(module.suffixes, (std::vector<std::string>{".lua", "/init.lua"}));
+    EXPECT_EQ(rules.imports.resolvers[1].kind, ResolverKind::relative);
+    EXPECT_EQ(rules.imports.resolvers[1].separator, ".");
+
+    EXPECT_EQ(rules.extraction.qualifier, "."); // the default
+    ASSERT_EQ(rules.extraction.keywords.size(), 1U);
+    EXPECT_EQ(rules.extraction.keywords[0].token, "local");
+    EXPECT_EQ(rules.extraction.keywords[0].visibility, 2U); // visibility_names[2] == "private"
+    EXPECT_EQ(rules.extraction.keywords[0].modifiers, 0U);
 
     EXPECT_EQ(rules.test_markers.calls, (std::vector<std::string>{"describe", "it", "test"}));
     EXPECT_EQ(rules.entrypoints.files, (std::vector<std::string>{"main.lua", "bin/*.lua"}));
@@ -90,6 +102,36 @@ TEST(EnginePluginManifest, LuaRulesCompileToNativeStructs) {
     ASSERT_EQ(rules.string_literals.size(), 1U);
     EXPECT_EQ(rules.string_literals[0].kind, LiteralKind::env_var);
     EXPECT_EQ(rules.string_literals[0].argument, 1U);
+}
+
+TEST(EnginePluginManifest, ExtractionTableCompilesToIndexesAndBits) {
+    const Plugin p = test::from_source(test::manifest(
+        "x", "  extraction = { qualifier = '::', wrappers = { 'export_statement' },\n"
+             "    name_visibility = 'underscore_is_private',\n"
+             "    keywords = { { token = 'pub', visibility = 'public' },\n"
+             "                 { token = 'async', modifiers = { 'async', 'static' } } } },\n"
+             "  imports = { wildcard = true },\n"));
+    const ExtractionTable& e = p.rules.extraction;
+    EXPECT_EQ(e.qualifier, "::");
+    EXPECT_EQ(e.wrappers, (std::vector<std::string>{"export_statement"}));
+    EXPECT_EQ(e.name_visibility, 1U);
+    ASSERT_EQ(e.keywords.size(), 2U);
+    EXPECT_EQ(e.keywords[0].visibility, 0U);
+    EXPECT_FALSE(e.keywords[1].visibility.has_value());
+    EXPECT_EQ(e.keywords[1].modifiers, 0b11U); // static = bit 0, async = bit 1
+    EXPECT_TRUE(p.rules.imports.wildcard);
+}
+
+TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
+    try {
+        (void)test::from_source(
+            test::manifest("x", "  extraction = { keywords = { { token = 'pub' } } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("extraction.keywords[1]' sets neither"),
+                  std::string::npos)
+            << e.what();
+    }
 }
 
 TEST(EnginePluginManifest, RootedResolverDefaultsToTheWorkspaceRoot) {
@@ -109,7 +151,7 @@ TEST(EnginePluginManifest, PluginCheckReportsWhatLoaded) {
     const CheckReport lua = check_plugin_dir(
         std::filesystem::path(ULSP_SOURCE_DIR) / "plugins" / "lua", test::options());
     EXPECT_EQ(lua.name, "lua");
-    EXPECT_EQ(lua.queries.size(), 6U);
+    EXPECT_EQ(lua.queries.size(), 7U);
 }
 
 TEST(EnginePluginManifest, PluginCheckRefusesWhatALoadRefuses) {

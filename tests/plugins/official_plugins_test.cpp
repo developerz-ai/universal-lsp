@@ -1,16 +1,19 @@
 // Every official plugin (plugins/<dir>/, compiled in) loads through the plugin
 // system against the grammars this binary ships, and every query it declares
 // compiles against its grammar — a capture or node name that drifted from the
-// vendored grammar fails here, not in a user's editor.
+// vendored grammar fails here, not in a user's editor. And the rule tables agree
+// with the queries that implement them.
 #include "analysis/grammars.hpp"
 #include "engine/plugin/registry.hpp"
 
 #include <gtest/gtest.h>
 #include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp {
@@ -50,6 +53,69 @@ TEST(PluginsOfficial, EveryQueryCompilesAgainstItsGrammar) {
                 << " at byte " << offset << ": " << text.substr(offset, 60);
         }
     }
+}
+
+bool has_capture(const std::string& query, std::string_view capture) {
+    return query.find("@" + std::string(capture) + ")") != std::string::npos ||
+           query.find("@" + std::string(capture) + " ") != std::string::npos ||
+           query.find("@" + std::string(capture) + "\n") != std::string::npos;
+}
+
+// A table and the query that implements it are two spellings of one rule: a
+// `string_literals` kind or a framework's routes with no `@literal.<kind>`
+// capture in facts.scm would be a rule nothing extracts.
+TEST(PluginsOfficial, EveryDeclaredLiteralKindIsExtracted) {
+    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
+        const auto& facts = p.manifest.query(plugin::QueryKind::facts);
+        for (const auto& rule : p.rules.string_literals) {
+            const auto kind = plugin::literal_kind_names[static_cast<std::size_t>(rule.kind)];
+            EXPECT_TRUE(has_capture(facts, "literal." + std::string(kind)))
+                << p.origin << ": string_literals declares " << kind
+                << " but queries/facts.scm has no @literal." << kind;
+        }
+        const bool routes = std::ranges::any_of(
+            p.rules.frameworks, [](const plugin::FrameworkRules& f) { return !f.routes.empty(); });
+        EXPECT_EQ(routes, has_capture(facts, "literal.route"))
+            << p.origin << ": frameworks[].routes and @literal.route in facts.scm go together";
+    }
+}
+
+// One query file, three plugins: the TypeScript grammar is two grammars
+// (typescript, tsx), and JavaScript shares the ECMAScript part.
+std::string after_header(const std::string& query) {
+    std::size_t at = 0;
+    while (at < query.size() && query[at] == ';') {
+        at = query.find('\n', at) + 1;
+    }
+    return query.substr(at);
+}
+
+std::string ecmascript_part(const std::string& facts) {
+    const auto body = after_header(facts);
+    return body.substr(0, body.find("\n; JavaScript only.") == std::string::npos
+                              ? body.find("\n; TypeScript only")
+                              : body.find("\n; JavaScript only."));
+}
+
+TEST(PluginsOfficial, TypeScriptFamilySharesItsQueries) {
+    const auto plugins = plugin::load_official_plugins(shipped());
+    const auto by_name = [&](std::string_view name) -> const plugin::Manifest& {
+        return std::ranges::find(plugins, name,
+                                 [](const plugin::Plugin& p) { return p.manifest.name; })
+            ->manifest;
+    };
+    const auto& js = by_name("javascript");
+    const auto& ts = by_name("typescript");
+    const auto& tsx = by_name("tsx");
+    using enum plugin::QueryKind;
+    for (const auto kind : {facts, locals, outline, folds, injections}) {
+        EXPECT_EQ(after_header(ts.query(kind)), after_header(tsx.query(kind)))
+            << "plugins/typescript and plugins/tsx differ in queries."
+            << plugin::query_kind_names[static_cast<std::size_t>(kind)];
+    }
+    EXPECT_EQ(js.query(injections), ts.query(injections));
+    EXPECT_EQ(ecmascript_part(js.query(facts)), ecmascript_part(ts.query(facts)));
+    EXPECT_FALSE(ecmascript_part(js.query(facts)).empty());
 }
 
 TEST(PluginsOfficial, LuaServesLuaFiles) {

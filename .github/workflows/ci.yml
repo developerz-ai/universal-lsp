@@ -256,12 +256,13 @@ jobs:
   # parallel mode: scripts/tidy.ts runs one process per file on every core. A
   # pull request lints only what its diff can reach (scripts/lib/tidy-scope.ts,
   # which widens to everything by itself on a build-config change or an unknown
-  # base); main, the merge queue and a manual run lint everything.
+  # base); main, the merge queue and a manual run lint everything. A full run
+  # is ~4 s of runner time per file on 4 cores: 230 files already overran 15 min.
   static:
     name: clang-tidy + actionlint
     needs: detect
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -1,0 +1,157 @@
+// Golden answers per tool on the polyglot fixture (TypeScript, Python, Go,
+// Markdown), through a real McpServer. Regenerate: ULSP_UPDATE_GOLDEN=1
+// bin/dev test engine_mcp_tools; review the diff.
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using ulsp::test::McpFixture;
+
+class EngineMcpTools : public McpFixture {
+protected:
+    void SetUp() override { start(); }
+
+    void golden(const std::string& file, const std::string& tool, const std::string& args) {
+        const auto r = call(tool, args);
+        EXPECT_FALSE(r.is_error) << r.text;
+        expect_golden(file, r.text);
+    }
+};
+
+TEST_F(EngineMcpTools, ExploreByNames) {
+    golden("explore/names.txt", "explore", R"({"query":"parseConfig open_store"})");
+}
+
+TEST_F(EngineMcpTools, ExploreByQuestion) {
+    golden("explore/question.txt", "explore",
+           R"({"query":"how does the service open the store and what calls serve?"})");
+}
+
+TEST_F(EngineMcpTools, ExploreByPathAndQualifiedName) {
+    golden("explore/path.txt", "explore", R"({"query":"src/log.ts Store.get"})");
+}
+
+TEST_F(EngineMcpTools, ExploreWithNoMatchOffersGuidanceNotAnError) {
+    golden("explore/not_found.txt", "explore", R"({"query":"zzqqxx"})");
+}
+
+TEST_F(EngineMcpTools, Search) {
+    golden("tools/search.txt", "search", R"({"query":"config"})");
+}
+
+TEST_F(EngineMcpTools, SearchPagesWithACursor) {
+    golden("tools/search_page2.txt", "search", R"({"query":"config","limit":2,"cursor":"p2"})");
+}
+
+TEST_F(EngineMcpTools, Symbol) {
+    golden("tools/symbol.txt", "symbol", R"({"handle":"parseConfig"})");
+}
+
+TEST_F(EngineMcpTools, SymbolFileOutline) {
+    golden("tools/symbol_outline.txt", "symbol", R"({"file":"src/config.ts"})");
+}
+
+TEST_F(EngineMcpTools, RelationsCallersTwoHops) {
+    golden("tools/relations_callers.txt", "relations",
+           R"({"handle":"open_store","direction":"callers","depth":2})");
+}
+
+TEST_F(EngineMcpTools, RelationsCallees) {
+    golden("tools/relations_callees.txt", "relations",
+           R"({"handle":"main","direction":"callees","depth":1})");
+}
+
+TEST_F(EngineMcpTools, RelationsImporters) {
+    golden("tools/relations_importers.txt", "relations",
+           R"({"handle":"parseConfig","direction":"importers"})");
+}
+
+TEST_F(EngineMcpTools, ImpactOfHandles) {
+    golden("tools/impact_handles.txt", "impact", R"({"handles":["#698d88"],"depth":5})");
+}
+
+TEST_F(EngineMcpTools, ImpactOfADiff) {
+    golden("tools/impact_diff.txt", "impact",
+           R"({"diff":"--- a/src/config.ts\n+++ b/src/config.ts\n@@ -7,1 +7,1 @@\n-x\n+y\n"})");
+}
+
+TEST_F(EngineMcpTools, ImpactOfFileRanges) {
+    golden("tools/impact_ranges.txt", "impact", R"({"files_ranges":["src/log.ts:3-5"]})");
+}
+
+TEST_F(EngineMcpTools, Path) {
+    golden("tools/path.txt", "path", R"({"from":"restart","to":"defaults"})");
+}
+
+TEST_F(EngineMcpTools, MapRepoMap) {
+    golden("tools/map_repo.txt", "map", R"({})");
+}
+
+TEST_F(EngineMcpTools, MapRepoMapFocused) {
+    golden("tools/map_focus.txt", "map", R"({"focus":["pkg/service.py"],"budget_chars":2000})");
+}
+
+TEST_F(EngineMcpTools, MapArchitecture) {
+    golden("tools/map_architecture.txt", "map", R"({"mode":"architecture"})");
+}
+
+TEST_F(EngineMcpTools, MapFileTree) {
+    golden("tools/map_file_tree.txt", "map", R"({"mode":"file_tree"})");
+}
+
+TEST_F(EngineMcpTools, StructuralSearch) {
+    golden("tools/structural_ts.txt", "structural_search",
+           R"j({"pattern":"parseConfig($X)","lang":"typescript"})j");
+}
+
+TEST_F(EngineMcpTools, StructuralSearchPython) {
+    golden("tools/structural_py.txt", "structural_search",
+           R"j({"pattern":"$S.get($$$)","lang":"python"})j");
+}
+
+TEST_F(EngineMcpTools, StatusReportsTheIndex) {
+    const auto r = call("status");
+    EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("files: 10\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("  python: "), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("index: epoch "), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("watch: injected"), std::string::npos) << r.text;
+}
+
+TEST_F(EngineMcpTools, SettleSeesAnOutOfEditorWrite) {
+    write_file("src/log.ts",
+               ulsp::test::slurp(repo() / "src/log.ts") + "export function extra( {\n");
+    const auto r = call("settle", R"({"timeout_ms":8000})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("changed: src/log.ts\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("parse errors: src/log.ts\n"), std::string::npos) << r.text;
+    const auto again = call("settle", R"({"epoch":0})");
+    EXPECT_NE(again.text.find("summary: already at epoch"), std::string::npos) << again.text;
+}
+
+TEST_F(EngineMcpTools, NotFoundSymbolOffersNearestMatches) {
+    const auto r = call("symbol", R"({"handle":"parseConfg"})");
+    EXPECT_FALSE(r.is_error);
+    EXPECT_NE(r.text.find("status: not_found"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("parseConfig"), std::string::npos) << r.text;
+}
+
+TEST_F(EngineMcpTools, SymbolSourceIsDedupedWithinASession) {
+    const auto first = call("symbol", R"({"handle":"open_store"})");
+    EXPECT_NE(first.text.find("6\tdef open_store():"), std::string::npos) << first.text;
+    const auto second = call("symbol", R"({"handle":"open_store"})");
+    EXPECT_EQ(second.text.find("6\tdef open_store():"), std::string::npos) << second.text;
+    EXPECT_NE(second.text.find("source sent earlier"), std::string::npos) << second.text;
+    const auto third = call("symbol", R"({"handle":"open_store","dedup":false})");
+    EXPECT_NE(third.text.find("6\tdef open_store():"), std::string::npos) << third.text;
+}
+
+TEST_F(EngineMcpTools, ExploreDoesNotDedupByDefault) {
+    const auto a = call("explore", R"({"query":"open_store"})");
+    const auto b = call("explore", R"({"query":"open_store"})");
+    EXPECT_EQ(a.text, b.text);
+}
+
+} // namespace

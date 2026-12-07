@@ -1,0 +1,15 @@
+status: ok
+summary: 2 matches in 2 of 4 typescript files
+index: epoch 1 · pending 0 files
+
+query: ((call_expression . function: (identifier) @_c0 . arguments: (arguments . (_) @X .) .) @__match
+(#eq? @_c0 "parseConfig"))
+
+src/main.ts
+  5	  const config = parseConfig("ulsp.toml");
+     in function main (src/main.ts:4) #3fd5ab
+     $X = "ulsp.toml"
+
+test/config.test.ts
+  5	    parseConfig("a");
+     $X = "a"

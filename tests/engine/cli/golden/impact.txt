@@ -1,0 +1,10 @@
+impact of 1 changed symbols (depth 3): 2 dependents in 3 files, 1 tests
+  changed  function   open_store                   pkg/store.py:6  #698d88
+  1 calls                  function   serve                        pkg/service.py:4  #8491ac
+  2 calls                  function   test_serve                   tests/test_service.py:4  #3059fb
+files:
+  pkg/service.py
+  pkg/store.py
+  tests/test_service.py
+tests:
+  tests/test_service.py

@@ -1,0 +1,100 @@
+// Single save -> settled, in-process, the way a daemon sees it: a live index
+// on a native watcher, one file rewritten, `settle()` timed until the new
+// snapshot is published. Not a ctest — timing in a debug or sanitizer build
+// means nothing. From an optimised build, on a scratch copy of a corpus (the
+// bench WRITES to <file>):
+//
+//   engine_settle_bench <root> <file relative to root> [iterations]
+#include "engine/index/workspace_index.hpp"
+#include "engine/watch/watcher.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <span>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+double ms(Clock::duration d) {
+    return std::chrono::duration<double, std::milli>(d).count();
+}
+
+long rss_kb() {
+    std::ifstream status("/proc/self/status");
+    std::string line;
+    while (std::getline(status, line)) {
+        if (line.starts_with("VmRSS:")) {
+            return std::stol(line.substr(6));
+        }
+    }
+    return -1;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    const std::span<char*> args(argv, static_cast<std::size_t>(argc));
+    if (args.size() < 3) {
+        std::cerr << "usage: engine_settle_bench <root> <file> [iterations]\n";
+        return 2;
+    }
+    const std::filesystem::path root = args[1];
+    const std::filesystem::path file = root / args[2];
+    const int iterations = args.size() > 3 ? std::stoi(args[3]) : 20;
+
+    ulsp::core::SystemClock clock;
+    ulsp::core::BackgroundPool pool(ulsp::core::default_thread_count());
+    ulsp::indexer::IndexOptions options;
+    options.registry = &ulsp::analysis::parse::LanguageRegistry::builtin();
+    options.pool = &pool;
+    options.clock = &clock;
+    options.watcher = [](const std::filesystem::path& r) {
+        return ulsp::watch::make_native_watcher(r);
+    };
+    options.cache_env = ulsp::cache::cache_env_from_environment();
+    options.cache_dir = ulsp::cache::cache_dir_for(root, options.cache_env);
+
+    const auto t_open = Clock::now();
+    ulsp::indexer::WorkspaceIndex index(root, std::move(options));
+    index.load_answers();
+    const auto t_loaded = Clock::now();
+    const auto first = index.settle();
+    const auto t_warm = Clock::now();
+    std::printf(
+        "warm open+load %.1f ms, first settle %.1f ms (changed %zu), %zu symbols, RSS %ld KB\n",
+        ms(t_loaded - t_open), ms(t_warm - t_loaded), first.changed, first.snapshot->symbol_count(),
+        rss_kb());
+
+    std::ifstream in(file, std::ios::binary);
+    std::ostringstream original;
+    original << in.rdbuf();
+    std::vector<double> samples;
+    for (int i = 0; i < iterations; ++i) {
+        std::ofstream(file, std::ios::binary | std::ios::trunc)
+            << original.str() << "\n// bench edit " << i << "\n";
+        const auto start = Clock::now();
+        const auto report = index.settle();
+        samples.push_back(ms(Clock::now() - start));
+        if (report.changed != 1) {
+            std::fprintf(stderr, "iteration %d integrated %zu files, expected 1\n", i,
+                         report.changed);
+        }
+    }
+    std::ofstream(file, std::ios::binary | std::ios::trunc) << original.str();
+    index.settle();
+    std::sort(samples.begin(), samples.end());
+    const auto pct = [&](double p) {
+        return samples[std::min(samples.size() - 1,
+                                static_cast<std::size_t>(p * static_cast<double>(samples.size())))];
+    };
+    std::printf("single save -> settled: p50 %.1f ms, p99 %.1f ms over %d saves; RSS %ld KB\n",
+                pct(0.5), pct(0.99), iterations, rss_kb());
+    return 0;
+}

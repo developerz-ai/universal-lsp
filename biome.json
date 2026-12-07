@@ -28,6 +28,7 @@
       "!**/tmp",
       "!**/third_party",
       "!tests/analysis/fixtures",
+      "!tests/engine/fixtures",
       "!tests/plugins/*/**"
     ]
   }

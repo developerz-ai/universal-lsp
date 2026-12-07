@@ -43,6 +43,18 @@
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "ULSP_BUILD_TESTS": "OFF"
       }
+    },
+    {
+      "name": "release-static",
+      "inherits": "base",
+      "displayName": "release-static — LTO, baseline -march, static link: the published binary",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+        "GRAPH_LITE_LIBRARY_TYPE": "STATIC",
+        "ULSP_BUILD_TESTS": "OFF",
+        "ULSP_RELEASE_STATIC": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -57,6 +69,10 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "release-static",
+      "configurePreset": "release-static"
     }
   ],
   "testPresets": [

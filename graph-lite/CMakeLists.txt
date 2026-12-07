@@ -27,7 +27,16 @@ set(GRAPH_LITE_VERSION_PATCH 0)
 # The public surface is C (graph-lite.h); graph-lite.hpp is header-only
 # ergonomics over it and exports nothing. Sources may be C++ internally — the ABI
 # is what is constrained, not the implementation language.
-add_library(graph-lite SHARED
+#
+# SHARED unless the embedding build says otherwise: bindings load the library
+# through an FFI. A build that links one self-contained static executable sets
+# GRAPH_LITE_LIBRARY_TYPE=STATIC.
+set(GRAPH_LITE_LIBRARY_TYPE SHARED CACHE STRING "Library type: SHARED or STATIC")
+if(NOT GRAPH_LITE_LIBRARY_TYPE MATCHES "^(SHARED|STATIC)$")
+    message(FATAL_ERROR
+        "GRAPH_LITE_LIBRARY_TYPE is '${GRAPH_LITE_LIBRARY_TYPE}'; it must be SHARED or STATIC.")
+endif()
+add_library(graph-lite ${GRAPH_LITE_LIBRARY_TYPE}
     src/version.cpp
     src/store.cpp
     src/graph.cpp

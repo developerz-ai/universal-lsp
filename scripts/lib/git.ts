@@ -1,10 +1,14 @@
 /** Git reads. Writes stay with the human/coordinator — scripts never commit. */
+import { fileURLToPath } from 'node:url';
+
 import { UNKNOWN_BASE } from './affected.ts';
 import { run } from './cmd.ts';
 
 export { UNKNOWN_BASE };
 
-export const REPO_ROOT = new URL('../..', import.meta.url).pathname.replace(/\/$/, '');
+// fileURLToPath, not `.pathname`: on Windows that is `/D:/…`, which no file API
+// accepts, and the release scripts run on a Windows runner.
+export const REPO_ROOT = fileURLToPath(new URL('../..', import.meta.url)).replace(/[\\/]$/, '');
 
 /**
  * Files changed versus the merge base, INCLUDING uncommitted and untracked work.

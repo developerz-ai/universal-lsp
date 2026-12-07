@@ -37,36 +37,165 @@ SIGHUP, and on parent death (Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`)
 
 ## Requests
 
-| Method                    | Where it runs    | Answer                                                                                                                      |
-| ------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `initialize`              | I/O thread       | `protocolVersion`, `capabilities.tools.listChanged: false`, `serverInfo` (`ulsp`, engine version), `instructions` (≤ 1 KiB) |
-| `ping`                    | I/O thread       | `{}`                                                                                                                        |
-| `tools/list`              | interactive pool | every tool: `name`, `description`, `inputSchema`, `annotations` (`readOnlyHint`, `destructiveHint`, `openWorldHint: false`) |
-| `tools/call`              | interactive pool | `content: [{type: "text", text}]`, `isError`                                                                                |
-| `notifications/cancelled` | I/O thread       | stops the request's stop token; the cancelled request gets **no** response                                                  |
+| Method                    | Where it runs    | Answer                                                                                                                                        |
+| ------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `initialize`              | I/O thread       | `protocolVersion`, `capabilities.tools.listChanged: false`, `serverInfo` (`ulsp`, engine version), `instructions` (≤ 1 KiB)                   |
+| `ping`                    | I/O thread       | `{}`                                                                                                                                          |
+| `tools/list`              | interactive pool | every tool: `name`, `description`, `inputSchema`, `annotations` (`readOnlyHint`, `destructiveHint`, `openWorldHint: false`), `_meta` when set |
+| `tools/call`              | interactive pool | `content: [{type: "text", text}]`, `isError`                                                                                                  |
+| `notifications/cancelled` | I/O thread       | stops the request's stop token; the cancelled request gets **no** response                                                                    |
 
 `_meta.progressToken` on a request turns `RequestContext::progress` into
 `notifications/progress` (`progress` strictly increasing, optional `total`, `message`).
 
+## The index behind the tools
+
+Runner mode serves the workspace the process started in (dz contract #1;
+`projectPath` is accepted only when it names that workspace). `mcp::IndexHost`
+(`engine/include/engine/mcp/index_host.hpp`) opens the index from the engine cache
+at startup on one owner task, then pumps the native watcher and integrates changes
+as they land (an agent's own writes arrive with no protocol signal), checkpointing
+now and then. Tool calls read published snapshots and never block on indexing: a
+call waits at most the deadline (8 s, under dz's 10 s) for the first snapshot, and
+an index still loading answers `isError` with `retry_after`.
+
+**No index is an error, never success-shaped text** (dz contract #3): `isError: true`
+naming the fix, `ulsp init <root>`. Every call re-checks, so an index built in
+another shell is picked up without a restart.
+
 ## Tool results
 
-Text, never JSON (ADR 0012). A tool that throws a `core::Error` — an index that is
-missing, an argument of the wrong type — answers `isError: true` with the error's
-cause and fix, so the agent can correct itself. Only an unknown tool name is a
-JSON-RPC error (`InvalidParams`, -32602).
+Text, never JSON (ADR 0012), inside one frame (gold-standards tools-and-mcp):
+
+```text
+status: ok | partial | not_found | refused | preview | applied | error
+summary: <one line>
+index: epoch 12 · pending 3 files
+retry_after: 1s
+
+<the tool's body>
+
+next: <a concrete follow-up call>
+```
+
+The `index:` line carries counts only — a pending path there would read as a
+citation to dz's `FILE_REF_RE`. `retry_after:` appears only when a deadline cut the
+answer short (`status: partial`).
+
+Errors carry `cause:`, `fix:` and `retry:` lines and `isError: true`: a missing
+index, a bad argument (wrong type, out of range, an unknown key — named with the
+valid keys), a cursor this server did not issue. "Symbol not found" is **not** an
+error: it is `not_found` with the nearest matches. Only an unknown tool name is a
+JSON-RPC error (`InvalidParams`, -32602). Booleans are strict: `"yes"` is never
+`true`.
+
+Every symbol on a line carries its handle (`#a3f9c1`, ADR 0009), and every tool
+accepts a handle wherever it takes a symbol. Edges the resolver did not prove say
+so: `(candidate 1 of 3)`, `(heuristic)`, `(name_unique)`, `(synthesized)`.
+
+### Size
+
+Answers are flat and capped (`engine/include/engine/render/budget.hpp`). Tiers by
+indexed file count: 13k / 18k / 24k chars with 4 / 5 / 8 source files, below 150 /
+below 500 / above. `budget_chars` (2k–24k) overrides the chars. The cap holds on the
+rendered answer; anything cut is marked (`[truncated: …]`,
+`... (truncated: lines A-B not shown) ...`, a "Not shown above" list, a `cursor`).
+More is reached by paging, never by a bigger answer. Token estimate:
+`ceil(bytes / 3.6)`.
+
+### Source
+
+Source is re-read from disk on every answer and checked against the indexed content
+hash. A file that drifted is served whole (when it fits) or not at all, never sliced
+at stale line numbers. The write tools refuse a drifted file outright.
 
 ## Tools
 
-| Tool     | Status  | Returns                                          |
-| -------- | ------- | ------------------------------------------------ |
-| `status` | shipped | `status`, `summary`, `version`, `uptime_s` lines |
+| Tool                | Kind  | Parameters                                                                                                         | Notes                                                                                                                                    |
+| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20, `budget_chars`, `dedup` (false)                                                | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                      |
+| `search`            | read  | `query`, `kind`, `lang`, `path` (prefix), `limit` ≤ 100, `cursor`                                                  | `#handle kind name path:line signature`                                                                                                  |
+| `symbol`            | read  | `handle` or `name`, `file`, `include_code`, `callee_signatures`, `dedup` (true)                                    | every overload; with only `file`, the outline                                                                                            |
+| `relations`         | read  | `handle`, `direction`, `depth` 1–5, `limit`, `cursor`                                                              | callers / callees / implementations / overrides / tests / imports / importers; certain edges first                                       |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8, `limit`                                       | one multi-source reverse walk; risk from fan-in × public API × untested. No `git_range`: reading git needs a subprocess or a git library |
+| `path`              | read  | `from`, `to`, `max_hops`, `k` (1)                                                                                  | the source line of every hop                                                                                                             |
+| `map`               | read  | `mode` (repo_map / architecture / file_tree), `focus[]`, `budget_chars`                                            | repo_map: personalised PageRank (focus, else the session's focus history), binary-searched to fit                                        |
+| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit`                                                                              | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. No `rules` yet             |
+| `status`            | read  | none                                                                                                               | version, uptime, epoch, counts per language, pending files, watcher, RSS                                                                 |
+| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                         |
+| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                      |
+| `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                         |
 
-The rest of ADR 0012's set lands with plan 101 slice 13.
+The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: true`);
+preview and apply print the same diff; every call writes one `audit` line to the
+cache directory's log (`tool=… target=… apply=… result=…`).
+
+**Session dedup** (Probe's idea): `symbol` references source already sent in this
+session instead of resending it (`dedup: false` resends). `explore` does not by
+default: one dz session serves many independent prompts, and a reference to an
+answer the model never saw is a hole in its context.
+
+## `explore` layout (a public contract, ADR 0012)
+
+dz parses it with `developerz.ai packages/review/src/related-context.ts:373-460` and
+`packages/agent/src/repo-qa.ts:54`. Those regexes run over our output in
+`tests/engine/mcp/dz_format_test.cpp`; `tests/engine/mcp/fixtures/explore/*.txt` pin
+the whole text.
+
+````text
+**Exploration: <query>**
+
+Found N symbols across M files.
+
+**Blast radius — what depends on these (update/verify before editing)**
+
+- `Name` (path/file.ext:LINE) — N callers in `pathA`, `pathB` +K more; tests: `pathT`  #handle
+- `Other` (path/x.ext:LINE) — 0 callers; no tests found within 3 caller hops  #handle
+
+**Relationships**
+
+**calls:**
+- A → B
+- C → D (candidate 1 of 2)
+
+**Source Code**
+
+**`path/file.ext`** — Name(function), Other(class)
+
+```lang
+12	<verbatim line>
+... (gap) ...
+40	<verbatim line>
+```
+
+**Not shown above — explore these names for their source**
+
+- path/y.ext: name:LINE, name:LINE
+````
+
+Callers exclude test files: those are the `tests:` segment, behind the `;`.
+
+## CLI parity
+
+`ulsp explore <query…>`, `ulsp map [focus…] --mode …` and
+`ulsp sg <pattern> --lang <id> [paths…]` print the same text through the same answer
+functions (`engine/include/engine/mcp/code_tools.hpp`); `search`, `symbol`,
+`relations`, `impact` and `path` have their own verbs (slice 14).
+
+## Performance
+
+`engine_mcp_bench <root> [samples]` (an optimised build with tests, after
+`ulsp init <root>`) times the tool handlers end to end: argument parsing, query,
+rendering, budget. Targets: `relations` / `impact` at depth 5 p99 ≤ 50 ms,
+`explore` p99 ≤ 300 ms.
 
 ## Adding a tool
 
 One file in `engine/src/mcp/tools/` exporting a `ToolSpec` factory, declared in
-`engine/include/engine/mcp/tools.hpp`, registered where the runner builds the
-`ToolRegistry` (`engine/src/runner/runner.cpp`). `ToolRegistry::add` rejects a bad
-name, a duplicate, or a schema whose `type` is not `object` at startup. The tool set
-is fixed for the server's life. A new tool name needs an amendment to ADR 0012.
+`engine/include/engine/mcp/code_tools.hpp` and registered in `mcp::code_tools`
+(`engine/src/mcp/code_tools.cpp`) — the registry the `ulsp` binary hands the runner.
+`ToolRegistry::add` rejects a bad name, a duplicate, a schema whose `type` is not
+`object`, or `_meta` that is not a JSON object, at startup. The tool set is fixed for
+the server's life. A new tool name needs an amendment to ADR 0012. Descriptions state
+facts, never orders (pinned by
+`EngineMcpConformance.DescriptionsAndInstructionsStateFactsNotOrders`).

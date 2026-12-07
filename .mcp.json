@@ -1,9 +1,9 @@
 {
   "mcpServers": {
-    "codegraph": {
+    "ulsp": {
       "type": "stdio",
-      "command": "codegraph",
-      "args": ["serve", "--mcp"]
+      "command": "ulsp",
+      "args": ["serve", "--mcp", "--no-daemon"]
     },
     "sentry-mcp": {
       "type": "stdio",

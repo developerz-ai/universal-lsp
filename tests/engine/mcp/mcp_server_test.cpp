@@ -37,6 +37,7 @@ ToolSpec failing_tool() {
         .handler = [](const JsonValue&, RequestContext&) -> ToolResult {
             throw ulsp::core::IoError("test tool", "index missing", "run `ulsp index`");
         },
+        .meta = {},
     };
 }
 

@@ -3,7 +3,6 @@
 #include "engine/core/thread_pool.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/mcp/server.hpp"
-#include "engine/mcp/tools.hpp"
 #include "engine/rpc/dispatcher.hpp"
 #include "engine/runner/command_line.hpp"
 #include "engine/version.h"
@@ -54,14 +53,11 @@ struct FrontEnd {
     std::optional<mcp::McpServer> mcp;
     std::optional<lsp::LspServer> lsp;
 
-    FrontEnd(rpc::Dispatcher& dispatcher, const core::Clock& clock) {
+    FrontEnd(rpc::Dispatcher& dispatcher, const core::Clock& clock, const ToolsFactory& tools) {
         switch (dispatcher.protocol()) {
-        case rpc::Protocol::mcp: {
-            mcp::ToolRegistry tools;
-            tools.add(mcp::status_tool(clock));
-            mcp.emplace(dispatcher, std::move(tools));
+        case rpc::Protocol::mcp:
+            mcp.emplace(dispatcher, tools(clock));
             return;
-        }
         case rpc::Protocol::lsp:
             lsp.emplace(dispatcher, std::vector<lsp::LanguageTier>{});
             return;
@@ -70,13 +66,14 @@ struct FrontEnd {
 };
 
 int serve(asio::io_context& io, rpc::Protocol protocol, NativeStream input, NativeStream output,
-          core::Logger& log, const core::Clock& clock, const Watchers* watchers) {
+          core::Logger& log, const core::Clock& clock, const ToolsFactory& tools,
+          const Watchers* watchers) {
     core::InteractivePool pool(core::default_thread_count());
     transport::StreamConnection connection(io, std::move(input), std::move(output),
                                            framing_for(protocol), log);
     rpc::Dispatcher dispatcher(
         protocol, pool, [&connection](std::string body) { connection.send(std::move(body)); }, log);
-    const FrontEnd front_end(dispatcher, clock);
+    const FrontEnd front_end(dispatcher, clock, tools);
 
     dispatcher.on_exit([&connection] { connection.close(); });
     if (watchers != nullptr) {
@@ -118,14 +115,14 @@ NativeStream adopt_copy(asio::io_context& io, int fd) {
 } // namespace
 
 int run_session(rpc::Protocol protocol, int input_fd, int output_fd, core::Logger& log,
-                const core::Clock& clock) {
+                const core::Clock& clock, const ToolsFactory& tools) {
     asio::io_context io;
     return serve(io, protocol, adopt_copy(io, input_fd), adopt_copy(io, output_fd), log, clock,
-                 nullptr);
+                 tools, nullptr);
 }
 #endif
 
-int run_stdio(rpc::Protocol protocol) {
+int run_stdio(rpc::Protocol protocol, const ToolsFactory& tools) {
     asio::io_context io;
     const core::SystemClock clock;
     core::Logger log(core::LogConfig{}, clock); // stderr: stdout is the protocol
@@ -167,10 +164,10 @@ int run_stdio(rpc::Protocol protocol) {
                 }
             },
     };
-    return serve(io, protocol, std::move(input), std::move(output), log, clock, &watchers);
+    return serve(io, protocol, std::move(input), std::move(output), log, clock, tools, &watchers);
 }
 
-int run_cli(std::span<const std::string_view> args) {
+int run_cli(std::span<const std::string_view> args, const ToolsFactory& tools) {
     core::Result<Command> parsed = parse_command_line(args);
     if (!parsed) {
         std::cerr << parsed.error().what() << "\n\n" << usage();
@@ -192,7 +189,7 @@ int run_cli(std::span<const std::string_view> args) {
             return 2;
         }
         try {
-            return run_stdio(command.protocol);
+            return run_stdio(command.protocol, tools);
         } catch (const core::Error& e) {
             std::cerr << "ulsp: " << e.what() << '\n';
             return 1;

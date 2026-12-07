@@ -1,0 +1,25 @@
+status: ok
+summary: 1 changed → 4 dependents in 4 files, 1 tests
+index: epoch 1 · pending 0 files
+
+changed (1):
+- function defaults (src/config.ts:6) #4db975
+
+risk: medium (fan-in 1, public API yes, tests 1)
+
+tests (1):
+- test/config.test.ts
+
+files (4):
+- src/config.ts
+- src/log.ts
+- src/main.ts
+- test/config.test.ts
+
+dependents (4 certain, 0 candidate; depth ≤ 3):
+  1 calls  function parseConfig (src/config.ts:2) #ca17fc
+  2 calls  function main (src/main.ts:4) #3fd5ab
+  2 calls  file test/config.test.ts
+  3 calls  function restart (src/log.ts:7) #8707a4
+
+next: run the tests listed above

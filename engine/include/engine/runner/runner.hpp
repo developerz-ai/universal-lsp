@@ -6,12 +6,18 @@
 
 #include "engine/core/clock.hpp"
 #include "engine/core/log.hpp"
+#include "engine/mcp/server.hpp"
 #include "engine/rpc/session.hpp"
 
+#include <functional>
 #include <span>
 #include <string_view>
 
 namespace ulsp::runner {
+
+/// Builds the MCP tool set for one session. The tools that answer from an
+/// index live above the engine (ulsp_index), so the binary hands them in.
+using ToolsFactory = std::function<mcp::ToolRegistry(const core::Clock& clock)>;
 
 #if !defined(_WIN32)
 /// Serves one session over `input_fd` / `output_fd` (duplicated; the caller
@@ -19,15 +25,15 @@ namespace ulsp::runner {
 /// flight, LSP `exit`, or a framing error. Returns the process exit code:
 /// the protocol's (LSP: 0 only after `shutdown`), or 1 after a framing error.
 int run_session(rpc::Protocol protocol, int input_fd, int output_fd, core::Logger& log,
-                const core::Clock& clock);
+                const core::Clock& clock, const ToolsFactory& tools);
 #endif
 
 /// `ulsp serve --<protocol> --no-daemon`: `run_session` over stdin/stdout,
 /// also ending on SIGTERM / SIGINT / SIGHUP and on parent death.
-int run_stdio(rpc::Protocol protocol);
+int run_stdio(rpc::Protocol protocol, const ToolsFactory& tools);
 
 /// The whole `ulsp` binary behind `main`: parse, then run. `args` excludes argv[0].
-int run_cli(std::span<const std::string_view> args);
+int run_cli(std::span<const std::string_view> args, const ToolsFactory& tools);
 
 } // namespace ulsp::runner
 

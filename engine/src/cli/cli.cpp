@@ -1,6 +1,7 @@
 #include "engine/cli/cli.hpp"
 
 #include "cli/verbs.hpp"
+#include "engine/mcp/code_tools.hpp"
 #include "engine/runner/runner.hpp"
 
 #include <algorithm>
@@ -31,8 +32,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 13>& verbs() {
-    static const std::array<Verb, 13> table{{
+const std::array<Verb, 16>& verbs() {
+    static const std::array<Verb, 16> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -124,6 +125,33 @@ const std::array<Verb, 13>& verbs() {
           0},
          verb_affected,
          std::nullopt},
+        {{"explore",
+          "<query...>",
+          "the MCP `explore` answer: blast radius, relationships, source",
+          {json_flag,
+           root_flag,
+           {"--max-files", true, "files with source (default by repo size)"},
+           {"--budget", true, "answer size cap in characters"}},
+          1},
+         verb_explore,
+         std::nullopt},
+        {{"map",
+          "[focus...] [--mode repo_map|architecture|file_tree]",
+          "the MCP `map` answer: repo map, architecture or file tree",
+          {json_flag,
+           root_flag,
+           {"--mode", true, "repo_map (default), architecture or file_tree"},
+           {"--budget", true, "answer size cap in characters"}},
+          0},
+         verb_map,
+         std::nullopt},
+        {{"sg",
+          "<pattern> --lang <id> [paths...]",
+          "the MCP `structural_search` answer: code-shaped search with $X / $$$",
+          {json_flag, root_flag, limit_flag, {"--lang", true, "language id: typescript, ..."}},
+          1},
+         verb_sg,
+         std::nullopt},
         {{"cycles", "[path]", "import cycles; exit 1 when there are any", {json_flag}, 0, 1},
          verb_cycles,
          0},
@@ -209,7 +237,13 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
 int run_main(std::span<const std::string_view> args) {
     if (!args.empty() &&
         (args.front() == "serve" || args.front() == "--version" || args.front() == "-V")) {
-        return runner::run_cli(args);
+        return runner::run_cli(args, [](const core::Clock& clock) {
+            std::error_code ec;
+            mcp::CodeToolsOptions options;
+            options.host.root = fs::current_path(ec);
+            options.host.cache_env = cache::cache_env_from_environment();
+            return mcp::code_tools(clock, std::move(options));
+        });
     }
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);

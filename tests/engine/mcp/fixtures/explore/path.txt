@@ -1,0 +1,84 @@
+status: ok
+summary: 11 symbols across 6 files; source for 7, ≈449 tokens
+index: epoch 1 · pending 0 files
+
+**Exploration: src/log.ts Store.get**
+
+Found 11 symbols across 6 files.
+
+**Blast radius — what depends on these (update/verify before editing)**
+
+- `Store.get` (pkg/store.py:2) — 1 caller in `pkg/service.py` (1 uncertain); tests: `tests/test_service.py`  #d4ad72
+
+**Relationships**
+
+**calls:**
+- main → log
+- main → parseConfig
+- open_store → Store
+- parseConfig → defaults
+- restart → main
+- serve → open_store
+- test_serve → serve
+
+**calls_candidate:**
+- serve → Store.get (candidate 1 of 1)
+
+**references:**
+- defaults → Config
+- parseConfig → Config
+
+**tests:**
+- test_serve → serve (synthesized)
+
+**Source Code**
+
+> Verbatim source re-read from disk on this call, line-numbered like a Read: treat each block as already read.
+
+**`pkg/store.py`** — Store.get(method), Store(class), open_store(function)
+
+```python
+1	class Store:
+2	    def get(self, key):
+3	        return key
+... (gap) ...
+6	def open_store():
+7	    return Store()
+```
+
+**`src/log.ts`** — log(function), restart(function)
+
+```typescript
+3	export function log(message: string): void {
+4	  console.log(message);
+5	}
+6	
+7	export function restart(): void {
+8	  main();
+9	}
+```
+
+**`pkg/service.py`** — serve(function)
+
+```python
+4	def serve():
+5	    store = open_store()
+6	    return store.get("k")
+```
+
+**`src/main.ts`** — main(function)
+
+```typescript
+4	export function main(): void {
+5	  const config = parseConfig("ulsp.toml");
+6	  log(config.path);
+7	}
+```
+
+**Not shown above — explore these names for their source**
+
+- tests/test_service.py: test_serve:4
+- src/config.ts: parseConfig:2, defaults:6, Config:10
+
+next: explore {"query":"test_serve parseConfig defaults Config"}
+next: impact {"handles":["#d4ad72"]}

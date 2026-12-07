@@ -115,6 +115,10 @@ describe('cmake/BuildSpeed.cmake', () => {
           '-DCMAKE_BUILD_TYPE=Debug2',
           '-DCMAKE_EXE_LINKER_FLAGS_DEBUG2=-fuse-ld=bfd',
         ]),
+        await configure([
+          '-DCMAKE_BUILD_TYPE=Debug-ASan',
+          '-DCMAKE_EXE_LINKER_FLAGS_DEBUG-ASAN=-fuse-ld=bfd',
+        ]),
       ]) {
         expect(chosen.linkOptions).toBe('');
         expect(chosen.linker).toBe('caller');

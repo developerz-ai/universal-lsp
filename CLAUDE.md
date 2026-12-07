@@ -98,7 +98,7 @@ Two products, one repo, one direction of dependency.
 | Layer    | Choice                             | The non-obvious constraint                                                                                                        |
 | -------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
 | Language | C++20                              | No Boost; Asio vendored standalone (ADR 0011). Everything else: stdlib + vendored set in ADR 0011.                                |
-| Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `asan` · `release`. Never hand-roll a `cmake` invocation that a preset covers.                                            |
+| Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `dev-lite` · `asan` · `tsan` · `fuzz` · `bench` · `release`. Never hand-roll a `cmake` invocation that a preset covers.   |
 | Tests    | GoogleTest + CTest                 | System GTest if present, pinned fetch otherwise.                                                                                  |
 | Memory   | arena / `std::pmr` on hot paths    | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash.                                             |
 | Parsing  | tree-sitter (C)                    | Grammars are authored in JS and compiled to C — a plugin-author build step, not a runtime dependency.                             |
@@ -132,6 +132,9 @@ bin/setup                       # prerequisites → configure build/dev → link
 bin/dev build [preset]          # build (dev | asan | release)
 bin/dev test [regex]            # build + run the suite, or just matching tests
 bin/dev asan                    # configure + build + test under ASan/UBSan
+bin/dev tsan [regex]            # ThreadSanitizer build + test
+bin/dev bench                   # bench preset build + run
+bin/stop                        # stop dev daemon, clear runtime sockets
 bin/dev run <target>            # build + run one binary
 bin/dev doctor                  # one row per thing that can drift
 bin/check [--files … | --changed | --fast]

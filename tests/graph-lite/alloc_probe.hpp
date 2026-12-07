@@ -1,4 +1,5 @@
-// The allocator override behind the alloc-failure sweeps: a countdown scope.
+// The allocator override behind the alloc-failure sweeps: a countdown scope,
+// plus a tally scope that sums the bytes requested inside it.
 // The first threshold-1 allocations inside the scope go through; every
 // allocation after that throws bad_alloc until the scope ends. Defining the
 // global operator new/delete here keeps the override to the single test binary
@@ -30,7 +31,25 @@ public:
         Scope& operator=(const Scope&) = delete;
     };
 
-    static bool refuse_next() {
+    // Counts the bytes every allocation inside the scope asks for.
+    class Tally {
+    public:
+        Tally() {
+            bytes().store(0, std::memory_order_relaxed);
+            counting().store(true, std::memory_order_relaxed);
+        }
+
+        ~Tally() { counting().store(false, std::memory_order_relaxed); }
+
+        Tally(const Tally&) = delete;
+        Tally& operator=(const Tally&) = delete;
+
+        [[nodiscard]] std::size_t total() const { return bytes().load(std::memory_order_relaxed); }
+    };
+
+    static bool refuse_next(std::size_t size) {
+        if (counting().load(std::memory_order_relaxed))
+            bytes().fetch_add(size, std::memory_order_relaxed);
         if (!active().load(std::memory_order_relaxed))
             return false;
         return countdown().fetch_sub(1, std::memory_order_relaxed) <= 1;
@@ -44,6 +63,16 @@ private:
         return state;
     }
 
+    static std::atomic<bool>& counting() {
+        static std::atomic<bool> state{false};
+        return state;
+    }
+
+    static std::atomic<std::size_t>& bytes() {
+        static std::atomic<std::size_t> value{0};
+        return value;
+    }
+
     static std::atomic<int>& countdown() {
         static std::atomic<int> value{0};
         return value;
@@ -53,7 +82,7 @@ private:
 } // namespace graph_lite_test
 
 void* operator new(std::size_t size) {
-    if (graph_lite_test::AllocProbe::refuse_next())
+    if (graph_lite_test::AllocProbe::refuse_next(size))
         throw std::bad_alloc();
     if (void* p = std::malloc(size == 0 ? 1 : size))
         return p;

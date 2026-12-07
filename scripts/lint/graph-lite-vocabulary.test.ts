@@ -60,6 +60,17 @@ describe('graph-lite-vocabulary', () => {
     fx.dispose();
   });
 
+  it('passes words that are keys on Object.prototype — a banned-word lookup must not see them', async () => {
+    const fx = await fixture({
+      'graph-lite/include/graph-lite.hpp':
+        '// The constructor takes ownership; toString and valueOf are not provided.\n' +
+        'struct Handle { int has_own_property; int __proto__; int is_prototype_of; };\n',
+      'docs/graph-lite/README.md': 'Each constructor validates its arguments.\n',
+    });
+    expect(await run(fx.root)).toEqual([]);
+    fx.dispose();
+  });
+
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });

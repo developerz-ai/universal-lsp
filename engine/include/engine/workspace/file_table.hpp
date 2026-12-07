@@ -61,6 +61,17 @@ struct ObservedFile {
     std::string_view language; // config override, "" for none
 };
 
+/// One live row as the engine cache persists it (engine/cache): enough to
+/// restore the stat fast path, so a warm start rehashes only what moved.
+struct StoredFile {
+    std::string path;
+    FileStat stat;
+    core::Hash128 hash;
+    std::int64_t verified_ns = 0;
+    std::uint8_t flags = 0; // never file_deleted
+    std::string language;   // config override, "" for none
+};
+
 struct Renamed {
     core::FileId file;
     std::string from;
@@ -86,6 +97,11 @@ public:
     /// stat triple cannot prove them unchanged, so the next check rehashes.
     /// Covers coarse kernel timestamps and 1–2 s filesystem granularity.
     static constexpr std::int64_t racy_window_ns = 2'000'000'000;
+
+    /// A table holding exactly `rows`, ids in row order. A duplicate path or a
+    /// tombstone row is an `InvariantError`: the cache wrote something it
+    /// never could have read from a table.
+    static FileTable restore(std::vector<StoredFile> rows);
 
     std::optional<core::FileId> find(std::string_view path) const;
 
@@ -120,6 +136,11 @@ public:
     }
 
     bool live(core::FileId f) const { return (flags(f) & file_deleted) == 0; }
+
+    std::int64_t verified_ns(core::FileId f) const { return verified_ns_.at(f.value()); }
+
+    /// Every live row, in path order: what the engine cache persists.
+    std::vector<StoredFile> stored() const;
 
 private:
     struct PathHash {

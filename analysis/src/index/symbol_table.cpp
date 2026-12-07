@@ -131,6 +131,18 @@ void SymbolTable::remove_file(std::string_view path) {
     by_file_.erase(it);
 }
 
+void SymbolTable::set_text_digest(Row r, std::string_view doc_head, std::uint64_t body,
+                                  std::uint64_t signature) {
+    if (r >= size()) {
+        throw core::InvariantError("index::SymbolTable::set_text_digest",
+                                   "row " + std::to_string(r) + " of " + std::to_string(size()),
+                                   "digest only rows add_file created");
+    }
+    doc_sid[r] = strings_.intern(doc_head);
+    body_xxh3[r] = body;
+    sig_xxh3[r] = signature;
+}
+
 std::span<const Row> SymbolTable::rows_of(std::string_view path) const {
     const auto it = by_file_.find(path);
     return it == by_file_.end() ? std::span<const Row>{} : std::span<const Row>(it->second);

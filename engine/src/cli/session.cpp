@@ -1,0 +1,164 @@
+#include "cli/session.hpp"
+
+#include "engine/cache/overlay.hpp"
+
+#include <ostream>
+#include <system_error>
+
+namespace ulsp::cli {
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr std::size_t max_listed_pending = 20;
+
+} // namespace
+
+std::string_view status_name(Exit exit) noexcept {
+    switch (exit) {
+    case Exit::ok:
+        return "ok";
+    case Exit::verdict_false:
+        return "false";
+    case Exit::usage:
+        return "usage";
+    case Exit::unusable:
+        return "unusable";
+    case Exit::internal:
+        return "error";
+    }
+    return "error";
+}
+
+Session::Session(const Parsed& parsed, const CliEnv& env, std::optional<std::size_t> root_operand)
+    : parsed_(parsed), env_(env), data_(doc_.object()) {
+    fs::path root = env.cwd;
+    if (root_operand && *root_operand < parsed.positional.size()) {
+        root = parsed.positional[*root_operand];
+    } else if (const auto flag = parsed.value("--root")) {
+        root = *flag;
+    }
+    if (root.is_relative()) {
+        root = env.cwd / root;
+    }
+    std::error_code ec;
+    if (!fs::is_directory(root, ec)) {
+        throw VerbFailure(Exit::usage, "workspace '" + root.string() + "' is not a directory",
+                          "pass an existing directory");
+    }
+    root_ = fs::canonical(root);
+    cache_dir_ = cache::cache_dir_for(root_, env.cache);
+    pool_ = std::make_unique<core::BackgroundPool>(core::default_thread_count());
+}
+
+indexer::IndexOptions Session::options(bool load_cache) {
+    cache::ensure_private_dir(cache_dir_);
+    if (!log_) {
+        core::LogConfig config;
+        config.file = cache_dir_ / cache::log_file;
+        log_ = std::make_unique<core::Logger>(config, env_.clock);
+    }
+    indexer::IndexOptions o;
+    o.registry = &analysis::parse::LanguageRegistry::builtin();
+    o.pool = pool_.get();
+    o.clock = &env_.clock;
+    o.log = log_.get();
+    o.cache_dir = cache_dir_;
+    o.cache_env = env_.cache;
+    o.load_cache = load_cache;
+    if (const auto base = parsed_.value("--base")) {
+        fs::path dir = *base;
+        o.base_dir = dir.is_relative() ? env_.cwd / dir : dir;
+    }
+    return o;
+}
+
+indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
+    index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options(!rebuild));
+    if (const auto& discarded = index_->load_report().discarded; !discarded.empty()) {
+        env_.err << "ulsp: discarded the cached index (" << discarded << "); rebuilding\n";
+    }
+    return *index_;
+}
+
+indexer::WorkspaceIndex& Session::open_for_query() {
+    std::error_code ec;
+    const bool own = fs::exists(cache_dir_ / cache::index_file, ec);
+    if (!own && !cache::default_base_dir(root_, env_.cache)) {
+        throw VerbFailure(Exit::unusable, "no index for " + root_.string(),
+                          "run `ulsp init " + root_.string() + "`");
+    }
+    index_ = std::make_unique<indexer::WorkspaceIndex>(root_, options(true));
+    const auto& load = index_->load_report();
+    if (load.source == indexer::LoadReport::Source::none) {
+        throw VerbFailure(Exit::unusable,
+                          "the index for " + root_.string() + " is unusable" +
+                              (load.discarded.empty() ? "" : ": " + load.discarded),
+                          "run `ulsp init " + root_.string() + "` to rebuild it");
+    }
+    index_->reconcile();
+    index_->load_answers();
+    if (load.source == indexer::LoadReport::Source::none) {
+        throw VerbFailure(Exit::unusable,
+                          "the index for " + root_.string() + " is unusable: " + load.discarded,
+                          "run `ulsp init " + root_.string() + "` to rebuild it");
+    }
+    return *index_;
+}
+
+void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts) {
+    const auto& status = snap.status();
+    pending_ = status.pending.size();
+    const auto obj = doc_.object();
+    doc_.set(obj, "root", doc_.string(root_.string()));
+    doc_.set(obj, "cache_dir", doc_.string(cache_dir_.string()));
+    doc_.set(obj, "epoch", doc_.integer(static_cast<std::int64_t>(status.epoch)));
+    doc_.set(obj, "reconciled", doc_.boolean(status.reconciled));
+    doc_.set(obj, "pending_files", doc_.integer(static_cast<std::int64_t>(pending_)));
+    const auto pending = doc_.array();
+    for (std::size_t i = 0; i < pending_ && i < max_listed_pending; ++i) {
+        doc_.push(pending, doc_.string(status.pending[i]));
+    }
+    doc_.set(obj, "pending", pending);
+    if (counts) {
+        doc_.set(obj, "files", doc_.integer(static_cast<std::int64_t>(snap.files().size())));
+        doc_.set(obj, "symbols", doc_.integer(static_cast<std::int64_t>(snap.symbol_count())));
+    }
+    if (index_) {
+        const auto ms = [](std::chrono::nanoseconds d) {
+            return static_cast<std::int64_t>(
+                std::chrono::duration_cast<std::chrono::milliseconds>(d).count());
+        };
+        const auto& load = index_->load_report();
+        const auto timing = doc_.object();
+        doc_.set(timing, "open_ms", doc_.integer(ms(load.elapsed)));
+        doc_.set(timing, "decode_ms", doc_.integer(ms(load.decode)));
+        doc_.set(timing, "publish_ms", doc_.integer(ms(load.publish)));
+        doc_.set(obj, "load", timing);
+    }
+    doc_.set(data_, "index", obj);
+}
+
+Exit Session::emit(const Answer& answer) {
+    if (json()) {
+        const auto env = doc_.object();
+        doc_.set(env, "status", doc_.string(status_name(answer.exit)));
+        doc_.set(env, "summary", doc_.string(answer.summary));
+        doc_.set(env, "data", data_);
+        const auto next = doc_.array();
+        for (const auto& n : answer.next) {
+            doc_.push(next, doc_.string(n));
+        }
+        doc_.set(env, "next", next);
+        env_.out << doc_.write(env) << '\n';
+        return answer.exit;
+    }
+    env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);
+    if (pending_ != 0) {
+        env_.out << "note: " << pending_
+                 << " files changed on disk since the last sync (run `ulsp sync`)\n";
+    }
+    return answer.exit;
+}
+
+} // namespace ulsp::cli

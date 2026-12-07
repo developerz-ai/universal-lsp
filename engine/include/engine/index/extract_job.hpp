@@ -1,0 +1,78 @@
+// The parse/extract half of the pipeline: one changed file in, its
+// `Extracted` (or config text) out. Runs on the background pool; touches no
+// shared mutable state — reuse lookups go through `FactsLookup`, which reads
+// only maps frozen for the duration of the batch.
+#ifndef ULSP_ENGINE_INDEX_EXTRACT_JOB_HPP
+#define ULSP_ENGINE_INDEX_EXTRACT_JOB_HPP
+
+#include "analysis/parse/language_registry.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/core/thread_pool.hpp"
+#include "engine/index/file_record.hpp"
+
+#include <atomic>
+#include <cstdint>
+#include <filesystem>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <vector>
+
+namespace ulsp::indexer {
+
+/// Thread-safe: called from pool workers concurrently.
+using FactsLookup =
+    std::function<std::shared_ptr<const Extracted>(const analysis::extract::FactsKey&)>;
+
+struct ExtractRequest {
+    std::string path;
+    core::Hash128 content;  // from the file table
+    std::uint64_t size = 0; // scheduling cost
+    bool node_only = false; // too large / generated: a file node, never parsed
+    std::string language;   // config override, "" for detection
+    std::stop_token stop;   // the file's generation ticket
+};
+
+struct ExtractOutcome {
+    enum class Kind : std::uint8_t {
+        source, // `record` holds extracted facts
+        config, // `record` holds config text
+        no_language,
+        vanished,  // gone between the walk and the read
+        cancelled, // superseded; the file stays pending
+    };
+
+    Kind kind = Kind::no_language;
+    std::shared_ptr<FileRecord> record;
+    /// The facts came from a lookup, not a parse.
+    bool reused = false;
+    /// Why a read or an override failed (logged; the file is skipped).
+    std::string problem;
+};
+
+struct ExtractCounters {
+    std::atomic<std::uint64_t> parsed{0};
+    std::atomic<std::uint64_t> reused{0};
+};
+
+/// Runs every request on `pool` and blocks until all finished; results are
+/// index-aligned with `requests`. The caller must not be a worker of `pool`.
+std::vector<ExtractOutcome> run_extract_jobs(const std::filesystem::path& root,
+                                             std::span<const ExtractRequest> requests,
+                                             const analysis::parse::LanguageRegistry& registry,
+                                             const FactsLookup& lookup, core::BackgroundPool& pool,
+                                             ExtractCounters& counters);
+
+/// The language that claims `path`: the override when given, else detection
+/// by name, reading the head only when the name does not decide. nullptr: none.
+const analysis::parse::Language* detect_language(const analysis::parse::LanguageRegistry& registry,
+                                                 const std::filesystem::path& root,
+                                                 const std::string& path,
+                                                 const std::string& override_id);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_EXTRACT_JOB_HPP

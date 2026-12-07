@@ -312,8 +312,7 @@ void WorkspaceIndex::publish(bool rebuilt) {
         published_.publish(IndexSnapshot::restatus(*published_.acquire(), std::move(status)));
         return;
     }
-    on_committer(
-        [&] { published_.publish(live_.publish(std::move(status), published_.acquire().get())); });
+    on_committer([&] { published_.publish(live_.publish(status, published_.acquire().get())); });
 }
 
 bool WorkspaceIndex::complete() const noexcept {
@@ -409,7 +408,7 @@ SettleReport WorkspaceIndex::integrate() {
     report.reused = counters_.reused.load() - reused_before;
     report.changed = upserts.size() + removals.size();
     if (report.changed != 0) {
-        on_committer([&] { report.apply = live_.apply(std::move(upserts), removals); });
+        on_committer([&] { report.apply = live_.apply(upserts, removals); });
     }
     for (const std::string& problem : report.apply.problems) {
         log(core::LogLevel::warn, problem);

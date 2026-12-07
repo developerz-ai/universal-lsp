@@ -120,6 +120,15 @@ void LiveIndex::feed(const FileRecord& record, ApplyStats& stats) {
     code_graph_->upsert(record.path, facts_of(record));
 }
 
+analysis::resolve::FileId LiveIndex::file_of(const std::string& path) const {
+    const auto file = code_graph_->resolver().find(path);
+    if (!file) {
+        throw core::InvariantError("indexer::LiveIndex", "'" + path + "' is not in the graph",
+                                   "feed every source record before reading its nodes");
+    }
+    return *file;
+}
+
 RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
     auto out = std::make_shared<FileRecord>(record);
     out->file_node = 0;
@@ -127,18 +136,13 @@ RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
     if (record.is_config()) {
         return out;
     }
-    const auto file = code_graph_->resolver().find(record.path);
-    if (!file) {
-        throw core::InvariantError("indexer::LiveIndex",
-                                   "'" + record.path + "' is not in the graph",
-                                   "feed every source record before reading its nodes");
-    }
+    const auto file = file_of(record.path);
     const auto& materializer = code_graph_->materializer();
-    out->file_node = materializer.node({*file, kNone});
+    out->file_node = materializer.node({file, kNone});
     const auto defs = record.extracted->facts.defs.size();
     out->def_nodes.reserve(defs);
     for (std::uint32_t d = 0; d < defs; ++d) {
-        out->def_nodes.push_back(materializer.node({*file, d}));
+        out->def_nodes.push_back(materializer.node({file, d}));
     }
     return out;
 }
@@ -248,7 +252,7 @@ void LiveIndex::materialize(ApplyStats& stats) {
         auto now = with_nodes(*record);
         std::vector<GraphEdge> edges;
         if (!now->is_config()) {
-            edges = edges_of(*code_graph_->resolver().find(now->path));
+            edges = edges_of(file_of(now->path));
         }
         change.upserts.push_back({std::move(now), std::move(edges)});
     }
@@ -277,7 +281,7 @@ ApplyStats LiveIndex::prepare() {
     return stats;
 }
 
-ApplyStats LiveIndex::apply(std::vector<std::shared_ptr<FileRecord>> upserts,
+ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
     ApplyStats stats;
     if (!code_graph_) {
@@ -328,7 +332,7 @@ ApplyStats LiveIndex::apply(std::vector<std::shared_ptr<FileRecord>> upserts,
         auto now = with_nodes(*record);
         std::vector<GraphEdge> edges;
         if (!now->is_config()) {
-            const auto id = *code_graph_->resolver().find(now->path);
+            const auto id = file_of(now->path);
             edges = edges_of(id);
             covered.insert(id);
         }

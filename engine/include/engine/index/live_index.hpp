@@ -90,7 +90,7 @@ public:
 
     /// Integrates changed files (records without node ids yet) and removed
     /// paths. Throws InvariantError for removing a path it does not hold.
-    ApplyStats apply(std::vector<std::shared_ptr<FileRecord>> upserts,
+    ApplyStats apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                      const std::vector<std::string>& removals);
 
     /// O(1): the current read model under `status`. `previous`: the
@@ -137,6 +137,8 @@ private:
     bool restore(ApplyStats& stats);
     void materialize(ApplyStats& stats);
     void feed(const FileRecord& record, ApplyStats& stats);
+    /// The graph's id for a source path; throws InvariantError if it is not fed.
+    analysis::resolve::FileId file_of(const std::string& path) const;
     RecordPtr with_nodes(const FileRecord& record) const;
     /// Every out-edge of a resolver file, in graph-lite ids.
     std::vector<GraphEdge> edges_of(analysis::resolve::FileId file) const;

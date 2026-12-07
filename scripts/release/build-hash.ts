@@ -42,6 +42,37 @@ export function copySources(dockerfile: string): string[] {
   return [...sources].sort();
 }
 
+/**
+ * The git blob id of each file as it is on disk. A tracked file the worktree has
+ * not touched already has its id in the index; only modified and untracked
+ * files are read and hashed (the vendored grammars are tens of MB).
+ */
+async function blobIds(input: string, files: string[], root: string): Promise<Map<string, string>> {
+  const ids = new Map<string, string>();
+  const staged = await run(['git', 'ls-files', '-z', '-s', '--', input], root);
+  if (staged.code !== 0) throw new Error(`build-hash: listing ${input} failed: ${staged.stderr}`);
+  for (const entry of staged.stdout.split('\0').filter(Boolean)) {
+    // `<mode> <blob> <stage>\t<path>`
+    const tab = entry.indexOf('\t');
+    ids.set(entry.slice(tab + 1), entry.slice(0, tab).split(' ')[1] as string);
+  }
+  const changed = await run(['git', 'ls-files', '-z', '-m', '--', input], root);
+  if (changed.code !== 0) throw new Error(`build-hash: listing ${input} failed: ${changed.stderr}`);
+  const stale = new Set(changed.stdout.split('\0').filter(Boolean));
+  const toHash = files.filter((path) => stale.has(path) || !ids.has(path));
+  if (toHash.length > 0) {
+    const hashed = await run(['git', 'hash-object', '--', ...toHash], root);
+    if (hashed.code !== 0) throw new Error(`build-hash: hashing ${input} failed: ${hashed.stderr}`);
+    hashed.stdout
+      .trim()
+      .split('\n')
+      .forEach((blob, index) => {
+        ids.set(toHash[index] as string, blob);
+      });
+  }
+  return ids;
+}
+
 /** 16 hex characters identifying the image's inputs. */
 export async function buildHash(dockerfilePath: string, root: string = REPO_ROOT): Promise<string> {
   const file = Bun.file(`${root}/${dockerfilePath}`);
@@ -61,12 +92,8 @@ export async function buildHash(dockerfilePath: string, root: string = REPO_ROOT
     if (files.length === 0) {
       throw new Error(`build-hash: '${input}' (an input of ${dockerfilePath}) matches no files`);
     }
-    const ids = await run(['git', 'hash-object', '--', ...files], root);
-    if (ids.code !== 0) throw new Error(`build-hash: hashing ${input} failed: ${ids.stderr}`);
-    const blobs = ids.stdout.trim().split('\n');
-    files.forEach((path, index) => {
-      hash.update(`${blobs[index]} ${path}\n`);
-    });
+    const blobs = await blobIds(input, files, root);
+    for (const path of files) hash.update(`${blobs.get(path)} ${path}\n`);
   }
   return hash.digest('hex').slice(0, 16);
 }

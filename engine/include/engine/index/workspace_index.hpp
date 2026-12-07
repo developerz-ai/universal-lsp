@@ -33,6 +33,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <future>
 #include <map>
 #include <memory>
 #include <optional>
@@ -98,6 +99,8 @@ class WorkspaceIndex {
 public:
     /// Checkpoints at most this often while dirty (`maybe_checkpoint`).
     static constexpr std::chrono::minutes checkpoint_interval{5};
+    /// A checkpoint writes a compacted read model past this share of tombstones.
+    static constexpr double compact_on_save = 0.05;
 
     /// Loads (or not) and publishes. Throws ConfigError / IoError for an
     /// unusable root or cache directory; a bad checkpoint is not an error —
@@ -117,6 +120,18 @@ public:
     /// Decodes the checkpoint's records, facts and graph and publishes them:
     /// what a warm start answers from. Idempotent; a no-op without a checkpoint.
     void load_answers();
+
+    /// Starts decoding the checkpoint's body on the pool, so a caller that
+    /// will want answers overlaps it with `reconcile`'s walk. `load_answers`
+    /// then waits for it instead of decoding.
+    void prefetch_answers();
+
+    /// Restores the committer (graph, resolver) in the background, so the
+    /// first integration after a warm start is incremental at once. Returns
+    /// immediately (the future is ready when it finished; later work on the
+    /// committer runs after it anyway). For a long-lived index (daemon, MCP);
+    /// a one-shot verb never needs it.
+    std::future<void> prepare_live();
 
     /// Walks the disk against the loaded state once; publishes the pending files.
     void reconcile();
@@ -148,6 +163,9 @@ public:
     std::optional<std::uint64_t> maybe_checkpoint();
 
     const LoadReport& load_report() const noexcept { return load_; }
+
+    /// What the last `checkpoint()` wrote (zeros before the first).
+    const cache::Written& last_written() const noexcept { return last_written_; }
 
     const ExtractCounters& counters() const noexcept { return counters_; }
 
@@ -190,6 +208,7 @@ private:
     std::unique_ptr<cache::OverlayBase> base_;
     /// A checkpoint whose body is not decoded yet (see `load_answers`).
     std::unique_ptr<cache::CheckpointReader> body_;
+    std::future<cache::LoadedCheckpoint> prefetch_;
     /// The body must be decoded even when nothing changed on disk: stale
     /// language versions, an incomplete or base-started checkpoint.
     bool needs_body_ = false;
@@ -202,12 +221,34 @@ private:
     /// Paths to (re-)extract regardless of the workspace's change log.
     std::set<std::string, std::less<>> forced_;
     bool dirty_ = false;
+    /// Facts of a checkpoint whose view could not be used, for reuse by content.
+    cache::FactsMap reuse_;
+    /// The own checkpoint's facts segments and graph file, which the next
+    /// checkpoint extends or keeps.
+    std::vector<cache::FactsSegment> segments_;
+    std::string graph_file_;
+    cache::Written last_written_;
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
     LoadReport load_;
     ExtractCounters counters_;
     core::Published<IndexSnapshot> published_;
     core::Strand committer_; // last: drained before the state it mutates dies
 };
+
+template <class F>
+inline void WorkspaceIndex::on_committer(F&& fn) {
+    std::promise<void> done;
+    auto finished = done.get_future();
+    committer_.post([&fn, &done] {
+        try {
+            fn();
+            done.set_value();
+        } catch (...) {
+            done.set_exception(std::current_exception());
+        }
+    });
+    finished.get();
+}
 
 } // namespace ulsp::indexer
 

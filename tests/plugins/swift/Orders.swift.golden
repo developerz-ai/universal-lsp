@@ -1,0 +1,73 @@
+## outline
+L4 protocol Pricer
+L5 func price
+L8 enum Status
+L9 case open
+L10 case paid
+L13 struct Line
+L14 let sku
+L15 let quantity
+L18 class Order
+L19 let customer
+L20 var lines
+L21 var status
+L23 init
+L27 func add
+L31 func region
+L36 extension Order
+L37 var isEmpty
+L40 struct FlatPricer
+L41 func price
+L46 func total
+L50 class OrderTests
+L51 func testAddsALine
+
+## facts
+language swift
+def interface Pricer @4:1-6:2 name@4:10-4:16 sig="protocol Pricer"
+  def method Pricer.price @5:5-5:38 name@5:10-5:15 sig="func price(_ order: Order) -> Int"
+def type Status @8:1-11:2 name@8:6-8:12 sig="enum Status"
+  def constant Status.open @9:5-9:14 name@9:10-9:14 sig="case open"
+  def constant Status.paid @10:5-10:14 name@10:10-10:14 sig="case paid"
+def type Line @13:1-16:2 name@13:8-13:12 sig="struct Line"
+  def field Line.sku @14:5-14:20 name@14:9-14:12 sig="let sku: String"
+  def field Line.quantity @15:5-15:22 name@15:9-15:17 sig="let quantity: Int"
+def class Order @18:1-34:2 name@18:7-18:12 sig="class Order"
+  def field Order.customer @19:5-19:25 name@19:9-19:17 sig="let customer: String"
+  def field Order.lines @20:5-20:35 name@20:17-20:22 vis=private sig="private var lines: [Line] = []"
+  def field Order.status @21:5-21:31 name@21:9-21:15 sig="var status: Status = .open"
+  def method Order.init @23:5-25:6 name@23:5-23:9 sig="init(customer: String)"
+  def method Order.add @27:5-29:6 name@27:10-27:13 sig="func add(_ line: Line)"
+  def method Order.region @31:5-33:6 name@31:17-31:23 mods=static sig="static func region() -> String"
+def field Order.isEmpty @37:5-37:40 name@37:9-37:16 sig="var isEmpty: Bool { lines.isEmpty }"
+def type FlatPricer @40:1-44:2 name@40:8-40:18 sig="struct FlatPricer: Pricer"
+  def method FlatPricer.price @41:5-43:6 name@41:10-41:15 sig="func price(_ order: Order) -> Int"
+def function total @46:1-48:2 name@46:6-46:11 sig="func total(_ pricer: Pricer, _ order: Order) -> Int"
+def class OrderTests @50:1-56:2 name@50:13-50:23 mods=final sig="final class OrderTests: XCTestCase"
+  def method OrderTests.testAddsALine @51:5-55:6 name@51:10-51:23 sig="func testAddsALine()"
+ref call append @28:15-28:21 in=Order.add recv=lines
+ref inherit Pricer @40:20-40:26 in=FlatPricer
+ref call region @42:22-42:28 in=FlatPricer.price recv=Order
+ref call price @47:19-47:24 in=total recv=pricer
+ref inherit XCTestCase @50:25-50:35 in=OrderTests
+ref call Order @52:21-52:26 in=OrderTests.testAddsALine
+ref call add @53:15-53:18 in=OrderTests.testAddsALine recv=order
+ref call Line @53:19-53:23 in=OrderTests.testAddsALine
+ref call XCTAssertEqual @54:9-54:23 in=OrderTests.testAddsALine
+ref call total @54:24-54:29 in=OrderTests.testAddsALine
+ref call FlatPricer @54:30-54:40 in=OrderTests.testAddsALine
+import "Foundation" @1:1-1:18
+import "XCTest" @2:1-2:14
+test test "testAddsALine" @51:5-55:6 def=OrderTests.testAddsALine
+literal env_var "SHOP_REGION" @32:52-32:65
+
+## edges
+Orders.swift:FlatPricer -extends[resolved]-> Orders.swift:Pricer
+Orders.swift:FlatPricer.price -calls[resolved]-> Orders.swift:Order.region
+Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:FlatPricer
+Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Line
+Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Order
+Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:total
+Orders.swift:OrderTests.testAddsALine -calls_candidate[heuristic of 1]-> Orders.swift:Order.add
+Orders.swift:total -calls_candidate[heuristic of 2]-> Orders.swift:FlatPricer.price
+Orders.swift:total -calls_candidate[heuristic of 2]-> Orders.swift:Pricer.price

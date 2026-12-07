@@ -1,7 +1,7 @@
 // Languages the engine can parse: grammar + extraction rules + compiled queries,
 // and the detection that maps a file to one. A grammar's official plugin
-// (plugins/<dir>/) supplies its rules, import resolution and detection; a
-// grammar without one (json, bash) has a detection row and its own tags.scm.
+// (plugins/<dir>/) supplies its rules, import resolution and detection; every
+// grammar has one.
 //
 // Detection order, first hit wins: config override (by extension or file
 // name) → extension / exact file name → shebang interpreter → editor modeline

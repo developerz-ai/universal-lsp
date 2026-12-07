@@ -125,12 +125,16 @@ TEST(EnginePluginSchema, LanguageMatchingNoFile) {
 }
 
 TEST(EnginePluginSchema, UnknownOfficialGrammar) {
+    std::string shipped;
+    for (const auto& id : test::options().official_grammars) {
+        shipped += (shipped.empty() ? "" : ", ") + id;
+    }
     EXPECT_EQ(
         load_error("return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
                    "{ { id = 'x', extensions = { '.x' } } }, grammar = { official = 'cobol' } }"),
         expect("key 'grammar.official' names \"cobol\", which this engine does not ship "
-               "(fix: use one of: bash, c, cpp, go, java, javascript, json, lua, markdown, "
-               "python, ruby, rust, tsx, typescript)"));
+               "(fix: use one of: " +
+               shipped + ")"));
 }
 
 TEST(EnginePluginSchema, CommunityGrammarIsValidatedThenRefused) {

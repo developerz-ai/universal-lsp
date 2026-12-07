@@ -32,18 +32,20 @@ enum class QueryKind : std::uint8_t {
     folds,
     outline,
     injections,
-    textobjects
+    textobjects,
+    facts
 };
 
 /// Spelled as plugin.lua's `queries` keys, in `QueryKind` order.
-inline constexpr std::array<std::string_view, 7> query_kind_names{
-    "tags", "locals", "highlights", "folds", "outline", "injections", "textobjects"};
+inline constexpr std::array<std::string_view, 8> query_kind_names{
+    "tags", "locals", "highlights", "folds", "outline", "injections", "textobjects", "facts"};
 
 struct LanguageSpec {
     std::string id;
     std::vector<std::string> extensions; // with the dot
     std::vector<std::string> filenames;
     std::vector<std::string> shebangs; // interpreter names
+    std::vector<std::string> aliases;  // modeline / fence names
 };
 
 /// A grammar compiled into the engine, by id.

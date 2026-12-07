@@ -21,11 +21,17 @@ return {
   -- Tier 1: everything an editor and `explore` need without name resolution.
   queries = {
     tags = "queries/tags.scm",
+    facts = "queries/facts.scm",
     locals = "queries/locals.scm",
     highlights = "queries/highlights.scm",
     folds = "queries/folds.scm",
     outline = "queries/outline.scm",
     injections = "queries/injections.scm",
+  },
+
+  -- How definitions read: `local function f` is private to its chunk.
+  extraction = {
+    keywords = { { token = "local", visibility = "private" } },
   },
 
   -- Tier 2: lexical scope. Lua scoping is regular, so tables cover it all.
@@ -47,7 +53,8 @@ return {
     references = { "identifier" },
   },
 
-  -- require("a.b") -> a/b.lua or a/b/init.lua, from the root, lua/ or src/.
+  -- require("a.b") -> a/b.lua or a/b/init.lua, from the root, lua/ or src/,
+  -- then from the requiring file's own dir.
   imports = {
     calls = { "require" },
     resolvers = {
@@ -57,6 +64,7 @@ return {
         roots = { "", "lua/", "src/" },
         suffixes = { ".lua", "/init.lua" },
       },
+      { kind = "relative", separator = ".", suffixes = { ".lua", "/init.lua" } },
     },
   },
 

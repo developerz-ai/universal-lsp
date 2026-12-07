@@ -89,6 +89,18 @@
       }
     },
     {
+      "name": "release-static",
+      "inherits": "base",
+      "displayName": "release-static — LTO, baseline -march, static link: the published binary",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_INTERPROCEDURAL_OPTIMIZATION": "ON",
+        "GRAPH_LITE_LIBRARY_TYPE": "STATIC",
+        "ULSP_BUILD_TESTS": "OFF",
+        "ULSP_RELEASE_STATIC": "ON"
+      }
+    },
+    {
       "name": "bench",
       "inherits": "base",
       "displayName": "bench \u2014 optimised with frame pointers, so a profiler can walk the stack",
@@ -128,6 +140,10 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "release-static",
+      "configurePreset": "release-static"
     },
     {
       "name": "bench",

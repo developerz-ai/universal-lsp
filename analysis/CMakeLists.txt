@@ -8,15 +8,13 @@
 # Links the tree-sitter runtime and every vendored grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
-    src/extract/builtin_rules.cpp
-    src/extract/builtin_rules_compiled.cpp
-    src/extract/builtin_rules_scripting.cpp
     src/extract/collector.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
     src/extract/file_facts.cpp
     src/extract/lexical_hints.cpp
+    src/extract/rules_from_plugin.cpp
     src/extract/skip_policy.cpp
     src/extract/symbol_key.cpp
     src/extract/vocabulary.cpp

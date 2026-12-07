@@ -40,6 +40,24 @@ decision you make; this is the rest.
 two exist because every index in this project is integer maths on untrusted input.
 **Never add a suppression to get green.** Fix the code, or the guard was right.
 
+### Vendored code is the one exception, and it is fenced
+
+Everything under `third_party/` is someone else's code at a pin
+(`third_party/manifest.json`, fetched by `scripts/vendor/sync.ts`, checked by
+`scripts/lint/vendored-licenses.ts`). Its warnings are off by two mechanisms that
+cannot reach our code (`cmake/Vendored.cmake`):
+
+- its headers are `SYSTEM` include directories, so they stay quiet inside our TUs;
+- a per-target `-w` (`ulsp_vendored_target`) on targets that compile only vendored
+  sources — the `vendor_*` libraries and the `ts_grammar_<id>` grammars.
+
+Never call `ulsp_vendored_target` on a target that compiles a file we wrote. The
+formatter, biome, clang-tidy and `max-file-loc` skip `third_party/` (pinned by
+`scripts/vendor/exclusions.test.ts`). Generated grammar `parser.c` is compiled
+`-O2` and uninstrumented even under the `asan` preset; hand-written `scanner.c`
+gets the sanitizers. google-benchmark is not vendored: it is bench-only and will
+be a pinned `FetchContent`, like GoogleTest, so it can never reach a shipped binary.
+
 ## Comments
 
 - Comment the **why**, never the what. The code says what.

@@ -16,7 +16,8 @@ import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import { type Finding, lines } from '../lib/guard.ts';
 
-const SKIP_DIR = /^(build|node_modules|tmp|\.git)\//;
+// third_party/: upstream docs link into upstream trees we do not vendor.
+const SKIP_DIR = /^(build|node_modules|tmp|\.git)\/|(^|\/)third_party\//;
 const LINK = /\[[^\]]*\]\(([^)]+)\)/g;
 
 export const name = 'doc-links';

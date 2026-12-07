@@ -22,6 +22,20 @@ describe('computeAffected', () => {
     );
   });
 
+  it('treats an analysis test change as an analysis change', () => {
+    expect(computeAffected(['tests/analysis/grammar_registry_test.cpp']).subsystems).toEqual([
+      'analysis',
+      'daemon',
+      'cli',
+    ]);
+  });
+
+  it('widens to everything when vendored code changes', () => {
+    const a = computeAffected(['third_party/grammars/c/src/parser.c']);
+    expect(a.fullGate).toBe(true);
+    expect(a.subsystems).toHaveLength(6);
+  });
+
   it('widens to everything on a build-config change', () => {
     const a = computeAffected(['cmake/Sanitizers.cmake']);
     expect(a.fullGate).toBe(true);

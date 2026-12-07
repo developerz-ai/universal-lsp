@@ -18,6 +18,18 @@ describe('max-file-loc', () => {
     fx.dispose();
   });
 
+  it('skips vendored third_party/ trees, and only those', async () => {
+    const big = 'int x;\n'.repeat(600);
+    const fx = await fixture({
+      'third_party/grammars/c/src/parser.c': big,
+      'graph-lite/third_party/xxhash/xxhash.h': big,
+      'engine/src/third_party_glue.cpp': big,
+    });
+    const findings = await run(fx.root);
+    expect(findings.map((f) => f.file)).toEqual(['engine/src/third_party_glue.cpp']);
+    fx.dispose();
+  });
+
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });

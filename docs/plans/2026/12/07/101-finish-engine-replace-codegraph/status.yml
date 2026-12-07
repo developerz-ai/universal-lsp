@@ -19,7 +19,7 @@ slices:
   - { file: 03-graph-lite-format-v2.md, status: not_started, percent: 0 }
   - { file: 04-graph-lite-concurrency-abi.md, status: not_started, percent: 0 }
   - { file: 05-graph-lite-algorithms.md, status: not_started, percent: 0 }
-  - { file: 06-vendored-deps.md, status: not_started, percent: 0 }
+  - { file: 06-vendored-deps.md, status: in_progress, percent: 85, evidence: "feat/vendored-deps: 7 deps + 14 grammars vendored; release .text+.data grammars 13.4 MB, vendor libs 0.87 MB (no shipped binary links them yet). Open: scripts/lint/binary-size.ts, gtest into cmake/deps/" }
   - { file: 07-runtime-core.md, status: not_started, percent: 0 }
   - { file: 08-workspace-walk-watch.md, status: not_started, percent: 0 }
   - { file: 09-parsing-extraction.md, status: not_started, percent: 0 }

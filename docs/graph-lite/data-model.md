@@ -65,7 +65,9 @@ Small, typed values — `int64`, `double`, `bool`, string — keyed by short nam
 (any non-NULL string, the empty one included). Setting an existing key overwrites
 it and may change its value kind; reading with the wrong kind is an error.
 The property store is separate from the adjacency arrays: traversal must not pull
-property bytes into cache lines it does not read.
+property bytes into cache lines it does not read. Properties are held in one column
+per key, so a key only a few owners carry costs only those owners (layout:
+[README.md](README.md#storage)).
 
 ## What is deliberately absent
 

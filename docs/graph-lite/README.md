@@ -10,8 +10,8 @@ layer over the same entry points. The implementation language is C++; the contra
 not, because C++ has no stable ABI across compilers or standard library versions.
 
 > **Status (0.1.0, 2026-12-07): model shipped.** The typed node/edge store ships behind
-> the C ABI: stable, never-reused ids, contiguous forward and reverse adjacency
-> (see [benchmark.md](benchmark.md)), typed properties, and native BFS/DFS
+> the C ABI: stable, never-reused ids, CSR forward and reverse adjacency with a
+> mutable overlay (see [benchmark.md](benchmark.md)), typed properties, and native BFS/DFS
 > traversal, plus direction-aware filtered any-path and unweighted shortest-path
 > queries. Persistence v1 ships: a pinned on-disk format, checked on load and
 > replaced atomically. Design docs date from 2026-08.
@@ -61,10 +61,24 @@ walk semantics: [traversal.md](traversal.md).
 
 ## Storage
 
-A dense-record layout with per-node contiguous forward and reverse runs in flat
-pools. It is cache-friendly to walk and leaves persistence free to choose its own
-format rather than promising an implementation detail as an ABI. Detail:
-[persistence.md](persistence.md).
+A frozen compressed-sparse-row (CSR) base segment plus a mutable overlay. Nothing
+here is ABI: persistence chooses its own format ([persistence.md](persistence.md)).
+
+| Part         | Structure                                                                                                                                                                                     |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Base segment | Nodes and edges sorted by id; an entity's dense index is its position. Per direction, `off[N+1]` (u64) into SoA `nbr[]` and `edge[]` (u32 dense indices), filled by a counting sort.          |
+| Overlay      | Entities added since the last compaction take the next dense indices. Each node's added edges form a FIFO list per direction.                                                                 |
+| Removal      | A tombstone bit per dense slot. Nothing moves; a removed id answers NOT_FOUND at once, and so do the properties it carried.                                                                   |
+| Merged read  | Base slice minus tombstones, then the overlay list. Ids are issued ascending, so every adjacency list ascends by edge id with no sort.                                                        |
+| id → dense   | A rank bitmap in 1024-id blocks (bits, u32 block rank, u16 per-word rank): one popcount per lookup. Only populated blocks exist, so sparse ids cost blocks, not range.                        |
+| Tags         | Interned to u32 codes; the base keeps a posting list per tag code, the overlay is scanned.                                                                                                    |
+| Properties   | One column per (owner kind, key): sorted `(owner, value)` entries, or `kind[] + value[]` by owner once 1/8 of owners carry the key. Strings live once in a deduplicating pool.                |
+| Compaction   | Folds overlay and tombstones into a fresh base once the pending work reaches the base's size — every entity is rebuilt O(1) times amortized. Built aside, committed by moves: all or nothing. |
+
+Budget, both directions materialized, properties excluded: a base costs 32 bytes per
+node and 40 per edge plus a few bits; the whole store stays within 32 B/node + 48
+B/edge with an overlay pending (`tests/graph-lite/store_csr_test.cpp` holds it
+there). Numbers: [benchmark.md](benchmark.md).
 
 ## Concurrency
 

@@ -1,0 +1,253 @@
+// The store's building blocks in isolation: the rank bitmap at its boundaries,
+// and every builder under an allocation refusal at each of its allocation
+// points (the countdown probe in alloc_probe.hpp). A refused build throws and
+// leaves what it was built from untouched; a refused compaction leaves the
+// graph answering exactly as before. Generic vocabulary only.
+// Guard: scripts/lint/graph-lite-vocabulary.ts
+#include "graph-lite.h"
+
+#include "alloc_probe.hpp"
+#include "model_test_support.h"
+#include "store.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <new>
+#include <vector>
+
+namespace {
+
+using graph_lite::internal::BaseSegment;
+using graph_lite::internal::build_base_segment;
+using graph_lite::internal::IdRank;
+using graph_lite::internal::kNoIndex;
+using graph_lite::internal::PropertyStore;
+using graph_lite::internal::SegmentRows;
+using graph_lite::internal::TagTable;
+using graph_lite_test::AllocProbe;
+
+constexpr int kMaxThreshold = 256;
+
+void expect_ranks(const IdRank& rank, const std::vector<uint64_t>& ids) {
+    for (size_t i = 0; i < ids.size(); ++i)
+        EXPECT_EQ(rank.lookup(ids[i]), i) << "id " << ids[i];
+    for (const uint64_t id : ids) {
+        if (id > 0 && !std::binary_search(ids.begin(), ids.end(), id - 1)) {
+            EXPECT_EQ(rank.lookup(id - 1), kNoIndex) << "id " << id - 1;
+        }
+        if (id < UINT64_MAX && !std::binary_search(ids.begin(), ids.end(), id + 1)) {
+            EXPECT_EQ(rank.lookup(id + 1), kNoIndex) << "id " << id + 1;
+        }
+    }
+}
+
+TEST(IdRankTest, BlockEdgesAndIdZero) {
+    const std::vector<uint64_t> ids{1, 63, 64, 1023, 1024, 1025, 2047, 2048, 4095};
+    const IdRank built = IdRank::build(ids);
+    EXPECT_EQ(built.lookup(0), kNoIndex); // 0 never names an entity
+    expect_ranks(built, ids);
+
+    IdRank appended; // the same ids, one prepare/commit at a time
+    for (const uint64_t id : ids) {
+        appended.prepare(id);
+        appended.commit(id);
+    }
+    EXPECT_EQ(appended.size(), ids.size());
+    expect_ranks(appended, ids);
+    EXPECT_EQ(IdRank{}.lookup(1), kNoIndex);
+}
+
+TEST(IdRankTest, SparseIdsCostBlocksNotRange) {
+    const std::vector<uint64_t> ids{1, uint64_t{1} << 40, (uint64_t{1} << 40) + 1,
+                                    uint64_t{1} << 62, UINT64_MAX};
+    const IdRank built = IdRank::build(ids);
+    EXPECT_FALSE(built.direct());
+    EXPECT_LT(built.memory_bytes(), 4096u);
+    expect_ranks(built, ids);
+
+    IdRank appended;
+    for (const uint64_t id : ids) {
+        appended.prepare(id);
+        appended.commit(id);
+    }
+    EXPECT_FALSE(appended.direct());
+    expect_ranks(appended, ids);
+}
+
+TEST(IdRankTest, DenseIdsStayDirect) {
+    std::vector<uint64_t> ids;
+    for (uint64_t id = 1; id <= 50000; id += (id % 3 == 0 ? 2U : 1U))
+        ids.push_back(id);
+    const IdRank built = IdRank::build(ids);
+    EXPECT_TRUE(built.direct());
+    expect_ranks(built, ids);
+}
+
+TEST(IdRankTest, AbandonedPrepareIsInvisible) {
+    IdRank rank;
+    rank.prepare(5);
+    rank.commit(5);
+    rank.prepare(5000); // never committed: the call that wanted it failed later
+    EXPECT_EQ(rank.lookup(5000), kNoIndex);
+    rank.prepare(3000); // a later, smaller id still lands in order
+    rank.commit(3000);
+    expect_ranks(rank, {5, 3000});
+}
+
+// Run build() with the n-th allocation refused for every n until one goes
+// through. A refusal must surface as bad_alloc and nothing else; on_refusal
+// then checks what the refused build left behind. Every check runs outside the
+// refusal scope: gtest allocates when it reports.
+template <typename Build, typename OnRefusal>
+void sweep(const char* what, Build&& build, OnRefusal&& on_refusal) {
+    bool succeeded = false;
+    for (int threshold = 1; threshold <= kMaxThreshold && !succeeded; ++threshold) {
+        try {
+            AllocProbe::Scope refusal(threshold);
+            build();
+            succeeded = true;
+        } catch (const std::bad_alloc&) {
+            on_refusal();
+        }
+    }
+    EXPECT_TRUE(succeeded) << what << " never completed its allocations";
+}
+
+TEST(StoreCsrBuilders, RankBuildRefusalThrowsCleanly) {
+    std::vector<uint64_t> ids;
+    for (uint64_t id = 1; id < 5000; id += 3)
+        ids.push_back(id);
+    IdRank built;
+    sweep("IdRank::build", [&] { built = IdRank::build(ids); }, [] {});
+    expect_ranks(built, ids);
+}
+
+TEST(StoreCsrBuilders, SegmentBuildRefusalLeavesRowsIntact) {
+    SegmentRows rows;
+    rows.node_ids = {1, 2, 3};
+    rows.node_tags = {0, 1, 0};
+    rows.edge_ids = {1, 2, 3, 4};
+    rows.edge_from = {0, 0, 1, 2};
+    rows.edge_to = {1, 2, 2, 0};
+    rows.edge_tags = {0, 0, 1, 1};
+    const SegmentRows original = rows;
+    BaseSegment segment;
+    sweep(
+        "build_base_segment", [&] { segment = build_base_segment(std::move(rows), 2, 2); },
+        [&] {
+            EXPECT_EQ(rows.edge_ids, original.edge_ids); // nothing moved out
+            EXPECT_EQ(rows.edge_to, original.edge_to);
+            EXPECT_EQ(rows.node_ids, original.node_ids);
+        });
+    EXPECT_EQ(segment.out_off, (std::vector<uint64_t>{0, 2, 3, 4}));
+    EXPECT_EQ(segment.in_edge, (std::vector<uint32_t>{3, 0, 1, 2}));
+    EXPECT_EQ(segment.in_nbr, (std::vector<uint32_t>{2, 0, 0, 1}));
+    EXPECT_EQ(segment.node_postings.of(0).size(), 2u);
+    EXPECT_EQ(segment.edge_ids, original.edge_ids);
+}
+
+TEST(StoreCsrBuilders, TagInternRefusalLeavesTableUnchanged) {
+    TagTable table;
+    for (uint64_t tag = 0; tag < 40; ++tag)
+        (void)table.intern(tag * 1000);
+    uint32_t code = kNoIndex;
+    sweep(
+        "TagTable::intern", [&] { code = table.intern(UINT64_MAX); },
+        [&] {
+            EXPECT_EQ(table.size(), 40u);
+            EXPECT_EQ(table.find(UINT64_MAX), kNoIndex);
+        });
+    EXPECT_EQ(code, 40u);
+    EXPECT_EQ(table.find(39000), 39u);
+}
+
+TEST(StoreCsrBuilders, PropertyRemapRefusalThrowsCleanly) {
+    PropertyStore store;
+    for (uint32_t owner = 0; owner < 30; ++owner)
+        store.set(0, owner, 30, owner % 2 == 0 ? "even" : "odd", {GRAPH_LITE_VALUE_STRING, 0},
+                  owner % 4 == 0 ? "x" : "y");
+    std::vector<uint32_t> remap(30, kNoIndex);
+    for (uint32_t owner = 0; owner < 30; owner += 3)
+        remap[owner] = owner / 3;
+    PropertyStore next;
+    sweep("PropertyStore::remapped", [&] { next = store.remapped(remap, 10, {}, 0); }, [] {});
+    graph_lite::internal::Cell cell;
+    ASSERT_TRUE(next.find(0, 4, "even", &cell)); // old owner 12
+    EXPECT_STREQ(next.text(cell.payload), "x");
+    EXPECT_FALSE(next.find(0, 4, "odd", &cell));
+    ASSERT_TRUE(next.find(0, 1, "odd", &cell)); // old owner 3
+    EXPECT_STREQ(next.text(cell.payload), "y");
+}
+
+Ids snapshot_of(const graph_lite_graph* g) {
+    graph_lite_cursor* cursor = nullptr;
+    EXPECT_EQ(graph_lite_cursor_open(g, GRAPH_LITE_CURSOR_EDGES, 0, &cursor), GRAPH_LITE_OK);
+    Ids ids;
+    graph_lite_id id = 0;
+    while (graph_lite_cursor_next(cursor, &id) == GRAPH_LITE_OK)
+        ids.push_back(id);
+    graph_lite_cursor_destroy(cursor);
+    return ids;
+}
+
+// A compaction refused at any allocation leaves the overlay serving reads
+// exactly as before; the one that completes changes no answer either.
+TEST(StoreCsrBuilders, CompactionRefusalLeavesGraphUnchanged) {
+    GraphPtr g = make_graph();
+    Ids nodes;
+    for (int i = 0; i < 12; ++i)
+        nodes.push_back(add_node(g.get(), static_cast<graph_lite_tag>(i % 3)));
+    for (int i = 0; i < 30; ++i) {
+        const graph_lite_id e = add_edge(g.get(), nodes[static_cast<size_t>(i) % 12],
+                                         nodes[static_cast<size_t>(i * 5) % 12], 4);
+        ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_EDGE, e, "w", i), GRAPH_LITE_OK);
+    }
+    ASSERT_EQ(graph_lite_remove_node(g.get(), nodes[3]), GRAPH_LITE_OK);
+    const Ids before = snapshot_of(g.get());
+    const graph_lite_id probe_edge = before.back();
+    sweep(
+        "graph compaction", [&] { g->compact(); },
+        [&] {
+            EXPECT_EQ(snapshot_of(g.get()), before);
+            EXPECT_GT(g->store.delta().edge_count(), 0u);
+        });
+    EXPECT_EQ(g->store.delta().edge_count(), 0u);
+    EXPECT_EQ(snapshot_of(g.get()), before);
+    int64_t w = -1;
+    ASSERT_EQ(graph_lite_get_int(g.get(), GRAPH_LITE_EDGE, probe_edge, "w", &w), GRAPH_LITE_OK);
+    EXPECT_EQ(w, 29);
+}
+
+// Adds that would trigger a compaction are refused whole: OOM, no id issued,
+// nothing changed — and the retry compacts and lands.
+TEST(StoreCsrBuilders, AddRefusedDuringTriggeredCompactionChangesNothing) {
+    bool succeeded = false;
+    for (int threshold = 1; threshold <= kMaxThreshold && !succeeded; ++threshold) {
+        GraphPtr g = make_graph();
+        Ids nodes;
+        while (!g->store.wants_compaction())
+            nodes.push_back(add_node(g.get()));
+        graph_lite_id id = 0;
+        graph_lite_status st = GRAPH_LITE_OK;
+        {
+            AllocProbe::Scope refusal(threshold);
+            st = graph_lite_add_edge(g.get(), nodes.front(), nodes.back(), 1, &id);
+        }
+        if (st == GRAPH_LITE_OK) {
+            succeeded = true;
+            EXPECT_EQ(g->store.delta().node_count(), 0u); // compacted first
+            EXPECT_EQ(graph_lite_edge_count(g.get()), 1u);
+            continue;
+        }
+        EXPECT_EQ(st, GRAPH_LITE_ERR_OUT_OF_MEMORY) << "threshold " << threshold;
+        EXPECT_EQ(id, 0u);
+        EXPECT_EQ(graph_lite_edge_count(g.get()), 0u);
+        EXPECT_EQ(graph_lite_node_count(g.get()), nodes.size());
+        EXPECT_EQ(add_edge(g.get(), nodes.front(), nodes.back()), 1u); // first edge id
+    }
+    EXPECT_TRUE(succeeded);
+}
+
+} // namespace

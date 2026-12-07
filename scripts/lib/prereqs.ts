@@ -26,7 +26,7 @@ export function prereqs(clangFormat = 'clang-format'): Prereq[] {
     { bin: 'cmake', why: 'build system (≥3.24)', apt: 'cmake', required: true },
     { bin: 'ninja', why: 'generator used by every preset', apt: 'ninja-build', required: true },
     { bin: 'g++', why: 'C++20 compiler', apt: 'g++', required: true },
-    { bin: 'git', why: 'dependency fetch + change detection', apt: 'git', required: true },
+    { bin: 'git', why: 'change detection', apt: 'git', required: true },
     // The bare `clang-format` package, not `clang-format-18`: only it provides the
     // bare binary the gate calls by default. Its major is checked after install
     // (`clangFormatMismatch`).

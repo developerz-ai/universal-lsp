@@ -5,7 +5,7 @@
 # This is the ONLY place where LSP vocabulary and graph vocabulary are allowed to
 # meet. Every concept name that graph-lite is forbidden to know lives here.
 #
-# Links the tree-sitter runtime and every vendored grammar (cmake/Grammars.cmake).
+# Links the tree-sitter runtime and every fetched grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
     src/grammars/registry.cpp)

@@ -27,6 +27,20 @@ case "$cmd" in
     cmake --build --preset dev --target "$target"
     exec "./build/dev/$target"
     ;;
+  deps)
+    # Prefetch every pinned dependency into the shared CPM cache — what a configure
+    # does anyway, without building. --offline-check proves the cache alone is
+    # enough: a throwaway tree configured with downloads forbidden.
+    case "${1:-}" in
+      "") dir=build/dev; cmake --preset dev ;;
+      --offline-check)
+        dir=build/deps-offline-check
+        cmake --preset dev -B "$dir" -DULSP_DEPS_OFFLINE=ON >/dev/null
+        echo "offline-check: every dependency is cached" ;;
+      *) echo "usage: bin/dev deps [--offline-check]" >&2; exit 2 ;;
+    esac
+    echo "dependency cache: $(cmake -N -L "$dir" 2>/dev/null | sed -n 's/^CPM_SOURCE_CACHE:PATH=//p')"
+    ;;
   doctor)
     exec bun run scripts/doctor.ts
     ;;
@@ -34,7 +48,7 @@ case "$cmd" in
     exec bun run scripts/help.ts
     ;;
   *)
-    echo "usage: bin/dev [build|test|asan|run|doctor|help]" >&2
+    echo "usage: bin/dev [build|test|asan|run|deps|doctor|help]" >&2
     exit 2
     ;;
 esac

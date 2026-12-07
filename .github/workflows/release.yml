@@ -16,6 +16,11 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  # Same dependency cache as ci.yml (read-only here): third-party archives are
+  # fetched at configure time, pinned by sha256 in third_party/manifest.json.
+  CPM_SOURCE_CACHE: ~/.cache/CPM
+
 jobs:
   verify:
     name: Verify the tag builds clean
@@ -31,6 +36,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
       # A tag is not exempt from the gate. Releasing an untested tree is how a
       # broken release becomes permanent — the tag is immutable, the mistake is not.
       - name: Full gate
@@ -54,6 +64,12 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - if: matrix.preset == 'release'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
       - name: Build (release)
         if: matrix.preset == 'release'
         run: |

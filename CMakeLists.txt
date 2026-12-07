@@ -35,7 +35,7 @@ option(ULSP_SANITIZE    "Sanitizers to enable: OFF | address | undefined | addre
 
 include(CompilerWarnings)
 include(Sanitizers)
-include(Vendored)
+include(ThirdParty)
 
 add_subdirectory(graph-lite)
 add_subdirectory(engine)

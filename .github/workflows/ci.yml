@@ -8,6 +8,12 @@ on:
 permissions:
   contents: read
 
+env:
+  # Third-party archives are fetched at CMake configure time into this cache
+  # (cmake/GetCPM.cmake expands the ~), pinned by sha256 in
+  # third_party/manifest.json. Outside the checkout so no formatter or guard scans it.
+  CPM_SOURCE_CACHE: ~/.cache/CPM
+
 concurrency:
   # Superseded PR pushes cancel; a `main` run always finishes, one group per SHA.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -122,16 +128,23 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      # GoogleTest is fetched by CMake on first configure; cache the populated
-      # source so a green PR does not re-clone it. A cache miss must rebuild,
-      # never pass — the key is the file that pins the version.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restored everywhere, saved from main only (build job): a PR can never
+      # poison the cache main reads. A miss just downloads; the sha256 pins in the
+      # key's files decide what is fetched, never the cache.
+      - id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/dev/_deps
-          key: deps-${{ runner.os }}-${{ matrix.compiler }}-${{ hashFiles('cmake/Dependencies.cmake') }}
-          restore-keys: deps-${{ runner.os }}-${{ matrix.compiler }}-
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
       - name: Configure
         run: cmake --preset dev
+      - name: Save the dependency cache
+        if: github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: ${{ steps.deps.outputs.cache-primary-key }}
       - name: Build
         run: cmake --build --preset dev
       - name: Test
@@ -172,6 +185,11 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
       - name: Configure
         run: cmake --preset asan
       - name: Build
@@ -190,6 +208,11 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-tidy
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+          restore-keys: cpm-${{ runner.os }}-
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy

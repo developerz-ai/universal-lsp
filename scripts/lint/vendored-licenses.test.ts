@@ -5,84 +5,126 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { type Dependency, loadManifest } from '../vendor/manifest.ts';
 import { run } from './vendored-licenses.ts';
 
-const SHA = 'a'.repeat(40);
+const COMMIT = 'a'.repeat(40);
+const SHA256 = 'b'.repeat(64);
 
 function row(over: Partial<Dependency> = {}): Dependency {
   return {
     name: 'demo',
     url: 'https://example.invalid/demo',
     tag: 'v1.0.0',
-    commit: SHA,
+    commit: COMMIT,
+    archive: `https://example.invalid/demo/archive/${COMMIT}.tar.gz`,
+    sha256: SHA256,
     spdx: 'MIT',
-    path: 'third_party/demo',
     license: 'LICENSE',
-    keep: ['demo.h'],
     ...over,
   };
 }
 
-async function check(rows: Dependency[], files: Record<string, string>) {
-  const fx = await fixture({
-    'third_party/manifest.json': JSON.stringify({ dependencies: rows }),
-    ...files,
-  });
+const MANIFEST = 'third_party/manifest.json';
+
+async function check(rows: Dependency[], files: Record<string, string> = {}, tracked = [MANIFEST]) {
+  const fx = await fixture({ [MANIFEST]: JSON.stringify({ dependencies: rows }), ...files });
   try {
-    return await run(fx.root);
+    return await run(fx.root, tracked);
   } finally {
     fx.dispose();
   }
 }
 
-const VENDORED = { 'third_party/demo/demo.h': '', 'third_party/demo/LICENSE': 'MIT text' };
+const grammar = (tags: string[]): Dependency =>
+  row({
+    name: 'grammar-x',
+    languages: [{ id: 'x', symbol: 'tree_sitter_x', src: 'src', tags, highlights: [] }],
+  });
 
 describe('vendored-licenses', () => {
   it('passes a pinned, licensed, allowlisted row', async () => {
-    expect(await check([row()], VENDORED)).toEqual([]);
+    expect(await check([row()])).toEqual([]);
   });
 
-  it('flags a missing LICENSE file', async () => {
-    const findings = await check([row()], { 'third_party/demo/demo.h': '' });
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.file).toBe('third_party/demo/LICENSE');
+  it('passes a release-tarball row pinned by version + sha256', async () => {
+    const tarball = row({
+      tag: undefined,
+      commit: undefined,
+      version: '1.0',
+      archive: 'https://example.invalid/demo-1.0.tar.gz',
+    });
+    expect(await check([tarball])).toEqual([]);
   });
 
   it('flags an SPDX id outside the allowlist', async () => {
-    const findings = await check([row({ spdx: 'GPL-3.0-only' })], VENDORED);
+    const findings = await check([row({ spdx: 'GPL-3.0-only' })]);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain('GPL-3.0-only');
   });
 
-  it('flags a git row without a full commit', async () => {
-    const findings = await check([row({ commit: '' })], VENDORED);
-    expect(findings).toHaveLength(1);
-    expect(findings[0]?.message).toContain('unpinned');
-  });
-
-  it('flags a tarball row without a sha256', async () => {
-    const tarball = row({ url: 'https://example.invalid/demo-1.0.tar.gz', tag: undefined });
-    const findings = await check([tarball], VENDORED);
+  it('flags a row without a sha256', async () => {
+    const findings = await check([row({ sha256: '' })]);
     expect(findings).toHaveLength(1);
     expect(findings[0]?.message).toContain('sha256');
   });
 
-  it('flags a vendored directory with no manifest row', async () => {
-    const findings = await check([row()], { ...VENDORED, 'third_party/stray/x.h': '' });
-    expect(findings.map((f) => f.file)).toEqual(['third_party/stray']);
+  it('flags a tagged row without a full commit', async () => {
+    const findings = await check([row({ commit: 'abc123' })]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('40-hex');
   });
 
-  it('treats third_party/grammars children as rows, not the group itself', async () => {
-    const grammar = row({ name: 'grammar-x', path: 'third_party/grammars/x' });
-    const files = {
-      ...VENDORED,
-      'third_party/grammars/x/src/parser.c': '',
-      'third_party/grammars/x/LICENSE': 'MIT text',
-      'third_party/grammars/y/src/parser.c': '',
-    };
-    const findings = await check([row(), grammar], files);
-    expect(findings.map((f) => f.file)).toEqual(['third_party/grammars/y']);
+  it('flags an archive that is not the pinned commit', async () => {
+    const findings = await check([
+      row({ archive: 'https://example.invalid/demo/archive/v1.0.0.tar.gz' }),
+    ]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('snapshot of commit');
   });
 
-  it('passes the real tree, which vendors something', async () => {
+  it('flags a non-https archive', async () => {
+    const findings = await check([row({ archive: `http://example.invalid/${COMMIT}.tar.gz` })]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('https');
+  });
+
+  it('flags a license path that escapes the archive', async () => {
+    for (const license of ['../LICENSE', '/LICENSE', '']) {
+      const findings = await check([row({ license })]);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain('`license`');
+    }
+  });
+
+  it('accepts a license extracted from a source comment', async () => {
+    const license = { extract: 'src/demo.h', from: 'Copyright', to: 'SOFTWARE.' };
+    expect(await check([row({ license })])).toEqual([]);
+  });
+
+  it('flags a duplicated row name', async () => {
+    const findings = await check([row(), row()]);
+    expect(findings.map((f) => f.message).some((m) => m.includes('listed twice'))).toBe(true);
+  });
+
+  it('resolves @row query paths against the manifest', async () => {
+    expect(await check([grammar(['@grammar-x/queries/tags.scm'])])).toEqual([]);
+    const findings = await check([grammar(['@nope/queries/tags.scm'])]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('"nope"');
+  });
+
+  it('requires repo-relative query paths to exist', async () => {
+    const authored = 'analysis/queries/x/tags.scm';
+    expect(await check([grammar([authored])], { [authored]: '(x) @y\n' })).toEqual([]);
+    const findings = await check([grammar([authored])]);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('does not exist');
+  });
+
+  it('flags committed third-party files, but not the manifest', async () => {
+    const findings = await check([row()], {}, [MANIFEST, 'third_party/demo/demo.h']);
+    expect(findings.map((f) => f.file)).toEqual(['third_party/demo/demo.h']);
+  });
+
+  it('passes the real tree, which pins something', async () => {
     expect((await loadManifest(REPO_ROOT)).dependencies.length).toBeGreaterThan(0);
     expect(await run()).toEqual([]);
   });

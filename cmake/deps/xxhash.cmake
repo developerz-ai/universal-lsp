@@ -4,5 +4,5 @@
 add_library(vendor_xxhash INTERFACE)
 add_library(vendor::xxhash ALIAS vendor_xxhash)
 
-target_include_directories(vendor_xxhash SYSTEM INTERFACE "${ULSP_THIRD_PARTY}/xxhash")
+target_include_directories(vendor_xxhash SYSTEM INTERFACE "${xxhash_SOURCE_DIR}")
 target_compile_definitions(vendor_xxhash INTERFACE XXH_INLINE_ALL)

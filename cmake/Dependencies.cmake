@@ -2,21 +2,23 @@
 # "runs with no network and no other developer tools installed" is a testable
 # requirement (docs/spec.md §13), so nothing here may leak
 # into a non-test target.
-include(FetchContent)
+#
+# Not a third_party/manifest.json row: that manifest lists what SHIPS (and is
+# license-checked for it). Fetched through the same ulsp_fetch
+# (cmake/ThirdParty.cmake), so it shares the CPM cache and the offline mode.
 
-# Prefer a system GoogleTest so an offline box, a distro package and CI all
-# work; fall back to a pinned fetch. Pin, never float: an unpinned test
-# framework makes a red run ambiguous between "my change" and "their release".
+# Prefer a system GoogleTest so a distro package works with no download; fall
+# back to a pinned fetch. Pin, never float: an unpinned test framework makes a
+# red run ambiguous between "my change" and "their release".
 find_package(GTest QUIET)
 
 if(NOT GTest_FOUND)
-    FetchContent_Declare(googletest
-        GIT_REPOSITORY https://github.com/google/googletest.git
-        GIT_TAG        v1.17.0
-        GIT_SHALLOW    TRUE
-        EXCLUDE_FROM_ALL)
-    set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-    FetchContent_MakeAvailable(googletest)
+    ulsp_fetch(googletest
+        https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
+        65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c
+        LICENSE
+        EXCLUDE_FROM_ALL YES
+        OPTIONS "INSTALL_GTEST OFF" "gtest_force_shared_crt ON")
 endif()
 
 include(GoogleTest)

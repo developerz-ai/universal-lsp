@@ -38,7 +38,10 @@ for (const p of PREREQS) {
 }
 if (blocked) process.exit(1);
 
-step('Configuring the dev build tree (fetches GoogleTest on first run)');
+// First run downloads every pinned third-party archive (third_party/manifest.json,
+// sha256-checked) into the shared CPM cache: network once, or a populated
+// CPM_SOURCE_CACHE. Every later configure, tree and worktree reuses it.
+step('Configuring the dev build tree (first run fetches pinned deps into the CPM cache)');
 await runOrThrow(['cmake', '--preset', 'dev'], REPO_ROOT);
 
 step('Linking compile_commands.json for clangd');

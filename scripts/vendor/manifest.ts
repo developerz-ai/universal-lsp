@@ -1,7 +1,8 @@
 /**
- * third_party/manifest.json — the one record of what is vendored, from where, at
- * which pin, under which license. Read by scripts/vendor/sync.ts (fetch),
- * scripts/lint/vendored-licenses.ts (guard) and cmake/Grammars.cmake (build).
+ * third_party/manifest.json — the one record of what third-party code ships, from
+ * where, at which pin, under which license. Nothing it lists is committed: CMake
+ * fetches each `archive` at configure time and verifies it against `sha256`
+ * (cmake/ThirdParty.cmake). Checked by scripts/lint/vendored-licenses.ts.
  */
 
 export const MANIFEST = 'third_party/manifest.json';
@@ -17,7 +18,7 @@ export const SPDX_ALLOWLIST = [
   'Zlib',
 ] as const;
 
-/** Upstream license location: a file to copy, or a comment block to cut out of a source. */
+/** License location inside the extracted archive: a file, or a comment block in a source. */
 export type LicenseSource = string | { extract: string; from: string; to: string };
 
 export interface GrammarLanguage {
@@ -25,29 +26,28 @@ export interface GrammarLanguage {
   id: string;
   /** Entry point the generated parser.c exports, e.g. `tree_sitter_tsx`. */
   symbol: string;
-  /** Directory holding parser.c (and scanner.c if any), relative to the dependency path. */
+  /** Directory holding parser.c (and scanner.c if any), relative to the archive root. */
   src: string;
-  /** Query files concatenated in order, repo-relative. */
+  /** Query files concatenated in order: `@<row>/<path>` inside a row's archive, else repo-relative. */
   tags: string[];
   highlights: string[];
 }
 
 export interface Dependency {
   name: string;
-  /** git remote, or a `.tar.gz` URL for a tarball row. */
+  /** Upstream home, for humans. */
   url: string;
-  /** git rows: the tag fetched and the commit it must resolve to. */
+  /** Tagged-repository rows: the release tag and the commit it resolved to. */
   tag?: string;
   commit?: string;
-  /** tarball rows: the release version and the archive's sha256. */
+  /** Release-tarball rows: the upstream version. */
   version?: string;
-  sha256?: string;
+  /** What CMake downloads. A tagged row's archive is the snapshot of `commit`. */
+  archive: string;
+  /** sha256 of `archive` — the pin CMake verifies. */
+  sha256: string;
   spdx: string;
-  /** Repo-relative directory the kept files land in. */
-  path: string;
   license: LicenseSource;
-  keep: string[];
-  drop?: string[];
   languages?: GrammarLanguage[];
 }
 
@@ -56,19 +56,35 @@ export interface Manifest {
   dependencies: Dependency[];
 }
 
-export const isTarball = (dep: Dependency) => dep.url.endsWith('.tar.gz');
-
-/** Pinned means content-addressed: a full commit sha, or a tarball sha256. */
+/** Pinned means content-addressed: the archive's sha256, plus a full commit for tagged rows. */
 export function pinProblem(dep: Dependency): string | null {
-  if (isTarball(dep)) {
-    return /^[0-9a-f]{64}$/.test(dep.sha256 ?? '')
-      ? null
-      : 'tarball row needs a 64-hex `sha256` — a URL alone can be re-uploaded';
+  if (!/^https:\/\//.test(dep.archive ?? '')) {
+    return 'needs an https `archive` URL — what CMake downloads';
   }
-  if (!dep.tag) return 'git row needs a `tag` — the human-readable pin';
-  return /^[0-9a-f]{40}$/.test(dep.commit ?? '')
+  if (!/^[0-9a-f]{64}$/.test(dep.sha256 ?? '')) {
+    return (
+      'needs a 64-hex `sha256` of `archive` — a URL alone can be re-uploaded. ' +
+      'Compute: curl -fsSL <archive> | sha256sum'
+    );
+  }
+  if (dep.tag === undefined) {
+    return dep.version
+      ? null
+      : 'needs a `tag` (tagged repository) or a `version` (release tarball)';
+  }
+  if (!/^[0-9a-f]{40}$/.test(dep.commit ?? '')) {
+    return 'tagged row needs a 40-hex `commit` — tags move';
+  }
+  return dep.archive.includes(dep.commit as string)
     ? null
-    : 'git row needs a 40-hex `commit` — tags move; run `bun run scripts/vendor/sync.ts --pin <name>`';
+    : `\`archive\` must be the snapshot of commit ${dep.commit} (…/archive/<commit>.tar.gz)`;
+}
+
+/** The archive-relative file CMake checks for; null when it is not a safe relative path. */
+export function licensePath(dep: Dependency): string | null {
+  const path = typeof dep.license === 'string' ? dep.license : dep.license?.extract;
+  if (typeof path !== 'string' || path === '' || path.startsWith('/')) return null;
+  return path.split('/').includes('..') ? null : path;
 }
 
 export async function loadManifest(root: string): Promise<Manifest> {

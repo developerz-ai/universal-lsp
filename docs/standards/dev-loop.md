@@ -14,6 +14,24 @@ an agent pays it on **every edit**.
 
 - UBSan. Run it **once**, before pushing — in the background if that is slow.
 
+## Dependencies: fetched once, at configure
+
+Third-party code is not in the checkout. The first configure downloads every
+pinned archive (`third_party/manifest.json`, sha256-checked) into the shared CPM
+cache — `$CPM_SOURCE_CACHE`, default `~/.cache/CPM` — and every later configure,
+build tree and worktree reuses it. No network at build or test time after that.
+
+| Need                                   | Command                                        |
+| -------------------------------------- | ---------------------------------------------- |
+| prefetch everything, print the cache   | `bin/dev deps`                                 |
+| prove the cache alone is enough        | `bin/dev deps --offline-check`                 |
+| configure with downloads forbidden     | `cmake --preset dev -DULSP_DEPS_OFFLINE=ON`    |
+| build one dependency from a local copy | `cmake --preset dev -DCPM_<name>_SOURCE=<dir>` |
+
+A configure error naming a dependency names its URL and the fix; an incomplete
+cache entry from an interrupted download is discarded and re-fetched on the next
+configure.
+
 ## How "changed" is computed
 
 `scripts/lib/affected.ts` is a pure function of the changed-file list: no git, no

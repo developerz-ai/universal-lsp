@@ -29,6 +29,19 @@ describe('graph-lite-exports', () => {
     fx.dispose();
   });
 
+  it('scans the sub-headers the umbrella includes', async () => {
+    const fx = await fixture({
+      'graph-lite/include/graph-lite.h': CLEAN_HEADER,
+      'graph-lite/include/graph-lite/core.h':
+        '#define GRAPH_LITE_API\nGRAPH_LITE_API void graph_lite_hidden_hook(void);\n',
+    });
+    const findings = await run(fx.root);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.file).toBe('graph-lite/include/graph-lite/core.h');
+    expect(findings[0]?.message).toContain('graph_lite_hidden_hook');
+    fx.dispose();
+  });
+
   it('passes the audited real header', async () => {
     expect(await run()).toEqual([]);
   });

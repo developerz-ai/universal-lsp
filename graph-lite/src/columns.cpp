@@ -33,6 +33,11 @@ Column Column::from_entries(std::vector<Entry>&& entries, uint32_t owner_slots) 
         column.dense_ = true;
         return column;
     }
+    // Callers pass owners ascending unless a remap reordered them (late ids,
+    // store.hpp); the sparse layout binary searches, so restore the order.
+    const auto by_owner = [](const Entry& a, const Entry& b) { return a.owner < b.owner; };
+    if (!std::is_sorted(entries.begin(), entries.end(), by_owner))
+        std::sort(entries.begin(), entries.end(), by_owner);
     column.sparse_ = std::move(entries);
     return column;
 }
@@ -94,6 +99,41 @@ void Column::make_dense(uint32_t owner_slots) {
     dense_ = true;
 }
 
+void Column::prepare(uint32_t count, uint32_t owner_slots) {
+    if (!dense_ && dense_enough(count_ + count, owner_slots))
+        make_dense(owner_slots);
+    if (dense_) {
+        if (kinds_.size() < owner_slots) {
+            reserve_for(kinds_, owner_slots);
+            reserve_for(values_, owner_slots);
+            kinds_.resize(owner_slots, 0); // reserved: cannot throw
+            values_.resize(owner_slots, 0);
+        }
+        return;
+    }
+    reserve_for(sparse_, sparse_.size() + count);
+}
+
+void Column::set_prepared(uint32_t owner, Cell cell) noexcept {
+    if (dense_) {
+        assert(owner < kinds_.size() && "prepare() sized the column");
+        if (kinds_[owner] == 0)
+            ++count_;
+        kinds_[owner] = static_cast<uint8_t>(cell.kind + 1);
+        values_[owner] = cell.payload;
+        return;
+    }
+    const auto it = std::lower_bound(sparse_.begin(), sparse_.end(), owner, owner_less);
+    if (it != sparse_.end() && it->owner == owner) {
+        it->kind = cell.kind;
+        it->payload = cell.payload;
+        return;
+    }
+    assert(sparse_.size() < sparse_.capacity() && "prepare() reserved the entry");
+    sparse_.insert(it, Entry{owner, cell.kind, cell.payload}); // reserved: cannot throw
+    ++count_;
+}
+
 bool Column::erase(uint32_t owner) noexcept {
     if (dense_) {
         if (owner >= kinds_.size() || kinds_[owner] == 0)
@@ -133,6 +173,18 @@ void PropertyStore::set(unsigned kind, uint32_t owner, uint32_t owner_slots, con
         columns.resize(static_cast<size_t>(id) + 1); // reserved: cannot throw
     }
     columns[id].set(owner, cell, owner_slots);
+}
+
+uint32_t PropertyStore::prepare_key(unsigned kind, const char* key, uint32_t count,
+                                    uint32_t owner_slots) {
+    const uint32_t id = keys_.intern(key);
+    std::vector<Column>& columns = columns_[kind];
+    if (id >= columns.size()) {
+        reserve_for(columns, static_cast<size_t>(id) + 1);
+        columns.resize(static_cast<size_t>(id) + 1); // reserved: cannot throw
+    }
+    columns[id].prepare(count, owner_slots);
+    return id;
 }
 
 bool PropertyStore::erase(unsigned kind, uint32_t owner, const char* key) noexcept {

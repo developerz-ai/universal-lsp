@@ -77,6 +77,8 @@ public:
     // node_slots is the store's dense node count before the add.
     void prepare_node();
     void prepare_edge(uint32_t node_slots);
+    // Both prepares for `nodes` node and `edges` edge commits at once.
+    void reserve(uint32_t nodes, uint32_t edges, uint32_t node_slots);
 
     // Cannot fail once the matching prepare succeeded.
     void commit_node(uint64_t id, uint32_t tag) noexcept;

@@ -34,6 +34,19 @@ void Delta::prepare_edge(uint32_t node_slots) {
     reserve_for(edges_, edges_.size() + 1);
 }
 
+void Delta::reserve(uint32_t nodes, uint32_t edges, uint32_t node_slots) {
+    reserve_for(nodes_, nodes_.size() + nodes);
+    reserve_for(edges_, edges_.size() + edges);
+    if (lists_.empty() && edges > 0) {
+        std::vector<Lists> lists;
+        lists.reserve(static_cast<size_t>(node_slots) + nodes);
+        lists.assign(node_slots, kEmptyLists); // within capacity: cannot throw
+        lists_.swap(lists);
+    } else if (!lists_.empty()) {
+        reserve_for(lists_, lists_.size() + nodes);
+    }
+}
+
 void Delta::commit_edge(uint64_t id, uint32_t from, uint32_t to, uint32_t tag) noexcept {
     assert(edges_.size() < edges_.capacity() && "commit without prepare");
     const auto local = static_cast<uint32_t>(edges_.size());

@@ -1,6 +1,7 @@
 # Traversal
 
-> Shipped in 0.1.0 through the C ABI in `graph-lite.h` and the C++
+> Shipped in 0.1.0 (tag-set filters and bidirectional paths in 0.2.0) through the C
+> ABI in `graph-lite.h` and the C++
 > `graph_lite::Graph::traverse` convenience method. Direction-aware filtered
 > any-path and unweighted-shortest-path queries ship through the same C ABI.
 
@@ -42,6 +43,22 @@ enters the queue or stack. A rejected edge never expands the frontier. Nodes are
 marked discovered at admission, including with self-edges, parallel edges, and
 cycles, so every admitted node is yielded at most once.
 
+### Tag sets
+
+A `graph_lite_filter` handle holds a set of admitted node tags and a set of
+admitted edge tags (empty set: any tag). `graph_lite_traversal_open_filtered` and
+`graph_lite_shortest_path_filtered` take one in place of the single-tag arguments,
+with the same semantics; so does every algorithm ([algorithms.md](algorithms.md)).
+Internally the single-tag arguments compile to the same filter, so there is one
+admission rule. A set none of whose tags is stored admits nothing past the start.
+
+### Visited sets
+
+A walk's visited set is a per-thread, epoch-stamped array reused across walks, so
+a walk on a large graph never clears one entry per node; a walk whose result
+limit keeps it far below the graph's size uses a small hash set instead. Neither
+changes what a walk yields.
+
 ## Bounded by default in caller code
 
 Unbounded traversal on a dense graph is unbounded work. `UINT64_MAX` means no
@@ -60,6 +77,12 @@ walks do. The returned node-id sequence starts with `start`, ends with `target`,
 and every adjacent pair is connected by an admitted directed edge in the requested
 direction. `start == target` returns that one node even when the node filter would
 exclude it.
+
+Both run one bidirectional breadth-first search: one side grows from `start`
+along the direction, the other from `target` against it, a level at a time from
+the smaller frontier. The first level that meets is scanned whole and the
+shortest meet kept, so the path has the fewest edges. Which of several shortest
+paths is returned is unspecified.
 
 The caller owns the output buffer. Pass `NULL` and zero capacity to obtain the
 required node-id count; a too-small buffer returns `GRAPH_LITE_ERR_BUFFER_TOO_SMALL`

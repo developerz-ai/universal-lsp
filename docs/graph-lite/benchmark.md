@@ -17,6 +17,59 @@ To compare two storage implementations, build both with the same flags and run t
 alternately on the same box; a single run against an old table compares boxes, not
 code.
 
+## Recorded run: batches, snapshots, walks, algorithms (0.2.0, 2026-12-07)
+
+From [`graph-lite/bench/algo_bench.cpp`](../../graph-lite/bench/algo_bench.cpp):
+1M nodes, 5M uniformly random edges (seed 12345), one thread throughout.
+
+```
+cmake --preset release
+cmake --build --preset release --target graph_lite_algo_bench
+./build/release/graph-lite/graph_lite_algo_bench [nodes] [edges]
+```
+
+- Build type: RelWithDebInfo. Box: 16 cores, GCC 16.0.1, shared and busy (load
+  average 9–12). Three runs; medians below.
+
+| row                          |    ms | rate           | target                   | met? |
+| ---------------------------- | ----: | -------------- | ------------------------ | ---- |
+| `batch_record`               | 248.5 | 20.1 M edges/s | —                        |      |
+| `batch_apply_bulk`           | 487.1 | 10.3 M edges/s | ≥ 20 M edges/s/thread    | no   |
+| `batch_apply_overlay_5k`     |   2.0 | 2.5 M edges/s  | —                        |      |
+| `snapshot_after_write`       |   1.6 |                | —                        |      |
+| `bfs_traversal`              | 286.1 | 17.4 M edges/s | ≥ 150 M edges/s/core     | no   |
+| `bfs_traversal_compacted`    | 280.8 | 17.7 M edges/s | ≥ 150 M edges/s/core     | no   |
+| `reach_direction_optimizing` | 147.6 | 33.6 M edges/s | —                        |      |
+| `pagerank_20_iterations`     | 360.5 |                | ≤ 300 ms (1M/5M, 20 it.) | no   |
+| `pagerank_20_compacted`      | 356.0 |                | ≤ 300 ms                 | no   |
+| `scc`                        | 299.4 |                | —                        |      |
+| `wcc`                        | 140.3 |                | —                        |      |
+| `label_propagation_10`       | 549.7 |                | —                        |      |
+| `compact_build`              | 258.8 |                | off the writer's path    |      |
+| `compact_install`            |   8.0 |                | writer, under the lock   |      |
+
+What the rows say:
+
+- **Bulk build.** Instrumented once: validation ~140 ms (two endpoint lookups, a
+  reservation check and five row pushes per edge), CSR counting sort ~140 ms
+  (random scatter of 5M edges twice), row assembly ~90 ms. Consecutive reserved
+  ids resolve arithmetically and repeated tags hit a small cache; a 3.3 s first
+  version spent its time in a 256 MB hash table of edge ids. Reaching 20 M/s
+  needs the validation pass fused with row assembly — the next lever, not a
+  tuning flag.
+- **BFS** on uniformly random ids is one cache miss per edge (the visited stamp
+  of a random neighbour, 4 MB per million nodes) on a box running a dozen other
+  jobs. The 150 M target assumes locality this input does not have; the
+  direction-optimizing reach count roughly doubles the rate on the same graph by
+  skipping most edges in the middle levels. Traversal keeps top-down order because
+  its output order is a contract ([traversal.md](traversal.md)).
+- **PageRank** is 20 passes of 5M random f32 reads: memory-bound at ~3.5 ns an
+  edge here. The compacted row reuses the base CSR without a copy and lands within
+  noise, so the copy is not the cost.
+- **Snapshots** copy overlay, bitmaps and property columns (no properties here)
+  and share the base: 1.6 ms on a 1M/5M graph. **Compaction** builds off the
+  writer's path; the writer then installs it in 8 ms.
+
 ## Recorded run: CSR base + overlay (2026-12-07)
 
 - Build type: RelWithDebInfo, both binaries
@@ -62,8 +115,10 @@ What each row measures:
 - Bulk insert is bounded by the per-call path: two rank lookups, one overlay row,
   two list links, and the amortized share of compaction (about a third of the
   row). Random endpoints miss cache on the list heads. The plan's ≥ 10× bulk-insert
-  target is NOT met through the per-edge C API; a batch entry point (slice 04) is
-  where that headroom is.
+  target is NOT met through the per-edge C API; the batch entry point is where that
+  headroom is (0.2.0 rows above). Since 0.2.0 each per-call write also takes the
+  graph's internal mutex (uncontended), so snapshots and reservations can run on
+  other threads.
 - Removal is a tombstone bit, which is the whole `churn` win: the previous store
   swap-removed records and repacked pools on every cascade.
 - Forward and reverse walks stay within noise of each other, as they should — both

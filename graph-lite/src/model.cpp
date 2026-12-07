@@ -21,15 +21,18 @@
 
 #include "graph-lite.h"
 
+#include "coordination.hpp"
 #include "store.hpp"
 
 #include <algorithm>
 #include <cstring>
+#include <memory>
 
 namespace {
 
 using graph_lite::internal::Cell;
 using graph_lite::internal::kNoIndex;
+using graph_lite::internal::WriteScope;
 
 bool valid_kind(graph_lite_kind kind) {
     return kind == GRAPH_LITE_NODE || kind == GRAPH_LITE_EDGE;
@@ -48,18 +51,31 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
+// Every write on a writable graph: refuses a read-only handle, then runs fn
+// inside the WriteScope that other threads' snapshots and reservations
+// synchronize with (coordination.hpp). Arguments are validated before this.
+template <typename Fn>
+graph_lite_status write(graph_lite_graph* g, Fn&& fn) {
+    if (g->read_only)
+        return GRAPH_LITE_ERR_READ_ONLY;
+    const WriteScope scope(*g);
+    return guarded(fn);
+}
+
 graph_lite_status set_property(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
                                const char* key, const char* string_value, Cell cell) {
     if (!g || !key || !valid_kind(kind))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     if (cell.kind == GRAPH_LITE_VALUE_STRING && !string_value)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    const uint32_t owner = g->owner_dense(kind, id);
-    if (owner == kNoIndex)
-        return GRAPH_LITE_ERR_NOT_FOUND;
-    g->properties.set(static_cast<unsigned>(kind), owner, g->owner_slots(kind), key, cell,
-                      string_value);
-    return GRAPH_LITE_OK;
+    return write(g, [&] {
+        const uint32_t owner = g->owner_dense(kind, id);
+        if (owner == kNoIndex)
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->properties.set(static_cast<unsigned>(kind), owner, g->owner_slots(kind), key, cell,
+                          string_value);
+        return GRAPH_LITE_OK;
+    });
 }
 
 // Looks up a property into *cell. Never allocates: reads run under
@@ -101,20 +117,25 @@ graph_lite_status graph_lite_graph_create(graph_lite_graph** out) {
     if (!out)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        *out = new graph_lite_graph();
+        auto graph = std::make_unique<graph_lite_graph>();
+        graph->coordination = std::make_unique<graph_lite::internal::Coordination>();
+        *out = graph.release();
         return GRAPH_LITE_OK;
     });
 }
 
 void graph_lite_graph_destroy(graph_lite_graph* g) {
-    delete g;
+    if (g && g->read_only)
+        graph_lite::internal::release_snapshot(g); // one reference of several
+    else
+        delete g;
 }
 
 graph_lite_status graph_lite_add_node(graph_lite_graph* g, graph_lite_tag tag,
                                       graph_lite_id* out_id) {
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return guarded([&] {
+    return write(g, [&] {
         g->maybe_compact();
         return g->store.node_add(tag, out_id);
     });
@@ -126,7 +147,7 @@ graph_lite_status graph_lite_remove_node(graph_lite_graph* g, graph_lite_id id) 
     // Tombstones only: the node, its incident edges and with them every
     // property they carried become unreadable at once, and nothing allocates,
     // so a removal cannot be half-done. Compaction reclaims the bytes.
-    return g->store.node_remove(id);
+    return write(g, [&] { return g->store.node_remove(id); });
 }
 
 graph_lite_status graph_lite_node_tag(const graph_lite_graph* g, graph_lite_id id,
@@ -140,7 +161,7 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
                                       graph_lite_tag tag, graph_lite_id* out_id) {
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return guarded([&] {
+    return write(g, [&] {
         g->maybe_compact();
         return g->store.edge_add(from, to, tag, out_id);
     });
@@ -149,7 +170,7 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
 graph_lite_status graph_lite_remove_edge(graph_lite_graph* g, graph_lite_id id) {
     if (!g)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return g->store.edge_remove(id); // a dead edge's properties die with it
+    return write(g, [&] { return g->store.edge_remove(id); }); // its properties die with it
 }
 
 graph_lite_status graph_lite_edge_info(const graph_lite_graph* g, graph_lite_id id,
@@ -267,10 +288,12 @@ graph_lite_status graph_lite_remove_property(graph_lite_graph* g, graph_lite_kin
                                              graph_lite_id id, const char* key) {
     if (!g || !key || !valid_kind(kind))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    const uint32_t owner = g->owner_dense(kind, id);
-    if (owner == kNoIndex || !g->properties.erase(static_cast<unsigned>(kind), owner, key))
-        return GRAPH_LITE_ERR_NOT_FOUND;
-    return GRAPH_LITE_OK;
+    return write(g, [&] {
+        const uint32_t owner = g->owner_dense(kind, id);
+        if (owner == kNoIndex || !g->properties.erase(static_cast<unsigned>(kind), owner, key))
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        return GRAPH_LITE_OK;
+    });
 }
 
 } // extern "C"

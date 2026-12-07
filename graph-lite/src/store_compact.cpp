@@ -7,6 +7,7 @@
 // leaves the graph exactly as it was.
 #include "store.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <utility>
 
@@ -40,7 +41,7 @@ bool Store::wants_compaction() const noexcept {
     // between rebuilds, so each entity is rebuilt O(1) times amortized.
     const uint64_t pending =
         uint64_t{delta_.node_count()} + delta_.edge_count() + dead_nodes_ + dead_edges_;
-    const uint64_t base = uint64_t{base_.node_count()} + base_.edge_count();
+    const uint64_t base = uint64_t{base_->node_count()} + base_->edge_count();
     return pending >= kMinPending && pending >= base;
 }
 
@@ -53,28 +54,27 @@ Compaction Store::build_compaction() const {
     rows.node_tags.reserve(static_cast<size_t>(node_count_));
     next.node_remap.assign(node_slot_count, kNoIndex);
     CodeRemap node_codes(node_tags_.size());
-    for (uint32_t node = 0; node < node_slot_count; ++node) {
-        if (!node_live_.test(node))
-            continue;
+    const std::vector<uint32_t> node_order = live_in_id_order<true>();
+    for (const uint32_t node : node_order) {
         next.node_remap[node] = static_cast<uint32_t>(rows.node_ids.size());
         rows.node_ids.push_back(node_id_at(node));
         rows.node_tags.push_back(node_codes(node_tag_code(node), node_tags_, next.node_tags));
     }
 
     const uint32_t edge_slot_count = edge_slots();
-    const uint32_t base_edges = base_.edge_count();
+    const uint32_t base_edges = base_->edge_count();
     rows.edge_ids.reserve(static_cast<size_t>(edge_count_));
     rows.edge_from.reserve(static_cast<size_t>(edge_count_));
     rows.edge_to.reserve(static_cast<size_t>(edge_count_));
     rows.edge_tags.reserve(static_cast<size_t>(edge_count_));
     next.edge_remap.assign(edge_slot_count, kNoIndex);
     CodeRemap edge_codes(edge_tags_.size());
-    for (uint32_t edge = 0; edge < edge_slot_count; ++edge) {
-        if (!edge_live_.test(edge))
-            continue;
+    const std::vector<uint32_t> edge_order = live_in_id_order<false>();
+    for (const uint32_t edge : edge_order) {
         const bool in_base = edge < base_edges;
-        const uint32_t from = in_base ? base_.edge_from[edge] : delta_.edge(edge - base_edges).from;
-        const uint32_t to = in_base ? base_.edge_to[edge] : delta_.edge(edge - base_edges).to;
+        const uint32_t from =
+            in_base ? base_->edge_from[edge] : delta_.edge(edge - base_edges).from;
+        const uint32_t to = in_base ? base_->edge_to[edge] : delta_.edge(edge - base_edges).to;
         assert(next.node_remap[from] != kNoIndex && next.node_remap[to] != kNoIndex &&
                "a live edge has live endpoints");
         next.edge_remap[edge] = static_cast<uint32_t>(rows.edge_ids.size());
@@ -88,17 +88,39 @@ Compaction Store::build_compaction() const {
     next.edge_rank = IdRank::build(rows.edge_ids);
     next.node_live = LiveBits::all_set(static_cast<uint32_t>(rows.node_ids.size()));
     next.edge_live = LiveBits::all_set(static_cast<uint32_t>(rows.edge_ids.size()));
-    next.base = build_base_segment(std::move(rows), next.node_tags.size(), next.edge_tags.size());
+    next.base = std::make_shared<const BaseSegment>(
+        build_base_segment(std::move(rows), next.node_tags.size(), next.edge_tags.size()));
     return next;
 }
 
+template <bool Nodes>
+std::vector<uint32_t> Store::live_in_id_order() const {
+    const LiveBits& live = Nodes ? node_live_ : edge_live_;
+    std::vector<uint32_t> order;
+    order.reserve(static_cast<size_t>(Nodes ? node_count_ : edge_count_));
+    for (uint32_t slot = 0; slot < live.size(); ++slot)
+        if (live.test(slot))
+            order.push_back(slot);
+    if (!(Nodes ? nodes_in_id_order() : edges_in_id_order()))
+        std::sort(order.begin(), order.end(), [this](uint32_t a, uint32_t b) {
+            return Nodes ? node_id_at(a) < node_id_at(b) : edge_id_at(a) < edge_id_at(b);
+        });
+    return order;
+}
+
 void Store::adopt(Compaction&& next) noexcept {
-    assert(next.base.node_count() == node_count_ && next.base.edge_count() == edge_count_ &&
+    assert(next.base->node_count() == node_count_ && next.base->edge_count() == edge_count_ &&
            "a compaction adopts exactly the live entities");
     base_ = std::move(next.base);
     delta_ = Delta{};
     node_rank_ = std::move(next.node_rank);
     edge_rank_ = std::move(next.edge_rank);
+    node_late_ = U64Map{};
+    edge_late_ = U64Map{};
+    std::vector<uint32_t>().swap(node_shift_);
+    std::vector<uint32_t>().swap(edge_shift_);
+    node_rank_top_ = base_->node_ids.empty() ? 0 : base_->node_ids.back();
+    edge_rank_top_ = base_->edge_ids.empty() ? 0 : base_->edge_ids.back();
     node_live_ = std::move(next.node_live);
     edge_live_ = std::move(next.edge_live);
     node_tags_ = std::move(next.node_tags);
@@ -112,7 +134,7 @@ void Store::adopt(Compaction&& next) noexcept {
 void graph_lite_graph::compact() {
     graph_lite::internal::Compaction next = store.build_compaction();
     graph_lite::internal::PropertyStore remapped = properties.remapped(
-        next.node_remap, next.base.node_count(), next.edge_remap, next.base.edge_count());
+        next.node_remap, next.base->node_count(), next.edge_remap, next.base->edge_count());
     // Nothing below can throw.
     store.adopt(std::move(next));
     properties = std::move(remapped);

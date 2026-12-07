@@ -4,9 +4,19 @@
 
 #include "graph-lite.h"
 
+#include <algorithm>
 #include <cassert>
 
 namespace graph_lite::internal {
+
+const std::shared_ptr<const BaseSegment>& empty_base() noexcept {
+    // A static segment behind a non-owning pointer (shared_ptr aliasing form
+    // with an empty owner): no control block, so nothing here can allocate.
+    static const BaseSegment segment;
+    static const std::shared_ptr<const BaseSegment> empty(std::shared_ptr<const BaseSegment>{},
+                                                          &segment);
+    return empty;
+}
 
 // ---------------------------------------------------------------------------
 // Mutations
@@ -23,6 +33,7 @@ graph_lite_status Store::node_add(uint64_t tag, graph_lite_id* out_id) {
     delta_.prepare_node();
     // Every allocation is behind us; the commit cannot fail.
     node_rank_.commit(id);
+    node_rank_top_ = id;
     node_live_.push_prepared();
     delta_.commit_node(id, code);
     ++node_count_;
@@ -46,6 +57,7 @@ graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t
     edge_live_.prepare();
     delta_.prepare_edge(node_slots());
     edge_rank_.commit(id);
+    edge_rank_top_ = id;
     edge_live_.push_prepared();
     delta_.commit_edge(id, source, target, code);
     ++edge_count_;
@@ -142,12 +154,12 @@ graph_lite_status Store::edge_info(graph_lite_id id, graph_lite_id* from, graph_
     const uint32_t edge = edge_dense(id);
     if (edge == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
-    const uint32_t base = base_.edge_count();
+    const uint32_t base = base_->edge_count();
     const bool in_base = edge < base;
     if (from)
-        *from = node_id_at(in_base ? base_.edge_from[edge] : delta_.edge(edge - base).from);
+        *from = node_id_at(in_base ? base_->edge_from[edge] : delta_.edge(edge - base).from);
     if (to)
-        *to = node_id_at(in_base ? base_.edge_to[edge] : delta_.edge(edge - base).to);
+        *to = node_id_at(in_base ? base_->edge_to[edge] : delta_.edge(edge - base).to);
     if (out_tag)
         *out_tag = edge_tags_.tag(edge_tag_code(edge));
     return GRAPH_LITE_OK;
@@ -158,8 +170,8 @@ uint64_t Store::degree(uint32_t node) const noexcept {
     uint64_t count = 0;
     if (dead_edges_ == 0) {
         // No tombstones: a base slice is all live, its length is its degree.
-        if (node < base_.node_count()) {
-            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
+        if (node < base_->node_count()) {
+            const std::vector<uint64_t>& off = Out ? base_->out_off : base_->in_off;
             count = off[node + 1] - off[node];
         }
         for (uint32_t local = Out ? delta_.out_head(node) : delta_.in_head(node); local != kNoIndex;
@@ -193,6 +205,8 @@ graph_lite_status Store::list(graph_lite_id id, graph_lite_id* buffer, uint64_t 
     if (required > capacity)
         return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
     fill<Out>(node, true, buffer);
+    if (!edges_in_id_order()) // a late edge sits out of id order in its list
+        std::sort(buffer, buffer + required);
     return GRAPH_LITE_OK;
 }
 
@@ -257,49 +271,63 @@ graph_lite_status Store::in_degree(graph_lite_id id, uint64_t* out_degree) const
 }
 
 void Store::collect_node_ids(std::vector<graph_lite_id>& out) const {
+    const size_t first = out.size();
     out.reserve(out.size() + node_count_);
     for (uint32_t node = 0; node < node_slots(); ++node)
         if (node_live_.test(node))
             out.push_back(node_id_at(node));
+    if (!nodes_in_id_order())
+        std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end());
 }
 
 void Store::collect_edge_ids(std::vector<graph_lite_id>& out) const {
+    const size_t first = out.size();
     out.reserve(out.size() + edge_count_);
     for (uint32_t edge = 0; edge < edge_slots(); ++edge)
         if (edge_live_.test(edge))
             out.push_back(edge_id_at(edge));
+    if (!edges_in_id_order())
+        std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end());
 }
 
 void Store::nodes_with_tag(uint64_t tag, std::vector<graph_lite_id>& out) const {
     const uint32_t code = node_tags_.find(tag);
     if (code == kNoIndex)
         return;
-    for (const uint32_t node : base_.node_postings.of(code))
+    const size_t first = out.size();
+    for (const uint32_t node : base_->node_postings.of(code))
         if (node_live_.test(node))
-            out.push_back(base_.node_ids[node]);
-    const uint32_t base = base_.node_count();
+            out.push_back(base_->node_ids[node]);
+    const uint32_t base = base_->node_count();
     for (uint32_t local = 0; local < delta_.node_count(); ++local)
         if (delta_.node(local).tag == code && node_live_.test(base + local))
             out.push_back(delta_.node(local).id);
+    if (!nodes_in_id_order())
+        std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end());
 }
 
 void Store::edges_with_tag(uint64_t tag, std::vector<graph_lite_id>& out) const {
     const uint32_t code = edge_tags_.find(tag);
     if (code == kNoIndex)
         return;
-    for (const uint32_t edge : base_.edge_postings.of(code))
+    const size_t first = out.size();
+    for (const uint32_t edge : base_->edge_postings.of(code))
         if (edge_live_.test(edge))
-            out.push_back(base_.edge_ids[edge]);
-    const uint32_t base = base_.edge_count();
+            out.push_back(base_->edge_ids[edge]);
+    const uint32_t base = base_->edge_count();
     for (uint32_t local = 0; local < delta_.edge_count(); ++local)
         if (delta_.edge(local).tag == code && edge_live_.test(base + local))
             out.push_back(delta_.edge(local).id);
+    if (!edges_in_id_order())
+        std::sort(out.begin() + static_cast<std::ptrdiff_t>(first), out.end());
 }
 
 uint64_t Store::memory_usage() const noexcept {
-    return base_.memory_bytes() + delta_.memory_bytes() + node_rank_.memory_bytes() +
+    return base_->memory_bytes() + delta_.memory_bytes() + node_rank_.memory_bytes() +
            edge_rank_.memory_bytes() + node_live_.memory_bytes() + edge_live_.memory_bytes() +
-           node_tags_.memory_bytes() + edge_tags_.memory_bytes();
+           node_tags_.memory_bytes() + edge_tags_.memory_bytes() + node_late_.memory_bytes() +
+           edge_late_.memory_bytes() +
+           (node_shift_.capacity() + edge_shift_.capacity()) * sizeof(uint32_t);
 }
 
 } // namespace graph_lite::internal

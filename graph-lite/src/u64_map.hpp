@@ -66,6 +66,22 @@ public:
         slots_.swap(grown);
     }
 
+    // reserve_one() for `extra` inserts at once: afterwards that many
+    // insert_reserved() calls need no allocation.
+    void reserve(size_t extra) {
+        size_t size = slots_.empty() ? 16 : slots_.size();
+        while ((used_ + extra) * 2 > size)
+            size *= 2;
+        if (size == slots_.size())
+            return;
+        U64Map grown;
+        grown.slots_.resize(size);
+        for (const Slot& slot : slots_)
+            if (slot.stored != 0)
+                grown.insert_reserved(slot.key, slot.stored - 1);
+        slots_.swap(grown.slots_);
+    }
+
     // The key must be absent and reserve_one() must have run since the last
     // insert.
     void insert_reserved(uint64_t key, uint64_t value) noexcept {

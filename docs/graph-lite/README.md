@@ -9,12 +9,15 @@ Ruby, JavaScript, Python, Rust, Go — and C++ callers get a header-only ergonom
 layer over the same entry points. The implementation language is C++; the contract is
 not, because C++ has no stable ABI across compilers or standard library versions.
 
-> **Status (0.1.0, 2026-12-07): model shipped.** The typed node/edge store ships behind
-> the C ABI: stable, never-reused ids, CSR forward and reverse adjacency with a
-> mutable overlay (see [benchmark.md](benchmark.md)), typed properties, and native BFS/DFS
-> traversal, plus direction-aware filtered any-path and unweighted shortest-path
-> queries. Persistence v1 ships: a pinned on-disk format, checked on load and
-> replaced atomically. Design docs date from 2026-08.
+> **Status (0.2.0, 2026-12-07): model, concurrency and algorithms shipped.** The typed
+> node/edge store ships behind the C ABI: stable, never-reused ids, CSR forward and
+> reverse adjacency with a mutable overlay (see [benchmark.md](benchmark.md)), typed
+> properties, and native BFS/DFS traversal, plus direction-aware filtered any-path and
+> unweighted shortest-path queries. Persistence v1 ships: a pinned on-disk format,
+> checked on load and replaced atomically. 0.2.0 adds read-only snapshots, id
+> reservation, all-or-nothing batches, embedder-driven compaction, tag-set filters
+> and whole-graph algorithms ([algorithms.md](algorithms.md)). Design docs date from
+> 2026-08.
 
 ## Why it exists
 
@@ -54,6 +57,13 @@ Full detail: [data-model.md](data-model.md).
   with those same tag filters and caller-owned output buffers.
 - Distinguish an unreachable live endpoint (`GRAPH_LITE_ERR_NO_PATH`) from a
   successful zero-hop path.
+- Filter by tag SETS through an opaque filter handle, accepted by the filtered walk
+  and path entry points and by every algorithm.
+- Run PageRank (classic or personalized), strongly and weakly connected
+  components, label-propagation communities and k-hop reach counts over the
+  admitted subgraph: [algorithms.md](algorithms.md).
+- Record operations in a batch on any thread and apply them all or nothing;
+  freeze a read-only snapshot for concurrent readers ([Concurrency](#concurrency)).
 
 No query language in v1. The programmatic C ABI and C++ wrapper come first; a
 declarative layer only once real usage says which queries actually matter. Concrete
@@ -71,6 +81,8 @@ here is ABI: persistence chooses its own format ([persistence.md](persistence.md
 | Removal      | A tombstone bit per dense slot. Nothing moves; a removed id answers NOT_FOUND at once, and so do the properties it carried.                                                                   |
 | Merged read  | Base slice minus tombstones, then the overlay list. Ids are issued ascending, so every adjacency list ascends by edge id with no sort.                                                        |
 | id → dense   | A rank bitmap in 1024-id blocks (bits, u32 block rank, u16 per-word rank): one popcount per lookup. Only populated blocks exist, so sparse ids cost blocks, not range.                        |
+| Late ids     | A batch may add ids reserved before ids already in use. Those go to a small side map; listings that promise ascending ids sort while one exists, and the next compaction restores id order.   |
+| Sharing      | The base segment is immutable and reference-counted: a snapshot copies the overlay, bitmaps and properties, never the CSR arrays.                                                             |
 | Tags         | Interned to u32 codes; the base keeps a posting list per tag code, the overlay is scanned.                                                                                                    |
 | Properties   | One column per (owner kind, key): sorted `(owner, value)` entries, or `kind[] + value[]` by owner once 1/8 of owners carry the key. Strings live once in a deduplicating pool.                |
 | Compaction   | Folds overlay and tombstones into a fresh base once the pending work reaches the base's size — every entity is rebuilt O(1) times amortized. Built aside, committed by moves: all or nothing. |
@@ -82,11 +94,46 @@ there). Numbers: [benchmark.md](benchmark.md).
 
 ## Concurrency
 
-v1 is single-writer, many-reader. The concurrency model is nevertheless designed
-with eventual concurrent multi-writer support in mind: the callers this library is
-built for run many independent processes against one store at once, and a hard
-single-writer limit was the specific gap that downstream users of the prior art
-called out.
+One writer, any number of readers, and parallel batch building — the contract of
+[`../architecture/decisions/0008-graph-lite-thread-contract-snapshot-batch.md`](../architecture/decisions/0008-graph-lite-thread-contract-snapshot-batch.md),
+declared in `graph-lite/batch.h`:
+
+| Call                                                                                             | Threads                                                                                       |
+| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------- |
+| Any read on a **snapshot** handle (`graph_lite_snapshot`)                                        | any number, concurrently with the writer, a compactor and each other                          |
+| `graph_lite_snapshot`, `graph_lite_reserve_node_ids` / `_edge_ids`, `graph_lite_compaction_debt` | any thread, concurrently with the writer                                                      |
+| `graph_lite_compact`                                                                             | any thread the embedder owns, concurrently with the writer; the library never starts a thread |
+| Recording a batch (`graph_lite_batch_*` except apply)                                            | any one thread per batch; touches no graph                                                    |
+| Everything else on a writable handle — every write, `graph_lite_batch_apply`, and every read     | the single writer; the caller serializes                                                      |
+
+How it holds:
+
+- **Snapshots** are read-only graph handles. Writes through one return
+  `GRAPH_LITE_ERR_READ_ONLY`; reads take no lock and see the state frozen at the
+  call, however long the snapshot lives — even past its source. Taking one copies
+  the overlay, bitmaps and property columns and shares the immutable base; calls
+  with no write in between share one handle. A snapshot pins its memory until
+  released with `graph_lite_graph_destroy`.
+- **The writer's lock.** Each write holds a mutex internal to the graph for its own
+  duration; snapshots, reservations and compaction hand-over take it briefly. Reads
+  of the writable handle take nothing — they are the writer's.
+- **Batches** are built without the graph, over ids from `graph_lite_reserve_*`, then
+  applied all or nothing: a refusal at validation or an allocation failure at any
+  point leaves the graph as it was and names the refused operation. Batches built
+  in parallel may apply in any order; ids reserved earlier but applied later are
+  "late" (see Storage) and cost a sort on ascending listings until compaction. A
+  batch on an empty graph, or larger than the base, is a bulk build straight into a
+  new base.
+- **Compaction** runs where the embedder says: `graph_lite_compact` builds the new
+  base from a snapshot on the calling thread, without blocking the writer, and
+  leaves it for the writer's next write to install — replaying what was written in
+  between, under the lock, in time proportional to that delta plus the property
+  columns. Installing on the compactor's thread would race the writer's own reads,
+  so it never does. `graph_lite_compaction_debt` reports pending work over base
+  size; the writer still compacts on its own at 1.0.
+
+Multi-writer storage is deliberately not offered: batches built in parallel and
+applied serially give an indexer its parallelism without lock-free storage.
 
 ## Correctness posture
 
@@ -105,6 +152,11 @@ disproportionate testing investment relative to the traversal algorithms:
 | ---------------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
 | `graph-lite.h`   | C, and every FFI | **The contract.** C linkage, opaque handles, integer status codes, caller-owned buffers, additive only. |
 | `graph-lite.hpp` | C++              | Header-only ergonomics over the C header. Exports no entry point of its own.                            |
+
+`graph-lite.h` is an umbrella over `graph-lite/{core,props,walk,persist,batch,algo}.h`,
+split by area so each stays reviewable. Embedders include only `graph-lite.h` (and
+C++ callers only `graph-lite.hpp`); the sub-headers are an implementation detail of
+the umbrella and install beside it.
 
 Rules the C surface holds to — no caller-visible type from the implementation
 language, opaque handles rather than published struct layouts, a distinct status

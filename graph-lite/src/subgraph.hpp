@@ -1,0 +1,55 @@
+// The input of a whole-graph algorithm (graph-lite/algo.h): the subgraph a
+// filter admits, copied once into compact CSR over local indices 0..n-1 in
+// ascending id order. The copy costs one pass over the adjacency and buys
+// every algorithm tight, tombstone-free u32 arrays — iterative algorithms
+// make many passes, so they stop paying for the overlay on each one. Local
+// order is id order, so "smallest id" is "smallest local index" and results
+// come out ascending with no sort.
+#ifndef GRAPH_LITE_SUBGRAPH_HPP
+#define GRAPH_LITE_SUBGRAPH_HPP
+
+#include "graph-lite.h"
+
+#include "filter.hpp"
+#include "store.hpp"
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace graph_lite::internal {
+
+struct Subgraph {
+    std::vector<graph_lite_id> ids; // local -> id, ascending
+    std::vector<uint32_t> dense;    // local -> dense slot
+    std::vector<uint32_t> local;    // dense slot -> local, kNoIndex if not admitted
+    // CSR per direction, filled by with_edges(); parallel edges repeat.
+    std::vector<uint64_t> out_off;
+    std::vector<uint32_t> out_nbr;
+    std::vector<uint64_t> in_off;
+    std::vector<uint32_t> in_nbr;
+
+    [[nodiscard]] uint32_t size() const noexcept { return static_cast<uint32_t>(ids.size()); }
+
+    [[nodiscard]] std::span<const uint32_t> out(uint32_t v) const noexcept {
+        return std::span<const uint32_t>(out_nbr).subspan(
+            static_cast<size_t>(out_off[v]), static_cast<size_t>(out_off[v + 1] - out_off[v]));
+    }
+
+    [[nodiscard]] std::span<const uint32_t> in(uint32_t v) const noexcept {
+        return std::span<const uint32_t>(in_nbr).subspan(
+            static_cast<size_t>(in_off[v]), static_cast<size_t>(in_off[v + 1] - in_off[v]));
+    }
+
+    [[nodiscard]] uint64_t edge_count() const noexcept { return out_nbr.size(); }
+};
+
+// The admitted nodes, no edges yet: enough to answer a size query.
+[[nodiscard]] Subgraph admitted_nodes(const Store& store, const CompiledFilter& filter);
+
+// Fills both CSR directions with the admitted edges between admitted nodes.
+void with_edges(const Store& store, const CompiledFilter& filter, Subgraph& graph);
+
+} // namespace graph_lite::internal
+
+#endif // GRAPH_LITE_SUBGRAPH_HPP

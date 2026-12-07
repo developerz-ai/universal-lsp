@@ -11,7 +11,7 @@ cmake_minimum_required(VERSION 3.24)
 # parent build normally provides, then fall through to the shared library
 # definition below.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(graph-lite VERSION 0.1.0 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX)
+    project(graph-lite VERSION 0.2.0 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX)
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     add_library(ulsp_warnings INTERFACE)
@@ -19,9 +19,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 # Versioned independently of the LSP engine, per docs/spec.md §2.
-set(GRAPH_LITE_VERSION 0.1.0)
+set(GRAPH_LITE_VERSION 0.2.0)
 set(GRAPH_LITE_VERSION_MAJOR 0)
-set(GRAPH_LITE_VERSION_MINOR 1)
+set(GRAPH_LITE_VERSION_MINOR 2)
 set(GRAPH_LITE_VERSION_PATCH 0)
 
 # The public surface is C (graph-lite.h); graph-lite.hpp is header-only
@@ -36,10 +36,24 @@ add_library(graph-lite SHARED
     src/columns.cpp
     src/store.cpp
     src/store_compact.cpp
+    src/store_slots.cpp
+    src/store_rebase.cpp
+    src/coordination.cpp
+    src/store_bulk.cpp
+    src/batch.cpp
+    src/batch_apply.cpp
     src/graph.cpp
     src/model.cpp
     src/cursor.cpp
     src/traversal.cpp
+    src/paths.cpp
+    src/filter.cpp
+    src/visited.cpp
+    src/subgraph.cpp
+    src/algo_rank.cpp
+    src/algo_components.cpp
+    src/algo_labels.cpp
+    src/algo_reach.cpp
     src/persistence.cpp
     src/persistence_hash.cpp
     src/persistence_encode.cpp
@@ -69,6 +83,20 @@ set_target_properties(graph-lite PROPERTIES
     VISIBILITY_INLINES_HIDDEN YES
     VERSION ${GRAPH_LITE_VERSION})
 
+# Install: the library plus every public header. graph-lite.h is the umbrella
+# embedders include; it pulls in include/graph-lite/*.h, so the directory ships
+# whole and its layout is part of the install.
+include(GNUInstallDirs)
+install(TARGETS graph-lite
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES include/graph-lite.h include/graph-lite.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY include/graph-lite/
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/graph-lite
+    FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+
 # Dependency-free smoke tests: nothing outside graph-lite/, no GTest, no
 # network fetch. Only active in standalone mode.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
@@ -81,6 +109,8 @@ endif()
 # graph_lite_bench`), not something every build should pay for.
 add_executable(graph_lite_bench EXCLUDE_FROM_ALL bench/store_bench.cpp)
 target_link_libraries(graph_lite_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+add_executable(graph_lite_algo_bench EXCLUDE_FROM_ALL bench/algo_bench.cpp)
+target_link_libraries(graph_lite_algo_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
 
 # No `target_link_libraries(graph-lite PUBLIC <anything from this repo>)`, ever.
 # Dependencies flow one way: engine -> graph-lite. Guard: scripts/lint/graph-lite-boundary.ts

@@ -80,6 +80,10 @@ struct Refs {
     /// What a member access hangs off (`obj` in `obj.m()`, `Mod` in `Mod::m`),
     /// read lexically; `?` for an expression receiver, empty for none.
     std::vector<StrRef> receiver;
+    /// 1 when the receiver is a path qualifier (`Mod::m`, `Type::m`), not a
+    /// value: it names where `m` lives, so an unresolved one is unknown, never
+    /// "any type with an m".
+    std::vector<std::uint8_t> receiver_is_path;
 
     std::size_t size() const noexcept { return context.size(); }
 };

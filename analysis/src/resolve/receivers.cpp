@@ -7,7 +7,9 @@
 //   an import binding       -> the module's export table;
 //   a qualified path        -> `Mod::m`, `M.add` in the qualified-name table;
 //   a type name             -> static access, `Foo.create()`.
-// Anything else is an untyped receiver: candidate edges only, never certain.
+// Anything else is an untyped receiver: candidate edges only, never certain —
+// unless it names a type or is spelled as a path (`T::m`), when a miss is
+// parked: unknown, never a candidate on another type.
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -176,8 +178,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     return Outcome::of(std::move(found), Provenance::resolved);
 }
 
-Outcome Lookup::member(std::string_view receiver, std::string_view name, RefContext context,
-                       std::uint32_t enclosing) {
+Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
+                       RefContext context, std::uint32_t enclosing) {
     const auto name_sid = consult(name);
     if (receiver == "?") {
         return global(name_sid, context, true);
@@ -250,11 +252,20 @@ Outcome Lookup::member(std::string_view receiver, std::string_view name, RefCont
     if (auto o = qualified(receiver, name, context); o.kind != Outcome::Kind::none) {
         return o;
     }
+    // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
+    // where `m` lives. Not found there — an external or unresolved T, or a T
+    // without an m — is unknown: never a candidate on some other type.
     Provenance p = Provenance::resolved;
-    if (const auto cls = type_named(receiver, enclosing, p)) {
+    const auto cls = type_named(receiver, enclosing, p);
+    if (cls) {
         if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
             return with(std::move(found), p);
         }
+    }
+    if (cls || path) {
+        Outcome o;
+        o.kind = Outcome::Kind::parked;
+        return o;
     }
     return global(name_sid, context, true);
 }

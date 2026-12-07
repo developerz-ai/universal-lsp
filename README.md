@@ -142,7 +142,7 @@ release is cut and signed: [docs/engine/releasing.md](docs/engine/releasing.md).
 ```bash
 git clone https://github.com/developerz-ai/universal-lsp.git
 cd universal-lsp
-bin/setup          # prerequisites → configure → link compile_commands.json
+bin/setup          # prerequisites → configure build/dev (clangd reads it via .clangd)
 bin/check          # the full gate: format, guards, build, tests, sanitizers
 bin/dev doctor     # one row per thing that can drift
 ```

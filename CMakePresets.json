@@ -26,6 +26,15 @@
       }
     },
     {
+      "name": "dev-lite",
+      "inherits": "dev",
+      "displayName": "dev-lite \u2014 dev for a low-RAM box: -Og, line-tables-only debug info",
+      "cacheVariables": {
+        "CMAKE_C_FLAGS_DEBUG": "-Og -g1",
+        "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1"
+      }
+    },
+    {
       "name": "asan",
       "inherits": "base",
       "displayName": "asan \u2014 ASan + UBSan, the suite's real home",
@@ -33,6 +42,41 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "ULSP_BUILD_TESTS": "ON",
         "ULSP_SANITIZE": "address,undefined"
+      }
+    },
+    {
+      "name": "tsan",
+      "inherits": "base",
+      "displayName": "tsan \u2014 ThreadSanitizer, for anything with a worker or a lock",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "ULSP_BUILD_TESTS": "ON",
+        "ULSP_SANITIZE": "thread"
+      }
+    },
+    {
+      "name": "fuzz",
+      "inherits": "base",
+      "displayName": "fuzz \u2014 clang, libFuzzer instrumentation + ASan (fuzz targets link -fsanitize=fuzzer)",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "ULSP_BUILD_TESTS": "OFF",
+        "ULSP_SANITIZE": "fuzzer-no-link,address"
+      }
+    },
+    {
+      "name": "trace",
+      "inherits": "base",
+      "displayName": "trace \u2014 clang -ftime-trace, one JSON per object: where compile time goes",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "ULSP_BUILD_TESTS": "ON",
+        "CMAKE_C_FLAGS": "-ftime-trace",
+        "CMAKE_CXX_FLAGS": "-ftime-trace"
       }
     },
     {
@@ -55,6 +99,17 @@
         "ULSP_BUILD_TESTS": "OFF",
         "ULSP_RELEASE_STATIC": "ON"
       }
+    },
+    {
+      "name": "bench",
+      "inherits": "base",
+      "displayName": "bench \u2014 optimised with frame pointers, so a profiler can walk the stack",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ULSP_BUILD_TESTS": "OFF",
+        "CMAKE_C_FLAGS": "-fno-omit-frame-pointer",
+        "CMAKE_CXX_FLAGS": "-fno-omit-frame-pointer"
+      }
     }
   ],
   "buildPresets": [
@@ -63,8 +118,24 @@
       "configurePreset": "dev"
     },
     {
+      "name": "dev-lite",
+      "configurePreset": "dev-lite"
+    },
+    {
       "name": "asan",
       "configurePreset": "asan"
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan"
+    },
+    {
+      "name": "fuzz",
+      "configurePreset": "fuzz"
+    },
+    {
+      "name": "trace",
+      "configurePreset": "trace"
     },
     {
       "name": "release",
@@ -73,6 +144,11 @@
     {
       "name": "release-static",
       "configurePreset": "release-static"
+    },
+    {
+      "name": "bench",
+      "configurePreset": "bench",
+      "targets": ["graph_lite_bench"]
     }
   ],
   "testPresets": [
@@ -89,6 +165,18 @@
       }
     },
     {
+      "name": "dev-lite",
+      "configurePreset": "dev-lite",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "stopOnFailure": false,
+        "jobs": 2
+      }
+    },
+    {
       "name": "asan",
       "configurePreset": "asan",
       "output": {
@@ -97,6 +185,20 @@
       "execution": {
         "noTestsAction": "error",
         "jobs": 0
+      }
+    },
+    {
+      "name": "tsan",
+      "configurePreset": "tsan",
+      "output": {
+        "outputOnFailure": true
+      },
+      "environment": {
+        "TSAN_OPTIONS": "halt_on_error=1"
+      },
+      "execution": {
+        "noTestsAction": "error",
+        "jobs": 4
       }
     }
   ]

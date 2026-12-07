@@ -61,13 +61,15 @@ Lane::Lane(std::size_t threads, bool lpt)
 Lane::~Lane() {
     cancel();
     threads_.clear(); // join, each jthread
-    // A task a running one pushed after cancel() was cancelled on push; one no
-    // worker reached is completed here, so no handle is ever left hanging.
-    complete_cancelled(window_);
-    complete_cancelled(fifo_);
+    // Every push after cancel() completed on the spot: nothing is left queued.
 }
 
 void Lane::cancel() {
+    cancel_queued();
+    stop_running();
+}
+
+void Lane::cancel_queued() {
     std::deque<QueuedTask> window;
     std::deque<QueuedTask> fifo;
     {
@@ -75,10 +77,16 @@ void Lane::cancel() {
         stopping_ = true;
         window.swap(window_);
         fifo.swap(fifo_);
-        std::ranges::copy(running_, to_stop_.begin());
     }
     complete_cancelled(window);
     complete_cancelled(fifo);
+}
+
+void Lane::stop_running() {
+    {
+        const std::scoped_lock lock(mutex_);
+        std::ranges::copy(running_, to_stop_.begin());
+    }
     for (auto& source : to_stop_) {
         source.request_stop();
     }
@@ -94,12 +102,16 @@ bool Lane::owns_this_thread() const noexcept {
 void Lane::push(QueuedTask task) {
     {
         const std::scoped_lock lock(mutex_);
-        if (stopping_) {
-            task.stop.request_stop();
+        if (!stopping_) {
+            fifo_.push_back(std::move(task));
+            ready_.notify_one();
+            return;
         }
-        fifo_.push_back(std::move(task));
     }
-    ready_.notify_one();
+    // Completed here, not queued: the pusher may be this lane's only worker,
+    // about to wait on the handle.
+    task.stop.request_stop();
+    task.run(task.stop.get_token());
 }
 
 std::optional<QueuedTask> Lane::pop_locked() {
@@ -165,8 +177,13 @@ InteractivePool::InteractivePool(std::size_t threads) {
 }
 
 InteractivePool::~InteractivePool() {
+    // Every queue first: a stop callback on one lane may wait on a handle
+    // queued on another.
     for (auto& lane : lanes_) {
-        lane->cancel();
+        lane->cancel_queued();
+    }
+    for (auto& lane : lanes_) {
+        lane->stop_running();
     }
     // `lanes_` is destroyed next: each lane joins, every lane already stopped.
 }
@@ -270,18 +287,22 @@ std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_roo
     }
     // A cgroup outside this namespace's root reads as "/../..": not under
     // `cgroup_root`, so there is nothing here to read.
-    if (!relative || relative->find("..") != std::string_view::npos) {
+    if (!relative) {
         return std::nullopt;
     }
     while (relative->starts_with('/')) {
         relative->remove_prefix(1);
+    }
+    const std::filesystem::path relative_path(*relative);
+    if (std::ranges::any_of(relative_path, [](const auto& part) { return part == ".."; })) {
+        return std::nullopt;
     }
     // Leaf to root: a level without a cpu.max (the root never has one) sets no
     // limit of its own, and a child's "max" still inherits its parent's quota.
     std::optional<unsigned> tightest;
     std::filesystem::path dir = cgroup_root;
     std::size_t levels = 0;
-    for (const auto& part : std::filesystem::path(*relative)) {
+    for (const auto& part : relative_path) {
         if (!part.empty()) {
             dir /= part;
             ++levels;

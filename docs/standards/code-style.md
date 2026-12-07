@@ -34,6 +34,48 @@ decision you make; this is the rest.
 - Arena / `std::pmr` allocation is for measured hot paths, with a comment saying
   what was measured. Not a default, and not a vibe.
 
+## Ownership and concurrency
+
+The runtime primitives live in `engine/include/engine/core/`. Later code uses
+them; it does not grow its own pool, arena, lock scheme or cancellation flag.
+
+**Ownership**
+
+- Every resource has exactly one owner type. C handles (`TSParser`, `TSTree`,
+  `lua_State`, `graph_lite_graph`, …) are owned by `core::Handle<T, free_fn>` —
+  a move-only `unique_ptr` whose deleter is the library's free function. Add
+  the alias beside the library's include in `core/handles.hpp`; no raw
+  `*_delete` / `*_close` call anywhere else. File descriptors: `core::UniqueFd`.
+  Mappings: `core::MappedFile`.
+- `std::shared_ptr` only for published immutable snapshots (`core::Published<T>`).
+  Everywhere else: unique ownership, or borrowing via `std::span` /
+  `std::string_view`.
+- A view never outlives its arena or job. Memory from a `core::ArenaScope` dies
+  with the scope — under ASan, a read after that faults at the read, but only
+  until the thread's next scope opens and unpoisons the reused block; from then
+  on a stale view silently reads the next job's bytes. Anything that must
+  outlive the job is copied or interned.
+- Destructors are `noexcept`. Threads are `std::jthread`, joined on destruction;
+  never `detach()`.
+
+**Concurrency** ([`docs/engine/concurrency.md`](../engine/concurrency.md))
+
+- Work goes to `core::InteractivePool` (sticky per document, FIFO) or
+  `core::BackgroundPool` (FIFO in windows of 16, largest first). No
+  `std::thread(` outside `engine/src/core/`.
+- Shared indexes are mutated only on the workspace's `core::Strand` (the
+  committer); readers acquire a `core::Published<T>` snapshot once per request
+  and never lock. A new `std::mutex` outside `core/` needs a reason in the PR.
+- No lock held across I/O or a parse. No allocation inside a traversal loop;
+  per-thread scratch (`thread_local` visited sets, parsers, Lua states) instead.
+- Per-file work carries a `core::JobTicket`: it checks its `stop_token`, and
+  the committer drops any result whose generation is no longer current —
+  correctness never depends on how fast a job noticed it was cancelled.
+- Time comes from an injected `core::Clock`. Tests drive a `core::FakeClock`
+  and synchronise on promises or latches, never on `sleep`.
+- A suite exercising threads gets `LABELS concurrency` in `ulsp_add_test`; that
+  label is what the ThreadSanitizer lane runs.
+
 ## Warnings
 
 `-Werror` is on, with `-Wconversion` and `-Wsign-conversion` among others — those

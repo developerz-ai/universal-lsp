@@ -81,6 +81,10 @@ describe('tidyScope', () => {
     ['a comment inside the directive', '#/**/include "store.hpp"\n'],
     ['a macro that expands to the name', '#define HDR "store.hpp"\n#include HDR\n'],
     ['a stringized name', '#define STR(x) #x\n#include STR(store.hpp)\n'],
+    ['a macro that assembles the name', '#define HEADER(x) <x.hpp>\n#include HEADER(store)\n'],
+    ['a pasted name', '#define STR(x) #x\n#define H(x) STR(x.hpp)\n#include H(store)\n'],
+    ['a macro defined elsewhere', '#include "macros.hpp"\n#include HEADER(store)\n'],
+    ['a computed include behind a splice', '#inc\\\nlude HEADER(store)\n'],
     ['a spliced directive', '#include \\\n"store.hpp"\n'],
     ['a name split by a splice', '#include "sto\\\r\nre.hpp"\n'],
     ['a digraph directive', '%:include "store.hpp"\n'],
@@ -91,7 +95,7 @@ describe('tidyScope', () => {
     const sources = {
       'graph-lite/src/store.hpp': '',
       'graph-lite/src/csr.cpp': text,
-      'graph-lite/src/other.cpp': '#include <vector>\n',
+      'graph-lite/src/other.cpp': '#include <vector>\n#  include "csr.hpp"\n#import <a.h>\n',
     };
     expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], sources }).files).toEqual([
       'graph-lite/src/csr.cpp',

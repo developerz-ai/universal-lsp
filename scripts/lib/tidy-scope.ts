@@ -13,11 +13,12 @@
  *                generated header, a macro or a compile flag; the one-way
  *                dependency graph in affected.ts bounds the reach instead.
  *   mentioners   a private header changed: every file whose text contains its
- *                file name, transitively. Deliberately not an `#include`
- *                parser: a comment inside the directive, a line splice, a
- *                macro that expands to the name all defeat one, and each miss
- *                is a file silently not linted. A name in a comment
- *                over-selects; only a name assembled by token pasting escapes.
+ *                file name, transitively — plus every file with an `include`
+ *                that is not followed by a literal target, since a macro can
+ *                assemble any name. Deliberately not an `#include` parser: a
+ *                comment inside the directive, a line splice, a macro that
+ *                expands to the name all defeat one, and each miss is a file
+ *                silently not linted. A name in a comment over-selects.
  */
 import { posix } from 'node:path';
 
@@ -54,6 +55,13 @@ export interface TidyScopeInput {
   sources: Record<string, string>;
 }
 
+/**
+ * The word `include` (or `include_next`, `import`) with no literal target right
+ * after it: `#include HEADER(store)`, a comment before the target, and prose. The
+ * target could be any header, so such a file reaches every one of them.
+ */
+const COMPUTED_INCLUDE = /\b(?:include|include_next|import)\b(?!\s*["<])/;
+
 /** `headers` plus every scanned file that mentions one of them, transitively. */
 function mentioners(headers: string[], sources: Record<string, string>): Set<string> {
   // A backslash-newline may split a file name in two; the preprocessor joins it first.
@@ -65,7 +73,7 @@ function mentioners(headers: string[], sources: Record<string, string>): Set<str
   for (let header = frontier.pop(); header !== undefined; header = frontier.pop()) {
     const name = posix.basename(header);
     for (const [file, text] of texts) {
-      if (reached.has(file) || !text.includes(name)) continue;
+      if (reached.has(file) || !(text.includes(name) || COMPUTED_INCLUDE.test(text))) continue;
       reached.add(file);
       frontier.push(file);
     }

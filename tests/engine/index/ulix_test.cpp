@@ -1,0 +1,233 @@
+// The cache's building blocks as pure units: the ulix container, the byte
+// codec, FileFacts round trips, the Merkle tree and the in-repo marker.
+#include "../core/temp_dir.hpp"
+#include "analysis/extract/file_facts.hpp"
+#include "engine/cache/facts_codec.hpp"
+#include "engine/cache/marker.hpp"
+#include "engine/cache/merkle.hpp"
+#include "engine/cache/ulix.hpp"
+#include "engine/core/arena.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <fstream>
+#include <sstream>
+
+namespace ulsp::test {
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string read_all(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+void write_all(const fs::path& p, const std::string& s) {
+    std::ofstream(p, std::ios::binary | std::ios::trunc) << s;
+}
+
+fs::path two_sections(const TempDir& dir) {
+    cache::UlixWriter w;
+    w.add(1, "alpha");
+    w.add(7, std::string(1000, 'z'));
+    const fs::path p = dir.path() / "x.ulix";
+    cache::write_atomic(p, w.bytes());
+    return p;
+}
+
+TEST(EngineUlix, RoundTripsSectionsAligned) {
+    const TempDir dir;
+    const auto file = cache::UlixFile::open(two_sections(dir));
+    EXPECT_EQ(file.section(1), std::optional<std::string_view>("alpha"));
+    EXPECT_EQ(file.section(7).value_or("").size(), 1000U);
+    EXPECT_FALSE(file.section(2).has_value());
+    EXPECT_THROW(static_cast<void>(file.require(2, "TWO")), cache::CacheRejected);
+    EXPECT_EQ(file.size() % 8, 0U);
+}
+
+TEST(EngineUlix, RejectsEveryKindOfDamage) {
+    const TempDir dir;
+    const fs::path p = two_sections(dir);
+    const std::string good = read_all(p);
+    const auto expect_rejected = [&](const std::string& bytes, std::string_view why) {
+        write_all(p, bytes);
+        try {
+            static_cast<void>(cache::UlixFile::open(p));
+            ADD_FAILURE() << "accepted: " << why;
+        } catch (const cache::CacheRejected& e) {
+            EXPECT_NE(std::string(e.what()).find(why), std::string::npos) << e.what();
+        }
+    };
+    expect_rejected(good.substr(0, 40), "shorter than the header");
+    expect_rejected(good.substr(0, good.size() - 8), "truncated");
+    expect_rejected(good + "tail", "appended");
+    std::string magic = good;
+    magic[0] = 'X';
+    expect_rejected(magic, "bad magic");
+    std::string payload = good;
+    payload[payload.size() - 3] ^= 1;
+    expect_rejected(payload, "checksum mismatch");
+    std::string header = good;
+    header[12] ^= 1; // section count
+    expect_rejected(header, "header checksum");
+}
+
+TEST(EngineUlix, WriteAtomicLeavesTheOldFileOnACrash) {
+    const TempDir dir;
+    const fs::path p = dir.path() / "f";
+    cache::write_atomic(p, "old");
+    for (const std::string step : {"write", "write-half", "fsync", "rename"}) {
+        EXPECT_THROW(cache::write_atomic(p, "new bytes",
+                                         [&](std::string_view at) {
+                                             if (at == step) {
+                                                 throw std::runtime_error(step);
+                                             }
+                                         }),
+                     std::runtime_error);
+        EXPECT_EQ(read_all(p), "old") << step;
+    }
+    cache::write_atomic(p, "new");
+    EXPECT_EQ(read_all(p), "new");
+}
+
+TEST(EngineByteCodec, ReaderIsBoundsChecked) {
+    cache::ByteWriter w;
+    w.u32(7);
+    w.str("hello");
+    w.pods(std::vector<std::uint64_t>{1, 2, 3});
+    const std::string bytes = w.take();
+    cache::ByteReader r(bytes, "T");
+    EXPECT_EQ(r.u32(), 7U);
+    EXPECT_EQ(r.str(), "hello");
+    EXPECT_EQ(r.pods<std::uint64_t>(), (std::vector<std::uint64_t>{1, 2, 3}));
+    EXPECT_TRUE(r.done());
+    cache::ByteReader cut(std::string_view(bytes).substr(0, 9), "T");
+    cut.u32();
+    EXPECT_THROW(static_cast<void>(cut.str()), cache::CacheRejected);
+    cache::ByteReader huge("\xff\xff\xff\x7f", "T");
+    EXPECT_THROW(static_cast<void>(huge.pods<std::uint64_t>()), cache::CacheRejected);
+}
+
+TEST(EngineFactsCodec, RoundTripsRealFacts) {
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* ts = registry.find("typescript");
+    ASSERT_NE(ts, nullptr);
+    const std::string text =
+        "/** Doc. */\nexport class A { run(x: number) { return helper(x); } }\n"
+        "import { helper } from './h';\n";
+    const core::ArenaScope scope;
+    auto facts = analysis::extract::extract_file_facts(
+        *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    indexer::Extracted ex;
+    ex.key = analysis::extract::facts_key(*ts, text);
+    ex.facts = std::move(facts).value();
+    for (std::size_t i = 0; i < ex.facts.defs.size(); ++i) {
+        ex.digests.push_back({"doc " + std::to_string(i), i, i * 2});
+    }
+    cache::ByteWriter w;
+    cache::encode_extracted(w, ex);
+    const std::string bytes = w.take();
+    cache::ByteReader r(bytes, "EXTRACTED");
+    const auto back = cache::decode_extracted(r);
+    EXPECT_TRUE(r.done());
+    EXPECT_EQ(back->key, ex.key);
+    EXPECT_EQ(back->digests, ex.digests);
+    EXPECT_EQ(back->facts.strings, ex.facts.strings);
+    EXPECT_EQ(back->facts.defs.size(), ex.facts.defs.size());
+    EXPECT_EQ(back->facts.refs.size(), ex.facts.refs.size());
+    EXPECT_EQ(back->facts.imports.size(), ex.facts.imports.size());
+    for (std::size_t i = 0; i < ex.facts.defs.size(); ++i) {
+        EXPECT_EQ(back->facts.str(back->facts.defs.qualified_name[i]),
+                  ex.facts.str(ex.facts.defs.qualified_name[i]));
+        EXPECT_EQ(back->facts.defs.range[i].bytes, ex.facts.defs.range[i].bytes);
+    }
+    // Every truncation is rejected, never a short read.
+    for (std::size_t cut = 0; cut < bytes.size(); cut += 7) {
+        cache::ByteReader t(std::string_view(bytes).substr(0, cut), "EXTRACTED");
+        EXPECT_THROW(static_cast<void>(cache::decode_extracted(t)), cache::CacheRejected) << cut;
+    }
+}
+
+TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
+    // A column the codec forgets decodes empty, and the resolver indexes past it.
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* rust = registry.find("rust");
+    ASSERT_NE(rust, nullptr);
+    const std::string text = "fn main() { let s = String::new(); s.len(); }\n";
+    const core::ArenaScope scope;
+    auto facts = analysis::extract::extract_file_facts(
+        *rust, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    indexer::Extracted ex;
+    ex.key = analysis::extract::facts_key(*rust, text);
+    ex.facts = std::move(facts).value();
+    const auto& refs = ex.facts.refs;
+    ASSERT_EQ(refs.receiver_is_path.size(), refs.size());
+    ASSERT_NE(std::count(refs.receiver_is_path.begin(), refs.receiver_is_path.end(), 1), 0);
+    ex.digests.resize(ex.facts.defs.size());
+    cache::ByteWriter w;
+    cache::encode_extracted(w, ex);
+    const std::string bytes = w.take();
+    cache::ByteReader r(bytes, "EXTRACTED");
+    const auto back = cache::decode_extracted(r);
+    EXPECT_TRUE(r.done());
+    EXPECT_EQ(back->facts.refs.context, refs.context);
+    EXPECT_EQ(back->facts.refs.enclosing, refs.enclosing);
+    EXPECT_EQ(back->facts.refs.receiver_is_path, refs.receiver_is_path);
+}
+
+core::Hash128 h(std::uint64_t v) {
+    return {v, v};
+}
+
+TEST(EngineMerkle, EqualTreesShareARootAndDiffWalksOnlyWhatDiffers) {
+    std::vector<cache::MerkleLeaf> leaves;
+    for (int d = 0; d < 20; ++d) {
+        for (int f = 0; f < 5; ++f) {
+            leaves.push_back(
+                {"dir" + std::to_string(d) + "/f" + std::to_string(f) + ".ts",
+                 h((static_cast<std::uint64_t>(d) * 10) + static_cast<std::uint64_t>(f))});
+        }
+    }
+    const auto a = cache::MerkleTree::build(leaves);
+    EXPECT_EQ(a.root(), cache::MerkleTree::build(leaves).root());
+    leaves[7].hash = h(999);                    // dir1/f2.ts modified
+    leaves.push_back({"dir3/new.ts", h(1000)}); // added
+    leaves.erase(leaves.begin() + 50);          // dir10/f0.ts removed
+    const auto b = cache::MerkleTree::build(leaves);
+    EXPECT_NE(a.root(), b.root());
+    const auto [changed, compared] = cache::MerkleTree::diff(a, b);
+    EXPECT_EQ(changed, (std::vector<std::string>{"dir1/f2.ts", "dir10/f0.ts", "dir3/new.ts"}));
+    EXPECT_LE(compared, 4U); // the root and the three dirty directories, not all twenty
+    EXPECT_TRUE(cache::MerkleTree::diff(a, a).first.empty());
+    const auto restored = cache::MerkleTree::from_entries({b.entries().begin(), b.entries().end()});
+    EXPECT_EQ(restored.root(), b.root());
+    EXPECT_THROW(cache::MerkleTree::build({{"a", h(1)}, {"a", h(2)}}), core::InvariantError);
+}
+
+TEST(EngineMarker, RoundTripsAndIgnoresItself) {
+    const TempDir dir;
+    EXPECT_FALSE(cache::usable(cache::read_marker(dir.path())));
+    EXPECT_NE(cache::read_marker(dir.path()).problem.find("ulsp init"), std::string::npos);
+    const cache::Marker m{cache::marker_format, "1.2.3", "/c", 9, true};
+    cache::write_marker(dir.path(), m);
+    const auto read = cache::read_marker(dir.path());
+    ASSERT_TRUE(read.marker.has_value());
+    EXPECT_EQ(read.marker, std::optional<cache::Marker>(m));
+    EXPECT_TRUE(cache::usable(read));
+    EXPECT_EQ(read_all(dir.path() / ".ulsp" / ".gitignore"), "*\n");
+    write_all(cache::marker_path(dir.path()), "{\"format\":1,\"engine_version\":\"1\","
+                                              "\"cache_dir\":\"/c\",\"epoch\":1,\"complete\":false,"
+                                              "\"future_field\":[1]}");
+    const auto incomplete = cache::read_marker(dir.path());
+    ASSERT_TRUE(incomplete.marker.has_value()); // unknown fields are ignored
+    EXPECT_FALSE(cache::usable(incomplete));
+    write_all(cache::marker_path(dir.path()), "{not json");
+    EXPECT_FALSE(cache::read_marker(dir.path()).marker.has_value());
+}
+
+} // namespace
+} // namespace ulsp::test

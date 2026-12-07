@@ -61,8 +61,13 @@ public:
 
     /// Throws `ConfigError` for an invalid `ulsp.toml` or a broken `.git`
     /// file, `IoError` when the root cannot be opened.
+    ///
+    /// `seed`: the table as last persisted (engine cache warm start). The
+    /// opening walk then stats against it, rehashes only files whose stat
+    /// moved, and epoch 1 lists exactly what changed since the checkpoint.
     Workspace(const std::filesystem::path& root, core::BackgroundPool& pool,
-              const core::Clock& clock, std::unique_ptr<watch::Watcher> watcher, GitEnv git_env);
+              const core::Clock& clock, std::unique_ptr<watch::Watcher> watcher, GitEnv git_env,
+              FileTable seed = {});
 
     /// Waits up to `max_wait` (less when a batch falls due sooner) for watcher
     /// events, then commits the batch if its debounce window has closed.

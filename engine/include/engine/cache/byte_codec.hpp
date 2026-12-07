@@ -1,0 +1,150 @@
+// Little-endian, length-prefixed binary encoding for the engine cache's
+// sections. The reader is bounds-checked on every read: a truncated or
+// garbled section is a `CacheRejected` naming the section and offset, never
+// a read past the end.
+#ifndef ULSP_ENGINE_CACHE_BYTE_CODEC_HPP
+#define ULSP_ENGINE_CACHE_BYTE_CODEC_HPP
+
+#include "engine/core/error.hpp"
+
+#include <bit>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+namespace ulsp::cache {
+
+static_assert(std::endian::native == std::endian::little,
+              "the cache is written little-endian by memcpy; add byte swapping for this target");
+
+/// A cache file this binary will not use: corrupt, truncated, from another
+/// format or root. Always recoverable — the index is rebuilt from source.
+class CacheRejected final : public core::IoError {
+public:
+    CacheRejected(std::string seam, std::string problem)
+        : core::IoError(std::move(seam), std::move(problem),
+                        "nothing to do: the index is discarded and rebuilt from source") {}
+};
+
+class ByteWriter {
+public:
+    template <class T>
+        requires std::is_trivially_copyable_v<T>
+    void pod(const T& value) {
+        const auto at = out_.size();
+        out_.resize(at + sizeof(T));
+        std::memcpy(out_.data() + at, &value, sizeof(T));
+    }
+
+    void u8(std::uint8_t v) { pod(v); }
+
+    void u32(std::uint32_t v) { pod(v); }
+
+    void u64(std::uint64_t v) { pod(v); }
+
+    void str(std::string_view s) {
+        u32(static_cast<std::uint32_t>(s.size()));
+        out_.append(s);
+    }
+
+    template <class T>
+        requires std::is_trivially_copyable_v<T>
+    void pods(const std::vector<T>& values) {
+        u32(static_cast<std::uint32_t>(values.size()));
+        const auto at = out_.size();
+        out_.resize(at + values.size() * sizeof(T));
+        if (!values.empty()) {
+            std::memcpy(out_.data() + at, values.data(), values.size() * sizeof(T));
+        }
+    }
+
+    std::string take() { return std::move(out_); }
+
+    std::size_t size() const noexcept { return out_.size(); }
+
+private:
+    std::string out_;
+};
+
+class ByteReader {
+public:
+    ByteReader(std::string_view bytes, std::string section)
+        : bytes_(bytes), section_(std::move(section)) {}
+
+    template <class T>
+        requires std::is_trivially_copyable_v<T>
+    T pod() {
+        need(sizeof(T));
+        T value;
+        std::memcpy(&value, bytes_.data() + at_, sizeof(T));
+        at_ += sizeof(T);
+        return value;
+    }
+
+    std::uint8_t u8() { return pod<std::uint8_t>(); }
+
+    std::uint32_t u32() { return pod<std::uint32_t>(); }
+
+    std::uint64_t u64() { return pod<std::uint64_t>(); }
+
+    std::string_view str() {
+        const std::uint32_t n = u32();
+        need(n);
+        const auto out = bytes_.substr(at_, n);
+        at_ += n;
+        return out;
+    }
+
+    template <class T>
+        requires std::is_trivially_copyable_v<T>
+    std::vector<T> pods() {
+        const std::uint32_t n = u32();
+        need(std::uint64_t{n} * sizeof(T));
+        std::vector<T> out(n);
+        if (n != 0) {
+            std::memcpy(out.data(), bytes_.data() + at_, n * sizeof(T));
+        }
+        at_ += n * sizeof(T);
+        return out;
+    }
+
+    /// A count that must fit in what is left, `min_bytes` per element.
+    std::uint32_t count(std::size_t min_bytes) {
+        const std::uint32_t n = u32();
+        need(std::uint64_t{n} * min_bytes);
+        return n;
+    }
+
+    bool done() const noexcept { return at_ == bytes_.size(); }
+
+    /// The section must be fully consumed: trailing bytes mean a format mix-up.
+    void expect_done() const {
+        if (!done()) {
+            fail(std::to_string(bytes_.size() - at_) + " trailing bytes");
+        }
+    }
+
+    [[noreturn]] void fail(const std::string& problem) const {
+        throw CacheRejected("cache::ByteReader", "section " + section_ + " at byte " +
+                                                     std::to_string(at_) + ": " + problem);
+    }
+
+private:
+    void need(std::uint64_t n) const {
+        if (n > bytes_.size() - at_) {
+            fail("needs " + std::to_string(n) + " bytes, " + std::to_string(bytes_.size() - at_) +
+                 " left (truncated)");
+        }
+    }
+
+    std::string_view bytes_;
+    std::string section_;
+    std::size_t at_ = 0;
+};
+
+} // namespace ulsp::cache
+
+#endif // ULSP_ENGINE_CACHE_BYTE_CODEC_HPP

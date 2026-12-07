@@ -71,6 +71,43 @@ std::vector<ContentRead> read_contents(const std::filesystem::path& root,
     return out;
 }
 
+FileTable FileTable::restore(std::vector<StoredFile> rows) {
+    FileTable table;
+    for (StoredFile& row : rows) {
+        if ((row.flags & file_deleted) != 0 || table.index_.contains(row.path)) {
+            throw core::InvariantError("workspace::FileTable::restore",
+                                       "row '" + row.path + "' is a tombstone or a duplicate",
+                                       "persist FileTable::stored(), which holds live rows once");
+        }
+        const core::FileId id(static_cast<std::uint32_t>(table.paths_.size()));
+        table.paths_.emplace_back();
+        table.stats_.emplace_back();
+        table.hashes_.emplace_back();
+        table.verified_ns_.emplace_back();
+        table.language_.emplace_back();
+        table.flags_.emplace_back();
+        table.index_.emplace(row.path, id);
+        table.store(id,
+                    ObservedFile{std::move(row.path), row.stat, Content{row.hash, false}, row.flags,
+                                 row.language},
+                    row.verified_ns);
+    }
+    return table;
+}
+
+std::vector<StoredFile> FileTable::stored() const {
+    std::vector<StoredFile> out;
+    out.reserve(index_.size());
+    for (const auto& [path, id] : index_) {
+        const std::size_t row = id.value();
+        out.push_back({path, stats_[row], hashes_[row], verified_ns_[row], flags_[row],
+                       languages_[language_[row]]});
+    }
+    std::sort(out.begin(), out.end(),
+              [](const StoredFile& a, const StoredFile& b) { return a.path < b.path; });
+    return out;
+}
+
 std::optional<core::FileId> FileTable::find(std::string_view path) const {
     const auto it = index_.find(path);
     return it == index_.end() ? std::nullopt : std::optional<core::FileId>(it->second);

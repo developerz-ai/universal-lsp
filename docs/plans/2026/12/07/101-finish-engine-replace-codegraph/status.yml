@@ -45,9 +45,19 @@ slices:
       percent: 80,
       evidence: "feat/resolution-search: SoA symbol table, interval index, trigram+segment-head, prefix, fuzzy DP + typo, query parser, BM25, scoring, PageRank job (own CSR until graph_lite_pagerank). queries.tsv 42/42 top-3. 1M synthetic symbols, RelWithDebInfo, 16 cores under load: exact ranked p99 0.26 ms, fragment p99 4.6 ms, typo p99 3.7 ms. Open: text_scan, front-coding",
     }
-  - { file: 12-engine-cache.md, status: not_started, percent: 0 }
+  - {
+      file: 12-engine-cache.md,
+      status: in_progress,
+      percent: 70,
+      evidence: "feat/indexer-cache-cli: WorkspaceIndex (engine/src/index) + ulix container, Merkle, atomic checkpoint (crash at every step tested), lazy warm start, per-language invalidation, snapshot export, worktree/snapshot overlay. dz corpus (developerz.ai, 22.6k files, 365k symbols, clang -O2, 16 cores under load): cold init 9.7 s, no-op sync 0.05-0.18 s, warm first answer 2.3-2.7 s (graph_lite_load v1 = 1.6 s of it), cache 377 MB. Open: postings/search not persisted, single save p50 537 ms (snapshot rebuilt O(N)), edit-sync re-resolves everything (12 s), RSS 2-3 GB",
+    }
   - { file: 13-mcp-server.md, status: not_started, percent: 0 }
-  - { file: 14-cli.md, status: not_started, percent: 0 }
+  - {
+      file: 14-cli.md,
+      status: in_progress,
+      percent: 75,
+      evidence: "feat/indexer-cache-cli: init, sync, index --rebuild, index snapshot, status --strict, settle, search, symbol, relations, impact (--diff), path, affected (--stdin/--diff), cycles, doctor; exit-code table + --json envelope tested; dz contract 4-8 in tests/engine/dz_contract. Open: explore/map/sg/check-layers/install/bench, --git-range (needs a git spawn: pipe git diff instead), doc-example replay in CI",
+    }
   - { file: 15-lsp-surface.md, status: not_started, percent: 0 }
   - { file: 16-daemon-shim.md, status: not_started, percent: 0 }
   - {

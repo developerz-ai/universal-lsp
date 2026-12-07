@@ -90,3 +90,37 @@ execute_process(
             -P "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake"
     COMMAND_ERROR_IS_FATAL ANY)
 target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
+
+# ulsp_index — the integration core over engine + analysis: the per-workspace
+# indexer (index/), its persistent cache (cache/), the answer renderers MCP
+# and the CLI share (render/) and the batch CLI verbs (cli/). A library of its
+# own because analysis already depends on ulsp_engine: this is where the two
+# meet, and the `ulsp` binary links it.
+add_library(ulsp_index
+    src/cache/checkpoint.cpp
+    src/cache/facts_codec.cpp
+    src/cache/location.cpp
+    src/cache/marker.cpp
+    src/cache/merkle.cpp
+    src/cache/overlay.cpp
+    src/cache/snapshot_export.cpp
+    src/cache/ulix.cpp
+    src/cli/args.cpp
+    src/cli/cli.cpp
+    src/cli/session.cpp
+    src/cli/verbs_doctor.cpp
+    src/cli/verbs_index.cpp
+    src/cli/verbs_query.cpp
+    src/index/extract_job.cpp
+    src/index/impact.cpp
+    src/index/index_snapshot.cpp
+    src/index/live_index.cpp
+    src/index/queries.cpp
+    src/index/query_graph.cpp
+    src/index/workspace_index.cpp
+    src/render/answers.cpp)
+add_library(ulsp::index ALIAS ulsp_index)
+target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_index
+    PUBLIC  ulsp::engine ulsp::analysis
+    PRIVATE ulsp_warnings ulsp_sanitizers)

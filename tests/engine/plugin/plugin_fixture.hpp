@@ -13,8 +13,12 @@
 
 namespace ulsp::test {
 
+/// The grammars the binary ships (analysis::grammars(); engine tests do not link
+/// analysis): what every official plugin under plugins/ is loaded against.
 inline plugin::LoadOptions options(plugin::Budget budget = {}) {
-    return {.budget = budget, .official_grammars = {"json", "lua"}};
+    return {.budget = budget,
+            .official_grammars = {"bash", "c", "cpp", "go", "java", "javascript", "json", "lua",
+                                  "markdown", "python", "ruby", "rust", "tsx", "typescript"}};
 }
 
 /// A valid manifest for `name` serving `.<name>` files, plus `extra` fields.

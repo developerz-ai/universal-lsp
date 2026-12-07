@@ -1,7 +1,6 @@
-// What a language contributes to extraction beyond its grammar's tags.scm.
-// Today the built-in table (builtin_rules*.cpp) fills these; the Lua plugin
-// layer will build the same struct from a plugin's rule tables, so nothing in
-// extraction knows where a rule came from.
+// What a language contributes to extraction. The language's plugin fills it
+// (rules_from_plugin.hpp), so nothing in extraction knows where a rule came
+// from.
 //
 // Query capture vocabulary, shared by tags.scm and `facts_query`:
 //   @definition.<kind> + @name [+ @doc] [+ @qualifier]
@@ -12,10 +11,11 @@
 //                                         aliases: class, implementation, send
 //   @import + @import.source + @import.name   one statement, its spec, bound names
 //   @test | @test.suite [+ @name]         a test or a test group
-//   @literal.<label>                      a plugin-declared string worth linking
-// Captures starting with `_` are predicate helpers. A `definition.` or
-// `reference.` capture with an unknown suffix is a ConfigError when the
-// language is first used.
+//   @literal.<kind>                       a string worth linking; kind: one of
+//                                         plugin::literal_kind_names
+// Captures starting with `_` are predicate helpers. A `definition.`,
+// `reference.` or `literal.` capture with an unknown suffix is a ConfigError
+// when the language is first used.
 #ifndef ULSP_ANALYSIS_EXTRACT_RULES_HPP
 #define ULSP_ANALYSIS_EXTRACT_RULES_HPP
 
@@ -60,9 +60,12 @@ enum class NameVisibility : std::uint8_t {
 };
 
 struct ExtractionRules {
+    /// Definitions and references; empty: the grammar's own tags.scm.
+    std::string tags_query;
     /// Extra patterns in the vocabulary above, run after tags.scm.
     std::string facts_query;
-    /// A locals query; when present, backs `#is-not? local` in tags and facts.
+    /// A locals query; backs `#is? local` / `#is-not? local` in tags and facts,
+    /// and runs only when one of them uses it.
     std::string locals_query;
     /// An injections query; regions in a registered language are extracted too.
     std::string injections_query;
@@ -75,9 +78,6 @@ struct ExtractionRules {
     NameVisibility name_visibility = NameVisibility::none;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };
-
-/// The built-in rules for `language_id`; empty rules for a language without any.
-const ExtractionRules& builtin_rules(std::string_view language_id);
 
 } // namespace ulsp::analysis::extract
 

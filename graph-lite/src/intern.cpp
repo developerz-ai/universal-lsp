@@ -69,6 +69,28 @@ uint64_t KeyTable::memory_bytes() const noexcept {
     return bytes + index_.memory_bytes();
 }
 
+StringPool::StringPool(const StringPool& other)
+    : free_(other.free_), bytes_(other.bytes_), index_(other.index_) {
+    free_.reserve(other.free_.capacity()); // release() relies on the capacity
+    entries_.reserve(other.entries_.size());
+    for (const Entry& entry : other.entries_) {
+        Entry copy{nullptr, entry.hash, entry.length, entry.refs};
+        if (entry.text) {
+            copy.text = std::make_unique<char[]>(entry.length + 1);
+            std::memcpy(copy.text.get(), entry.text.get(), entry.length + 1);
+        }
+        entries_.push_back(std::move(copy));
+    }
+}
+
+StringPool& StringPool::operator=(const StringPool& other) {
+    if (this != &other) {
+        StringPool copy(other);
+        *this = std::move(copy);
+    }
+    return *this;
+}
+
 uint64_t StringPool::acquire(const char* text) {
     size_t length = 0;
     const uint64_t hash = hash_text(text, &length);

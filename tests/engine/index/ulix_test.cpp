@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 
@@ -139,9 +140,6 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     EXPECT_EQ(back->facts.defs.size(), ex.facts.defs.size());
     EXPECT_EQ(back->facts.refs.size(), ex.facts.refs.size());
     EXPECT_EQ(back->facts.imports.size(), ex.facts.imports.size());
-    // Every refs column the resolver indexes by ref id must come back whole.
-    EXPECT_EQ(back->facts.refs.enclosing, ex.facts.refs.enclosing);
-    EXPECT_EQ(back->facts.refs.receiver_is_path, ex.facts.refs.receiver_is_path);
     for (std::size_t i = 0; i < ex.facts.defs.size(); ++i) {
         EXPECT_EQ(back->facts.str(back->facts.defs.qualified_name[i]),
                   ex.facts.str(ex.facts.defs.qualified_name[i]));
@@ -152,6 +150,33 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         cache::ByteReader t(std::string_view(bytes).substr(0, cut), "EXTRACTED");
         EXPECT_THROW(static_cast<void>(cache::decode_extracted(t)), cache::CacheRejected) << cut;
     }
+}
+
+TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
+    // A column the codec forgets decodes empty, and the resolver indexes past it.
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* rust = registry.find("rust");
+    ASSERT_NE(rust, nullptr);
+    const std::string text = "fn main() { let s = String::new(); s.len(); }\n";
+    const core::ArenaScope scope;
+    auto facts = analysis::extract::extract_file_facts(
+        *rust, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    indexer::Extracted ex;
+    ex.key = analysis::extract::facts_key(*rust, text);
+    ex.facts = std::move(facts).value();
+    const auto& refs = ex.facts.refs;
+    ASSERT_EQ(refs.receiver_is_path.size(), refs.size());
+    ASSERT_NE(std::count(refs.receiver_is_path.begin(), refs.receiver_is_path.end(), 1), 0);
+    ex.digests.resize(ex.facts.defs.size());
+    cache::ByteWriter w;
+    cache::encode_extracted(w, ex);
+    const std::string bytes = w.take();
+    cache::ByteReader r(bytes, "EXTRACTED");
+    const auto back = cache::decode_extracted(r);
+    EXPECT_TRUE(r.done());
+    EXPECT_EQ(back->facts.refs.context, refs.context);
+    EXPECT_EQ(back->facts.refs.enclosing, refs.enclosing);
+    EXPECT_EQ(back->facts.refs.receiver_is_path, refs.receiver_is_path);
 }
 
 core::Hash128 h(std::uint64_t v) {

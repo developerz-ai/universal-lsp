@@ -10,6 +10,33 @@ ulsp_add_test(graph_lite_store_test
     SOURCES store_test.cpp
     LINK    graph-lite::graph-lite)
 
+# CSR base + overlay internals: a shadow model compared after every operation,
+# forced compaction, the rank bitmap, and every builder under allocation
+# refusal. Links a static build of the library's own sources, because the
+# shared library exports only the C header and these tests read the segments.
+get_target_property(graph_lite_internal_sources graph-lite SOURCES)
+list(TRANSFORM graph_lite_internal_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-lite/")
+add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
+target_include_directories(graph_lite_internal PUBLIC
+    ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
+target_compile_definitions(graph_lite_internal PUBLIC GRAPH_LITE_BUILD PRIVATE
+    GRAPH_LITE_BINARY_VERSION_MAJOR=0 GRAPH_LITE_BINARY_VERSION_MINOR=1
+    GRAPH_LITE_BINARY_VERSION_PATCH=0 GRAPH_LITE_BINARY_VERSION_STRING="0.1.0")
+target_link_libraries(graph_lite_internal PRIVATE ulsp_warnings ulsp_sanitizers)
+if(WIN32)
+    target_link_libraries(graph_lite_internal PRIVATE advapi32 ntdll)
+endif()
+ulsp_add_test(graph_lite_store_csr_test
+    SOURCES store_csr_test.cpp store_csr_builders_test.cpp
+    LINK    graph_lite_internal)
+
+# Complexity bounds asserted as counts (probes, records, allocated bytes):
+# chosen hash keys, overlay records, live degree, delete-only reclamation, walk
+# working sets, and property churn.
+ulsp_add_test(graph_lite_store_bounds_test
+    SOURCES store_bounds_test.cpp properties_bounds_test.cpp
+    LINK    graph_lite_internal)
+
 # Allocation-failure suite: a refusal at any allocation point of a mutating
 # entry point surfaces as a status code (OOM from create), never as an
 # exception escaping the C boundary.

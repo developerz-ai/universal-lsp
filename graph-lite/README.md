@@ -10,7 +10,8 @@ on top; nobody else has to care that the implementation is C++.
 
 > **v0.1.0 — work in progress.** The node/edge model ships behind the C ABI as an
 > in-memory store: contiguous forward and reverse adjacency, stable ids that are
-> never reused, tags and typed properties. Native BFS/DFS traversal ships with
+> never reused, tags and typed properties. The CSR base + overlay store on the
+> main line is unreleased (next minor). Native BFS/DFS traversal ships with
 > forward/reverse directions, tag filters, limits, and partial-result status.
 > Direction-aware filtered any-path and unweighted shortest-path queries also
 > ship through the C ABI. Persistence v1 ships: pinned byte layout, verified checksums,
@@ -112,8 +113,9 @@ Find any admissible path or an unweighted shortest path in either direction with
 the same tag filters. Paths use caller-owned node-id buffers; `NO_PATH` distinguishes
 unreachable live endpoints from a successful one-node path.
 
-Storage is dense records with per-node contiguous runs in flat forward and reverse
-pools, cache-friendly to traverse without making persistence layout a promise.
+Storage is a frozen CSR base segment in both directions plus a mutable overlay,
+folded together by compaction; removal is a tombstone bit, so ids never move.
+Cache-friendly to traverse, without making persistence layout a promise.
 
 ## What it deliberately is not
 

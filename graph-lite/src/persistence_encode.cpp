@@ -44,29 +44,25 @@ struct PropertyRecord {
 std::vector<PropertyRecord> collect_properties(const graph_lite_graph& graph) {
     std::vector<PropertyRecord> records;
     for (unsigned kind = 0; kind < 2; ++kind) {
-        const graph_lite_kind owner_kind = kind == 0 ? GRAPH_LITE_NODE : GRAPH_LITE_EDGE;
-        for (const auto& [owner, properties] : graph.properties(owner_kind)) {
-            for (const auto& property : properties) {
-                PropertyRecord record;
-                record.owner_kind = static_cast<unsigned char>(kind);
-                record.owner_id = owner;
-                record.key = property.first;
-                if (const auto* num = std::get_if<int64_t>(&property.second)) {
-                    record.value_kind = 0;
-                    record.integer = static_cast<uint64_t>(*num);
-                } else if (const auto* real = std::get_if<double>(&property.second)) {
-                    record.value_kind = 1;
-                    std::memcpy(&record.integer, real, sizeof(record.integer));
-                } else if (const auto* flag = std::get_if<bool>(&property.second)) {
-                    record.value_kind = 2;
-                    record.integer = *flag ? 1 : 0;
-                } else {
-                    record.value_kind = 3;
-                    record.text = std::get<std::string>(property.second);
-                }
-                records.push_back(std::move(record));
-            }
-        }
+        const auto owner_kind = static_cast<graph_lite_kind>(kind);
+        graph.properties.for_each(kind, [&](uint32_t owner, const std::string& key, Cell cell) {
+            const Store& store = graph.store;
+            const bool live =
+                owner_kind == GRAPH_LITE_NODE ? store.node_live(owner) : store.edge_live(owner);
+            if (!live)
+                return; // tombstoned owner; compaction has not reclaimed it yet
+            PropertyRecord record;
+            record.owner_kind = static_cast<unsigned char>(kind);
+            record.owner_id =
+                owner_kind == GRAPH_LITE_NODE ? store.node_id_at(owner) : store.edge_id_at(owner);
+            record.key = key;
+            record.value_kind = cell.kind;
+            if (cell.kind == GRAPH_LITE_VALUE_STRING)
+                record.text = graph.properties.text(cell.payload);
+            else
+                record.integer = cell.payload; // int64 / double bits, bool as 0 or 1
+            records.push_back(std::move(record));
+        });
     }
     std::sort(records.begin(), records.end(), [](const PropertyRecord& a, const PropertyRecord& b) {
         if (a.owner_kind != b.owner_kind)

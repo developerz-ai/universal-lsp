@@ -39,10 +39,6 @@ ref write _ @40:2-40:3 in=TestPort
 ref call port @40:6-40:10 in=TestPort
 bind ID: int in=User
 bind Name: string in=User
-bind p: Getenv in=port
-bind r: Default in=Routes
-bind _: port in=TestPort
-bind _: port in=TestPort
 import "net/http" @4:2-4:12
 import "os" @5:2-5:6
 import "github.com/gin-gonic/gin" @7:2-7:28

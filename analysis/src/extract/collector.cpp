@@ -80,11 +80,35 @@ bool class_like(DefKind kind) {
            kind == DefKind::module;
 }
 
+// The constructor-shaped initializers each language has beyond `new Foo(`.
+// Unlisted shapes bind nothing: Go's `Foo(x)` is a conversion or an exported
+// function, Rust's `Foo(x)` may be an enum variant (`Some(x)`), a C++
+// `Foo(x)` may be a function in a CamelCase codebase.
+ConstructionSyntax construction_syntax(std::string_view language) {
+    if (language == "python") {
+        return {.type_call = true};
+    }
+    if (language == "go") {
+        return {.literal = true, .any_case_literal = true};
+    }
+    if (language == "rust") {
+        return {.literal = true, .new_method = true};
+    }
+    if (language == "cpp") {
+        return {.literal = true};
+    }
+    if (language == "ruby" || language == "lua") {
+        return {.new_method = true};
+    }
+    return {};
+}
+
 // Lexical type bindings (lexical_hints.hpp) for every reference that has one.
 template <class Intern>
 void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
     const bool declarator_first =
         f.language == "java" || f.language == "c" || f.language == "cpp" || f.language == "c_sharp";
+    const auto construction = construction_syntax(f.language);
     auto add = [&](std::string_view name, std::string_view type, std::uint32_t scope) {
         // Inside a field or variable definition the binding IS that member:
         // it is visible where the member is, one level up.
@@ -93,7 +117,7 @@ void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
              f.defs.kind[scope] == DefKind::constant)) {
             scope = f.defs.parent[scope];
         }
-        if (!name.empty() && !type.empty() && name != type) {
+        if (!name.empty() && name != "_" && !type.empty() && name != type) {
             // Either view may point into f.strings, which interning the
             // other can reallocate: intern from copies.
             const std::string n(name);
@@ -118,7 +142,7 @@ void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
                 }
             }
             const auto name = f.str(f.refs.name[i]);
-            auto type = constructed_type_after(source, range.end);
+            auto type = constructed_type_after(source, range.end, construction);
             if (type.empty()) {
                 // `self.repo = repo`: the type of a parameter bound just before.
                 const auto from = assigned_ident_after(source, range.end);
@@ -141,9 +165,14 @@ void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
                 const auto at = source.rfind(receiver, range.begin);
                 start = at == std::string_view::npos ? start : static_cast<std::uint32_t>(at);
             }
-            const auto name = f.str(f.refs.name[i]);
-            const bool via_new = name == "new" && !receiver.empty() && receiver != "?";
-            add(assigned_name_before(source, start), via_new ? receiver : name, scope);
+            // The callee's name is not the type: the initializer has to be
+            // constructor-shaped, read by the same seam as a write's.
+            const auto lhs = assigned_name_before(source, start);
+            if (!lhs.empty()) {
+                const auto end = static_cast<std::uint32_t>(lhs.data() - source.data()) +
+                                 static_cast<std::uint32_t>(lhs.size());
+                add(lhs, constructed_type_after(source, end, construction), scope);
+            }
             break;
         }
         case RefContext::type: {
@@ -403,7 +432,9 @@ FileFacts Collector::finalize(std::string language) && {
         f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
         f.refs.range.push_back(range_of(r.name));
         f.refs.enclosing.push_back(stack.empty() ? kNone : stack.back());
-        f.refs.receiver.push_back(intern(receiver_before(source_, at, syntax)));
+        const auto receiver = receiver_before(source_, at, syntax);
+        f.refs.receiver.push_back(intern(receiver.text));
+        f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
     }
     bindings_into(f, source_, intern);
 

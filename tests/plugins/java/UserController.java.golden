@@ -35,7 +35,6 @@ ref decorate Test @26:6-26:10 in=UserController.showsAUser
 ref call show @28:9-28:13 in=UserController.showsAUser
 ref decorate ParameterizedTest @31:6-31:23 in=UserController.showsMany
 bind region: String in=UserController
-bind region: getenv in=UserController
 import "java.util.List" @3:1-3:23 names=List
 import "org.springframework.web.bind.annotation.GetMapping" @4:1-4:59 names=GetMapping
 test test "showsAUser" @26:5-29:6 def=UserController.showsAUser

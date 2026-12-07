@@ -35,7 +35,6 @@ ref call from @28:23-28:27 recv=supabase
 ref call select @28:40-28:46 recv=?
 ref call only @30:6-30:10 recv=test
 bind id: UserId in=UsersController.show
-bind rows: from
 import "@nestjs/common" @1:1-1:50 names=Controller,Get
 import "./repository" @2:1-2:48 names=Repository
 test test "shows a user" @30:1-30:36

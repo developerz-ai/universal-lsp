@@ -25,10 +25,6 @@ ref call match @23:5-23:10 recv=app
 ref call describe @25:1-25:9
 ref call it @26:3-26:5
 ref call render @27:7-27:13 recv=M
-bind lapis: require
-bind util: require
-bind app: Application
-bind app: Application
 import "lapis" @1:1-1:31 names=lapis
 import "app.util" @2:1-2:33 names=util
 test suite "render" @25:1-29:5

@@ -125,10 +125,10 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(defs.qualified_name) + v(defs.range) + v(defs.name_range) + v(defs.signature) +
            v(defs.doc) + v(defs.visibility) + v(defs.modifiers) + v(defs.parent) + v(defs.ordinal) +
            v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) + v(refs.receiver) +
-           v(imports.spec) + v(imports.range) + v(imports.first_bound) + v(imports.bound_count) +
-           v(imports.bound_names) + v(literals.label) + v(literals.value) + v(literals.range) +
-           v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) +
-           v(bindings.type) + v(bindings.scope);
+           v(refs.receiver_is_path) + v(imports.spec) + v(imports.range) + v(imports.first_bound) +
+           v(imports.bound_count) + v(imports.bound_names) + v(literals.label) + v(literals.value) +
+           v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
+           v(bindings.name) + v(bindings.type) + v(bindings.scope);
 }
 
 } // namespace ulsp::analysis::extract

@@ -45,9 +45,6 @@ ref call router @31:13-31:19 in=main
 ref decorate cfg @34:3-34:6
 ref call show_user @40:9-40:18 in=tests::shows_a_user
 bind name: String in=User
-bind port: var in=main
-bind build: env in=main
-bind _: router in=main
 import "axum::{routing::get, Router}" @1:1-1:34 names=get,Router
 import "std::env" @2:1-2:14 names=env
 import "super::*" @36:5-36:18
@@ -59,7 +56,6 @@ literal env_var "PORT" @29:25-29:31
 literal env_var "CARGO_PKG_VERSION" @30:22-30:41
 
 ## edges
-main.rs:User::new -calls_candidate[heuristic of 1]-> main.rs:User::new
 main.rs:User::new -instantiates[resolved]-> main.rs:User
 main.rs:main -calls[resolved]-> main.rs:router
 main.rs:show_user -calls[resolved]-> main.rs:User::new

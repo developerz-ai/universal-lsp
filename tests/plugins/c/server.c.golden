@@ -12,7 +12,7 @@ L25 main
 
 ## facts
 language c
-def type config @7:1-10:10 name@10:3-10:9 mods=const sig="typedef struct config {"
+def type config @7:1-10:10 name@10:3-10:9 sig="typedef struct config {"
   def class config.config @7:9-10:2 name@7:16-7:22 sig="struct config"
 def type mode @12:1-12:34 name@12:6-12:10 sig="enum mode"
 def function parse_port @14:1-16:2 name@14:12-14:22 mods=static sig="static int parse_port(const char* text)"
@@ -27,10 +27,7 @@ ref call getenv @21:25-21:31 in=load_config
 ref type config @26:5-26:11 in=main
 ref call load_config @26:16-26:27 in=main
 bind c: config in=load_config
-bind host: getenv in=load_config
-bind port: parse_port in=load_config
 bind c: config in=main
-bind c: load_config in=main
 import "server.h" @1:1-2:1
 import "stdlib.h" @3:1-4:1
 literal env_var "APP_HOST" @20:21-20:31

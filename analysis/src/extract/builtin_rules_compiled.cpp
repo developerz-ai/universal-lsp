@@ -122,6 +122,7 @@ ExtractionRules rust_rules() {
 (use_declaration argument: (scoped_use_list list: (use_list (identifier) @import.name))) @import
 (use_declaration
   argument: (scoped_use_list list: (use_list (scoped_identifier name: (identifier) @import.name)))) @import
+(call_expression function: (scoped_identifier name: (identifier) @name)) @reference.call
 (struct_expression name: (type_identifier) @name) @reference.instantiate
 (attribute_item (attribute (identifier) @name)) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write

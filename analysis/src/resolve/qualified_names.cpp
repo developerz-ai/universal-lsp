@@ -1,0 +1,62 @@
+#include "qualified_names.hpp"
+
+#include <algorithm>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+std::span<const NameEntry> find(const FlatMap<Sid, std::vector<NameEntry>>& map, Sid key) {
+    const auto it = map.find(key);
+    return it == map.end() ? std::span<const NameEntry>{} : std::span<const NameEntry>(it->second);
+}
+
+void erase_file(FlatMap<Sid, std::vector<NameEntry>>& map, Sid key, FileId file) {
+    const auto it = map.find(key);
+    if (it == map.end()) {
+        return;
+    }
+    std::erase_if(it->second, [file](const NameEntry& e) { return e.ref.file == file; });
+    if (it->second.empty()) {
+        map.erase(it);
+    }
+}
+
+} // namespace
+
+bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
+    for (auto p = facts.defs.parent[def]; p != extract::kNone; p = facts.defs.parent[p]) {
+        const auto k = facts.defs.kind[p];
+        if (k == extract::DefKind::function || k == extract::DefKind::method) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void QualifiedNames::add(FileId file, const FileRecord& record) {
+    for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
+        const NameEntry e{.ref = {file, d},
+                          .kind = record.facts.defs.kind[d],
+                          .family = record.family,
+                          .global = !nested_in_body(record.facts, d)};
+        names_[record.def_name[d]].push_back(e);
+        qnames_[record.def_qname[d]].push_back(e);
+    }
+}
+
+void QualifiedNames::remove(FileId file, const FileRecord& record) {
+    for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
+        erase_file(names_, record.def_name[d], file);
+        erase_file(qnames_, record.def_qname[d], file);
+    }
+}
+
+std::span<const NameEntry> QualifiedNames::by_name(Sid name) const {
+    return find(names_, name);
+}
+
+std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {
+    return find(qnames_, qname);
+}
+
+} // namespace ulsp::analysis::resolve

@@ -8,8 +8,8 @@ def class Circle @10:1-27:2 name@10:14-10:20 vis=public sig="public class Circle
   def method Circle.many @22:5-26:6 name@22:31-22:35 vis=public mods=static sig="public static List<Shape> many()"
 def class CircleTest @29:1-34:2 name@29:7-29:17 sig="class CircleTest"
   def method CircleTest.areaIsPositive @30:5-33:6 name@31:10-31:24 sig="@Test void areaIsPositive()"
-ref import List @3:18-3:22
-ref import ArrayList @4:18-4:27
+ref import List @3:18-3:22 recv=util
+ref import ArrayList @4:18-4:27 recv=util
 ref inherit Base @10:29-10:33 in=Circle
 ref inherit Shape @10:45-10:50 in=Circle
 ref decorate Override @17:6-17:14 in=Circle.area
@@ -18,12 +18,13 @@ ref type Shape @22:24-22:29 in=Circle.many
 ref type List @23:9-23:13 in=Circle.many
 ref type Shape @23:14-23:19 in=Circle.many
 ref type ArrayList @23:31-23:40 in=Circle.many
-ref call add @24:13-24:16 in=Circle.many
+ref call add @24:13-24:16 in=Circle.many recv=out
 ref instantiate Circle @24:21-24:27 in=Circle.many
 ref decorate Test @30:6-30:10 in=CircleTest.areaIsPositive
 ref call assertTrue @32:9-32:19 in=CircleTest.areaIsPositive
 ref instantiate Circle @32:24-32:30 in=CircleTest.areaIsPositive
-ref call area @32:36-32:40 in=CircleTest.areaIsPositive
+ref call area @32:36-32:40 in=CircleTest.areaIsPositive recv=Circle
+bind out: List in=Circle.many
 import "java.util.List" @3:1-3:23 names=List
 import "java.util.ArrayList" @4:1-4:28 names=ArrayList
 test test "areaIsPositive" @30:5-33:6 def=CircleTest.areaIsPositive

@@ -96,6 +96,17 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (f.refs.enclosing[i] != kNone) {
             out += " in=" + std::string(f.str(d.qualified_name[f.refs.enclosing[i]]));
         }
+        if (f.refs.receiver[i].length != 0) {
+            out += " recv=" + std::string(f.str(f.refs.receiver[i]));
+        }
+        out += '\n';
+    }
+    for (std::size_t i = 0; i < f.bindings.size(); ++i) {
+        out += "bind " + std::string(f.str(f.bindings.name[i])) + ": " +
+               std::string(f.str(f.bindings.type[i]));
+        if (f.bindings.scope[i] != kNone) {
+            out += " in=" + std::string(f.str(d.qualified_name[f.bindings.scope[i]]));
+        }
         out += '\n';
     }
     const auto& im = f.imports;

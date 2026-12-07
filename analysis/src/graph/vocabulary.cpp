@@ -1,0 +1,181 @@
+#include "analysis/graph/vocabulary.hpp"
+
+#include "engine/core/error.hpp"
+
+#include <array>
+#include <string>
+
+namespace ulsp::analysis::graph {
+namespace {
+
+// Node tags live in [kNodeBase, kNodeBase + 256), edge tags in
+// [kEdgeBase, kEdgeBase + 256): a node tag can never be mistaken for an edge
+// tag when a graph is inspected by hand, and 0 stays unused.
+constexpr std::uint64_t kNodeBase = 0x100;
+constexpr std::uint64_t kEdgeBase = 0x200;
+
+constexpr std::array kNodeNames{
+    std::string_view{"file"},        std::string_view{"module"},   std::string_view{"namespace"},
+    std::string_view{"class"},       std::string_view{"struct"},   std::string_view{"interface"},
+    std::string_view{"trait"},       std::string_view{"enum"},     std::string_view{"enum_member"},
+    std::string_view{"function"},    std::string_view{"method"},   std::string_view{"field"},
+    std::string_view{"property"},    std::string_view{"constant"}, std::string_view{"variable"},
+    std::string_view{"type_alias"},  std::string_view{"route"},    std::string_view{"test"},
+    std::string_view{"doc_section"}, std::string_view{"type"},     std::string_view{"macro"},
+};
+static_assert(kNodeNames.size() == static_cast<std::size_t>(NodeKind::macro) + 1);
+
+constexpr std::array kEdgeNames{
+    std::string_view{"contains"},
+    std::string_view{"calls"},
+    std::string_view{"calls_candidate"},
+    std::string_view{"references"},
+    std::string_view{"references_candidate"},
+    std::string_view{"reads"},
+    std::string_view{"reads_candidate"},
+    std::string_view{"writes"},
+    std::string_view{"writes_candidate"},
+    std::string_view{"imports"},
+    std::string_view{"exports"},
+    std::string_view{"extends"},
+    std::string_view{"extends_candidate"},
+    std::string_view{"implements"},
+    std::string_view{"overrides"},
+    std::string_view{"instantiates"},
+    std::string_view{"instantiates_candidate"},
+    std::string_view{"type_of"},
+    std::string_view{"returns"},
+    std::string_view{"decorates"},
+    std::string_view{"decorates_candidate"},
+    std::string_view{"tests"},
+    std::string_view{"mentions"},
+    std::string_view{"co_changes"},
+};
+static_assert(kEdgeNames.size() == static_cast<std::size_t>(EdgeKind::co_changes) + 1);
+
+} // namespace
+
+std::string_view to_string(NodeKind kind) noexcept {
+    return kNodeNames.at(static_cast<std::size_t>(kind));
+}
+
+std::string_view to_string(EdgeKind kind) noexcept {
+    return kEdgeNames.at(static_cast<std::size_t>(kind));
+}
+
+std::string_view to_string(Provenance provenance) noexcept {
+    switch (provenance) {
+    case Provenance::resolved:
+        return "resolved";
+    case Provenance::name_unique:
+        return "name_unique";
+    case Provenance::heuristic:
+        return "heuristic";
+    case Provenance::synthesized:
+        return "synthesized";
+    }
+    return "?";
+}
+
+std::uint64_t tag(NodeKind kind) noexcept {
+    return kNodeBase + static_cast<std::uint64_t>(kind);
+}
+
+std::uint64_t tag(EdgeKind kind) noexcept {
+    return kEdgeBase + static_cast<std::uint64_t>(kind);
+}
+
+std::optional<NodeKind> node_kind_from_tag(std::uint64_t tag) noexcept {
+    if (tag < kNodeBase || tag >= kNodeBase + kNodeNames.size()) {
+        return std::nullopt;
+    }
+    return static_cast<NodeKind>(tag - kNodeBase);
+}
+
+std::optional<EdgeKind> edge_kind_from_tag(std::uint64_t tag) noexcept {
+    if (tag < kEdgeBase || tag >= kEdgeBase + kEdgeNames.size()) {
+        return std::nullopt;
+    }
+    return static_cast<EdgeKind>(tag - kEdgeBase);
+}
+
+NodeKind node_kind(extract::DefKind kind) noexcept {
+    switch (kind) {
+    case extract::DefKind::function:
+        return NodeKind::function;
+    case extract::DefKind::method:
+        return NodeKind::method;
+    case extract::DefKind::class_:
+        return NodeKind::class_;
+    case extract::DefKind::interface:
+        return NodeKind::interface;
+    case extract::DefKind::module:
+        return NodeKind::module;
+    case extract::DefKind::type:
+        return NodeKind::type;
+    case extract::DefKind::constant:
+        return NodeKind::constant;
+    case extract::DefKind::macro:
+        return NodeKind::macro;
+    case extract::DefKind::variable:
+        return NodeKind::variable;
+    case extract::DefKind::field:
+        return NodeKind::field;
+    case extract::DefKind::section:
+        return NodeKind::doc_section;
+    }
+    return NodeKind::variable;
+}
+
+std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept {
+    switch (context) {
+    case extract::RefContext::call:
+        return EdgeKind::calls;
+    case extract::RefContext::read:
+        return EdgeKind::reads;
+    case extract::RefContext::write:
+        return EdgeKind::writes;
+    case extract::RefContext::type:
+        return EdgeKind::references;
+    case extract::RefContext::inherit:
+        return EdgeKind::extends;
+    case extract::RefContext::instantiate:
+        return EdgeKind::instantiates;
+    case extract::RefContext::decorate:
+        return EdgeKind::decorates;
+    case extract::RefContext::import:
+        break;
+    }
+    return std::nullopt;
+}
+
+EdgeKind candidate_of(EdgeKind certain) {
+    switch (certain) {
+    case EdgeKind::calls:
+        return EdgeKind::calls_candidate;
+    case EdgeKind::references:
+        return EdgeKind::references_candidate;
+    case EdgeKind::reads:
+        return EdgeKind::reads_candidate;
+    case EdgeKind::writes:
+        return EdgeKind::writes_candidate;
+    case EdgeKind::extends:
+        return EdgeKind::extends_candidate;
+    case EdgeKind::instantiates:
+        return EdgeKind::instantiates_candidate;
+    case EdgeKind::decorates:
+        return EdgeKind::decorates_candidate;
+    default:
+        break;
+    }
+    throw core::InvariantError("graph::candidate_of",
+                               "edge kind '" + std::string(to_string(certain)) +
+                                   "' has no candidate twin",
+                               "only reference-resolved kinds have candidates (ADR 0010)");
+}
+
+bool is_candidate(EdgeKind kind) noexcept {
+    return to_string(kind).ends_with("_candidate");
+}
+
+} // namespace ulsp::analysis::graph

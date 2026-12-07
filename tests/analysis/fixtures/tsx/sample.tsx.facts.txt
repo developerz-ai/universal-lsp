@@ -12,6 +12,7 @@ ref call setCount @11:33-11:41 in=Counter
 ref type Props @14:32-14:37 in=Wrapper
 ref call it @16:1-16:3
 ref call render @17:3-17:9
+bind props: Props in=Wrapper
 import "react" @1:1-1:41 names=React,useState
 import "./button" @2:1-2:35 names=Button
 test test "renders" @16:1-18:3

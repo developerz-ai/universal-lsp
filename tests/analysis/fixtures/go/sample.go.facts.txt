@@ -16,12 +16,16 @@ ref type Circle @23:10-23:16 in=Circle.Area
 ref type float64 @23:25-23:32 in=Circle.Area
 ref type Shape @27:17-27:22 in=describe
 ref type string @27:24-27:30 in=describe
-ref call ToUpper @28:14-28:21 in=describe
-ref call Sprintf @29:13-29:20 in=describe
-ref call Area @29:38-29:42 in=describe
-ref type T @32:30-32:31 in=TestDescribe
+ref call ToUpper @28:14-28:21 in=describe recv=str
+ref call Sprintf @29:13-29:20 in=describe recv=fmt
+ref call Area @29:38-29:42 in=describe recv=s
+ref type T @32:30-32:31 in=TestDescribe recv=testing
 ref instantiate Circle @33:19-33:25 in=TestDescribe
 ref call describe @34:2-34:10 in=TestDescribe
+bind Radius: float64 in=Circle
+bind c: Circle in=Circle.Area
+bind s: Shape in=describe
+bind name: ToUpper in=describe
 import "fmt" @4:2-4:7
 import "strings" @5:2-5:15 names=str
 test test "TestDescribe" @32:1-35:2 def=TestDescribe

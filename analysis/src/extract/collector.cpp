@@ -1,6 +1,7 @@
 #include "collector.hpp"
 
 #include "def_attributes.hpp"
+#include "lexical_hints.hpp"
 
 #include <algorithm>
 #include <functional>
@@ -69,6 +70,102 @@ private:
     std::string& out_;
     std::pmr::unordered_map<std::pmr::string, StrRef, ViewHash, std::equal_to<>> map_;
 };
+
+bool is_self(std::string_view receiver) {
+    return receiver == "self" || receiver == "this" || receiver == "@";
+}
+
+bool class_like(DefKind kind) {
+    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
+           kind == DefKind::module;
+}
+
+// Lexical type bindings (lexical_hints.hpp) for every reference that has one.
+template <class Intern>
+void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
+    const bool declarator_first =
+        f.language == "java" || f.language == "c" || f.language == "cpp" || f.language == "c_sharp";
+    auto add = [&](std::string_view name, std::string_view type, std::uint32_t scope) {
+        // Inside a field or variable definition the binding IS that member:
+        // it is visible where the member is, one level up.
+        if (scope != kNone &&
+            (f.defs.kind[scope] == DefKind::field || f.defs.kind[scope] == DefKind::variable ||
+             f.defs.kind[scope] == DefKind::constant)) {
+            scope = f.defs.parent[scope];
+        }
+        if (!name.empty() && !type.empty() && name != type) {
+            // Either view may point into f.strings, which interning the
+            // other can reallocate: intern from copies.
+            const std::string n(name);
+            const std::string t(type);
+            f.bindings.name.push_back(intern(n));
+            f.bindings.type.push_back(intern(t));
+            f.bindings.scope.push_back(scope);
+        }
+    };
+    for (std::size_t i = 0; i < f.refs.size(); ++i) {
+        const auto& range = f.refs.range[i].bytes;
+        const auto receiver = f.str(f.refs.receiver[i]);
+        auto scope = f.refs.enclosing[i];
+        switch (f.refs.context[i]) {
+        case RefContext::write: {
+            if (!receiver.empty() && !is_self(receiver)) {
+                break;
+            }
+            if (is_self(receiver)) {
+                while (scope != kNone && !class_like(f.defs.kind[scope])) {
+                    scope = f.defs.parent[scope];
+                }
+            }
+            const auto name = f.str(f.refs.name[i]);
+            auto type = constructed_type_after(source, range.end);
+            if (type.empty()) {
+                // `self.repo = repo`: the type of a parameter bound just before.
+                const auto from = assigned_ident_after(source, range.end);
+                for (std::size_t b = f.bindings.size(); b-- > 0 && !from.empty();) {
+                    if (f.str(f.bindings.name[b]) == from) {
+                        type = f.str(f.bindings.type[b]);
+                        break;
+                    }
+                }
+            }
+            add(name, type, scope);
+            break;
+        }
+        case RefContext::call:
+        case RefContext::instantiate: {
+            // `x = new Foo(`, `x = Foo::new(`: the construction starts at the
+            // receiver when there is one.
+            auto start = range.begin;
+            if (!receiver.empty() && receiver != "?") {
+                const auto at = source.rfind(receiver, range.begin);
+                start = at == std::string_view::npos ? start : static_cast<std::uint32_t>(at);
+            }
+            const auto name = f.str(f.refs.name[i]);
+            const bool via_new = name == "new" && !receiver.empty() && receiver != "?";
+            add(assigned_name_before(source, start), via_new ? receiver : name, scope);
+            break;
+        }
+        case RefContext::type: {
+            const std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
+            if (receiver.empty()) {
+                add(annotated_name_before(source, range.begin), type, scope);
+            }
+            if (declarator_first) {
+                add(declared_name_after(source, range.end), type, scope);
+            } else if (f.language == "go") {
+                add(go_declared_name_before(source, range.begin), type, scope);
+            }
+            break;
+        }
+        case RefContext::read:
+        case RefContext::import:
+        case RefContext::inherit:
+        case RefContext::decorate:
+            break;
+        }
+    }
+}
 
 } // namespace
 
@@ -285,6 +382,8 @@ FileFacts Collector::finalize(std::string language) && {
                                -ref_context_rank(b.context));
     });
     stack.clear();
+    const MemberSyntax syntax{.arrow = f.language == "c" || f.language == "cpp",
+                              .colon = f.language == "lua"};
     std::uint32_t next_def = 0;
     std::uint64_t previous = ~std::uint64_t{0};
     for (const auto& r : refs_) {
@@ -304,7 +403,9 @@ FileFacts Collector::finalize(std::string language) && {
         f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
         f.refs.range.push_back(range_of(r.name));
         f.refs.enclosing.push_back(stack.empty() ? kNone : stack.back());
+        f.refs.receiver.push_back(intern(receiver_before(source_, at, syntax)));
     }
+    bindings_into(f, source_, intern);
 
     // ---- imports: pieces grouped by statement.
     std::ranges::stable_sort(imports_, {},

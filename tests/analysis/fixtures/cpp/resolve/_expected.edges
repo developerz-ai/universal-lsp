@@ -1,0 +1,7 @@
+geo/circle.cpp -imports[resolved]-> geo/circle.hpp
+geo/circle.cpp:geo::Circle::area -calls[resolved]-> geo/circle.hpp:geo::Circle::scale
+geo/circle.hpp -imports[resolved]-> geo/shape.hpp
+geo/circle.hpp:geo::Circle -extends[resolved]-> geo/shape.hpp:geo::Shape
+main.cpp -imports[resolved]-> geo/circle.hpp
+main.cpp:main -calls[heuristic]-> geo/circle.hpp:geo::Circle::area
+main.cpp:main -references[resolved]-> geo/circle.hpp:geo::Circle

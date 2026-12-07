@@ -13,25 +13,25 @@ ref call include @7:5-7:12 in=Shapes::Circle
 ref inherit Comparable @7:13-7:23 in=Shapes::Circle
 ref write scale @14:7-14:12 in=Shapes::Circle::area
 ref instantiate Circle @19:7-19:13 in=Shapes::Circle::unit
-ref call new @19:14-19:17 in=Shapes::Circle::unit
+ref call new @19:14-19:17 in=Shapes::Circle::unit recv=Circle
 ref call describe @24:1-24:9
 ref call Shapes @24:10-24:16
-ref call Circle @24:18-24:24
+ref call Circle @24:18-24:24 recv=Shapes
 ref call it @25:3-25:5
 ref call expect @26:5-26:11
 ref call Shapes @26:12-26:18
-ref call Circle @26:20-26:26
-ref call unit @26:27-26:31
-ref call area @26:32-26:36
-ref call to @26:38-26:40
+ref call Circle @26:20-26:26 recv=Shapes
+ref call unit @26:27-26:31 recv=Circle
+ref call area @26:32-26:36 recv=unit
+ref call to @26:38-26:40 recv=?
 ref call be @26:41-26:43
 ref call Minitest @30:20-30:28 in=CircleTest
-ref inherit Test @30:30-30:34 in=CircleTest
+ref inherit Test @30:30-30:34 in=CircleTest recv=Minitest
 ref call assert @32:5-32:11 in=CircleTest::test_area
 ref call Shapes @32:12-32:18 in=CircleTest::test_area
-ref call Circle @32:20-32:26 in=CircleTest::test_area
-ref call unit @32:27-32:31 in=CircleTest::test_area
-ref call area @32:32-32:36 in=CircleTest::test_area
+ref call Circle @32:20-32:26 in=CircleTest::test_area recv=Shapes
+ref call unit @32:27-32:31 in=CircleTest::test_area recv=Circle
+ref call area @32:32-32:36 in=CircleTest::test_area recv=unit
 import "json" @1:1-1:15
 import "base" @2:1-2:24
 test suite "Shapes::Circle" @24:1-28:4

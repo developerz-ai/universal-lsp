@@ -8,5 +8,6 @@ ref write counter @16:5-16:12 in=add
 ref type Point @21:5-21:10 in=main
 ref call printf @22:5-22:11 in=main
 ref call add @22:20-22:23 in=main
+bind p: Point in=main
 import "util.h" @1:1-2:1
 import "stdio.h" @3:1-4:1

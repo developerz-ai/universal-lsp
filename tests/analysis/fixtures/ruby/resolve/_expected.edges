@@ -1,0 +1,12 @@
+app.rb -calls[heuristic]-> lib/shapes/circle.rb:Shapes::Circle::area
+app.rb -calls[resolved]-> lib/shapes.rb:Shapes::default
+app.rb -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle
+app.rb -imports[resolved]-> lib/shapes.rb
+lib/shapes.rb -imports[resolved]-> lib/shapes/circle.rb
+lib/shapes.rb:Shapes::default -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle
+lib/shapes.rb:Shapes::default -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle::unit
+lib/shapes/circle.rb:Shapes::Circle::area -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle::scale
+test/shapes/circle_test.rb -imports[resolved]-> lib/shapes/circle.rb
+test/shapes/circle_test.rb -tests[synthesized]-> lib/shapes/circle.rb
+test/shapes/circle_test.rb:CircleTest::test_area -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle
+test/shapes/circle_test.rb:CircleTest::test_area -calls_candidate[heuristic of 1]-> lib/shapes/circle.rb:Shapes::Circle::area

@@ -1,0 +1,3 @@
+src/main.c -imports[resolved]-> include/util.h
+src/main.c:main -calls[resolved]-> include/util.h:twice
+src/util.c -imports[resolved]-> include/util.h

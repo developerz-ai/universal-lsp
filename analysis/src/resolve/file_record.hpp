@@ -1,0 +1,57 @@
+// Everything the resolver keeps per file: the facts, their names interned,
+// and the per-file lookup tables (definitions by name, the module's export
+// table, bindings, imports by bound name). Built once per upsert; lookups
+// never scan a column.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_FILE_RECORD_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_FILE_RECORD_HPP
+
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/resolve/types.hpp"
+#include "analysis/support/strings.hpp"
+#include "imports.hpp"
+
+#include <string>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+using Index = FlatMap<Sid, std::vector<std::uint32_t>>;
+
+struct FileRecord {
+    bool live = false;
+    std::string language;
+    /// Interned family (imports::family): which files' definitions it sees.
+    Sid family = 0;
+    /// The language's qualified-name separator ("." or "::").
+    std::string sep = ".";
+    /// A bare name inside a class body can mean a member (Java, C++, Ruby).
+    bool implicit_self = false;
+    extract::FileFacts facts;
+
+    std::vector<Sid> def_name;
+    std::vector<Sid> def_qname;
+    /// Every definition, by name: local-scope lookup.
+    Index by_name;
+    /// Top-level definitions, by name: the module's export table.
+    Index exports;
+    /// Binding name -> rows of facts.bindings.
+    Index bindings;
+
+    /// Per import statement, filled when the file is resolved.
+    std::vector<ImportResolution> imports;
+    /// Bound name (written or implicit) -> import rows.
+    Index imports_by_name;
+    std::vector<std::uint32_t> wildcard_imports;
+    std::vector<std::string> import_stems;
+
+    /// Names the last resolution consulted: the reverse index's input.
+    FlatSet<Sid> consulted;
+    std::vector<ResolvedEdge> edges;
+    std::uint32_t parked = 0;
+    std::uint32_t over_cap = 0;
+    std::uint32_t external = 0;
+};
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_FILE_RECORD_HPP

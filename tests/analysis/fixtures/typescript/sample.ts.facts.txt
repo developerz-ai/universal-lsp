@@ -22,7 +22,8 @@ ref call Number @36:23-36:29 in=Circle.load
 ref call describe @40:1-40:9
 ref call test @41:3-41:7
 ref instantiate Circle @42:9-42:15
-ref call area @42:19-42:23
+ref call area @42:19-42:23 recv=Circle
+bind config: Config in=Circle.load
 import "fs/promises" @1:1-1:40 names=readFile
 import "./config" @2:1-2:40 names=Config
 test suite "Circle" @40:1-44:3

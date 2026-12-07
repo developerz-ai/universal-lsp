@@ -115,7 +115,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const auto text = self_.facts().str(refs.name[ref]);
     const auto receiver = self_.facts().str(refs.receiver[ref]);
     if (!receiver.empty()) {
-        return member(receiver, text, context, refs.enclosing[ref]);
+        return member(receiver, refs.receiver_is_path[ref] != 0, text, context,
+                      refs.enclosing[ref]);
     }
     return by_name(text, context, refs.enclosing[ref]);
 }

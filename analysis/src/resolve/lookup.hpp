@@ -74,8 +74,9 @@ private:
                        extract::RefContext context);
 
     // receivers.cpp
-    Outcome member(std::string_view receiver, std::string_view name, extract::RefContext context,
-                   std::uint32_t enclosing);
+    /// `path`: the receiver is a qualifier (`T::m`), not a value.
+    Outcome member(std::string_view receiver, bool path, std::string_view name,
+                   extract::RefContext context, std::uint32_t enclosing);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth);
     /// The class a `self`/`this` inside `enclosing` means: a class-like

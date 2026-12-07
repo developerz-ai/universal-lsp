@@ -10,6 +10,10 @@ ulsp_add_test(analysis_file_facts_test
     SOURCES file_facts_test.cpp injections_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_bindings_test
+    SOURCES bindings_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_parse_test
     SOURCES language_registry_test.cpp query_runner_test.cpp
     LINK    ulsp::analysis)

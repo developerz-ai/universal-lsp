@@ -32,10 +32,11 @@ construction, which is what makes parallel work safe in one checkout.
 
 ## Rules every agent here inherits
 
-- **One checkout, no worktrees.** Work lands where everyone is looking.
-- **Scope every command to the files you edited.** Never a repo-wide gate, never
-  a working-tree-diffing `--changed` when others are working — in a shared tree
-  that expands to nearly the whole repo, N times over.
-- **Concurrency 1.** Saturating the box is the coordinator's job, once, at the end.
-- **No git operations.** Leave work uncommitted; the coordinator owns git. Never
-  `git stash` — one global stack, shared.
+- **Parallel work = one worktree per agent**, under `.claude/worktrees/` only, on its
+  own branch; removed once merged (`bin/dev doctor --fix`). Never a sibling copy.
+- **ccache is shared across worktrees** (`CCACHE_BASEDIR`), so a fresh worktree
+  builds from cache in seconds — don't skip building to save time.
+- **Scope gates to your change**: `bin/check --changed` in your worktree; full
+  suites through `heavy`.
+- **Agents commit on their branch; the coordinator pushes, opens and merges PRs.**
+  Never `git stash` — one global stack, shared across worktrees.

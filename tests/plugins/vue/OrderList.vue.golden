@@ -1,0 +1,39 @@
+## outline
+L1 script
+L21 template
+L22 section orders
+L30 style
+
+## facts
+language vue
+def interface Order @6:1-9:2 name@6:11-6:16 sig="interface Order"
+  def field Order.id @7:3-7:13 name@7:3-7:5 sig="id: number"
+  def field Order.cents @8:3-8:16 name@8:3-8:8 sig="cents: number"
+def field orders @11:29-11:44 name@11:29-11:35 sig="orders: Order[]"
+def function clearFilter @16:1-18:2 name@16:10-16:21 sig="function clearFilter(): void"
+def section orders @22:3-22:43 name@22:16-22:22 sig="<section id=\"orders\" class=\"order-list\">"
+def variable $gap @31:1-31:11 name@31:1-31:5 sig="$gap: 8px;"
+def class order-list @33:2-33:12 name@33:2-33:12 sig="order-list"
+def class total @36:4-36:9 name@36:4-36:9 sig="total"
+ref import computed @2:10-2:18
+ref import ref @2:20-2:23
+ref import OrderRow @3:8-3:16
+ref import formatTotal @4:10-4:21
+ref call defineProps @11:15-11:26
+ref call ref @12:16-12:19
+ref call computed @14:15-14:23
+ref call reduce @14:43-14:49 recv=orders
+ref call clearFilter @24:21-24:32
+ref call OrderRow @25:6-25:14
+ref call formatTotal @26:25-26:36
+ref read $gap @34:12-34:16
+bind props: defineProps
+bind filter: ref
+bind total: computed
+import "vue" @2:1-2:37 names=computed,ref
+import "./OrderRow.vue" @3:1-3:39 names=OrderRow
+import "./money" @4:1-4:39 names=formatTotal
+
+## edges
+OrderList.vue -calls[resolved]-> OrderList.vue:clearFilter
+OrderList.vue -reads[resolved]-> OrderList.vue:$gap

@@ -1,0 +1,31 @@
+; Extraction facts for PHP, run after tags.scm (capture vocabulary:
+; analysis/include/analysis/extract/rules.hpp).
+
+; require 'lib/x.php'. `require __DIR__ . '/x.php'` is left out: its spec
+; starts with "/", which resolution reads as the workspace root, not the
+; requiring file's directory.
+([
+  (require_expression (string (string_content) @import.source))
+  (require_once_expression (string (string_content) @import.source))
+  (include_expression (string (string_content) @import.source))
+  (include_once_expression (string (string_content) @import.source))
+]) @import
+
+; use Shop\Money\Amount; — a class the autoloader finds, not a file.
+(namespace_use_declaration
+  (namespace_use_clause
+    (qualified_name (name) @import.name .) @import.source)) @import
+
+; PHPUnit naming: a test* method of a *Test class.
+(class_declaration
+  name: (name) @_c (#match? @_c "Test$")
+  body: (declaration_list
+    (method_declaration name: (name) @name (#match? @name "^test")) @test))
+
+; Environment variables: getenv('X'), env('X') (Laravel), $_ENV['X'].
+(function_call_expression
+  function: (name) @_g (#any-of? @_g "getenv" "env")
+  arguments: (arguments . (argument (string) @literal.env_var)))
+(subscript_expression
+  (variable_name (name) @_v (#eq? @_v "_ENV"))
+  (string) @literal.env_var)

@@ -1,0 +1,73 @@
+## outline
+L13 data Account
+L18 newtype Region
+L20 type Directory
+L22 class Describable
+L25 instance Describable Account
+L29 defaultRegion
+L32 greet
+L35 displayName
+L38 region
+L43 lookupAccount
+
+## facts
+language haskell
+def module Shop.Accounts @2:1-6:10 name@2:8-2:21 sig="module Shop.Accounts"
+def type Account @13:1-16:4 name@13:6-13:13 sig="data Account = Account"
+  def field Account.accountId @14:5-14:21 name@14:5-14:14 sig="accountId :: Int"
+  def field Account.accountName @15:5-15:26 name@15:5-15:16 sig="accountName :: String"
+def type Region @18:1-18:31 name@18:9-18:15 sig="newtype Region = Region String"
+def type Directory @20:1-20:37 name@20:6-20:15 sig="type Directory = Map.Map Int Account"
+def interface Describable @22:1-23:26 name@22:7-22:18 sig="class Describable a where"
+  def method Describable.describe @23:3-23:26 name@23:3-23:11 sig="describe :: a -> String"
+def method describe @26:3-26:19 name@26:3-26:11 sig="describe = greet"
+def constant defaultRegion @29:1-29:21 name@29:1-29:14 sig="defaultRegion = \"eu\""
+def function greet @32:1-32:50 name@32:1-32:6 sig="greet account = map toUpper (displayName account)"
+def function displayName @35:1-35:45 name@35:1-35:12 sig="displayName (Account _ name) = \"hi \" ++ name"
+def constant region @38:1-40:47 name@38:1-38:7 sig="region = do"
+def function lookupAccount @43:1-43:49 name@43:1-43:14 sig="lookupAccount key directory = find key directory"
+ref type Account @3:5-3:12 in=Shop.Accounts
+ref import toUpper @8:19-8:26
+ref import find @10:19-10:23
+ref import lookupEnv @11:28-11:37
+ref type Int @14:18-14:21 in=Account.accountId recv=accountId
+ref type String @15:20-15:26 in=Account.accountName recv=accountName
+ref type String @18:25-18:31 in=Region
+ref type Map @20:22-20:25 in=Directory recv=Map
+ref type Int @20:26-20:29 in=Directory
+ref type Account @20:30-20:37 in=Directory
+ref type String @23:20-23:26 in=Describable.describe
+ref inherit Describable @25:10-25:21
+ref type Account @25:22-25:29
+ref type String @28:18-28:24 recv=defaultRegion
+ref type Account @31:10-31:17 recv=greet
+ref type String @31:21-31:27
+ref call map @32:17-32:20 in=greet
+ref call displayName @32:30-32:41 in=greet
+ref type Account @34:16-34:23 recv=displayName
+ref type String @34:27-34:33
+ref type IO @37:11-37:13 recv=region
+ref type Region @37:14-37:20
+ref call lookupEnv @39:12-39:21 in=region
+ref call pure @40:3-40:7 in=region
+ref call maybe @40:17-40:22 in=region
+ref type Int @42:18-42:21 recv=lookupAccount
+ref type Directory @42:25-42:34
+ref type Maybe @42:38-42:43
+ref type Account @42:44-42:51
+ref call find @43:31-43:35 in=lookupAccount
+bind account: map in=greet
+bind directory: find in=lookupAccount
+import "Data.Char" @8:1-8:27 names=toUpper
+import "Data.Map" @9:1-9:33
+import "Shop.Repo" @10:1-10:24 names=find
+import "System.Environment" @11:1-11:38 names=lookupEnv
+literal env_var "SHOP_REGION" @39:22-39:35
+
+## edges
+Accounts.hs -references[resolved]-> Accounts.hs:Account
+Accounts.hs -references[resolved]-> Accounts.hs:Directory
+Accounts.hs -references[resolved]-> Accounts.hs:Region
+Accounts.hs:Directory -references[resolved]-> Accounts.hs:Account
+Accounts.hs:Shop.Accounts -references[resolved]-> Accounts.hs:Account
+Accounts.hs:greet -calls[resolved]-> Accounts.hs:displayName

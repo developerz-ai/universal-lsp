@@ -1,0 +1,69 @@
+## outline
+L6 pub const Region
+L7 eu
+L8 us
+L11 pub const Account
+L12 id
+L13 name
+L15 pub fn init
+L19 pub fn greet
+L24 const Shape
+L25 circle
+L26 square
+L29 fn displayName
+L33 pub fn region
+L37 pub fn main
+L43 test "display name is the account name"
+
+## facts
+language zig
+def constant default_region @4:1-4:33 name@4:11-4:25 vis=public sig="pub const default_region = \"eu\";"
+def type Region @6:1-9:3 name@6:11-6:17 vis=public sig="pub const Region = enum {"
+  def constant Region.eu @7:5-7:7 name@7:5-7:7 sig="eu"
+  def constant Region.us @8:5-8:7 name@8:5-8:7 sig="us"
+def type Account @11:1-22:3 name@11:11-11:18 vis=public sig="pub const Account = struct {"
+  def field Account.id @12:5-12:12 name@12:5-12:7 sig="id: u32"
+  def field Account.name @13:5-13:21 name@13:5-13:9 sig="name: []const u8"
+  def method Account.init @15:5-17:6 name@15:12-15:16 vis=public sig="pub fn init(id: u32, name: []const u8) Account"
+  def method Account.greet @19:5-21:6 name@19:12-19:17 vis=public sig="pub fn greet(self: Account, writer: anytype) !void"
+def type Shape @24:1-27:3 name@24:7-24:12 sig="const Shape = union(enum) {"
+  def field Shape.circle @25:5-25:16 name@25:5-25:11 sig="circle: f32"
+  def field Shape.square @26:5-26:16 name@26:5-26:11 sig="square: f32"
+def function displayName @29:1-31:2 name@29:4-29:15 sig="fn displayName(account: Account) []const u8"
+def function region @33:1-35:2 name@33:8-33:14 vis=public sig="pub fn region() []const u8"
+def function main @37:1-41:2 name@37:8-37:12 vis=public sig="pub fn main() !void"
+ref import std @1:7-1:10
+ref import repo @2:7-2:11
+ref type Account @15:44-15:51 in=Account.init
+ref type Account @19:24-19:31 in=Account.greet
+ref call print @20:20-20:25 in=Account.greet recv=writer
+ref call displayName @20:40-20:51 in=Account.greet
+ref type Account @29:25-29:32 in=displayName
+ref call getenv @34:22-34:28 in=region recv=posix
+ref call init @38:29-38:33 in=main recv=Account
+ref call greet @39:17-39:22 in=main recv=account
+ref call getStdOut @39:30-39:39 in=main recv=io
+ref call writer @39:42-39:48 in=main recv=?
+ref call find @40:14-40:18 in=main recv=repo
+ref call init @44:29-44:33 recv=Account
+ref call expectEqualStrings @45:21-45:39 recv=testing
+ref call displayName @45:47-45:58
+bind self: Account in=Account.greet
+bind account: Account in=displayName
+bind account: init in=main
+bind _: find in=main
+bind account: init
+import "std" @1:1-1:28 names=std
+import "repo.zig" @2:1-2:34 names=repo
+test test "display name is the account name" @43:1-46:2
+literal env_var "SHOP_REGION" @34:29-34:42
+
+## edges
+accounts.zig -calls[resolved]-> accounts.zig:Account.init
+accounts.zig -calls[resolved]-> accounts.zig:displayName
+accounts.zig:Account.greet -calls[resolved]-> accounts.zig:displayName
+accounts.zig:Account.greet -references[resolved]-> accounts.zig:Account
+accounts.zig:Account.init -references[resolved]-> accounts.zig:Account
+accounts.zig:displayName -references[resolved]-> accounts.zig:Account
+accounts.zig:main -calls[resolved]-> accounts.zig:Account.init
+accounts.zig:main -calls_candidate[heuristic of 1]-> accounts.zig:Account.greet

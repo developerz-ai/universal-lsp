@@ -1,0 +1,87 @@
+## outline
+L6 class Pricer
+L7 price
+L10 enum Status
+L10 open
+L10 paid
+L12 typedef Lines
+L14 mixin Loggable
+L15 log
+L20 class Line
+L21 sku
+L22 quantity
+L24 Line
+L27 class Order
+L28 customer
+L29 _lines
+L30 status
+L32 Order
+L34 factory open
+L36 get isEmpty
+L38 add
+L44 class FlatPricer
+L46 price
+L49 region
+L51 main
+
+## facts
+language dart
+def class Pricer @6:1-8:2 name@6:16-6:22 sig="abstract class Pricer"
+  def method Pricer.price @7:3-7:25 name@7:7-7:12 sig="int price(Order order)"
+def type Status @10:1-10:27 name@10:6-10:12 sig="enum Status"
+  def constant Status.open @10:15-10:19 name@10:15-10:19 sig="open"
+  def constant Status.paid @10:21-10:25 name@10:21-10:25 sig="paid"
+def type Lines @12:1-12:28 name@12:9-12:14 sig="typedef Lines = List<Line>;"
+def class Loggable @14:1-18:2 name@14:7-14:15 sig="mixin Loggable {"
+  def method Loggable.log @15:3-15:27 name@15:8-15:11 sig="void log(String message)"
+def class Line @20:1-25:2 name@20:7-20:11 sig="class Line"
+  def field Line.sku @21:3-21:19 name@21:16-21:19 sig="final String sku"
+  def field Line.quantity @22:3-22:21 name@22:13-22:21 sig="final int quantity"
+  def method Line.Line @24:3-24:32 name@24:3-24:7 sig="Line(this.sku, this.quantity)"
+def class Order @27:1-42:2 name@27:7-27:12 sig="class Order with Loggable"
+  def field Order.customer @28:3-28:24 name@28:16-28:24 sig="final String customer"
+  def field Order._lines @29:3-29:31 name@29:20-29:26 vis=private sig="final List<Line> _lines = []"
+  def field Order.status @30:3-30:30 name@30:10-30:16 sig="Status status = Status.open"
+  def method Order.Order @32:3-32:23 name@32:3-32:8 sig="Order(this.customer)"
+  def method Order.open @34:3-34:38 name@34:17-34:21 sig="factory Order.open(String customer)"
+  def method Order.isEmpty @36:3-36:19 name@36:12-36:19 sig="bool get isEmpty"
+  def method Order.add @38:3-38:22 name@38:8-38:11 sig="void add(Line line)"
+def class FlatPricer @44:1-47:2 name@44:7-44:17 sig="class FlatPricer implements Pricer"
+  def method FlatPricer.price @46:3-46:25 name@46:7-46:12 sig="int price(Order order)"
+def function region @49:1-49:16 name@49:8-49:14 sig="String region()"
+def function main @51:1-51:12 name@51:6-51:10 sig="void main()"
+ref call writeln @16:12-16:19 in=Loggable recv=stderr
+ref inherit Loggable @27:18-27:26 in=Order
+ref call Order @34:42-34:47 in=Order
+ref call add @39:12-39:15 in=Order recv=_lines
+ref call log @40:5-40:8 in=Order
+ref inherit Pricer @44:29-44:35 in=FlatPricer
+ref call region @46:29-46:35 in=FlatPricer
+ref call group @52:3-52:8
+ref call test @53:5-53:9
+ref call open @54:27-54:31 recv=Order
+ref call add @55:13-55:16 recv=order
+ref call Line @55:17-55:21
+ref call expect @56:7-56:13
+ref call FlatPricer @56:14-56:24
+ref call price @56:27-56:32 recv=?
+bind order: open
+import "dart:io" @1:1-1:18
+import "package:test/test.dart" @3:1-3:33
+import "src/money.dart" @4:1-4:25
+test suite "Order" @52:3-58:6
+test test "adds a line" @53:5-57:8
+literal env_var "SHOP_REGION" @49:41-49:54
+
+## edges
+orders.dart -calls[resolved]-> orders.dart:FlatPricer
+orders.dart -calls[resolved]-> orders.dart:Line
+orders.dart -calls[resolved]-> orders.dart:Order.open
+orders.dart -calls_candidate[heuristic of 1]-> orders.dart:Order.add
+orders.dart -calls_candidate[heuristic of 2]-> orders.dart:FlatPricer.price
+orders.dart -calls_candidate[heuristic of 2]-> orders.dart:Pricer.price
+orders.dart:FlatPricer -calls[resolved]-> orders.dart:region
+orders.dart:FlatPricer -extends[resolved]-> orders.dart:Pricer
+orders.dart:Order -calls[resolved]-> orders.dart:Order
+orders.dart:Order -calls_candidate[heuristic of 1]-> orders.dart:Order.add
+orders.dart:Order -extends[resolved]-> orders.dart:Loggable

@@ -1,0 +1,63 @@
+## outline
+L3 namespace Shop\Orders
+L10 interface Pricer
+L12 function price
+L15 trait Loggable
+L17 function log
+L23 class Order
+L27 const LIMIT
+L29 $lines
+L31 function __construct
+L35 function add
+L41 function price
+L46 function open
+L52 function region_rate
+L61 class OrderTest
+L63 function testAddKeepsTheLine
+
+## facts
+language php
+def module Shop\Orders @3:1-3:23 name@3:11-3:22 sig="namespace Shop\\Orders;"
+def interface Pricer @10:1-13:2 name@10:11-10:17 sig="interface Pricer"
+  def method Pricer::price @12:5-12:46 name@12:21-12:26 vis=public sig="public function price(Order $order): int;"
+def interface Loggable @15:1-21:2 name@15:7-15:15 sig="trait Loggable"
+  def method Loggable::log @17:5-20:6 name@17:21-17:24 vis=public sig="public function log(string $message): void"
+def class Order @23:1-50:2 name@23:7-23:12 sig="class Order implements Pricer"
+  def constant Order::LIMIT @27:5-27:22 name@27:11-27:16 sig="const LIMIT = 10;"
+  def field Order::lines @29:5-29:31 name@29:20-29:25 vis=private sig="private array $lines = [];"
+  def method Order::__construct @31:5-33:6 name@31:21-31:32 vis=public sig="public function __construct(private string $customer)"
+  def method Order::add @35:5-39:6 name@35:21-35:24 vis=public sig="public function add(string $sku, int $quantity): void"
+  def method Order::price @41:5-44:6 name@41:21-41:26 vis=public sig="public function price(Order $order): int"
+  def method Order::open @46:5-49:6 name@46:28-46:32 vis=public mods=static sig="public static function open(string $customer): Order"
+def function region_rate @52:1-56:2 name@52:10-52:21 sig="function region_rate(): int"
+def class OrderTest @61:1-67:2 name@61:7-61:16 sig="class OrderTest extends TestCase"
+  def method OrderTest::testAddKeepsTheLine @63:5-66:6 name@63:21-63:40 vis=public sig="public function testAddKeepsTheLine(): void"
+ref import Amount @8:16-8:22
+ref call error_log @19:9-19:18 in=Loggable::log
+ref inherit Pricer @23:24-23:30 in=Order
+ref call log @38:16-38:19 in=Order::add
+ref call count @43:16-43:21 in=Order::price
+ref call region_rate @43:38-43:49 in=Order::price
+ref instantiate Order @48:20-48:25 in=Order::open
+ref call getenv @54:15-54:21 in=region_rate
+ref call open @58:17-58:21 recv=Order
+ref call add @59:9-59:12
+ref inherit TestCase @61:25-61:33 in=OrderTest
+ref call assertSame @65:16-65:26 in=OrderTest::testAddKeepsTheLine
+ref call open @65:38-65:42 in=OrderTest::testAddKeepsTheLine recv=Order
+ref call price @65:51-65:56 in=OrderTest::testAddKeepsTheLine
+ref instantiate Order @65:61-65:66 in=OrderTest::testAddKeepsTheLine
+bind $region: getenv in=region_rate
+bind $order: open
+import "lib/pricer.php" @6:1-6:25
+import "Shop\\Money\\Amount" @8:1-8:23 names=Amount
+test test "testAddKeepsTheLine" @63:5-66:6 def=OrderTest::testAddKeepsTheLine
+literal env_var "SHOP_REGION" @54:22-54:35
+
+## edges
+orders.php -calls[resolved]-> orders.php:Order::open
+orders.php:Order -extends[resolved]-> orders.php:Pricer
+orders.php:Order::open -instantiates[resolved]-> orders.php:Order
+orders.php:Order::price -calls[resolved]-> orders.php:region_rate
+orders.php:OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Order::open
+orders.php:OrderTest::testAddKeepsTheLine -instantiates[resolved]-> orders.php:Order

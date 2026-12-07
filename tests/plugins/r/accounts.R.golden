@@ -1,0 +1,47 @@
+## outline
+L4 default_region
+L6 function new_account
+L10 function display_name
+L14 function greet
+L18 function region
+L23 function print.account
+L28 function find_account
+
+## facts
+language r
+def variable default_region @4:1-4:23 name@4:1-4:15 sig="default_region <- \"eu\""
+def function new_account @6:1-8:2 name@6:1-6:12 sig="new_account <- function(id, name) {"
+def function display_name @10:1-12:2 name@10:1-10:13 sig="display_name <- function(account) {"
+def function greet @14:1-16:2 name@14:1-14:6 sig="greet <- function(account) {"
+def function region @18:1-21:2 name@18:1-18:7 sig="region = function() {"
+def function print.account @23:1-26:2 name@23:1-23:14 sig="print.account <- function(x, ...) {"
+def function find_account @28:1-31:2 name@28:1-28:13 sig="find_account <- function(id) {"
+ref call library @1:1-1:8
+ref call source @2:1-2:7
+ref call structure @7:3-7:12 in=new_account
+ref call list @7:13-7:17 in=new_account
+ref call paste @11:3-11:8 in=display_name
+ref call str_to_upper @15:3-15:15 in=greet
+ref call display_name @15:16-15:28 in=greet
+ref call Sys.getenv @19:12-19:22 in=region
+ref call nzchar @20:7-20:13 in=region
+ref call cat @24:3-24:6 in=print.account
+ref call greet @24:7-24:12 in=print.account
+ref call invisible @25:3-25:12 in=print.account
+ref call find_by_id @29:16-29:26 in=find_account recv=repo
+ref call new_account @30:3-30:14 in=find_account
+ref call test_that @33:1-33:10
+ref call new_account @34:14-34:25
+ref call expect_equal @35:3-35:15
+ref call greet @35:16-35:21
+import "stringr" @1:1-1:17
+import "R/repo.R" @2:1-2:19
+test test "greet upcases the name" @33:1-36:3
+literal env_var "SHOP_REGION" @19:23-19:36
+
+## edges
+accounts.R -calls[resolved]-> accounts.R:greet
+accounts.R -calls[resolved]-> accounts.R:new_account
+accounts.R:find_account -calls[resolved]-> accounts.R:new_account
+accounts.R:greet -calls[resolved]-> accounts.R:display_name
+accounts.R:print.account -calls[resolved]-> accounts.R:greet

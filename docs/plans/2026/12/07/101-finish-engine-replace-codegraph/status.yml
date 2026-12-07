@@ -80,10 +80,11 @@ slices:
       }
   - {
       file: 19-languages-breadth.md,
-      status: not_started,
-      percent: 0,
-      languages_done: 0,
+      status: in_progress,
+      percent: 90,
+      languages_done: 52,
       languages_target: 45,
+      evidence: "feat/languages-breadth: 38 grammars + 40 plugins, 52 languages at T1+tags or T2 (docs/plugins/languages.md). Grammar .text+.data 12.8 -> 68.2 MB (dev, -O2): over the 60 MB cap of ADR 0011, sql alone 12.8 MB. Open: mentions graph edges, nightly corpus, `ulsp status` level column, EJS (two languages on one grammar)",
     }
   - { file: 20-tier3-types.md, status: not_started, percent: 0 }
   - file: 21-agent-power-features.md

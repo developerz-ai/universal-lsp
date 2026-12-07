@@ -1,0 +1,38 @@
+; Extraction facts for Scala, run after tags.scm (capture vocabulary:
+; analysis/include/analysis/extract/rules.hpp).
+
+; No @import: the grammar spells an import path as sibling `path:` identifiers
+; with no node spanning them, so there is no spec to capture.
+
+; ScalaTest / MUnit: test("name") { ... }, it("name") { ... },
+; describe("name") { ... }.
+(call_expression
+  function: (call_expression
+    function: (identifier) @_f (#any-of? @_f "test" "it")
+    arguments: (arguments . (string) @name))
+  arguments: (block)) @test
+(call_expression
+  function: (call_expression
+    function: (identifier) @_f (#eq? @_f "describe")
+    arguments: (arguments . (string) @name))
+  arguments: (block)) @test.suite
+
+; Environment variables: sys.env("X"), sys.env.get("X"),
+; sys.env.getOrElse("X", d), System.getenv("X").
+(call_expression
+  function: (field_expression
+    value: (identifier) @_s (#eq? @_s "sys")
+    field: (identifier) @_e (#eq? @_e "env"))
+  arguments: (arguments . (string) @literal.env_var))
+(call_expression
+  function: (field_expression
+    value: (field_expression
+      value: (identifier) @_s (#eq? @_s "sys")
+      field: (identifier) @_e (#eq? @_e "env"))
+    field: (identifier) @_g (#any-of? @_g "get" "getOrElse"))
+  arguments: (arguments . (string) @literal.env_var))
+(call_expression
+  function: (field_expression
+    value: (identifier) @_s (#eq? @_s "System")
+    field: (identifier) @_g (#eq? @_g "getenv"))
+  arguments: (arguments . (string) @literal.env_var))

@@ -1,0 +1,45 @@
+## outline
+L4 $gap
+L5 $accent
+L7 @function rem
+L11 @mixin card
+L16 .muted
+L20 #total
+L24 .order-row
+L28 &--paid
+L32 .label
+L34 &.active
+L40 @media (max-width: 600px)
+L41 .order-list
+L46 @keyframes fade-in
+
+## facts
+language scss
+def variable $gap @4:1-4:11 name@4:1-4:5 sig="$gap: 8px;"
+def variable $accent @5:1-5:15 name@5:1-5:8 sig="$accent: #0a7;"
+def function rem @7:1-9:2 name@7:11-7:14 sig="@function rem($px) {"
+def function card @11:1-14:2 name@11:8-11:12 sig="@mixin card($radius: 4px) {"
+def class muted @16:2-16:7 name@16:2-16:7 sig="muted"
+def constant total @20:2-20:7 name@20:2-20:7 sig="total"
+def class order-row @24:2-24:11 name@24:2-24:11 sig="order-row"
+def class label @32:4-32:9 name@32:4-32:9 sig="label"
+def class active @34:7-34:13 name@34:7-34:13 sig="active"
+def class order-list @41:4-41:14 name@41:4-41:14 sig="order-list"
+def constant fade-in @46:1-49:2 name@46:12-46:19 sig="@keyframes fade-in {"
+ref read $px @8:11-8:14 in=rem
+ref read $radius @12:18-12:25 in=card
+ref read $gap @13:12-13:16 in=card
+ref call card @25:12-25:16
+ref call rem @26:11-26:14
+ref read $accent @29:12-29:19
+ref inherit muted @33:14-33:19 recv=@extend
+ref call darken @35:14-35:20
+ref read $accent @35:21-35:28
+import "theme/colors" @1:1-1:21
+import "mixins" @2:1-2:18
+
+## edges
+site.scss -calls[resolved]-> site.scss:card
+site.scss -calls[resolved]-> site.scss:rem
+site.scss -reads[resolved]-> site.scss:$accent
+site.scss:card -reads[resolved]-> site.scss:$gap

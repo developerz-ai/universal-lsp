@@ -1,0 +1,61 @@
+## outline
+L2 project shop
+L11 function shop_add_test
+L12 add_executable ${name}
+L17 macro shop_warn
+L21 add_library shop_core
+L25 add_executable shop_cli
+L28 add_subdirectory third_party/fmt
+
+## facts
+language cmake
+def variable CMAKE_CXX_STANDARD @7:1-7:27 name@7:5-7:23 sig="set(CMAKE_CXX_STANDARD 20)"
+def variable SHOP_SOURCES @8:1-8:49 name@8:5-8:17 sig="set(SHOP_SOURCES src/order.cpp src/customer.cpp)"
+def variable SHOP_BUILD_TESTS @9:1-9:46 name@9:8-9:24 sig="option(SHOP_BUILD_TESTS \"Build the tests\" ON)"
+def function shop_add_test @11:1-15:14 name@11:10-11:23 sig="function(shop_add_test name)"
+def macro shop_warn @17:1-19:11 name@17:7-17:16 sig="macro(shop_warn target)"
+def module shop_core @21:1-21:46 name@21:13-21:22 sig="add_library(shop_core STATIC ${SHOP_SOURCES})"
+def module shop_cli @25:1-25:38 name@25:16-25:24 sig="add_executable(shop_cli src/main.cpp)"
+ref call cmake_minimum_required @1:1-1:23
+ref call project @2:1-2:8
+ref call include @4:1-4:8
+ref call include @5:1-5:8
+ref call set @7:1-7:4 in=CMAKE_CXX_STANDARD
+ref call set @8:1-8:4 in=SHOP_SOURCES
+ref call option @9:1-9:7 in=SHOP_BUILD_TESTS
+ref call add_executable @12:3-12:17 in=shop_add_test
+ref read name @12:20-12:24 in=shop_add_test
+ref read ARGN @12:28-12:32 in=shop_add_test
+ref call target_link_libraries @13:3-13:24 in=shop_add_test
+ref read name @13:27-13:31 in=shop_add_test
+ref read shop_core @13:41-13:50 in=shop_add_test
+ref call add_test @14:3-14:11 in=shop_add_test
+ref read name @14:19-14:23 in=shop_add_test
+ref read name @14:35-14:39 in=shop_add_test
+ref call target_compile_options @18:3-18:25 in=shop_warn
+ref read target @18:28-18:34 in=shop_warn
+ref call add_library @21:1-21:12 in=shop_core
+ref read SHOP_SOURCES @21:32-21:44 in=shop_core
+ref call target_include_directories @22:1-22:27
+ref call shop_warn @23:1-23:10
+ref call add_executable @25:1-25:15 in=shop_cli
+ref call target_link_libraries @26:1-26:22
+ref read shop_cli @26:23-26:31
+ref read shop_core @26:40-26:49
+ref call add_subdirectory @28:1-28:17
+ref call enable_testing @31:3-31:17
+ref call shop_add_test @32:3-32:16
+ref call message @36:3-36:10
+ref read lang @36:51-36:55
+import "GNUInstallDirs" @4:1-4:24
+import "cmake/Warnings.cmake" @5:1-5:30
+import "third_party/fmt" @28:1-28:34
+literal env_var "SHOP_LOCALE_DIR" @36:32-36:47
+
+## edges
+CMakeLists.txt -calls[resolved]-> CMakeLists.txt:shop_add_test
+CMakeLists.txt -calls[resolved]-> CMakeLists.txt:shop_warn
+CMakeLists.txt -reads[resolved]-> CMakeLists.txt:shop_cli
+CMakeLists.txt -reads[resolved]-> CMakeLists.txt:shop_core
+CMakeLists.txt:shop_add_test -reads[resolved]-> CMakeLists.txt:shop_core
+CMakeLists.txt:shop_core -reads[resolved]-> CMakeLists.txt:SHOP_SOURCES

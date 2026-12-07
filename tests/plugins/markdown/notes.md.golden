@@ -1,0 +1,20 @@
+## outline
+L1 # Orders service
+L5 ## Setup
+L14 ## Usage
+L21 Notes
+
+## facts
+language markdown
+def section Orders service @1:1-2:1 name@1:3-1:17 sig="# Orders service"
+def section Setup @5:1-6:1 name@5:4-5:9 sig="## Setup"
+def function install_deps @8:1-10:2 name@8:1-8:13 sig="install_deps()"
+def section Usage @14:1-15:1 name@14:4-14:9 sig="## Usage"
+def function export @17:1-18:22 name@17:5-17:11 sig="def export(day):"
+def section Notes @21:1-23:1 name@21:1-21:6 sig="Notes"
+ref call npm @9:3-9:6 in=install_deps
+ref call install_deps @11:1-11:13
+ref call fetch @18:12-18:17 in=export
+
+## edges
+notes.md -calls[resolved]-> notes.md:install_deps

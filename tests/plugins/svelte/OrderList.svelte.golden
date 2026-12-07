@@ -1,0 +1,27 @@
+## outline
+L1 script
+L20 section orders
+L33 style
+
+## facts
+language svelte
+def interface Order @5:3-8:4 name@5:13-5:18 sig="interface Order"
+  def field Order.id @6:5-6:15 name@6:5-6:7 sig="id: number"
+  def field Order.cents @7:5-7:18 name@7:5-7:10 sig="cents: number"
+def function clearFilter @15:3-17:4 name@15:12-15:23 sig="function clearFilter(): void"
+def section orders @20:1-20:41 name@20:14-20:20 sig="<section id=\"orders\" class=\"order-list\">"
+def class order-list @34:4-34:14 name@34:4-34:14 sig="order-list"
+def class total @38:4-38:9 name@38:4-38:9 sig="total"
+ref import OrderRow @2:10-2:18
+ref import formatTotal @3:12-3:23
+ref write total @13:6-13:11
+ref call reduce @13:21-13:27 recv=orders
+ref write filter @16:5-16:11 in=clearFilter
+ref call OrderRow @25:8-25:16
+ref call formatTotal @30:21-30:32
+bind total: reduce
+bind total: reduce
+import "./OrderRow.svelte" @2:3-2:44 names=OrderRow
+import "./money" @3:3-3:41 names=formatTotal
+
+## edges

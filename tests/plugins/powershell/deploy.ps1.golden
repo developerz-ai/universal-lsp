@@ -1,0 +1,39 @@
+## outline
+L12 Release
+L13 $Version
+L15 Release
+L19 Tag
+L24 function Get-ReleaseTag
+L30 filter Select-Healthy
+L34 function Invoke-Deploy
+
+## facts
+language powershell
+def class Release @12:1-22:2 name@12:7-12:14 sig="class Release {"
+  def method Release.Release @15:5-17:6 name@15:5-15:12 sig="Release([string]$version) {"
+  def method Release.Tag @19:5-21:6 name@19:14-19:17 sig="[string] Tag() {"
+def function Get-ReleaseTag @24:1-28:2 name@24:10-24:24 sig="function Get-ReleaseTag {"
+def function Select-Healthy @30:1-32:2 name@30:8-30:22 sig="filter Select-Healthy {"
+def function Invoke-Deploy @34:1-38:2 name@34:10-34:23 sig="function Invoke-Deploy {"
+ref type string @4:6-4:12
+ref call Import-Module @8:1-8:14
+ref type string @13:6-13:12 in=Release
+ref type string @15:14-15:20 in=Release.Release
+ref type string @19:6-19:12 in=Release.Tag
+ref type string @25:12-25:18 in=Get-ReleaseTag
+ref type Release @26:17-26:24 in=Get-ReleaseTag
+ref call new @26:27-26:30 in=Get-ReleaseTag recv=?
+ref call Tag @27:21-27:24 in=Get-ReleaseTag recv=$release
+ref call Get-ReleaseTag @35:12-35:26 in=Invoke-Deploy
+ref call Write-Host @36:5-36:15 in=Invoke-Deploy
+ref call Publish-Release @37:5-37:20 in=Invoke-Deploy
+ref call Invoke-Deploy @40:1-40:14
+bind $tag: Get-ReleaseTag in=Invoke-Deploy
+import "./lib/common.ps1" @7:1-7:19
+import "./modules/Release.psm1" @8:1-8:37
+
+## edges
+deploy.ps1 -calls[resolved]-> deploy.ps1:Invoke-Deploy
+deploy.ps1:Get-ReleaseTag -calls_candidate[heuristic of 1]-> deploy.ps1:Release.Tag
+deploy.ps1:Get-ReleaseTag -references[resolved]-> deploy.ps1:Release
+deploy.ps1:Invoke-Deploy -calls[resolved]-> deploy.ps1:Get-ReleaseTag

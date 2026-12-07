@@ -1,0 +1,36 @@
+## outline
+L5 type Line
+L10 type Status
+L17 function region
+L21 function Order.new
+L28 function Order:add
+L32 function Order:price
+L37 function total
+
+## facts
+language luau
+def type Line @5:1-8:2 name@5:13-5:17 mods=export sig="export type Line = {"
+def type Status @10:1-10:30 name@10:6-10:12 sig="type Status = \"open\" | \"paid\""
+def function region @17:1-19:4 name@17:16-17:22 vis=private sig="local function region(): string"
+def function Order.new @21:1-26:4 name@21:16-21:19 sig="function Order.new(customer: string)"
+def method Order.add @28:1-30:4 name@28:16-28:19 sig="function Order:add(line: Line)"
+def method Order.price @32:1-35:4 name@32:16-32:21 sig="function Order:price(): number"
+def function total @37:1-39:4 name@37:10-37:15 sig="function total(order): number"
+ref import Money @2:7-2:12
+ref call require @2:15-2:22
+ref import Pricer @3:7-3:13
+ref call require @3:16-3:23
+ref call setmetatable @22:15-22:27 in=Order.new
+ref call insert @29:8-29:14 in=Order.add recv=table
+ref call region @33:18-33:24 in=Order.price
+ref call round @34:15-34:20 in=Order.price recv=Money
+ref call apply @38:16-38:21 in=total recv=Pricer
+ref call price @38:28-38:33 in=total
+bind Money: require
+bind Pricer: require
+bind self: setmetatable in=Order.new
+import "./money" @2:1-2:33 names=Money
+import "../lib/pricer" @3:1-3:40 names=Pricer
+
+## edges
+orders.luau:Order.price -calls[resolved]-> orders.luau:region

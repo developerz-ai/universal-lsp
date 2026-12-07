@@ -91,30 +91,6 @@ void validate_vocabulary(const CompiledQuery& q) {
     }
 }
 
-// Owning vectors, not initializer_lists: an initializer_list member's backing
-// array dies with the full-expression that built it (fuzz_extract found that).
-struct Detection {
-    std::string_view id;
-    std::vector<std::string> extensions;
-    std::vector<std::string> file_names;
-    std::vector<std::string> interpreters;
-    std::vector<std::string> aliases;
-};
-
-// Detection for the grammars no official plugin serves; they extract with
-// their grammar's tags.scm alone.
-const std::vector<Detection>& detection_table() {
-    static const std::vector<Detection> table{
-        Detection{"json", {".json"}, {}, {}, {"jsonc"}},
-        Detection{"bash",
-                  {".sh", ".bash"},
-                  {".bashrc", ".bash_profile"},
-                  {"sh", "bash", "zsh", "dash"},
-                  {"sh", "shell", "zsh"}},
-    };
-    return table;
-}
-
 std::vector<plugin::Plugin> official_plugins() {
     plugin::LoadOptions options;
     for (const auto& g : grammars()) {
@@ -163,23 +139,9 @@ std::vector<LanguageSpec> builtin_specs() {
                              .imports = s->second.plugin->rules.imports});
             continue;
         }
-        const auto& table = detection_table();
-        const auto it = std::ranges::find(table, grammar.id, &Detection::id);
-        if (it == table.end()) {
-            throw core::InvariantError("parse::LanguageRegistry::builtin",
-                                       "grammar '" + std::string(grammar.id) +
-                                           "' has neither a plugin nor a detection row",
-                                       "add plugins/" + std::string(grammar.id) +
-                                           "/plugin.lua, or a row to detection_table() in "
-                                           "analysis/src/parse/language_registry.cpp");
-        }
-        specs.push_back({.grammar = &grammar,
-                         .rules = {},
-                         .extensions = it->extensions,
-                         .file_names = it->file_names,
-                         .interpreters = it->interpreters,
-                         .aliases = it->aliases,
-                         .imports = {}});
+        throw core::InvariantError("parse::LanguageRegistry::builtin",
+                                   "grammar '" + std::string(grammar.id) + "' has no plugin",
+                                   "add plugins/" + std::string(grammar.id) + "/plugin.lua");
     }
     return specs;
 }

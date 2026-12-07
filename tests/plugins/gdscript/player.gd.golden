@@ -1,0 +1,62 @@
+## outline
+L1 class_name Player
+L4 signal died
+L6 enum State
+L8 const SPEED
+L9 const Bullet
+L11 var health
+L12 var state
+L13 var _score
+L15 var sprite
+L18 class Inventory
+L19 var items
+L21 func add
+L25 func _ready
+L31 func _physics_process
+L36 func shoot
+L42 func take_damage
+L48 func max_health
+
+## facts
+language gdscript
+def class Player @1:1-1:18 name@1:12-1:18 sig="class_name Player"
+def field died @4:1-4:19 name@4:8-4:12 sig="signal died(score)"
+def type State @6:1-6:29 name@6:6-6:11 sig="enum State"
+  def constant State.IDLE @6:14-6:18 name@6:14-6:18 sig="IDLE"
+  def constant State.RUNNING @6:20-6:27 name@6:20-6:27 sig="RUNNING"
+def constant SPEED @8:1-8:21 name@8:7-8:12 sig="const SPEED := 220.0"
+def constant Bullet @9:1-9:50 name@9:7-9:13 sig="const Bullet = preload(\"res://weapons/bullet.gd\")"
+def field health @11:1-11:28 name@11:13-11:19 sig="@export var health: int = 3"
+def field state @12:1-12:23 name@12:5-12:10 sig="var state = State.IDLE"
+def field _score @13:1-13:16 name@13:5-13:11 vis=private sig="var _score := 0"
+def field sprite @15:1-15:42 name@15:14-15:20 sig="@onready var sprite: Sprite2D = $Sprite2D"
+def class Inventory @18:1-22:21 name@18:7-18:16 sig="class Inventory:"
+  def field Inventory.items @19:2-19:16 name@19:6-19:11 sig="var items = []"
+  def method Inventory.add @21:2-22:21 name@21:7-21:10 sig="func add(item):"
+def function _ready @25:1-28:13 name@25:6-25:12 vis=private sig="func _ready() -> void:"
+def function _physics_process @31:1-33:18 name@31:6-31:22 vis=private sig="func _physics_process(delta: float) -> void:"
+def function shoot @36:1-39:32 name@36:6-36:11 sig="func shoot() -> void:"
+def function take_damage @42:1-45:20 name@42:6-42:17 sig="func take_damage(amount: int) -> void:"
+def function max_health @48:1-49:10 name@48:13-48:23 mods=static sig="static func max_health() -> int:"
+ref inherit CharacterBody2D @2:9-2:24
+ref call preload @9:16-9:23 in=Bullet
+ref call append @22:9-22:15 in=Inventory.add recv=items
+ref call get_environment @26:22-26:37 in=_ready recv=OS
+ref call get_axis @32:21-32:29 in=_physics_process recv=Input
+ref call move_and_slide @33:2-33:16 in=_physics_process
+ref call new @37:22-37:25 in=shoot recv=Bullet
+ref import trail @38:6-38:11 in=shoot
+ref call load @38:14-38:18 in=shoot
+ref call get_parent @39:2-39:12 in=shoot
+ref call add_child @39:15-39:24 in=shoot recv=?
+ref call emit @45:8-45:12 in=take_damage recv=died
+bind Bullet: preload
+bind difficulty: get_environment in=_ready
+bind x: get_axis in=_physics_process
+bind bullet: Bullet in=shoot
+bind trail: load in=shoot
+import "res://weapons/bullet.gd" @9:1-9:50 names=Bullet
+import "res://weapons/trail.gd" @38:2-38:44 names=trail
+literal env_var "GAME_DIFFICULTY" @26:38-26:55
+
+## edges

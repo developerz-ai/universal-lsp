@@ -1,0 +1,27 @@
+-- The official Svelte plugin. Level: T1+tags. Reference: plugins/lua/plugin.lua,
+-- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
+--
+-- A component's definitions, references and imports come from its <script>,
+-- analysed as JavaScript or TypeScript (queries/injections.scm); <style> is
+-- analysed as CSS or SCSS, and markup expressions as JavaScript. tags.scm is
+-- authored here (the grammar ships none): markup ids and component tags.
+return {
+  name = "svelte",
+  version = "0.1.0",
+  engine = ">=0.0",
+  description = "Svelte components",
+
+  languages = {
+    { id = "svelte", extensions = { ".svelte" } },
+  },
+
+  grammar = { official = "svelte" },
+
+  queries = {
+    tags = "queries/tags.scm",
+    highlights = "queries/highlights.scm",
+    folds = "queries/folds.scm",
+    outline = "queries/outline.scm",
+    injections = "queries/injections.scm",
+  },
+}

@@ -25,6 +25,10 @@ constexpr uint64_t kNodes = 100000;
 constexpr uint64_t kEdges = 500000;
 constexpr uint64_t kWalkRepeats = 3;
 constexpr uint64_t kSeed = 12345;
+// The storage budget the footprint rows are held to (docs/graph-lite/README.md):
+// bytes per node and per edge, both directions materialized, no properties.
+constexpr uint64_t kBudgetNodeBytes = 32;
+constexpr uint64_t kBudgetEdgeBytes = 48;
 
 using Clock = std::chrono::steady_clock;
 
@@ -39,6 +43,7 @@ struct Row {
     double ns_per_op;
     double bytes_per_node;
     double bytes_per_edge;
+    double budget_used; // bytes / (32 * nodes + 48 * edges), or -1 for timing rows
 };
 
 double elapsed_ms(Clock::time_point start) {
@@ -62,6 +67,8 @@ Row make_row(const char* name, uint64_t ops, double ms, uint64_t bytes, uint64_t
     row.ns_per_op = ops > 0 ? ms * 1e6 / static_cast<double>(ops) : -1.0;
     row.bytes_per_node = nodes > 0 ? static_cast<double>(bytes) / static_cast<double>(nodes) : -1.0;
     row.bytes_per_edge = edges > 0 ? static_cast<double>(bytes) / static_cast<double>(edges) : -1.0;
+    const uint64_t budget = kBudgetNodeBytes * nodes + kBudgetEdgeBytes * edges;
+    row.budget_used = budget > 0 ? static_cast<double>(bytes) / static_cast<double>(budget) : -1.0;
     return row;
 }
 
@@ -72,9 +79,10 @@ void print_row(const Row& row) {
     else
         std::printf("%10s %12s ", "--", "--");
     if (row.bytes_per_node >= 0.0)
-        std::printf("%12.1f %12.1f\n", row.bytes_per_node, row.bytes_per_edge);
+        std::printf("%12.1f %12.1f %8.0f%%\n", row.bytes_per_node, row.bytes_per_edge,
+                    row.budget_used * 100.0);
     else
-        std::printf("%12s %12s\n", "--", "--");
+        std::printf("%12s %12s %9s\n", "--", "--", "--");
 }
 
 graph_lite_id pick(const std::vector<graph_lite_id>& live, std::mt19937_64& rng) {
@@ -203,8 +211,8 @@ int main() {
 
     std::printf("graph-lite store benchmark (seed %" PRIu64 ", %" PRIu64 " walk repeats)\n", kSeed,
                 kWalkRepeats);
-    std::printf("%-14s %11s %10s %12s %12s %12s\n", "scenario", "ops", "ms", "ns/op", "bytes/node",
-                "bytes/edge");
+    std::printf("%-14s %11s %10s %12s %12s %12s %9s\n", "scenario", "ops", "ms", "ns/op",
+                "bytes/node", "bytes/edge", "budget");
     for (const Row& row : rows)
         print_row(row);
     std::printf("checksum %" PRIu64 " (guard against dead-code elimination)\n", g_sink);

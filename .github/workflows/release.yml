@@ -45,6 +45,8 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
         run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
+      # clang-format-18, by name: the major scripts/format.ts pins and probes for
+      # first. The bare `clang-format` package is whatever the runner image ships.
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
       # A tag is not exempt from the gate. Releasing an untested tree is how a

@@ -1,46 +1,46 @@
 // The node/edge model behind the C ABI in graph-lite.h.
 //
 // This file owns the C seam for the model surface — create/destroy, add/remove,
-// tags, edge info, counts, edge-id listing — and the whole property store. The
-// adjacency itself lives in the store (src/store.cpp): per-node contiguous
-// forward and reverse runs, with stable ids issued from two separate monotonic
-// counters that start at 1 and only go up, so an id is never reused after
-// removal and a caller's id is either the thing it always named or NOT_FOUND.
+// tags, edge info, counts, edge-id listing — and the property surface. The
+// adjacency itself lives in the store (src/store.hpp): a CSR base plus an
+// overlay, with stable ids issued from two separate monotonic counters that
+// start at 1 and only go up, so an id is never reused after removal and a
+// caller's id is either the thing it always named or NOT_FOUND.
 //
 // Identity — unknown id, missing endpoint — is decided by the store, next to
 // the indexes it owns; this seam validates only what the store cannot see: the
 // null handle, the null out-parameter, the property kind. One seam per
 // invariant keeps "where would this be checked" answerable.
 //
-// Layout: adjacency lives in the store; properties live in their own tables
-// keyed by owner id, so a walk of the adjacency never touches property storage.
+// Layout: adjacency lives in the store; properties live in their own columns
+// (src/columns.hpp) keyed by owner dense index, so a walk of the adjacency never
+// touches property storage. Adds give the graph its chance to compact first.
+//
+// Order at every mutating entry: existence, then maintenance, then the dense
+// index. A miss is NOT_FOUND whatever maintenance would cost (it may be refused
+// for memory), and maintenance may move dense indices, so they are resolved
+// only after it.
 //
 // Tags are opaque 64-bit values. They are stored and compared by == in callers'
 // code; nothing here inspects, registers or validates one.
 
 #include "graph-lite.h"
 
+#include "coordination.hpp"
 #include "store.hpp"
 
 #include <algorithm>
-#include <string>
-#include <vector>
+#include <cstring>
+#include <memory>
 
 namespace {
 
-using graph_lite::internal::PropertyMap;
-using graph_lite::internal::PropertyTable;
-using graph_lite::internal::PropertyValue;
+using graph_lite::internal::Cell;
+using graph_lite::internal::kNoIndex;
+using graph_lite::internal::WriteScope;
 
 bool valid_kind(graph_lite_kind kind) {
     return kind == GRAPH_LITE_NODE || kind == GRAPH_LITE_EDGE;
-}
-
-// Property keys enter through the C ABI as C strings. Compare them directly so
-// reads and removal need no temporary std::string allocation.
-auto find_key(const PropertyMap& properties, const char* key) {
-    return std::find_if(properties.begin(), properties.end(),
-                        [key](const auto& property) { return property.first == key; });
 }
 
 // Runs fn, turning a failure into the status the ABI promises. No exception may
@@ -56,56 +56,63 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
+// Every write on a writable graph: refuses a read-only handle, then runs fn
+// inside the WriteScope that other threads' snapshots and reservations
+// synchronize with (coordination.hpp). Arguments are validated before this.
+template <typename Fn>
+graph_lite_status write(graph_lite_graph* g, Fn&& fn) {
+    if (g->read_only)
+        return GRAPH_LITE_ERR_READ_ONLY;
+    const WriteScope scope(*g);
+    return guarded(fn);
+}
+
 graph_lite_status set_property(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
-                               const char* key, const char* string_value, PropertyValue value) {
+                               const char* key, const char* string_value, Cell cell) {
     if (!g || !key || !valid_kind(kind))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    if (value.index() == 3) {
-        if (!string_value)
-            return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-        value = std::string(string_value);
-    }
-    if (!g->has_owner(kind, id))
+    if (cell.kind == GRAPH_LITE_VALUE_STRING && !string_value)
+        return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    return write(g, [&] {
+        if (g->owner_dense(kind, id) == kNoIndex)
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->maintain();
+        const uint32_t owner = g->owner_dense(kind, id); // maintenance may move it
+        g->properties.set(static_cast<unsigned>(kind), owner, g->owner_slots(kind), key, cell,
+                          string_value);
+        return GRAPH_LITE_OK;
+    });
+}
+
+// Looks up a property into *cell. Never allocates: reads run under
+// tests/graph-lite/model_properties_test.cpp's allocation ban.
+graph_lite_status find_property(const graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
+                                const char* key, const void* out, Cell* cell) {
+    if (!g || !key || !out || !valid_kind(kind))
+        return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    const uint32_t owner = g->owner_dense(kind, id);
+    if (owner == kNoIndex || !g->properties.find(static_cast<unsigned>(kind), owner, key, cell))
         return GRAPH_LITE_ERR_NOT_FOUND;
-    g->properties(kind)[id].insert_or_assign(key, std::move(value));
     return GRAPH_LITE_OK;
 }
 
-// Looks up a property. Sets *status and returns null unless it was found.
-const PropertyValue* find_property(const graph_lite_graph* g, graph_lite_kind kind,
-                                   graph_lite_id id, const char* key, const void* out,
-                                   graph_lite_status* status) {
-    if (!g || !key || !out || !valid_kind(kind)) {
-        *status = GRAPH_LITE_ERR_INVALID_ARGUMENT;
-        return nullptr;
-    }
-    const PropertyTable& table = g->properties(kind);
-    const auto owner = table.find(id);
-    if (owner == table.end()) {
-        *status = GRAPH_LITE_ERR_NOT_FOUND;
-        return nullptr;
-    }
-    const auto prop = find_key(owner->second, key);
-    if (prop == owner->second.end()) {
-        *status = GRAPH_LITE_ERR_NOT_FOUND;
-        return nullptr;
-    }
-    *status = GRAPH_LITE_OK;
-    return &prop->second;
-}
-
+// Reads a non-string property whose payload is the bit pattern of T.
 template <typename T>
 graph_lite_status get_typed(const graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
-                            const char* key, T* out) {
-    graph_lite_status status;
-    const PropertyValue* value = find_property(g, kind, id, key, out, &status);
-    if (!value)
+                            const char* key, graph_lite_value_kind want, T* out) {
+    Cell cell;
+    const graph_lite_status status = find_property(g, kind, id, key, out, &cell);
+    if (status != GRAPH_LITE_OK)
         return status;
-    const T* held = std::get_if<T>(value);
-    if (!held)
+    if (cell.kind != want)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    *out = *held;
+    static_assert(sizeof(T) == sizeof(cell.payload));
+    std::memcpy(out, &cell.payload, sizeof(T));
     return GRAPH_LITE_OK;
+}
+
+Cell cell_of(graph_lite_value_kind kind, uint64_t payload) {
+    return Cell{static_cast<uint8_t>(kind), payload};
 }
 
 } // namespace
@@ -116,49 +123,54 @@ graph_lite_status graph_lite_graph_create(graph_lite_graph** out) {
     if (!out)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        *out = new graph_lite_graph();
+        auto graph = std::make_unique<graph_lite_graph>();
+        graph->coordination = std::make_unique<graph_lite::internal::Coordination>();
+        *out = graph.release();
         return GRAPH_LITE_OK;
     });
 }
 
 void graph_lite_graph_destroy(graph_lite_graph* g) {
-    delete g;
+    if (g && g->read_only)
+        graph_lite::internal::release_snapshot(g); // one reference of several
+    else
+        delete g;
 }
 
 graph_lite_status graph_lite_add_node(graph_lite_graph* g, graph_lite_tag tag,
                                       graph_lite_id* out_id) {
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return guarded([&] { return g->store.node_add(tag, out_id); });
+    return write(g, [&] {
+        g->maintain();
+        return g->store.node_add(tag, out_id);
+    });
 }
 
 graph_lite_status graph_lite_remove_node(graph_lite_graph* g, graph_lite_id id) {
     if (!g)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return guarded([&] {
-        // Collect the incident edge ids BEFORE anything changes: this gather is
-        // the only step here that can fail, so a refused removal changes nothing
-        // at all. The property erases cannot throw, and the store's drain is
-        // allocation-free and commits atomically — a compaction refusal after
-        // the drain leaves the post-removal state, never a third thing.
-        uint64_t out_count = 0;
-        uint64_t in_count = 0;
-        graph_lite_status st = g->store.out_edge_ids(id, nullptr, 0, &out_count);
-        if (st != GRAPH_LITE_OK && st != GRAPH_LITE_ERR_BUFFER_TOO_SMALL)
-            return st;
-        st = g->store.in_edge_ids(id, nullptr, 0, &in_count);
-        if (st != GRAPH_LITE_OK && st != GRAPH_LITE_ERR_BUFFER_TOO_SMALL)
-            return st;
-
-        std::vector<graph_lite_id> incident(static_cast<size_t>(out_count + in_count));
-        if (out_count > 0)
-            g->store.out_edge_ids(id, incident.data(), out_count, &out_count);
-        if (in_count > 0)
-            g->store.in_edge_ids(id, incident.data() + out_count, in_count, &in_count);
-        for (const graph_lite_id edge : incident)
-            g->edge_properties.erase(edge); // a self-loop appears twice; erase is idempotent
-        g->node_properties.erase(id);
-        return g->store.node_remove(id);
+    // Maintenance and the degree records allocate first; a refusal there is
+    // OOM with nothing changed. Then, without allocating: the properties of
+    // the node and of every incident edge are dropped (string bytes freed at
+    // once), and the store tombstones the lot. Tombstones count toward
+    // compaction, which this call's successors run even if nothing is added.
+    return write(g, [&] {
+        if (!g->store.has_node(id))
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->maintain();
+        const uint32_t node = g->store.node_dense(id); // maintenance may move it
+        g->store.prepare_node_remove(node);
+        const auto drop = [g](uint32_t, uint32_t edge) noexcept {
+            g->properties.erase_owner(GRAPH_LITE_EDGE, edge);
+        };
+        if (g->properties.any(GRAPH_LITE_EDGE)) {
+            g->store.for_each_adjacent<true>(node, drop);
+            g->store.for_each_adjacent<false>(node, drop);
+        }
+        g->properties.erase_owner(GRAPH_LITE_NODE, node);
+        g->store.commit_node_remove(node);
+        return GRAPH_LITE_OK;
     });
 }
 
@@ -173,16 +185,27 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
                                       graph_lite_tag tag, graph_lite_id* out_id) {
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return guarded([&] { return g->store.edge_add(from, to, tag, out_id); });
+    return write(g, [&] {
+        if (!g->store.has_node(from) || !g->store.has_node(to))
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->maintain();
+        return g->store.edge_add(from, to, tag, out_id);
+    });
 }
 
 graph_lite_status graph_lite_remove_edge(graph_lite_graph* g, graph_lite_id id) {
     if (!g)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    if (!g->store.has_edge(id))
-        return GRAPH_LITE_ERR_NOT_FOUND;
-    g->edge_properties.erase(id); // cannot throw; a dead edge keeps no properties
-    return g->store.edge_remove(id);
+    return write(g, [&] {
+        if (!g->store.has_edge(id))
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->maintain();
+        const uint32_t edge = g->store.edge_dense(id); // maintenance may move it
+        g->store.prepare_edge_remove(edge);
+        g->properties.erase_owner(GRAPH_LITE_EDGE, edge); // its properties die with it
+        g->store.commit_edge_remove(edge);
+        return GRAPH_LITE_OK;
+    });
 }
 
 graph_lite_status graph_lite_edge_info(const graph_lite_graph* g, graph_lite_id id,
@@ -217,97 +240,95 @@ graph_lite_status graph_lite_in_edges(const graph_lite_graph* g, graph_lite_id n
 
 graph_lite_status graph_lite_set_int(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
                                      const char* key, int64_t value) {
-    return guarded([&] { return set_property(g, kind, id, key, nullptr, value); });
+    return guarded([&] {
+        return set_property(g, kind, id, key, nullptr,
+                            cell_of(GRAPH_LITE_VALUE_INT, static_cast<uint64_t>(value)));
+    });
 }
 
 graph_lite_status graph_lite_set_double(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
                                         const char* key, double value) {
-    return guarded([&] { return set_property(g, kind, id, key, nullptr, value); });
+    uint64_t bits = 0;
+    std::memcpy(&bits, &value, sizeof(bits));
+    return guarded([&] {
+        return set_property(g, kind, id, key, nullptr, cell_of(GRAPH_LITE_VALUE_DOUBLE, bits));
+    });
 }
 
 graph_lite_status graph_lite_set_bool(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
                                       const char* key, int value) {
-    return guarded([&] { return set_property(g, kind, id, key, nullptr, value != 0); });
+    return guarded([&] {
+        return set_property(g, kind, id, key, nullptr,
+                            cell_of(GRAPH_LITE_VALUE_BOOL, value != 0 ? 1 : 0));
+    });
 }
 
 graph_lite_status graph_lite_set_string(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
                                         const char* key, const char* value) {
     return guarded(
-        [&] { return set_property(g, kind, id, key, value, PropertyValue(std::string())); });
+        [&] { return set_property(g, kind, id, key, value, cell_of(GRAPH_LITE_VALUE_STRING, 0)); });
 }
 
 graph_lite_status graph_lite_property_kind(const graph_lite_graph* g, graph_lite_kind kind,
                                            graph_lite_id id, const char* key,
                                            graph_lite_value_kind* out) {
-    return guarded([&] {
-        graph_lite_status status;
-        const PropertyValue* value = find_property(g, kind, id, key, out, &status);
-        if (!value)
-            return status;
-        // The variant alternatives are declared in graph_lite_value_kind order.
-        *out = static_cast<graph_lite_value_kind>(value->index());
-        return GRAPH_LITE_OK;
-    });
+    Cell cell;
+    const graph_lite_status status = find_property(g, kind, id, key, out, &cell);
+    if (status != GRAPH_LITE_OK)
+        return status;
+    *out = static_cast<graph_lite_value_kind>(cell.kind);
+    return GRAPH_LITE_OK;
 }
 
 graph_lite_status graph_lite_get_int(const graph_lite_graph* g, graph_lite_kind kind,
                                      graph_lite_id id, const char* key, int64_t* out) {
-    return guarded([&] { return get_typed(g, kind, id, key, out); });
+    return get_typed(g, kind, id, key, GRAPH_LITE_VALUE_INT, out);
 }
 
 graph_lite_status graph_lite_get_double(const graph_lite_graph* g, graph_lite_kind kind,
                                         graph_lite_id id, const char* key, double* out) {
-    return guarded([&] { return get_typed(g, kind, id, key, out); });
+    return get_typed(g, kind, id, key, GRAPH_LITE_VALUE_DOUBLE, out);
 }
 
 graph_lite_status graph_lite_get_bool(const graph_lite_graph* g, graph_lite_kind kind,
                                       graph_lite_id id, const char* key, int* out) {
-    return guarded([&] {
-        bool value = false;
-        if (!out)
-            return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-        const graph_lite_status status = get_typed(g, kind, id, key, &value);
-        if (status == GRAPH_LITE_OK)
-            *out = value ? 1 : 0;
-        return status;
-    });
+    uint64_t flag = 0;
+    if (!out)
+        return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    const graph_lite_status status = get_typed(g, kind, id, key, GRAPH_LITE_VALUE_BOOL, &flag);
+    if (status == GRAPH_LITE_OK)
+        *out = flag != 0 ? 1 : 0;
+    return status;
 }
 
 graph_lite_status graph_lite_get_string(const graph_lite_graph* g, graph_lite_kind kind,
                                         graph_lite_id id, const char* key, char* buf, size_t cap,
                                         size_t* len) {
-    return guarded([&] {
-        graph_lite_status status;
-        const PropertyValue* value = find_property(g, kind, id, key, len, &status);
-        if (!value)
-            return status;
-        const std::string* text = std::get_if<std::string>(value);
-        if (!text || (!buf && cap != 0))
-            return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-        *len = text->size();
-        if (cap < text->size() + 1)
-            return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
-        std::copy(text->begin(), text->end(), buf);
-        buf[text->size()] = '\0';
-        return GRAPH_LITE_OK;
-    });
+    Cell cell;
+    const graph_lite_status status = find_property(g, kind, id, key, len, &cell);
+    if (status != GRAPH_LITE_OK)
+        return status;
+    if (cell.kind != GRAPH_LITE_VALUE_STRING || (!buf && cap != 0))
+        return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    const char* text = g->properties.text(cell.payload);
+    const size_t size = std::strlen(text);
+    *len = size;
+    if (cap < size + 1)
+        return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
+    std::copy(text, text + size + 1, buf);
+    return GRAPH_LITE_OK;
 }
 
 graph_lite_status graph_lite_remove_property(graph_lite_graph* g, graph_lite_kind kind,
                                              graph_lite_id id, const char* key) {
     if (!g || !key || !valid_kind(kind))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return guarded([&] {
-        PropertyTable& table = g->properties(kind);
-        const auto owner = table.find(id);
-        if (owner == table.end())
+    // Never allocates: an erased cell frees its string at once, and the run
+    // entry it leaves is churn the next write's maintenance reclaims.
+    return write(g, [&] {
+        const uint32_t owner = g->owner_dense(kind, id);
+        if (owner == kNoIndex || !g->properties.erase(static_cast<unsigned>(kind), owner, key))
             return GRAPH_LITE_ERR_NOT_FOUND;
-        const auto property = find_key(owner->second, key);
-        if (property == owner->second.end())
-            return GRAPH_LITE_ERR_NOT_FOUND;
-        owner->second.erase(property);
-        if (owner->second.empty())
-            table.erase(owner);
         return GRAPH_LITE_OK;
     });
 }

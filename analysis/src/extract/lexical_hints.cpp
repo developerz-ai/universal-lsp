@@ -58,10 +58,11 @@ std::string_view ident_starting_at(std::string_view s, std::uint32_t begin) {
 
 bool is_keyword(std::string_view word) {
     constexpr std::array kWords{
-        std::string_view{"return"}, std::string_view{"new"},    std::string_view{"else"},
-        std::string_view{"case"},   std::string_view{"func"},   std::string_view{"type"},
-        std::string_view{"const"},  std::string_view{"range"},  std::string_view{"chan"},
-        std::string_view{"map"},    std::string_view{"struct"}, std::string_view{"package"}};
+        std::string_view{"return"},   std::string_view{"new"},    std::string_view{"else"},
+        std::string_view{"case"},     std::string_view{"func"},   std::string_view{"type"},
+        std::string_view{"const"},    std::string_view{"range"},  std::string_view{"chan"},
+        std::string_view{"map"},      std::string_view{"struct"}, std::string_view{"package"},
+        std::string_view{"interface"}};
     for (const auto w : kWords) {
         if (w == word) {
             return true;
@@ -70,15 +71,22 @@ bool is_keyword(std::string_view word) {
     return false;
 }
 
+// A type by the naming rule of every language whose shapes require one:
+// capitalized, with a lowercase letter somewhere (`ENV`, `MAX` are constants).
+bool type_like(std::string_view name) {
+    return !name.empty() && name.front() >= 'A' && name.front() <= 'Z' &&
+           std::ranges::any_of(name, [](char c) { return c >= 'a' && c <= 'z'; });
+}
+
 } // namespace
 
-std::string_view receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
+Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
     if (at > source.size()) {
         return {};
     }
     auto i = skip_back(source, at, space);
-    if (i >= 2 && ((syntax.arrow && source[i - 2] == '-' && source[i - 1] == '>') ||
-                   (source[i - 2] == ':' && source[i - 1] == ':') ||
+    const bool path = i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
+    if (i >= 2 && (path || (syntax.arrow && source[i - 2] == '-' && source[i - 1] == '>') ||
                    (source[i - 2] == '?' && source[i - 1] == '.'))) {
         i -= 2;
     } else if ((i >= 1 && source[i - 1] == '.' && (i < 2 || source[i - 2] != '.')) ||
@@ -109,16 +117,17 @@ std::string_view receiver_before(std::string_view source, std::uint32_t at, Memb
             const auto before =
                 skip_back(source, j - static_cast<std::uint32_t>(type.size()), inline_space);
             if (!type.empty() && before >= 3 && source.substr(before - 3, 3) == "new") {
-                return type;
+                return {.text = type, .path = path};
             }
         }
-        return "?";
+        return {.text = "?", .path = path};
     }
     const auto name = ident_ending_at(source, i);
-    return name.empty() ? std::string_view{"?"} : name;
+    return {.text = name.empty() ? std::string_view{"?"} : name, .path = path};
 }
 
-std::string_view constructed_type_after(std::string_view source, std::uint32_t end) {
+std::string_view constructed_type_after(std::string_view source, std::uint32_t end,
+                                        ConstructionSyntax syntax) {
     auto i = skip_fwd(source, end, inline_space);
     if (i < source.size() && source[i] == ':' && (i + 1 >= source.size() || source[i + 1] != '=')) {
         // An annotation before the initializer (`x: Foo = ...`): skip to the `=`.
@@ -133,38 +142,54 @@ std::string_view constructed_type_after(std::string_view source, std::uint32_t e
         return {};
     }
     i = skip_fwd(source, i + 1, inline_space);
-    if (source.substr(i).starts_with("new") && i + 3 < source.size() && space(source[i + 3])) {
+    const bool via_new =
+        source.substr(i).starts_with("new") && i + 3 < source.size() && space(source[i + 3]);
+    if (via_new) {
         i = skip_fwd(source, i + 3, inline_space);
     }
     if (i < source.size() && source[i] == '&') {
         i = skip_fwd(source, i + 1, inline_space);
     }
-    std::string_view last;
-    std::string_view previous;
-    while (true) {
-        const auto seg = ident_starting_at(source, i);
-        if (seg.empty()) {
-            break;
-        }
-        previous = last;
-        last = seg;
-        i += static_cast<std::uint32_t>(seg.size());
-        if (i + 1 < source.size() && source[i] == ':' && source[i + 1] == ':') {
-            i += 2;
-        } else if (i < source.size() && source[i] == '.') {
-            i += 1;
-        } else {
-            break;
-        }
-    }
-    if (last.empty()) {
+    const auto type = ident_starting_at(source, i);
+    if (type.empty() || is_keyword(type)) {
         return {};
     }
-    if (last == "new" && !previous.empty()) {
-        return previous; // Ruby `Foo.new`, Rust `Foo::new(`
+    i += static_cast<std::uint32_t>(type.size());
+    const auto at = [source](std::uint32_t k) { return k < source.size() ? source[k] : '\0'; };
+    if (via_new) {
+        return at(i) == '(' || at(i) == '{' ? type : std::string_view{};
     }
-    const bool opens = i < source.size() && (source[i] == '(' || source[i] == '{');
-    return opens ? last : std::string_view{};
+    if (syntax.new_method) {
+        // `Foo.new`, `Foo::new(`, `Foo:new(`, through a path of types only
+        // (`Shapes::Circle.new`): a value or module in the chain is not a type.
+        auto last = type;
+        auto j = i;
+        while (type_like(last) && at(j) == ':' && at(j + 1) == ':') {
+            const auto seg = ident_starting_at(source, j + 2);
+            if (seg == "new" || !type_like(seg)) {
+                break;
+            }
+            last = seg;
+            j += 2 + static_cast<std::uint32_t>(seg.size());
+        }
+        const auto method = j;
+        if (at(j) == ':' && at(j + 1) == ':') {
+            j += 2;
+        } else if (at(j) == '.' || at(j) == ':') {
+            j += 1;
+        }
+        if (type_like(last) && j != method && ident_starting_at(source, j) == "new") {
+            return last;
+        }
+    }
+    if (syntax.literal && (syntax.any_case_literal || type_like(type)) &&
+        at(skip_fwd(source, i, inline_space)) == '{') {
+        return type;
+    }
+    if (syntax.type_call && type_like(type) && at(i) == '(') {
+        return type;
+    }
+    return {};
 }
 
 std::string_view assigned_name_before(std::string_view source, std::uint32_t at) {
@@ -190,7 +215,13 @@ std::string_view assigned_name_before(std::string_view source, std::uint32_t at)
         return {};
     }
     i = skip_back(source, i, inline_space);
-    return ident_ending_at(source, i);
+    const auto name = ident_ending_at(source, i);
+    const auto before =
+        skip_back(source, i - static_cast<std::uint32_t>(name.size()), inline_space);
+    if (before > 0 && source[before - 1] == ':' && (before < 2 || source[before - 2] != ':')) {
+        return {}; // `x: Base = ...`: `Base` is the annotation, not the name
+    }
+    return name;
 }
 
 std::string_view assigned_ident_after(std::string_view source, std::uint32_t end) {

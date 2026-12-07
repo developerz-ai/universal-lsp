@@ -10,24 +10,28 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 
 namespace graph_lite::internal {
 namespace {
 
-// RAII over a stack-resident streaming state: nothing to free, but reset is
-// mandatory before the first update.
+// RAII over a streaming state; reset is mandatory before the first update.
+// Heap, not stack: clang-tidy >= 21's clang-analyzer-security.ArrayBound cannot
+// relate a stack state's buffer to its totalLen after update, and reports a
+// false out-of-bounds read in xxhash's short-input digest. One allocation per
+// section; failure throws through the noexcept callers, i.e. terminates.
 class Stream {
 public:
-    Stream() noexcept { XXH3_64bits_reset(&state_); }
+    Stream() { XXH3_64bits_reset(state_.get()); }
 
     void update(const unsigned char* data, size_t length) noexcept {
-        XXH3_64bits_update(&state_, data, length);
+        XXH3_64bits_update(state_.get(), data, length);
     }
 
-    [[nodiscard]] uint64_t digest() const noexcept { return XXH3_64bits_digest(&state_); }
+    [[nodiscard]] uint64_t digest() const noexcept { return XXH3_64bits_digest(state_.get()); }
 
 private:
-    XXH3_state_t state_;
+    std::unique_ptr<XXH3_state_t> state_ = std::make_unique<XXH3_state_t>();
 };
 
 // One pass per block: the block is hashed from memory, then fed to the

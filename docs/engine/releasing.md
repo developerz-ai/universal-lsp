@@ -51,7 +51,7 @@ rather than shipping a partial one.
 
 `sign` is the only job that holds an OIDC token. It checks out nothing, runs no
 script from the tree and restores no cache; its only inputs are the artifacts
-uploaded earlier in the same run. `scripts/ci-parity.test.ts` asserts that shape,
+uploaded earlier in the same run. `scripts/release-parity.test.ts` asserts that shape,
 along with SHA-pinned actions, per-job permissions, timeouts and the runner set.
 
 A `graph-lite-v*` tag runs `verify`, packages the library's sources, and goes

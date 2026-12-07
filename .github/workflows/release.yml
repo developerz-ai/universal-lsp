@@ -12,7 +12,7 @@ on:
 
 # Nothing is granted here. Each job below asks for exactly what it does:
 # `id-token` only where something is signed, `contents: write` only where the
-# release is created. scripts/ci-parity.test.ts pins that shape.
+# release is created. scripts/release-parity.test.ts pins that shape.
 permissions:
   contents: read
 
@@ -23,7 +23,7 @@ concurrency:
 # RUNNERS: ubuntu-latest for everything except the builds that need the target's
 # own OS or CPU. A release runs on a tag only, so the macOS and Windows minutes
 # are paid per release, never per PR. The label set is pinned by
-# scripts/ci-parity.test.ts; docs/engine/releasing.md is the runbook.
+# scripts/release-parity.test.ts; docs/engine/releasing.md is the runbook.
 
 jobs:
   verify:

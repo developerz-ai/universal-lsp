@@ -20,6 +20,7 @@ the reasoning survives the reversal.
 | [0012](0012-agent-surface-mcp-tools.md)                   | The agent surface: twelve MCP tools, `explore` text compatible with codegraph               | Accepted |
 | [0013](0013-process-modes-daemon-and-runner.md)           | Two process modes: shared per-user daemon, and `--no-daemon` runner mode                    | Accepted |
 | [0014](0014-engine-cache-location-and-index-marker.md)    | Engine cache lives outside the repo; `.ulsp/index.json` is the in-repo contract             | Accepted |
+| [0015](0015-lazy-workspaces-and-cross-process-sharing.md) | Lazy on-demand workspaces; one cache writer per root; federation by package                 | Accepted |
 
 ## When to write one
 

@@ -35,7 +35,7 @@ carries `epoch`, `pending_files` (changed on disk, not integrated yet), `pending
 | `ulsp sync [path]`              | Integrates what changed since the last sync; prints `changed N files`. A no-op decodes nothing but the file table.                         |
 | `ulsp index [path] --rebuild`   | Full rebuild from source. Never implied.                                                                                                   |
 | `ulsp index snapshot <dir>`     | A consistent copy of the index (hardlinks on one filesystem) under a live writer.                                                          |
-| `ulsp settle [path]`            | Integrates every change on disk now. Without a daemon (slice 16) this is `sync` minus the marker.                                          |
+| `ulsp settle [path]`            | Integrates every change on disk now: `sync` minus the marker.                                                                              |
 | `ulsp status [path] [--strict]` | Usable and fresh? `--strict` exits 1 unless the marker is complete and nothing is pending (CI).                                            |
 | `ulsp doctor [path]`            | One row per thing that can drift: engine, cache dir (owner, size), index, marker, watch limit, grammar ABI and extractor pin per language. |
 
@@ -72,3 +72,14 @@ mode), not integrated — that is `sync`'s job, and keeps answers read-only.
 
 `ulsp --version` prints bare `X.Y.Z` (dz contract #9). `ulsp serve --mcp|--lsp --no-daemon`
 serves one session over stdio and exits on EOF or parent death.
+
+## Serving
+
+| Command                        | Does                                                                                                |
+| ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `ulsp serve --lsp\|--mcp`      | The shim: through the shared per-user daemon, spawned on first use ([daemon.md](daemon.md)).        |
+| `ulsp serve --mcp --no-daemon` | Runner mode: the engine in this process; exits on stdin EOF or parent death; writes only the cache. |
+| `ulsp daemon status` / `stop`  | Every workspace the daemon serves (exit 1 when none runs) / drain and exit.                         |
+
+Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
+`ULSP_DAEMON_IDLE_EXIT_MS`. A malformed value is exit 2, never a silent default.

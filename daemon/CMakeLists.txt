@@ -1,7 +1,10 @@
-# daemon — thin entrypoints. Wiring only; logic belongs in engine/.
+# daemon — thin entrypoint. Wiring only; logic belongs in engine/.
 #
-#   universal-lsp        the persistent per-user daemon
-#   universal-lsp-shim   the stdio shim editors and agent harnesses spawn
-#
-# Both land in build phase 2/7 (docs/spec.md §14). Until then this file declares
-# the shape so the layout question is already answered when the code arrives.
+#   universal-lsp   the persistent per-user daemon (ADR 0013). The shim — `ulsp
+#                   serve --lsp|--mcp` — starts the same code as `ulsp daemon
+#                   run`, so a daemon is always the version of the shim that
+#                   spawned it; this target is the same entry under the
+#                   product's name, for service managers that start it directly.
+add_executable(universal-lsp main.cpp)
+target_link_libraries(universal-lsp PRIVATE ulsp::daemon ulsp_warnings ulsp_sanitizers)
+set_target_properties(universal-lsp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}")

@@ -279,12 +279,26 @@ void WorkspaceIndex::pump(std::chrono::milliseconds max_wait) {
     }
 }
 
+SettleReport WorkspaceIndex::integrate_first(const std::set<std::string, std::less<>>& wanted) {
+    reconcile();
+    return integrate(&wanted);
+}
+
+void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
+    reconcile();
+    const workspace::Epoch before = ws_->epoch();
+    ws_->pump(max_wait);
+    if (ws_->epoch() != before) {
+        publish(false);
+    }
+}
+
 void WorkspaceIndex::set_interactive(const std::string& path, bool interactive) {
     reconcile();
     ws_->set_interactive(path, interactive);
 }
 
-SettleReport WorkspaceIndex::integrate() {
+SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>* only) {
     if (needs_body_) {
         load_answers(); // may queue stale files into forced_
     }
@@ -302,6 +316,15 @@ SettleReport WorkspaceIndex::integrate() {
         }
         for (const auto& [path, record] : live_.records()) {
             paths.insert(path);
+        }
+    }
+    if (only != nullptr) { // demand: the rest stays pending, integrated later
+        for (auto it = paths.begin(); it != paths.end();) {
+            if (only->contains(*it)) {
+                ++it;
+            } else {
+                forced_.insert(paths.extract(it++));
+            }
         }
     }
     std::vector<ExtractRequest> requests;
@@ -371,7 +394,7 @@ SettleReport WorkspaceIndex::integrate() {
 }
 
 std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
-    if (!options_.cache_dir || !dirty_) {
+    if (!options_.cache_dir || !options_.write_cache || !dirty_) {
         return std::nullopt;
     }
     load_answers(); // a base-started index writes its own copy of the records

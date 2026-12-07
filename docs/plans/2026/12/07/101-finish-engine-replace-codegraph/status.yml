@@ -59,7 +59,12 @@ slices:
       evidence: "feat/indexer-cache-cli: init, sync, index --rebuild, index snapshot, status --strict, settle, search, symbol, relations, impact (--diff), path, affected (--stdin/--diff), cycles, doctor; exit-code table + --json envelope tested; dz contract 4-8 in tests/engine/dz_contract. Open: explore/map/sg/check-layers/install/bench, --git-range (needs a git spawn: pipe git diff instead), doc-example replay in CI",
     }
   - { file: 15-lsp-surface.md, status: not_started, percent: 0 }
-  - { file: 16-daemon-shim.md, status: not_started, percent: 0 }
+  - {
+      file: 16-daemon-shim.md,
+      status: in_progress,
+      percent: 85,
+      evidence: "feat/daemon-multi-repo: ADR 0015; per-user daemon + shim (flock spawn, 16 shims -> 1 daemon, version hand-off both ways, SIGTERM drain, idle exit, kill -9 recovery), lazy realpath-keyed workspaces with demand indexing, global budget + LRU eviction, cross-process single writer (writer.lock, inotify reload, takeover), federation by package, status in MCP/CLI/LSP. dz corpus (developerz.ai, 23.9k files, clang -O2, 16 cores, under load): cold first answer 1.5 s with 23.9k pending, full settle +15 s; warm first answer 4.4 s and big-repo reload after eviction 3.5 s (graph_lite_load v1 + full decode: the mmap warm start of slice 12 is what fixes it); 2 teams x 3 sessions x 2 repos: 0 wrong answers, warm p50 0.9 ms. Open: Windows pipe served (compile-only), 1 h soak (22), watch-storm isolation case",
+    }
   - {
       file: 17-plugin-system.md,
       status: in_progress,

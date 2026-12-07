@@ -9,6 +9,13 @@
 #include <sstream>
 #include <string>
 
+#if defined(_WIN32)
+#include <windows.h>
+#else
+#include <sys/resource.h>
+#include <unistd.h>
+#endif
+
 namespace ulsp::core {
 
 bool TaskHandle::done() const {
@@ -45,7 +52,25 @@ void complete_cancelled(std::deque<QueuedTask>& tasks) {
 
 } // namespace
 
-Lane::Lane(std::size_t threads, bool lpt)
+namespace {
+
+/// Nice value of a background thread: well below interactive (0), not idle-only.
+constexpr int background_nice = 10;
+
+/// Best effort (see Priority): a refusal leaves the thread at normal priority.
+void lower_this_thread() noexcept {
+#if defined(__linux__)
+    ::setpriority(PRIO_PROCESS, static_cast<id_t>(::gettid()), background_nice);
+#elif defined(__APPLE__)
+    ::setpriority(PRIO_DARWIN_THREAD, 0, PRIO_DARWIN_BG);
+#elif defined(_WIN32)
+    ::SetThreadPriority(::GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+#endif
+}
+
+} // namespace
+
+Lane::Lane(std::size_t threads, bool lpt, Priority priority)
     : lpt_(lpt), running_(threads, std::stop_source{std::nostopstate}),
       to_stop_(threads, std::stop_source{std::nostopstate}) {
     if (threads == 0) {
@@ -54,7 +79,12 @@ Lane::Lane(std::size_t threads, bool lpt)
     }
     threads_.reserve(threads);
     for (std::size_t slot = 0; slot < threads; ++slot) {
-        threads_.emplace_back([this, slot](const std::stop_token& stop) { work(stop, slot); });
+        threads_.emplace_back([this, slot, priority](const std::stop_token& stop) {
+            if (priority == Priority::background) {
+                lower_this_thread();
+            }
+            work(stop, slot);
+        });
     }
 }
 
@@ -192,7 +222,8 @@ std::size_t InteractivePool::worker_for(FileId document) const noexcept {
     return static_cast<std::size_t>(mix(document.value()) % lanes_.size());
 }
 
-BackgroundPool::BackgroundPool(std::size_t threads) : threads_(threads), lane_(threads, true) {}
+BackgroundPool::BackgroundPool(std::size_t threads, Priority priority)
+    : threads_(threads), lane_(threads, true, priority) {}
 
 std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
                          const char* max_threads_env) {

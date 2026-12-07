@@ -124,3 +124,28 @@ target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
     PRIVATE ulsp_warnings ulsp_sanitizers)
+
+# ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
+# the workspace registry and its hosts (session/), and the shared per-user
+# daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
+add_library(ulsp_daemon
+    src/daemon/entry.cpp
+    src/daemon/protocol.cpp
+    src/daemon/server.cpp
+    src/daemon/shim.cpp
+    src/daemon/socket.cpp
+    src/daemon/spawn.cpp
+    src/session/cache_writer.cpp
+    src/session/demand.cpp
+    src/session/federation.cpp
+    src/session/front_end.cpp
+    src/session/memory_budget.cpp
+    src/session/session.cpp
+    src/session/tools.cpp
+    src/session/workspace_host.cpp
+    src/session/workspace_registry.cpp)
+add_library(ulsp::daemon ALIAS ulsp_daemon)
+target_include_directories(ulsp_daemon PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_daemon
+    PUBLIC  ulsp::index
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::asio)

@@ -1,0 +1,166 @@
+// The pure parts of slice 16: demand selection, the memory budget, the
+// daemon handshake, federation's manifest and import matching.
+#include "../core/temp_dir.hpp"
+#include "engine/daemon/entry.hpp"
+#include "engine/daemon/protocol.hpp"
+#include "engine/session/demand.hpp"
+#include "engine/session/federation.hpp"
+#include "engine/session/memory_budget.hpp"
+#include "repo_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <vector>
+
+namespace {
+
+using namespace ulsp;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+
+TEST(EngineDaemonUnits, QueryTokensAreIdentifiersOfThreeOrMoreUniqueInOrder) {
+    EXPECT_EQ(session::query_tokens("parseConfig, a.b loadAll parseConfig $el"),
+              (std::vector<std::string>{"parseConfig", "loadAll", "$el"}));
+    EXPECT_TRUE(session::query_tokens("a b c").empty());
+}
+
+TEST(EngineDaemonUnits, SeedTakesNamedPathsThenFileNamesThenContents) {
+    test::TempDir dir;
+    test::write_file(dir.path() / "src/config.ts", "export const x = 1;\n");
+    test::write_file(dir.path() / "src/other.ts", "callsParseConfigHere();\n");
+    test::write_file(dir.path() / "src/none.ts", "nothing\n");
+    test::write_file(dir.path() / "lib/named.ts", "\n");
+    const std::vector<std::string> live = {"lib/named.ts", "src/config.ts", "src/none.ts",
+                                           "src/other.ts"};
+    core::BackgroundPool pool(2);
+    const session::Demand demand{{"named.ts:12"}, "Config ParseConfig"};
+    const auto seed =
+        session::select_seed(live, dir.path(), demand, session::DemandLimits{}, pool, {});
+    EXPECT_EQ(seed, (session::PathSet{"lib/named.ts", "src/config.ts", "src/other.ts"}));
+
+    session::DemandLimits one;
+    one.max_files = 1;
+    const auto capped = session::select_seed(live, dir.path(), {{}, "config"}, one, pool, {});
+    EXPECT_EQ(capped.size(), 1U);
+}
+
+TEST(EngineDaemonUnits, PrioritizeOrdersByNearnessToTheFocusThenPath) {
+    const std::vector<std::string> pending = {"a/x.ts", "b/c/y.ts", "b/c/d/z.ts", "b/w.ts"};
+    EXPECT_EQ(session::prioritize(pending, {"b/c/d/q.ts"}),
+              (std::vector<std::string>{"b/c/d/z.ts", "b/c/y.ts", "b/w.ts", "a/x.ts"}));
+    EXPECT_EQ(session::prioritize(pending, {}),
+              (std::vector<std::string>{"a/x.ts", "b/c/d/z.ts", "b/c/y.ts", "b/w.ts"}));
+}
+
+TEST(EngineDaemonUnits, DefaultBudgetIsAQuarterOfRamCappedAtFourGiB) {
+    EXPECT_EQ(session::default_memory_budget(std::uint64_t{8} << 30), std::uint64_t{2} << 30);
+    EXPECT_EQ(session::default_memory_budget(std::uint64_t{64} << 30), std::uint64_t{4} << 30);
+    EXPECT_GT(session::memory_budget(nullptr), 0U);
+}
+
+TEST(EngineDaemonUnits, BudgetParsesBinaryUnitsAndRefusesGarbage) {
+    EXPECT_EQ(session::parse_memory_budget("1048576"), 1048576U);
+    EXPECT_EQ(session::parse_memory_budget("512M"), std::uint64_t{512} << 20);
+    EXPECT_EQ(session::parse_memory_budget("2GiB"), std::uint64_t{2} << 30);
+    EXPECT_EQ(session::parse_memory_budget("64kb"), std::uint64_t{64} << 10);
+    for (const char* bad : {"", "0", "G", "12X", "-1", "99999999999999999999", "17179869184G"}) {
+        EXPECT_THROW(session::parse_memory_budget(bad), core::ConfigError) << bad;
+    }
+}
+
+TEST(EngineDaemonUnits, EvictionTakesIdleBeforeAttachedLeastRecentFirstUntilItFits) {
+    const auto t = [](int s) {
+        return std::chrono::steady_clock::time_point{std::chrono::seconds{s}};
+    };
+    const std::vector<session::EvictionCandidate> loaded = {
+        {0, 100, t(1), 1}, {1, 100, t(5), 0}, {2, 100, t(2), 0}, {3, 100, t(0), 2}};
+    EXPECT_EQ(session::choose_evictions(loaded, 400), (std::vector<std::size_t>{}));
+    EXPECT_EQ(session::choose_evictions(loaded, 250), (std::vector<std::size_t>{2, 1}));
+    EXPECT_EQ(session::choose_evictions(loaded, 50), (std::vector<std::size_t>{2, 1, 3, 0}));
+}
+
+TEST(EngineDaemonUnits, ProcessMemoryReportsAnonAndMappedApart) {
+#if defined(__linux__)
+    const auto memory = session::process_memory();
+    ASSERT_TRUE(memory.has_value());
+    const session::ProcessMemory got = memory.value_or(session::ProcessMemory{});
+    EXPECT_GT(got.anon_rss + got.mapped_rss, 0U);
+#endif
+}
+
+TEST(EngineDaemonUnits, HandshakeLinesRoundTrip) {
+    const daemon::Hello hello{"1.2.3", daemon::ClientKind::lsp, "/a dir/with spaces"};
+    const std::string line = daemon::encode(hello);
+    ASSERT_EQ(line.back(), '\n');
+    const auto parsed = daemon::parse_hello(std::string_view(line).substr(0, line.size() - 1));
+    ASSERT_TRUE(parsed);
+    EXPECT_EQ(parsed.value().version, "1.2.3");
+    EXPECT_EQ(parsed.value().kind, daemon::ClientKind::lsp);
+    EXPECT_EQ(parsed.value().cwd, fs::path("/a dir/with spaces"));
+
+    const std::string reply = daemon::encode(daemon::Reply{false, "0.9", 42});
+    const auto back = daemon::parse_reply(std::string_view(reply).substr(0, reply.size() - 1));
+    ASSERT_TRUE(back);
+    EXPECT_FALSE(back.value().ok);
+    EXPECT_EQ(back.value().version, "0.9");
+    EXPECT_EQ(back.value().pid, 42);
+}
+
+TEST(EngineDaemonUnits, HandshakeRefusesWhatIsNotOurs) {
+    for (const char* bad : {"", "GET / HTTP/1.1", "ulsp/1 hello 1.0 tcp /x", "ulsp/1 hello 1.0 mcp",
+                            "ulsp/1 hello 1.0 mcp relative/dir", "ulsp/2 hello 1.0 mcp /x"}) {
+        EXPECT_FALSE(daemon::parse_hello(bad)) << bad;
+    }
+    for (const char* bad :
+         {"ulsp/1 ok 1.0", "ulsp/1 ok 1.0 x1", "ulsp/1 maybe 1.0 1", "ulsp/1 ok 1.0 1 extra"}) {
+        EXPECT_FALSE(daemon::parse_reply(bad)) << bad;
+    }
+    EXPECT_THROW(daemon::encode(daemon::Hello{"1", daemon::ClientKind::mcp, "/a\nb"}),
+                 core::InvariantError);
+}
+
+TEST(EngineDaemonUnits, DaemonPathsAreUnderTheRuntimeDirOrAPerUserTempDir) {
+    const auto xdg = daemon::daemon_paths(std::string("/run/user/7"), 7, "/tmp");
+    EXPECT_EQ(xdg.socket, fs::path("/run/user/7/ulsp/7.sock"));
+    EXPECT_EQ(xdg.instance_lock, fs::path("/run/user/7/ulsp/7.lock"));
+    const auto fallback = daemon::daemon_paths(std::nullopt, 7, "/tmp");
+    EXPECT_EQ(fallback.dir, fs::path("/tmp/ulsp-7"));
+    EXPECT_EQ(daemon::daemon_paths(std::string("relative"), 7, "/tmp").dir, fallback.dir);
+}
+
+TEST(EngineDaemonUnits, DurationsFromTheEnvironmentAreStrict) {
+    EXPECT_EQ(daemon::duration_from_env("X", nullptr, 5ms), 5ms);
+    EXPECT_EQ(daemon::duration_from_env("X", "250", 5ms), 250ms);
+    for (const char* bad : {"", "0", "-5", "1.5", "10s"}) {
+        EXPECT_THROW(daemon::duration_from_env("X", bad, 5ms), core::ConfigError) << bad;
+    }
+}
+
+TEST(EngineDaemonUnits, PackageNamesComeFromTheRootManifest) {
+    test::TempDir dir;
+    EXPECT_EQ(session::package_name(dir.path()), std::nullopt);
+    test::write_file(dir.path() / "go" / "go.mod", "module example.com/a/b\n\ngo 1.22\n");
+    EXPECT_EQ(session::package_name(dir.path() / "go"), "example.com/a/b");
+    test::write_file(dir.path() / "rs" / "Cargo.toml",
+                     "[workspace]\nname = \"no\"\n[package]\nname = \"my-crate\"\n");
+    EXPECT_EQ(session::package_name(dir.path() / "rs"), "my-crate");
+    test::write_file(dir.path() / "py" / "pyproject.toml", "[project]\nname = 'tool'\n");
+    EXPECT_EQ(session::package_name(dir.path() / "py"), "tool");
+    test::write_file(dir.path() / "js" / "package.json", "{\"name\": \"@s/pkg\"}");
+    EXPECT_EQ(session::package_name(dir.path() / "js"), "@s/pkg");
+    test::write_file(dir.path() / "bad" / "package.json", "{not json");
+    EXPECT_EQ(session::package_name(dir.path() / "bad"), std::nullopt);
+}
+
+TEST(EngineDaemonUnits, ImportsMatchAPackageOrAPathUnderIt) {
+    EXPECT_TRUE(session::imports_package("@s/pkg", "@s/pkg"));
+    EXPECT_TRUE(session::imports_package("@s/pkg/sub/x", "@s/pkg"));
+    EXPECT_TRUE(session::imports_package("my_crate::io", "my-crate"));
+    EXPECT_TRUE(session::imports_package("tool.cli", "tool"));
+    EXPECT_FALSE(session::imports_package("@s/pkgx", "@s/pkg"));
+    EXPECT_FALSE(session::imports_package("./pkg", "pkg"));
+    EXPECT_FALSE(session::imports_package("x", ""));
+    EXPECT_EQ(session::moniker("@s/pkg", "a.b"), "@s/pkg#a.b");
+}
+
+} // namespace

@@ -11,6 +11,7 @@ $XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root)>/     0700, owner-checked
   index.ulix        the container (below); written last, atomically
   graph-<seq>.bin   the graph, graph_lite_save (v1 today; v2 when #64 lands)
   lock              flock'd by a checkpoint writer
+  writer.lock       flock'd for life by the one process that writes this cache (ADR 0015)
   ulsp.log          rotating, size-capped
 
 <root>/.ulsp/index.json   the marker dz stats — a contract (ADR 0014)

@@ -11,6 +11,11 @@
 An open document is consistently routed to the **same** interactive worker, so its
 syntax tree needs no cross-thread lock — routing is the synchronisation.
 
+In the daemon each workspace has its own background pool, its threads at background
+OS priority (`core::Priority::background`), so one repository indexing on every core
+cannot starve another's queries — pinned by
+`engine_daemon_registry_test.RegistryTest.APathologicalWorkspaceDoesNotMoveAnothersP99`.
+
 ## Shared state
 
 Favour reader-friendly structures over broad locks: sharded maps, snapshots,

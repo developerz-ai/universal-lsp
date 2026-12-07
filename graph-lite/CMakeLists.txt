@@ -107,6 +107,13 @@ install(FILES include/graph-lite.h include/graph-lite.hpp
 install(DIRECTORY include/graph-lite/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/graph-lite
     FILES_MATCHING PATTERN "*.h" PATTERN "*.hpp")
+# The binary redistributes xxHash compiled in: BSD-2 requires its notice to
+# travel with it, beside graph-lite's own MIT license.
+install(FILES LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/graph-lite)
+install(FILES third_party/xxhash/LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/licenses/graph-lite
+    RENAME LICENSE.xxhash)
 
 # Dependency-free smoke tests: nothing outside graph-lite/, no GTest, no
 # network fetch. Only active in standalone mode.

@@ -10,16 +10,51 @@
 #include <cstring>
 #include <memory>
 #include <span>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
 namespace graph_lite::internal {
 namespace {
 
+// Strings offset -> the handle loaded for it. acquire() returns one more
+// reference to that handle, reading the text only the first time.
+class StringHandles {
+public:
+    uint64_t acquire(PropertyStore& properties, uint64_t offset, const char* text) {
+        if (const auto it = by_offset_.find(offset); it != by_offset_.end()) {
+            properties.retain_text(it->second);
+            return it->second;
+        }
+        const uint64_t handle = properties.acquire_text(text);
+        try {
+            by_offset_.emplace(offset, handle);
+        } catch (...) {
+            properties.release_text(handle);
+            throw;
+        }
+        return handle;
+    }
+
+private:
+    std::unordered_map<uint64_t, uint64_t> by_offset_;
+};
+
 class Decoder {
 public:
     Decoder(std::span<const unsigned char> bytes, const Layout& layout, uint64_t* error_offset)
-        : bytes_(bytes), layout_(layout), error_offset_(error_offset) {}
+        : bytes_(bytes), layout_(layout), error_offset_(error_offset) {
+        // Found once: a string starting below the byte after the section's
+        // last NUL is terminated inside it, and none at or above it is. So
+        // text() is O(1) however often a string is referenced.
+        const Section& strings = at(Kind::Strings);
+        const unsigned char* begin = bytes_.data() + strings.offset;
+        for (uint64_t end = strings.length; end > 0; --end)
+            if (begin[end - 1] == 0) {
+                terminated_below_ = end;
+                break;
+            }
+    }
 
     // Every count, index, order and cross-array invariant of the base.
     graph_lite_status check_base();
@@ -65,6 +100,7 @@ private:
     std::span<const unsigned char> bytes_;
     const Layout& layout_;
     uint64_t* error_offset_;
+    uint64_t terminated_below_ = 0; // strings offsets below this end in NUL
 };
 
 #define GRAPH_LITE_CHECK(expr)                                                                     \
@@ -231,12 +267,9 @@ graph_lite_status Decoder::build(std::shared_ptr<const void> keepalive, Compacti
 // A NUL-terminated string starting at `offset` inside the strings section.
 graph_lite_status Decoder::text(uint64_t offset, size_t field, const char** out) {
     const Section& strings = at(Kind::Strings);
-    if (offset >= strings.length)
+    if (offset >= terminated_below_)
         return corrupt(field);
-    const unsigned char* begin = bytes_.data() + strings.offset + offset;
-    if (std::memchr(begin, 0, static_cast<size_t>(strings.length - offset)) == nullptr)
-        return corrupt(field);
-    *out = reinterpret_cast<const char*>(begin);
+    *out = reinterpret_cast<const char*>(bytes_.data() + strings.offset + offset);
     return GRAPH_LITE_OK;
 }
 
@@ -244,6 +277,7 @@ graph_lite_status Decoder::text(uint64_t offset, size_t field, const char** out)
 // never holds a key twice, and each names a live owner.
 graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
     const Section& section = at(Kind::Properties);
+    StringHandles handles;
     const char* previous_key = nullptr;
     unsigned previous_kind = 0;
     uint64_t previous_owner = 0;
@@ -273,13 +307,17 @@ graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
         if (owner == kNoIndex)
             return corrupt(row);
         Cell cell{static_cast<uint8_t>(value_kind), value};
-        const char* string_value = nullptr;
-        if (value_kind == GRAPH_LITE_VALUE_STRING)
+        if (value_kind == GRAPH_LITE_VALUE_STRING) {
+            // One read of each distinct string offset: later references
+            // share its handle, so a much-referenced long string costs once.
+            const char* string_value = nullptr;
             GRAPH_LITE_CHECK(text(value, row + 8, &string_value));
+            cell.payload = handles.acquire(graph->properties, value, string_value);
+        }
         if (value_kind == GRAPH_LITE_VALUE_BOOL && value > 1)
             return corrupt(row + 8);
-        graph->properties.set(kind, owner, graph->owner_slots(static_cast<graph_lite_kind>(kind)),
-                              key, cell, string_value);
+        graph->properties.set_acquired(
+            kind, owner, graph->owner_slots(static_cast<graph_lite_kind>(kind)), key, cell);
         previous_key = key;
         previous_kind = kind;
         previous_owner = owner_id;

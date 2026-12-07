@@ -21,8 +21,13 @@
 #include "persistence_replace_windows.hpp"
 #else
 #include <fcntl.h>
+#include <grp.h>
+#include <pwd.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <cstring>
+#include <vector>
 #ifdef __APPLE__
 #include <sys/acl.h>
 #endif
@@ -61,6 +66,41 @@ bool valid_basename(std::basic_string_view<Char> name) {
            !(normalized.size() >= 8 && normalized[0] == 'g' &&
              std::all_of(normalized.begin() + 1, normalized.begin() + 8, hex));
 }
+#ifndef _WIN32
+// 0 when `gid` lists no supplementary member but the caller, EPERM when it
+// lists anyone else, an errno when the lookup fails. Users whose primary group
+// it is are not listed and not enumerable without scanning every account; in
+// the user-private-group scheme there are none but the caller by construction.
+int group_of_one(gid_t gid) {
+    const long hint = ::sysconf(_SC_GETGR_R_SIZE_MAX);
+    std::vector<char> buffer(hint > 0 ? static_cast<size_t>(hint) : 4096);
+
+    struct group entry {};
+    struct group* found = nullptr;
+    int error = 0;
+    while ((error = ::getgrgid_r(gid, &entry, buffer.data(), buffer.size(), &found)) == ERANGE)
+        buffer.resize(buffer.size() * 2);
+    if (error != 0)
+        return error;
+    if (found == nullptr || found->gr_mem == nullptr || found->gr_mem[0] == nullptr)
+        return 0; // no entry, or no listed member: nobody else is in it
+    const long user_hint = ::sysconf(_SC_GETPW_R_SIZE_MAX);
+    std::vector<char> user_buffer(user_hint > 0 ? static_cast<size_t>(user_hint) : 4096);
+
+    struct passwd user {};
+    struct passwd* me = nullptr;
+    while ((error = ::getpwuid_r(::geteuid(), &user, user_buffer.data(), user_buffer.size(),
+                                 &me)) == ERANGE)
+        user_buffer.resize(user_buffer.size() * 2);
+    if (error != 0)
+        return error;
+    for (char** member = found->gr_mem; *member != nullptr; ++member)
+        if (me == nullptr || std::strcmp(*member, me->pw_name) != 0)
+            return EPERM;
+    return 0;
+}
+#endif
+
 } // namespace
 
 int replace_file_atomically(const char* path, const std::vector<unsigned char>& bytes) {
@@ -198,11 +238,13 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     } owner{directory};
 
     // Cleanup by name is safe only when untrusted users cannot rename entries.
-    // Group write is tolerated for the caller's own primary group only: that
-    // is the user-private-group scheme a umask of 0002 assumes, where every
-    // directory the caller creates is group-writable by a group of one. With
-    // a POSIX ACL the group bits are the ACL mask, which also grants named
-    // users and groups, so group write plus an ACL is refused.
+    // Group write is tolerated for the caller's own primary group only, and
+    // only while that group lists no member but the caller: that is the
+    // user-private-group scheme a umask of 0002 assumes, where every directory
+    // the caller creates is group-writable by a group of one. A shared primary
+    // group (staff, users) is refused. With a POSIX ACL the group bits are the
+    // ACL mask, which also grants named users and groups, so group write plus
+    // an ACL is refused.
     struct stat parent_info {};
 
     if (::fstat(directory, &parent_info) != 0)
@@ -212,6 +254,8 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     if ((parent_info.st_mode & 0020) != 0) {
         if (parent_info.st_gid != ::getegid())
             return EPERM;
+        if (const int error = group_of_one(parent_info.st_gid); error != 0)
+            return error;
 #ifdef __linux__
         if (::fgetxattr(directory, "system.posix_acl_access", nullptr, 0) >= 0)
             return EPERM;

@@ -138,6 +138,12 @@ public:
     void set(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key, Cell cell,
              const char* text);
 
+    // set() for a string the caller already holds a reference to (cell.payload
+    // is its handle): the cell takes the reference over, and a throw releases
+    // it. A loader reusing one handle for many cells reads the text once.
+    void set_acquired(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key,
+                      Cell cell);
+
     bool erase(unsigned kind, uint32_t owner, const char* key) noexcept;
 
     // The two-phase split of set(), for batches (batch_apply.cpp): prepare_key
@@ -152,6 +158,8 @@ public:
     [[nodiscard]] uint64_t acquire_text(const char* text) { return strings_.acquire(text); }
 
     void release_text(uint64_t handle) noexcept { strings_.release(handle); }
+
+    void retain_text(uint64_t handle) noexcept { strings_.retain(handle); }
 
     void set_prepared(unsigned kind, uint32_t key_id, uint32_t owner, Cell cell) noexcept;
 

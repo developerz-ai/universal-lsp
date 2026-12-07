@@ -199,6 +199,10 @@ struct Layout {
 // every byte once; examines no array until the version is accepted. On
 // failure sets *error_offset to the failing byte or to the start of the
 // failing 64 KiB block.
+// Magic, then format version: what a file is, decided from its first
+// kVersionOffset + 2 bytes alone. CORRUPT or VERSION_MISMATCH, with the offset.
+graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_t* error_offset);
+
 graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
                                 uint64_t* error_offset);
 

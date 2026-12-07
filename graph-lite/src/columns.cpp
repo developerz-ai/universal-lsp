@@ -40,12 +40,17 @@ const Column* PropertyStore::column(unsigned kind, const char* key) const noexce
 
 void PropertyStore::set(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key,
                         Cell cell, const char* text) {
-    const uint32_t id = layout_.keys.intern(key);
-    const bool string = cell.kind == GRAPH_LITE_VALUE_STRING;
-    if (string)
+    if (cell.kind == GRAPH_LITE_VALUE_STRING)
         cell.payload = strings_.acquire(text);
+    set_acquired(kind, owner, owner_slots, key, cell);
+}
+
+void PropertyStore::set_acquired(unsigned kind, uint32_t owner, uint32_t owner_slots,
+                                 const char* key, Cell cell) {
+    const bool string = cell.kind == GRAPH_LITE_VALUE_STRING;
     Cell old;
     try {
+        const uint32_t id = layout_.keys.intern(key);
         std::vector<Column>& columns = layout_.columns[kind];
         if (id >= columns.size()) {
             reserve_for(columns, static_cast<size_t>(id) + 1);
@@ -59,7 +64,7 @@ void PropertyStore::set(unsigned kind, uint32_t owner, uint32_t owner_slots, con
         columns[id].set(owner, cell, owner_slots, &old);
     } catch (...) {
         if (string)
-            strings_.release(cell.payload); // undo the one reference taken above
+            strings_.release(cell.payload); // the reference handed over
         throw;
     }
     set_bit(layout_.carriers[kind], owner);

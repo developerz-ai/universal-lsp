@@ -89,6 +89,10 @@ public:
 
     // A handle to text with one more reference. Strong guarantee.
     [[nodiscard]] uint64_t acquire(const char* text);
+
+    // One more reference to a live handle, without rereading its text.
+    void retain(uint64_t handle) noexcept { ++entries_[handle].refs; }
+
     // Drop one reference; the last one frees the string. Cannot fail.
     void release(uint64_t handle) noexcept;
 

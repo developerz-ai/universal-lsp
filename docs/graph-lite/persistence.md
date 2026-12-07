@@ -64,10 +64,11 @@ One 64-byte row per section, starting at offset 64, in file order:
 | 40     | 8    | hash      | xxh3-64 of the section's bytes                |
 | 48     | 16   | reserved  | zero                                          |
 
-**Placement is canonical.** The first section starts right after the table. Each
-section starts at the next multiple of its alignment after the previous one ends:
-64 bytes, or 4096 bytes for a section of 1 MiB or more, so large arrays are
-page-mappable. The gap bytes are zero and are checked one by one. The block table
+**Placement is canonical.** Each section starts at the next multiple of its
+alignment after the bytes before it end — the table's end for the first section,
+the previous section's end for every other: 64 bytes, or 4096 bytes for a section
+of 1 MiB or more, so large arrays are page-mappable. A first section of 1 MiB or
+more therefore starts at byte 4096, not right after the table. The gap bytes are zero and are checked one by one. The block table
 is the last row and the last bytes of the file; nothing follows it.
 
 **Unknown kinds.** A row whose kind this reader does not know is verified like any
@@ -151,12 +152,18 @@ the declared total size must equal the real one before any section is read.
 **Loads map the file.** On POSIX with `mmap`, on Windows with `MapViewOfFile`. A
 loaded graph's base arrays live in that mapping, which stays alive as long as the
 graph's base does; the file's pages count toward resident memory only once read.
-Sections the graph never reads again (tag value tables, properties, strings, the
-block table and skipped optional sections) are released from the process with
-`madvise(MADV_DONTNEED)` after the load. The usual mapping caveat applies: if
-another process truncates a mapped file in place, touching the lost pages faults.
-`graph_lite_save` never rewrites in place — it replaces by rename — so a mapped
-snapshot keeps its inode and its bytes.
+On POSIX, sections the graph never reads again (tag value tables, properties,
+strings, the block table and skipped optional sections) are released from the
+process with `madvise(MADV_DONTNEED)` after the load — advice, best effort. On
+Windows the call is a no-op and the cache manager decides what stays resident.
+
+**A loaded file must stay unchanged.** The checksums are verified once, at load;
+afterwards the graph reads its base arrays from the mapping, and a private mapping
+does not freeze pages it has not yet read. So while any graph loaded from a file
+lives, nothing may write that file in place: an in-place edit can change answers
+the load verified, and a truncation faults the process on the lost pages. Replace
+the file instead — write a new one and rename it over the old, which is what
+`graph_lite_save` does — and the mapped graph keeps the old inode and its bytes.
 
 **v1 is refused, not migrated.** A v1 file returns `GRAPH_LITE_ERR_VERSION_MISMATCH`
 at offset 8, and `graph_lite_status_string` for that code names the fix: re-create
@@ -243,11 +250,12 @@ wrong answer has not, and the caller will build on it. So:
   rejected before replacement.
   The destination directory must be owned by the caller and not writable by
   others, including when creating a new file. Group write is accepted only when the
-  directory's group is the caller's effective (primary) group and, on Linux, the
-  directory carries no POSIX ACL: that is the user-private-group layout a umask of
-  `0002` produces, where every directory the caller creates is group-writable by a
-  group of one. A directory shared through any other group, or whose group bits are
-  an ACL mask granting named users, is refused. On macOS, extended ACLs on the
+  directory's group is the caller's effective (primary) group, that group lists no
+  member but the caller, and, on Linux, the directory carries no POSIX ACL: that is
+  the user-private-group layout a umask of `0002` produces, where every directory
+  the caller creates is group-writable by a group of one. A directory shared through
+  any other group, through a primary group with other listed members, or whose
+  group bits are an ACL mask granting named users, is refused. On macOS, extended ACLs on the
   directory or existing destination are refused, and full device flushes are
   required for both the staged file and the destination directory.
 - **A file is either the old state or the new state.** Never a third thing.

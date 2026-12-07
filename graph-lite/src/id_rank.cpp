@@ -147,8 +147,21 @@ void IdRank::reserve_appends(std::span<const uint64_t> ids) {
     reserve_for(ranks_, blocks);
     reserve_for(words_, blocks * kWordsPerBlock);
     reserve_for(sub_, blocks * kWordsPerBlock);
-    if (direct_)
-        reserve_for(table_, static_cast<size_t>(numbers.back()) + 1);
+    // The table only up to the last block prepare() will keep direct: replay
+    // its decision over the new blocks in the ascending order it sees them.
+    // One far id turns the rank sparse; reserving for that id would ask for a
+    // table spanning the id space.
+    uint64_t span = 0;
+    size_t count = numbers_.size();
+    for (const uint64_t number : numbers) {
+        if (!numbers_.empty() && number <= numbers_.back())
+            continue; // an existing block: nothing new to index
+        if (!direct_ || !direct_fits(number + 1, ++count))
+            break;
+        span = number + 1;
+    }
+    if (span > 0)
+        reserve_for(table_, static_cast<size_t>(span));
 }
 
 uint64_t IdRank::memory_bytes() const noexcept {

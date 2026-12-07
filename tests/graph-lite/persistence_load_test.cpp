@@ -97,6 +97,30 @@ uint64_t expected_offset(const Bytes& file, uint64_t byte) {
     }
     return byte; // padding
 }
+
+// The format lets records share one string offset (our writer never does).
+// A loader may read such a string once, but every cell still owns its own
+// reference: dropping one value leaves the others intact.
+TEST(GraphLitePersistenceV2, SharedStringOffsetsKeepOwnReferences) {
+    GraphPtr g = make_graph();
+    const auto a = add_node(g.get()), b = add_node(g.get());
+    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, a, "name", "shared"), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, b, "name", "other"), GRAPH_LITE_OK);
+    v2::Image image = v2::parse(saved(g.get()));
+    v2::Section& records = image.at(v2::kProperties);
+    records.set64(4 + 1, records.u64(1)); // record 1's value -> record 0's string
+    Result result = load(v2::build(image));
+    ASSERT_EQ(result.status, GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_remove_property(result.graph.get(), GRAPH_LITE_NODE, a, "name"),
+              GRAPH_LITE_OK);
+    char text[16] = {};
+    size_t length = 0;
+    ASSERT_EQ(graph_lite_get_string(result.graph.get(), GRAPH_LITE_NODE, b, "name", text,
+                                    sizeof(text), &length),
+              GRAPH_LITE_OK);
+    EXPECT_STREQ(text, "shared");
+}
+
 } // namespace
 
 TEST(GraphLitePersistenceV2, BitFlipSweepNamesTheDamagedRegion) {

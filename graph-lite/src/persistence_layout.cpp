@@ -44,19 +44,9 @@ private:
 };
 
 graph_lite_status Checker::header() {
-    static constexpr unsigned char kMagic[8] = {'G', 'L', 'G', 'F', 'G', 'L', 'G', 'F'};
-    for (uint64_t i = 0; i < sizeof(kMagic); ++i) {
-        if (i >= size_)
-            return corrupt(size_);
-        if (bytes_[i] != kMagic[i])
-            return corrupt(i);
-    }
-    if (size_ < kVersionOffset + 2)
-        return corrupt(size_);
-    const auto version =
-        static_cast<uint16_t>(bytes_[kVersionOffset] | bytes_[kVersionOffset + 1] << 8);
-    if (version != kFormatVersion)
-        return fail(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset);
+    if (const graph_lite_status status = verify_identity(bytes_, error_offset_);
+        status != GRAPH_LITE_OK)
+        return status;
     if (size_ < kHeaderBytes)
         return corrupt(size_);
     if (load64(bytes_.data() + kHeaderHashOffset) != hash_bytes(bytes_.data(), kHeaderHashOffset))
@@ -191,6 +181,28 @@ graph_lite_status Checker::run(Layout* layout) {
 }
 
 } // namespace
+
+graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_t* error_offset) {
+    static constexpr unsigned char kMagic[8] = {'G', 'L', 'G', 'F', 'G', 'L', 'G', 'F'};
+    const auto refuse = [error_offset](graph_lite_status status, uint64_t at) {
+        if (error_offset)
+            *error_offset = at;
+        return status;
+    };
+    for (uint64_t i = 0; i < sizeof(kMagic); ++i) {
+        if (i >= prefix.size())
+            return refuse(GRAPH_LITE_ERR_CORRUPT, prefix.size());
+        if (prefix[i] != kMagic[i])
+            return refuse(GRAPH_LITE_ERR_CORRUPT, i);
+    }
+    if (prefix.size() < kVersionOffset + 2)
+        return refuse(GRAPH_LITE_ERR_CORRUPT, prefix.size());
+    const auto version =
+        static_cast<uint16_t>(prefix[kVersionOffset] | prefix[kVersionOffset + 1] << 8);
+    if (version != kFormatVersion)
+        return refuse(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset);
+    return GRAPH_LITE_OK;
+}
 
 graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
                                 uint64_t* error_offset) {

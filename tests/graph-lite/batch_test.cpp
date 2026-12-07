@@ -404,4 +404,22 @@ TEST(GraphLiteBatch, IdSpaceEndsWithoutWrapping) {
     EXPECT_EQ(dump(loaded.get()), dump(g.get()));
 }
 
+// One id near the top of the id space onto a dense base: the rank goes
+// sparse for it, so nothing may size a direct table by that id (2^54 entries).
+TEST(GraphLiteBatch, FarIdOnDenseBaseApplies) {
+    GraphPtr g = make_graph();
+    for (int i = 0; i < 1000; ++i)
+        (void)add_node(g.get());
+    ASSERT_EQ(graph_lite_compact(g.get()), GRAPH_LITE_OK);
+    (void)add_node(g.get()); // installs: a dense base of ids 1..1000
+    graph_lite_id first = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), UINT64_MAX - 1 - 1001, &first), GRAPH_LITE_OK);
+    BatchPtr batch = make_batch();
+    ASSERT_EQ(graph_lite_batch_add_node(batch.get(), UINT64_MAX - 1, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(g.get(), batch.get(), nullptr), GRAPH_LITE_OK);
+    graph_lite_tag tag = 9;
+    EXPECT_EQ(graph_lite_node_tag(g.get(), UINT64_MAX - 1, &tag), GRAPH_LITE_OK);
+    EXPECT_EQ(tag, 0U);
+}
+
 } // namespace

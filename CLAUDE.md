@@ -136,7 +136,7 @@ bin/dev tsan [regex]            # ThreadSanitizer build + test
 bin/dev bench                   # bench preset build + run
 bin/stop                        # stop dev daemon, clear runtime sockets
 bin/dev run <target>            # build + run one binary
-bin/dev build-times [N]         # N slowest compiles of the last build (--trace: costliest headers)
+bin/dev build-times [N]         # N slowest compiles in build/dev (--trace: costliest headers)
 bin/dev clean [preset|--all]    # delete build/<preset>, or all of build/
 bin/dev doctor [--fix]          # one row per thing that can drift; --fix removes stale worktrees
 bin/check [--files … | --changed | --fast]

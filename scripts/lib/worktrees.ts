@@ -4,8 +4,8 @@
  * and which of those are safe to remove — `bin/dev doctor` lists them,
  * `bin/dev doctor --fix` removes the safe ones.
  *
- * SAFE means nothing can be lost: the tree is clean and every commit on the
- * branch is already in `origin/main`. A squash-merged branch is stale (its
+ * SAFE means nothing can be lost: the tree is clean, every commit on the branch
+ * is already in `origin/main`, and the only ignored files are build outputs. A squash-merged branch is stale (its
  * upstream is gone) but NOT provably safe — its commits are not ancestors of
  * main — so it is reported with the command to run, never removed.
  */
@@ -50,6 +50,26 @@ export interface WorktreeFacts {
   upstreamGone: boolean;
   /** Modified or untracked files (ignored files do not count). */
   dirty: boolean;
+  /** Ignored paths that are not disposable build output — see `keptIgnored`. */
+  ignored: string[];
+}
+
+/** Ignored paths a rebuild or reinstall recreates; everything else was written by someone. */
+const DISPOSABLE =
+  /^(?:(?:build(?:-[^/]*)?|out|install|tmp|node_modules|\.cache)\/|compile_commands\.json$)/;
+
+/**
+ * The ignored paths in `git status --porcelain --ignored` output that removing
+ * the worktree would lose for good: a `.env`, local settings, a notes file.
+ * `git worktree remove` deletes ignored files without asking, so this is the
+ * only thing standing between `--fix` and the one copy of them.
+ */
+export function keptIgnored(porcelain: string): string[] {
+  return porcelain
+    .split('\n')
+    .filter((line) => line.startsWith('!! '))
+    .map((line) => line.slice(3))
+    .filter((path) => !DISPOSABLE.test(path));
 }
 
 export type Verdict =
@@ -69,6 +89,14 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   const why = facts.merged ? `${name} is merged into origin/main` : `upstream of ${name} is gone`;
   if (facts.dirty) {
     return { stale: true, why, removable: false, blocker: 'it has uncommitted or untracked files' };
+  }
+  if (facts.ignored.length > 0) {
+    return {
+      stale: true,
+      why,
+      removable: false,
+      blocker: `it has ignored files that exist nowhere else: ${facts.ignored.join(', ')}`,
+    };
   }
   if (!facts.merged) {
     return {
@@ -102,11 +130,13 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
       ? (await git('for-each-ref', '--format=%(upstream:track)', `refs/heads/${worktree.branch}`))
           .stdout
       : '';
+    const status = (await git('-C', worktree.path, 'status', '--porcelain', '--ignored')).stdout;
     const facts: WorktreeFacts = {
       current: worktree.path === here,
       merged: (await git('merge-base', '--is-ancestor', worktree.head, 'origin/main')).code === 0,
       upstreamGone: track.includes('gone'),
-      dirty: (await git('-C', worktree.path, 'status', '--porcelain')).stdout.trim() !== '',
+      dirty: status.split('\n').some((line) => line !== '' && !line.startsWith('!! ')),
+      ignored: keptIgnored(status),
     };
     judged.push({ worktree, verdict: judge(worktree, facts) });
   }
@@ -132,6 +162,7 @@ export async function removeStale(repoRoot: string, judged: Judged[]): Promise<R
       continue;
     }
     // No --force: git itself refuses if the tree turned dirty since it was judged.
+    // It does NOT refuse for ignored files — `facts.ignored` is the check for those.
     const res = await run(['git', 'worktree', 'remove', worktree.path], repoRoot);
     removals.push(
       res.code === 0

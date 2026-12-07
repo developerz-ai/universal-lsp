@@ -7,6 +7,7 @@ import { run } from './cmd.ts';
 import {
   inspectWorktrees,
   judge,
+  keptIgnored,
   parseWorktrees,
   removeStale,
   type Worktree,
@@ -77,7 +78,13 @@ describe('judge', () => {
     branch: 'feat/x',
     locked: null,
   };
-  const facts: WorktreeFacts = { current: false, merged: false, upstreamGone: false, dirty: false };
+  const facts: WorktreeFacts = {
+    current: false,
+    merged: false,
+    upstreamGone: false,
+    dirty: false,
+    ignored: [],
+  };
 
   it('a live branch is not stale', () => {
     expect(judge(wt, facts)).toEqual({ stale: false });
@@ -95,6 +102,14 @@ describe('judge', () => {
     const verdict = judge(wt, { ...facts, merged: true, dirty: true });
     expect(verdict).toMatchObject({ stale: true, removable: false });
     expect(verdict.stale && !verdict.removable && verdict.blocker).toContain('uncommitted');
+  });
+
+  it('merged and clean but holding ignored files is not removable, and names them', () => {
+    const verdict = judge(wt, { ...facts, merged: true, ignored: ['.env', 'notes.local.md'] });
+    expect(verdict).toMatchObject({ stale: true, removable: false });
+    expect(verdict.stale && !verdict.removable && verdict.blocker).toContain(
+      '.env, notes.local.md',
+    );
   });
 
   it('upstream gone but unmerged is stale, not removable, and names the command', () => {
@@ -123,6 +138,31 @@ describe('judge', () => {
   });
 });
 
+describe('keptIgnored', () => {
+  it('keeps ignored paths that are not build output and drops the disposable ones', () => {
+    const porcelain = [
+      ' M engine/src/a.cpp',
+      '?? untracked.txt',
+      '!! .cache/',
+      '!! .claude/settings.local.json',
+      '!! .env',
+      '!! build/',
+      '!! build-old/',
+      '!! compile_commands.json',
+      '!! docs/compile_commands.json',
+      '!! node_modules/',
+      '!! notes/build/',
+      '',
+    ].join('\n');
+    expect(keptIgnored(porcelain)).toEqual([
+      '.claude/settings.local.json',
+      '.env',
+      'docs/compile_commands.json',
+      'notes/build/',
+    ]);
+  });
+});
+
 describe('inspectWorktrees + removeStale, against a real repository', () => {
   it('removes the merged clean worktree and keeps the dirty, unmerged and outside ones', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-worktrees-')));
@@ -136,9 +176,16 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
     const agents = `${root}/.claude/worktrees`;
     try {
       await git('init', '--quiet', '--initial-branch=main');
-      await git('commit', '--quiet', '--allow-empty', '-m', 'base');
+      await Bun.write(`${root}/.gitignore`, '/build/\n*.local\n');
+      await git('add', '.gitignore');
+      await git('commit', '--quiet', '-m', 'base');
       await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
       await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      // Ignored build output is disposable and must not block the removal.
+      await Bun.write(`${agents}/merged/build/dev/a.o`, 'rebuildable\n');
+      // Ignored but authored: git would delete it without asking.
+      await git('worktree', 'add', '--quiet', '-b', 'noted', `${agents}/noted`);
+      await Bun.write(`${agents}/noted/notes.local`, 'the only copy\n');
       await git('worktree', 'add', '--quiet', '-b', 'dirty', `${agents}/dirty`);
       await Bun.write(`${agents}/dirty/notes.txt`, 'not committed anywhere\n');
       await git('worktree', 'add', '--quiet', '-b', 'live', `${agents}/live`);
@@ -162,15 +209,18 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
         ['held', false],
         ['live', false],
         ['merged', true],
+        ['noted', true],
       ]);
 
       const removals = await removeStale(root, judged);
       expect(removals.map((r) => [r.path, r.removed, r.failed]).sort()).toEqual([
         [`${agents}/dirty`, false, false],
         [`${agents}/merged`, true, false],
+        [`${agents}/noted`, false, false],
       ]);
       expect(existsSync(`${agents}/merged`)).toBe(false);
       expect(existsSync(`${agents}/dirty/notes.txt`)).toBe(true);
+      expect(existsSync(`${agents}/noted/notes.local`)).toBe(true);
       expect(existsSync(`${agents}/live`)).toBe(true);
       expect(existsSync(`${agents}/held`)).toBe(true);
       expect(existsSync(`${root}/elsewhere`)).toBe(true);

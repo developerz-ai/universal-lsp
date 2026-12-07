@@ -3,6 +3,10 @@
  * `start_ms <TAB> end_ms <TAB> mtime <TAB> output <TAB> command_hash`.
  * Ninja appends on every build, so an output rebuilt five times has five lines;
  * the last one is the build that produced what is on disk.
+ *
+ * The log does not mark where one `ninja` invocation ends: timestamps restart
+ * per invocation and ninja rewrites the file in hash order when it compacts it.
+ * So this is the cost of the tree as built, never "the last build".
  */
 export interface BuildEdge {
   output: string;

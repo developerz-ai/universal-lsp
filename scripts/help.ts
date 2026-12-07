@@ -16,7 +16,7 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/dev run <target>', 'build + run one binary'],
   [
     'bin/dev build-times [N] [preset]',
-    'the N slowest compiles of the last build (default 15, dev)',
+    'the N slowest compiles in build/<preset> (default 15, dev)',
   ],
   ['bin/dev build-times [N] --trace', 'clang -ftime-trace rebuild: which headers cost the most'],
   ['bin/dev clean [preset|--all]', 'delete build/<preset> (default dev), or all of build/'],

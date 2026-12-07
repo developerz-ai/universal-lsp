@@ -33,7 +33,7 @@ over its budget is a bug to fix, not a cost to absorb.
 
 | Loop                                      | Budget                     | What keeps it there                                                      |
 | ----------------------------------------- | -------------------------- | ------------------------------------------------------------------------ |
-| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache, the `dev-lite` preset, `bin/dev test <regex>`                    |
+| Edit one `.cpp` → rebuild + run its suite | ≤ 5 s                      | ccache; low RAM: `bin/dev build dev-lite`, `ctest --preset dev-lite -R`  |
 | `bin/check --files`                       | ≤ 3 s                      | format + guards on those files, no build                                 |
 | `bin/check --changed`                     | ≤ 30 s                     | scoped build + tests of the affected subsystems                          |
 | Full `bin/check`                          | ≤ 3 min local, ≤ 5 min CI  | TSan and fuzzing stay out of it (`bin/dev tsan`, the `fuzz` preset)      |
@@ -69,7 +69,7 @@ links run at most one per 4 GB of RAM so a small box does not swap.
 When a build feels slow, measure before guessing:
 
 ```bash
-bin/dev build-times 20          # the 20 slowest compiles of the last dev build
+bin/dev build-times 20          # the 20 slowest compiles in build/dev
 bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
 ```

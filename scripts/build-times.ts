@@ -2,8 +2,9 @@
 /**
  * Where compile time goes.
  *
- *   bin/dev build-times [N] [preset]   the N slowest compiles of the last build
- *                                      of build/<preset> (default 15, dev)
+ *   bin/dev build-times [N] [preset]   the N slowest compiles in build/<preset>
+ *                                      (default 15, dev): every object's most
+ *                                      recent compile, whichever build ran it
  *   bin/dev build-times [N] --trace    rebuild the `trace` preset (clang
  *                                      -ftime-trace) and rank headers by the
  *                                      parse time they cost across the build
@@ -83,7 +84,8 @@ if (!existsSync(log)) {
 const edges = parseNinjaLog(await Bun.file(log).text());
 const total = edges.reduce((sum, e) => sum + e.ms, 0);
 console.log(
-  `\nbuild/${preset}: ${edges.length} edges, ${seconds(total).trim()} summed over edges\n`,
+  `\nbuild/${preset}: ${edges.length} edges, ${seconds(total).trim()} summed over each ` +
+    "output's most recent build — not one invocation\n",
 );
 for (const e of slowestCompiles(edges, n)) console.log(`${seconds(e.ms)}  ${e.output}`);
 console.log(

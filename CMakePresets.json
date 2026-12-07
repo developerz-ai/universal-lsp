@@ -157,7 +157,7 @@
       "execution": {
         "noTestsAction": "error",
         "stopOnFailure": false,
-        "jobs": 0
+        "jobs": 2
       }
     },
     {
@@ -182,7 +182,7 @@
       },
       "execution": {
         "noTestsAction": "error",
-        "jobs": 0
+        "jobs": 4
       }
     }
   ]

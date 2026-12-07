@@ -6,7 +6,8 @@ on:
     branches: [main]
   # The merge queue runs the same jobs against the queued merge commit.
   merge_group:
-  # Rerun the main-only lanes (the gcc cell, the cache saves) by hand.
+  # Rerun both compiler cells by hand. A manual run restores caches but never
+  # saves them: only a push to main does.
   workflow_dispatch:
 
 permissions:
@@ -133,6 +134,10 @@ jobs:
       # would fill the repository's cache quota with entries no other branch can
       # read, and evict the main ones every branch restores from.
       #
+      # The ccache key carries the SHA, so every push would upload a new archive.
+      # The counters are zeroed after the restore and the save is skipped when
+      # the build then missed nothing: the restored archive already holds it all.
+      #
       # GoogleTest is fetched by CMake on first configure; cache the populated
       # source so a green PR does not re-clone it. A cache miss must rebuild,
       # never pass — the key is the file that pins the version.
@@ -148,6 +153,8 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
       - name: Configure
         run: cmake --preset dev
       - name: Build
@@ -155,13 +162,16 @@ jobs:
       - name: Test
         run: ctest --preset dev
       - name: ccache statistics
-        run: ccache --show-stats
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/dev/_deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
@@ -218,6 +228,8 @@ jobs:
           path: .cache/ccache
           key: ccache-${{ runner.os }}-asan-${{ github.sha }}
           restore-keys: ccache-${{ runner.os }}-asan-
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
       - name: Configure
         run: cmake --preset asan
       - name: Build
@@ -225,13 +237,16 @@ jobs:
       - name: Test
         run: ctest --preset asan
       - name: ccache statistics
-        run: ccache --show-stats
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/asan/_deps
           key: ${{ steps.deps.outputs.cache-primary-key }}
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true'
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache

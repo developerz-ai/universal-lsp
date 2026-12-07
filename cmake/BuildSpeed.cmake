@@ -12,22 +12,37 @@ if(ULSP_HAS_FILE_PREFIX_MAP)
     add_compile_options("-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
 endif()
 
+# A cached probe outlives the tool it found: uninstall ccache or mold and the next
+# configure would keep launching a path that is gone. Forget a result whose
+# program no longer exists, and whatever was derived from it, so it is probed again.
+function(ulsp_forget_missing_program var)
+    if(${var} AND NOT EXISTS "${${var}}")
+        unset(${var} CACHE)
+        foreach(derived IN LISTS ARGN)
+            unset(${derived} CACHE)
+        endforeach()
+    endif()
+endfunction()
+
 # ccache, as the compiler launcher. A launcher the caller already chose (a cache
 # variable, or the CMAKE_<LANG>_COMPILER_LAUNCHER environment variable) wins.
 #
 # The settings ride on the launcher, not on the box's ccache.conf, so every
 # worktree and checkout of this repo shares hits with zero setup:
 #   BASEDIR + NOHASHDIR  paths under the repo are hashed relative, cwd is not hashed
-#   SLOPPINESS           a fresh checkout has new mtimes on identical headers; the
-#                        other two are what ccache needs to cache a precompiled header
+#   SLOPPINESS           only what ccache needs to cache a precompiled header. The
+#                        include_file_mtime/ctime checks stay ON: they are what stops
+#                        a header saved mid-compile from caching the old object under
+#                        the new header's hash, and an agent saving mid-build is normal
 #   DEPEND               a miss skips the extra preprocessor run (ninja passes -MD)
+ulsp_forget_missing_program(ULSP_CCACHE)
 find_program(ULSP_CCACHE ccache)
 if(ULSP_CCACHE)
     set(ulsp_ccache_launcher
         "${CMAKE_COMMAND}" -E env
         "CCACHE_BASEDIR=${PROJECT_SOURCE_DIR}"
         CCACHE_NOHASHDIR=true
-        CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
+        CCACHE_SLOPPINESS=pch_defines,time_macros
         CCACHE_COMPRESS=true
         CCACHE_DEPEND=true
         "${ULSP_CCACHE}")
@@ -46,6 +61,7 @@ endif()
 # ULSP_LINKER records the answer for `bin/dev doctor`.
 set(ULSP_LINKER "default" CACHE INTERNAL "Linker cmake/BuildSpeed.cmake settled on")
 foreach(linker mold lld)
+    ulsp_forget_missing_program(ULSP_LINKER_${linker} ULSP_HAS_FUSE_LD_${linker})
     find_program(ULSP_LINKER_${linker} NAMES ${linker} ld.${linker})
     if(ULSP_LINKER_${linker})
         check_linker_flag(CXX "-fuse-ld=${linker}" ULSP_HAS_FUSE_LD_${linker})

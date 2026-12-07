@@ -4,8 +4,7 @@
  * or all of build/. The name is checked against CMakePresets.json first, so a
  * typo deletes nothing.
  */
-import { existsSync, rmSync } from 'node:fs';
-
+import { CleanError, removeBuildTree } from './lib/clean.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok } from './lib/log.ts';
 import { presetNames } from './lib/presets.ts';
@@ -27,9 +26,14 @@ if (target !== '--all') {
   rel = `build/${target}`;
 }
 
-if (!existsSync(`${REPO_ROOT}/${rel}`)) {
-  ok(`${rel}/ is already absent`);
-} else {
-  rmSync(`${REPO_ROOT}/${rel}`, { recursive: true, force: true });
-  ok(`removed ${rel}/ — ccache still holds the objects, so the rebuild is mostly hits`);
+try {
+  if (removeBuildTree(REPO_ROOT, rel)) {
+    ok(`removed ${rel}/ — ccache still holds the objects, so the rebuild is mostly hits`);
+  } else {
+    ok(`${rel}/ is already absent`);
+  }
+} catch (err) {
+  if (!(err instanceof CleanError)) throw err;
+  fail(err.message);
+  process.exit(1);
 }

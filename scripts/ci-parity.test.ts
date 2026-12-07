@@ -12,15 +12,23 @@ const ci = await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text();
 const release = await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text();
 
 interface Step {
+  name?: string;
   uses?: string;
   if?: string;
+  run?: string;
+  env?: Record<string, string>;
   with?: Record<string, unknown>;
 }
-interface Workflow {
-  jobs: Record<string, { steps: Step[] }>;
+interface Job {
+  steps: Step[];
+  strategy?: { matrix: Record<string, unknown> };
 }
-const stepsOf = (yaml: string) =>
-  Object.values((Bun.YAML.parse(yaml) as Workflow).jobs).flatMap((job) => job.steps);
+interface Workflow {
+  jobs: Record<string, Job>;
+}
+const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as Workflow).jobs;
+const stepsOf = (yaml: string) => Object.values(jobsOf(yaml)).flatMap((job) => job.steps);
+const ciJobs = jobsOf(ci);
 const ciSteps = stepsOf(ci);
 const allSteps = [...ciSteps, ...stepsOf(release)];
 
@@ -69,8 +77,11 @@ describe('CI parity', () => {
     const saves = ciSteps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
     expect(saves.length).toBeGreaterThan(0);
     for (const save of saves) {
-      expect(save.if).toContain("github.event_name == 'push'");
-      expect(save.if).toContain("github.ref == 'refs/heads/main'");
+      // BOTH, joined by &&: `push || main` would let a manual run on main save.
+      expect(save.if).toStartWith(
+        "github.event_name == 'push' && github.ref == 'refs/heads/main' && ",
+      );
+      expect(save.if).not.toContain('||');
     }
 
     const restored = ciSteps
@@ -79,11 +90,64 @@ describe('CI parity', () => {
     expect(saves.map((s) => s.with?.path).filter((path) => !restored.includes(path))).toEqual([]);
   });
 
-  it('the aggregate job fails closed when detect did not succeed', () => {
+  it('a ccache archive is saved only when the build added something to it', () => {
+    // The key carries the SHA, so without this every push to main uploads three
+    // archives identical to the ones it restored.
+    const saves = ciSteps.filter(
+      (s) => s.uses?.startsWith('actions/cache/save@') && s.with?.path === '.cache/ccache',
+    );
+    expect(saves.length).toBeGreaterThan(0);
+    for (const save of saves) {
+      expect(save.if).toEndWith(" && steps.ccache-stats.outputs.misses != '0'");
+    }
+    // The counters come back with the restored archive: unless they are zeroed
+    // first, "misses" counts every earlier run and is never 0.
+    const zeroed = ciSteps.filter((s) => s.run === 'ccache --zero-stats');
+    expect(zeroed.length).toBe(saves.length);
+  });
+
+  it('the aggregate job fails closed when detect did not succeed', async () => {
     // Every build lane is gated on detect's output. A detect that is skipped
     // leaves them skipped too: no "failure" to find, and a green required check.
-    expect(ci).toContain('DETECT_RESULT: $' + '{{ needs.detect.result }}');
-    expect(ci).toContain('if [ "$DETECT_RESULT" != "success" ]; then');
+    const grade = ciJobs.ci?.steps.find((s) => s.name === 'Grade the run');
+    expect(grade?.env?.DETECT_RESULT).toBe('$' + '{{ needs.detect.result }}');
+    expect(grade?.env?.NEEDS).toBe('$' + '{{ toJSON(needs) }}');
+
+    // Run the grading script itself: asserting on its text passes just as well
+    // when the branch it guards says `exit 0`.
+    const exitCode = (detect: string, results: Record<string, string>) => {
+      const needs = Object.fromEntries(
+        Object.entries({ detect, ...results }).map(([job, result]) => [job, { result }]),
+      );
+      return Bun.spawn(['bash', '-c', grade?.run ?? 'exit 99'], {
+        env: {
+          PATH: process.env.PATH,
+          DETECT_RESULT: detect,
+          NEEDS: JSON.stringify(needs, null, 2),
+        },
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+    };
+    const green = { guards: 'success', build: 'success', sanitizers: 'success' };
+
+    expect(await exitCode('success', green)).toBe(0);
+    // A docs-only change: detect succeeded and chose to skip the build lanes.
+    expect(await exitCode('success', { guards: 'success', build: 'skipped' })).toBe(0);
+    for (const detect of ['failure', 'skipped', 'cancelled']) {
+      expect(await exitCode(detect, { guards: 'success', build: 'skipped' })).toBe(1);
+    }
+    expect(await exitCode('success', { ...green, build: 'failure' })).toBe(1);
+    expect(await exitCode('success', { ...green, sanitizers: 'cancelled' })).toBe(1);
+  });
+
+  it('a PR builds with clang; the merge queue, main and a manual run add gcc', () => {
+    // Anything that is not a pull_request gets both cells — the merge queue above
+    // all: it is the last point a gcc-only break can be stopped before main.
+    expect(ciJobs.build?.strategy?.matrix.compiler).toBe(
+      '$' +
+        `{{ fromJSON(github.event_name == 'pull_request' && '["clang"]' || '["clang", "gcc"]') }}`,
+    );
   });
 
   it('every action is pinned to a commit SHA, in every workflow', () => {

@@ -9,8 +9,18 @@ set -euo pipefail
 runtime="${XDG_RUNTIME_DIR:?bin/stop: XDG_RUNTIME_DIR is unset, so there is no runtime dir to clear}"
 dir="$runtime/ulsp"
 
+# Through a symlink the glob below would name another service's sockets.
+if [ -L "$dir" ]; then
+  echo "bin/stop: $dir is a symlink to $(readlink -- "$dir") — refusing to clear sockets through it. Remove the link: rm $dir" >&2
+  exit 1
+fi
+
+# `.sock` is only a name: a regular file called trace.sock is not ours to delete.
 shopt -s nullglob
-sockets=("$dir"/*.sock)
+sockets=()
+for path in "$dir"/*.sock; do
+  if [ -S "$path" ]; then sockets+=("$path"); fi
+done
 if [ ${#sockets[@]} -eq 0 ]; then
   echo "bin/stop: no sockets under $dir"
   exit 0

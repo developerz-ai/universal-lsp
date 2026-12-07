@@ -44,6 +44,13 @@ bool Store::wants_compaction() const noexcept {
     return pending >= kMinPending && pending >= base;
 }
 
+bool Store::is_compact() const noexcept {
+    return delta_.node_count() == 0 && delta_.edge_count() == 0 && dead_nodes_ == 0 &&
+           dead_edges_ == 0 &&
+           base_.node_postings.offsets.size() == uint64_t{node_tags_.size()} + 1 &&
+           base_.edge_postings.offsets.size() == uint64_t{edge_tags_.size()} + 1;
+}
+
 Compaction Store::build_compaction() const {
     Compaction next;
     SegmentRows rows;
@@ -105,6 +112,17 @@ void Store::adopt(Compaction&& next) noexcept {
     edge_tags_ = std::move(next.edge_tags);
     dead_nodes_ = 0;
     dead_edges_ = 0;
+}
+
+void Store::adopt_loaded(Compaction&& loaded, graph_lite_id next_node,
+                         graph_lite_id next_edge) noexcept {
+    assert(node_count_ == 0 && edge_count_ == 0 && next_node_id_ == 1 && next_edge_id_ == 1 &&
+           "only a fresh store adopts a file");
+    node_count_ = loaded.base.node_count();
+    edge_count_ = loaded.base.edge_count();
+    adopt(std::move(loaded));
+    next_node_id_ = next_node;
+    next_edge_id_ = next_edge;
 }
 
 } // namespace graph_lite::internal

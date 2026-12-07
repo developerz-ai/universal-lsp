@@ -18,6 +18,12 @@ describe('max-file-loc', () => {
     fx.dispose();
   });
 
+  it('skips vendored third_party files', async () => {
+    const fx = await fixture({ 'graph-lite/third_party/x/x.h': 'int x;\n'.repeat(600) });
+    expect(await run(fx.root)).toEqual([]);
+    fx.dispose();
+  });
+
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });

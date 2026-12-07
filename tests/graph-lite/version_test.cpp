@@ -53,10 +53,17 @@ TEST(CAbi, DefinedStatusesHaveDistinctMessages) {
     EXPECT_EQ(static_cast<int>(GRAPH_LITE_ERR_NO_PATH), 9);
     EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_END), "end of iteration");
     EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_NO_PATH), "no path");
+    EXPECT_EQ(static_cast<int>(GRAPH_LITE_ERR_UNSUPPORTED), 10);
+    EXPECT_STREQ(graph_lite_status_string(GRAPH_LITE_ERR_UNSUPPORTED),
+                 "unsupported on this platform");
+    // A refused file version names the fix, not just the reason.
+    EXPECT_NE(
+        std::string(graph_lite_status_string(GRAPH_LITE_ERR_VERSION_MISMATCH)).find("re-create"),
+        std::string::npos);
 
     // Every defined code has a distinct, non-empty, known message.
     std::set<std::string> seen;
-    for (int code = 0; code <= static_cast<int>(GRAPH_LITE_ERR_NO_PATH); ++code) {
+    for (int code = 0; code <= static_cast<int>(GRAPH_LITE_ERR_UNSUPPORTED); ++code) {
         const char* text = graph_lite_status_string(static_cast<graph_lite_status>(code));
         ASSERT_NE(text, nullptr) << "code " << code;
         EXPECT_NE(std::string(text), "") << "code " << code;
@@ -70,7 +77,7 @@ TEST(CAbi, UnknownStatusCodesGetTheSameNonNullString) {
     for (int code = -5; code <= 64; ++code) {
         const char* text = graph_lite_status_string(static_cast<graph_lite_status>(code));
         ASSERT_NE(text, nullptr) << "code " << code;
-        if (code < 0 || code >= 10) {
+        if (code < 0 || code > static_cast<int>(GRAPH_LITE_ERR_UNSUPPORTED)) {
             EXPECT_EQ(std::string(text), unknown) << "code " << code;
         }
     }

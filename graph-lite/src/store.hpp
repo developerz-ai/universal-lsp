@@ -30,6 +30,7 @@
 #include "intern.hpp"
 
 #include <cstdint>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <vector>
@@ -69,13 +70,11 @@ public:
     graph_lite_status node_remove(graph_lite_id id) noexcept;
     graph_lite_status edge_remove(graph_lite_id id) noexcept;
 
-    // Loader-only: rebuild a saved record with its original id, which must be
-    // above every id issued so far (the file is ascending). reserve_ids
-    // advances the monotonic counters past the ids in a file.
-    graph_lite_status restore_node(graph_lite_id id, uint64_t tag);
-    graph_lite_status restore_edge(graph_lite_id id, graph_lite_id from, graph_lite_id to,
-                                   uint64_t tag);
-    void reserve_ids(graph_lite_id next_node, graph_lite_id next_edge) noexcept;
+    // Loader-only: become exactly `loaded` — a verified base with an empty
+    // overlay and no tombstones — with the id counters a file recorded. The
+    // store must be fresh. Cannot fail: the loader built everything aside.
+    void adopt_loaded(Compaction&& loaded, graph_lite_id next_node,
+                      graph_lite_id next_edge) noexcept;
 
     // --- reads by id: the contracts the C seam exposes ---------------------
     graph_lite_status node_type(graph_lite_id id, uint64_t* out_tag) const noexcept;
@@ -183,9 +182,9 @@ public:
     void for_each_adjacent(uint32_t node, Fn&& fn) const
         noexcept(noexcept(fn(uint32_t{}, uint32_t{}))) {
         if (node < base_.node_count()) {
-            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
-            const std::vector<uint32_t>& nbr = Out ? base_.out_nbr : base_.in_nbr;
-            const std::vector<uint32_t>& edge = Out ? base_.out_edge : base_.in_edge;
+            const std::span<const uint64_t> off = Out ? base_.out_off : base_.in_off;
+            const std::span<const uint32_t> nbr = Out ? base_.out_nbr : base_.in_nbr;
+            const std::span<const uint32_t> edge = Out ? base_.out_edge : base_.in_edge;
             for (uint64_t p = off[node], end = off[node + 1]; p < end; ++p)
                 if (edge_live_.test(edge[p]))
                     fn(nbr[p], edge[p]);
@@ -199,6 +198,9 @@ public:
 
     // --- compaction (store_compact.cpp) -------------------------------------
     [[nodiscard]] bool wants_compaction() const noexcept;
+    // True when the base alone is the canonical compacted form: no overlay,
+    // no tombstones, and a posting list for exactly every tag code.
+    [[nodiscard]] bool is_compact() const noexcept;
     // Fallible and read-only: the store is untouched until adopt().
     [[nodiscard]] Compaction build_compaction() const;
     void adopt(Compaction&& next) noexcept;
@@ -207,6 +209,10 @@ public:
     [[nodiscard]] const BaseSegment& base() const noexcept { return base_; }
 
     [[nodiscard]] const Delta& delta() const noexcept { return delta_; }
+
+    [[nodiscard]] const TagTable& node_tag_table() const noexcept { return node_tags_; }
+
+    [[nodiscard]] const TagTable& edge_tag_table() const noexcept { return edge_tags_; }
 
 private:
     template <bool Out>

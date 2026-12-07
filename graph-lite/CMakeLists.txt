@@ -24,6 +24,13 @@ set(GRAPH_LITE_VERSION_MAJOR 0)
 set(GRAPH_LITE_VERSION_MINOR 1)
 set(GRAPH_LITE_VERSION_PATCH 0)
 
+# xxHash (BSD-2, graph-lite/third_party/xxhash) — the library's only vendored
+# file, inlined into one translation unit. SYSTEM: its warnings are upstream's,
+# not ours, and -Werror must not make a vendored header fork.
+add_library(graph_lite_xxhash INTERFACE)
+target_include_directories(graph_lite_xxhash SYSTEM INTERFACE
+    ${CMAKE_CURRENT_SOURCE_DIR}/third_party/xxhash)
+
 # The public surface is C (graph-lite.h); graph-lite.hpp is header-only
 # ergonomics over it and exports nothing. Sources may be C++ internally — the ABI
 # is what is constrained, not the implementation language.
@@ -40,9 +47,11 @@ add_library(graph-lite SHARED
     src/model.cpp
     src/cursor.cpp
     src/traversal.cpp
+    src/mapped_file.cpp
     src/persistence.cpp
     src/persistence_hash.cpp
     src/persistence_encode.cpp
+    src/persistence_layout.cpp
     src/persistence_decode.cpp
     src/persistence_replace.cpp)
 add_library(graph-lite::graph-lite ALIAS graph-lite)
@@ -52,7 +61,7 @@ target_include_directories(graph-lite PUBLIC
     $<INSTALL_INTERFACE:include>)
 
 target_compile_features(graph-lite PUBLIC cxx_std_20)
-target_link_libraries(graph-lite PRIVATE ulsp_warnings ulsp_sanitizers)
+target_link_libraries(graph-lite PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 # advapi32: SetEntriesInAclW for owner-only staging permissions.
 # ntdll: NtCreateFile and NtSetInformationFile for handle-relative publication.
 if(WIN32)
@@ -81,6 +90,8 @@ endif()
 # graph_lite_bench`), not something every build should pay for.
 add_executable(graph_lite_bench EXCLUDE_FROM_ALL bench/store_bench.cpp)
 target_link_libraries(graph_lite_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
+add_executable(graph_lite_load_bench EXCLUDE_FROM_ALL bench/load_bench.cpp)
+target_link_libraries(graph_lite_load_bench PRIVATE graph-lite ulsp_warnings ulsp_sanitizers)
 
 # No `target_link_libraries(graph-lite PUBLIC <anything from this repo>)`, ever.
 # Dependencies flow one way: engine -> graph-lite. Guard: scripts/lint/graph-lite-boundary.ts

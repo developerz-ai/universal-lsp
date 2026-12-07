@@ -13,7 +13,7 @@ not, because C++ has no stable ABI across compilers or standard library versions
 > the C ABI: stable, never-reused ids, CSR forward and reverse adjacency with a
 > mutable overlay (see [benchmark.md](benchmark.md)), typed properties, and native BFS/DFS
 > traversal, plus direction-aware filtered any-path and unweighted shortest-path
-> queries. Persistence v1 ships: a pinned on-disk format, checked on load and
+> queries. Persistence v2 ships: a pinned, mmap-loaded on-disk format, checked on load and
 > replaced atomically. Design docs date from 2026-08.
 
 ## Why it exists

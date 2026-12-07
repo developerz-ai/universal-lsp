@@ -84,46 +84,6 @@ graph_lite_status Store::edge_remove(graph_lite_id id) noexcept {
     return GRAPH_LITE_OK;
 }
 
-graph_lite_status Store::restore_node(graph_lite_id id, uint64_t tag) {
-    if (id == 0 || id < next_node_id_)
-        return GRAPH_LITE_ERR_CORRUPT;
-    const graph_lite_id previous = next_node_id_;
-    next_node_id_ = id;
-    graph_lite_id issued = 0;
-    try {
-        return node_add(tag, &issued);
-    } catch (...) {
-        next_node_id_ = previous;
-        throw;
-    }
-}
-
-graph_lite_status Store::restore_edge(graph_lite_id id, graph_lite_id from, graph_lite_id to,
-                                      uint64_t tag) {
-    if (id == 0 || id < next_edge_id_)
-        return GRAPH_LITE_ERR_CORRUPT;
-    const graph_lite_id previous = next_edge_id_;
-    next_edge_id_ = id;
-    graph_lite_id issued = 0;
-    graph_lite_status status = GRAPH_LITE_OK;
-    try {
-        status = edge_add(from, to, tag, &issued);
-    } catch (...) {
-        next_edge_id_ = previous;
-        throw;
-    }
-    if (status != GRAPH_LITE_OK)
-        next_edge_id_ = previous;
-    return status;
-}
-
-void Store::reserve_ids(graph_lite_id next_node, graph_lite_id next_edge) noexcept {
-    if (next_node > next_node_id_)
-        next_node_id_ = next_node;
-    if (next_edge > next_edge_id_)
-        next_edge_id_ = next_edge;
-}
-
 // ---------------------------------------------------------------------------
 // Reads by id
 // ---------------------------------------------------------------------------
@@ -159,7 +119,7 @@ uint64_t Store::degree(uint32_t node) const noexcept {
     if (dead_edges_ == 0) {
         // No tombstones: a base slice is all live, its length is its degree.
         if (node < base_.node_count()) {
-            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
+            const std::span<const uint64_t> off = Out ? base_.out_off : base_.in_off;
             count = off[node + 1] - off[node];
         }
         for (uint32_t local = Out ? delta_.out_head(node) : delta_.in_head(node); local != kNoIndex;

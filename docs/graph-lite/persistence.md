@@ -1,85 +1,184 @@
 # Persistence
 
-> Format version 1 is pinned for writing and reading. This is the highest-risk
-> subsystem in the library and gets the most testing investment.
+> Format version 2 is pinned for writing and reading. Version 1 files are refused,
+> not migrated. This is the highest-risk subsystem in the library and gets the most
+> testing investment.
 
-## The format follows the layout
+## The format is the layout
 
-The in-memory representation is CSR-style: flat, contiguous arrays. The persisted
-format is structurally the same thing. A reload should be close to a read or an
-`mmap` plus a header check — not a deserialize-and-rebuild pass. Callers that
-restart often (the motivating workload restarts constantly) pay the load cost on
-every start, so it has to be near-free.
+The in-memory base segment is a set of flat CSR arrays; the persisted format is
+those arrays, aligned, plus a table that says where each one is. A load maps the
+file, verifies every byte, checks the structure, and points the base arrays into
+the mapping. Nothing is decoded and nothing is rebuilt except small derived
+indexes (the id rank bitmaps, the tag lookup tables) and the property columns.
+The overlay starts empty. Callers that restart often pay the load cost on every
+start, so it has to be near-free.
 
 The on-disk layout is a **one-way door** the moment anything outside a test
-writes a file. Version 1 below is that first commitment. A loader refuses a
-file whose version is newer rather than reading it optimistically: no array is
-examined until the header version has been accepted.
+writes a file. A loader refuses a file whose version differs rather than reading
+it optimistically: no section is examined until the header version has been
+accepted. The magic and the version field sit at the same offsets in every
+version, so every version is refused at the same byte.
 
-## Version 1 byte layout
+## Version 2 byte layout
 
-Every integer is little-endian. Offsets are from the start of the file. There
-is no padding and no alignment hole. The header is 64 bytes.
+Every integer is little-endian. Offsets are from the start of the file. A
+big-endian host refuses both save and load with `GRAPH_LITE_ERR_UNSUPPORTED`:
+the arrays are mapped as they lie, and byte-swapping them would forfeit the map.
 
-| Offset | Size | Field          | Notes                                               |
-| ------ | ---- | -------------- | --------------------------------------------------- |
-| 0      | 4    | magic          | ASCII `GLGF`                                        |
-| 4      | 4    | namespace      | ASCII `GLGF`                                        |
-| 8      | 2    | version        | `1`, unsigned; checked before any array is read     |
-| 10     | 2    | flags          | bit 0 = checksum present; all other bits zero in v1 |
-| 12     | 4    | reserved       | zero in v1; non-zero is refused                     |
-| 16     | 8    | total size     | complete file length in bytes, footer included      |
-| 24     | 8    | header hash    | FNV-1a 64-bit digest of bytes 0..23                 |
-| 32     | 8    | node count     | number of node records                              |
-| 40     | 8    | edge count     | number of edge records                              |
-| 48     | 8    | property count | number of property records                          |
-| 56     | 8    | string bytes   | byte length of the string pool                      |
+```
+header (64 B) | section table (64 B per row) | sections, aligned | block table
+```
 
-The arrays follow the header in this order, each record packed with no padding:
+### Header
 
-| Array   | Record                                                                                                                                                                      |
-| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| nodes   | id `u64`, tag `u64` (16 bytes)                                                                                                                                              |
-| edges   | id `u64`, from `u64`, to `u64`, tag `u64` (32 bytes)                                                                                                                        |
-| props   | owner kind `u8` (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), owner id `u64`, key offset `u32`, reserved `u32` (zero), value slot `u64` (26 bytes) |
-| strings | counted bytes; keys and string values are NUL-terminated slices in property order, with each key followed by its string value if any, without sharing or unused bytes       |
-| footer  | next node id `u64`, next edge id `u64`, four `u64` FNV-1a hashes, then a file hash `u64` over all preceding bytes (56 bytes)                                                |
+| Offset | Size | Field        | Notes                                                  |
+| ------ | ---- | ------------ | ------------------------------------------------------ |
+| 0      | 8    | magic        | ASCII `GLGFGLGF`                                       |
+| 8      | 2    | version      | `2`, unsigned; checked before anything else is trusted |
+| 10     | 2    | flags        | zero                                                   |
+| 12     | 4    | row count    | section table rows, block table included; at least 1   |
+| 16     | 8    | total size   | complete file length in bytes                          |
+| 24     | 8    | next node id | the node id counter, above every stored node id        |
+| 32     | 8    | next edge id | the edge id counter, above every stored edge id        |
+| 40     | 8    | reserved     | zero                                                   |
+| 48     | 8    | table hash   | xxh3-64 of every row of the section table              |
+| 56     | 8    | header hash  | xxh3-64 of bytes 0..55                                 |
 
-Counts and offsets are validated against the actual file length before any
-record is read. For string values, the value slot is an absolute `u32` offset into the string
-pool (zero-extended); for the other kinds it is the value itself: int64 two's
-complement, IEEE-754 binary64, or 0/1 for bool. Ordering is by ascending id
-within the node and edge arrays; property order is by owner kind, owner id and
-key. Strings are appended in property order, key then value. A v1 file with no
-checksum flag is a truncated or foreign file and is refused.
-The next IDs preserve allocation history even when the highest issued IDs were
-removed. Each must be nonzero and greater than every live ID of its kind.
+The id counters preserve allocation history even when the highest issued ids
+were removed: ids are never reused across a save and load.
 
-Section hashes are checked before structural relationships. When a section hash
-fails, the decoder can locate a single changed byte by reversing the hash. Other
-damage or hash collisions can prevent exact localization. The golden
-`persistence_v1.bin` fixture pins these bytes. Newer versions are rejected.
+### Section table
+
+One 64-byte row per section, starting at offset 64, in file order:
+
+| Offset | Size | Field     | Notes                                         |
+| ------ | ---- | --------- | --------------------------------------------- |
+| 0      | 4    | kind      | which array this is (table below)             |
+| 4      | 4    | flags     | bit 0 = REQUIRED; every other bit zero        |
+| 8      | 8    | offset    | where the section starts                      |
+| 16     | 8    | length    | bytes; always `count * elem size`             |
+| 24     | 4    | elem size | bytes per element; fixed for every known kind |
+| 28     | 4    | reserved  | zero                                          |
+| 32     | 8    | count     | elements                                      |
+| 40     | 8    | hash      | xxh3-64 of the section's bytes                |
+| 48     | 16   | reserved  | zero                                          |
+
+**Placement is canonical.** The first section starts right after the table. Each
+section starts at the next multiple of its alignment after the previous one ends:
+64 bytes, or 4096 bytes for a section of 1 MiB or more, so large arrays are
+page-mappable. The gap bytes are zero and are checked one by one. The block table
+is the last row and the last bytes of the file; nothing follows it.
+
+**Unknown kinds.** A row whose kind this reader does not know is verified like any
+other. If it is optional (REQUIRED clear) it is then skipped and its pages are
+released; if it is REQUIRED the file needs a newer reader and the load returns
+`GRAPH_LITE_ERR_VERSION_MISMATCH` at the row's kind field. Adding an optional
+section needs no version bump; adding a REQUIRED one does.
+
+### Sections
+
+N nodes, E edges, Cn node tag codes, Ce edge tag codes. A node's dense index is its
+position in `node ids`; an edge's is its position in `edge ids`. Tags are stored as
+codes into the tag value tables.
+
+| Kind | Name                 | Elem | Count                | Contents                                        |
+| ---- | -------------------- | ---- | -------------------- | ----------------------------------------------- |
+| 1    | node ids             | 8    | N                    | strictly ascending, non-zero                    |
+| 2    | node tags            | 4    | N                    | tag code per node, below Cn                     |
+| 3    | edge ids             | 8    | E                    | strictly ascending, non-zero                    |
+| 4    | edge from            | 4    | E                    | source node, dense                              |
+| 5    | edge to              | 4    | E                    | target node, dense                              |
+| 6    | edge tags            | 4    | E                    | tag code per edge, below Ce                     |
+| 7    | out offsets          | 8    | N + 1, or 0 if N = 0 | CSR offsets of the out direction                |
+| 8    | out neighbors        | 4    | E                    | target node of each out-slice entry             |
+| 9    | out edges            | 4    | E                    | edge of each out-slice entry                    |
+| 10   | in offsets           | 8    | N + 1, or 0 if N = 0 | CSR offsets of the in direction                 |
+| 11   | in neighbors         | 4    | E                    | source node of each in-slice entry              |
+| 12   | in edges             | 4    | E                    | edge of each in-slice entry                     |
+| 13   | node tag values      | 8    | Cn                   | the tag of each code, all distinct              |
+| 14   | edge tag values      | 8    | Ce                   | the tag of each code, all distinct              |
+| 15   | node posting offsets | 8    | Cn + 1               | CSR offsets: the nodes of each tag code         |
+| 16   | node posting members | 4    | N                    | dense nodes, ascending within each code         |
+| 17   | edge posting offsets | 8    | Ce + 1               | CSR offsets: the edges of each tag code         |
+| 18   | edge posting members | 4    | E                    | dense edges, ascending within each code         |
+| 19   | properties           | 32   | records              | below                                           |
+| 20   | strings              | 1    | bytes                | NUL-terminated keys and string values           |
+| 21   | block table          | 8    | blocks               | xxh3-64 per 64 KiB block of every other section |
+
+Each CSR direction is exactly the counting sort of the edges by owner: offsets
+start at 0, never decrease and end at E, and a node's slice lists the edges it
+owns in strictly ascending order with the matching neighbor. The posting lists
+have the same shape keyed by tag code. The writer always stores the canonical
+compacted base — a graph with pending overlay work is compacted aside, read-only,
+for the save — so one logical graph has exactly one byte image.
+
+A property record is owner id `u64`, value `u64`, key offset `u64`, owner kind `u8`
+(0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), then six zero
+bytes. The value is int64 two's complement, IEEE-754 binary64 bits, 0 or 1 for a
+bool, or for a string the offset of its text in the strings section. Records are
+strictly ascending by owner kind, owner id and key bytes, so no owner holds a key
+twice, and every owner must exist. The writer appends each key and then its string
+value, if any, to the strings section in record order.
+
+### Integrity
+
+- **The header hash** covers the header, **the table hash** covers every row, and
+  every row carries the hash of its section.
+- **The block table** holds one xxh3-64 per 64 KiB block of every section except
+  itself, in row order, each section's blocks starting at the section's first byte.
+  Its own hash is in its row.
+- **Verification is eager.** A load hashes every byte once — each block, and the
+  section stream alongside it while the block is still in cache — before any
+  section is interpreted. Corruption found later, mid-walk, after results were
+  returned, is the failure this format exists to prevent.
+- **Then structure.** Checksums prove the bytes are the bytes the writer hashed, not
+  that the writer was honest. Every count, index, order and cross-array relation
+  above is checked before the arrays are used, so a crafted file with valid
+  checksums is refused like a damaged one.
 
 ## Public surface and errors
 
 The on-disk representation does not leak into `graph-lite.h`: paths and output
-pointers only, no struct layouts or endianness helpers. The additive entry
-points are `graph_lite_save`, `graph_lite_load` and
-`graph_lite_format_version`. A failed load never publishes a partial graph:
-`*out` stays null.
+pointers only, no struct layouts or endianness helpers. The entry points are
+`graph_lite_save`, `graph_lite_load` and `graph_lite_format_version`. A failed load
+never publishes a partial graph: `*out` stays null.
 
-Loading is limited to files of at most 256 MiB before section checksums are scanned.
-Saving also refuses images larger than 256 MiB before replacing the destination.
-Larger files return `GRAPH_LITE_ERR_OUT_OF_MEMORY` with `error_offset` set to the
-total size field (offset 16). This bounds work on untrusted files as well as memory use.
+**No size cap.** v1 refused files over 256 MiB; v2 is bounded only by address space
+and by the file's own validated counts: every row must fit inside the file, and
+the declared total size must equal the real one before any section is read.
 
-The optional `uint64_t* error_offset` out parameter names the byte that failed
-validation: the version field for a newer file, the exact damaged byte for a
-single-byte v1 section corruption, the start of a section that
-cannot be localized exactly, or the first missing byte for a truncated file.
-Status codes
-are the existing `GRAPH_LITE_ERR_VERSION_MISMATCH`, `GRAPH_LITE_ERR_CORRUPT`,
-`GRAPH_LITE_ERR_IO` and `GRAPH_LITE_ERR_INVALID_ARGUMENT`; codes are never
+**Loads map the file.** On POSIX with `mmap`, on Windows with `MapViewOfFile`. A
+loaded graph's base arrays live in that mapping, which stays alive as long as the
+graph's base does; the file's pages count toward resident memory only once read.
+Sections the graph never reads again (tag value tables, properties, strings, the
+block table and skipped optional sections) are released from the process with
+`madvise(MADV_DONTNEED)` after the load. The usual mapping caveat applies: if
+another process truncates a mapped file in place, touching the lost pages faults.
+`graph_lite_save` never rewrites in place — it replaces by rename — so a mapped
+snapshot keeps its inode and its bytes.
+
+**v1 is refused, not migrated.** A v1 file returns `GRAPH_LITE_ERR_VERSION_MISMATCH`
+at offset 8, and `graph_lite_status_string` for that code names the fix: re-create
+the file from its source and save it with this library.
+
+The optional `uint64_t* error_offset` names where validation failed:
+
+| Failure                   | error_offset                               |
+| ------------------------- | ------------------------------------------ |
+| version other than 2      | 8 (`VERSION_MISMATCH`)                     |
+| magic byte                | that byte                                  |
+| header hash               | 0                                          |
+| truncated file            | the first missing byte (the file size)     |
+| header field or row field | that field                                 |
+| table hash                | 64                                         |
+| non-zero gap byte         | that byte                                  |
+| damaged section bytes     | the start of the 64 KiB block holding them |
+| damaged block table       | the block table's first byte               |
+| structural check          | the offending element or record field      |
+| unknown REQUIRED section  | its row's kind field (`VERSION_MISMATCH`)  |
+
+On success `error_offset` receives the file size. Status codes are never
 renumbered because bindings pin them.
 
 ## Silent corruption is the failure mode that matters
@@ -90,7 +189,7 @@ wrong answer has not, and the caller will build on it. So:
 - **Checksums over the arrays**, verified on load. A corrupted file must fail to
   open, loudly, naming the offset.
 - **Atomic replacement**, not in-place rewriting: write beside, flush, rename.
-  A save writes a complete file with its footer into a temporary file in the
+  A save writes a complete file, block table included, into a temporary file in the
   destination directory, flushes it, and publishes it with one rename. Readers
   already using the old snapshot continue to read it; a reader opening the path
   after replacement sees the complete new snapshot. There is no missing-file
@@ -142,8 +241,13 @@ wrong answer has not, and the caller will build on it. So:
   the complete new file visible without confirmed durability. Existing destinations
   with group or other access, a different owner, or a non-regular file type are
   rejected before replacement.
-  The destination directory must be owned by the caller and not writable by group
-  or others, including when creating a new file. On macOS, extended ACLs on the
+  The destination directory must be owned by the caller and not writable by
+  others, including when creating a new file. Group write is accepted only when the
+  directory's group is the caller's effective (primary) group and, on Linux, the
+  directory carries no POSIX ACL: that is the user-private-group layout a umask of
+  `0002` produces, where every directory the caller creates is group-writable by a
+  group of one. A directory shared through any other group, or whose group bits are
+  an ACL mask granting named users, is refused. On macOS, extended ACLs on the
   directory or existing destination are refused, and full device flushes are
   required for both the staged file and the destination directory.
 - **A file is either the old state or the new state.** Never a third thing.
@@ -153,10 +257,19 @@ wrong answer has not, and the caller will build on it. So:
 Disproportionate, deliberately, relative to the traversal algorithms — the
 algorithms fail visibly, this fails invisibly.
 
-| Test                  | Asserts                                                                     |
-| --------------------- | --------------------------------------------------------------------------- |
-| Reader fuzzing        | No malformed or truncated input can crash, hang, or read out of bounds.     |
-| Truncation sweep      | Cut the file at every offset; every result is a clean refusal.              |
-| Crash consistency     | Interrupt a write at every offset; reopen; state is old-or-new.             |
-| Round-trip properties | Save/load of a generated store preserves every node, edge, property and id. |
-| Version refusal       | A file stamped with a newer format version is refused, not guessed at.      |
+| Test                   | Asserts                                                                                            | Where                           |
+| ---------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Golden bytes           | A fixed graph saves to `persistence_v2.bin` exactly; an independent test-side writer reproduces it | `persistence_test.cpp`          |
+| Version refusal        | v1 and newer files are refused at offset 8 before anything else is read                            | `persistence_test.cpp`          |
+| Truncation sweep       | Every prefix of a file is refused at its first missing byte                                        | `persistence_test.cpp`          |
+| Bit-flip sweep         | Flipping any byte is refused at that byte or at the start of its hashed block, never a crash       | `persistence_load_test.cpp`     |
+| Structural refusal     | Checksum-valid files with a bad count, index, order or record are refused at the element           | `persistence_load_test.cpp`     |
+| Reader fuzzing         | No input crashes, hangs or reads out of bounds; inputs are also tried with resealed checksums      | `fuzz/fuzz_load.cpp`            |
+| Round-trip fuzzing     | Any graph the API can build saves and loads back equal, to the same bytes                          | `fuzz/fuzz_roundtrip.cpp`       |
+| Crash consistency      | A save killed before any of its filesystem calls leaves the old file or the new one                | `persistence_crash_test.cpp`    |
+| Mapped graph behaviour | A loaded graph mutates, compacts and saves exactly like one built in memory                        | `persistence_mapping_test.cpp`  |
+| Big file               | A file over 256 MiB loads with near-zero resident growth (label `integration`)                     | `persistence_big_file_test.cpp` |
+
+The fuzz targets build only with `-DGRAPH_LITE_FUZZ=ON` and Clang; see
+`tests/graph-lite/fuzz/CMakeLists.txt` for the configure line. Their seed corpora
+are checked in and replayed by CTest under the `fuzz` label.

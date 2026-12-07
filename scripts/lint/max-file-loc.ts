@@ -9,7 +9,9 @@ import type { Finding } from '../lib/guard.ts';
 
 const LIMIT = 500;
 const SCAN = '**/*.{cpp,h,hpp,c,lua,ts}';
-const SKIP = [/^build\//, /^node_modules\//, /^tmp\//, /^\.git\//];
+// third_party/: vendored upstream files, kept byte-identical to their release so
+// they can be diffed and upgraded; this repo does not author or split them.
+const SKIP = [/^build\//, /^node_modules\//, /^tmp\//, /^\.git\//, /(^|\/)third_party\//];
 
 export const name = 'max-file-loc';
 export const describe = `every source file is under ${LIMIT} lines`;

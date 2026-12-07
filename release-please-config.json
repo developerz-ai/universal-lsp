@@ -1,0 +1,34 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "release-type": "simple",
+  "separate-pull-requests": true,
+  "bump-minor-pre-major": true,
+  "draft": true,
+  "force-tag-creation": true,
+  "changelog-sections": [
+    { "type": "feat", "section": "Features" },
+    { "type": "fix", "section": "Bug Fixes" },
+    { "type": "perf", "section": "Performance" },
+    { "type": "revert", "section": "Reverts" },
+    { "type": "docs", "section": "Documentation" },
+    { "type": "refactor", "section": "Refactors", "hidden": true },
+    { "type": "test", "section": "Tests", "hidden": true },
+    { "type": "build", "section": "Build", "hidden": true },
+    { "type": "ci", "section": "CI", "hidden": true },
+    { "type": "chore", "section": "Chores", "hidden": true }
+  ],
+  "packages": {
+    ".": {
+      "component": "ulsp",
+      "include-component-in-tag": false,
+      "exclude-paths": ["graph-lite", "tests/graph-lite", "docs/graph-lite"],
+      "release-as": "0.1.0",
+      "extra-files": ["engine/include/engine/version.h", "CMakeLists.txt"]
+    },
+    "graph-lite": {
+      "component": "graph-lite",
+      "release-as": "0.2.0",
+      "extra-files": ["include/graph-lite.h", "CMakeLists.txt"]
+    }
+  }
+}

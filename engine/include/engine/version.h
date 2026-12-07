@@ -4,10 +4,18 @@
 #ifndef ULSP_ENGINE_VERSION_H
 #define ULSP_ENGINE_VERSION_H
 
+// Bumped by the release PR (release-please-config.json), never by hand: it
+// rewrites each marked line. Guard: scripts/lint/version-sync.ts.
+// x-release-please-start-major
 #define ULSP_VERSION_MAJOR 0
+// x-release-please-end
+// x-release-please-start-minor
 #define ULSP_VERSION_MINOR 0
+// x-release-please-end
+// x-release-please-start-patch
 #define ULSP_VERSION_PATCH 1
-#define ULSP_VERSION_STRING "0.0.1"
+// x-release-please-end
+#define ULSP_VERSION_STRING "0.0.1" // x-release-please-version
 
 namespace ulsp {
 

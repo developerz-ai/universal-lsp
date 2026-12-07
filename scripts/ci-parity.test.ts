@@ -33,7 +33,13 @@ const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as Workflow).jobs;
 const stepsOf = (yaml: string) => Object.values(jobsOf(yaml)).flatMap((job) => job.steps);
 const ciJobs = jobsOf(ci);
 const ciSteps = stepsOf(ci);
-const allSteps = [...ciSteps, ...stepsOf(release)];
+/** Every workflow, discovered: a new file is held to the pins without being listed. */
+const workflowFiles = [...new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflows`)].sort();
+const allSteps = (
+  await Promise.all(
+    workflowFiles.map((file) => Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text()),
+  )
+).flatMap(stepsOf);
 /** The static job's clang-tidy step: the driver `bin/dev tidy` runs too. */
 const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE"';
 
@@ -171,6 +177,9 @@ describe('CI parity', () => {
   });
 
   it('every action is pinned to a commit SHA, in every workflow', () => {
+    for (const file of ['ci.yml', 'release.yml', 'release-please.yml', 'pr-title.yml']) {
+      expect(workflowFiles).toContain(file);
+    }
     // A tag is mutable: `@v7` runs whatever that tag points at on the day.
     const unpinned = allSteps
       .map((s) => s.uses)

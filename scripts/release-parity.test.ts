@@ -46,6 +46,12 @@ for (const file of WORKFLOWS) {
 }
 const jobsOf = (file: WorkflowFile) => Object.entries(parsed[file].jobs);
 
+/** Every workflow file, discovered: a new one is held to the pin rule without being listed. */
+const everyWorkflow: Record<string, string> = {};
+for (const file of new Bun.Glob('*.yml').scanSync(`${REPO_ROOT}/.github/workflows`)) {
+  everyWorkflow[file] = await Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text();
+}
+
 /** Runner labels a workflow can land on: literal `runs-on` plus every matrix `runner`. */
 function runnerLabels(file: WorkflowFile): string[] {
   const labels = new Set<string>();
@@ -66,8 +72,8 @@ describe('release + image workflows', () => {
   it('every action in every workflow is pinned to a full commit SHA, with its version beside it', () => {
     // A tag is a pointer its owner can move; a SHA is the code that was reviewed.
     const unpinned: string[] = [];
-    for (const file of WORKFLOWS) {
-      for (const line of text[file].split('\n')) {
+    for (const [file, body] of Object.entries(everyWorkflow)) {
+      for (const line of body.split('\n')) {
         if (!/^\s*(?:- )?uses:/.test(line)) continue;
         if (!/uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d/.test(line)) {
           unpinned.push(`${file}: ${line.trim()}`);
@@ -248,7 +254,7 @@ describe('release + image workflows', () => {
   });
 
   it('publish attaches the rendered manifests, and an engine release needs them', () => {
-    expect(needsOf(release.publish)).toEqual(['sign', 'manifests']);
+    expect(needsOf(release.publish)).toEqual(['sign', 'manifests', 'notes']);
     const run = release.publish?.steps.map((step) => step.run ?? '').join('\n') ?? '';
     expect(run).toContain('assets+=(manifests/*/*)');
     expect(needsOf(release.manifests)).toEqual(['sign']);

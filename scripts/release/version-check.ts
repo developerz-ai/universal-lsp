@@ -5,6 +5,10 @@
  *   the tag (vX.Y.Z)  ==  engine/include/engine/version.h  ==  CMake project()
  *                     ==  what the built binary prints for `ulsp --version`
  *
+ * A `graph-lite-vX.Y.Z` tag is checked against graph-lite/include/graph-lite.h.
+ * Outside a release the same agreement, release-please manifest included, is the
+ * `version-sync` guard (scripts/lint/version-sync.ts).
+ *
  * A release whose tag and binary disagree is permanent — the tag is immutable and
  * consumers pin by it — so release.yml runs this against every built target.
  *
@@ -15,25 +19,35 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok } from '../lib/log.ts';
 
 export const VERSION_HEADER = 'engine/include/engine/version.h';
+export const GRAPH_LITE_HEADER = 'graph-lite/include/graph-lite.h';
 
 const SEMVER = /^\d+\.\d+\.\d+$/;
 
-/** The header's version string, after checking the three numeric macros spell the same thing. */
-export function headerVersion(text: string): string {
+/**
+ * The version a header's four `<PREFIX>_VERSION_*` macros spell, after checking
+ * they spell the same thing. A trailing comment is allowed: the version string's
+ * line ends with the marker the release PR looks for.
+ */
+export function macroVersion(text: string, prefix: string, file: string): string {
   const macro = (name: string): string => {
-    const value = text.match(new RegExp(`^#define ULSP_VERSION_${name} "?([^"\\s]+)"?$`, 'm'))?.[1];
-    if (value === undefined) throw new Error(`${VERSION_HEADER}: no ULSP_VERSION_${name} macro`);
+    const value = text.match(
+      new RegExp(`^#define ${prefix}_VERSION_${name} "?([^"\\s]+)"?(?: /[/*] .*)?$`, 'm'),
+    )?.[1];
+    if (value === undefined) throw new Error(`${file}: no ${prefix}_VERSION_${name} macro`);
     return value;
   };
   const parts = `${macro('MAJOR')}.${macro('MINOR')}.${macro('PATCH')}`;
   const str = macro('STRING');
   if (parts !== str) {
     throw new Error(
-      `${VERSION_HEADER}: ULSP_VERSION_STRING is "${str}" but MAJOR.MINOR.PATCH spell ${parts} — set all four together`,
+      `${file}: ${prefix}_VERSION_STRING is "${str}" but MAJOR.MINOR.PATCH spell ${parts} — set all four together`,
     );
   }
   return str;
 }
+
+/** The engine header's version string. */
+export const headerVersion = (text: string): string => macroVersion(text, 'ULSP', VERSION_HEADER);
 
 /** `VERSION` of the root `project()` call. */
 export function cmakeProjectVersion(text: string): string {
@@ -42,6 +56,18 @@ export function cmakeProjectVersion(text: string): string {
     throw new Error('CMakeLists.txt: no `project(universal-lsp VERSION …)`');
   }
   return version;
+}
+
+/**
+ * A `graph-lite-vX.Y.Z` tag against the library's own header. Empty means the tag
+ * names the version in the tree.
+ */
+export function graphLiteTagProblems(tag: string, header: string): string[] {
+  return tag === `graph-lite-v${header}`
+    ? []
+    : [
+        `tag is ${tag} but graph-lite is ${header} — the tag must be graph-lite-v${header}; releases are tagged by merging the release PR, never by hand`,
+      ];
 }
 
 export interface Versions {
@@ -96,10 +122,23 @@ if (import.meta.main) {
     }
     binary = res.stdout;
   }
+  const tag = arg('--tag');
+  if (tag?.startsWith('graph-lite-v')) {
+    const header = macroVersion(
+      await Bun.file(`${REPO_ROOT}/${GRAPH_LITE_HEADER}`).text(),
+      'GRAPH_LITE',
+      GRAPH_LITE_HEADER,
+    );
+    const problems = graphLiteTagProblems(tag, header);
+    for (const problem of problems) fail(problem);
+    if (problems.length > 0) process.exit(1);
+    ok(`graph-lite ${header}: header and tag agree`);
+    process.exit(0);
+  }
   const versions: Versions = {
     header: headerVersion(await Bun.file(`${REPO_ROOT}/${VERSION_HEADER}`).text()),
     cmake: cmakeProjectVersion(await Bun.file(`${REPO_ROOT}/CMakeLists.txt`).text()),
-    tag: arg('--tag'),
+    tag,
     binary,
   };
   const problems = versionProblems(versions);

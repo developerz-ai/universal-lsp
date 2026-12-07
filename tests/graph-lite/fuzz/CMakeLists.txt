@@ -8,13 +8,16 @@
 # The library is compiled again with coverage instrumentation: a fuzzer that
 # cannot see inside the decoder is a random-input generator.
 get_target_property(graph_lite_fuzz_sources graph-lite SOURCES)
+# The version the library reports is said once, in graph-lite/CMakeLists.txt:
+# a private rebuild of its sources takes the same definitions from the target.
+get_target_property(graph_lite_version_definitions graph-lite COMPILE_DEFINITIONS)
+list(FILTER graph_lite_version_definitions INCLUDE REGEX "^GRAPH_LITE_BINARY_VERSION_")
 list(TRANSFORM graph_lite_fuzz_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-lite/")
 add_library(graph_lite_fuzz_library STATIC ${graph_lite_fuzz_sources})
 target_include_directories(graph_lite_fuzz_library PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
 target_compile_definitions(graph_lite_fuzz_library PUBLIC GRAPH_LITE_BUILD PRIVATE
-    GRAPH_LITE_BINARY_VERSION_MAJOR=0 GRAPH_LITE_BINARY_VERSION_MINOR=2
-    GRAPH_LITE_BINARY_VERSION_PATCH=0 GRAPH_LITE_BINARY_VERSION_STRING="0.2.0")
+    ${graph_lite_version_definitions})
 target_compile_options(graph_lite_fuzz_library PRIVATE -fsanitize=fuzzer-no-link)
 target_link_libraries(graph_lite_fuzz_library PRIVATE graph_lite_xxhash ulsp_warnings
     ulsp_sanitizers)

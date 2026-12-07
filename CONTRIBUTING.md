@@ -60,6 +60,12 @@ an allowlist entry. Background:
 ## Pull requests
 
 - Branch `<type>/<slug>`; conventional commits (`feat:`, `fix:`, `docs:`, …).
+- **The PR title is a conventional commit**, checked by `pr-title.yml`. PRs are
+  squash-merged, so the title becomes the commit on `main`, and those commits are
+  what the release PR turns into the changelog and the next version: `feat:` a
+  minor, `fix:` / `perf:` a patch, `!` after the type a breaking change. Never
+  edit a version number or a release section of `CHANGELOG.md` by hand
+  ([releasing.md](docs/engine/releasing.md#cut-a-release)).
 - Batch related work by area into at most five PRs per day, ~110 changed files
   max per PR — automated review skips past a limit, so an oversized PR gets the
   _least_ review. Ship a fix, its test, its guard and its doc in the same PR.
@@ -74,7 +80,7 @@ an allowlist entry. Background:
 
 You do not need this repository. A plugin is a git repo of Lua rule files,
 installed by URL and pinned to a commit — no approval, no central build step.
-See [`docs/plugins/authoring.md`](docs/plugins/authoring.md). The eleven official
+See [`docs/plugins/authoring.md`](docs/plugins/authoring.md). The official
 plugins live here only because they ship with the engine.
 
 ## Reporting

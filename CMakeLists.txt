@@ -9,7 +9,7 @@
 cmake_minimum_required(VERSION 3.24)
 
 project(universal-lsp
-    VERSION 0.0.1
+    VERSION 0.0.1 # x-release-please-version
     DESCRIPTION "One fast, low-memory LSP + MCP engine for many languages, plus graph-lite"
     LANGUAGES CXX C)
 

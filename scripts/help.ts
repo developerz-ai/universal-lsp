@@ -41,6 +41,14 @@ export const CATALOG: Array<[string, string]> = [
     'regenerate gitignore golden expectations with real git (dev-time)',
   ],
   ['bun run scripts/changed.ts', 'print the affected-subsystem JSON (CI reads the same function)'],
+  [
+    'bun run scripts/release/version-check.ts --tag <tag>',
+    'would this tag match the version in the tree? (vX.Y.Z or graph-lite-vX.Y.Z)',
+  ],
+  [
+    'bun run scripts/repo-settings.ts --check',
+    'diff the live GitHub repo settings against docs/engine/releasing.md (read-only)',
+  ],
 ];
 
 if (import.meta.main) {

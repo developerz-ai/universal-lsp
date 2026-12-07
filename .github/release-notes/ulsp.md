@@ -1,0 +1,59 @@
+{{changelog}}
+
+## Install
+
+One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `darwin-x64`, `windows-x64`). Nothing else to install; `ulsp serve` never touches the network.
+
+| Channel        | Command                                                                                                                                  |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| Linux / macOS  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/install.sh \| sh -s -- --version {{tag}}`           |
+| Windows        | `& ([scriptblock]::Create((irm https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/install.ps1))) -Version {{tag}}` |
+| npm / npx      | `npx -y @developerz-ai/ulsp@{{version}} serve --mcp --no-daemon` or `npm i -g @developerz-ai/ulsp@{{version}}`                           |
+| Homebrew       | `brew install developerz-ai/tap/ulsp`                                                                                                    |
+| Scoop          | `scoop install https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/ulsp.json`                                       |
+| winget         | `winget install --manifest <dir holding the three DeveloperzAI.ulsp*.yaml assets below>`                                                 |
+| Debian, Ubuntu | `sudo apt install ./ulsp_{{version}}_amd64.deb` (or `_arm64`)                                                                            |
+| Fedora, RHEL   | `sudo dnf install ./ulsp-{{version}}-1.x86_64.rpm` (or `.aarch64`)                                                                       |
+| Container      | `docker run --rm -i --network none -v "$PWD:/work:ro" -w /work ghcr.io/developerz-ai/ulsp:{{tag}}`                                       |
+
+Then register it with your agent or editor: `ulsp install --client claude` (or `codex`, `cursor`, `opencode`, `zed`, `vscode`; `--dry-run` prints the diff). npm, Homebrew and the container are published by later jobs of the same run and can trail this page by a few minutes. Every channel: [distribution.md](https://github.com/developerz-ai/universal-lsp/blob/{{tag}}/docs/engine/distribution.md).
+
+## Upgrading
+
+```bash
+ulsp self-update --check                  # is there a newer release? changes nothing
+ulsp self-update                          # newest stable release
+ulsp self-update --version {{version}}    # exactly this one
+ulsp self-update --rollback               # swap back to the binary it replaced
+```
+
+`self-update` verifies the minisign signature of `SHA256SUMS` against the key compiled into your binary, then the tarball's sha256, then replaces the binary atomically. A binary owned by a package manager (npm, Homebrew, Scoop, winget, deb/rpm) prints that manager's upgrade command instead.
+
+## Verify
+
+```bash
+base=https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}
+target=linux-x64        # or linux-arm64, darwin-arm64, darwin-x64, windows-x64
+curl -fsSLO "$base/ulsp-$target.tar.gz" -O "$base/SHA256SUMS" -O "$base/SHA256SUMS.minisig" -O "$base/SHA256SUMS.sigstore.json"
+
+# 1. The download is intact (macOS: shasum -a 256 --check --ignore-missing).
+sha256sum --check --ignore-missing SHA256SUMS
+
+# 2. SHA256SUMS is signed by the release key: the check `ulsp self-update` makes.
+minisign -Vm SHA256SUMS -P RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB
+
+# 3. SHA256SUMS was signed by this repository's release workflow, at this tag.
+cosign verify-blob SHA256SUMS \
+  --bundle SHA256SUMS.sigstore.json \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity "https://github.com/developerz-ai/universal-lsp/.github/workflows/release.yml@refs/tags/{{tag}}"
+
+# 4. Build provenance of one asset.
+gh attestation verify "ulsp-$target.tar.gz" --repo developerz-ai/universal-lsp
+```
+
+`ulsp.cdx.json` is the CycloneDX SBOM of everything compiled into the binary.
+
+## Checksums
+
+{{checksums}}

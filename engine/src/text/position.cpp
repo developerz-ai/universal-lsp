@@ -1,5 +1,7 @@
 #include "engine/text/position.hpp"
 
+#include "engine/core/utf8.hpp"
+
 #include <algorithm>
 #include <cstring>
 #include <string>
@@ -23,42 +25,12 @@ constexpr std::uint8_t byte_at(std::string_view text, std::size_t i) noexcept {
     return static_cast<std::uint8_t>(text[i]);
 }
 
-/// Strict UTF-8 (Unicode Table 3-7) with maximal-subpart replacement.
 Step decode(std::string_view text, std::size_t i) noexcept {
-    const std::uint8_t lead = byte_at(text, i);
-    if (lead < 0x80) {
-        return {1, 1, 1};
+    const core::utf8::Sequence seq = core::utf8::decode(text, i);
+    if (!seq.valid) {
+        return replacement(seq.bytes);
     }
-    std::uint32_t trailing = 0;
-    std::uint8_t lo = 0x80;
-    std::uint8_t hi = 0xBF;
-    if (lead >= 0xC2 && lead <= 0xDF) {
-        trailing = 1;
-    } else if (lead >= 0xE0 && lead <= 0xEF) {
-        trailing = 2;
-        lo = lead == 0xE0 ? std::uint8_t{0xA0} : lo; // overlong
-        hi = lead == 0xED ? std::uint8_t{0x9F} : hi; // UTF-16 surrogates
-    } else if (lead >= 0xF0 && lead <= 0xF4) {
-        trailing = 3;
-        lo = lead == 0xF0 ? std::uint8_t{0x90} : lo; // overlong
-        hi = lead == 0xF4 ? std::uint8_t{0x8F} : hi; // past U+10FFFF
-    } else {
-        return replacement(1);
-    }
-    std::uint32_t consumed = 1;
-    for (std::uint32_t k = 0; k < trailing; ++k) {
-        if (i + consumed >= text.size()) {
-            return replacement(consumed);
-        }
-        const std::uint8_t next = byte_at(text, i + consumed);
-        if (next < lo || next > hi) {
-            return replacement(consumed);
-        }
-        lo = 0x80;
-        hi = 0xBF;
-        ++consumed;
-    }
-    return {consumed, consumed, consumed == 4 ? 2U : 1U};
+    return {seq.bytes, seq.bytes, seq.bytes == 4 ? 2U : 1U};
 }
 
 constexpr std::uint32_t units(Step step, PositionEncoding encoding) noexcept {
@@ -130,12 +102,23 @@ std::size_t ascii_prefix_length(std::string_view text) noexcept {
     return i;
 }
 
-std::uint32_t unit_count(std::string_view utf8, PositionEncoding encoding) noexcept {
-    std::uint32_t count = 0;
+std::uint32_t checked_wire_column(std::uint64_t units) {
+    if (units > max_wire_column) {
+        throw core::ProtocolError(
+            "text::checked_wire_column",
+            "column of " + std::to_string(units) + " code units exceeds LSP's uinteger maximum " +
+                std::to_string(max_wire_column),
+            "the line is too wide to address over LSP; exclude the file (it is not source)");
+    }
+    return static_cast<std::uint32_t>(units);
+}
+
+std::uint32_t unit_count(std::string_view utf8, PositionEncoding encoding) {
+    std::uint64_t count = 0;
     std::size_t i = 0;
     while (i < utf8.size()) {
         const std::size_t run = ascii_prefix_length(utf8.substr(i));
-        count += narrow(run);
+        count += run;
         i += run;
         if (i < utf8.size()) {
             const Step step = decode(utf8, i);
@@ -143,7 +126,7 @@ std::uint32_t unit_count(std::string_view utf8, PositionEncoding encoding) noexc
             i += step.bytes;
         }
     }
-    return count;
+    return checked_wire_column(count);
 }
 
 std::uint32_t byte_to_column(std::string_view line, std::uint32_t byte, PositionEncoding encoding) {
@@ -154,12 +137,13 @@ std::uint32_t byte_to_column(std::string_view line, std::uint32_t byte, Position
                 std::to_string(line.size()),
             "internal offsets come from the line index; clamp at the seam that produced it");
     }
-    std::uint32_t column = 0;
+    std::uint64_t column = 0;
     std::size_t i = 0;
     while (i < byte) {
-        const std::size_t run = std::min(ascii_prefix_length(line.substr(i)), byte - i);
+        // Bounded by the distance left: byte 1 of a long ASCII line scans one byte.
+        const std::size_t run = ascii_prefix_length(line.substr(i, byte - i));
         if (run > 0) {
-            column += narrow(run);
+            column += run;
             i += run;
             continue;
         }
@@ -174,7 +158,7 @@ std::uint32_t byte_to_column(std::string_view line, std::uint32_t byte, Position
         column += units(step, encoding);
         i += step.bytes;
     }
-    return column;
+    return checked_wire_column(column);
 }
 
 core::Result<std::uint32_t> column_to_byte(std::string_view line, std::uint32_t column,
@@ -182,8 +166,8 @@ core::Result<std::uint32_t> column_to_byte(std::string_view line, std::uint32_t 
     std::uint32_t at = 0;
     std::size_t i = 0;
     while (i < line.size() && at < column) {
-        const std::size_t run =
-            std::min<std::size_t>(ascii_prefix_length(line.substr(i)), column - at);
+        // ASCII is one unit per byte in every encoding: scan at most `column - at` bytes.
+        const std::size_t run = ascii_prefix_length(line.substr(i, column - at));
         if (run > 0) {
             at += narrow(run);
             i += run;
@@ -191,7 +175,7 @@ core::Result<std::uint32_t> column_to_byte(std::string_view line, std::uint32_t 
         }
         const Step step = decode(line, i);
         const std::uint32_t width = units(step, encoding);
-        if (at + width > column) {
+        if (width > column - at) { // `at + width` could wrap near 2^32
             return core::fail(core::ProtocolError(
                 "text::column_to_byte",
                 std::string(wire_name(encoding)) + " column " + std::to_string(column) +

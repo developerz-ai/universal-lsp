@@ -41,6 +41,18 @@ TEST(EngineMetrics, UnknownOrDuplicateNamesAreInvariantErrors) {
     EXPECT_THROW(Metrics({"a", "a"}), ulsp::core::InvariantError);
 }
 
+TEST(EngineMetrics, UndeclaredCounterIdIsAnInvariantErrorNotAStrayRead) {
+    // One counter: ids 1..7 land in the same cache line, 8 in the next stripe,
+    // and on the last stripe past the allocation.
+    Metrics metrics({"only"});
+    for (const std::uint32_t id : {1U, 7U, 8U, 1'000U}) {
+        EXPECT_THROW((void)metrics.read(ulsp::core::CounterId{id}), ulsp::core::InvariantError)
+            << id;
+        EXPECT_THROW(metrics.add(ulsp::core::CounterId{id}), ulsp::core::InvariantError) << id;
+    }
+    EXPECT_EQ(metrics.read(metrics.counter("only")), 0U);
+}
+
 TEST(EngineMetrics, PerThreadIncrementsMergeExactlyOnRead) {
     Metrics metrics({"hits"});
     const auto hits = metrics.counter("hits");

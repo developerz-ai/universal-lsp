@@ -3,15 +3,64 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
+#include <functional>
 #include <memory>
+#include <new>
 #include <numeric>
 #include <thread>
 #include <vector>
 
 namespace {
 
+/// Allocations this thread may still make before one throws; negative: never.
+/// Per thread, so the pool's workers allocate normally.
+thread_local int allocations_until_failure = -1;
+
+void fail_allocation_after(int allocations) {
+    allocations_until_failure = allocations;
+}
+
+} // namespace
+
+// Replaced for this test binary only, to inject `std::bad_alloc` at a chosen point.
+void* operator new(std::size_t size) {
+    if (allocations_until_failure == 0) {
+        allocations_until_failure = -1;
+        throw std::bad_alloc();
+    }
+    if (allocations_until_failure > 0) {
+        --allocations_until_failure;
+    }
+    if (void* memory = std::malloc(size == 0 ? 1 : size)) {
+        return memory;
+    }
+    throw std::bad_alloc();
+}
+
+// Every non-array, unaligned form goes through malloc/free, so a sanitizer
+// never sees one form allocate and another free.
+void* operator new(std::size_t size, const std::nothrow_t& /*tag*/) noexcept {
+    return std::malloc(size == 0 ? 1 : size);
+}
+
+void operator delete(void* memory, const std::nothrow_t& /*tag*/) noexcept {
+    std::free(memory);
+}
+
+void operator delete(void* memory) noexcept {
+    std::free(memory);
+}
+
+void operator delete(void* memory, std::size_t /*size*/) noexcept {
+    std::free(memory);
+}
+
+namespace {
+
 using ulsp::core::BackgroundPool;
 using ulsp::core::Strand;
+using ulsp::core::TaskHandle;
 
 TEST(EngineStrand, RunsInPostOrderOneAtATime) {
     BackgroundPool pool(4);
@@ -67,6 +116,66 @@ TEST(EngineStrand, AcceptsMoveOnlyWork) {
 TEST(EngineStrand, DestroyingAnIdleStrandDoesNotBlock) {
     BackgroundPool pool(1);
     const Strand strand(pool);
+}
+
+TEST(EngineStrand, SelfRepostingWorkYieldsThePoolToQueuedJobs) {
+    BackgroundPool pool(1); // one worker: the other job runs only if the drain yields
+    constexpr int give_up = 100'000;
+    std::atomic<bool> other_ran{false};
+    int reposts = 0;
+    TaskHandle other;
+    std::function<void()> again; // outlives the strand: queued copies call it
+    {
+        Strand strand(pool);
+        again = [&] {
+            if (!other_ran.load() && ++reposts < give_up) {
+                strand.post(again);
+            }
+        };
+        strand.post([&] {
+            other = pool.submit(0, [&](const std::stop_token&) { other_ran = true; });
+            again();
+        });
+    }
+    other.wait();
+    EXPECT_LT(reposts, give_up) << "the strand kept the only worker until it gave up";
+}
+
+TEST(EngineStrand, AFailedAllocationInPostNeverStrandsTheQueue) {
+    int failures = 0;
+    // Fail the k-th allocation of one post(), for every k that post makes.
+    for (int k = 0; k < 64; ++k) {
+        BackgroundPool pool(1);
+        bool ran = false;
+        {
+            Strand strand(pool);
+            fail_allocation_after(k);
+            try {
+                strand.post([] {});
+            } catch (const std::bad_alloc&) {
+                ++failures;
+            }
+            fail_allocation_after(-1);
+            strand.post([&ran] { ran = true; });
+        }
+        EXPECT_TRUE(ran) << "allocation " << k << " failed and the next post never ran";
+    }
+    EXPECT_GT(failures, 0) << "the injection never fired";
+}
+
+TEST(EngineStrandDeathTest, DestroyingAUsedStrandOnItsOwnPoolIsFatalNotADeadlock) {
+    GTEST_FLAG_SET(death_test_style, "threadsafe");
+    EXPECT_DEATH(
+        {
+            BackgroundPool pool(1);
+            pool.submit(0,
+                        [&pool](const std::stop_token&) {
+                            Strand strand(pool);
+                            strand.post([] {});
+                        })
+                .wait();
+        },
+        "destroyed on a worker of the pool it runs");
 }
 
 } // namespace

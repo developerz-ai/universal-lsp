@@ -46,8 +46,12 @@ public:
 #if defined(__cpp_lib_atomic_shared_ptr)
         current_.store(std::move(next), std::memory_order_release);
 #else
-        const std::scoped_lock lock(mutex_);
-        current_ = std::move(next);
+        {
+            // Swap, then let `next` (now the old version) die after unlocking:
+            // the last reference's deleter may itself call `acquire()`.
+            const std::scoped_lock lock(mutex_);
+            current_.swap(next);
+        }
 #endif
     }
 

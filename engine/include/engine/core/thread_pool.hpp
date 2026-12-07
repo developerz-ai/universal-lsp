@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <filesystem>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -96,13 +97,25 @@ public:
     static constexpr std::size_t lpt_window = 16;
 
     Lane(std::size_t threads, bool lpt);
+    /// `cancel()`, then join.
     ~Lane();
     Lane(const Lane&) = delete;
     Lane& operator=(const Lane&) = delete;
     Lane(Lane&&) = delete;
     Lane& operator=(Lane&&) = delete;
 
+    /// A task pushed once shutdown began is cancelled: its handle completes as `Cancelled`.
     void push(QueuedTask task);
+
+    /// Shutdown phase one, without joining: completes every queued handle as
+    /// `Cancelled`, then fires the running tasks' stop tokens. Nothing runs
+    /// under the lock — a stop callback runs on this thread and may wait on
+    /// any handle. Idempotent. A pool with several lanes cancels all of them
+    /// before joining any, so tasks on different lanes may wait for each other.
+    void cancel();
+
+    /// True on one of this lane's worker threads.
+    bool owns_this_thread() const noexcept;
 
 private:
     void work(const std::stop_token& stop, std::size_t slot);
@@ -111,9 +124,13 @@ private:
     const bool lpt_;
     std::mutex mutex_;
     std::condition_variable_any ready_;
+    bool stopping_ = false;
     std::deque<QueuedTask> fifo_;
     std::deque<QueuedTask> window_;
     std::vector<std::stop_source> running_;
+    /// Sized with `running_`: `cancel()` copies the running sources here under
+    /// the lock and requests stop after releasing it, allocating nothing.
+    std::vector<std::stop_source> to_stop_;
     std::vector<std::jthread> threads_; // last: joined before the rest is destroyed
 };
 
@@ -122,6 +139,14 @@ private:
 class InteractivePool {
 public:
     explicit InteractivePool(std::size_t threads);
+
+    /// Cancels every lane, then joins them: a lane joined before the others
+    /// were stopped would wait on tasks that only end by cancellation.
+    ~InteractivePool();
+    InteractivePool(const InteractivePool&) = delete;
+    InteractivePool& operator=(const InteractivePool&) = delete;
+    InteractivePool(InteractivePool&&) = delete;
+    InteractivePool& operator=(InteractivePool&&) = delete;
 
     /// Runs `fn` on the worker that owns `document` — always the same one.
     template <class F>
@@ -155,6 +180,9 @@ public:
 
     std::size_t size() const noexcept { return threads_; }
 
+    /// True when called from one of this pool's workers.
+    bool runs_on_this_thread() const noexcept { return lane_.owns_this_thread(); }
+
 private:
     std::size_t threads_;
     detail::Lane lane_;
@@ -170,8 +198,15 @@ std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
 /// whole CPUs, rounded up; nullopt when unlimited. Garbage is a `ConfigError`.
 std::optional<unsigned> parse_cgroup_cpu_max(std::string_view contents);
 
+/// The effective cgroup v2 CPU limit: the tightest `cpu.max` from this
+/// process's cgroup up to `cgroup_root` — a child's `max` inherits its
+/// parent's quota. `proc_self_cgroup` is /proc/self/cgroup's contents; nullopt
+/// without a v2 (`0::`) line or without any finite quota on the way up.
+std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_root,
+                                         std::string_view proc_self_cgroup);
+
 /// Reads the live inputs: hardware_concurrency, this process's cgroup v2
-/// `cpu.max`, and the `ULSP_MAX_THREADS` environment variable.
+/// CPU limit, and the `ULSP_MAX_THREADS` environment variable.
 std::size_t default_thread_count();
 
 } // namespace ulsp::core

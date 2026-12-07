@@ -135,6 +135,19 @@ TEST(EnginePosition, InvalidBytesAreTheirOwnBoundaries) {
     EXPECT_EQ(column_to_byte(line, 6, PositionEncoding::utf8).value(), 2U);
 }
 
+// A line of ~716M invalid bytes is 2^31 UTF-8 units: past what `Position`
+// can carry. Too big to allocate in a unit test, so the narrowing seam every
+// outbound conversion goes through is tested at its boundary directly.
+TEST(EnginePosition, WireColumnPastUintegerIsAProtocolErrorNotAWrap) {
+    using ulsp::text::checked_wire_column;
+    using ulsp::text::max_wire_column;
+    EXPECT_EQ(checked_wire_column(0), 0U);
+    EXPECT_EQ(checked_wire_column(max_wire_column), 0x7FFF'FFFFU);
+    EXPECT_THROW((void)checked_wire_column(max_wire_column + 1), ulsp::core::ProtocolError);
+    EXPECT_THROW((void)checked_wire_column(std::uint64_t{0xFFFF'FFFF} + 3),
+                 ulsp::core::ProtocolError);
+}
+
 TEST(EnginePosition, WireNamesRoundTrip) {
     for (const auto encoding :
          {PositionEncoding::utf8, PositionEncoding::utf16, PositionEncoding::utf32}) {

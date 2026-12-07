@@ -6,7 +6,9 @@
 //
 // The first 1 MiB block is reused across jobs, so a view that outlives its job
 // would silently read the next job's data. Under ASan the block is poisoned on
-// release: such a view faults at the read instead of returning a wrong answer.
+// release: such a view faults at the read instead of returning a wrong answer —
+// but only while it stays poisoned. The next scope on the thread unpoisons the
+// block, and a stale read after that returns the new job's bytes undetected.
 #ifndef ULSP_ENGINE_CORE_ARENA_HPP
 #define ULSP_ENGINE_CORE_ARENA_HPP
 

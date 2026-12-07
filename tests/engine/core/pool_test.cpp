@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <condition_variable>
 #include <future>
+#include <latch>
 #include <map>
 #include <mutex>
 #include <numeric>
@@ -194,6 +195,76 @@ TEST(EnginePool, ShutdownStopsRunningJoinsAndCancelsQueued) {
     EXPECT_TRUE(finished); // the destructor joined the worker
     EXPECT_TRUE(queued.done());
     EXPECT_THROW(queued.wait(), Cancelled);
+}
+
+TEST(EnginePool, ShutdownCompletesQueuedHandlesBeforeRunningStopCallbacks) {
+    std::promise<void> started;
+    TaskHandle queued;
+    bool queued_cancelled = false;
+    {
+        InteractivePool pool(1);
+        pool.submit(FileId{3}, [&](const std::stop_token& stop) {
+            // Runs on the destroying thread, inside the stop request.
+            const std::stop_callback on_stop(stop, [&] {
+                try {
+                    queued.wait();
+                } catch (const Cancelled&) {
+                    queued_cancelled = true;
+                }
+            });
+            started.set_value();
+            wait_for_stop(stop);
+        });
+        started.get_future().wait();
+        queued = pool.submit(FileId{3}, [](const std::stop_token&) {});
+    }
+    EXPECT_TRUE(queued_cancelled);
+}
+
+TEST(EnginePool, ShutdownStopsEveryLaneBeforeJoiningAny) {
+    std::latch both_stopped(2);
+    std::latch both_started(3);
+    {
+        InteractivePool pool(2);
+        FileId other{1};
+        while (pool.worker_for(other) == pool.worker_for(FileId{0})) {
+            other = FileId{other.value() + 1};
+        }
+        for (const FileId doc : {FileId{0}, other}) {
+            pool.submit(doc, [&](const std::stop_token& stop) {
+                both_started.count_down();
+                wait_for_stop(stop);
+                both_stopped.arrive_and_wait(); // needs the other lane stopped too
+            });
+        }
+        both_started.arrive_and_wait();
+    }
+    SUCCEED(); // reaching here is the assertion: destruction did not deadlock
+}
+
+TEST(EnginePool, SubmittingDuringShutdownIsCancelledNotRun) {
+    std::promise<void> started;
+    TaskHandle late;
+    bool late_ran = false;
+    {
+        BackgroundPool pool(1);
+        pool.submit(0, [&](const std::stop_token& stop) {
+            started.set_value();
+            wait_for_stop(stop);
+            late = pool.submit(0, [&late_ran](const std::stop_token&) { late_ran = true; });
+        });
+        started.get_future().wait();
+    }
+    EXPECT_FALSE(late_ran);
+    EXPECT_THROW(late.wait(), Cancelled);
+}
+
+TEST(EnginePool, BackgroundPoolKnowsItsOwnWorkers) {
+    BackgroundPool pool(1);
+    EXPECT_FALSE(pool.runs_on_this_thread());
+    bool inside = false;
+    pool.submit(0, [&](const std::stop_token&) { inside = pool.runs_on_this_thread(); }).wait();
+    EXPECT_TRUE(inside);
 }
 
 TEST(EnginePool, EmptyHandleWaitIsAnInvariantError) {

@@ -28,7 +28,8 @@ std::string_view wire_name(PositionEncoding encoding) noexcept;
 std::optional<PositionEncoding> parse_position_encoding(std::string_view name) noexcept;
 
 /// Picks the encoding from the client's `general.positionEncodings` at
-/// `initialize`: UTF-8 (identity with internal offsets), then UTF-32, else
+/// `initialize`: UTF-8 (identity with internal offsets on well-formed text —
+/// each invalid subpart is 3 units, its U+FFFD), then UTF-32, else
 /// UTF-16 — the mandatory fallback a client may assume without saying so.
 /// Unknown names are ignored, not rejected: a newer client may offer more.
 PositionEncoding negotiate_position_encoding(std::span<const std::string_view> offered) noexcept;
@@ -46,13 +47,22 @@ struct WirePosition {
 /// path every conversion takes first, because most source text is ASCII.
 std::size_t ascii_prefix_length(std::string_view text) noexcept;
 
-/// Code units of `encoding` in `utf8`. `utf8.size()` must fit 32 bits —
-/// guaranteed by the seam that loads text (core/mapped_file).
-std::uint32_t unit_count(std::string_view utf8, PositionEncoding encoding) noexcept;
+/// LSP 3.17 `uinteger`: the largest `Position.character` the wire can carry.
+inline constexpr std::uint64_t max_wire_column = 0x7FFF'FFFF;
+
+/// `units` narrowed to a wire column. Throws `ProtocolError` past
+/// `max_wire_column`: replacement expands invalid bytes up to 3x, so a line
+/// under the 4 GiB load cap can still be wider than any `Position`. Every
+/// outbound count narrows here, never by a cast.
+std::uint32_t checked_wire_column(std::uint64_t units);
+
+/// Code units of `encoding` in `utf8`; `ProtocolError` past `max_wire_column`.
+std::uint32_t unit_count(std::string_view utf8, PositionEncoding encoding);
 
 /// Column, in `encoding` units, of byte `byte` within `line` (no line ending).
 /// Throws `InvariantError` when `byte` is past the end or inside a character:
-/// an internal offset is a character boundary by construction.
+/// an internal offset is a character boundary by construction. `ProtocolError`
+/// when the column is past `max_wire_column`.
 std::uint32_t byte_to_column(std::string_view line, std::uint32_t byte, PositionEncoding encoding);
 
 /// Byte within `line` (no line ending) where `column` lands. A column past the

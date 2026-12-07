@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <memory>
 #include <system_error>
 #include <utility>
 
@@ -93,7 +94,10 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     if (mapping.handle == nullptr) {
         return io_failure(path, "map", last_error());
     }
-    void* view = MapViewOfFile(mapping.handle, FILE_MAP_READ, 0, 0, 0);
+    // Exactly the validated length: the mapping is sized from the file as it is
+    // now, and a file that shrank since GetFileSizeEx fails here instead of
+    // yielding a view shorter than `mapped_size_`.
+    void* view = MapViewOfFile(mapping.handle, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(bytes));
     if (view == nullptr) {
         return io_failure(path, "map", last_error());
     }
@@ -112,7 +116,9 @@ void MappedFile::unmap() noexcept {
 
 Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
                                     std::pmr::memory_resource* small_buffer) {
-    const UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC));
+    // O_NONBLOCK: opening a FIFO with no writer would block before fstat can
+    // reject it. It changes nothing for the regular files that get past fstat.
+    const UniqueFd fd(::open(path.c_str(), O_RDONLY | O_CLOEXEC | O_NONBLOCK));
     if (!fd.valid()) {
         return io_failure(path, "open", std::generic_category().message(errno));
     }
@@ -183,7 +189,12 @@ MappedFile::MappedFile(MappedFile&& other) noexcept
 MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
     if (this != &other) {
         unmap();
-        buffer_ = std::move(other.buffer_);
+        // Not `buffer_ = std::move(...)`: polymorphic_allocator does not
+        // propagate on assignment, so across two resources that copies — an
+        // allocation that can throw inside noexcept. Re-constructing takes
+        // `other`'s allocator with its buffer, which never allocates.
+        std::destroy_at(&buffer_);
+        std::construct_at(&buffer_, std::move(other.buffer_));
         mapping_ = std::exchange(other.mapping_, nullptr);
         mapped_size_ = std::exchange(other.mapped_size_, 0);
     }

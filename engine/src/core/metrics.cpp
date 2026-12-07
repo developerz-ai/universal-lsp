@@ -34,7 +34,14 @@ CounterId Metrics::counter(std::string_view name) const {
     return CounterId{static_cast<std::uint32_t>(it - names_.begin())};
 }
 
-std::uint64_t Metrics::read(CounterId counter) const noexcept {
+void Metrics::throw_undeclared(CounterId counter) const {
+    throw InvariantError("core::Metrics",
+                         "counter id " + std::to_string(counter.value()) + " is not one of the " +
+                             std::to_string(names_.size()) + " declared counters",
+                         "get ids from Metrics::counter() on the same instance");
+}
+
+std::uint64_t Metrics::read(CounterId counter) const {
     std::uint64_t total = 0;
     for (std::size_t stripe = 0; stripe < stripes; ++stripe) {
         total += cell(stripe, counter).load(std::memory_order_relaxed);

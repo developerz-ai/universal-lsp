@@ -4,7 +4,15 @@
 
 #include <gtest/gtest.h>
 
+#include <cstddef>
+#include <limits>
+#include <memory_resource>
+#include <new>
 #include <string>
+
+#if !defined(_WIN32)
+#include <sys/stat.h>
+#endif
 
 namespace {
 
@@ -45,13 +53,61 @@ TEST(EngineMappedFile, EmptyFileIsAnEmptyView) {
     EXPECT_TRUE(file.value().view().empty());
 }
 
-TEST(EngineMappedFile, SmallFileBufferComesFromTheGivenArena) {
+/// Counts what it hands out; refuses once `limit` allocations have been made.
+class CountingResource : public std::pmr::memory_resource {
+public:
+    explicit CountingResource(std::size_t limit = std::numeric_limits<std::size_t>::max())
+        : limit_(limit) {}
+
+    std::size_t allocations() const { return allocations_; }
+
+private:
+    void* do_allocate(std::size_t bytes, std::size_t align) override {
+        if (allocations_ == limit_) {
+            throw std::bad_alloc();
+        }
+        ++allocations_;
+        return std::pmr::new_delete_resource()->allocate(bytes, align);
+    }
+
+    void do_deallocate(void* p, std::size_t bytes, std::size_t align) override {
+        std::pmr::new_delete_resource()->deallocate(p, bytes, align);
+    }
+
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this == &other;
+    }
+
+    std::size_t limit_;
+    std::size_t allocations_ = 0;
+};
+
+TEST(EngineMappedFile, SmallFileBufferComesFromTheGivenResource) {
+    const TempDir dir;
+    CountingResource counting;
+    auto file = MappedFile::open(dir.write("a.txt", pattern(300)), &counting);
+    ASSERT_TRUE(file.has_value());
+    EXPECT_EQ(file.value().view(), pattern(300));
+    EXPECT_GE(counting.allocations(), 1U);
+}
+
+TEST(EngineMappedFile, SmallFileBufferFromAnArenaReads) {
     const TempDir dir;
     ulsp::core::JobArena arena;
     const ulsp::core::ArenaScope scope(arena);
     auto file = MappedFile::open(dir.write("a.txt", pattern(300)), scope.resource());
     ASSERT_TRUE(file.has_value());
     EXPECT_EQ(file.value().view(), pattern(300));
+}
+
+TEST(EngineMappedFile, MoveAssignAcrossResourcesNeverAllocates) {
+    const TempDir dir;
+    CountingResource exhausted(1); // enough for its own buffer, nothing more
+    MappedFile target = MappedFile::open(dir.write("t.txt", pattern(300)), &exhausted).value();
+    MappedFile source = MappedFile::open(dir.write("s.txt", pattern(500))).value();
+    target = std::move(source); // noexcept: allocating from `exhausted` would terminate
+    EXPECT_EQ(target.view(), pattern(500));
+    EXPECT_EQ(exhausted.allocations(), 1U);
 }
 
 TEST(EngineMappedFile, MoveTransfersOwnershipOfTheMapping) {
@@ -82,5 +138,16 @@ TEST(EngineMappedFile, DirectoryIsAnIoError) {
     ASSERT_FALSE(file.has_value());
     EXPECT_EQ(file.error().code(), ErrorCode::io);
 }
+
+#if !defined(_WIN32)
+TEST(EngineMappedFile, FifoWithNoWriterIsAnIoErrorNotAHang) {
+    const TempDir dir;
+    const auto fifo = dir.path() / "pipe";
+    ASSERT_EQ(::mkfifo(fifo.c_str(), 0600), 0);
+    const auto file = MappedFile::open(fifo); // a blocking open() never returns here
+    ASSERT_FALSE(file.has_value());
+    EXPECT_EQ(file.error().code(), ErrorCode::io);
+}
+#endif
 
 } // namespace

@@ -4,7 +4,9 @@
 
 #include <atomic>
 #include <cstdint>
+#include <latch>
 #include <memory>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -43,16 +45,36 @@ TEST(EngineSnapshot, NullIsAnInvariantError) {
     EXPECT_THROW(Published<Version>{nullptr}, ulsp::core::InvariantError);
 }
 
+TEST(EngineSnapshot, ReplacingALastReferenceWhoseDeleterAcquiresDoesNotDeadlock) {
+    std::optional<Published<Version>> published;
+    std::uint64_t seen_from_deleter = 0;
+    const auto deleter = [&](const Version* old) {
+        seen_from_deleter = published->acquire()->version; // re-enters the publisher
+        std::default_delete<const Version>{}(old);
+    };
+    published.emplace(std::shared_ptr<const Version>(
+        std::make_unique<const Version>(Version{1, {}}).release(), deleter));
+    published->publish(make(2)); // drops the last reference to version 1
+    EXPECT_EQ(seen_from_deleter, 2U);
+}
+
 TEST(EngineSnapshot, ReadersSeeConsistentMonotonicVersionsUnderConcurrentPublish) {
+    constexpr int reader_count = 4;
     constexpr std::uint64_t versions = 5000;
     Published<Version> published(make(0));
     std::atomic<bool> done{false};
     std::atomic<std::uint64_t> inconsistencies{0};
+    // Every reader must observe a publication before the publisher may finish;
+    // otherwise a fast publisher makes the test vacuous.
+    std::latch started(reader_count + 1);
+    std::latch observed(reader_count);
 
     std::vector<std::jthread> readers;
-    for (int r = 0; r < 4; ++r) {
+    for (int r = 0; r < reader_count; ++r) {
         readers.emplace_back([&] {
+            started.arrive_and_wait();
             std::uint64_t last = 0;
+            bool counted = false;
             while (!done.load(std::memory_order_acquire)) {
                 const auto snap = published.acquire();
                 bool ok = snap->version >= last;
@@ -63,12 +85,19 @@ TEST(EngineSnapshot, ReadersSeeConsistentMonotonicVersionsUnderConcurrentPublish
                     inconsistencies.fetch_add(1, std::memory_order_relaxed);
                 }
                 last = snap->version;
+                if (!counted && last > 0) {
+                    counted = true;
+                    observed.count_down();
+                }
             }
         });
     }
-    for (std::uint64_t v = 1; v <= versions; ++v) {
+    started.arrive_and_wait();
+    for (std::uint64_t v = 1; v < versions; ++v) {
         published.publish(make(v));
     }
+    observed.wait();
+    published.publish(make(versions));
     done.store(true, std::memory_order_release);
     readers.clear(); // join
     EXPECT_EQ(inconsistencies.load(), 0U);

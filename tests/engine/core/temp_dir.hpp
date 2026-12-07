@@ -3,6 +3,8 @@
 #ifndef ULSP_TESTS_ENGINE_CORE_TEMP_DIR_HPP
 #define ULSP_TESTS_ENGINE_CORE_TEMP_DIR_HPP
 
+#include "engine/core/error.hpp"
+
 #include <gtest/gtest.h>
 
 #include <filesystem>
@@ -10,6 +12,7 @@
 #include <random>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::test {
 
@@ -18,10 +21,20 @@ public:
     TempDir() {
         const auto* info = testing::UnitTest::GetInstance()->current_test_info();
         // Random suffix: the dev and asan suites may run the same test at once.
-        path_ =
-            std::filesystem::temp_directory_path() / ("ulsp_test_" + std::string(info->name()) +
-                                                      "_" + std::to_string(std::random_device{}()));
-        std::filesystem::create_directories(path_);
+        // `create_directory` claims the name — it reports false for one that
+        // already exists — so two runs never share (and delete) a directory.
+        std::random_device random;
+        for (int attempt = 0; attempt < 100; ++attempt) {
+            auto candidate =
+                std::filesystem::temp_directory_path() /
+                ("ulsp_test_" + std::string(info->name()) + "_" + std::to_string(random()));
+            if (std::filesystem::create_directory(candidate)) {
+                path_ = std::move(candidate);
+                return;
+            }
+        }
+        throw core::IoError("test::TempDir", "100 random scratch directory names were all taken",
+                            "clear stale ulsp_test_* directories from the temp directory");
     }
 
     ~TempDir() {

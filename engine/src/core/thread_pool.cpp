@@ -29,13 +29,28 @@ TaskHandle handle_for(QueuedTask& task) {
     return {task.stop, task.run.get_future().share()};
 }
 
-Lane::Lane(std::size_t threads, bool lpt) : lpt_(lpt), running_(threads) {
+namespace {
+
+/// The lane whose worker this thread is; null off every pool.
+thread_local const Lane* current_lane = nullptr;
+
+/// Completes each task's handle as `Cancelled` without running its body.
+void complete_cancelled(std::deque<QueuedTask>& tasks) {
+    for (auto& task : tasks) {
+        task.stop.request_stop();
+        task.run(task.stop.get_token());
+    }
+    tasks.clear();
+}
+
+} // namespace
+
+Lane::Lane(std::size_t threads, bool lpt)
+    : lpt_(lpt), running_(threads, std::stop_source{std::nostopstate}),
+      to_stop_(threads, std::stop_source{std::nostopstate}) {
     if (threads == 0) {
         throw InvariantError("core::Lane", "a worker pool needs at least one thread",
                              "size pools with core::thread_count(), which never returns 0");
-    }
-    for (auto& source : running_) {
-        source = std::stop_source{std::nostopstate};
     }
     threads_.reserve(threads);
     for (std::size_t slot = 0; slot < threads; ++slot) {
@@ -44,31 +59,44 @@ Lane::Lane(std::size_t threads, bool lpt) : lpt_(lpt), running_(threads) {
 }
 
 Lane::~Lane() {
+    cancel();
+    threads_.clear(); // join, each jthread
+    // A task a running one pushed after cancel() was cancelled on push; one no
+    // worker reached is completed here, so no handle is ever left hanging.
+    complete_cancelled(window_);
+    complete_cancelled(fifo_);
+}
+
+void Lane::cancel() {
+    std::deque<QueuedTask> window;
+    std::deque<QueuedTask> fifo;
     {
         const std::scoped_lock lock(mutex_);
-        for (auto& source : running_) {
-            source.request_stop();
-        }
-        for (auto& task : fifo_) {
-            task.stop.request_stop();
-        }
-        for (auto& task : window_) {
-            task.stop.request_stop();
-        }
+        stopping_ = true;
+        window.swap(window_);
+        fifo.swap(fifo_);
+        std::ranges::copy(running_, to_stop_.begin());
     }
-    threads_.clear(); // request_stop + join, each jthread
-    // Workers drain the queue as Cancelled before exiting; whatever a worker
-    // could not reach is completed here, so no handle is ever left hanging.
-    for (auto* queue : {&window_, &fifo_}) {
-        for (auto& task : *queue) {
-            task.run(task.stop.get_token());
-        }
+    complete_cancelled(window);
+    complete_cancelled(fifo);
+    for (auto& source : to_stop_) {
+        source.request_stop();
     }
+    for (auto& thread : threads_) {
+        thread.request_stop(); // wakes idle workers so the join can finish
+    }
+}
+
+bool Lane::owns_this_thread() const noexcept {
+    return current_lane == this;
 }
 
 void Lane::push(QueuedTask task) {
     {
         const std::scoped_lock lock(mutex_);
+        if (stopping_) {
+            task.stop.request_stop();
+        }
         fifo_.push_back(std::move(task));
     }
     ready_.notify_one();
@@ -91,6 +119,7 @@ std::optional<QueuedTask> Lane::pop_locked() {
 }
 
 void Lane::work(const std::stop_token& stop, std::size_t slot) {
+    current_lane = this;
     for (;;) {
         std::optional<QueuedTask> task;
         {
@@ -133,6 +162,13 @@ InteractivePool::InteractivePool(std::size_t threads) {
     for (std::size_t i = 0; i < threads; ++i) {
         lanes_.push_back(std::make_unique<detail::Lane>(1, false));
     }
+}
+
+InteractivePool::~InteractivePool() {
+    for (auto& lane : lanes_) {
+        lane->cancel();
+    }
+    // `lanes_` is destroyed next: each lane joins, every lane already stopped.
 }
 
 std::size_t InteractivePool::worker_for(FileId document) const noexcept {
@@ -209,27 +245,60 @@ std::optional<std::string> read_text(const std::filesystem::path& path) {
     return out.str();
 }
 
-/// This process's cgroup v2 `cpu.max`, from the `0::<path>` line of
-/// /proc/self/cgroup; absent off Linux or without cgroup v2.
-std::optional<unsigned> cgroup_cpus() {
+/// Absent off Linux or without cgroup v2.
+std::optional<unsigned> live_cgroup_cpus() {
     const auto self = read_text("/proc/self/cgroup");
     if (!self) {
         return std::nullopt;
     }
-    std::istringstream lines(*self);
-    for (std::string line; std::getline(lines, line);) {
-        if (line.starts_with("0::")) {
-            const auto max = read_text("/sys/fs/cgroup" + line.substr(3) + "/cpu.max");
-            return max ? parse_cgroup_cpu_max(*max) : std::nullopt;
-        }
-    }
-    return std::nullopt;
+    return cgroup_cpu_limit("/sys/fs/cgroup", *self);
 }
 
 } // namespace
 
+std::optional<unsigned> cgroup_cpu_limit(const std::filesystem::path& cgroup_root,
+                                         std::string_view proc_self_cgroup) {
+    std::optional<std::string_view> relative;
+    while (!proc_self_cgroup.empty() && !relative) {
+        const auto newline = proc_self_cgroup.find('\n');
+        const std::string_view line = proc_self_cgroup.substr(0, newline);
+        if (line.starts_with("0::")) {
+            relative = line.substr(3);
+        }
+        proc_self_cgroup.remove_prefix(newline == std::string_view::npos ? proc_self_cgroup.size()
+                                                                         : newline + 1);
+    }
+    // A cgroup outside this namespace's root reads as "/../..": not under
+    // `cgroup_root`, so there is nothing here to read.
+    if (!relative || relative->find("..") != std::string_view::npos) {
+        return std::nullopt;
+    }
+    while (relative->starts_with('/')) {
+        relative->remove_prefix(1);
+    }
+    // Leaf to root: a level without a cpu.max (the root never has one) sets no
+    // limit of its own, and a child's "max" still inherits its parent's quota.
+    std::optional<unsigned> tightest;
+    std::filesystem::path dir = cgroup_root;
+    std::size_t levels = 0;
+    for (const auto& part : std::filesystem::path(*relative)) {
+        if (!part.empty()) {
+            dir /= part;
+            ++levels;
+        }
+    }
+    for (std::size_t level = 0; level <= levels; ++level, dir = dir.parent_path()) {
+        if (const auto max = read_text(dir / "cpu.max")) {
+            if (const auto cpus = parse_cgroup_cpu_max(*max)) {
+                tightest = tightest ? std::min(*tightest, *cpus) : *cpus;
+            }
+        }
+    }
+    return tightest;
+}
+
 std::size_t default_thread_count() {
-    return thread_count(std::thread::hardware_concurrency(), cgroup_cpus(),
+    return thread_count(std::thread::hardware_concurrency(), live_cgroup_cpus(),
                         std::getenv("ULSP_MAX_THREADS"));
 }
 

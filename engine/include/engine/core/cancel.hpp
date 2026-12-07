@@ -8,6 +8,7 @@
 
 #include "engine/core/strong_id.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
 #include <stop_token>
@@ -32,13 +33,23 @@ public:
     JobTicket begin(FileId file);
 
     /// `file` changed, or became interactive: stop every in-flight job of its
-    /// current generation and move to the next. Returns the new generation.
+    /// current generation and move to the next. Returns the new generation,
+    /// already current when the stop callbacks run.
     Generation supersede(FileId file);
 
+    /// `file` left the workspace: stop its in-flight jobs and forget it, so the
+    /// registry holds only live files. Generations are unique across files and
+    /// never reused, so a retired ticket stays stale even if `file` returns.
+    void retire(FileId file);
+
+    /// `Generation{}` (never issued) for a file with no entry.
     Generation current(FileId file) const;
 
     /// The committer's check, made on the committer strand right before applying a result.
     bool is_current(const JobTicket& ticket) const;
+
+    /// Files with an entry: what `retire` exists to bound.
+    std::size_t tracked() const;
 
 private:
     struct Entry {
@@ -46,10 +57,11 @@ private:
         std::stop_source stop;
     };
 
-    Entry& entry(FileId file);
+    Generation next_generation();
 
     mutable std::mutex mutex_;
     std::unordered_map<FileId, Entry> entries_;
+    Generation last_generation_;
 };
 
 } // namespace ulsp::core

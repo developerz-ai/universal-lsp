@@ -33,18 +33,20 @@ public:
     /// Throws `InvariantError` for a name that was never declared.
     CounterId counter(std::string_view name) const;
 
-    void add(CounterId counter, std::uint64_t amount = 1) noexcept {
+    /// An id this instance never handed out is an `InvariantError`, as for `read`.
+    void add(CounterId counter, std::uint64_t amount = 1) {
         cell(this_thread_stripe(), counter).fetch_add(amount, std::memory_order_relaxed);
     }
 
     /// Sum over every stripe.
-    std::uint64_t read(CounterId counter) const noexcept;
+    std::uint64_t read(CounterId counter) const;
 
     /// Every counter, by name, in declaration order.
     std::vector<std::pair<std::string, std::uint64_t>> snapshot() const;
 
 private:
     static std::size_t this_thread_stripe() noexcept;
+    [[noreturn]] void throw_undeclared(CounterId counter) const;
 
     static constexpr std::size_t per_line = 8;
 
@@ -54,8 +56,13 @@ private:
         std::array<std::atomic<std::uint64_t>, per_line> cells{};
     };
 
-    std::atomic<std::uint64_t>& cell(std::size_t stripe, CounterId counter) const noexcept {
+    /// The one indexing seam: an undeclared id would land in another stripe's
+    /// line, or past the allocation on the last stripe.
+    std::atomic<std::uint64_t>& cell(std::size_t stripe, CounterId counter) const {
         const std::size_t index = counter.value();
+        if (index >= names_.size()) {
+            throw_undeclared(counter);
+        }
         return lines_[(stripe * lines_per_stripe_) + (index / per_line)].cells[index % per_line];
     }
 

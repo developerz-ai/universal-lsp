@@ -51,8 +51,10 @@ them; it does not grow its own pool, arena, lock scheme or cancellation flag.
   Everywhere else: unique ownership, or borrowing via `std::span` /
   `std::string_view`.
 - A view never outlives its arena or job. Memory from a `core::ArenaScope` dies
-  with the scope — under ASan, a read after that faults at the read. Anything
-  that must outlive the job is copied or interned.
+  with the scope — under ASan, a read after that faults at the read, but only
+  until the thread's next scope opens and unpoisons the reused block; from then
+  on a stale view silently reads the next job's bytes. Anything that must
+  outlive the job is copied or interned.
 - Destructors are `noexcept`. Threads are `std::jthread`, joined on destruction;
   never `detach()`.
 

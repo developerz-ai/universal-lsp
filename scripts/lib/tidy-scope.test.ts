@@ -2,18 +2,10 @@ import { describe, expect, it } from 'bun:test';
 
 import { UNKNOWN_BASE } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
-import {
-  lintSources,
-  parseIncludes,
-  parseTidyArgs,
-  TidyUsageError,
-  tidyArgv,
-  tidyScope,
-  UNRESOLVED_INCLUDE,
-} from './tidy-scope.ts';
+import { lintSources, parseTidyArgs, TidyUsageError, tidyArgv, tidyScope } from './tidy-scope.ts';
 
-/** A small tree shaped like the real one: file → the include strings it carries. */
-const TREE: Record<string, string[]> = {
+/** A small tree shaped like the real one: file → what it includes. */
+const INCLUDES: Record<string, string[]> = {
   'graph-lite/include/graph-lite/graph-lite.h': [],
   'graph-lite/src/store.hpp': ['graph-lite/graph-lite.h', 'vector'],
   'graph-lite/src/csr.hpp': ['store.hpp'],
@@ -29,8 +21,14 @@ const TREE: Record<string, string[]> = {
   'tests/engine/arena_test.cpp': ['ulsp/core/arena.h', 'gtest/gtest.h'],
   'third_party/lua/lua.h': [],
 };
+const TREE: Record<string, string> = Object.fromEntries(
+  Object.entries(INCLUDES).map(([file, list]) => [
+    file,
+    list.map((include) => `#include "${include}"\n`).join(''),
+  ]),
+);
 const ALL = lintSources(Object.keys(TREE));
-const scope = (changed: string[]) => tidyScope({ changed, includes: TREE });
+const scope = (changed: string[]) => tidyScope({ changed, sources: TREE });
 
 describe('lintSources', () => {
   it('is the C++ the project owns: no tests, nothing vendored', () => {
@@ -39,30 +37,6 @@ describe('lintSources', () => {
     expect(ALL).not.toContain('tests/engine/arena_test.cpp');
     expect(ALL).not.toContain('third_party/lua/lua.h');
     expect(ALL).toEqual([...ALL].sort());
-  });
-});
-
-describe('parseIncludes', () => {
-  it('reads quoted and angled includes, indented or spaced after the hash', () => {
-    const text = [
-      '#include "a/b.h"',
-      '  #  include <c/d.hpp>',
-      '#include\t"e.h" // trailing',
-      '#import "f.h"',
-      '// #include "commented.h"',
-      'const char* s = "#include \\"string.h\\"";',
-    ].join('\r\n');
-    expect(parseIncludes(text)).toEqual(['a/b.h', 'c/d.hpp', 'e.h', 'f.h']);
-  });
-
-  it.each([
-    '#include MACRO_NAME',
-    '#include /* private */ "store.hpp"',
-    '#  include\\\n"store.hpp"',
-    '#include_next <stdlib.h>',
-  ])('marks %p unresolved instead of dropping it', (line) => {
-    // A directive the scan cannot read is an edge it cannot rule out.
-    expect(parseIncludes(`#include "a.h"\n${line}\n`)).toEqual(['a.h', UNRESOLVED_INCLUDE]);
   });
 });
 
@@ -77,7 +51,7 @@ describe('tidyScope', () => {
     expect(scope(['engine/src/core/arena.cpp']).files).toEqual(['engine/src/core/arena.cpp']);
   });
 
-  it('follows a changed private header to its includers, transitively', () => {
+  it('follows a changed private header to the files that name it, transitively', () => {
     // store.hpp ← csr.hpp ← csr.cpp: the second hop is the one a one-level scan misses.
     expect(scope(['graph-lite/src/store.hpp']).files).toEqual([
       'graph-lite/src/csr.cpp',
@@ -97,24 +71,43 @@ describe('tidyScope', () => {
 
   it('follows a deleted header: its includers still name it', () => {
     const { 'engine/src/text/detail.h': _deleted, ...rest } = TREE;
-    const s = tidyScope({ changed: ['engine/src/text/detail.h'], includes: rest });
+    const s = tidyScope({ changed: ['engine/src/text/detail.h'], sources: rest });
     expect(s.files).toEqual(['engine/src/text/lines.cpp', 'engine/src/text/utf.cpp']);
   });
 
-  it('keeps an includer whose directive the scan cannot read', () => {
-    // Raw source through the parser: a pre-parsed table would hide the miss.
-    const sources: Record<string, string> = {
+  it.each([
+    ['a plain include', '#include "store.hpp"\n'],
+    ['a comment before the target', '#include /* private */ "store.hpp"\n'],
+    ['a comment inside the directive', '#/**/include "store.hpp"\n'],
+    ['a macro that expands to the name', '#define HDR "store.hpp"\n#include HDR\n'],
+    ['a stringized name', '#define STR(x) #x\n#include STR(store.hpp)\n'],
+    ['a spliced directive', '#include \\\n"store.hpp"\n'],
+    ['a name split by a splice', '#include "sto\\\r\nre.hpp"\n'],
+    ['a digraph directive', '%:include "store.hpp"\n'],
+    ['include_next', '#include_next <store.hpp>\n'],
+  ])('keeps a file that reaches the header through %s', (_how, text) => {
+    // Every one of these defeats a parser of `#include "..."` lines, and each
+    // miss is a file silently not linted. The scan looks for the name instead.
+    const sources = {
       'graph-lite/src/store.hpp': '',
-      'graph-lite/src/csr.cpp': '#include /* private */ "store.hpp"\n',
-      'graph-lite/src/abi.cpp': '#define HDR "store.hpp"\n#include HDR\n',
+      'graph-lite/src/csr.cpp': text,
       'graph-lite/src/other.cpp': '#include <vector>\n',
     };
-    const includes = Object.fromEntries(
-      Object.entries(sources).map(([file, text]) => [file, parseIncludes(text)]),
-    );
-    expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], includes }).files).toEqual([
-      'graph-lite/src/abi.cpp',
+    expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], sources }).files).toEqual([
       'graph-lite/src/csr.cpp',
+      'graph-lite/src/store.hpp',
+    ]);
+  });
+
+  it('follows a macro defined in one header and used in another file', () => {
+    const sources = {
+      'graph-lite/src/store.hpp': '',
+      'graph-lite/src/names.hpp': '#define STORE_HEADER "store.hpp"\n',
+      'graph-lite/src/csr.cpp': '#include "names.hpp"\n#include STORE_HEADER\n',
+    };
+    expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], sources }).files).toEqual([
+      'graph-lite/src/csr.cpp',
+      'graph-lite/src/names.hpp',
       'graph-lite/src/store.hpp',
     ]);
   });
@@ -169,6 +162,10 @@ describe('tidyScope', () => {
 });
 
 describe('tidyArgv', () => {
+  it.each(['@café.cpp', '-x.cpp'])('anchors %s so it is a file, not an argument', (file) => {
+    expect(tidyArgv(file, []).at(-1)).toBe(`./${file}`);
+  });
+
   it('runs the pinned binary against the dev compile database', () => {
     expect(tidyArgv('engine/src/x.cpp', ['--extra-arg=-v'])).toEqual([
       PINNED_CLANG_TIDY,
@@ -214,7 +211,9 @@ describe('parseTidyArgs', () => {
     '--fix-notes',
     '--export-fixes=fixes.yaml',
     '-export-fixes',
-  ])('rejects %s: every worker would write the same files', (flag) => {
+    // A response file can carry any of the above past this check.
+    '@args.rsp',
+  ])('rejects %s: every worker could write the same files', (flag) => {
     expect(() => parseTidyArgs(['--all', '--', flag], 8)).toThrow(TidyUsageError);
   });
 });

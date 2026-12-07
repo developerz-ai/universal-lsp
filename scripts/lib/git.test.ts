@@ -28,6 +28,7 @@ beforeAll(async () => {
   await git('branch', 'base');
   await Bun.write(`${repo.root}/${ODD}`, 'int x;\n');
   await Bun.write(`${repo.root}/${SPACED}`, 'int y;\n');
+  await git('mv', 'README.md', 'READ.md');
   await git('add', ODD);
   await git('commit', '-q', '-m', 'odd');
 });
@@ -35,10 +36,17 @@ afterAll(() => repo.dispose());
 
 describe('git path listings', () => {
   it('workingTreeFiles returns tracked and untracked paths verbatim', async () => {
-    expect(await workingTreeFiles(repo.root)).toEqual(['README.md', ODD, SPACED].sort());
+    expect(await workingTreeFiles(repo.root)).toEqual(['READ.md', ODD, SPACED].sort());
   });
 
   it('changedFiles returns a non-ASCII path verbatim', async () => {
-    expect(await changedFiles('base', repo.root)).toEqual([ODD, SPACED].sort());
+    expect(await changedFiles('base', repo.root)).toEqual(expect.arrayContaining([ODD, SPACED]));
+  });
+
+  it('changedFiles reports both sides of a rename', async () => {
+    // The old path is the one unchanged files still include.
+    const changed = await changedFiles('base', repo.root);
+    expect(changed).toContain('README.md');
+    expect(changed).toContain('READ.md');
   });
 });

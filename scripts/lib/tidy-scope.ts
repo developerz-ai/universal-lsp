@@ -1,7 +1,7 @@
 /**
  * Which files clang-tidy has to look at for a given change. One selection, two
  * callers: the CI `static` job on a pull request and `bin/dev tidy --changed`.
- * A pure function of the changed-file list and an include scan — no git, no fs.
+ * A pure function of the changed-file list and the source texts — no git, no fs.
  *
  * FAILS CLOSED, in three widening steps. Under-selection is the dangerous
  * direction: a skipped file reports nothing, and nothing is what clean looks like.
@@ -12,9 +12,12 @@
  *   + dependents subsystem changed. An include scan cannot see through a
  *                generated header, a macro or a compile flag; the one-way
  *                dependency graph in affected.ts bounds the reach instead.
- *   includers    a private header changed: every file that includes it,
- *                transitively. Matching is by path suffix, so two headers with
- *                one name over-select rather than miss.
+ *   mentioners   a private header changed: every file whose text contains its
+ *                file name, transitively. Deliberately not an `#include`
+ *                parser: a comment inside the directive, a line splice, a
+ *                macro that expands to the name all defeat one, and each miss
+ *                is a file silently not linted. A name in a comment
+ *                over-selects; only a name assembled by token pasting escapes.
  */
 import { posix } from 'node:path';
 
@@ -35,20 +38,6 @@ export const isScanned = (path: string) => CXX.test(path) && !vendored(path);
 export const lintSources = (paths: string[]) =>
   paths.filter((p) => /\.(?:cpp|h|hpp)$/.test(p) && !p.startsWith('tests/') && !vendored(p)).sort();
 
-/**
- * Stands in for an include directive the scan could not read: a macro, a
- * comment before the target, a line continuation, `#include_next`, `#import`.
- * It is treated as naming every header — an edge the scan cannot rule out.
- */
-export const UNRESOLVED_INCLUDE = '<unresolved>';
-
-/** The `#include` targets of a source text, quoted and angled alike. */
-export function parseIncludes(text: string): string[] {
-  return [...text.matchAll(/^[ \t]*#[ \t]*(?:include|import)(.*)$/gm)].map(
-    (m) => (m[1] as string).match(/^[ \t]*["<]([^">]+)[">]/)?.[1] ?? UNRESOLVED_INCLUDE,
-  );
-}
-
 export interface TidyScope {
   /** True when the whole lint set was selected because the change could reach anything. */
   full: boolean;
@@ -61,24 +50,22 @@ export interface TidyScope {
 export interface TidyScopeInput {
   /** Repo-relative changed paths, as `changedFiles()` returns them. */
   changed: string[];
-  /** Every scanned file (see `isScanned`) → the include strings it carries. */
-  includes: Record<string, string[]>;
+  /** Every scanned file (see `isScanned`) → its text. */
+  sources: Record<string, string>;
 }
 
-/** Does `include`, written inside `from`, name the file at `header`? */
-const names = (include: string, from: string, header: string) =>
-  include === UNRESOLVED_INCLUDE ||
-  header === include ||
-  header.endsWith(`/${include}`) ||
-  posix.normalize(posix.join(posix.dirname(from), include)) === header;
-
-/** `headers` plus every scanned file that reaches one of them through includes. */
-function includers(headers: string[], includes: Record<string, string[]>): Set<string> {
+/** `headers` plus every scanned file that mentions one of them, transitively. */
+function mentioners(headers: string[], sources: Record<string, string>): Set<string> {
+  // A backslash-newline may split a file name in two; the preprocessor joins it first.
+  const texts = Object.entries(sources).map(
+    ([file, text]) => [file, text.replace(/\\\r?\n/g, '')] as const,
+  );
   const reached = new Set(headers);
   const frontier = [...headers];
   for (let header = frontier.pop(); header !== undefined; header = frontier.pop()) {
-    for (const [file, list] of Object.entries(includes)) {
-      if (reached.has(file) || !list.some((include) => names(include, file, header))) continue;
+    const name = posix.basename(header);
+    for (const [file, text] of texts) {
+      if (reached.has(file) || !text.includes(name)) continue;
       reached.add(file);
       frontier.push(file);
     }
@@ -86,8 +73,8 @@ function includers(headers: string[], includes: Record<string, string[]>): Set<s
   return reached;
 }
 
-export function tidyScope({ changed, includes }: TidyScopeInput): TidyScope {
-  const all = lintSources(Object.keys(includes));
+export function tidyScope({ changed, sources }: TidyScopeInput): TidyScope {
+  const all = lintSources(Object.keys(sources));
 
   const trigger = changed.find((file) => computeAffected([file]).fullGate);
   if (trigger !== undefined) {
@@ -98,7 +85,7 @@ export function tidyScope({ changed, includes }: TidyScopeInput): TidyScope {
   const subsystems = computeAffected(wide).subsystems;
   const privateHeaders = changed.filter((f) => HEADER.test(f) && !wide.includes(f));
 
-  const selected = new Set([...changed, ...includers(privateHeaders, includes)]);
+  const selected = new Set([...changed, ...mentioners(privateHeaders, sources)]);
   const files = all.filter(
     (file) => selected.has(file) || subsystems.some((s) => file.startsWith(`${s}/`)),
   );
@@ -110,13 +97,17 @@ export function tidyScope({ changed, includes }: TidyScopeInput): TidyScope {
   };
 }
 
-/** The one clang-tidy command line. `extra` goes straight to clang-tidy. */
+/**
+ * The one clang-tidy command line. `extra` goes straight to clang-tidy. A file
+ * named `@x.cpp` or `-x.cpp` would be read as a response file or a flag, so it
+ * is anchored with `./`.
+ */
 export const tidyArgv = (file: string, extra: string[]) => [
   PINNED_CLANG_TIDY,
   '-p',
   TIDY_BUILD_DIR,
   ...extra,
-  file,
+  /^[@-]/.test(file) ? `./${file}` : file,
 ];
 
 export class TidyUsageError extends Error {
@@ -164,6 +155,13 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
     }
   }
 
+  const response = extra.find((arg) => arg.startsWith('@'));
+  if (response !== undefined) {
+    throw new TidyUsageError(
+      `${response} is a response file: its contents cannot be checked for flags that write ` +
+        'shared files. Fix: pass the arguments themselves after --.',
+    );
+  }
   const shared = extra.find((arg) => SHARED_WRITE.test(arg));
   if (shared !== undefined) {
     throw new TidyUsageError(

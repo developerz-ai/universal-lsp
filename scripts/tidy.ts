@@ -27,7 +27,6 @@ import { runPool } from './lib/pool.ts';
 import {
   isScanned,
   lintSources,
-  parseIncludes,
   parseTidyArgs,
   TIDY_BUILD_DIR,
   type TidyArgs,
@@ -69,12 +68,12 @@ if (lintSources(scanned).length === 0) {
 let files = lintSources(scanned);
 let reason = 'every source (--all)';
 if (mode === '--changed') {
-  const includes: Record<string, string[]> = {};
+  const sources: Record<string, string> = {};
   for (const path of scanned) {
-    includes[path] = parseIncludes(await Bun.file(`${REPO_ROOT}/${path}`).text());
+    sources[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
   }
   const changed = await changedFiles(process.env.BASE_REF || 'origin/main');
-  const scope = tidyScope({ changed, includes });
+  const scope = tidyScope({ changed, sources });
   files = scope.files;
   reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
 }

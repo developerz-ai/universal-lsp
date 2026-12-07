@@ -32,11 +32,16 @@ export async function changedFiles(baseRef = 'origin/main', root = REPO_ROOT): P
 
   if (!resolvable) return [UNKNOWN_BASE];
 
-  const base = await run(['git', 'diff', '-z', '--name-only', `${baseRef}...`], root);
+  // --no-renames: a rename is a delete plus an add. Reported as the new path
+  // alone, whatever still includes the old one is never looked at.
+  const base = await run(
+    ['git', 'diff', '-z', '--no-renames', '--name-only', `${baseRef}...`],
+    root,
+  );
   if (base.code !== 0) return [UNKNOWN_BASE];
   add(base.stdout);
 
-  add((await run(['git', 'diff', '-z', '--name-only', 'HEAD'], root)).stdout);
+  add((await run(['git', 'diff', '-z', '--no-renames', '--name-only', 'HEAD'], root)).stdout);
   add((await run(['git', 'ls-files', '-z', '--others', '--exclude-standard'], root)).stdout);
 
   return [...merged].sort();

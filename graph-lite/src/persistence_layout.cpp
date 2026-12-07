@@ -1,0 +1,228 @@
+// The integrity half of a load: header, section table, placement, padding and
+// every checksum, before any array is interpreted. The order of checks is the
+// contract: magic, then VERSION (so a file from another version is refused
+// before any of its fields are trusted), then the header hash, then sizes,
+// then the table, then the bytes.
+#include "persistence.hpp"
+
+#include <cstdint>
+#include <span>
+
+namespace graph_lite::internal {
+namespace {
+
+class Checker {
+public:
+    Checker(std::span<const unsigned char> bytes, uint64_t* error_offset)
+        : bytes_(bytes), size_(bytes.size()), error_offset_(error_offset) {}
+
+    graph_lite_status run(Layout* layout);
+
+private:
+    graph_lite_status fail(graph_lite_status status, uint64_t offset) {
+        if (error_offset_)
+            *error_offset_ = offset;
+        return status;
+    }
+
+    graph_lite_status corrupt(uint64_t offset) { return fail(GRAPH_LITE_ERR_CORRUPT, offset); }
+
+    // First non-zero byte in [begin, end), or end.
+    [[nodiscard]] uint64_t first_nonzero(uint64_t begin, uint64_t end) const {
+        while (begin < end && bytes_[begin] == 0)
+            ++begin;
+        return begin;
+    }
+
+    graph_lite_status header();
+    graph_lite_status row(uint32_t index, uint32_t count, uint64_t* cursor, Layout* layout);
+    graph_lite_status checksums(const Section& blocks);
+
+    std::span<const unsigned char> bytes_;
+    uint64_t size_;
+    uint64_t* error_offset_;
+};
+
+graph_lite_status Checker::header() {
+    if (const graph_lite_status status = verify_header(
+            bytes_.first(std::min<size_t>(bytes_.size(), kHeaderBytes)), size_, error_offset_);
+        status != GRAPH_LITE_OK)
+        return status;
+    const uint32_t count = load32(bytes_.data() + kCountOffset);
+    if (count == 0 || count > (size_ - kHeaderBytes) / kRowBytes)
+        return corrupt(kCountOffset);
+    if (load64(bytes_.data() + kTableHashOffset) !=
+        hash_bytes(bytes_.data() + kHeaderBytes, count * kRowBytes))
+        return corrupt(kHeaderBytes);
+    return GRAPH_LITE_OK;
+}
+
+graph_lite_status Checker::row(uint32_t index, uint32_t count, uint64_t* cursor, Layout* layout) {
+    const uint64_t at = kHeaderBytes + uint64_t{index} * kRowBytes;
+    const unsigned char* r = bytes_.data() + at;
+    const uint32_t kind = load32(r + kRowKind);
+    const uint32_t flags = load32(r + kRowFlags);
+    const uint64_t offset = load64(r + kRowOffset);
+    const uint64_t length = load64(r + kRowLength);
+    const uint32_t elem = load32(r + kRowElemSize);
+    const uint64_t elements = load64(r + kRowCount);
+    const bool last = index + 1 == count;
+
+    if ((flags & ~kRequired) != 0)
+        return corrupt(at + kRowFlags);
+    if (const uint64_t bad = first_nonzero(at + kRowReserved, at + kRowReserved + 4);
+        bad != at + kRowReserved + 4)
+        return corrupt(bad);
+    if (const uint64_t bad = first_nonzero(at + kRowTail, at + kRowBytes); bad != at + kRowBytes)
+        return corrupt(bad);
+    const bool known = kind >= 1 && kind <= kKnownKinds;
+    if (known) {
+        if ((flags & kRequired) == 0)
+            return corrupt(at + kRowFlags);
+        if (elem != elem_size_of(kind))
+            return corrupt(at + kRowElemSize);
+        if (layout->known[kind].row != 0 || (kind == static_cast<uint32_t>(Kind::Blocks)) != last)
+            return corrupt(at + kRowKind);
+    } else {
+        // A section this reader cannot interpret but must not ignore: the file
+        // needs a newer reader.
+        if ((flags & kRequired) != 0)
+            return fail(GRAPH_LITE_ERR_VERSION_MISMATCH, at + kRowKind);
+        if (last)
+            return corrupt(at + kRowKind);
+        if (elem == 0)
+            return corrupt(at + kRowElemSize);
+    }
+    if (elements > UINT64_MAX / elem || elements * elem != length)
+        return corrupt(at + kRowLength);
+    const uint64_t alignment = align_of_length(length);
+    if (*cursor > UINT64_MAX - alignment)
+        return corrupt(at + kRowOffset);
+    const uint64_t expected = (*cursor + alignment - 1) / alignment * alignment;
+    if (offset != expected || offset > size_)
+        return corrupt(at + kRowOffset);
+    if (length > size_ - offset)
+        return corrupt(at + kRowLength);
+    if (const uint64_t bad = first_nonzero(*cursor, offset); bad != offset)
+        return corrupt(bad);
+    *cursor = offset + length;
+
+    const Section section{kind, offset, length, elements, static_cast<size_t>(at)};
+    if (known)
+        layout->known[kind] = section;
+    else
+        layout->skipped.push_back(section);
+    return GRAPH_LITE_OK;
+}
+
+graph_lite_status Checker::checksums(const Section& blocks) {
+    if (load64(bytes_.data() + blocks.row + kRowHash) !=
+        hash_bytes(bytes_.data() + blocks.offset, static_cast<size_t>(blocks.length)))
+        return corrupt(blocks.offset);
+    // Sections in file order: rows are in file order, and every row but the
+    // block table owns a run of block hashes.
+    uint64_t first_block = 0;
+    const uint32_t count = load32(bytes_.data() + kCountOffset);
+    for (uint32_t index = 0; index + 1 < count; ++index) {
+        const unsigned char* r = bytes_.data() + kHeaderBytes + uint64_t{index} * kRowBytes;
+        const uint64_t offset = load64(r + kRowOffset);
+        const uint64_t length = load64(r + kRowLength);
+        const uint64_t verdict =
+            verify_section(bytes_.data() + offset, length,
+                           bytes_.data() + blocks.offset + 8 * first_block, load64(r + kRowHash));
+        if (verdict == kSectionHashOnly)
+            return corrupt(kHeaderBytes + uint64_t{index} * kRowBytes + kRowHash);
+        if (verdict != kSectionIntact)
+            return corrupt(offset + verdict * kBlockBytes);
+        first_block += blocks_of(length);
+    }
+    return GRAPH_LITE_OK;
+}
+
+graph_lite_status Checker::run(Layout* layout) {
+    if (const graph_lite_status status = header(); status != GRAPH_LITE_OK)
+        return status;
+    const uint32_t count = load32(bytes_.data() + kCountOffset);
+    uint64_t cursor = kHeaderBytes + uint64_t{count} * kRowBytes;
+    uint64_t block_count = 0;
+    for (uint32_t index = 0; index < count; ++index) {
+        if (const graph_lite_status status = row(index, count, &cursor, layout);
+            status != GRAPH_LITE_OK)
+            return status;
+        if (index + 1 < count)
+            block_count +=
+                blocks_of(load64(bytes_.data() + kHeaderBytes + index * kRowBytes + kRowLength));
+    }
+    if (cursor != size_)
+        return corrupt(cursor);
+    for (uint32_t kind = 1; kind <= kKnownKinds; ++kind)
+        if (layout->known[kind].row == 0)
+            return corrupt(kHeaderBytes);
+    const Section& blocks = layout->known[static_cast<uint32_t>(Kind::Blocks)];
+    if (blocks.count != block_count)
+        return corrupt(blocks.row + kRowCount);
+    if (const graph_lite_status status = checksums(blocks); status != GRAPH_LITE_OK)
+        return status;
+    layout->next_node = load64(bytes_.data() + kNextNodeOffset);
+    layout->next_edge = load64(bytes_.data() + kNextEdgeOffset);
+    return GRAPH_LITE_OK;
+}
+
+} // namespace
+
+graph_lite_status verify_identity(std::span<const unsigned char> prefix, uint64_t* error_offset) {
+    static constexpr unsigned char kMagic[8] = {'G', 'L', 'G', 'F', 'G', 'L', 'G', 'F'};
+    const auto refuse = [error_offset](graph_lite_status status, uint64_t at) {
+        if (error_offset)
+            *error_offset = at;
+        return status;
+    };
+    for (uint64_t i = 0; i < sizeof(kMagic); ++i) {
+        if (i >= prefix.size())
+            return refuse(GRAPH_LITE_ERR_CORRUPT, prefix.size());
+        if (prefix[i] != kMagic[i])
+            return refuse(GRAPH_LITE_ERR_CORRUPT, i);
+    }
+    if (prefix.size() < kVersionOffset + 2)
+        return refuse(GRAPH_LITE_ERR_CORRUPT, prefix.size());
+    const auto version =
+        static_cast<uint16_t>(prefix[kVersionOffset] | prefix[kVersionOffset + 1] << 8);
+    if (version != kFormatVersion)
+        return refuse(GRAPH_LITE_ERR_VERSION_MISMATCH, kVersionOffset);
+    return GRAPH_LITE_OK;
+}
+
+graph_lite_status verify_header(std::span<const unsigned char> prefix, uint64_t file_size,
+                                uint64_t* error_offset) {
+    if (const graph_lite_status status = verify_identity(prefix, error_offset);
+        status != GRAPH_LITE_OK)
+        return status;
+    const auto corrupt = [error_offset](uint64_t at) {
+        if (error_offset)
+            *error_offset = at;
+        return GRAPH_LITE_ERR_CORRUPT;
+    };
+    if (file_size < kHeaderBytes || prefix.size() < kHeaderBytes)
+        return corrupt(std::min<uint64_t>(file_size, prefix.size()));
+    const unsigned char* h = prefix.data();
+    if (load64(h + kHeaderHashOffset) != hash_bytes(h, kHeaderHashOffset))
+        return corrupt(0);
+    if (h[kFlagsOffset] != 0 || h[kFlagsOffset + 1] != 0)
+        return corrupt(kFlagsOffset);
+    if (load64(h + kReservedOffset) != 0)
+        return corrupt(kReservedOffset);
+    const uint64_t declared = load64(h + kTotalSizeOffset);
+    if (declared > file_size)
+        return corrupt(file_size); // truncated: the first missing byte
+    if (declared < file_size)
+        return corrupt(kTotalSizeOffset);
+    return GRAPH_LITE_OK;
+}
+
+graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
+                                uint64_t* error_offset) {
+    *layout = Layout{};
+    return Checker(bytes, error_offset).run(layout);
+}
+
+} // namespace graph_lite::internal

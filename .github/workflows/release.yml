@@ -9,8 +9,9 @@ on:
       - 'v*'
       - 'graph-lite-v*'
 
+# Read-only by default; only `publish` may write, and it runs no repository code.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
@@ -29,8 +30,10 @@ jobs:
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      # clang-format-18, by name: the major scripts/format.ts pins and probes for
+      # first. The bare `clang-format` package is whatever the runner image ships.
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
       # A tag is not exempt from the gate. Releasing an untested tree is how a
       # broken release becomes permanent — the tag is immutable, the mistake is not.
       - name: Full gate
@@ -43,34 +46,56 @@ jobs:
     timeout-minutes: 20
     strategy:
       matrix:
-        include:
-          - artifact: universal-lsp
-            preset: release
-          - artifact: graph-lite
-            preset: standalone
+        # A graph-lite tag packages the library alone; an engine tag packages both.
+        artifact: ${{ fromJSON(startsWith(github.ref_name, 'graph-lite-v') && '["graph-lite"]' || '["universal-lsp", "graph-lite"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
+      # THE ENGINE HAS NO BINARY YET (daemon/ and cli/ declare no executable).
+      # Until one exists there is nothing to ship under the engine's name, so the
+      # engine cell says so and uploads nothing. The moment either directory
+      # declares an executable, finding none is a broken release and fails here.
       - name: Build (release)
-        if: matrix.preset == 'release'
+        id: engine
+        if: matrix.artifact == 'universal-lsp'
         run: |
+          set -euo pipefail
           cmake --preset release
           cmake --build --preset release
+          binaries=$(find build/release/daemon build/release/cli -maxdepth 1 -type f -executable | sort)
+          declared=$(grep -lE '^[[:space:]]*add_executable\(' daemon/CMakeLists.txt cli/CMakeLists.txt || true)
+          if [ -z "$binaries" ] && [ -n "$declared" ]; then
+            echo "::error::${declared//$'\n'/ } declares an executable, but build/release/{daemon,cli} holds none. The engine tarball would ship no binary."
+            exit 1
+          fi
+          if [ -z "$binaries" ]; then
+            echo "::notice title=No engine binary::The release build produced no executable under build/release/{daemon,cli}, so no universal-lsp tarball is packaged for this tag."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          {
+            echo "binaries<<EOF"
+            echo "$binaries"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
       # The library ships as sources plus its header, not as a binary: embedders
       # compile it into their own build with their own flags. A prebuilt .a would
       # be an ABI promise we are not making before 1.0.
       - name: Build (graph-lite standalone)
-        if: matrix.preset == 'standalone'
+        if: matrix.artifact == 'graph-lite'
         run: |
           cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/graph-lite-standalone
       - name: Package
+        if: matrix.artifact == 'graph-lite' || steps.engine.outputs.found == 'true'
         env:
           ARTIFACT: ${{ matrix.artifact }}
           REF_NAME: ${{ github.ref_name }}
+          BINARIES: ${{ steps.engine.outputs.binaries }}
         run: |
           set -euo pipefail
           out="${ARTIFACT}-${REF_NAME}"
@@ -81,11 +106,13 @@ jobs:
                   "dist/${out}/"
           else
             cp LICENSE README.md "dist/${out}/"
-            find build/release -maxdepth 1 -type f -executable -exec cp {} "dist/${out}/" \; || true
+            mkdir "dist/${out}/bin"
+            while IFS= read -r binary; do cp "$binary" "dist/${out}/bin/"; done <<< "$BINARIES"
           fi
           tar -C dist -czf "dist/${out}.tar.gz" "${out}"
           sha256sum "dist/${out}.tar.gz" > "dist/${out}.tar.gz.sha256"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: matrix.artifact == 'graph-lite' || steps.engine.outputs.found == 'true'
         with:
           name: ${{ matrix.artifact }}
           path: dist/*.tar.gz*
@@ -96,8 +123,10 @@ jobs:
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true

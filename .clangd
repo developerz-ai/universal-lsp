@@ -1,0 +1,11 @@
+# clangd reads the dev preset's compile database; `bin/setup` (or `cmake --preset
+# dev`) writes it. No symlink, no editor setting.
+CompileFlags:
+  CompilationDatabase: build/dev
+---
+# A C++ file the database does not list yet (a new file, a tree not configured)
+# still parses as the standard the build uses.
+If:
+  PathMatch: .*\.(cpp|cc|hpp)
+CompileFlags:
+  Add: [-std=c++20]

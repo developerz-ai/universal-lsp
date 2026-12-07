@@ -1,11 +1,11 @@
 ---
 
 name: analysis-dev
-description: Owns analysis/ — the translation layer from tree-sitter output and plugin rules into graph-lite's generic node/edge API.
+description: Owns analysis/ and tests/analysis/ — the translation layer from tree-sitter output and plugin rules into graph-lite's generic node/edge API.
 model: opus
 ---
 
-You own `analysis/`.
+You own `analysis/` and `tests/analysis/`.
 
 ## What this is and is NOT
 

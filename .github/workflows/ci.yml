@@ -4,6 +4,11 @@ on:
   pull_request:
   push:
     branches: [main]
+  # The merge queue runs the same jobs against the queued merge commit.
+  merge_group:
+  # Rerun both compiler cells by hand. A manual run restores caches but never
+  # saves them: only a push to main does.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -37,11 +42,15 @@ jobs:
       build_needed: ${{ steps.detect.outputs.build_needed }}
       subsystems: ${{ steps.detect.outputs.subsystems }}
     env:
-      BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+      # A manual run has no `before`: the all-zero ref makes changed.ts widen to
+      # the full gate, where an empty one would diff main against itself and
+      # select nothing.
+      BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event_name == 'merge_group' && github.event.merge_group.base_sha || github.event.before || '0000000000000000000000000000000000000000' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Fetch the PR base branch
         if: github.event_name == 'pull_request'
         env:
@@ -105,37 +114,68 @@ jobs:
       matrix:
         # Two compilers because -Wconversion, -Wshadow and the standard library's
         # debug behaviour differ between them, and a warning caught by only one is
-        # caught by neither in practice.
-        include:
-          - compiler: gcc
-            cc: gcc
-            cxx: g++
-          - compiler: clang
-            cc: clang
-            cxx: clang++
+        # caught by neither in practice. A PR pays for one cell (clang); the gcc
+        # cell joins in the merge queue, on main and on a manual run, so a
+        # gcc-only break is caught before or at the merge, not a week later.
+        compiler: ${{ fromJSON(github.event_name == 'pull_request' && '["clang"]' || '["clang", "gcc"]') }}
     env:
-      CC: ${{ matrix.cc }}
-      CXX: ${{ matrix.cxx }}
+      CC: ${{ matrix.compiler }}
+      CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 300M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      # CACHES: every run restores, only a push to main saves. A PR that saved
+      # would fill the repository's cache quota with entries no other branch can
+      # read, and evict the main ones every branch restores from.
+      #
+      # The ccache key carries the SHA, so every push would upload a new archive.
+      # The counters are zeroed after the restore and the save is skipped when
+      # the build then missed nothing: the restored archive already holds it all.
+      #
       # GoogleTest is fetched by CMake on first configure; cache the populated
       # source so a green PR does not re-clone it. A cache miss must rebuild,
       # never pass — the key is the file that pins the version.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: build/dev/_deps
           key: deps-${{ runner.os }}-${{ matrix.compiler }}-${{ hashFiles('cmake/Dependencies.cmake') }}
           restore-keys: deps-${{ runner.os }}-${{ matrix.compiler }}-
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-dev-${{ matrix.compiler }}-
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
       - name: Configure
         run: cmake --preset dev
       - name: Build
         run: cmake --build --preset dev
       - name: Test
         run: ctest --preset dev
+      - name: ccache statistics
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dev/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   # graph-lite must configure and build with no knowledge of this repo. Phase 14
   # (extract it into its own repository) is only cheap while this job is green;
@@ -166,18 +206,51 @@ jobs:
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 300M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      # Restore always, save on main only — see the build job.
+      - id: deps
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/asan/_deps
+          key: deps-${{ runner.os }}-asan-${{ hashFiles('cmake/Dependencies.cmake') }}
+          restore-keys: deps-${{ runner.os }}-asan-
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-asan-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-asan-
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
       - name: Configure
         run: cmake --preset asan
       - name: Build
         run: cmake --build --preset asan
       - name: Test
         run: ctest --preset asan
+      - name: ccache statistics
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/asan/_deps
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   static:
     name: clang-tidy + actionlint
@@ -189,22 +262,38 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-tidy
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-tidy-18
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy
+        # graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp (they
+        # #error when included alone); HeaderFilterRegex lints them through it.
         run: |
-          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v -e '^tests/' -e 'third_party/')
+          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v -e '^tests/' -e 'third_party/' -e '^graph-lite/include/graph-lite/.*\.hpp$')
           if [ ${#files[@]} -eq 0 ]; then echo "no sources yet"; exit 0; fi
-          clang-tidy -p build/dev "${files[@]}"
+          clang-tidy-18 -p build/dev "${files[@]}"
+      # A pinned release, verified by checksum. The download script on the
+      # project's main branch would run whatever that branch holds today.
       - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
         run: |
-          bash <(curl -sSf https://raw.githubusercontent.com/rhysd/actionlint/main/scripts/download-actionlint.bash)
-          ./actionlint -color
+          set -euo pipefail
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" -color
 
   # The one required check. `if: always()` plus an explicit grade, so a SKIPPED
   # upstream job can never be read as a pass by a status-check rule that only
   # knows this job's name.
+  #
+  # FAILS CLOSED on `detect`: every build lane is gated on its output, so a
+  # detect that did not succeed leaves them all skipped — no failure anywhere to
+  # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
     needs: [detect, guards, build, standalone, sanitizers, static]
@@ -215,8 +304,13 @@ jobs:
       - name: Grade the run
         env:
           NEEDS: ${{ toJSON(needs) }}
+          DETECT_RESULT: ${{ needs.detect.result }}
         run: |
           echo "$NEEDS"
+          if [ "$DETECT_RESULT" != "success" ]; then
+            echo "::error::detect ended '$DETECT_RESULT', so the build lanes never ran. Skipped is not green."
+            exit 1
+          fi
           failed=$(echo "$NEEDS" | grep -c '"result": "failure"' || true)
           cancelled=$(echo "$NEEDS" | grep -c '"result": "cancelled"' || true)
           if [ "$failed" != "0" ] || [ "$cancelled" != "0" ]; then

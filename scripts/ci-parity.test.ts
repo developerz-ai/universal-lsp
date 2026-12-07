@@ -257,7 +257,7 @@ describe('CI parity', () => {
 
     // And the driver is the parallel one: every core unless told otherwise.
     const driver = await Bun.file(`${REPO_ROOT}/scripts/tidy.ts`).text();
-    expect(driver).toContain('let jobs = availableParallelism();');
+    expect(driver).toContain('parseTidyArgs(process.argv.slice(2), availableParallelism())');
     expect(driver).toContain('await runPool(files, jobs, ');
   });
 

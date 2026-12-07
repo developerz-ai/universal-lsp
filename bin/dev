@@ -43,7 +43,6 @@ case "$cmd" in
     # clang-tidy, in parallel: what the change reaches (the default) or --all.
     cmake --preset dev >/dev/null
     cmake --build build/dev --target ulsp_generated >/dev/null
-    if [ $# -eq 0 ]; then set -- --changed; fi
     exec bun run scripts/tidy.ts "$@"
     ;;
   build-times)

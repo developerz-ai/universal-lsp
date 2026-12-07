@@ -2,12 +2,13 @@
 /**
  * clang-tidy, in parallel, over the files a change can reach.
  *
- *   bun run scripts/tidy.ts --changed [-j N] [-- <clang-tidy args>]
- *   bun run scripts/tidy.ts --all     [-j N] [-- <clang-tidy args>]
+ *   bun run scripts/tidy.ts [--changed] [-j N] [-- <clang-tidy args>]
+ *   bun run scripts/tidy.ts --all       [-j N] [-- <clang-tidy args>]
  *
- * `--changed` diffs against $BASE_REF (default origin/main) and lints what
- * scripts/lib/tidy-scope.ts selects; it widens to everything by itself when the
- * change could reach anything. `--all` is what CI runs outside a pull request.
+ * `--changed` (the default) diffs against $BASE_REF (default origin/main) and
+ * lints what scripts/lib/tidy-scope.ts selects; it widens to everything by
+ * itself when the change could reach anything. `--all` is what CI runs outside
+ * a pull request.
  *
  * One clang-tidy process per file, `-j` at a time (default: every core). The
  * tool has no parallel mode of its own, and run-clang-tidy only visits files
@@ -20,45 +21,30 @@ import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 
 import { run } from './lib/cmd.ts';
-import { changedFiles, REPO_ROOT } from './lib/git.ts';
+import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
 import {
   isScanned,
   lintSources,
   parseIncludes,
+  parseTidyArgs,
   TIDY_BUILD_DIR,
+  type TidyArgs,
+  TidyUsageError,
   tidyArgv,
   tidyScope,
 } from './lib/tidy-scope.ts';
 
-const USAGE = 'usage: bun run scripts/tidy.ts (--changed | --all) [-j N] [-- <clang-tidy args>]';
-const usage = (problem: string): never => {
-  fail(`${problem}\n${USAGE}`);
+let args: TidyArgs;
+try {
+  args = parseTidyArgs(process.argv.slice(2), availableParallelism());
+} catch (error) {
+  if (!(error instanceof TidyUsageError)) throw error;
+  fail(error.message);
   process.exit(2);
-};
-
-const argv = process.argv.slice(2);
-const split = argv.indexOf('--');
-const own = split === -1 ? argv : argv.slice(0, split);
-const extra = split === -1 ? [] : argv.slice(split + 1);
-
-let mode: '--changed' | '--all' | undefined;
-let jobs = availableParallelism();
-for (let i = 0; i < own.length; i += 1) {
-  const arg = own[i] as string;
-  if (arg === '--changed' || arg === '--all') {
-    if (mode !== undefined && mode !== arg) usage('--changed and --all are exclusive');
-    mode = arg;
-  } else if (arg === '-j') {
-    i += 1;
-    jobs = Number(own[i]);
-    if (!Number.isInteger(jobs) || jobs < 1) usage(`-j needs a positive integer, got '${own[i]}'`);
-  } else {
-    usage(`unknown argument '${arg}'`);
-  }
 }
-if (mode === undefined) usage('say which files: --changed or --all');
+const { mode, jobs, extra } = args;
 
 const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
 if (!existsSync(`${REPO_ROOT}/${database}`)) {
@@ -70,17 +56,9 @@ if (!existsSync(`${REPO_ROOT}/${database}`)) {
 }
 
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
-const listed = await run(
-  ['git', 'ls-files', '--cached', '--others', '--exclude-standard'],
-  REPO_ROOT,
+const scanned = (await workingTreeFiles()).filter(
+  (path) => isScanned(path) && existsSync(`${REPO_ROOT}/${path}`),
 );
-if (listed.code !== 0) {
-  fail(`git ls-files exited ${listed.code}: ${listed.stderr.trim()}`);
-  process.exit(1);
-}
-const scanned = listed.stdout
-  .split('\n')
-  .filter((path) => isScanned(path) && existsSync(`${REPO_ROOT}/${path}`));
 
 if (lintSources(scanned).length === 0) {
   // Not a pass: every subsystem has sources, so zero means the listing is wrong.

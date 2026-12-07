@@ -35,10 +35,17 @@ export const isScanned = (path: string) => CXX.test(path) && !vendored(path);
 export const lintSources = (paths: string[]) =>
   paths.filter((p) => /\.(?:cpp|h|hpp)$/.test(p) && !p.startsWith('tests/') && !vendored(p)).sort();
 
+/**
+ * Stands in for an include directive the scan could not read: a macro, a
+ * comment before the target, a line continuation, `#include_next`, `#import`.
+ * It is treated as naming every header — an edge the scan cannot rule out.
+ */
+export const UNRESOLVED_INCLUDE = '<unresolved>';
+
 /** The `#include` targets of a source text, quoted and angled alike. */
 export function parseIncludes(text: string): string[] {
-  return [...text.matchAll(/^[ \t]*#[ \t]*include[ \t]*["<]([^">]+)[">]/gm)].map(
-    (m) => m[1] as string,
+  return [...text.matchAll(/^[ \t]*#[ \t]*(?:include|import)(.*)$/gm)].map(
+    (m) => (m[1] as string).match(/^[ \t]*["<]([^">]+)[">]/)?.[1] ?? UNRESOLVED_INCLUDE,
   );
 }
 
@@ -60,6 +67,7 @@ export interface TidyScopeInput {
 
 /** Does `include`, written inside `from`, name the file at `header`? */
 const names = (include: string, from: string, header: string) =>
+  include === UNRESOLVED_INCLUDE ||
   header === include ||
   header.endsWith(`/${include}`) ||
   posix.normalize(posix.join(posix.dirname(from), include)) === header;
@@ -110,3 +118,58 @@ export const tidyArgv = (file: string, extra: string[]) => [
   ...extra,
   file,
 ];
+
+export class TidyUsageError extends Error {
+  constructor(problem: string) {
+    super(
+      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all] [-j N] [-- <clang-tidy args>]`,
+    );
+    this.name = 'TidyUsageError';
+  }
+}
+
+export interface TidyArgs {
+  mode: '--changed' | '--all';
+  jobs: number;
+  /** Everything after `--`, handed to each clang-tidy process. */
+  extra: string[];
+}
+
+/** One process per file means these would all write the same files at once. */
+const SHARED_WRITE = /^--?(?:fix|fix-errors|fix-notes|export-fixes)(?:=|$)/;
+
+/** The driver's command line. No scope flag means `--changed`. */
+export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
+  const split = argv.indexOf('--');
+  const own = split === -1 ? argv : argv.slice(0, split);
+  const extra = split === -1 ? [] : argv.slice(split + 1);
+
+  let mode: TidyArgs['mode'] | undefined;
+  let jobs = cores;
+  for (let i = 0; i < own.length; i += 1) {
+    const arg = own[i] as string;
+    if (arg === '--changed' || arg === '--all') {
+      if (mode !== undefined && mode !== arg) {
+        throw new TidyUsageError('--changed and --all are exclusive');
+      }
+      mode = arg;
+    } else if (arg === '-j') {
+      i += 1;
+      jobs = Number(own[i]);
+      if (!Number.isInteger(jobs) || jobs < 1) {
+        throw new TidyUsageError(`-j needs a positive integer, got '${own[i]}'`);
+      }
+    } else {
+      throw new TidyUsageError(`unknown argument '${arg}'`);
+    }
+  }
+
+  const shared = extra.find((arg) => SHARED_WRITE.test(arg));
+  if (shared !== undefined) {
+    throw new TidyUsageError(
+      `${shared} cannot run here: every parallel clang-tidy process would write the same ` +
+        `files. Fix: run ${PINNED_CLANG_TIDY} -p ${TIDY_BUILD_DIR} ${shared} <file> yourself.`,
+    );
+  }
+  return { mode: mode ?? '--changed', jobs, extra };
+}

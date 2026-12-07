@@ -1,7 +1,8 @@
 // op stream -> graph -> save -> load -> equal. Every graph the API can build
 // must survive the format: the load succeeds, every node, edge, tag, adjacency
-// list and property reads back the same, and the reloaded graph saves to the
-// identical image (one byte image per logical graph).
+// list and typed property value (nodes and edges) reads back the same, and the
+// reloaded graph saves to the identical image (one byte image per logical
+// graph).
 #include "fuzz_support.h"
 
 #include <cstddef>
@@ -61,7 +62,9 @@ void build(Ops& ops, graph_lite_graph* g) {
             const auto kind = (op & 0x10) ? GRAPH_LITE_EDGE : GRAPH_LITE_NODE;
             const graph_lite_id owner = pick();
             const char* key = kKeys[ops.byte() % 4];
-            switch (op % 4) {
+            // Bits 5-6, independent of the low bits that chose this branch:
+            // `op % 4` here would never reach the integer setter.
+            switch ((op >> 5) % 4) {
             case 0:
                 (void)graph_lite_set_int(g, kind, owner, key, static_cast<int64_t>(ops.u64()));
                 break;
@@ -96,10 +99,72 @@ std::vector<graph_lite_id> list(const graph_lite_graph* g, graph_lite_id node, b
     return ids;
 }
 
+// The typed value under `key`, as bytes: equal bytes are equal values, NaN
+// payloads and signed zeros included. Empty when the owner has no such key.
+std::string value_of(const graph_lite_graph* g, graph_lite_kind kind, graph_lite_id owner,
+                     const char* key) {
+    graph_lite_value_kind type{};
+    if (graph_lite_property_kind(g, kind, owner, key, &type) != GRAPH_LITE_OK)
+        return {};
+    std::string out(1, static_cast<char>('0' + type));
+    const auto append = [&out](const void* p, size_t n) {
+        out.append(static_cast<const char*>(p), n);
+    };
+    switch (type) {
+    case GRAPH_LITE_VALUE_INT: {
+        int64_t v = 0;
+        if (graph_lite_get_int(g, kind, owner, key, &v) != GRAPH_LITE_OK)
+            fuzz::violated();
+        append(&v, sizeof(v));
+        break;
+    }
+    case GRAPH_LITE_VALUE_DOUBLE: {
+        double v = 0;
+        if (graph_lite_get_double(g, kind, owner, key, &v) != GRAPH_LITE_OK)
+            fuzz::violated();
+        append(&v, sizeof(v));
+        break;
+    }
+    case GRAPH_LITE_VALUE_BOOL: {
+        int v = 0;
+        if (graph_lite_get_bool(g, kind, owner, key, &v) != GRAPH_LITE_OK)
+            fuzz::violated();
+        append(&v, sizeof(v));
+        break;
+    }
+    case GRAPH_LITE_VALUE_STRING: {
+        char text[64] = {};
+        size_t length = 0;
+        if (graph_lite_get_string(g, kind, owner, key, text, sizeof(text), &length) !=
+            GRAPH_LITE_OK)
+            fuzz::violated();
+        append(text, length);
+        break;
+    }
+    default: // a kind this build does not know: a finding in itself
+        fuzz::violated();
+    }
+    return out;
+}
+
+void expect_same_values(const graph_lite_graph* a, const graph_lite_graph* b, graph_lite_kind kind,
+                        graph_lite_id owner) {
+    for (const char* key : kKeys)
+        if (value_of(a, kind, owner, key) != value_of(b, kind, owner, key))
+            fuzz::violated();
+}
+
 void expect_same(const graph_lite_graph* a, const graph_lite_graph* b) {
     if (graph_lite_node_count(a) != graph_lite_node_count(b) ||
         graph_lite_edge_count(a) != graph_lite_edge_count(b))
         fuzz::violated();
+    graph_lite_cursor* edges = nullptr;
+    if (graph_lite_cursor_open(a, GRAPH_LITE_CURSOR_EDGES, 0, &edges) != GRAPH_LITE_OK)
+        fuzz::violated();
+    graph_lite_id edge = 0;
+    while (graph_lite_cursor_next(edges, &edge) == GRAPH_LITE_OK)
+        expect_same_values(a, b, GRAPH_LITE_EDGE, edge);
+    graph_lite_cursor_destroy(edges);
     graph_lite_cursor* cursor = nullptr;
     if (graph_lite_cursor_open(a, GRAPH_LITE_CURSOR_NODES, 0, &cursor) != GRAPH_LITE_OK)
         fuzz::violated();
@@ -112,13 +177,7 @@ void expect_same(const graph_lite_graph* a, const graph_lite_graph* b) {
         if (list(a, node, true) != list(b, node, true) ||
             list(a, node, false) != list(b, node, false))
             fuzz::violated();
-        for (const char* key : kKeys) {
-            graph_lite_value_kind kx{}, ky{};
-            const auto sx = graph_lite_property_kind(a, GRAPH_LITE_NODE, node, key, &kx);
-            const auto sy = graph_lite_property_kind(b, GRAPH_LITE_NODE, node, key, &ky);
-            if (sx != sy || (sx == GRAPH_LITE_OK && kx != ky))
-                fuzz::violated();
-        }
+        expect_same_values(a, b, GRAPH_LITE_NODE, node);
     }
     graph_lite_cursor_destroy(cursor);
 }
@@ -134,6 +193,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     Ops ops(data, size);
     build(ops, source.get());
 
+    // The source against its reload, value by value, BEFORE the byte check:
+    // an encoder that loses a value still reloads to the same bytes.
     const std::vector<unsigned char> image = fuzz::save(source.get());
     fuzz::Graph loaded;
     uint64_t offset = 0;

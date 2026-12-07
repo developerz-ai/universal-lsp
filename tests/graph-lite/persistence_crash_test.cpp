@@ -132,7 +132,11 @@ TEST(GraphLitePersistenceCrash, KilledAtEveryStepLeavesOldOrNew) {
         const bool killed = killed_save(path, step);
         const auto bytes = read_file(path);
         ASSERT_TRUE(bytes == old_bytes || bytes == new_bytes) << "a torn or third state";
-        (bytes == old_bytes ? saw_old : saw_new) += 1;
+        if (!killed) { // the save ran past its last filesystem call: it must have published
+            EXPECT_EQ(bytes, new_bytes) << "an uninterrupted save left the old state";
+        } else {
+            (bytes == old_bytes ? saw_old : saw_new) += 1; // kills only: where each landed
+        }
         graph_lite_graph* raw = nullptr;
         ASSERT_EQ(graph_lite_load(path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
         graph_lite_graph_destroy(raw);

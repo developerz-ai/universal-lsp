@@ -1,0 +1,123 @@
+// The questions every front-end asks of a snapshot — symbol lookup, search,
+// relations, impact (what breaks if this changes), paths, affected tests,
+// import cycles — as pure functions over one IndexSnapshot. The CLI and the
+// MCP tools call these and render the results with engine/render; neither
+// holds query logic of its own.
+#ifndef ULSP_ENGINE_INDEX_QUERIES_HPP
+#define ULSP_ENGINE_INDEX_QUERIES_HPP
+
+#include "engine/index/index_snapshot.hpp"
+
+#include <cstdint>
+#include <map>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::indexer {
+
+using analysis::index::Row;
+
+/// The wire handle of a row (ADR 0009): `#` + 6 hex digits of its symbol key.
+std::string symbol_handle(const IndexSnapshot& snap, Row row);
+
+/// Rows a user-typed spec names, best first:
+///   `#a1b2c3`              a handle (prefix match)
+///   `path/to/file.ts:A.b`  a qualified name in one file
+///   `A.b` / `A::b`         a qualified name anywhere
+///   `name`                 an exact name anywhere (case-insensitive when no exact-case hit)
+/// Empty when nothing matches: a lookup never guesses (use `search` for that).
+std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
+
+struct SearchHit {
+    Row row = 0;
+    float score = 0;
+};
+
+std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query, std::size_t limit);
+
+/// One edge of a node, seen from that node.
+struct Related {
+    std::uint32_t node = 0; // dense, the other end
+    QueryEdge edge;
+};
+
+struct Relations {
+    std::uint32_t subject = 0; // dense
+    std::vector<Related> incoming;
+    std::vector<Related> outgoing;
+};
+
+/// Every non-`contains` edge of `node`, both directions, sorted by kind then
+/// the other end's path and line.
+Relations relations(const IndexSnapshot& snap, std::uint32_t node);
+
+struct ImpactItem {
+    std::uint32_t node = 0;
+    std::uint32_t depth = 0;
+    /// The edge that reached it (from the item toward the change).
+    analysis::graph::EdgeKind via = analysis::graph::EdgeKind::calls;
+    bool heuristic = false;
+};
+
+struct Impact {
+    std::vector<std::uint32_t> seeds;
+    std::vector<ImpactItem> items; // by depth, then path, then line
+    /// Files of seeds and items, sorted.
+    std::vector<std::string> files;
+    /// Impacted files that are tests, sorted.
+    std::vector<std::string> tests;
+    /// A depth or result limit cut the walk short.
+    bool truncated = false;
+};
+
+/// Reverse dependency walk from `seeds`: who calls, references, imports,
+/// extends ... them, transitively, up to `depth` hops and `limit` items.
+Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
+              std::size_t limit);
+
+/// Changed line ranges per path from a unified diff (`git diff` output):
+/// new-side 1-based inclusive ranges; a deleted file maps to {0, 0}.
+std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>
+parse_unified_diff(std::string_view diff);
+
+/// Seeds for changed lines: the innermost definitions overlapping each
+/// range, or the file node when none does. Paths not indexed are skipped
+/// and returned in `unknown`.
+std::vector<std::uint32_t> seeds_for_changes(
+    const IndexSnapshot& snap,
+    const std::map<std::string, std::vector<std::pair<std::uint32_t, std::uint32_t>>>& changes,
+    std::vector<std::string>& unknown);
+
+/// Seeds for whole files: the file node and every definition in it.
+std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
+                                           const std::vector<std::string>& paths,
+                                           std::vector<std::string>& unknown);
+
+/// The shortest dependency path from `from` to `to` (dense nodes, both
+/// ends included) following calls/references/imports/... forward; nullopt
+/// when there is none.
+std::optional<std::vector<std::uint32_t>> dependency_path(const IndexSnapshot& snap,
+                                                          std::uint32_t from, std::uint32_t to);
+
+/// Import cycles: strongly connected sets of files over `imports` edges
+/// (size > 1, or a file importing itself). Each sorted; the list sorted.
+std::vector<std::vector<std::string>> import_cycles(const IndexSnapshot& snap);
+
+/// Display data for a dense node.
+struct NodeView {
+    std::string path;
+    std::string name;       // qualified name; "" for a file
+    std::string kind;       // "file", "function", ...
+    std::uint32_t line = 0; // 1-based start line; 0 for a file
+    std::uint32_t end_line = 0;
+    std::optional<Row> row;
+};
+
+NodeView view(const IndexSnapshot& snap, std::uint32_t node);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_QUERIES_HPP

@@ -49,6 +49,7 @@ ulsp_add_test(analysis_incremental_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_cancellation_test
+    SERIAL
     SOURCES cancellation_test.cpp
     LINK    ulsp::analysis
     LABELS  concurrency)

@@ -54,10 +54,11 @@ struct Workspace::Scan {
 };
 
 Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const core::Clock& clock,
-                     std::unique_ptr<watch::Watcher> watcher, GitEnv git_env)
+                     std::unique_ptr<watch::Watcher> watcher, GitEnv git_env, FileTable seed)
     : root_(canonical_root(root)), pool_(pool), clock_(clock), watcher_(std::move(watcher)),
       git_env_(std::move(git_env)), git_(find_git_layout(root_)), prefix_(prefix_for(root_, git_)),
-      config_(Config::load(root_, prefix_)), debouncer_(config_.debounce(), clock_) {
+      config_(Config::load(root_, prefix_)), table_(std::move(seed)),
+      debouncer_(config_.debounce(), clock_) {
     if (watcher_ == nullptr) {
         throw core::InvariantError("workspace::Workspace", "no watcher",
                                    "pass watch::make_native_watcher(root), or a fake in tests");

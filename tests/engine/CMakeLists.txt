@@ -4,6 +4,8 @@ ulsp_add_test(engine_version_test
 
 add_subdirectory(cli)
 add_subdirectory(core)
+add_subdirectory(dz_contract)
+add_subdirectory(index)
 add_subdirectory(lsp)
 add_subdirectory(mcp)
 add_subdirectory(plugin)

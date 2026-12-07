@@ -16,6 +16,8 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [mcp.md](mcp.md)                               | the MCP front-end: protocol versions, lifecycle, tools  |
 | [concurrency.md](concurrency.md)               | adding a thread, a queue, or shared state               |
 | [performance.md](performance.md)               | claiming a speed or memory number, or adding a bench    |
+| [cache.md](cache.md)                           | the engine cache, checkpoints, warm start, overlays     |
+| [cli.md](cli.md)                               | the `ulsp` verbs, exit codes, the `--json` envelope     |
 
 ## Shape
 

@@ -1,0 +1,379 @@
+#include "engine/rpc/dispatcher.hpp"
+
+#include "rpc/envelope.hpp"
+
+#include <exception>
+#include <utility>
+
+namespace ulsp::rpc {
+namespace {
+
+using detail::Reply;
+
+std::string_view cancel_method(Protocol protocol) noexcept {
+    switch (protocol) {
+    case Protocol::lsp:
+        return "$/cancelRequest";
+    case Protocol::mcp:
+        return "notifications/cancelled";
+    }
+    return {};
+}
+
+std::string_view cancel_id_field(Protocol protocol) noexcept {
+    switch (protocol) {
+    case Protocol::lsp:
+        return "id";
+    case Protocol::mcp:
+        return "requestId";
+    }
+    return {};
+}
+
+/// Runs the body of a pooled job. Handler errors are answered inside it, so
+/// anything escaping is a dispatcher bug — and an escape would vanish into the
+/// discarded TaskHandle. Terminate loudly instead (the verbose handler prints it).
+template <class Body>
+void worker_job(Body&& body) noexcept {
+    try {
+        std::forward<Body>(body)();
+    } catch (...) {
+        std::terminate();
+    }
+}
+
+} // namespace
+
+Dispatcher::Dispatcher(Protocol protocol, core::InteractivePool& pool, Sink sink, core::Logger& log)
+    : lifecycle_(protocol), pool_(pool), sink_(std::move(sink)), log_(log) {}
+
+Dispatcher::~Dispatcher() {
+    drain();
+}
+
+void Dispatcher::drain() {
+    cancel_all();
+    std::unique_lock lock(mutex_);
+    idle_cv_.wait(lock, [this] { return pending_ == 0; });
+}
+
+void Dispatcher::add(std::string method, Method entry) {
+    if (method == cancel_method(protocol())) {
+        throw core::InvariantError("rpc::Dispatcher::add", method + " is built into the dispatcher",
+                                   "do not register the protocol's cancel method");
+    }
+    if (methods_.contains(method)) {
+        throw core::InvariantError("rpc::Dispatcher::add", method + " registered twice",
+                                   "register each method once, before the first receive()");
+    }
+    methods_.emplace(std::move(method), std::move(entry));
+}
+
+void Dispatcher::add_request(std::string method, RequestHandler handler, MethodOptions options) {
+    add(std::move(method), Method{std::move(handler), {}, std::move(options)});
+}
+
+void Dispatcher::add_notification(std::string method, NotificationHandler handler,
+                                  MethodOptions options) {
+    add(std::move(method), Method{{}, std::move(handler), std::move(options)});
+}
+
+void Dispatcher::receive(std::string_view body) {
+    std::shared_ptr<const JsonDoc> doc;
+    try {
+        doc = std::make_shared<const JsonDoc>(JsonDoc::parse(body));
+    } catch (const core::ProtocolError& e) {
+        sink_(error_response(std::nullopt, ErrorCode::parse_error, e.what()));
+        return;
+    }
+    const JsonValue root = doc->root();
+    if (!root.is_array()) {
+        handle(doc, root, Reply{sink_});
+        return;
+    }
+    // JSON-RPC 2.0 batches: MCP 2025-03-26 requires them; LSP never sends one.
+    const std::vector<JsonValue> elements = root.elements();
+    if (protocol() != Protocol::mcp || elements.empty()) {
+        sink_(error_response(std::nullopt, ErrorCode::invalid_request,
+                             elements.empty() ? "empty batch" : "LSP does not accept batches"));
+        return;
+    }
+    const auto batch = std::make_shared<detail::Batch>(sink_, elements.size());
+    for (const JsonValue& element : elements) {
+        handle(doc, element, Reply{batch});
+    }
+}
+
+void Dispatcher::handle(const std::shared_ptr<const JsonDoc>& doc, const JsonValue& message,
+                        const Reply& reply) {
+    if (!message.is_object()) {
+        reject(reply, std::nullopt, ErrorCode::invalid_request,
+               "message is " + std::string(message.type_name()) + ", not a JSON-RPC object");
+        return;
+    }
+    const JsonValue id_field = message.field("id");
+    const std::optional<RequestId> id = detail::parse_request_id(id_field);
+    const JsonValue version = message.field("jsonrpc");
+    if (!version.is_string() || version.as_string() != "2.0") {
+        reject(reply, id, ErrorCode::invalid_request, "\"jsonrpc\" must be \"2.0\"");
+        return;
+    }
+    const JsonValue method_field = message.field("method");
+    if (!method_field.present()) {
+        if (id && (message.field("result").present() || message.field("error").present())) {
+            // A response to a server-to-client request; this server sends none yet.
+            log_.log(core::LogLevel::debug, "ignored a response from the client", to_string(*id));
+            reply.skip();
+            return;
+        }
+        reject(reply, id, ErrorCode::invalid_request, "message has no \"method\"");
+        return;
+    }
+    if (!method_field.is_string()) {
+        reject(reply, id, ErrorCode::invalid_request, "\"method\" must be a string");
+        return;
+    }
+    if (id_field.present() && !id) {
+        reject(reply, std::nullopt, ErrorCode::invalid_request,
+               "\"id\" must be an integer or a string");
+        return;
+    }
+    const JsonValue params = message.field("params");
+    if (params.present() && !params.is_object() && !params.is_array()) {
+        reject(reply, id, ErrorCode::invalid_request, "\"params\" must be an object or an array");
+        return;
+    }
+    const std::string_view name = method_field.as_string();
+    const bool is_request = id.has_value();
+
+    switch (lifecycle_.admit(name, is_request)) {
+    case Admission::dispatch:
+        break;
+    case Admission::not_initialized:
+        reject(reply, id,
+               protocol() == Protocol::lsp ? ErrorCode::server_not_initialized
+                                           : ErrorCode::invalid_request,
+               std::string(name) + " before initialize");
+        return;
+    case Admission::already_initialized:
+        reject(reply, id, ErrorCode::invalid_request, "initialize sent twice");
+        return;
+    case Admission::after_shutdown:
+        reject(reply, id, ErrorCode::invalid_request, std::string(name) + " after shutdown");
+        return;
+    case Admission::drop:
+        reply.skip();
+        return;
+    }
+
+    if (name == cancel_method(protocol())) {
+        if (is_request) {
+            reject(reply, id, ErrorCode::invalid_request, std::string(name) + " is a notification");
+            return;
+        }
+        cancel(params);
+        reply.skip();
+        return;
+    }
+    const auto found = methods_.find(std::string(name));
+    const bool known =
+        found != methods_.end() && (is_request ? static_cast<bool>(found->second.request)
+                                               : static_cast<bool>(found->second.notification));
+    if (!known) {
+        if (is_request) {
+            reject(reply, id, ErrorCode::method_not_found, "unknown method " + std::string(name));
+            return;
+        }
+        log_.log(core::LogLevel::debug, "ignored notification " + std::string(name));
+        reply.skip();
+        return;
+    }
+    if (is_request) {
+        dispatch_request(doc, found->second, *id, params, reply);
+        return;
+    }
+    dispatch_notification(doc, found->first, found->second, params);
+    reply.skip();
+}
+
+void Dispatcher::dispatch_request(const std::shared_ptr<const JsonDoc>& doc, const Method& method,
+                                  RequestId id, const JsonValue& params, const Reply& reply) {
+    if (method.options.exec == Exec::io_thread) {
+        run_request(method, id, params, std::stop_token{}, reply);
+        return;
+    }
+    std::uint32_t lane = 0;
+    try {
+        lane = lane_for(method, params);
+    } catch (const core::ProtocolError& e) {
+        reject(reply, id, ErrorCode::invalid_params, e.what());
+        return;
+    }
+    std::stop_source stop;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!in_flight_.try_emplace(id, stop).second) {
+            reply.send(error_response(id, ErrorCode::invalid_request,
+                                      "request id " + to_string(id) + " is already in flight"));
+            return;
+        }
+        ++pending_;
+    }
+    pool_.submit(core::FileId{lane}, [this, doc, &method, id = std::move(id), params, stop,
+                                      reply](const std::stop_token& pool_stop) mutable {
+        worker_job([&] {
+            // Pool shutdown stops the request too; the client's cancel arrives on `stop`.
+            const std::stop_callback link(pool_stop, [&stop] { stop.request_stop(); });
+            run_request(method, id, params, stop.get_token(), reply);
+            finish_job(id);
+        });
+    });
+}
+
+void Dispatcher::dispatch_notification(const std::shared_ptr<const JsonDoc>& doc,
+                                       std::string_view name, const Method& method,
+                                       const JsonValue& params) {
+    if (method.options.exec == Exec::io_thread) {
+        run_notification(name, method, params);
+        return;
+    }
+    std::uint32_t lane = 0;
+    try {
+        lane = lane_for(method, params);
+    } catch (const core::ProtocolError& e) {
+        log_.log(core::LogLevel::error, e.what());
+        return;
+    }
+    {
+        const std::scoped_lock lock(mutex_);
+        ++pending_;
+    }
+    pool_.submit(core::FileId{lane},
+                 [this, doc, name, &method, params](const std::stop_token& /*stop*/) {
+                     worker_job([&] {
+                         run_notification(name, method, params);
+                         finish_job(std::nullopt);
+                     });
+                 });
+}
+
+void Dispatcher::run_request(const Method& method, const RequestId& id, const JsonValue& params,
+                             const std::stop_token& stop, const Reply& reply) noexcept {
+    RequestContext context(protocol(), id, params, stop, sink_);
+    std::string response;
+    bool cancelled = false;
+    try {
+        context.throw_if_cancelled(); // cancelled while queued: the handler never starts
+        MutVal result = method.request(context);
+        if (result == nullptr) {
+            throw core::InvariantError("rpc::Dispatcher", "handler returned a null MutVal",
+                                       "return context.out().null() for a null result");
+        }
+        context.throw_if_cancelled();
+        response = detail::result_response(context.out(), id, result);
+    } catch (const core::Cancelled&) {
+        cancelled = true;
+    } catch (const RpcError& e) {
+        response = error_response(id, e.rpc_code(), e.what());
+    } catch (const core::ProtocolError& e) {
+        response = error_response(id, ErrorCode::invalid_params, e.what());
+    } catch (const std::exception& e) {
+        log_.log(core::LogLevel::error, e.what(), to_string(id));
+        response = error_response(id, ErrorCode::internal_error, e.what());
+    }
+    context.finish_progress();
+    if (cancelled) {
+        if (protocol() == Protocol::mcp) {
+            reply.skip(); // MCP: a cancelled request gets no response
+            return;
+        }
+        response = error_response(id, ErrorCode::request_cancelled,
+                                  "request " + to_string(id) + " was cancelled");
+    }
+    reply.send(std::move(response));
+}
+
+void Dispatcher::run_notification(std::string_view name, const Method& method,
+                                  const JsonValue& params) noexcept {
+    try {
+        method.notification(params);
+    } catch (const std::exception& e) {
+        // A notification has no response to carry the error; the log is all there is.
+        log_.log(core::LogLevel::error, std::string(name) + ": " + e.what());
+    }
+}
+
+std::uint32_t Dispatcher::lane_for(const Method& method, const JsonValue& params) {
+    return method.options.lane ? method.options.lane(params) : next_lane_++;
+}
+
+void Dispatcher::cancel(const JsonValue& params) {
+    const std::optional<RequestId> id =
+        detail::parse_request_id(params.field(cancel_id_field(protocol())));
+    if (!id) {
+        log_.log(core::LogLevel::warn, std::string(cancel_method(protocol())) +
+                                           " without an integer or string request id");
+        return;
+    }
+    const std::scoped_lock lock(mutex_);
+    if (const auto found = in_flight_.find(*id); found != in_flight_.end()) {
+        found->second.request_stop();
+    }
+}
+
+void Dispatcher::cancel_all() {
+    const std::scoped_lock lock(mutex_);
+    for (auto& [id, stop] : in_flight_) {
+        stop.request_stop();
+    }
+}
+
+void Dispatcher::finish_job(const std::optional<RequestId>& id) {
+    std::function<void()> idle;
+    {
+        const std::scoped_lock lock(mutex_);
+        if (id) {
+            in_flight_.erase(*id);
+        }
+        if (--pending_ == 0) {
+            idle = std::exchange(on_idle_, {});
+            idle_cv_.notify_all(); // under the lock: the destructor may be waiting
+        }
+    }
+    if (idle) {
+        idle();
+    }
+}
+
+void Dispatcher::when_idle(std::function<void()> idle) {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (pending_ != 0) {
+            if (on_idle_) {
+                throw core::InvariantError("rpc::Dispatcher::when_idle", "a waiter is registered",
+                                           "register one when_idle callback at a time");
+            }
+            on_idle_ = std::move(idle);
+            return;
+        }
+    }
+    idle();
+}
+
+void Dispatcher::request_exit() const {
+    if (exit_handler_) {
+        exit_handler_();
+    }
+}
+
+std::size_t Dispatcher::pending() const {
+    const std::scoped_lock lock(mutex_);
+    return pending_;
+}
+
+void Dispatcher::reject(const Reply& reply, const std::optional<RequestId>& id, ErrorCode code,
+                        const std::string& message) const {
+    reply.send(error_response(id, code, message));
+}
+
+} // namespace ulsp::rpc

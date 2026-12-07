@@ -13,6 +13,10 @@ add_library(ulsp_engine
     src/core/metrics.cpp
     src/core/strand.cpp
     src/core/thread_pool.cpp
+    src/lsp/document_store.cpp
+    src/lsp/server.cpp
+    src/mcp/server.cpp
+    src/mcp/tools/status.cpp
     src/plugin/budget.cpp
     src/plugin/compile_rules.cpp
     src/plugin/lockfile.cpp
@@ -21,8 +25,19 @@ add_library(ulsp_engine
     src/plugin/registry.cpp
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
+    src/rpc/dispatcher.cpp
+    src/rpc/envelope.cpp
+    src/rpc/json.cpp
+    src/rpc/message.cpp
+    src/rpc/request_context.cpp
+    src/rpc/session.cpp
+    src/runner/command_line.cpp
+    src/runner/parent_watch.cpp
+    src/runner/runner.cpp
     src/text/line_index.cpp
     src/text/position.cpp
+    src/transport/framing.cpp
+    src/transport/stream_connection.cpp
     src/version.cpp
     src/watch/debounce.cpp
     src/workspace/config.cpp
@@ -52,9 +67,11 @@ target_include_directories(ulsp_engine
 
 find_package(Threads REQUIRED)
 
+# yyjson is PUBLIC: rpc/json.hpp hands its value types to handlers. Asio stays
+# PRIVATE: no public header names an Asio type.
 target_link_libraries(ulsp_engine
-    PUBLIC  graph-lite::graph-lite Threads::Threads
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua)
+    PUBLIC  graph-lite::graph-lite Threads::Threads vendor::yyjson
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua vendor::asio)
 
 # Official plugins (plugins/<dir>/) compiled in: the binary reads no plugin file at
 # runtime and has no install step. registry.cpp includes the generated table.

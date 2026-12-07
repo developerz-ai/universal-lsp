@@ -34,7 +34,11 @@ cmake --build --preset release --target graph_lite_bench graph_lite_algo_bench g
 ```
 
 - Build type: RelWithDebInfo. Box: 16 cores, GCC 16.0.1, shared and busy (load
-  average 10–12). Three runs of each binary; medians below.
+  average 10–12). Three runs of each binary; medians below. The three rows on the
+  compacted graph and `pagerank_20_iterations` were re-recorded after two fixes —
+  the bench now installs the compaction with a property write, so the graph really
+  is compacted (an `add_node` left one overlay entity behind), and PageRank sums a
+  node's incoming shares in double — on the same box at load average ~25.
 
 | row                          |    ms | rate           | target                   | met? |
 | ---------------------------- | ----: | -------------- | ------------------------ | ---- |
@@ -43,10 +47,10 @@ cmake --build --preset release --target graph_lite_bench graph_lite_algo_bench g
 | `batch_apply_overlay_5k`     |   1.2 | 4.3 M edges/s  | —                        |      |
 | `snapshot_after_write`       |  0.24 |                | —                        |      |
 | `bfs_traversal`              | 228.7 | 21.7 M edges/s | ≥ 150 M edges/s/core     | no   |
-| `bfs_traversal_compacted`    | 219.8 | 22.6 M edges/s | ≥ 150 M edges/s/core     | no   |
+| `bfs_traversal_compacted`    | 347.1 | 14.3 M edges/s | ≥ 150 M edges/s/core     | no   |
 | `reach_direction_optimizing` | 149.7 | 33.2 M edges/s | —                        |      |
-| `pagerank_20_iterations`     | 371.3 |                | ≤ 300 ms (1M/5M, 20 it.) | no   |
-| `pagerank_20_compacted`      | 346.4 |                | ≤ 300 ms                 | no   |
+| `pagerank_20_iterations`     | 394.0 |                | ≤ 300 ms (1M/5M, 20 it.) | no   |
+| `pagerank_20_compacted`      | 314.5 |                | ≤ 300 ms                 | no   |
 | `scc`                        | 387.2 |                | —                        |      |
 | `wcc`                        | 172.6 |                | —                        |      |
 | `label_propagation_10`       | 597.4 |                | —                        |      |
@@ -85,9 +89,10 @@ What the rows say:
   direction-optimizing reach count roughly doubles the rate on the same graph by
   skipping most edges in the middle levels. Traversal keeps top-down order because
   its output order is a contract ([traversal.md](traversal.md)).
-- **PageRank** is 20 passes of 5M random f32 reads: memory-bound at ~3.5 ns an
-  edge here. The compacted row reuses the base CSR without a copy and lands within
-  noise, so the copy is not the cost.
+- **PageRank** is 20 passes of 5M random f32 reads, each share added in double:
+  memory-bound at ~3.5–4 ns an edge here. The compacted row copies the base's
+  forward CSR wholesale instead of walking the overlay to build it, and lands close
+  to the uncompacted row, so building the copy is not the cost.
 - **Snapshots** copy overlay, bitmaps and property columns (no properties here)
   and share the base: 0.24 ms on a 1M/5M graph (1.6 ms before the overlay's
   per-node list heads became records for touched nodes only — the likely

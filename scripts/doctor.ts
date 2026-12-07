@@ -13,7 +13,7 @@ import { has, run } from './lib/cmd.ts';
 import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
-import { resolveClangFormat } from './lib/prereqs.ts';
+import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
 import { inspectWorktrees, removeStale } from './lib/worktrees.ts';
 
 interface Row {
@@ -62,12 +62,12 @@ const ROWS: Row[] = [
   {
     name: 'clang-tidy',
     probe: async () =>
-      (await has('clang-tidy'))
-        ? { good: true, detail: await version('clang-tidy') }
+      (await has(PINNED_CLANG_TIDY))
+        ? { good: true, detail: `${PINNED_CLANG_TIDY}: ${await version(PINNED_CLANG_TIDY)}` }
         : {
             good: false,
             optional: true,
-            detail: 'missing — CI still runs it; local static analysis is off',
+            detail: `${PINNED_CLANG_TIDY} missing — CI still runs it; local static analysis is off`,
           },
   },
   {

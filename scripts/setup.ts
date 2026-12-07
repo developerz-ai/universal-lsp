@@ -11,6 +11,7 @@ import {
   installMissing,
   missingRequired,
   PINNED_CLANG_FORMAT,
+  PINNED_CLANG_TIDY,
   prereqs,
   resolveClangFormat,
 } from './lib/prereqs.ts';
@@ -52,7 +53,7 @@ await runOrThrow(['cmake', '--preset', 'dev'], REPO_ROOT);
 
 ok(
   'build/dev/compile_commands.json written — .clangd points clangd at it; ' +
-    'other tools take the directory: clang-tidy -p build/dev <file>',
+    `other tools take the directory: ${PINNED_CLANG_TIDY} -p build/dev <file>`,
 );
 
 ok('Setup complete. Next: bin/check   (full gate)   ·   bin/dev doctor   (environment)');

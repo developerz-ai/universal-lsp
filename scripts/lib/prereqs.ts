@@ -21,6 +21,13 @@ export interface Prereq {
 export const PINNED_CLANG_FORMAT = `clang-format-${CLANG_FORMAT_MAJOR}`;
 
 /**
+ * The clang-tidy CI runs (.github/workflows/ci.yml; scripts/ci-parity.test.ts
+ * holds the two together). A newer release promotes checks to errors, so the
+ * bare `clang-tidy` of a box or a runner image is a different gate.
+ */
+export const PINNED_CLANG_TIDY = 'clang-tidy-18';
+
+/**
  * What setup checks. `clangFormat` is the binary `resolveClangFormat` settled on;
  * when it settled on none, the pinned one is what is missing.
  */
@@ -32,9 +39,9 @@ export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
     { bin: 'git', why: 'dependency fetch + change detection', apt: 'git', required: true },
     { bin: clangFormat, why: 'the format gate', apt: PINNED_CLANG_FORMAT, required: true },
     {
-      bin: 'clang-tidy',
+      bin: PINNED_CLANG_TIDY,
       why: 'static analysis job (CI runs it regardless)',
-      apt: 'clang-tidy',
+      apt: PINNED_CLANG_TIDY,
       required: false,
     },
     // Probed by cmake/BuildSpeed.cmake and used when found, never required.

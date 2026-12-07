@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
 
 /**
  * Drift between the local gate and CI is invisible until it costs a day, so
@@ -172,6 +173,21 @@ describe('CI parity', () => {
       .map((s) => s.uses)
       .filter((u): u is string => u !== undefined && !/@[0-9a-f]{40}$/.test(u));
     expect(unpinned).toEqual([]);
+  });
+
+  it('clang-format and clang-tidy are installed and run by pinned major, in every workflow', () => {
+    // Their verdicts change between releases: a new clang-tidy promotes a check
+    // to an error, a new clang-format reflows. Unversioned, the runner image
+    // decides what "clean" means and the gate goes red on an upgrade nobody made.
+    const runs = allSteps.map((s) => s.run ?? '');
+    for (const [tool, pinned] of [
+      ['clang-format', PINNED_CLANG_FORMAT],
+      ['clang-tidy', PINNED_CLANG_TIDY],
+    ] as const) {
+      // Every mention is the pinned binary — the one the local tooling names too.
+      expect(runs.filter((run) => run.replaceAll(pinned, '').includes(tool))).toEqual([]);
+      expect(runs.some((run) => new RegExp(`apt-get install .*${pinned}\\b`).test(run))).toBe(true);
+    }
   });
 
   it('no checkout leaves the token in the git config', () => {

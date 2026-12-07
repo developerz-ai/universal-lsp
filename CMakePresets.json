@@ -160,8 +160,7 @@
       },
       "execution": {
         "noTestsAction": "error",
-        "stopOnFailure": false,
-        "jobs": 0
+        "stopOnFailure": false
       }
     },
     {
@@ -183,8 +182,7 @@
         "outputOnFailure": true
       },
       "execution": {
-        "noTestsAction": "error",
-        "jobs": 0
+        "noTestsAction": "error"
       }
     },
     {

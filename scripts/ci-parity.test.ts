@@ -3,6 +3,7 @@ import { describe, expect, it } from 'bun:test';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
+import { tidyArgv } from './lib/tidy-scope.ts';
 
 /**
  * Drift between the local gate and CI is invisible until it costs a day, so
@@ -33,6 +34,8 @@ const stepsOf = (yaml: string) => Object.values(jobsOf(yaml)).flatMap((job) => j
 const ciJobs = jobsOf(ci);
 const ciSteps = stepsOf(ci);
 const allSteps = [...ciSteps, ...stepsOf(release)];
+/** The static job's clang-tidy step: the driver `bin/dev tidy` runs too. */
+const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE"';
 
 describe('CI parity', () => {
   it('CI runs every command bin/check runs', () => {
@@ -205,13 +208,57 @@ describe('CI parity', () => {
       (job?.steps ?? [])
         .filter((s) => s.if === undefined)
         .flatMap((s) => (s.run ?? '').split('\n').map((line) => line.trim()));
-    expect(commands(ciJobs.static).some((c) => c.startsWith(`${PINNED_CLANG_TIDY} -p `))).toBe(
-      true,
-    );
+    // clang-tidy runs through the driver, which names the pinned binary itself.
+    expect(commands(ciJobs.static)).toContain(TIDY_COMMAND);
+    expect(tidyArgv('x.cpp', [])[0]).toBe(PINNED_CLANG_TIDY);
     const format = ciJobs.guards?.steps.find((s) => s.run === 'bun run scripts/format.ts --check');
     expect(format?.env?.CLANG_FORMAT).toBe(PINNED_CLANG_FORMAT);
     expect(format?.if).toBeUndefined();
     expect(commands(releaseJobs.verify)).toContain('bin/check');
+  });
+
+  it('clang-tidy runs in parallel: scoped to the diff on a PR, everything otherwise', async () => {
+    // Sequential over every source it took 10-13 minutes and timed out a PR.
+    const steps = ciJobs.static?.steps ?? [];
+    const index = (pred: (s: Step) => boolean) => steps.findIndex(pred);
+    const tidy = steps.find((s) => s.run === TIDY_COMMAND);
+
+    // A PR lints what its diff reaches; main, the merge queue and a manual run
+    // lint everything. The fallback is `--all`, so a new trigger gets the full run.
+    expect(tidy?.env?.TIDY_SCOPE).toBe(
+      '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}",
+    );
+    expect(tidy?.env?.BASE_REF).toBe(
+      '$' +
+        "{{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
+    );
+
+    // The scope is a diff against the base branch: without the history and the
+    // base ref it cannot be computed, and tidy-scope widens to everything — a
+    // correct result that silently gives the speed back.
+    const checkout = steps.find((s) => s.uses?.startsWith('actions/checkout@'));
+    expect(checkout?.with?.['fetch-depth']).toBe(0);
+    const order = [
+      index((s) => s === checkout),
+      index((s) => s.name === 'Fetch the PR base branch'),
+      index((s) => s.uses?.startsWith('oven-sh/setup-bun@') ?? false),
+      index((s) => s.name === 'Configure (for compile_commands.json)'),
+      index((s) => s === tidy),
+    ];
+    expect(order).not.toContain(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(steps[order[1] as number]?.if).toBe("github.event_name == 'pull_request'");
+
+    // Nothing invokes the binary directly: that is the one-process, one-core run.
+    const direct = ciSteps
+      .flatMap((s) => (s.run ?? '').split('\n'))
+      .filter((line) => /^\s*(run-)?clang-tidy/.test(line));
+    expect(direct).toEqual([]);
+
+    // And the driver is the parallel one: every core unless told otherwise.
+    const driver = await Bun.file(`${REPO_ROOT}/scripts/tidy.ts`).text();
+    expect(driver).toContain('let jobs = availableParallelism();');
+    expect(driver).toContain('await runPool(files, jobs, ');
   });
 
   it('no checkout leaves the token in the git config', () => {

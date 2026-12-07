@@ -31,8 +31,13 @@ async function fixture() {
       '',
     ].join('\n'),
   );
-  await Bun.write(ccache, '#!/bin/sh\nexec "$@"\n');
-  chmodSync(ccache, 0o755);
+  // CMake runs the launcher for real while it probes the compiler, so the
+  // caller's one has to exist too — a name like `sccache` is not on every box.
+  const other = `${root}/other/launcher`;
+  for (const launcher of [ccache, other]) {
+    await Bun.write(launcher, '#!/bin/sh\nexec "$@"\n');
+    chmodSync(launcher, 0o755);
+  }
 
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([name]) => !INHERITED.includes(name)),
@@ -53,7 +58,7 @@ async function fixture() {
     const [linker, linkOptions] = readFileSync(`${dir}/link.txt`, 'utf8').split('|');
     return { launcher: readFileSync(`${dir}/launcher.txt`, 'utf8'), linker, linkOptions };
   };
-  return { root, ccache, configure };
+  return { root, ccache, other, configure };
 }
 
 /**
@@ -79,12 +84,10 @@ describe('cmake/BuildSpeed.cmake', () => {
   }, 120_000);
 
   it("the caller's compiler launcher wins — a cache variable, the environment, or none at all", async () => {
-    const { root, ccache, configure } = await fixture();
+    const { root, ccache, other, configure } = await fixture();
     try {
-      expect((await configure(['-DCMAKE_CXX_COMPILER_LAUNCHER=sccache'])).launcher).toBe('sccache');
-      expect((await configure([], { CMAKE_CXX_COMPILER_LAUNCHER: 'sccache' })).launcher).toBe(
-        'sccache',
-      );
+      expect((await configure([`-DCMAKE_CXX_COMPILER_LAUNCHER=${other}`])).launcher).toBe(other);
+      expect((await configure([], { CMAKE_CXX_COMPILER_LAUNCHER: other })).launcher).toBe(other);
       // Set to nothing is a choice too: no launcher, not ccache.
       expect((await configure(['-DCMAKE_CXX_COMPILER_LAUNCHER='])).launcher).toBe('');
       expect((await configure()).launcher).toContain(ccache);

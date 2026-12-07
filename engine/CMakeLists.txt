@@ -26,6 +26,7 @@ add_library(ulsp_engine
     src/plugin/registry.cpp
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
+    src/plugin/table_readers.cpp
     src/rpc/dispatcher.cpp
     src/rpc/envelope.cpp
     src/rpc/json.cpp

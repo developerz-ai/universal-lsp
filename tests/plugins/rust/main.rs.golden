@@ -1,0 +1,62 @@
+## outline
+L4 pub struct User
+L5 pub id
+L6 name
+L9 impl User
+L10 pub fn new
+L15 async fn show_user
+L20 async fn health
+L24 pub fn router
+L28 fn main
+L35 mod tests
+L39 async fn shows_a_user
+
+## facts
+language rust
+def class User @4:1-7:2 name@4:12-4:16 vis=public sig="pub struct User"
+  def field User::id @5:5-5:16 name@5:9-5:11 vis=public sig="pub id: u64"
+  def field User::name @6:5-6:17 name@6:5-6:9 sig="name: String"
+def method User::new @10:5-12:6 name@10:12-10:15 vis=public sig="pub fn new(id: u64) -> Self"
+def function show_user @15:1-17:2 name@15:10-15:19 mods=async sig="async fn show_user() -> String"
+def function health @20:1-22:2 name@20:10-20:16 mods=async sig="async fn health() -> &'static str"
+def function router @24:1-26:2 name@24:8-24:14 vis=public sig="pub fn router() -> Router"
+def function main @28:1-32:2 name@28:4-28:8 sig="fn main()"
+def module tests @35:1-42:2 name@35:5-35:10 sig="mod tests"
+  def function tests::shows_a_user @39:5-41:6 name@39:14-39:26 mods=async sig="async fn shows_a_user()"
+ref import get @1:21-1:24 recv=routing
+ref import Router @1:26-1:32
+ref import env @2:10-2:13 recv=std
+ref type String @6:11-6:17 in=User::name
+ref inherit User @9:6-9:10
+ref type Self @10:28-10:32 in=User::new
+ref instantiate User @11:9-11:13 in=User::new
+ref call new @11:34-11:37 in=User::new recv=String
+ref type String @15:25-15:31 in=show_user
+ref call new @16:11-16:14 in=show_user recv=User
+ref decorate get @19:3-19:6
+ref type Router @24:20-24:26 in=router
+ref call new @25:13-25:16 in=router recv=Router
+ref call route @25:19-25:24 in=router recv=?
+ref call get @25:39-25:42 in=router
+ref call var @29:21-29:24 in=main recv=env
+ref call unwrap_or_default @29:33-29:50 in=main recv=?
+ref call env @30:17-30:20 in=main
+ref call router @31:13-31:19 in=main
+ref decorate cfg @34:3-34:6
+ref call show_user @40:9-40:18 in=tests::shows_a_user
+bind name: String in=User
+import "axum::{routing::get, Router}" @1:1-1:34 names=get,Router
+import "std::env" @2:1-2:14 names=env
+import "super::*" @36:5-36:18
+test suite "tests" @35:1-42:2 def=tests
+test test "shows_a_user" @39:5-41:6 def=tests::shows_a_user
+literal route "/health" @19:7-19:16
+literal route "/users/:id" @25:25-25:37
+literal env_var "PORT" @29:25-29:31
+literal env_var "CARGO_PKG_VERSION" @30:22-30:41
+
+## edges
+main.rs:User::new -instantiates[resolved]-> main.rs:User
+main.rs:main -calls[resolved]-> main.rs:router
+main.rs:show_user -calls[resolved]-> main.rs:User::new
+main.rs:tests::shows_a_user -calls[resolved]-> main.rs:show_user

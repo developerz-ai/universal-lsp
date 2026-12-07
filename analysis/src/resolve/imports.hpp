@@ -1,8 +1,11 @@
 // P1 import resolution: an import spec as written -> the workspace files it
-// names. One function per language family, each a fixed rule set over the
-// file set and the project's build files (project_config) — never a guess
-// across the whole workspace. A spec that names nothing in the workspace is
-// `external` (std, node_modules, crates.io): not an error, not parked.
+// names. Families with project semantics (tsconfig paths, Python packages,
+// Rust crates, Go modules, Java packages, C include dirs) resolve natively;
+// every other language by its plugin's `imports.resolvers` table. Either way a
+// fixed rule set over the file set and the project's build files
+// (project_config) — never a guess across the whole workspace. A spec that
+// names nothing in the workspace is `external` (std, node_modules, crates.io):
+// not an error, not parked.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 

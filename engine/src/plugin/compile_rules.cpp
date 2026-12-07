@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <span>
 
 namespace ulsp::plugin {
 namespace {
@@ -30,6 +31,48 @@ std::uint32_t argument_index(const Table& table, std::string_view field, std::ui
                 "count arguments from 1, as Lua does");
     }
     return static_cast<std::uint32_t>(*value);
+}
+
+std::uint8_t index_of(std::span<const std::string_view> names, const std::string& name) {
+    return static_cast<std::uint8_t>(std::find(names.begin(), names.end(), name) - names.begin());
+}
+
+ExtractionTable extraction(const Table& root, std::string_view source) {
+    ExtractionTable out;
+    const Table* table = table_at(root, "extraction");
+    if (table == nullptr) {
+        return out;
+    }
+    if (const std::string* q = string_at(*table, "qualifier")) {
+        if (q->empty()) {
+            fail_at(
+                source, "extraction.qualifier", "is empty",
+                R"(write the separator of qualified names, e.g. "::", or leave it out for ".")");
+        }
+        out.qualifier = *q;
+    }
+    const auto keywords = tables_at(*table, "keywords");
+    for (std::size_t i = 0; i < keywords.size(); ++i) {
+        KeywordToken k{
+            .token = *string_at(*keywords[i], "token"), .visibility = {}, .modifiers = 0};
+        if (const std::string* v = string_at(*keywords[i], "visibility")) {
+            k.visibility = index_of(visibility_names, *v);
+        }
+        for (const std::string& m : strings_at(*keywords[i], "modifiers")) {
+            k.modifiers |= static_cast<std::uint16_t>(1U << index_of(modifier_names, m));
+        }
+        if (!k.visibility.has_value() && k.modifiers == 0) {
+            fail_at(source, item_key("extraction.keywords", i),
+                    "sets neither visibility nor modifiers",
+                    R"(add visibility = "public" or modifiers = { "static" }, or remove it)");
+        }
+        out.keywords.push_back(std::move(k));
+    }
+    out.wrappers = strings_at(*table, "wrappers");
+    if (const std::string* nv = string_at(*table, "name_visibility")) {
+        out.name_visibility = index_of(name_visibility_names, *nv);
+    }
+    return out;
 }
 
 ScopeRules scopes(const Table& root) {
@@ -67,9 +110,10 @@ ImportResolver resolver(const Table& table, std::string_view source, const std::
                 "remove fn, or set kind = \"callback\"");
     }
     if (const std::string* sep = string_at(table, "separator")) {
-        if (out.kind != ResolverKind::module) {
-            fail_at(source, key + ".separator", "is only read when kind = \"module\"",
-                    "remove separator, or set kind = \"module\"");
+        if (out.kind != ResolverKind::module && out.kind != ResolverKind::relative) {
+            fail_at(source, key + ".separator",
+                    R"(is only read when kind = "module" or "relative")",
+                    R"(remove separator, or set kind = "module")");
         }
         out.separator = *sep;
     }
@@ -94,6 +138,9 @@ ImportRules imports(const Table& root, std::string_view source) {
     }
     out.calls = strings_at(*table, "calls");
     out.nodes = strings_at(*table, "nodes");
+    if (const Tree* w = table->find("wildcard")) {
+        out.wildcard = std::get<bool>(w->value);
+    }
     const auto list = tables_at(*table, "resolvers");
     for (std::size_t i = 0; i < list.size(); ++i) {
         out.resolvers.push_back(resolver(*list[i], source, item_key("imports.resolvers", i)));
@@ -164,6 +211,7 @@ std::vector<StringLiteralRule> string_literals(const Table& root, std::string_vi
 
 Rules compile_rules(const Table& root, std::string_view source) {
     Rules rules;
+    rules.extraction = extraction(root, source);
     rules.scopes = scopes(root);
     rules.imports = imports(root, source);
     if (const Table* t = table_at(root, "test_markers")) {

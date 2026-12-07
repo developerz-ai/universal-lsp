@@ -1,5 +1,7 @@
 #include "imports.hpp"
 
+#include "analysis/parse/language_registry.hpp"
+#include "engine/core/error.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -66,39 +68,59 @@ ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
     return out;
 }
 
-ImportResolution resolve_ruby(const ImportRequest& r, const FileSet& files) {
-    ImportResolution out;
-    out.wildcard = true;
-    const std::string spec =
-        paths::extension(r.spec) == ".rb" ? std::string(r.spec) : std::string(r.spec) + ".rb";
-    // require_relative first; then the load path roots Bundler and Rails set up.
-    for (const std::string_view root : {paths::dirname(r.importer), std::string_view{"lib"},
-                                        std::string_view{"app"}, std::string_view{}}) {
-        if (const auto p = paths::join(root, spec)) {
-            add_if(files, *p, out.targets);
-            if (!out.targets.empty()) {
-                break;
-            }
+std::string with_slashes(std::string_view spec, std::string_view separator) {
+    std::string out;
+    for (std::size_t i = 0; i < spec.size();) {
+        if (!separator.empty() && spec.substr(i).starts_with(separator)) {
+            out += '/';
+            i += separator.size();
+        } else {
+            out += spec[i++];
         }
     }
-    out.external = out.targets.empty();
     return out;
 }
 
-ImportResolution resolve_lua(const ImportRequest& r, const FileSet& files) {
+// A plugin's `imports.resolvers`, in order (docs/plugins/schema.md): the first
+// root of the first resolver with an existing candidate wins, with every
+// candidate that exists under it.
+ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files,
+                                    const plugin::ImportRules& rules) {
     ImportResolution out;
-    const auto rel = dotted_to_path(r.spec);
-    for (const std::string_view root : {std::string_view{}, std::string_view{"lua"},
-                                        std::string_view{"src"}, paths::dirname(r.importer)}) {
-        if (const auto p = paths::join(root, rel)) {
-            add_if(files, *p + ".lua", out.targets);
-            add_if(files, *p + "/init.lua", out.targets);
+    out.wildcard = rules.wildcard;
+    for (const auto& resolver : rules.resolvers) {
+        if (resolver.kind == plugin::ResolverKind::callback) {
+            throw core::InvariantError(
+                "resolve::resolve_import",
+                "language '" + std::string(r.language) + "' has a callback import resolver",
+                "resolution runs no Lua yet; declare relative/rooted/module resolvers");
+        }
+        const auto rel = with_slashes(r.spec, resolver.separator);
+        std::vector<std::string_view> roots;
+        if (resolver.kind == plugin::ResolverKind::relative) {
+            roots.push_back(paths::dirname(r.importer));
+        } else {
+            for (const std::string_view root : resolver.roots) {
+                roots.push_back(root.ends_with('/') ? root.substr(0, root.size() - 1) : root);
+            }
+        }
+        for (const auto root : roots) {
+            const auto base = paths::join(root, rel);
+            if (!base) {
+                continue;
+            }
+            if (resolver.suffixes.empty()) {
+                add_if(files, *base, out.targets);
+            }
+            for (const auto& suffix : resolver.suffixes) {
+                add_if(files, base->ends_with(suffix) ? *base : *base + suffix, out.targets);
+            }
             if (!out.targets.empty()) {
-                break;
+                return out;
             }
         }
     }
-    out.external = out.targets.empty();
+    out.external = true;
     return out;
 }
 
@@ -127,32 +149,44 @@ std::string underscore(std::string_view camel) {
 ImportResolution resolve_import(const ImportRequest& request, const FileSet& files,
                                 const ProjectConfig& config) {
     const auto lang = request.language;
+    const auto* language = parse::LanguageRegistry::builtin().find(lang);
+    const auto native = [&](auto&& resolve) {
+        // One source per language: a plugin table resolution would ignore is a bug.
+        if (language != nullptr && !language->spec().imports.resolvers.empty()) {
+            throw core::InvariantError(
+                "resolve::resolve_import",
+                "plugin for '" + std::string(lang) +
+                    "' declares imports.resolvers, but the language resolves natively",
+                "remove imports.resolvers from plugins/" + std::string(lang) + "/plugin.lua");
+        }
+        return resolve();
+    };
     if (lang == "typescript" || lang == "tsx" || lang == "javascript") {
-        return detail::resolve_js(request, files, config);
+        return native([&] { return detail::resolve_js(request, files, config); });
     }
     if (lang == "python") {
-        return resolve_python(request, files);
-    }
-    if (lang == "ruby") {
-        return resolve_ruby(request, files);
-    }
-    if (lang == "lua") {
-        return resolve_lua(request, files);
+        return native([&] { return resolve_python(request, files); });
     }
     if (lang == "rust") {
-        return detail::resolve_rust(request, files);
+        return native([&] { return detail::resolve_rust(request, files); });
     }
     if (lang == "go") {
-        return detail::resolve_go(request, files, config);
+        return native([&] { return detail::resolve_go(request, files, config); });
     }
     if (lang == "java" || lang == "kotlin") {
-        return detail::resolve_jvm(request, files);
+        return native([&] { return detail::resolve_jvm(request, files); });
     }
     if (lang == "c" || lang == "cpp") {
-        return detail::resolve_c(request, files, config);
+        return native([&] { return detail::resolve_c(request, files, config); });
     }
-    return {
-        .targets = {}, .external = true, .wildcard = false, .original = {}, .implicit_binding = {}};
+    if (language == nullptr) {
+        return {.targets = {},
+                .external = true,
+                .wildcard = false,
+                .original = {},
+                .implicit_binding = {}};
+    }
+    return resolve_with_rules(request, files, language->spec().imports);
 }
 
 std::vector<std::string> import_stems(std::string_view spec) {

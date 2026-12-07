@@ -11,9 +11,11 @@ The engine reads the table once, validates it strictly, and compiles it to nativ
 structs. Lua is not consulted per syntax node. It runs only for the callbacks a
 plugin declares for irregular cases.
 
-> Status: loading, validation, budgets, the sandbox and the registry ship. The
-> analysis that consumes the compiled tier tables lands with plan 101 slices
-> 09-10 (extraction, resolution) and 18-19 (languages).
+> Status: loading, validation, budgets, the sandbox and the registry ship, and
+> the official plugins drive extraction: analysis builds every language's
+> `ExtractionRules` from its plugin (`rules_from_plugin`), with no per-language
+> C++ data. Graph consumers of `test_markers`, `entrypoints`, `frameworks` and
+> `string_literals` land with later plan 101 slices.
 
 ## What a plugin may never do
 
@@ -102,9 +104,36 @@ port as they are.
 | `outline`     | document symbols                       | `@item`, `@name`, `@context`                            |
 | `injections`  | embedded languages                     | `@injection.content`, `@injection.language`             |
 | `textobjects` | function/class/parameter selections    | `@function.outer`, `@class.inner`, ...                  |
+| `facts`       | FileFacts beyond `tags`                | `@import`, `@test`, `@literal.<kind>`, `@qualifier`     |
 
 A query path must stay inside the plugin dir: no absolute path, no `..`. Official
 plugins have every query compiled against their grammar in `plugins_official_test`.
+
+Extraction reads `tags`, `facts`, `locals` and `injections`. A plugin without
+`tags` extracts with its grammar's own `tags.scm`. `locals` runs only when a
+`tags` or `facts` pattern uses `#is? local` / `#is-not? local`. `injections`
+are analysed, not only highlighted: inject a region only when it really is that
+language (Rust macro token trees are not Rust items, so plugins/rust injects
+nothing). `facts` speaks the capture vocabulary in
+`analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes a
+`string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
+refused when the language is first used.
+
+### `extraction`
+
+How a definition reads, beyond its node:
+
+```lua
+extraction = {
+  qualifier = "::",                                   -- joins Outer::inner; default "."
+  keywords = {                                        -- tokens before the name
+    { token = "pub", visibility = "public" },
+    { token = "async", modifiers = { "async" } },
+  },
+  wrappers = { "export_statement" },                  -- parents whose head tokens count
+  name_visibility = "capitalized_is_public",          -- Go; "underscore_is_private": Python
+},
+```
 
 ## Tier 2: scopes and imports
 
@@ -129,12 +158,21 @@ same facts in query form; ship it either way, it is what editors reuse.
 
 `calls` lists callees whose first string argument is an import spec (`require`);
 `nodes` lists node types holding a spec in a string child (`import_statement`).
-`resolvers` turn a spec into a file, tried in order; the first that names an
-existing file wins.
+`resolvers` turn a spec into a file, tried in order; the first root of the
+first resolver with an existing candidate wins, with every candidate that exists
+under it. A suffix the spec already ends with is not appended again
+(`require "x.rb"`). `wildcard = true` says an import brings every top-level name
+of its target into scope (Ruby `require`).
+
+Languages whose resolution needs project semantics resolve natively in
+`analysis/src/resolve` (JS/TS: tsconfig and package.json; Python: packages and
+relative dots; Rust: crates and module files; Go: go.mod; Java: package dirs;
+C/C++: include dirs). Their plugins declare the import forms only; declaring
+`resolvers` there is refused at resolution time.
 
 | `kind`     | Resolves `spec` as                                                             | Keys                             |
 | ---------- | ------------------------------------------------------------------------------ | -------------------------------- |
-| `relative` | a path from the importing file's directory                                     | `suffixes`                       |
+| `relative` | a path from the importing file's directory                                     | `separator`, `suffixes`          |
 | `rooted`   | a path from each of `roots` (default: the workspace root)                      | `roots`, `suffixes`              |
 | `module`   | `separator` replaced by `/`, then like `rooted`                                | `separator`, `roots`, `suffixes` |
 | `callback` | whatever `fn(spec, importing_file)` returns: a path, a list of paths, or `nil` | `fn`                             |
@@ -146,6 +184,7 @@ imports = {
   calls = { "require" },
   resolvers = {
     { kind = "module", separator = ".", roots = { "", "lua/", "src/" }, suffixes = { ".lua", "/init.lua" } },
+    { kind = "relative", separator = ".", suffixes = { ".lua", "/init.lua" } },
   },
 },
 ```

@@ -62,15 +62,38 @@ public:
     Reach(const Subgraph& graph, bool reverse)
         : graph_(graph), reverse_(reverse), visited_(graph.size(), 0) {}
 
-    // Nodes reached from a first frontier of local nodes (already one hop
-    // out), plus that frontier itself; `root` (kNoIndex if not admitted) is
-    // marked but not counted.
-    uint64_t count(uint32_t root, std::vector<uint32_t> frontier) {
-        std::fill(visited_.begin(), visited_.end(), 0);
+    // Distinct admitted nodes reached from `origin` (a dense slot; it bypasses
+    // the filter, as a walk's start does), the origin itself not counted. The
+    // visited marks are cleared through `touched_`, so an isolated start costs
+    // its own edges, not the graph's size.
+    uint64_t count(const Store& store, const CompiledFilter& filter, uint32_t origin) {
+        touched_.clear();
+        const uint32_t root = graph_.local[origin];
         if (root != kNoIndex)
-            visited_[root] = 1;
-        for (const uint32_t v : frontier)
-            visited_[v] = 1;
+            mark(root);
+        std::vector<uint32_t> frontier;
+        each_step(store, origin, reverse_, [&](uint32_t w, uint32_t edge) {
+            const uint32_t v = graph_.local[w];
+            if (v != kNoIndex && !visited_[v] && filter.admits_edge(store, edge)) {
+                mark(v);
+                frontier.push_back(v);
+            }
+        });
+        const uint64_t reached = frontier.empty() ? 0 : spread(std::move(frontier));
+        for (const uint32_t v : touched_)
+            visited_[v] = 0;
+        return reached;
+    }
+
+private:
+    void mark(uint32_t v) {
+        visited_[v] = 1;
+        touched_.push_back(v);
+    }
+
+    // The direction-optimizing BFS from a nonempty first frontier; returns the
+    // frontier plus everything reached from it.
+    uint64_t spread(std::vector<uint32_t> frontier) {
         uint64_t reached = frontier.size();
         uint64_t unexplored = graph_.edge_count();
         bool bottom_up = false;
@@ -86,7 +109,7 @@ public:
                 bottom_up = false;
             unexplored -= std::min(unexplored, frontier_edges);
             next.clear();
-            if (bottom_up) {
+            if (bottom_up) { // a full scan either way: the per-level table is in budget
                 in_frontier.assign(graph_.size(), 0);
                 for (const uint32_t v : frontier)
                     in_frontier[v] = 1;
@@ -95,7 +118,7 @@ public:
                         continue;
                     for (const uint32_t parent : parents(v))
                         if (in_frontier[parent]) {
-                            visited_[v] = 1;
+                            mark(v);
                             next.push_back(v);
                             break;
                         }
@@ -104,7 +127,7 @@ public:
                 for (const uint32_t v : frontier)
                     for (const uint32_t w : children(v))
                         if (!visited_[w]) {
-                            visited_[w] = 1;
+                            mark(w);
                             next.push_back(w);
                         }
             }
@@ -114,7 +137,6 @@ public:
         return reached;
     }
 
-private:
     [[nodiscard]] std::span<const uint32_t> children(uint32_t v) const noexcept {
         return reverse_ ? graph_.in(v) : graph_.out(v);
     }
@@ -126,23 +148,8 @@ private:
     const Subgraph& graph_;
     bool reverse_;
     std::vector<uint8_t> visited_;
+    std::vector<uint32_t> touched_; // every node visited_ marks, for the reset
 };
-
-// The admitted first hop from a start, which itself bypasses the filter.
-std::vector<uint32_t> first_hop(const Store& store, const CompiledFilter& filter,
-                                const Subgraph& graph, uint32_t origin, bool reverse) {
-    std::vector<uint32_t> hop;
-    std::vector<uint8_t> taken(graph.size(), 0);
-    const uint32_t self = graph.local[origin];
-    each_step(store, origin, reverse, [&](uint32_t w, uint32_t edge) {
-        const uint32_t v = graph.local[w];
-        if (v != kNoIndex && v != self && !taken[v] && filter.admits_edge(store, edge)) {
-            taken[v] = 1;
-            hop.push_back(v);
-        }
-    });
-    return hop;
-}
 
 } // namespace
 
@@ -156,6 +163,8 @@ graph_lite_status graph_lite_k_hop_count(const graph_lite_graph* graph,
     if (!graph || (direction != GRAPH_LITE_WALK_FORWARD && direction != GRAPH_LITE_WALK_REVERSE) ||
         (start_count > 0 && (!starts || !counts)))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    if (start_count == 0)
+        return GRAPH_LITE_OK; // nothing asked, nothing to build
     return guarded_algo([&] {
         const Store& store = graph->store;
         const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
@@ -172,8 +181,7 @@ graph_lite_status graph_lite_k_hop_count(const graph_lite_graph* graph,
             with_edges(store, compiled, sub);
             Reach reach(sub, reverse);
             for (uint64_t i = 0; i < start_count; ++i)
-                result[i] = reach.count(sub.local[origins[i]],
-                                        first_hop(store, compiled, sub, origins[i], reverse));
+                result[i] = reach.count(store, compiled, origins[i]);
         } else {
             for (uint64_t i = 0; i < start_count; ++i)
                 result[i] = bounded_reach(store, compiled, origins[i], max_hops, reverse);

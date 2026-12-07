@@ -2,9 +2,10 @@
 //
 // Pull rather than push: each node writes only its own next score, reading
 // its in-neighbours' contributions, so a round is one streaming pass with no
-// scattered writes. Scores are f32 (half the bytes per pass); the round-level
-// sums — dangling mass and L1 change — are accumulated in double so a long
-// sum does not drift. Everything runs in a fixed order on one thread, which
+// scattered writes. Scores and per-edge shares are f32 (half the bytes per
+// pass); every sum — a node's incoming shares, dangling mass, L1 change — is
+// accumulated in double and each score rounded once, so a long sum does not
+// drift. Everything runs in a fixed order on one thread, which
 // is what makes the output bit-identical across runs and threads.
 #include "graph-lite.h"
 
@@ -46,7 +47,6 @@ graph_lite_status teleport(const Store& store, const Subgraph& graph, const grap
 void iterate(const Subgraph& graph, const std::vector<float>& tele, double damping,
              uint32_t max_iterations, double tolerance, std::vector<float>& rank) {
     const uint32_t n = graph.size();
-    const auto d = static_cast<float>(damping);
     std::vector<float> next(n);
     std::vector<float> contribution(n);
     rank = tele;
@@ -58,13 +58,13 @@ void iterate(const Subgraph& graph, const std::vector<float>& tele, double dampi
                 dangling += static_cast<double>(rank[u]);
             contribution[u] = degree == 0 ? 0.0F : rank[u] / static_cast<float>(degree);
         }
-        const auto spread = static_cast<float>(dangling);
         double change = 0;
         for (uint32_t v = 0; v < n; ++v) {
-            float pulled = 0;
+            double pulled = 0; // a hub's many small shares would stall an f32 sum
             for (const uint32_t u : graph.in(v))
-                pulled += contribution[u];
-            next[v] = (1.0F - d) * tele[v] + d * (pulled + spread * tele[v]);
+                pulled += static_cast<double>(contribution[u]);
+            const auto t = static_cast<double>(tele[v]);
+            next[v] = static_cast<float>((1.0 - damping) * t + damping * (pulled + dangling * t));
             change += std::fabs(static_cast<double>(next[v]) - static_cast<double>(rank[v]));
         }
         rank.swap(next);
@@ -89,10 +89,10 @@ graph_lite_status graph_lite_pagerank(const graph_lite_graph* graph,
     return guarded_algo([&] {
         const Store& store = graph->store;
         const CompiledFilter compiled(store, filter);
-        Subgraph sub = admitted_nodes(store, compiled);
-        const graph_lite_status size = sized(sub, capacity, out_count);
+        const graph_lite_status size = sized(store, compiled, capacity, out_count);
         if (size != GRAPH_LITE_OK)
             return size;
+        Subgraph sub = admitted_nodes(store, compiled);
         std::vector<float> tele;
         const graph_lite_status seeded = teleport(store, sub, seeds, seed_count, tele);
         if (seeded != GRAPH_LITE_OK)
@@ -100,8 +100,10 @@ graph_lite_status graph_lite_pagerank(const graph_lite_graph* graph,
         with_edges(store, compiled, sub);
         std::vector<float> rank;
         iterate(sub, tele, damping, max_iterations, tolerance, rank);
+        // Nothing below allocates: outputs are written all or not at all.
         write_ids(sub, ids);
         std::copy(rank.begin(), rank.end(), scores);
+        *out_count = sub.size();
         return GRAPH_LITE_OK;
     });
 }

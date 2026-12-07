@@ -1,6 +1,6 @@
 # Algorithms
 
-> Shipped in 0.2.0 through `graph-lite/algo.h` (included by `graph-lite.h`) and the
+> New in 0.2.0 (unreleased) through `graph-lite/algo.h` (included by `graph-lite.h`) and the
 > C++ helpers in `graph-lite/algorithms.hpp` (included by `graph-lite.hpp`).
 
 Whole-graph computations over the subgraph a filter admits. They are generic graph
@@ -11,13 +11,13 @@ algorithms: what a node, an edge or a score _means_ is the caller's business.
 | Aspect         | Rule                                                                                                                                                                                                                                              |
 | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Input          | The live nodes whose tag the filter admits, and the admitted-tag edges between two such nodes. `NULL` filter: everything. Parallel edges count once each; self-loops are edges.                                                                   |
-| Output         | Caller buffers indexed alike: `ids[i]` ascending, `values[i]` for that node. `*out_count` is always the admitted node count.                                                                                                                      |
-| Size query     | Capacity 0 with `NULL` buffers answers `BUFFER_TOO_SMALL` (or `OK` for an empty subgraph) with the count, computing nothing. A short capacity is `BUFFER_TOO_SMALL` before any work. `NULL` buffers with capacity > 0 are `INVALID_ARGUMENT`.     |
-| Labels         | Components and communities are named by a node id: the smallest id in the group for components, a member's id for communities. Labels never depend on visit order.                                                                                |
+| Output         | Caller buffers indexed alike: `ids[i]` ascending, `values[i]` for that node. `*out_count` is the admitted node count, written on `OK` and on `BUFFER_TOO_SMALL` only. |
+| Size query     | Capacity 0 with `NULL` buffers answers `BUFFER_TOO_SMALL` (or `OK` for an empty subgraph) with the count, computing nothing and building no node tables. A short capacity is `BUFFER_TOO_SMALL` before any work. `NULL` buffers with capacity > 0 are `INVALID_ARGUMENT`. |
+| Labels         | Components are named by the smallest id in the group. Communities are named by a group identifier: some node's id, not necessarily a member's (a node can adopt a neighbour's label while that neighbour moves on). Labels never depend on visit order. |
 | Determinism    | Single-threaded, fixed visit order, fixed summation order: the same handle state gives bit-identical output on every run and on every thread.                                                                                                     |
 | Concurrency    | Reads only. Run them on a snapshot (`graph_lite_snapshot`) to compute beside a writer; any number may run at once.                                                                                                                                |
-| Failures       | `OUT_OF_MEMORY` on allocation failure; nothing is written on any failure.                                                                                                                                                                         |
-| Implementation | The admitted subgraph is copied once into compact CSR over local indices in id order (`src/subgraph.cpp`); a freshly compacted, unfiltered graph reuses the base's forward CSR. Iterative algorithms then run on tight arrays with no tombstones. |
+| Failures       | `OUT_OF_MEMORY` on allocation failure. Any status but `OK` and `BUFFER_TOO_SMALL` writes nothing: not the buffers, not `*out_count`, not the optional counts. |
+| Implementation | The admitted subgraph is copied once into compact CSR over local indices in id order (`src/subgraph.cpp`); a freshly compacted, unfiltered graph copies the base's forward CSR wholesale instead of rebuilding it. Iterative algorithms then run on tight arrays with no tombstones. |
 
 ## Entry points
 

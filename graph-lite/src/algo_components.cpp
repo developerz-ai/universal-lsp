@@ -137,16 +137,18 @@ graph_lite_status components(const graph_lite_graph* graph, const graph_lite_fil
     return guarded_algo([&] {
         const Store& store = graph->store;
         const CompiledFilter compiled(store, filter);
-        Subgraph sub = admitted_nodes(store, compiled);
-        const graph_lite_status size = sized(sub, capacity, out_count);
+        const graph_lite_status size = sized(store, compiled, capacity, out_count);
         if (size != GRAPH_LITE_OK)
             return size;
+        Subgraph sub = admitted_nodes(store, compiled);
         with_edges(store, compiled, sub);
         std::vector<uint32_t> of;
         const uint64_t count = run(sub, of);
+        // Nothing below allocates: outputs are written all or not at all.
         write_ids(sub, ids);
         for (uint32_t v = 0; v < sub.size(); ++v)
             labels[v] = sub.ids[of[v]];
+        *out_count = sub.size();
         if (out_components)
             *out_components = count;
         return GRAPH_LITE_OK;

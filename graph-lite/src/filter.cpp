@@ -16,23 +16,6 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
-// One byte per code, set for the admitted ones. `codes` + 1 entries, so a
-// set none of whose tags is stored is still non-empty: it restricts to
-// nothing, which is what it means.
-template <typename Find>
-std::vector<uint8_t> compile(const std::vector<uint64_t>& tags, uint32_t codes, Find find) {
-    std::vector<uint8_t> ok;
-    if (tags.empty())
-        return ok;
-    ok.assign(static_cast<size_t>(codes) + 1, 0);
-    for (const uint64_t tag : tags) {
-        const uint32_t code = find(tag);
-        if (code != kNoIndex)
-            ok[code] = 1;
-    }
-    return ok;
-}
-
 graph_lite_status add_tag(std::vector<uint64_t>& tags, graph_lite_tag tag) {
     return guarded([&] {
         const auto at = std::lower_bound(tags.begin(), tags.end(), tag);
@@ -44,23 +27,43 @@ graph_lite_status add_tag(std::vector<uint64_t>& tags, graph_lite_tag tag) {
 
 } // namespace
 
+// No tags: everything. One: its code (kNoIndex when the store lacks the tag,
+// which admits nothing). More: a byte per stored code, `codes` + 1 entries so
+// a set none of whose tags is stored is still non-empty and restricts to
+// nothing, which is what it means.
+template <typename Find>
+CompiledFilter::Codes::Codes(const std::vector<uint64_t>& tags, uint32_t codes, Find find) {
+    if (tags.empty())
+        return;
+    if (tags.size() == 1) {
+        one_ = find(tags.front());
+        return;
+    }
+    table_.assign(static_cast<size_t>(codes) + 1, 0);
+    for (const uint64_t tag : tags) {
+        const uint32_t code = find(tag);
+        if (code != kNoIndex)
+            table_[code] = 1;
+    }
+}
+
 CompiledFilter::CompiledFilter(const Store& store, const graph_lite_filter* filter) {
     if (!filter)
         return;
-    node_ok_ = compile(filter->node_tags, store.node_tag_codes(),
-                       [&](uint64_t tag) { return store.find_node_tag(tag); });
-    edge_ok_ = compile(filter->edge_tags, store.edge_tag_codes(),
-                       [&](uint64_t tag) { return store.find_edge_tag(tag); });
+    nodes_ = Codes(filter->node_tags, store.node_tag_codes(),
+                   [&](uint64_t tag) { return store.find_node_tag(tag); });
+    edges_ = Codes(filter->edge_tags, store.edge_tag_codes(),
+                   [&](uint64_t tag) { return store.find_edge_tag(tag); });
 }
 
 CompiledFilter::CompiledFilter(const Store& store, int filter_node_tag, graph_lite_tag node_tag,
                                int filter_edge_tag, graph_lite_tag edge_tag) {
     if (filter_node_tag != 0)
-        node_ok_ = compile({node_tag}, store.node_tag_codes(),
-                           [&](uint64_t tag) { return store.find_node_tag(tag); });
+        nodes_ = Codes({node_tag}, store.node_tag_codes(),
+                       [&](uint64_t tag) { return store.find_node_tag(tag); });
     if (filter_edge_tag != 0)
-        edge_ok_ = compile({edge_tag}, store.edge_tag_codes(),
-                           [&](uint64_t tag) { return store.find_edge_tag(tag); });
+        edges_ = Codes({edge_tag}, store.edge_tag_codes(),
+                       [&](uint64_t tag) { return store.find_edge_tag(tag); });
 }
 
 } // namespace graph_lite::internal

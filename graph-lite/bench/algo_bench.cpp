@@ -136,13 +136,20 @@ int main(int argc, char** argv) {
     start = Clock::now();
     must(graph_lite_compact(g), "compact");
     std::printf("%-26s %10.1f ms  (off the writer's path)\n", "compact_build", ms_since(start));
-    graph_lite_id extra = 0;
+    // Any write installs the pending base. A property write adds no overlay
+    // entity (unlike add_node), so what follows really is freshly compacted.
     start = Clock::now();
-    must(graph_lite_add_node(g, 1, &extra), "install");
+    must(graph_lite_set_int(g, GRAPH_LITE_NODE, 1, "installed", 1), "install");
     std::printf("%-26s %10.1f ms  (writer, under the lock)\n", "compact_install", ms_since(start));
+    double debt = 1.0;
+    must(graph_lite_compaction_debt(g, &debt), "debt");
+    if (debt != 0.0) {
+        std::fprintf(stderr, "algo_bench: install left debt %g\n", debt);
+        return 1;
+    }
 
     // The same reads on the freshly compacted state: no overlay, no
-    // tombstones, so algorithms take the base CSR as is.
+    // tombstones, so algorithms copy the base's forward CSR wholesale.
     graph_lite_graph* compacted = nullptr;
     must(graph_lite_snapshot(g, &compacted), "snapshot");
     start = Clock::now();

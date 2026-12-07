@@ -5,7 +5,10 @@
 //
 // Build and run (release preset, RelWithDebInfo):
 //   cmake --preset release && cmake --build --preset release --target graph_lite_load_bench
-//   ./build/release/graph-lite/graph_lite_load_bench [path]
+//   ./build/release/graph-lite/graph_lite_load_bench [parent-dir]
+//
+// The image goes in a fresh directory this run creates under parent-dir (default:
+// the system temp directory), so no existing file is ever replaced or deleted.
 #include "graph-lite.h"
 
 #include <algorithm>
@@ -13,8 +16,11 @@
 #include <cinttypes>
 #include <cstdint>
 #include <cstdio>
+#include <filesystem>
 #include <random>
 #include <string>
+#include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -31,10 +37,43 @@ int fail(const char* what, graph_lite_status status) {
     return 1;
 }
 
+// A directory nobody else has written into: create_directory succeeds only for
+// a name that did not exist, so the image inside it cannot collide.
+std::filesystem::path fresh_dir(const std::filesystem::path& parent) {
+    std::random_device entropy;
+    for (int attempt = 0; attempt < 16; ++attempt) {
+        auto dir = parent / ("graph_lite_load_bench_" + std::to_string(entropy()));
+        if (std::filesystem::create_directory(dir))
+            return dir;
+    }
+    throw std::filesystem::filesystem_error("no fresh directory", parent,
+                                            std::make_error_code(std::errc::file_exists));
+}
+
+// Removes the run's directory on every exit path, failures included.
+struct RemoveOnExit {
+    std::filesystem::path dir;
+
+    explicit RemoveOnExit(std::filesystem::path d) : dir(std::move(d)) {}
+
+    RemoveOnExit(const RemoveOnExit&) = delete;
+    RemoveOnExit& operator=(const RemoveOnExit&) = delete;
+    RemoveOnExit(RemoveOnExit&&) = delete;
+    RemoveOnExit& operator=(RemoveOnExit&&) = delete;
+
+    ~RemoveOnExit() {
+        std::error_code ignored; // best effort: a leftover temp dir is not worth a crash
+        std::filesystem::remove_all(dir, ignored);
+    }
+};
+
 } // namespace
 
 int main(int argc, char** argv) {
-    const std::string path = argc > 1 ? argv[1] : "load_bench.bin";
+    const std::filesystem::path dir = fresh_dir(argc > 1 ? std::filesystem::path(argv[1])
+                                                         : std::filesystem::temp_directory_path());
+    const RemoveOnExit cleanup{dir};
+    const std::string path = (dir / "load_bench.bin").string();
     graph_lite_graph* g = nullptr;
     if (const auto s = graph_lite_graph_create(&g); s != GRAPH_LITE_OK)
         return fail("create", s);
@@ -72,6 +111,5 @@ int main(int argc, char** argv) {
                 kEdges);
     std::printf("warm load: min %.1f ms, median %.1f ms, max %.1f ms (%d runs)\n", ms.front(),
                 ms[ms.size() / 2], ms.back(), kRuns);
-    std::remove(path.c_str());
     return 0;
 }

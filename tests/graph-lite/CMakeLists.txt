@@ -178,6 +178,13 @@ ulsp_add_test(graph_lite_algo_test
     SOURCES algo_test.cpp
     LINK    graph-lite::graph-lite)
 
+# The algorithms under the allocator: refusals write nothing, and size queries,
+# zero starts and isolated starts allocate nothing graph-sized. Own binary:
+# alloc_probe.hpp replaces operator new process-wide.
+ulsp_add_test(graph_lite_algo_alloc_test
+    SOURCES algo_alloc_test.cpp
+    LINK    graph-lite::graph-lite)
+
 # Walk kernels: bidirectional paths, filter handles, visited-set shapes,
 # million-node chains, cross-thread determinism.
 ulsp_add_test(graph_lite_walk_kernels_test

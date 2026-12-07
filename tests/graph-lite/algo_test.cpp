@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <random>
@@ -162,6 +163,35 @@ TEST(GraphLiteAlgo, PageRankMatchesReferenceOnRandomGraphs) {
 // Reach counts against a filtered BFS from each start (which bypasses the
 // node filter), bounded and unbounded, both directions. 5000 nodes puts the
 // unbounded count on the direction-optimizing path.
+// One hub pulling 300,000 equal shares: an f32 running sum drifts by ~1e-3
+// relative there; a double sum rounded once is within a few ulps.
+TEST(GraphLiteAlgo, PageRankSumsManyContributionsWithoutDrift) {
+    constexpr int kSources = 100000;
+    GraphPtr g = make_graph();
+    const graph_lite_id hub = add_node(g.get());
+    for (int i = 0; i < kSources; ++i) {
+        const graph_lite_id source = add_node(g.get());
+        for (int k = 0; k < 3; ++k)
+            (void)add_edge(g.get(), source, hub);
+    }
+    const uint64_t n = graph_lite_node_count(g.get());
+    Ids ids(n);
+    std::vector<float> scores(n);
+    uint64_t count = 0;
+    constexpr double kDamping = 0.5;
+    ASSERT_EQ(graph_lite_pagerank(g.get(), nullptr, kDamping, 1, 0.0, nullptr, 0, ids.data(),
+                                  scores.data(), n, &count),
+              GRAPH_LITE_OK);
+    // Round one from the uniform start: each source sends rank/3 per edge; the
+    // hub is the only dangling node, so its own rank is spread by teleport.
+    const auto rank = static_cast<double>(1.0F / static_cast<float>(n));
+    const auto share = static_cast<double>(static_cast<float>(rank) / 3.0F);
+    const double want = (1.0 - kDamping) * rank + kDamping * (3.0 * kSources * share + rank * rank);
+    const auto at = static_cast<size_t>(std::find(ids.begin(), ids.end(), hub) - ids.begin());
+    ASSERT_LT(at, ids.size());
+    EXPECT_NEAR(static_cast<double>(scores[at]), want, want * 4.0 / (1 << 24));
+}
+
 TEST(GraphLiteAlgo, KHopCountsMatchReference) {
     GraphPtr g = random_graph(31, 5000, 9000);
     const ref::Model all(g.get());

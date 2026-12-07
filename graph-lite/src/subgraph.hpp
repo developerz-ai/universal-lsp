@@ -44,7 +44,11 @@ struct Subgraph {
     [[nodiscard]] uint64_t edge_count() const noexcept { return out_nbr.size(); }
 };
 
-// The admitted nodes, no edges yet: enough to answer a size query.
+// How many nodes the filter admits, allocating nothing: what a size query
+// answers before any mapping is built.
+[[nodiscard]] uint64_t admitted_count(const Store& store, const CompiledFilter& filter) noexcept;
+
+// The admitted nodes and their local mapping, no edges yet.
 [[nodiscard]] Subgraph admitted_nodes(const Store& store, const CompiledFilter& filter);
 
 // Fills both CSR directions with the admitted edges between admitted nodes.

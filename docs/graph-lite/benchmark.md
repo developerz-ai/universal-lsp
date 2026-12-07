@@ -30,7 +30,7 @@ cmake --preset release
 cmake --build --preset release --target graph_lite_bench graph_lite_algo_bench graph_lite_load_bench
 ./build/release/graph-lite/graph_lite_algo_bench [nodes] [edges]
 ./build/release/graph-lite/graph_lite_bench
-./build/release/graph-lite/graph_lite_load_bench [path]
+./build/release/graph-lite/graph_lite_load_bench [parent-dir]
 ```
 
 - Build type: RelWithDebInfo. Box: 16 cores, GCC 16.0.1, shared and busy (load

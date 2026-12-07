@@ -67,23 +67,25 @@ graph_lite_status graph_lite_label_propagation(const graph_lite_graph* graph,
     return guarded_algo([&] {
         const Store& store = graph->store;
         const CompiledFilter compiled(store, filter);
-        Subgraph sub = admitted_nodes(store, compiled);
-        const graph_lite_status size = sized(sub, capacity, out_count);
+        const graph_lite_status size = sized(store, compiled, capacity, out_count);
         if (size != GRAPH_LITE_OK)
             return size;
+        Subgraph sub = admitted_nodes(store, compiled);
         with_edges(store, compiled, sub);
         std::vector<uint32_t> label;
         propagate(sub, max_iterations, label);
-        write_ids(sub, ids);
         std::vector<uint8_t> used(sub.size(), 0);
         uint64_t communities = 0;
-        for (uint32_t v = 0; v < sub.size(); ++v) {
-            labels[v] = sub.ids[label[v]];
-            if (!used[label[v]]) {
-                used[label[v]] = 1;
+        for (const uint32_t l : label)
+            if (!used[l]) {
+                used[l] = 1;
                 ++communities;
             }
-        }
+        // Nothing below allocates: outputs are written all or not at all.
+        write_ids(sub, ids);
+        for (uint32_t v = 0; v < sub.size(); ++v)
+            labels[v] = sub.ids[label[v]];
+        *out_count = sub.size();
         if (out_communities)
             *out_communities = communities;
         return GRAPH_LITE_OK;

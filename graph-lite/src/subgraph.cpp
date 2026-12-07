@@ -4,6 +4,16 @@
 
 namespace graph_lite::internal {
 
+uint64_t admitted_count(const Store& store, const CompiledFilter& filter) noexcept {
+    if (filter.admits_every_node())
+        return store.node_count();
+    uint64_t count = 0;
+    for (uint32_t node = 0; node < store.node_slots(); ++node)
+        if (store.node_live(node) && filter.admits_node(store, node))
+            ++count;
+    return count;
+}
+
 Subgraph admitted_nodes(const Store& store, const CompiledFilter& filter) {
     Subgraph graph;
     const uint32_t slots = store.node_slots();

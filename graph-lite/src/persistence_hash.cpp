@@ -10,28 +10,35 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 
 namespace graph_lite::internal {
 namespace {
 
-// RAII over a streaming state; reset is mandatory before the first update.
-// Heap, not stack: clang-tidy >= 21's clang-analyzer-security.ArrayBound cannot
-// relate a stack state's buffer to its totalLen after update, and reports a
-// false out-of-bounds read in xxhash's short-input digest. One allocation per
-// section; failure throws through the noexcept callers, i.e. terminates.
+// RAII over a stack-resident streaming state: nothing to free, and nothing to
+// allocate, so hashing stays noexcept. Reset is mandatory before the first update.
+// Reached through `state_`, never `&storage_`: on the direct address clang-tidy
+// >= 21's clang-analyzer-security.ArrayBound cannot relate the buffer to totalLen
+// after update and reports a false out-of-bounds read in xxhash's short-input
+// digest. Not copyable: a copy's pointer would alias the original's storage.
 class Stream {
 public:
-    Stream() { XXH3_64bits_reset(state_.get()); }
+    Stream() noexcept { XXH3_64bits_reset(state_); }
+
+    Stream(const Stream&) = delete;
+    Stream& operator=(const Stream&) = delete;
+    Stream(Stream&&) = delete;
+    Stream& operator=(Stream&&) = delete;
+    ~Stream() = default;
 
     void update(const unsigned char* data, size_t length) noexcept {
-        XXH3_64bits_update(state_.get(), data, length);
+        XXH3_64bits_update(state_, data, length);
     }
 
-    [[nodiscard]] uint64_t digest() const noexcept { return XXH3_64bits_digest(state_.get()); }
+    [[nodiscard]] uint64_t digest() const noexcept { return XXH3_64bits_digest(state_); }
 
 private:
-    std::unique_ptr<XXH3_state_t> state_ = std::make_unique<XXH3_state_t>();
+    XXH3_state_t storage_;
+    XXH3_state_t* const state_ = &storage_;
 };
 
 // One pass per block: the block is hashed from memory, then fed to the

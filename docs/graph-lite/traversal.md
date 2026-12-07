@@ -1,6 +1,6 @@
 # Traversal
 
-> Shipped in 0.1.0 (tag-set filters and bidirectional paths in 0.2.0) through the C
+> Shipped in 0.1.0 (tag-set filters and bidirectional paths in unreleased 0.2.0) through the C
 > ABI in `graph-lite.h` and the C++
 > `graph_lite::Graph::traverse` convenience method. Direction-aware filtered
 > any-path and unweighted-shortest-path queries ship through the same C ABI.

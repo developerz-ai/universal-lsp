@@ -3,8 +3,8 @@
 > **Shipped in 0.1.0 (through the C ABI in `graph-lite.h`):** stable ids, type
 > tags, directed edges with first-class reverse adjacency, and properties as
 > described here. The property store stays separate from the adjacency arrays (see
-> Properties below). Native traversal and persistence v2 ship too
-> ([traversal.md](traversal.md), [persistence.md](persistence.md)).
+> Properties below). Native traversal and persistence v1 shipped with it; persistence
+> v2 is unreleased 0.2.0 ([traversal.md](traversal.md), [persistence.md](persistence.md)).
 
 ## Nodes
 

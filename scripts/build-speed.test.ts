@@ -105,6 +105,11 @@ describe('cmake/BuildSpeed.cmake', () => {
         await configure(['-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd']),
         await configure(['-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=bfd']),
         await configure([], { LDFLAGS: '-fuse-ld=bfd' }),
+        // Per-configuration flags come later still on the link line.
+        await configure([
+          '-DCMAKE_BUILD_TYPE=Debug',
+          '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-fuse-ld=bfd',
+        ]),
       ]) {
         expect(chosen.linkOptions).toBe('');
         expect(chosen.linker).toBe('caller');

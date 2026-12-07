@@ -42,16 +42,37 @@ export interface TraceFile {
   events: TraceEvent[];
 }
 
+export class TraceError extends Error {}
+
+/** How every clang trace begins. Enough to know one without parsing it. */
+const TRACE_HEAD = '{"traceEvents"';
+
 /**
- * Every trace under the build tree `dir`, one at a time. Clang names a trace
- * after its object, and a PCH's object is not a `.cpp`: so this takes every JSON
- * beside the objects and keeps the ones that are traces, by what they hold.
+ * The path of every trace under the build tree `dir`. Clang names a trace after
+ * its object, and a PCH's object is not a `.cpp`: so this takes every JSON
+ * beside the objects and keeps the ones that begin as a trace does.
  */
-export async function* traceFiles(dir: string): AsyncGenerator<TraceFile> {
+async function* tracePaths(dir: string): AsyncGenerator<string> {
   for await (const rel of new Glob('**/CMakeFiles/**/*.json').scan({ cwd: dir })) {
     const path = `${dir}/${rel}`;
-    const json = (await Bun.file(path).json()) as { traceEvents?: unknown };
-    if (Array.isArray(json.traceEvents)) yield { path, events: json.traceEvents as TraceEvent[] };
+    const head = await Bun.file(path).slice(0, TRACE_HEAD.length).text();
+    if (head === TRACE_HEAD) yield path;
+  }
+}
+
+/** Every trace under the build tree `dir`, parsed one at a time. */
+export async function* traceFiles(dir: string): AsyncGenerator<TraceFile> {
+  for await (const path of tracePaths(dir)) {
+    let json: { traceEvents: TraceEvent[] };
+    try {
+      json = await Bun.file(path).json();
+    } catch (err) {
+      throw new TraceError(
+        `${path} is not valid JSON (${(err as Error).message}) — a compile was interrupted ` +
+          'while writing it. Rerun bin/dev build-times --trace: it clears old traces first.',
+      );
+    }
+    yield { path, events: json.traceEvents };
   }
 }
 
@@ -59,9 +80,10 @@ export async function* traceFiles(dir: string): AsyncGenerator<TraceFile> {
  * Delete every trace under `dir`. The build system does not know these files —
  * they are a side effect of a compiler flag — so no clean removes the trace of
  * a source that has since left its target, and the next report would count it.
+ * Nothing is parsed: the trace a killed compile left half-written goes too.
  */
 export async function clearTraces(dir: string): Promise<void> {
-  for await (const { path } of traceFiles(dir)) rmSync(path);
+  for await (const path of tracePaths(dir)) rmSync(path);
 }
 
 /** Folds the traces in one at a time: a whole build's events never sit in memory together. */

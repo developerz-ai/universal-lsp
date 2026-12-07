@@ -62,14 +62,18 @@ endif()
 #
 # A caller who already chose a linker keeps it: link options land after
 # CMAKE_*_LINKER_FLAGS on the command line and the last -fuse-ld wins, so adding
-# one here would overrule `-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd` or LDFLAGS.
+# one here would overrule `-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd` or LDFLAGS. The
+# per-configuration variables (`…_LINKER_FLAGS_DEBUG`) count the same.
 # ULSP_LINKER records the answer for `bin/dev doctor`.
 set(ULSP_LINKER "default" CACHE INTERNAL "Linker cmake/BuildSpeed.cmake settled on")
 set(ulsp_linker_candidates mold lld)
-if(DEFINED CMAKE_LINKER_TYPE
-   OR "${CMAKE_EXE_LINKER_FLAGS} ${CMAKE_SHARED_LINKER_FLAGS} ${CMAKE_MODULE_LINKER_FLAGS}"
-      MATCHES "-fuse-ld="
-)
+get_cmake_property(ulsp_link_flag_vars VARIABLES)
+list(FILTER ulsp_link_flag_vars INCLUDE REGEX "^CMAKE_(EXE|SHARED|MODULE)_LINKER_FLAGS(_[A-Z]+)?$")
+set(ulsp_caller_link_flags "")
+foreach(var IN LISTS ulsp_link_flag_vars)
+    string(APPEND ulsp_caller_link_flags " ${${var}}")
+endforeach()
+if(DEFINED CMAKE_LINKER_TYPE OR ulsp_caller_link_flags MATCHES "-fuse-ld=")
     set(ulsp_linker_candidates "")
     set(ULSP_LINKER "caller" CACHE INTERNAL "")
     message(STATUS "Linker: the caller's choice")

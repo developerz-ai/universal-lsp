@@ -186,8 +186,28 @@ describe('CI parity', () => {
     ] as const) {
       // Every mention is the pinned binary — the one the local tooling names too.
       expect(runs.filter((run) => run.replaceAll(pinned, '').includes(tool))).toEqual([]);
-      expect(runs.some((run) => new RegExp(`apt-get install .*${pinned}\\b`).test(run))).toBe(true);
     }
+
+    // Each job that runs one installs it itself: another job's install is another runner's.
+    const releaseJobs = jobsOf(release);
+    for (const [job, pinned] of [
+      [ciJobs.guards, PINNED_CLANG_FORMAT],
+      [ciJobs.static, PINNED_CLANG_TIDY],
+      [releaseJobs.verify, PINNED_CLANG_FORMAT],
+    ] as const) {
+      const install = new RegExp(`apt-get install .*${pinned}\\b`);
+      expect(job?.steps.some((s) => install.test(s.run ?? ''))).toBe(true);
+    }
+
+    // And runs it: an install beside a deleted or commented-out command pins nothing.
+    const commands = (job?: Job) =>
+      (job?.steps ?? []).flatMap((s) => (s.run ?? '').split('\n').map((line) => line.trim()));
+    expect(commands(ciJobs.static).some((c) => c.startsWith(`${PINNED_CLANG_TIDY} -p `))).toBe(
+      true,
+    );
+    const format = ciJobs.guards?.steps.find((s) => s.run === 'bun run scripts/format.ts --check');
+    expect(format?.env?.CLANG_FORMAT).toBe(PINNED_CLANG_FORMAT);
+    expect(commands(releaseJobs.verify)).toContain('bin/check');
   });
 
   it('no checkout leaves the token in the git config', () => {

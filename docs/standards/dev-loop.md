@@ -101,9 +101,9 @@ ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev docto
 --fix` moves those that are clean **and** merged into
 `.claude/worktrees-quarantine/` and prints why it kept each of the others. Moved,
 not deleted: `git worktree remove` deletes ignored files without asking, and an
-ignored `.env` or note may be the only copy. `rm -rf` the quarantine once nothing
-in it is needed — that is what frees the disk. A locked worktree is in use and is
-never touched.
+ignored `.env` or note may be the only copy. Each stays a worktree at its new
+path; `git worktree remove` it once nothing in it is needed — that is what frees
+the disk. A locked worktree is in use and is never touched.
 
 ## How "changed" is computed
 

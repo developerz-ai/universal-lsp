@@ -14,7 +14,7 @@ Read [`CLAUDE.md`](CLAUDE.md) before your first change. It is the contract.
 | CMake ≥ 3.24               | presets                                      |
 | Ninja                      | the generator every preset uses              |
 | A C++20 compiler           | GCC 13+ or Clang 16+                         |
-| clang-format               | the format gate                              |
+| clang-format-18            | the format gate; no other major is accepted  |
 | [Bun](https://bun.sh)      | the repo automation under `scripts/`         |
 | clang-tidy-18 _(optional)_ | local static analysis; CI runs it regardless |
 

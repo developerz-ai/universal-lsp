@@ -77,15 +77,24 @@ describe('traceFiles + clearTraces', () => {
       const stale = `${dir}/tests/CMakeFiles/suite.dir/removed.cpp.json`;
       const other = `${dir}/CMakeFiles/app.dir/settings.json`;
       const reply = `${dir}/.cmake/api/v1/reply/index.json`;
+      // What a clang killed mid-write leaves: a trace by its head, not JSON.
+      const truncated = `${dir}/tests/CMakeFiles/suite.dir/killed.cpp.json`;
       await Bun.write(stale, JSON.stringify({ traceEvents: [source('gone.h', 1000)] }));
+      await Bun.write(truncated, '{"traceEvents":[{"pid":1,"na');
       await Bun.write(other, JSON.stringify({ unrelated: true }));
       await Bun.write(reply, JSON.stringify({ traceEvents: [] }));
 
+      // Reading says which file is broken; clearing never parses, so it cannot be stopped by one.
+      const read = async () => {
+        for await (const _ of traceFiles(dir));
+      };
+      await expect(read()).rejects.toThrow(new RegExp(`${truncated} is not valid JSON`));
+      await clearTraces(dir);
       const found: string[] = [];
       for await (const t of traceFiles(dir)) found.push(t.path);
-      expect(found).toEqual([stale]);
+      expect(found).toEqual([]);
 
-      await clearTraces(dir);
+      expect(existsSync(truncated)).toBe(false);
       expect(existsSync(stale)).toBe(false);
       expect(existsSync(other)).toBe(true);
       expect(existsSync(reply)).toBe(true);

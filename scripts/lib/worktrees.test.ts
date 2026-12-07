@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -82,7 +82,7 @@ describe('judge', () => {
     current: false,
     merged: false,
     upstreamGone: false,
-    dirty: false,
+    unclean: null,
   };
 
   it('a live branch is not stale', () => {
@@ -98,9 +98,12 @@ describe('judge', () => {
   });
 
   it('merged but dirty is never removable — the files exist nowhere else', () => {
-    const verdict = judge(wt, { ...facts, merged: true, dirty: true });
-    expect(verdict).toMatchObject({ stale: true, removable: false });
-    expect(verdict.stale && !verdict.removable && verdict.blocker).toContain('uncommitted');
+    const verdict = judge(wt, { ...facts, merged: true, unclean: 'it has untracked files' });
+    expect(verdict).toMatchObject({
+      stale: true,
+      removable: false,
+      blocker: 'it has untracked files',
+    });
   });
 
   it('upstream gone but unmerged is stale, not removable, and names the command', () => {
@@ -186,8 +189,10 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       ]);
       expect(removals.find((r) => r.removed)?.note).toContain(`${quarantine}/merged`);
       expect(existsSync(`${agents}/merged`)).toBe(false);
-      // Git no longer knows the worktree, and its branch is free again.
-      expect(await git('worktree', 'list', '--porcelain')).not.toContain('/merged\n');
+      // Still a worktree git knows, at its new path: its index and HEAD moved with it.
+      expect(await git('worktree', 'list', '--porcelain')).toContain(
+        `worktree ${quarantine}/merged\n`,
+      );
       expect(existsSync(`${agents}/dirty/notes.txt`)).toBe(true);
       expect(existsSync(`${agents}/live`)).toBe(true);
       expect(existsSync(`${agents}/held`)).toBe(true);
@@ -227,6 +232,91 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       expect(await Bun.file(`${quarantine}/merged/.env`).text()).toBe('SECRET=late\n');
     } finally {
       rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a version that exists only in the index, staged after the worktree was judged', async () => {
+    const { root, git, agents, quarantine } = await repository('');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      const judged = await inspectWorktrees(root);
+      await Bun.write(`${agents}/merged/draft.md`, 'staged, then gone from disk\n');
+      await git('-C', `${agents}/merged`, 'add', 'draft.md');
+      rmSync(`${agents}/merged/draft.md`);
+
+      await removeStale(root, judged);
+      expect(await git('-C', `${quarantine}/merged`, 'show', ':draft.md')).toBe(
+        'staged, then gone from disk\n',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('leaves a worktree that was locked after it was judged where it is', async () => {
+    const { root, git, agents, quarantine } = await repository('');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      const judged = await inspectWorktrees(root);
+      await git('worktree', 'lock', `${agents}/merged`);
+
+      const removals = await removeStale(root, judged);
+      expect(removals.map((r) => [r.removed, r.failed])).toEqual([[false, false]]);
+      expect(removals[0]?.note).toContain('locked');
+      expect(existsSync(`${agents}/merged`)).toBe(true);
+      expect(existsSync(`${quarantine}/merged`)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('sees an untracked file whatever status.showUntrackedFiles says', async () => {
+    const { root, git, agents } = await repository('');
+    try {
+      await git('config', 'status.showUntrackedFiles', 'no');
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      await Bun.write(`${agents}/merged/note.md`, 'not committed anywhere\n');
+
+      const removals = await removeStale(root, await inspectWorktrees(root));
+      expect(removals.map((r) => [r.removed, r.failed])).toEqual([[false, false]]);
+      expect(existsSync(`${agents}/merged/note.md`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('a worktree whose status cannot be read is not clean: it is kept, with what git said', async () => {
+    const { root, git, agents } = await repository('');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      // Deleted by hand, still registered: there is no directory to run status in.
+      rmSync(`${agents}/merged`, { recursive: true });
+
+      const removals = await removeStale(root, await inspectWorktrees(root));
+      expect(removals.map((r) => [r.removed, r.failed])).toEqual([[false, false]]);
+      expect(removals[0]?.note).toContain('git status failed');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a quarantine directory that is a symlink out of the checkout', async () => {
+    const { root, git, agents, quarantine } = await repository('.env\n');
+    const shared = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-shared-')));
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'merged', `${agents}/merged`);
+      await Bun.write(`${agents}/merged/.env`, 'SECRET=1\n');
+      mkdirSync(`${root}/.claude`, { recursive: true });
+      symlinkSync(shared, quarantine);
+
+      const removals = await removeStale(root, await inspectWorktrees(root));
+      expect(removals.map((r) => [r.removed, r.failed])).toEqual([[false, true]]);
+      expect(removals[0]?.note).toContain(`resolves to ${shared}`);
+      expect(existsSync(`${agents}/merged/.env`)).toBe(true);
+      expect(existsSync(`${shared}/merged`)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+      rmSync(shared, { recursive: true, force: true });
     }
   });
 

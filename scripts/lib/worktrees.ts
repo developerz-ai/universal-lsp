@@ -7,14 +7,16 @@
  * Moved, never deleted. `git worktree remove` deletes ignored files without
  * asking, and nothing about an ignored file — not its name, not its directory —
  * proves it is build output and not someone's only copy of a `.env` or a note.
- * A rename keeps every byte, including one written after the worktree was
- * judged, and the person who knows what the files are deletes the quarantine.
+ * `git worktree move` keeps every byte, including one written or staged after
+ * the worktree was judged: the files, and the index and HEAD git holds for them.
+ * It stays a worktree, at its new path, until the person who knows what is in
+ * it removes it.
  *
  * Only a clean worktree whose every commit is already in `origin/main` goes. A
  * squash-merged branch is stale (its upstream is gone) but its commits are not
  * ancestors of main, so it is reported with the command to run and left alone.
  */
-import { existsSync, mkdirSync, realpathSync, renameSync } from 'node:fs';
+import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { run } from './cmd.ts';
@@ -57,8 +59,11 @@ export interface WorktreeFacts {
   merged: boolean;
   /** The branch tracks a remote branch that no longer exists. */
   upstreamGone: boolean;
-  /** Modified or untracked files (ignored files do not count). */
-  dirty: boolean;
+  /**
+   * Why the tree cannot be called clean — modified or untracked files (ignored
+   * ones do not count), or a status scan that failed; `null` when it is clean.
+   */
+  unclean: string | null;
 }
 
 export type Verdict =
@@ -76,8 +81,8 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
 
   const name = wt.branch ?? `detached ${wt.head.slice(0, 7)}`;
   const why = facts.merged ? `${name} is merged into origin/main` : `upstream of ${name} is gone`;
-  if (facts.dirty) {
-    return { stale: true, why, removable: false, blocker: 'it has uncommitted or untracked files' };
+  if (facts.unclean !== null) {
+    return { stale: true, why, removable: false, blocker: facts.unclean };
   }
   if (!facts.merged) {
     return {
@@ -118,12 +123,21 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
       current: worktree.path === here,
       merged: (await git('merge-base', '--is-ancestor', worktree.head, 'origin/main')).code === 0,
       upstreamGone: track.includes('gone'),
-      dirty: false,
+      unclean: null,
     };
     // The status scan walks the whole checkout: only a worktree that would
     // otherwise be stale is worth one, and a live, locked or current one never is.
     if (judge(worktree, facts).stale) {
-      facts.dirty = (await git('-C', worktree.path, 'status', '--porcelain')).stdout.trim() !== '';
+      // Untracked files asked for by name: status.showUntrackedFiles=no hides them.
+      const status = await git(
+        '-C',
+        worktree.path,
+        'status',
+        '--porcelain',
+        '--untracked-files=normal',
+      );
+      if (status.code !== 0) facts.unclean = `git status failed there: ${status.stderr.trim()}`;
+      else if (status.stdout.trim() !== '') facts.unclean = 'it has uncommitted or untracked files';
     }
     judged.push({
       worktree,
@@ -145,6 +159,7 @@ export interface Removal {
 
 /** Quarantine the stale worktrees that are removable; report every stale one. */
 export async function removeStale(repoRoot: string, judged: Judged[]): Promise<Removal[]> {
+  const git = (...args: string[]) => run(['git', ...args], repoRoot);
   const removals: Removal[] = [];
   for (const { worktree, verdict, quarantine } of judged) {
     if (!verdict.stale) continue;
@@ -155,25 +170,34 @@ export async function removeStale(repoRoot: string, judged: Judged[]): Promise<R
       continue;
     }
     if (existsSync(quarantine)) {
-      kept(`${quarantine} already exists — delete it once nothing in it is needed`, true);
+      kept(`${quarantine} already exists — remove it once nothing in it is needed`, true);
       continue;
     }
-    mkdirSync(dirname(quarantine), { recursive: true });
-    renameSync(worktree.path, quarantine);
-    // The directory is gone from its path, so this drops git's record of the
-    // worktree and nothing else: there is no file left there for it to delete.
-    const res = await run(['git', 'worktree', 'remove', worktree.path], repoRoot);
+    // A quarantine that is a symlink would carry the tree, ignored `.env`
+    // included, to wherever the link points.
+    const parent = dirname(quarantine);
+    mkdirSync(parent, { recursive: true });
+    if (realpathSync(parent) !== parent) {
+      kept(`${parent} resolves to ${realpathSync(parent)}, outside this checkout`, true);
+      continue;
+    }
+    // Judged a moment ago; a lock taken since then means it has an owner now.
+    const listed = parseWorktrees((await git('worktree', 'list', '--porcelain')).stdout);
+    if (listed.some((wt) => wt.path === worktree.path && wt.locked !== null)) {
+      kept('it was locked after it was judged, so someone is using it', false);
+      continue;
+    }
+    const res = await git('worktree', 'move', worktree.path, quarantine);
     if (res.code !== 0) {
-      kept(
-        `moved to ${quarantine}, but git worktree remove exited ${res.code}: ${res.stderr.trim()}`,
-        true,
-      );
+      kept(`git worktree move exited ${res.code}: ${res.stderr.trim()}`, true);
       continue;
     }
     removals.push({
       path: worktree.path,
       removed: true,
-      note: `${verdict.why}; moved to ${quarantine} — rm -rf it once nothing in it is needed`,
+      note:
+        `${verdict.why}; moved to ${quarantine} — once nothing in it is needed: ` +
+        `git worktree remove ${quarantine}`,
       failed: false,
     });
   }

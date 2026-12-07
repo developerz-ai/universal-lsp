@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <optional>
 #include <system_error>
 
 namespace ulsp::workspace {
@@ -63,10 +64,14 @@ public:
                 if (std::find(known->keys.begin(), known->keys.end(), key) == known->keys.end()) {
                     std::string list;
                     for (const std::string_view k : known->keys) {
-                        list += (list.empty() ? "" : ", ") + std::string(k);
+                        list += list.empty() ? "" : ", ";
+                        list += k;
                     }
-                    error(entry.line, "unknown key '" + name + "." + key + "'",
-                          "known keys in [" + name + "]: " + list);
+                    std::string problem = "unknown key '";
+                    problem.append(name).append(".").append(key).append("'");
+                    std::string fix = "known keys in [";
+                    fix.append(name).append("]: ").append(list);
+                    error(entry.line, problem, fix);
                 }
             }
         }
@@ -153,7 +158,14 @@ bool is_language_id(std::string_view id) {
 
 Config::Config(std::string root_prefix) : root_prefix_(std::move(root_prefix)) {
     for (const std::string_view line : default_excludes()) {
-        excludes_.add(PathPattern::parse(line, root_prefix_).value());
+        std::optional<PathPattern> pattern = PathPattern::parse(line, root_prefix_);
+        if (!pattern) {
+            throw core::InvariantError("workspace::Config",
+                                       "default exclude '" + std::string(line) +
+                                           "' parses to no pattern",
+                                       "fix the line in engine/src/workspace/defaults.cpp");
+        }
+        excludes_.add(*std::move(pattern));
     }
 }
 

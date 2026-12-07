@@ -61,8 +61,8 @@ public:
 
     /// Throws `ConfigError` for an invalid `ulsp.toml` or a broken `.git`
     /// file, `IoError` when the root cannot be opened.
-    Workspace(std::filesystem::path root, core::BackgroundPool& pool, const core::Clock& clock,
-              std::unique_ptr<watch::Watcher> watcher, GitEnv git_env);
+    Workspace(const std::filesystem::path& root, core::BackgroundPool& pool,
+              const core::Clock& clock, std::unique_ptr<watch::Watcher> watcher, GitEnv git_env);
 
     /// Waits up to `max_wait` (less when a batch falls due sooner) for watcher
     /// events, then commits the batch if its debounce window has closed.

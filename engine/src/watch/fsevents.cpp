@@ -1,7 +1,9 @@
 // macOS: one recursive FSEvents stream on the root, delivered on a private
 // serial dispatch queue and handed to `poll` through a locked vector — the
 // one place the kernel's thread meets ours, hence the mutex.
-// Compiled only on __APPLE__ (engine/CMakeLists.txt).
+// Compiled only on __APPLE__ (engine/CMakeLists.txt); the guard leaves an empty
+// unit for CI's clang-tidy, which lists every tracked source on Linux.
+#if defined(__APPLE__)
 #include "engine/core/error.hpp"
 #include "engine/watch/watcher.hpp"
 
@@ -146,3 +148,5 @@ std::unique_ptr<Watcher> make_native_watcher(const std::filesystem::path& root) 
 }
 
 } // namespace ulsp::watch
+
+#endif // defined(__APPLE__)

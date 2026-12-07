@@ -401,6 +401,7 @@ FileFacts Collector::finalize(std::string language) && {
         defs.modifiers.push_back(head.modifiers);
         defs.parent.push_back(parent);
         defs.ordinal.push_back(ordinals[key]++);
+        defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
     }
 
     // ---- references: one per name span, most specific context; never a def's own name.
@@ -435,6 +436,8 @@ FileFacts Collector::finalize(std::string language) && {
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+        f.refs.receiver_type.emplace_back();
+        f.refs.receiver_via.push_back(TypeVia::none);
     }
     bindings_into(f, source_, intern);
 

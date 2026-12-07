@@ -1,5 +1,6 @@
 #include "lsp/service.hpp"
 
+#include "analysis/types/rules.hpp"
 #include "engine/lsp/uri.hpp"
 
 #include <utility>
@@ -57,8 +58,11 @@ std::optional<Tier> Service::tier(const analysis::parse::Language* language) con
     if (language == nullptr) {
         return std::nullopt;
     }
-    // Tags name definitions and references: enough for navigation (T2).
-    // Tier 3 (types) is claimed by no language until its type rules land.
+    // Type rules (analysis/types/rules.hpp) give typed hover and inlay hints
+    // (T3); tags name definitions and references: enough for navigation (T2).
+    if (analysis::types::builtin_type_rules(language->id()) != nullptr) {
+        return Tier::semantics;
+    }
     return language->grammar().tags_query.empty() ? Tier::syntax : Tier::structure;
 }
 

@@ -160,6 +160,73 @@ std::vector<StringLiteralRule> string_literals(const Table& root, std::string_vi
     return out;
 }
 
+std::string text_at(const Table& table, std::string_view key) {
+    const std::string* value = string_at(table, key);
+    return value == nullptr ? std::string() : *value;
+}
+
+bool flag_at(const Table& table, std::string_view key) {
+    const Tree* value = table.find(key);
+    return value != nullptr && std::get<bool>(value->value);
+}
+
+TypeRuleTables types(const Table& table, std::string_view source) {
+    TypeRuleTables out;
+    out.style = text_at(table, "style");
+    out.nullish = strings_at(table, "nullish");
+    out.opaque = strings_at(table, "opaque");
+    out.array_type = text_at(table, "array_type");
+    out.promise_type = text_at(table, "promise_type");
+    const auto nodes = tables_at(table, "nodes");
+    for (std::size_t i = 0; i < nodes.size(); ++i) {
+        const Table& n = *nodes[i];
+        TypeNodeRule rule{.node = text_at(n, "node"),
+                          .role = text_at(n, "role"),
+                          .form = text_at(n, "form"),
+                          .type = text_at(n, "type"),
+                          .name = text_at(n, "name"),
+                          .annotation = text_at(n, "annotation"),
+                          .value = text_at(n, "value"),
+                          .names = text_at(n, "names"),
+                          .values = text_at(n, "values"),
+                          .local_under = text_at(n, "local_under"),
+                          .parameters = text_at(n, "parameters"),
+                          .result = text_at(n, "result"),
+                          .body = text_at(n, "body"),
+                          .type_parameters = text_at(n, "type_parameters"),
+                          .object = text_at(n, "object"),
+                          .property = text_at(n, "property"),
+                          .callee = text_at(n, "callee"),
+                          .arguments = text_at(n, "arguments"),
+                          .field = text_at(n, "field"),
+                          .key = text_at(n, "key"),
+                          .shorthand = text_at(n, "shorthand"),
+                          .extends = text_at(n, "extends"),
+                          .modifier = text_at(n, "modifier"),
+                          .operators = strings_at(n, "operators"),
+                          .assign = flag_at(n, "assign"),
+                          .optional = flag_at(n, "optional"),
+                          .method = flag_at(n, "method")};
+        for (std::size_t k = 0; k < i; ++k) {
+            if (out.nodes[k].node == rule.node &&
+                (out.nodes[k].role != "operator" || rule.role != "operator")) {
+                fail_at(source, item_key("types.nodes", i) + ".node",
+                        "repeats node type \"" + rule.node + "\" (also " +
+                            item_key("types.nodes", k) + ")",
+                        "give each node type one row (only `operator` rows may share one)");
+            }
+        }
+        out.nodes.push_back(std::move(rule));
+    }
+    const auto metatables = tables_at(table, "metatables");
+    for (std::size_t i = 0; i < metatables.size(); ++i) {
+        out.metatables.push_back({.call = text_at(*metatables[i], "call"),
+                                  .argument = argument_index(*metatables[i], "argument", 2, source,
+                                                             item_key("types.metatables", i))});
+    }
+    return out;
+}
+
 } // namespace
 
 Rules compile_rules(const Table& root, std::string_view source) {
@@ -179,6 +246,9 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.frameworks = frameworks(root, source);
     rules.completion = completion(root);
     rules.string_literals = string_literals(root, source);
+    if (const Table* t = table_at(root, "types")) {
+        rules.types = types(*t, source);
+    }
     return rules;
 }
 

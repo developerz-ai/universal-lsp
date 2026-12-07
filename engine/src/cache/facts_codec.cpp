@@ -44,6 +44,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.pods(d.modifiers);
     out.pods(d.parent);
     out.pods(d.ordinal);
+    out.pods(d.type);
 
     const auto& r = f.refs;
     out.pods(r.context);
@@ -52,6 +53,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.pods(r.enclosing);
     out.pods(r.receiver);
     out.pods(r.receiver_is_path);
+    out.pods(r.receiver_type);
+    out.pods(r.receiver_via);
 
     const auto& i = f.imports;
     out.pods(i.spec);
@@ -107,6 +110,7 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, d.modifiers, defs, "defs.modifiers");
     read_column(in, d.parent, defs, "defs.parent");
     read_column(in, d.ordinal, defs, "defs.ordinal");
+    read_column(in, d.type, defs, "defs.type");
 
     auto& r = f.refs;
     r.context = in.pods<analysis::extract::RefContext>();
@@ -116,6 +120,14 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, r.enclosing, refs, "refs.enclosing");
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_is_path, refs, "refs.receiver_is_path");
+    read_column(in, r.receiver_type, refs, "refs.receiver_type");
+    read_column(in, r.receiver_via, refs, "refs.receiver_via");
+    for (const auto via : r.receiver_via) {
+        if (via > analysis::extract::TypeVia::call_result) {
+            in.fail("refs.receiver_via holds " + std::to_string(static_cast<int>(via)) +
+                    ", not a TypeVia");
+        }
+    }
 
     auto& i = f.imports;
     i.spec = in.pods<analysis::extract::StrRef>();
@@ -155,9 +167,10 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
-    for (const auto* column : {&d.name, &d.qualified_name, &r.name, &r.receiver, &i.spec,
-                               &i.bound_names, &f.literals.label, &f.literals.value, &f.tests.name,
-                               &f.bindings.name, &f.bindings.type}) {
+    for (const auto* column :
+         {&d.name, &d.qualified_name, &d.type, &r.name, &r.receiver, &r.receiver_type, &i.spec,
+          &i.bound_names, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
+          &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

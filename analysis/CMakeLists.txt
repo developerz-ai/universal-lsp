@@ -52,7 +52,19 @@ add_library(ulsp_analysis STATIC
     src/search/query_parse.cpp
     src/search/symbol_search.cpp
     src/search/trigram.cpp
-    src/support/strings.cpp)
+    src/support/strings.cpp
+    src/types/annotate.cpp
+    src/types/declarations.cpp
+    src/types/expressions.cpp
+    src/types/generalize.cpp
+    src/types/generator.cpp
+    src/types/infer.cpp
+    src/types/members.cpp
+    src/types/render.cpp
+    src/types/rules.cpp
+    src/types/rules_typescript.cpp
+    src/types/solver.cpp
+    src/types/term.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)
 
 target_include_directories(ulsp_analysis PUBLIC

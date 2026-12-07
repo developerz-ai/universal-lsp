@@ -1,0 +1,368 @@
+// The solver on hand-built constraints: the occurs check, the step budget,
+// conflicts degrading to unknown, let-generalization, and order independence.
+#include "analysis/types/solver.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <random>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis::types;
+
+Provenance here(std::string_view rule = "test") {
+    return {.span = {}, .line = 0, .column = 0, .rule = rule};
+}
+
+Constraint eq(TermId a, TermId b) {
+    return {.kind = ConstraintKind::equal,
+            .a = a,
+            .b = b,
+            .member = 0,
+            .first = 0,
+            .count = 0,
+            .why = here()};
+}
+
+Constraint flow(TermId a, TermId b) {
+    auto c = eq(a, b);
+    c.kind = ConstraintKind::flows;
+    return c;
+}
+
+// Unbound variables render as `?`: they carry no information to compare.
+std::string show(TypeStore& s, Solver& solver, TermId t) {
+    t = solver.zonk(t);
+    const Term term = s.term(t);
+    switch (term.kind) {
+    case TermKind::unknown:
+        return "unknown";
+    case TermKind::var:
+        return "?";
+    case TermKind::prim:
+    case TermKind::statics:
+    case TermKind::external:
+        return std::string(s.name(term.name));
+    case TermKind::table:
+        return "table";
+    case TermKind::nominal:
+    case TermKind::function:
+    case TermKind::record:
+    case TermKind::union_: {
+        std::string out = term.kind == TermKind::nominal ? std::string(s.name(term.name)) : "fn";
+        out += "<";
+        for (const auto a : s.args(t)) {
+            out += show(s, solver, a) + ",";
+        }
+        return out + ">";
+    }
+    }
+    return "?";
+}
+
+TEST(TypesSolver, OccursCheckRejectsAnInfiniteTypeWithoutHanging) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto t = s.fresh_var(0);
+    const std::vector<TermId> args{t};
+    const auto list_of_t = s.nominal(s.intern("List"), args);
+    solver.add(eq(t, list_of_t)); // T = List<T>
+    solver.solve();
+    ASSERT_EQ(solver.errors().size(), 1U);
+    EXPECT_EQ(solver.errors()[0].kind, ErrorKind::infinite);
+    EXPECT_EQ(show(s, solver, t), "unknown");
+    EXPECT_FALSE(solver.exhausted());
+}
+
+TEST(TypesSolver, OccursCheckSeesThroughBoundVariables) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto a = s.fresh_var(0);
+    const auto b = s.fresh_var(0);
+    const auto list = s.intern("List");
+    const std::vector<TermId> of_b{b};
+    const std::vector<TermId> of_a{a};
+    solver.add(eq(a, s.nominal(list, of_b))); // a = List<b>
+    solver.add(eq(b, s.nominal(list, of_a))); // b = List<a>: a = List<List<a>>
+    solver.solve();
+    ASSERT_FALSE(solver.errors().empty());
+    EXPECT_EQ(solver.errors()[0].kind, ErrorKind::infinite);
+    // Whatever survives is finite: zonk terminates and nothing is a lie.
+    EXPECT_NE(show(s, solver, a), "");
+}
+
+TEST(TypesSolver, AnExhaustedBudgetMakesEveryTypeUnknown) {
+    TypeStore s;
+    Solver solver(s, 50);
+    const auto number = s.prim("number");
+    std::vector<TermId> vars;
+    for (int i = 0; i < 100; ++i) {
+        vars.push_back(s.fresh_var(0));
+    }
+    for (std::size_t i = 0; i + 1 < vars.size(); ++i) {
+        solver.add(eq(vars[i], vars[i + 1]));
+    }
+    solver.add(eq(vars.front(), number));
+    solver.solve();
+    EXPECT_TRUE(solver.exhausted());
+    EXPECT_EQ(show(s, solver, vars.back()), "unknown");
+    EXPECT_EQ(show(s, solver, number), "unknown");
+}
+
+TEST(TypesSolver, AnExponentialTermIsBoundedByTheBudget) {
+    // x0 = Pair<x1, x1>, x1 = Pair<x2, x2>, ...: a DAG whose tree is 2^n
+    // nodes. The solver's walks are bounded; with a tight budget it gives up.
+    TypeStore s;
+    Solver solver(s, 10'000);
+    const auto pair = s.intern("Pair");
+    std::vector<TermId> xs;
+    for (int i = 0; i < 64; ++i) {
+        xs.push_back(s.fresh_var(0));
+    }
+    for (std::size_t i = 0; i + 1 < xs.size(); ++i) {
+        const std::vector<TermId> args{xs[i + 1], xs[i + 1]};
+        solver.add(eq(xs[i], s.nominal(pair, args)));
+    }
+    // And a second copy unified with the first: a deep, wide unification.
+    std::vector<TermId> ys;
+    for (int i = 0; i < 64; ++i) {
+        ys.push_back(s.fresh_var(0));
+    }
+    for (std::size_t i = 0; i + 1 < ys.size(); ++i) {
+        const std::vector<TermId> args{ys[i + 1], ys[i + 1]};
+        solver.add(eq(ys[i], s.nominal(pair, args)));
+    }
+    solver.add(eq(xs.front(), ys.front()));
+    solver.solve();
+    EXPECT_LE(solver.steps(), 10'001U);
+    (void)show(s, solver, xs.front()); // zonk is depth-capped: returns
+}
+
+TEST(TypesSolver, AConflictMakesTheVariablesUnknownNotOneSide) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto x = s.fresh_var(0);
+    const auto y = s.fresh_var(0);
+    const auto z = s.fresh_var(0);
+    solver.add(eq(x, s.prim("number")));
+    solver.add(eq(y, x));
+    solver.add(eq(x, s.prim("string")));
+    solver.add(eq(z, s.prim("number")));
+    solver.solve();
+    EXPECT_EQ(show(s, solver, x), "unknown");
+    EXPECT_EQ(show(s, solver, y), "unknown");
+    EXPECT_EQ(show(s, solver, z), "number");
+    ASSERT_EQ(solver.errors().size(), 1U);
+    EXPECT_EQ(solver.errors()[0].kind, ErrorKind::mismatch);
+}
+
+TEST(TypesSolver, AValueNeverRewritesADeclaredType) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto slot = s.fresh_var(0);
+    solver.add(eq(slot, s.nominal(s.intern("Base"))));
+    solver.add(flow(s.nominal(s.intern("Circle")), slot)); // a subclass value
+    const auto open = s.fresh_var(0);
+    solver.add(flow(s.prim("number"), open)); // an unknown slot takes the value's type
+    solver.solve();
+    EXPECT_EQ(show(s, solver, slot), "Base<>");
+    EXPECT_EQ(show(s, solver, open), "number");
+    EXPECT_TRUE(solver.errors().empty());
+}
+
+TEST(TypesSolver, LetGeneralizationGivesEachUseItsOwnInstance) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto id = s.fresh_var(1);
+    solver.enter();
+    const auto x = s.fresh_var(solver.level());
+    const std::vector<TermId> params{x};
+    solver.add(eq(id, s.function(params, x))); // id = fun(x): x
+    solver.leave();
+    const auto scheme = solver.generalize(id);
+    ASSERT_EQ(scheme.quantified.size(), 1U);
+
+    const auto r1 = s.fresh_var(0);
+    const auto r2 = s.fresh_var(0);
+    const std::vector<TermId> num{s.prim("number")};
+    const std::vector<TermId> str{s.prim("string")};
+    solver.add_call(solver.instantiate(scheme), num, r1, here("call"));
+    solver.add_call(solver.instantiate(scheme), str, r2, here("call"));
+    solver.solve();
+    EXPECT_EQ(show(s, solver, r1), "number");
+    EXPECT_EQ(show(s, solver, r2), "string");
+    EXPECT_TRUE(solver.errors().empty());
+}
+
+TEST(TypesSolver, AVariableUnifiedWithAnOuterOneIsNotGeneralized) {
+    TypeStore s;
+    Solver solver(s, kDefaultBudget);
+    const auto outer = s.fresh_var(0);
+    const auto f = s.fresh_var(1);
+    solver.enter();
+    const auto x = s.fresh_var(solver.level());
+    solver.add(eq(x, outer)); // x escapes into the enclosing scope
+    const std::vector<TermId> params{x};
+    solver.add(eq(f, s.function(params, x)));
+    solver.leave();
+    EXPECT_TRUE(solver.generalize(f).quantified.empty());
+}
+
+// Random constraint sets over a fixed pool of terms: solving them in any
+// order gives the same types and the same variable partition.
+struct RandomSet {
+    TypeStore store;
+    std::vector<TermId> vars;
+    std::vector<Constraint> constraints;
+
+    explicit RandomSet(std::uint32_t seed) {
+        std::mt19937 rng(seed);
+        auto pick = [&rng](std::size_t n) {
+            return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng);
+        };
+        for (int i = 0; i < 12; ++i) {
+            vars.push_back(store.fresh_var(0));
+        }
+        const auto list = store.intern("List");
+        const auto pair = store.intern("Pair");
+        auto term = [&]() -> TermId {
+            switch (pick(6)) {
+            case 0:
+                return store.prim(pick(2) == 0 ? "number" : "string");
+            case 1: {
+                const std::vector<TermId> a{vars[pick(vars.size())]};
+                return store.nominal(list, a);
+            }
+            case 2: {
+                const std::vector<TermId> a{vars[pick(vars.size())], vars[pick(vars.size())]};
+                return store.nominal(pair, a);
+            }
+            case 3: {
+                const std::vector<TermId> p{vars[pick(vars.size())]};
+                return store.function(p, vars[pick(vars.size())]);
+            }
+            default:
+                return vars[pick(vars.size())];
+            }
+        };
+        // From sparse (mostly conflict-free) to dense (mostly conflicting).
+        const auto count = 4 + seed % 11;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            auto c = eq(vars[pick(vars.size())], term());
+            if (pick(4) == 0) {
+                c.kind = ConstraintKind::flows;
+            }
+            constraints.push_back(c);
+        }
+    }
+};
+
+struct Solved {
+    std::vector<std::string> types;
+    std::string partition;
+    bool errors = false;
+};
+
+Solved solve_in_order(std::uint32_t seed, std::uint32_t shuffle) {
+    RandomSet set(seed);
+    std::vector<std::size_t> order(set.constraints.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::mt19937 rng(shuffle);
+    std::ranges::shuffle(order, rng);
+    Solver solver(set.store, kDefaultBudget);
+    for (const auto i : order) {
+        solver.add(set.constraints[i]);
+    }
+    solver.solve();
+    Solved out;
+    out.errors = !solver.errors().empty();
+    for (std::size_t i = 0; i < set.vars.size(); ++i) {
+        out.types.push_back(show(set.store, solver, set.vars[i]));
+        for (std::size_t k = 0; k < i && out.types[i] == "?"; ++k) {
+            if (set.store.find(set.store.term(set.vars[i]).name) ==
+                set.store.find(set.store.term(set.vars[k]).name)) {
+                out.partition += std::to_string(i) + "=" + std::to_string(k) + " ";
+            }
+        }
+    }
+    return out;
+}
+
+// One balanced subterm of `s` starting at `i`: `?`, `unknown`, `Name<...>`.
+std::size_t skip_term(std::string_view s, std::size_t i) {
+    int depth = 0;
+    for (; i < s.size(); ++i) {
+        if (s[i] == '<') {
+            ++depth;
+        } else if (s[i] == '>') {
+            if (--depth == 0) {
+                return i + 1;
+            }
+        } else if (s[i] == ',' && depth == 0) {
+            return i;
+        }
+    }
+    return i;
+}
+
+// Two renderings agree wherever both know something: `unknown` (a conflict
+// made it so) and `?` (nothing bound it) match any subterm; nothing else may
+// differ.
+bool compatible(std::string_view a, std::string_view b) {
+    std::size_t i = 0;
+    std::size_t k = 0;
+    auto wildcard = [](std::string_view s, std::size_t at) -> std::size_t {
+        if (s.substr(at).starts_with("unknown")) {
+            return 7;
+        }
+        return s.substr(at).starts_with("?") ? 1 : 0;
+    };
+    while (i < a.size() && k < b.size()) {
+        if (const auto w = wildcard(a, i); w != 0) {
+            i += w;
+            k = skip_term(b, k);
+        } else if (const auto x = wildcard(b, k); x != 0) {
+            k += x;
+            i = skip_term(a, i);
+        } else if (a[i] == b[k]) {
+            ++i;
+            ++k;
+        } else {
+            return false;
+        }
+    }
+    return i == a.size() && k == b.size();
+}
+
+TEST(TypesSolver, ShuffledConstraintOrderGivesTheSameResult) {
+    int exact = 0;
+    for (std::uint32_t seed = 1; seed <= 300; ++seed) {
+        const auto expected = solve_in_order(seed, 0);
+        for (std::uint32_t shuffle = 1; shuffle <= 8; ++shuffle) {
+            const auto got = solve_in_order(seed, shuffle);
+            if (!expected.errors && !got.errors) {
+                // No conflict: the most general solution, whatever the order.
+                ASSERT_EQ(got.types, expected.types) << "seed " << seed << ", shuffle " << shuffle;
+                ASSERT_EQ(got.partition, expected.partition) << "seed " << seed;
+                continue;
+            }
+            // A conflict breaks a cycle or a clash somewhere, and where it is
+            // broken (or whether an unknown absorbs it first) may move with the
+            // order; no order may contradict another.
+            for (std::size_t v = 0; v < got.types.size(); ++v) {
+                ASSERT_TRUE(compatible(got.types[v], expected.types[v]))
+                    << "seed " << seed << ", shuffle " << shuffle << ", var " << v << ": "
+                    << got.types[v] << " vs " << expected.types[v];
+            }
+        }
+        exact += expected.errors ? 0 : 1;
+    }
+    EXPECT_GT(exact, 60) << "too few conflict-free sets: the generator no longer tests exact order "
+                            "independence";
+}
+
+} // namespace

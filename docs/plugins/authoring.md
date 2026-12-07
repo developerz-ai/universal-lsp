@@ -277,8 +277,42 @@ grammar loading is not supported yet. Until it is, use a grammar the engine ship
 
 ## Tier 3
 
-Type rules are not in the schema yet (plan 101 slice 20). Unknown keys are refused,
-so a plugin cannot declare them early by accident.
+`types` gives a language typed hover, inlay hints and Tier 3 receiver typing
+(`x.m()` resolved certain when `x`'s type is proven). It is one row per node
+type, each with a `role` and the field names where its parts are
+([schema](schema.md#types)); the engine's constraint generator reads the tree
+through them, and anything no row describes is unknown — never guessed.
+
+```lua
+types = {
+  style = "lua",                       -- how hovers spell types
+  nullish = { "nil" },
+  metatables = { { call = "setmetatable", argument = 2 } },
+  nodes = {
+    { node = "number", role = "literal", type = "number" },
+    { node = "identifier", role = "identifier" },
+    { node = "assignment_statement", role = "binding", names = "variable_list",
+      values = "expression_list", assign = true, local_under = "variable_declaration" },
+    { node = "dot_index_expression", role = "member", object = "table", property = "field" },
+    { node = "function_call", role = "call", callee = "name", arguments = "arguments" },
+    { node = "for_generic_clause", role = "declares", names = "variable_list" },
+    -- ...
+  },
+},
+```
+
+Rules of thumb:
+
+- **Every binding form needs a row**, or a `declares` row that names its names
+  with no type. A binding the rules miss would read as an outer variable of the
+  same spelling — a confidently wrong type.
+- Only `operator` rows may share a node type (one row per result type).
+- An annotation `form` says how to read a type node: `wrapper`, `primitive`,
+  `named`, `generic`, `array`, `union`, `literal`. Type parameters in scope are
+  unknown in this first pass, as are `opaque` names (`any`).
+- `plugins/lua/plugin.lua` is the worked example; TypeScript's rows are built
+  in (`analysis/src/types/rules_typescript.cpp`) until its plugin lands. The
+  golden dumps under `tests/analysis/types/fixtures/` show what each produces.
 
 ## Testing a plugin
 

@@ -47,6 +47,7 @@ public:
         detail::register_hierarchy(service_, dispatcher);
         detail::register_assist(service_, dispatcher);
         detail::register_links(service_, dispatcher);
+        detail::register_types(service_, dispatcher);
         detail::register_extensions(service_, dispatcher);
     }
 
@@ -63,6 +64,7 @@ public:
             detail::advertise_hierarchy(out, capabilities);
             detail::advertise_assist(out, capabilities);
             detail::advertise_links(out, capabilities);
+            detail::advertise_types(out, capabilities);
         }
         detail::advertise_extensions(out, capabilities);
     }

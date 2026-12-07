@@ -98,4 +98,60 @@ return {
   string_literals = {
     { kind = "env_var", calls = { "os.getenv" } },
   },
+
+  -- Tier 3: one row per node type (docs/plugins/authoring.md). Tables are
+  -- records by identity; `setmetatable(t, Class)` makes a Class instance whose
+  -- shared members are Class's fields. Anything unlisted is unknown.
+  types = {
+    style = "lua",
+    nullish = { "nil" },
+    metatables = { { call = "setmetatable", argument = 2 } },
+    nodes = {
+      { node = "number", role = "literal", type = "number" },
+      { node = "string", role = "literal", type = "string" },
+      { node = "true", role = "literal", type = "boolean" },
+      { node = "false", role = "literal", type = "boolean" },
+      { node = "nil", role = "literal", type = "nil" },
+      { node = "identifier", role = "identifier" },
+      {
+        node = "assignment_statement",
+        role = "binding",
+        names = "variable_list",
+        values = "expression_list",
+        assign = true,
+        local_under = "variable_declaration",
+      },
+      { node = "function_declaration", role = "function", name = "name", parameters = "parameters", body = "body" },
+      { node = "function_definition", role = "function", parameters = "parameters", body = "body" },
+      { node = "dot_index_expression", role = "member", object = "table", property = "field" },
+      { node = "method_index_expression", role = "member", object = "table", property = "method", method = true },
+      { node = "function_call", role = "call", callee = "name", arguments = "arguments" },
+      { node = "table_constructor", role = "table", field = "field", key = "name", value = "value" },
+      {
+        node = "binary_expression",
+        role = "operator",
+        field = "operator",
+        operators = { "+", "-", "*", "/", "//", "%", "^" },
+        type = "number",
+      },
+      { node = "binary_expression", role = "operator", field = "operator", operators = { ".." }, type = "string" },
+      {
+        node = "binary_expression",
+        role = "operator",
+        field = "operator",
+        operators = { "==", "~=", "<", ">", "<=", ">=" },
+        type = "boolean",
+      },
+      { node = "unary_expression", role = "operator", field = "operator", operators = { "not" }, type = "boolean" },
+      { node = "unary_expression", role = "operator", field = "operator", operators = { "#", "-" }, type = "number" },
+      { node = "return_statement", role = "return" },
+      { node = "parenthesized_expression", role = "transparent" },
+      { node = "expression_list", role = "transparent" },
+      { node = "block", role = "scope" },
+      { node = "for_statement", role = "scope" },
+      { node = "variable_declaration", role = "declares", names = "variable_list" },
+      { node = "for_generic_clause", role = "declares", names = "variable_list" },
+      { node = "for_numeric_clause", role = "declares", name = "name" },
+    },
+  },
 }

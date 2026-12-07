@@ -6,9 +6,12 @@
 
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/graph/vocabulary.hpp"
+#include "analysis/types/infer.hpp"
 #include "lsp/service.hpp"
 
 #include <cstdint>
+#include <memory>
+#include <stop_token>
 #include <string>
 #include <vector>
 
@@ -38,6 +41,17 @@ void advertise_hierarchy(rpc::MutDoc& out, rpc::MutVal capabilities);
 // assist.cpp: hover, signatureHelp, completion.
 void register_assist(Service& service, rpc::Dispatcher& dispatcher);
 void advertise_assist(rpc::MutDoc& out, rpc::MutVal capabilities);
+
+// types.cpp: inlayHint, and the Tier 3 part of hover.
+void register_types(Service& service, rpc::Dispatcher& dispatcher);
+void advertise_types(rpc::MutDoc& out, rpc::MutVal capabilities);
+/// The document's Tier 3 types; null for a language without type rules.
+/// Throws `Cancelled` when `stop` fires.
+std::unique_ptr<analysis::types::FileTypes> infer_types(const DocView& view,
+                                                        const std::stop_token& stop);
+/// A hover section: the type, then the constraints that explain it.
+std::string type_section(const analysis::types::TypeAt& at, std::string_view language,
+                         bool markdown);
 
 // links.cpp: documentLink, codeLens.
 void register_links(Service& service, rpc::Dispatcher& dispatcher);

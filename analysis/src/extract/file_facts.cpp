@@ -3,6 +3,7 @@
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/locals.hpp"
 #include "analysis/parse/parser_pool.hpp"
+#include "analysis/types/annotate.hpp"
 #include "collector.hpp"
 
 #include <optional>
@@ -94,6 +95,15 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     FileFacts facts = std::move(collector).finalize(std::string(language.id()));
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    // Tier 3, for a language with type rules: receiver and definition types.
+    if (const auto* rules = types::builtin_type_rules(language.id())) {
+        const auto inferred = types::infer(*rules, root, bytes,
+                                           {.budget = types::kDefaultBudget, .stop = context.stop});
+        if (context.stop.stop_requested()) {
+            return core::fail(cancelled());
+        }
+        types::annotate(*inferred, facts);
+    }
     return facts;
 }
 
@@ -124,8 +134,9 @@ std::size_t FileFacts::memory_bytes() const noexcept {
     return language.capacity() + strings.capacity() + v(defs.kind) + v(defs.name) +
            v(defs.qualified_name) + v(defs.range) + v(defs.name_range) + v(defs.signature) +
            v(defs.doc) + v(defs.visibility) + v(defs.modifiers) + v(defs.parent) + v(defs.ordinal) +
-           v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) + v(refs.receiver) +
-           v(refs.receiver_is_path) + v(imports.spec) + v(imports.range) + v(imports.first_bound) +
+           v(defs.type) + v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) +
+           v(refs.receiver) + v(refs.receiver_is_path) + v(refs.receiver_type) +
+           v(refs.receiver_via) + v(imports.spec) + v(imports.range) + v(imports.first_bound) +
            v(imports.bound_count) + v(imports.bound_names) + v(literals.label) + v(literals.value) +
            v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
            v(bindings.name) + v(bindings.type) + v(bindings.scope);

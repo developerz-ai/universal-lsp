@@ -53,6 +53,9 @@ struct ResolveStats {
     std::uint64_t external = 0;
     /// Candidate definitions inspected, the linear-time guard's counter.
     std::uint64_t candidates_examined = 0;
+    /// Member references resolved certain through a Tier 3 receiver type
+    /// (cumulative, like candidates_examined).
+    std::uint64_t typed_receivers = 0;
 };
 
 } // namespace ulsp::analysis::resolve

@@ -26,6 +26,7 @@ add_library(ulsp_engine
     src/plugin/registry.cpp
     src/plugin/sandbox.cpp
     src/plugin/schema.cpp
+    src/plugin/schema_rows.cpp
     src/rpc/dispatcher.cpp
     src/rpc/envelope.cpp
     src/rpc/json.cpp
@@ -142,6 +143,7 @@ add_library(ulsp_index
     src/lsp/semantic_tokens.cpp
     src/lsp/service.cpp
     src/lsp/syntax.cpp
+    src/lsp/types.cpp
     src/lsp/wire.cpp
     src/mcp/code_tools.cpp
     src/mcp/index_host.cpp

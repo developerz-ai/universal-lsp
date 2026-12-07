@@ -11,7 +11,9 @@
  *                a header changed that no subsystem owns.
  *   a subsystem  anything but a translation unit changed inside a subsystem: a
  *   + dependents header, public or private, or a non-C++ file. The one-way
- *                dependency graph in affected.ts bounds the reach.
+ *                dependency graph in affected.ts bounds the reach. A linted
+ *                file no subsystem owns rides along: nothing bounds what it
+ *                includes.
  *
  * Only a changed translation unit narrows to itself: nothing includes one.
  *
@@ -32,20 +34,10 @@ const HEADER = /\.(?:h|hpp|inc|ipp)$/;
 /** The one kind of file nothing includes. */
 const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
 const vendored = (path: string) => path.includes('third_party/');
-/**
- * graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp: they
- * #error when included alone, and HeaderFilterRegex lints them through it.
- */
-const hppFragment = (path: string) => /^graph-lite\/include\/graph-lite\/.*\.hpp$/.test(path);
 
-/** What clang-tidy lints: the C++ the project owns — no tests, nothing vendored, no fragments. */
+/** What clang-tidy lints: the C++ the project owns — no tests, nothing vendored. */
 export const lintSources = (paths: string[]) =>
-  paths
-    .filter(
-      (p) =>
-        /\.(?:cpp|h|hpp)$/.test(p) && !p.startsWith('tests/') && !vendored(p) && !hppFragment(p),
-    )
-    .sort();
+  paths.filter((p) => /\.(?:cpp|h|hpp)$/.test(p) && !p.startsWith('tests/') && !vendored(p)).sort();
 
 export interface TidyScope {
   /** True when the whole lint set was selected because the change could reach anything. */
@@ -76,8 +68,12 @@ export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
   const wide = changed.filter((file) => !TRANSLATION_UNIT.test(file));
   const subsystems = computeAffected(wide).subsystems;
 
+  const reached = (file: string) => {
+    const owners = computeAffected([file]).subsystems;
+    return owners.length === 0 || subsystems.some((s) => file.startsWith(`${s}/`));
+  };
   const files = all.filter(
-    (file) => changed.includes(file) || subsystems.some((s) => file.startsWith(`${s}/`)),
+    (file) => changed.includes(file) || (subsystems.length > 0 && reached(file)),
   );
   const widened = subsystems.length ? `, widened to ${subsystems.join(', ')}` : '';
   return {

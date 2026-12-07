@@ -155,45 +155,6 @@ TEST(StoreBounds, OverlayRecordsOnlyForTouchedNodes) {
     EXPECT_LT(after - before, 4096u) << "the overlay grew with the node count";
 }
 
-// A small batch onto a large compacted graph prepares records for the nodes it
-// touches — endpoints of its edges, a removed node and its neighbours — and no
-// others, and every degree it adjusts reads back exactly.
-TEST(StoreBounds, BatchRecordsOnlyForTouchedNodes) {
-    Ids nodes;
-    GraphPtr g = compacted_nodes(100000, nodes);
-    const graph_lite_id spoke = add_edge(g.get(), nodes[1], nodes[2]);
-    g->compact(); // the spoke lands in the base: no record left
-    ASSERT_EQ(g->store.delta().record_count(), 0u);
-
-    graph_lite_id first_node = 0;
-    graph_lite_id first_edge = 0;
-    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), 1, &first_node), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_reserve_edge_ids(g.get(), 2, &first_edge), GRAPH_LITE_OK);
-    graph_lite_batch* batch = nullptr;
-    ASSERT_EQ(graph_lite_batch_create(&batch), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_batch_add_node(batch, first_node, 0), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_batch_add_edge(batch, first_edge, nodes[10], first_node, 0),
-              GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_batch_add_edge(batch, first_edge + 1, first_node, nodes[2], 0),
-              GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_batch_remove_node(batch, nodes[1]), GRAPH_LITE_OK); // kills the spoke
-    ASSERT_EQ(graph_lite_batch_apply(g.get(), batch, nullptr), GRAPH_LITE_OK);
-    graph_lite_batch_destroy(batch);
-
-    // nodes[1], nodes[2], nodes[10] and the fresh node: four records.
-    EXPECT_EQ(g->store.delta().record_count(), 4u);
-    EXPECT_FALSE(g->store.delta().dense());
-    EXPECT_EQ(graph_lite_edge_info(g.get(), spoke, nullptr, nullptr, nullptr),
-              GRAPH_LITE_ERR_NOT_FOUND);
-    uint64_t degree = 9;
-    ASSERT_EQ(graph_lite_node_in_degree(g.get(), nodes[2], &degree), GRAPH_LITE_OK);
-    EXPECT_EQ(degree, 1u); // the spoke died, the fresh edge arrived
-    ASSERT_EQ(graph_lite_node_out_degree(g.get(), first_node, &degree), GRAPH_LITE_OK);
-    EXPECT_EQ(degree, 1u);
-    ASSERT_EQ(graph_lite_node_out_degree(g.get(), nodes[10], &degree), GRAPH_LITE_OK);
-    EXPECT_EQ(degree, 1u);
-}
-
 // Removing an edge of a big compacted hub leaves every other node's degree a
 // slice length: no record, nothing to scan. The hub's own degree is its slice
 // length plus one adjustment.

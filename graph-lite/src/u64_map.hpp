@@ -15,16 +15,9 @@
 // and 0 means empty. A value of UINT64_MAX is therefore unrepresentable — the
 // callers store codes and indices far below.
 //
-// insert() and reserve() are the only calls that allocate, and both keep the
-// strong guarantee: on a throw the map is unchanged. erase() shifts later
-// entries back (no tombstones), so it cannot fail and never lengthens a probe.
-//
-// insert_reserved() is the no-fail insert for two-phase commits (a batch
-// reserves, then commits without allocating). It lands within kMaxReach when
-// it can; when it cannot, it takes the next free slot — load stays at most 1/2,
-// so one exists — and reach() grows past kMaxReach. Lookups stay correct,
-// bounded by reach(), and the next insert() rebuilds under a fresh seed, which
-// restores the bound before it can compound.
+// insert() is the only call that allocates, and it keeps the strong guarantee:
+// on a throw the map is unchanged. erase() shifts later entries back (no
+// tombstones), so it cannot fail and never lengthens a probe.
 #ifndef GRAPH_LITE_U64_MAP_HPP
 #define GRAPH_LITE_U64_MAP_HPP
 
@@ -65,13 +58,6 @@ public:
 
     // The key must be absent. Strong guarantee.
     void insert(uint64_t key, uint64_t value);
-
-    // Room for `extra` more keys: afterwards that many insert_reserved() calls
-    // cannot fail. Strong guarantee.
-    void reserve(size_t extra);
-
-    // The key must be absent and reserve() must have made room. Cannot fail.
-    void insert_reserved(uint64_t key, uint64_t value) noexcept;
 
     // Rewrite the value of a present key. Cannot fail.
     void assign(uint64_t key, uint64_t value) noexcept {
@@ -136,9 +122,8 @@ private:
     // Place into slots under seed within kMaxReach; false if it cannot.
     static bool place(std::vector<Slot>& slots, uint64_t seed, Slot slot, uint32_t& reach) noexcept;
 
-    // Rebuild holding every key plus extra (when not null), at capacity or
-    // larger. Strong.
-    void rebuild(size_t capacity, const Slot* extra, bool reseed);
+    // Rebuild holding every key plus extra, at capacity or larger. Strong.
+    void rebuild(size_t capacity, Slot extra, bool reseed);
 
     std::vector<Slot> slots_;
     size_t used_ = 0;

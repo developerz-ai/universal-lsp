@@ -40,15 +40,10 @@ const Column* PropertyStore::column(unsigned kind, const char* key) const noexce
 
 void PropertyStore::set(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key,
                         Cell cell, const char* text) {
-    const uint32_t id = layout_.keys.intern(key); // before the string: nothing to undo
-    if (cell.kind == GRAPH_LITE_VALUE_STRING)
-        cell.payload = strings_.acquire(text);
-    set_acquired(kind, owner, owner_slots, id, cell);
-}
-
-void PropertyStore::set_acquired(unsigned kind, uint32_t owner, uint32_t owner_slots, uint32_t id,
-                                 Cell cell) {
+    const uint32_t id = layout_.keys.intern(key);
     const bool string = cell.kind == GRAPH_LITE_VALUE_STRING;
+    if (string)
+        cell.payload = strings_.acquire(text);
     Cell old;
     try {
         std::vector<Column>& columns = layout_.columns[kind];
@@ -64,40 +59,10 @@ void PropertyStore::set_acquired(unsigned kind, uint32_t owner, uint32_t owner_s
         columns[id].set(owner, cell, owner_slots, &old);
     } catch (...) {
         if (string)
-            strings_.release(cell.payload); // the reference handed over
+            strings_.release(cell.payload); // undo the one reference taken above
         throw;
     }
     set_bit(layout_.carriers[kind], owner);
-    if (old.kind == kNoKind)
-        ++layout_.cells;
-    else if (old.kind == GRAPH_LITE_VALUE_STRING)
-        strings_.release(old.payload);
-    ++churn_;
-}
-
-uint32_t PropertyStore::prepare_key(unsigned kind, const char* key, uint64_t count,
-                                    uint32_t owner_slots) {
-    const uint32_t id = layout_.keys.intern(key);
-    std::vector<Column>& columns = layout_.columns[kind];
-    if (id >= columns.size()) {
-        reserve_for(columns, static_cast<size_t>(id) + 1);
-        columns.resize(static_cast<size_t>(id) + 1); // reserved: cannot throw
-    }
-    std::vector<uint64_t>& carriers = layout_.carriers[kind];
-    const size_t words = (static_cast<size_t>(owner_slots) + 63) / 64;
-    if (carriers.size() < words) {
-        reserve_for(carriers, words);
-        carriers.resize(words, 0); // reserved: cannot throw
-    }
-    columns[id].prepare(count, owner_slots);
-    return id;
-}
-
-void PropertyStore::set_prepared(unsigned kind, uint32_t key_id, uint32_t owner,
-                                 Cell cell) noexcept {
-    Cell old;
-    layout_.columns[kind][key_id].set_prepared(owner, cell, &old);
-    set_bit(layout_.carriers[kind], owner); // prepare_key sized the carriers
     if (old.kind == kNoKind)
         ++layout_.cells;
     else if (old.kind == GRAPH_LITE_VALUE_STRING)

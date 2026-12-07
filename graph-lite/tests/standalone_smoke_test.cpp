@@ -128,8 +128,8 @@ int main() {
     check(graph_lite_node_count(g) == 2, "node count is 2 after removal");
     check(graph_lite_edge_count(g) == 0, "edge count is 0 after cascaded removal");
 
-    // --- v2 persistence through the C ABI ---------------------------------
-    check(graph_lite_format_version() == 2, "v2 format version is pinned");
+    // --- v1 persistence through the C ABI ---------------------------------
+    check(graph_lite_format_version() == 1, "v1 format version is pinned");
     TempDirectory temp;
     const std::string file_path = (temp.path / "graph.bin").string();
     const char* file = file_path.c_str();

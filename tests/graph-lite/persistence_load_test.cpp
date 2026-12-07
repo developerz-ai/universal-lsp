@@ -1,362 +1,302 @@
-// Format v2 load refusals. Integrity first (bit flips land on the damaged
-// byte or the start of its 64 KiB block), then structure: files crafted with
-// persistence_image.h carry valid checksums, so they reach the checks that
-// stand between a well-hashed file and an out-of-range index.
 #include "graph-lite.h"
 
 #include "model_test_support.h"
-#include "persistence_image.h"
-#include "persistence_temp_file.h"
 
 #include <gtest/gtest.h>
 
-#include <cstdint>
 #include <filesystem>
-#include <functional>
+#include <fstream>
+#include <iterator>
+#include <random>
+#include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#include <winioctl.h>
+#elif defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#endif
+
 namespace {
-using v2::Bytes;
-
-// Four nodes over three tags, six edges in both directions, every value kind.
-GraphPtr sample() {
-    GraphPtr g = make_graph();
-    const auto a = add_node(g.get(), 1), b = add_node(g.get(), 2);
-    const auto c = add_node(g.get(), 1), d = add_node(g.get(), 3);
-    const auto first = add_edge(g.get(), a, b, 10);
-    add_edge(g.get(), b, c, 10);
-    add_edge(g.get(), a, c, 11);
-    add_edge(g.get(), c, a, 10);
-    add_edge(g.get(), d, d, 12);
-    add_edge(g.get(), b, a, 11);
-    EXPECT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, a, "name", "alpha"), GRAPH_LITE_OK);
-    EXPECT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, a, "z", 1), GRAPH_LITE_OK);
-    EXPECT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, b, "n", 5), GRAPH_LITE_OK);
-    EXPECT_EQ(graph_lite_set_bool(g.get(), GRAPH_LITE_NODE, c, "flag", 1), GRAPH_LITE_OK);
-    EXPECT_EQ(graph_lite_set_double(g.get(), GRAPH_LITE_EDGE, first, "w", 0.5), GRAPH_LITE_OK);
-    return g;
+std::vector<unsigned char> read_file(const std::string& path) {
+    std::ifstream in(path, std::ios::binary);
+    EXPECT_TRUE(in.good());
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-Bytes saved(const graph_lite_graph* graph) {
-    TempFile file("saved.bin");
-    EXPECT_EQ(graph_lite_save(graph, file.path.c_str(), nullptr), GRAPH_LITE_OK);
-    return v2::read_file(file.path);
+void write_file(const std::string& path, const std::vector<unsigned char>& bytes) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    ASSERT_TRUE(out.good());
+    out.write(reinterpret_cast<const char*>(bytes.data()),
+              static_cast<std::streamsize>(bytes.size()));
 }
 
-struct Result {
-    graph_lite_status status;
-    uint64_t offset;
-    GraphPtr graph;
+void make_sparse(const std::string& path, uint64_t size) {
+#ifdef _WIN32
+    HANDLE handle = CreateFileA(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(handle, INVALID_HANDLE_VALUE);
+    DWORD returned = 0;
+    const BOOL ok =
+        DeviceIoControl(handle, FSCTL_SET_SPARSE, nullptr, 0, nullptr, 0, &returned, nullptr);
+    CloseHandle(handle);
+    ASSERT_TRUE(ok);
+#endif
+    std::filesystem::resize_file(path, size);
+}
+
+std::string fixture_path() {
+    return std::string(GRAPH_LITE_FIXTURE_DIR) + "/persistence_v1.bin";
+}
+
+struct TempFile {
+    explicit TempFile(const char* name) {
+        for (unsigned i = 0; i < 128; ++i) {
+            auto candidate = std::filesystem::temp_directory_path() /
+                             ("gl_sparse_" + std::to_string(std::random_device{}()));
+            if (std::filesystem::create_directory(candidate)) {
+                directory = candidate;
+                break;
+            }
+        }
+        if (directory.empty())
+            throw std::runtime_error("cannot create test directory");
+        path = (directory / name).string();
+    }
+
+    ~TempFile() { std::filesystem::remove_all(directory); }
+
+    std::filesystem::path directory;
+    std::string path;
 };
-
-Result load(const Bytes& bytes) {
-    TempFile file("load.bin");
-    v2::write_file(file.path, bytes);
-    graph_lite_graph* raw = nullptr;
-    uint64_t offset = 0;
-    const graph_lite_status status = graph_lite_load(file.path.c_str(), &raw, &offset);
-    if (status != GRAPH_LITE_OK) {
-        EXPECT_EQ(raw, nullptr) << "a refused load must not publish a graph";
-    }
-    return {status, offset, GraphPtr(raw)};
-}
-
-void expect_corrupt(const Bytes& bytes, uint64_t offset) {
-    const Result result = load(bytes);
-    EXPECT_EQ(result.status, GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(result.offset, offset);
-}
-
-// Re-seal the table and header hashes after editing a row or header field.
-void reseal(Bytes& bytes) {
-    const uint32_t rows = v2::get32(&bytes[12]);
-    v2::put64(&bytes[48], XXH3_64bits(&bytes[64], 64 * size_t{rows}));
-    v2::put64(&bytes[56], XXH3_64bits(bytes.data(), 56));
-}
-
-// The offset a single damaged byte must be reported at: its own offset for
-// fields checked before any hash (magic, padding), else the start of the
-// smallest hashed region that holds it.
-uint64_t expected_offset(const Bytes& file, uint64_t byte) {
-    if (byte < 8)
-        return byte;
-    if (byte < 64)
-        return 0;
-    const uint32_t rows = v2::get32(&file[12]);
-    if (byte < 64 + 64 * uint64_t{rows})
-        return 64;
-    for (uint32_t i = 0; i < rows; ++i) {
-        const unsigned char* r = &file[64 + 64 * size_t{i}];
-        const uint64_t offset = v2::get64(r + 8), length = v2::get64(r + 16);
-        if (byte >= offset && byte < offset + length)
-            return v2::get32(r) == v2::kBlocks
-                       ? offset
-                       : offset + (byte - offset) / v2::kBlockBytes * v2::kBlockBytes;
-    }
-    return byte; // padding
-}
-
-// The format lets records share one string offset (our writer never does).
-// A loader may read such a string once, but every cell still owns its own
-// reference: dropping one value leaves the others intact.
-TEST(GraphLitePersistenceV2, SharedStringOffsetsKeepOwnReferences) {
-    GraphPtr g = make_graph();
-    const auto a = add_node(g.get()), b = add_node(g.get());
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, a, "name", "shared"), GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, b, "name", "other"), GRAPH_LITE_OK);
-    v2::Image image = v2::parse(saved(g.get()));
-    v2::Section& records = image.at(v2::kProperties);
-    records.set64(4 + 1, records.u64(1)); // record 1's value -> record 0's string
-    Result result = load(v2::build(image));
-    ASSERT_EQ(result.status, GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_remove_property(result.graph.get(), GRAPH_LITE_NODE, a, "name"),
-              GRAPH_LITE_OK);
-    char text[16] = {};
-    size_t length = 0;
-    ASSERT_EQ(graph_lite_get_string(result.graph.get(), GRAPH_LITE_NODE, b, "name", text,
-                                    sizeof(text), &length),
-              GRAPH_LITE_OK);
-    EXPECT_STREQ(text, "shared");
-}
-
 } // namespace
 
-TEST(GraphLitePersistenceV2, BitFlipSweepNamesTheDamagedRegion) {
-    const Bytes original = saved(sample().get());
-    for (size_t byte = 0; byte < original.size(); ++byte) {
-        SCOPED_TRACE(byte);
-        Bytes damaged = original;
-        damaged[byte] ^= 0x01;
-        const Result result = load(damaged);
-        if (byte == 8 || byte == 9) {
-            EXPECT_EQ(result.status, GRAPH_LITE_ERR_VERSION_MISMATCH);
-            EXPECT_EQ(result.offset, 8u);
-            continue;
-        }
-        EXPECT_EQ(result.status, GRAPH_LITE_ERR_CORRUPT);
-        EXPECT_EQ(result.offset, expected_offset(original, byte));
+TEST(GraphLitePersistence, RefusesSparseOversizedNewerFileBeforeReadingBody) {
+    TempFile file("large-newer.bin");
+    auto bytes = read_file(fixture_path());
+    bytes.resize(64);
+    for (int version : {2, 3}) {
+        bytes[8] = static_cast<unsigned char>(version);
+        write_file(file.path, bytes);
+        make_sparse(file.path, uint64_t{1} << 40);
+        graph_lite_graph* raw = reinterpret_cast<graph_lite_graph*>(1);
+        uint64_t offset = 0;
+        EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset),
+                  GRAPH_LITE_ERR_VERSION_MISMATCH);
+        EXPECT_EQ(raw, nullptr);
+        EXPECT_EQ(offset, 8u);
     }
 }
 
-TEST(GraphLitePersistenceV2, DamageDeepInALargeSectionNamesItsBlock) {
-    GraphPtr graph = sample();
-    const std::string value(300 * 1024, 'v');
-    ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, 4, "big", value.c_str()),
-              GRAPH_LITE_OK);
-    Bytes bytes = saved(graph.get());
-    const uint64_t strings = v2::offset_of(bytes, v2::kStrings);
-    bytes[strings + 200000] ^= 0x40;
-    expect_corrupt(bytes, strings + 3 * v2::kBlockBytes);
-}
-
-TEST(GraphLitePersistenceV2, EmptyMissingAndNonRegularFilesAreRefused) {
-    expect_corrupt({}, 0);
-    graph_lite_graph* raw = nullptr;
-    uint64_t offset = 7;
-    TempFile file("absent.bin");
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_IO);
-    EXPECT_EQ(graph_lite_load(file.directory.string().c_str(), &raw, &offset), GRAPH_LITE_ERR_IO);
-    EXPECT_EQ(raw, nullptr);
-}
-
-TEST(GraphLitePersistenceV2, UnknownOptionalSectionIsVerifiedThenSkipped) {
-    GraphPtr source = sample();
-    v2::Image image = v2::parse(saved(source.get()));
-    image.sections.insert(image.sections.begin() + 3,
-                          v2::Section{4242, 0, 4, Bytes(4 * 1000, 0xAB)});
-    Bytes bytes = v2::build(image);
-    Result result = load(bytes);
-    ASSERT_EQ(result.status, GRAPH_LITE_OK);
-    EXPECT_EQ(saved(result.graph.get()), saved(source.get())) << "skipped, not carried";
-    // Skipped is not unverified.
-    bytes[v2::offset_of(bytes, 4242) + 10] ^= 1;
-    expect_corrupt(bytes, v2::offset_of(bytes, 4242));
-}
-
-TEST(GraphLitePersistenceV2, UnknownRequiredSectionNeedsANewerReader) {
-    v2::Image image = v2::parse(saved(sample().get()));
-    image.sections.insert(image.sections.begin(), v2::Section{4242, 1, 1, Bytes(5, 1)});
-    const Bytes bytes = v2::build(image);
-    const Result result = load(bytes);
-    EXPECT_EQ(result.status, GRAPH_LITE_ERR_VERSION_MISMATCH);
-    EXPECT_EQ(result.offset, v2::row_of(bytes, 4242));
-}
-
-// Each mutation keeps every checksum valid; the offset names the element.
-TEST(GraphLitePersistenceV2, StructuralDamageIsRefusedAtTheElement) {
-    const Bytes original = saved(sample().get());
-
-    struct Case {
-        const char* name;
-        std::function<void(v2::Image&)> mutate;
-        std::function<uint64_t(const Bytes&)> offset;
-    };
-
-    const auto at = [](uint32_t kind, uint64_t delta) {
-        return [=](const Bytes& file) { return v2::offset_of(file, kind) + delta; };
-    };
-    const auto row = [](uint32_t kind, uint64_t delta) {
-        return [=](const Bytes& file) { return v2::row_of(file, kind) + delta; };
-    };
-    const auto set64 = [](uint32_t kind, size_t i, uint64_t value) {
-        return [=](v2::Image& image) { image.at(kind).set64(i, value); };
-    };
-    const auto set32 = [](uint32_t kind, size_t i, uint32_t value) {
-        return [=](v2::Image& image) { image.at(kind).set32(i, value); };
-    };
-    const auto property_byte = [](size_t record, size_t field, unsigned char value) {
-        return [=](v2::Image& image) {
-            image.at(v2::kProperties).bytes.at(32 * record + field) = value;
-        };
-    };
-    const std::vector<Case> cases = {
-        {"zero node id", set64(v2::kNodeIds, 0, 0), at(v2::kNodeIds, 0)},
-        {"descending node ids", set64(v2::kNodeIds, 1, 1), at(v2::kNodeIds, 8)},
-        {"descending edge ids", set64(v2::kEdgeIds, 2, 2), at(v2::kEdgeIds, 16)},
-        {"next node id not above the ids", [](v2::Image& i) { i.next_node = 4; },
-         [](const Bytes&) { return uint64_t{24}; }},
-        {"next edge id not above the ids", [](v2::Image& i) { i.next_edge = 6; },
-         [](const Bytes&) { return uint64_t{32}; }},
-        {"edge endpoint out of range", set32(v2::kEdgeFrom, 1, 4), at(v2::kEdgeFrom, 4)},
-        {"node tag code out of range", set32(v2::kNodeTags, 2, 3), at(v2::kNodeTags, 8)},
-        {"edge tag code out of range", set32(v2::kEdgeTags, 0, 3), at(v2::kEdgeTags, 0)},
-        // Codes 0,1,0,2 renumbered 0,2,0,1: the same graph under another
-        // numbering would save back differently, so it is not canonical.
-        {"node tag codes not in first-use order",
-         [](v2::Image& i) {
-             i.at(v2::kNodeTags).set32(1, 2);
-             i.at(v2::kNodeTags).set32(3, 1);
-         },
-         at(v2::kNodeTags, 4)},
-        {"offsets not starting at zero", set64(v2::kOutOff, 0, 1), at(v2::kOutOff, 0)},
-        {"offsets decreasing", set64(v2::kInOff, 1, 9), at(v2::kInOff, 8)},
-        {"slice holds another node's edge", set32(v2::kOutEdge, 0, 1), at(v2::kOutEdge, 0)},
-        {"neighbor disagrees with the edge", set32(v2::kInNbr, 0, 3), at(v2::kInNbr, 0)},
-        {"posting member under the wrong tag", set32(v2::kNodePostingMembers, 0, 1),
-         at(v2::kNodePostingMembers, 0)},
-        {"posting offsets not ending at the count", set64(v2::kEdgePostingOff, 3, 5),
-         at(v2::kEdgePostingOff, 24)},
-        {"repeated tag value", set64(v2::kNodeTagValues, 1, 1), at(v2::kNodeTagValues, 8)},
-        {"count disagrees with the node count",
-         [](v2::Image& i) { i.at(v2::kNodeTags).bytes.resize(12); }, row(v2::kNodeTags, 32)},
-        {"missing known section",
-         [](v2::Image& i) {
-             std::erase_if(i.sections, [](auto& s) { return s.kind == v2::kInOff; });
-         },
-         [](const Bytes&) { return uint64_t{64}; }},
-        {"owner kind out of range", property_byte(0, 24, 2), at(v2::kProperties, 24)},
-        {"value kind out of range", property_byte(0, 25, 4), at(v2::kProperties, 25)},
-        {"nonzero record padding", property_byte(0, 31, 1), at(v2::kProperties, 31)},
-        {"key offset past the strings", property_byte(0, 16 + 7, 1), at(v2::kProperties, 16)},
-        {"string value offset inside a string",
-         [](v2::Image& i) {
-             v2::Section& records = i.at(v2::kProperties);
-             records.set64(1, records.u64(1) + 1); // record 0's value ("alpha"), one byte in
-         },
-         at(v2::kProperties, 8)},
-        {"key offset inside a string",
-         [](v2::Image& i) {
-             v2::Section& records = i.at(v2::kProperties);
-             records.set64(2, records.u64(2) + 1); // record 0's key, one byte in
-         },
-         at(v2::kProperties, 16)},
-        {"unterminated last string", [](v2::Image& i) { i.at(v2::kStrings).bytes.back() = 'x'; },
-         at(v2::kProperties, 32 * 4 + 16)},
-        {"boolean other than 0 or 1", property_byte(3, 8, 2), at(v2::kProperties, 32 * 3 + 8)},
-        {"owner that does not exist", property_byte(0, 0, 9), at(v2::kProperties, 0)},
-        {"records out of order", property_byte(1, 0, 2), at(v2::kProperties, 32 * 2)},
-    };
-    for (const Case& c : cases) {
-        SCOPED_TRACE(c.name);
-        v2::Image image = v2::parse(original);
-        c.mutate(image);
-        const Bytes bytes = v2::build(image);
-        expect_corrupt(bytes, c.offset(bytes));
-    }
-}
-
-TEST(GraphLitePersistenceV2, LayoutDamageBehindValidHashesIsRefused) {
-    const Bytes original = saved(sample().get());
-    const auto edit = [&](const std::function<void(Bytes&)>& fn, uint64_t offset) {
-        Bytes bytes = original;
-        fn(bytes);
-        reseal(bytes);
-        expect_corrupt(bytes, offset);
-    };
-    edit([](Bytes& b) { b[10] = 1; }, 10);
-    edit([](Bytes& b) { b[44] = 1; }, 40);
-    edit([](Bytes& b) { v2::put32(&b[12], 0); }, 12);
-    const uint64_t row = v2::row_of(original, v2::kEdgeIds);
-    edit([&](Bytes& b) { b[row + 4] = 3; }, row + 4);   // unknown flag bit
-    edit([&](Bytes& b) { b[row + 24] = 4; }, row + 24); // wrong element size
-    edit([&](Bytes& b) { b[row + 50] = 1; }, row + 50); // reserved row bytes
-    const auto bump = [](unsigned char& byte) { byte = static_cast<unsigned char>(byte + 8); };
-    edit([&](Bytes& b) { bump(b[row + 8]); }, row + 8);            // misplaced section
-    edit([&](Bytes& b) { bump(b[row + 16]); }, row + 16);          // length != count * size
-    edit([&](Bytes& b) { v2::put32(&b[row], v2::kBlocks); }, row); // block table not last
-    // Bytes after the block table, with a size field that agrees.
-    Bytes longer = original;
-    longer.resize(original.size() + 64, 0);
-    v2::put64(&longer[16], longer.size());
-    reseal(longer);
-    expect_corrupt(longer, original.size());
-    // Padding sits outside every hash, so it is checked byte by byte.
-    Bytes padded = original;
-    const uint64_t first = v2::offset_of(original, v2::kNodeIds);
-    const uint64_t end = first + v2::get64(&original[v2::row_of(original, v2::kNodeIds) + 16]);
-    ASSERT_LT(end, v2::offset_of(original, v2::kNodeTags));
-    padded[end] = 1;
-    expect_corrupt(padded, end);
-}
-
-TEST(GraphLitePersistenceV2, DeclaredSizeBeyondTheFileIsTruncation) {
-    Bytes bytes = saved(sample().get());
-    v2::put64(&bytes[16], bytes.size() + 1);
-    reseal(bytes);
-    expect_corrupt(bytes, bytes.size());
-}
-
-#if defined(__linux__)
-// A terabyte-sized sparse file is refused from its header and table alone.
-// A file others may write is copied, not mapped — but only once its fixed
-// header passes: a 2 TiB sparse file whose header declares 1 TiB is refused
-// as CORRUPT at the size field, without copying a byte past the header.
-TEST(GraphLitePersistenceV2, SharedFileIsJudgedByItsHeaderBeforeTheCopy) {
-    TempFile file("shared_sparse.bin");
-    Bytes header = saved(sample().get());
-    header.resize(64);
-    v2::put64(&header[16], uint64_t{1} << 40);
-    v2::put64(&header[56], XXH3_64bits(header.data(), 56));
-    v2::write_file(file.path, header);
-    std::filesystem::resize_file(file.path, uint64_t{1} << 41);
-    std::filesystem::permissions(file.path, std::filesystem::perms::others_write,
-                                 std::filesystem::perm_options::add);
-    graph_lite_graph* raw = nullptr;
-    uint64_t offset = 0;
-    EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, 16u); // the declared total size
-}
-
-TEST(GraphLitePersistenceV2, SparseOversizedFileIsRefusedBeforeItsBody) {
+TEST(GraphLitePersistence, RejectsSparseZeroFileWithoutReadingBody) {
     TempFile file("sparse.bin");
-    Bytes header = saved(sample().get());
-    header.resize(64);
-    constexpr uint64_t size = uint64_t{1} << 40;
-    v2::put64(&header[16], size);
-    v2::put64(&header[56], XXH3_64bits(header.data(), 56)); // header only: no table here
-    v2::write_file(file.path, header);
-    std::filesystem::resize_file(file.path, size);
-    // The caller's private file is mapped, not copied: only then is a refusal
-    // before the body also a refusal before reading it.
-    std::filesystem::permissions(file.path, std::filesystem::perms::owner_read |
-                                                std::filesystem::perms::owner_write);
+    write_file(file.path, {});
+    make_sparse(file.path, uint64_t{1} << 40);
     graph_lite_graph* raw = nullptr;
-    uint64_t offset = 0;
+    uint64_t offset = 999;
     EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
-    EXPECT_EQ(raw, nullptr);
-    EXPECT_EQ(offset, 64u); // the table hash, over zeros
+    EXPECT_EQ(offset, 0u);
+}
+
+TEST(GraphLitePersistence, RejectsInvalidFixedHeaderBeforeBody) {
+    TempFile file("invalid-header.bin");
+    auto bytes = read_file(fixture_path());
+    bytes.resize(64);
+    constexpr uint64_t size = 128 * 1024 * 1024;
+    for (size_t bad : {size_t{10}, size_t{11}, size_t{12}, size_t{13}, size_t{14}, size_t{15}}) {
+        auto header = bytes;
+        header[bad] = 0x80;
+        for (unsigned i = 0; i < 8; ++i) {
+            header[16 + i] = static_cast<unsigned char>(size >> (8 * i));
+            header[56 + i] = static_cast<unsigned char>((size - 120) >> (8 * i));
+            header[32 + i] = header[40 + i] = header[48 + i] = 0;
+        }
+        uint64_t hash = 14695981039346656037ULL;
+        for (size_t i = 0; i < 24; ++i)
+            hash = (hash ^ header[i]) * 1099511628211ULL;
+        for (unsigned i = 0; i < 8; ++i)
+            header[24 + i] = static_cast<unsigned char>(hash >> (8 * i));
+        write_file(file.path, header);
+        make_sparse(file.path, size);
+        graph_lite_graph* raw = nullptr;
+        uint64_t offset = 0;
+        EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);
+        EXPECT_EQ(offset, bad < 12 ? 10u : bad);
+        EXPECT_EQ(raw, nullptr);
+    }
+}
+
+TEST(GraphLitePersistence, NonemptySectionChecksumReportsFooterByte) {
+    TempFile file("checksum.bin");
+    const auto original = read_file(fixture_path());
+    ASSERT_GT(original.size(), 120u);
+    for (size_t section = 0; section < 4; ++section) {
+        for (size_t byte = 0; byte < 8; ++byte) {
+            auto bytes = original;
+            const size_t damaged = bytes.size() - 56 + 16 + 8 * section + byte;
+            bytes[damaged] ^= 1;
+            write_file(file.path, bytes);
+            uint64_t offset = 0;
+            graph_lite_graph* graph = nullptr;
+            EXPECT_EQ(graph_lite_load(file.path.c_str(), &graph, &offset), GRAPH_LITE_ERR_CORRUPT);
+            EXPECT_EQ(offset, damaged) << "section " << section << ", byte " << byte;
+            EXPECT_EQ(graph, nullptr);
+        }
+    }
+}
+
+TEST(GraphLitePersistence, FileChecksumReportsFooterByte) {
+    TempFile file("file-checksum.bin");
+    const auto original = read_file(fixture_path());
+    ASSERT_GT(original.size(), 120u);
+    for (size_t byte = 0; byte < 8; ++byte) {
+        auto bytes = original;
+        const size_t damaged = bytes.size() - 8 + byte;
+        bytes[damaged] ^= 1;
+        write_file(file.path, bytes);
+        uint64_t offset = 0;
+        graph_lite_graph* graph = nullptr;
+        EXPECT_EQ(graph_lite_load(file.path.c_str(), &graph, &offset), GRAPH_LITE_ERR_CORRUPT);
+        EXPECT_EQ(offset, damaged) << "byte " << byte;
+        EXPECT_EQ(graph, nullptr);
+    }
+}
+
+#ifndef _WIN32
+TEST(GraphLitePersistence, RejectsOversizedImageBeforeReplacement) {
+    TempFile file("limit.bin");
+    GraphPtr graph = make_graph();
+    const auto node = add_node(graph.get(), 1);
+    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto before = read_file(file.path);
+    const std::string value(256ULL * 1024 * 1024, 'x');
+    ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, node, "k", value.c_str()),
+              GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr),
+              GRAPH_LITE_ERR_OUT_OF_MEMORY);
+    EXPECT_EQ(read_file(file.path), before);
+}
+
+TEST(GraphLitePersistence, EmptySectionChecksumReportsFooterByte) {
+    TempFile file("empty.bin");
+    graph_lite_graph* graph = nullptr;
+    ASSERT_EQ(graph_lite_graph_create(&graph), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_save(graph, file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    graph_lite_graph_destroy(graph);
+    const auto original = read_file(file.path);
+    for (size_t section = 0; section < 4; ++section) {
+        for (size_t byte = 0; byte < 8; ++byte) {
+            auto bytes = original;
+            const size_t damaged = bytes.size() - 56 + 16 + 8 * section + byte;
+            bytes[damaged] ^= 1;
+            write_file(file.path, bytes);
+            uint64_t offset = 0;
+            graph = nullptr;
+            EXPECT_EQ(graph_lite_load(file.path.c_str(), &graph, &offset), GRAPH_LITE_ERR_CORRUPT);
+            EXPECT_EQ(offset, damaged);
+            EXPECT_EQ(graph, nullptr);
+        }
+    }
+}
+#endif
+
+#if defined(__linux__) && !defined(__SANITIZE_ADDRESS__)
+TEST(GraphLitePersistence, RejectsOversizedConsistentSparseFileBeforeScanning) {
+    TempFile file("oversized.bin");
+    auto header = read_file(fixture_path());
+    header.resize(64);
+    constexpr uint64_t size = (uint64_t{1} << 40) + 120;
+    for (unsigned i = 0; i < 8; ++i) {
+        header[16 + i] = static_cast<unsigned char>(size >> (8 * i));
+        header[32 + i] = static_cast<unsigned char>(((size - 120) / 16) >> (8 * i));
+        header[40 + i] = header[48 + i] = header[56 + i] = 0;
+    }
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = 0; i < 24; ++i)
+        hash = (hash ^ header[i]) * 1099511628211ULL;
+    for (unsigned i = 0; i < 8; ++i)
+        header[24 + i] = static_cast<unsigned char>(hash >> (8 * i));
+    write_file(file.path, header);
+    make_sparse(file.path, size);
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        ::alarm(3);
+        graph_lite_graph* graph = nullptr;
+        uint64_t offset = 999;
+        const auto status = graph_lite_load(file.path.c_str(), &graph, &offset);
+        ::_exit(status == GRAPH_LITE_ERR_OUT_OF_MEMORY && graph == nullptr && offset == 16 ? 0 : 1);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
+}
+
+TEST(GraphLitePersistence, RejectsCorruptBodyUnderMemoryLimit) {
+    TempFile file("large-corrupt.bin");
+    auto header = read_file(fixture_path());
+    header.resize(64);
+    constexpr uint64_t size = 64 * 1024 * 1024;
+    for (unsigned i = 0; i < 8; ++i) {
+        header[16 + i] = static_cast<unsigned char>(size >> (8 * i));
+        header[56 + i] = static_cast<unsigned char>((size - 120) >> (8 * i));
+        header[32 + i] = header[40 + i] = header[48 + i] = 0;
+    }
+    uint64_t hash = 14695981039346656037ULL;
+    for (size_t i = 0; i < 24; ++i)
+        hash = (hash ^ header[i]) * 1099511628211ULL;
+    for (unsigned i = 0; i < 8; ++i)
+        header[24 + i] = static_cast<unsigned char>(hash >> (8 * i));
+    write_file(file.path, header);
+    make_sparse(file.path, size);
+    std::vector<unsigned char> footer(56, 0);
+    const uint64_t empty_hash = 14695981039346656037ULL;
+    uint64_t pool_hash = empty_hash;
+    for (uint64_t i = 0; i < size - 120; ++i)
+        pool_hash *= 1099511628211ULL;
+    for (size_t section = 0; section < 4; ++section) {
+        const uint64_t digest = section == 3 ? pool_hash : empty_hash;
+        for (unsigned i = 0; i < 8; ++i)
+            footer[16 + section * 8 + i] = static_cast<unsigned char>(digest >> (8 * i));
+    }
+    uint64_t file_hash = empty_hash;
+    for (const auto byte : header)
+        file_hash = (file_hash ^ byte) * 1099511628211ULL;
+    for (uint64_t i = 0; i < size - 120; ++i)
+        file_hash *= 1099511628211ULL;
+    for (size_t i = 0; i < 48; ++i)
+        file_hash = (file_hash ^ footer[i]) * 1099511628211ULL;
+    for (unsigned i = 0; i < 8; ++i)
+        footer[48 + i] = static_cast<unsigned char>(file_hash >> (8 * i));
+    {
+        std::fstream stream(file.path, std::ios::binary | std::ios::in | std::ios::out);
+        ASSERT_TRUE(stream.good());
+        stream.seekp(static_cast<std::streamoff>(size - 56));
+        stream.write(reinterpret_cast<const char*>(footer.data()),
+                     static_cast<std::streamsize>(footer.size()));
+        stream.seekp(64);
+        stream.put('\x01');
+        ASSERT_TRUE(stream.good());
+    }
+    const pid_t child = ::fork();
+    ASSERT_GE(child, 0);
+    if (child == 0) {
+        const rlimit limit{32 * 1024 * 1024, 32 * 1024 * 1024};
+        if (::setrlimit(RLIMIT_AS, &limit) != 0)
+            ::_exit(2);
+        graph_lite_graph* graph = nullptr;
+        uint64_t offset = 0;
+        const auto result = graph_lite_load(file.path.c_str(), &graph, &offset);
+        ::_exit(result == GRAPH_LITE_ERR_CORRUPT && offset == 64 && graph == nullptr ? 0 : 1);
+    }
+    int status = 0;
+    ASSERT_EQ(::waitpid(child, &status, 0), child);
+    ASSERT_TRUE(WIFEXITED(status));
+    EXPECT_EQ(WEXITSTATUS(status), 0);
 }
 #endif

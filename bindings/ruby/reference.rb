@@ -14,7 +14,6 @@ module GraphLite
   INVALID_ARGUMENT = 1
   BUFFER_TOO_SMALL = 7
   CURSOR_END = 8
-  READ_ONLY = 11
   NODE = 0
   CURSOR_EDGES = 1
 
@@ -29,13 +28,6 @@ module GraphLite
   attach_function :graph_lite_cursor_open, [:pointer, :int, :uint64, :pointer], :int
   attach_function :graph_lite_cursor_next, [:pointer, :pointer], :int
   attach_function :graph_lite_cursor_destroy, [:pointer], :void
-  attach_function :graph_lite_node_count, [:pointer], :size_t
-  attach_function :graph_lite_snapshot, [:pointer, :pointer], :int
-  attach_function :graph_lite_reserve_node_ids, [:pointer, :uint64, :pointer], :int
-  attach_function :graph_lite_batch_create, [:pointer], :int
-  attach_function :graph_lite_batch_destroy, [:pointer], :void
-  attach_function :graph_lite_batch_add_node, [:pointer, :uint64, :uint64], :int
-  attach_function :graph_lite_batch_apply, [:pointer, :pointer, :pointer], :int
 end
 
 def expect(actual, expected, operation)
@@ -87,23 +79,6 @@ expect(GraphLite.graph_lite_cursor_next(cursor, cursor_id), GraphLite::OK, "curs
 raise "cursor yielded the wrong edge" unless id_value(cursor_id) == edge
 expect(GraphLite.graph_lite_cursor_next(cursor, cursor_id), GraphLite::CURSOR_END, "cursor exhaustion")
 GraphLite.graph_lite_cursor_destroy(cursor)
-
-reserved_out = FFI::MemoryPointer.new(:uint64)
-expect(GraphLite.graph_lite_reserve_node_ids(graph, 1, reserved_out), GraphLite::OK, "reserve node id")
-batch_out = FFI::MemoryPointer.new(:pointer)
-expect(GraphLite.graph_lite_batch_create(batch_out), GraphLite::OK, "create batch")
-batch = batch_out.read_pointer
-expect(GraphLite.graph_lite_batch_add_node(batch, id_value(reserved_out), 50), GraphLite::OK, "batch add node")
-snapshot_out = FFI::MemoryPointer.new(:pointer)
-expect(GraphLite.graph_lite_snapshot(graph, snapshot_out), GraphLite::OK, "snapshot")
-snapshot = snapshot_out.read_pointer
-expect(GraphLite.graph_lite_batch_apply(graph, batch, nil), GraphLite::OK, "apply batch")
-GraphLite.graph_lite_batch_destroy(batch)
-unless GraphLite.graph_lite_node_count(graph) == 3 && GraphLite.graph_lite_node_count(snapshot) == 2
-  raise "snapshot did not stay frozen across a batch"
-end
-expect(GraphLite.graph_lite_add_node(snapshot, 60, first_out), GraphLite::READ_ONLY, "write through snapshot")
-GraphLite.graph_lite_graph_destroy(snapshot)
 
 raise "unknown status was not readable" unless GraphLite.graph_lite_status_string(12_345) == "unknown status"
 GraphLite.graph_lite_graph_destroy(graph)

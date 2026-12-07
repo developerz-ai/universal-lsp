@@ -43,11 +43,6 @@ public:
     void prepare(uint64_t id);
     void commit(uint64_t id) noexcept;
 
-    // Capacity for appending any subset of ids (each above every committed
-    // id, in ascending order): afterwards prepare() for them allocates
-    // nothing. Reserves only, so a reserve that is never used is invisible.
-    void reserve_appends(std::span<const uint64_t> ids);
-
     [[nodiscard]] uint32_t size() const noexcept { return slotted_; }
 
     // True while blocks are found by direct table rather than binary search.
@@ -81,8 +76,6 @@ public:
 
     // Same split as IdRank: prepare allocates, push_prepared cannot fail.
     void prepare();
-    // prepare() for `extra` pushes at once.
-    void reserve(uint32_t extra);
     void push_prepared() noexcept;
 
     [[nodiscard]] uint32_t size() const noexcept { return size_; }

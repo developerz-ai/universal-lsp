@@ -17,92 +17,6 @@ To compare two storage implementations, build both with the same flags and run t
 alternately on the same box; a single run against an old table compares boxes, not
 code.
 
-## Recorded run: store, batches, walks, algorithms, load (0.2.0, 2026-12-07)
-
-The combined 0.2.0 line: the reviewed CSR store (sparse overlay records, O(1)
-degree, paged visited sets, bounded hash probing), batches and algorithms on top,
-persistence format v2 underneath. Algorithm rows from
-[`graph-lite/bench/algo_bench.cpp`](../../graph-lite/bench/algo_bench.cpp): 1M
-nodes, 5M uniformly random edges (seed 12345), one thread throughout.
-
-```
-cmake --preset release
-cmake --build --preset release --target graph_lite_bench graph_lite_algo_bench graph_lite_load_bench
-./build/release/graph-lite/graph_lite_algo_bench [nodes] [edges]
-./build/release/graph-lite/graph_lite_bench
-./build/release/graph-lite/graph_lite_load_bench [parent-dir]
-```
-
-- Build type: RelWithDebInfo. Box: 16 cores, GCC 16.0.1, shared and busy (load
-  average 10–12). Three runs of each binary; medians below. The three rows on the
-  compacted graph and `pagerank_20_iterations` were re-recorded after two fixes —
-  the bench now installs the compaction with a property write, so the graph really
-  is compacted (an `add_node` left one overlay entity behind), and PageRank sums a
-  node's incoming shares in double — on the same box at load average ~25.
-
-| row                          |    ms | rate           | target                   | met? |
-| ---------------------------- | ----: | -------------- | ------------------------ | ---- |
-| `batch_record`               | 272.7 | 18.3 M edges/s | —                        |      |
-| `batch_apply_bulk`           | 517.2 | 9.7 M edges/s  | ≥ 20 M edges/s/thread    | no   |
-| `batch_apply_overlay_5k`     |   1.2 | 4.3 M edges/s  | —                        |      |
-| `snapshot_after_write`       |  0.24 |                | —                        |      |
-| `bfs_traversal`              | 228.7 | 21.7 M edges/s | ≥ 150 M edges/s/core     | no   |
-| `bfs_traversal_compacted`    | 347.1 | 14.3 M edges/s | ≥ 150 M edges/s/core     | no   |
-| `reach_direction_optimizing` | 149.7 | 33.2 M edges/s | —                        |      |
-| `pagerank_20_iterations`     | 394.0 |                | ≤ 300 ms (1M/5M, 20 it.) | no   |
-| `pagerank_20_compacted`      | 314.5 |                | ≤ 300 ms                 | no   |
-| `scc`                        | 387.2 |                | —                        |      |
-| `wcc`                        | 172.6 |                | —                        |      |
-| `label_propagation_10`       | 597.4 |                | —                        |      |
-| `compact_build`              | 233.7 |                | off the writer's path    |      |
-| `compact_install`            |  20.4 |                | writer, under the lock   |      |
-
-Store rows (`graph_lite_bench`, same box, medians of three) — within noise of the
-review-fix table below, as they should be: the per-call path gained only the
-uncontended write lock.
-
-| scenario       |   ms | bytes/node | bytes/edge | of budget |
-| -------------- | ---: | ---------: | ---------: | --------: |
-| `bulk_insert`  | 88.8 |      256.8 |       51.4 |       94% |
-| `forward_walk` | 20.7 |         -- |         -- |        -- |
-| `reverse_walk` | 20.2 |         -- |         -- |        -- |
-| `churn`        | 57.8 |         -- |         -- |        -- |
-| `footprint`    |   -- |      201.2 |       53.7 |       95% |
-
-Warm load (`graph_lite_load_bench`, the 1M/5M graph, a 232 MB file): median of
-the three runs' medians 119.1 ms, best 104.1 ms, against a 60 ms target — not met.
-The cost split measured on format v2 alone (checksums ~22 ms, adjacency
-validation ~31 ms) was taken on a quieter box and not re-split here. Next levers: persisted rank bitmaps and a wider xxh3 kernel.
-
-What the rows say:
-
-- **Bulk build.** Instrumented once: validation ~140 ms (two endpoint lookups, a
-  reservation check and five row pushes per edge), CSR counting sort ~140 ms
-  (random scatter of 5M edges twice), row assembly ~90 ms. Consecutive reserved
-  ids resolve arithmetically and repeated tags hit a small cache; a 3.3 s first
-  version spent its time in a 256 MB hash table of edge ids. Reaching 20 M/s
-  needs the validation pass fused with row assembly — the next lever, not a
-  tuning flag.
-- **BFS** on uniformly random ids is one cache miss per edge (the visited page
-  of a random neighbour; pages are allocated as the walk reaches them) on a box running a dozen other
-  jobs. The 150 M target assumes locality this input does not have; the
-  direction-optimizing reach count roughly doubles the rate on the same graph by
-  skipping most edges in the middle levels. Traversal keeps top-down order because
-  its output order is a contract ([traversal.md](traversal.md)).
-- **PageRank** is 20 passes of 5M random reads: memory-bound at ~3.5–4 ns an edge
-  here. The rows above were measured with f32 state; PageRank now iterates in
-  double (scores rounded to f32 once, on output), twice the bytes per pass — a
-  re-run on this box (load ~12–19) was too noisy to replace them. The compacted row copies the base's
-  forward CSR wholesale instead of walking the overlay to build it, and lands close
-  to the uncompacted row, so building the copy is not the cost.
-- **Snapshots** copy overlay, bitmaps and property columns (no properties here)
-  and share the base: 0.24 ms on a 1M/5M graph (1.6 ms before the overlay's
-  per-node list heads became records for touched nodes only — the likely
-  cause, not profiled). **Compaction** builds off the
-  writer's path; the writer then installs it in ~20 ms (8 ms before the
-  degree records; the replay now prepares one for every node the in-between
-  writes touched — again not profiled).
-
 ## Recorded run: CSR base + overlay (2026-12-07)
 
 - Build type: RelWithDebInfo, both binaries
@@ -148,10 +62,8 @@ What each row measures:
 - Bulk insert is bounded by the per-call path: two rank lookups, one overlay row,
   two list links and degree records, and the amortized share of compaction (about a third of the
   row). Random endpoints miss cache on the list heads. The plan's ≥ 10× bulk-insert
-  target is NOT met through the per-edge C API; the batch entry point is where that
-  headroom is (0.2.0 rows above). Since 0.2.0 each per-call write also takes the
-  graph's internal mutex (uncontended), so snapshots and reservations can run on
-  other threads.
+  target is NOT met through the per-edge C API; a batch entry point (slice 04) is
+  where that headroom is.
 - Removal is a tombstone bit, which is the whole `churn` win: the previous store
   swap-removed records and repacked pools on every cascade.
 - Forward and reverse walks stay within noise of each other, as they should — both

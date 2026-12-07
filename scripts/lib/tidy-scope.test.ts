@@ -7,8 +7,6 @@ import { lintSources, parseTidyArgs, TidyUsageError, tidyArgv, tidyScope } from 
 /** A small tree shaped like the real one. Paths only: the scope never reads a file. */
 const TREE = [
   'graph-lite/include/graph-lite/graph-lite.h',
-  'graph-lite/include/graph-lite.hpp',
-  'graph-lite/include/graph-lite/handles.hpp',
   'graph-lite/src/store.hpp',
   'graph-lite/src/csr.hpp',
   'graph-lite/src/store.cpp',
@@ -21,13 +19,18 @@ const TREE = [
   'engine/src/text/lines.cpp',
   'analysis/src/registry.cpp',
   'daemon/src/main.cpp',
+  'cli/src/main.cpp',
+  // Linted, but owned by no subsystem in affected.ts.
+  'tools/probe.cpp',
   'tests/engine/arena_test.cpp',
   'third_party/lua/lua.h',
 ];
 const ALL = lintSources(TREE);
 const scope = (changed: string[]) => tidyScope({ changed, files: TREE });
+/** Everything linted under these subsystems, plus the file no subsystem owns. */
 const under = (...subsystems: string[]) =>
-  ALL.filter((file) => subsystems.some((s) => file.startsWith(`${s}/`)));
+  ALL.filter((file) => [...subsystems, 'tools'].some((s) => file.startsWith(`${s}/`)));
+const ENGINE_REACH = under('engine', 'analysis', 'daemon', 'cli');
 
 describe('lintSources', () => {
   it('is the C++ the project owns: no tests, nothing vendored', () => {
@@ -36,12 +39,6 @@ describe('lintSources', () => {
     expect(ALL).not.toContain('tests/engine/arena_test.cpp');
     expect(ALL).not.toContain('third_party/lua/lua.h');
     expect(ALL).toEqual([...ALL].sort());
-  });
-
-  it('skips graph-lite.hpp fragments: they #error alone and lint through graph-lite.hpp', () => {
-    expect(ALL).toContain('graph-lite/include/graph-lite.hpp');
-    expect(ALL).toContain('graph-lite/include/graph-lite/graph-lite.h');
-    expect(ALL).not.toContain('graph-lite/include/graph-lite/handles.hpp');
   });
 });
 
@@ -60,9 +57,32 @@ describe('tidyScope', () => {
     // Dependencies flow one way, so graph-lite stays out of an engine header's reach.
     const s = scope(['engine/src/text/detail.h']);
     expect(s.full).toBe(false);
-    expect(s.files).toEqual(under('engine', 'analysis', 'daemon'));
-    expect(s.reason).toContain('engine, analysis, daemon');
-    expect(scope(['graph-lite/src/store.hpp']).files).toEqual(ALL);
+    // Spelled out: a helper that mirrors the selector would agree with its bugs.
+    expect(s.files).toEqual([
+      'analysis/src/registry.cpp',
+      'cli/src/main.cpp',
+      'daemon/src/main.cpp',
+      'engine/include/ulsp/core/arena.h',
+      'engine/src/core/arena.cpp',
+      'engine/src/text/detail.h',
+      'engine/src/text/lines.cpp',
+      'engine/src/text/utf.cpp',
+      'tools/probe.cpp',
+    ]);
+    expect(s.reason).toContain('widened to engine, analysis, daemon, cli');
+
+    const store = scope(['graph-lite/src/store.hpp']).files;
+    expect(store).toEqual(ALL);
+    // The header itself and its sibling are linted as main files, not just the TUs.
+    expect(store).toContain('graph-lite/src/store.hpp');
+    expect(store).toContain('graph-lite/src/csr.hpp');
+  });
+
+  it('keeps a linted file no subsystem owns whenever a subsystem widens', () => {
+    // tools/probe.cpp may include any header; no dependency edge says it cannot.
+    expect(scope(['cli/src/args.hpp']).files).toEqual(['cli/src/main.cpp', 'tools/probe.cpp']);
+    // A translation unit widens nothing, so it drags nothing along.
+    expect(scope(['cli/src/main.cpp']).files).toEqual(['cli/src/main.cpp']);
   });
 
   it('widens a public header exactly as it widens a private one', () => {
@@ -84,14 +104,12 @@ describe('tidyScope', () => {
     // can hide an includer: `__has_include/**/(H(store))`, `#define HAS
     // __has_include`, a name spliced with backslash + form feed or a bare CR —
     // whatever the files say, the selection is the same.
-    expect(scope([header]).files).toEqual(under('engine', 'analysis', 'daemon'));
+    expect(scope([header]).files).toEqual(ENGINE_REACH);
   });
 
   it('widens a deleted or newly added header the same way: the listing is not consulted', () => {
     // An added header can flip a `__has_include` branch in a file that never names it.
-    expect(scope(['engine/src/text/added.hpp']).files).toEqual(
-      under('engine', 'analysis', 'daemon'),
-    );
+    expect(scope(['engine/src/text/added.hpp']).files).toEqual(ENGINE_REACH);
   });
 
   it.each(['tools/gen/table.h', 'include/shared.hpp', 'config.inc', 'docs/snippets/x.ipp'])(
@@ -107,7 +125,7 @@ describe('tidyScope', () => {
   it('widens a non-C++ file inside a subsystem the same way', () => {
     // A subsystem CMakeLists.txt moves flags; an embedded query becomes a
     // generated header.
-    expect(scope(['analysis/queries/lua.scm']).files).toEqual(under('analysis', 'daemon'));
+    expect(scope(['analysis/queries/lua.scm']).files).toEqual(under('analysis', 'daemon', 'cli'));
     expect(scope(['engine/CMakeLists.txt']).files).toEqual(
       scope(['engine/include/ulsp/core/arena.h']).files,
     );

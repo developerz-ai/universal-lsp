@@ -12,15 +12,10 @@
 //     tag code (CSR keyed by code) names the members of each tag, ascending.
 //
 // Every array is sized exactly from the counts: a segment carries no slack.
-//
-// The arrays are read-only views. `storage` keeps alive whatever they point
-// into: heap arrays built by compaction, or a file mapping verified by the
-// loader (persistence_load.cpp). Readers never know which.
 #ifndef GRAPH_LITE_BASE_SEGMENT_HPP
 #define GRAPH_LITE_BASE_SEGMENT_HPP
 
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
@@ -36,14 +31,15 @@ inline constexpr uint64_t kSegmentEdgeBytes =
 
 // Members of each tag code: members[offsets[c] .. offsets[c + 1]).
 struct Postings {
-    std::span<const uint64_t> offsets;
-    std::span<const uint32_t> members;
+    std::vector<uint64_t> offsets;
+    std::vector<uint32_t> members;
 
     [[nodiscard]] std::span<const uint32_t> of(uint32_t code) const noexcept {
         if (static_cast<uint64_t>(code) + 1 >= offsets.size())
             return {};
-        return members.subspan(static_cast<size_t>(offsets[code]),
-                               static_cast<size_t>(offsets[code + 1] - offsets[code]));
+        return std::span<const uint32_t>(members).subspan(
+            static_cast<size_t>(offsets[code]),
+            static_cast<size_t>(offsets[code + 1] - offsets[code]));
     }
 };
 
@@ -59,21 +55,20 @@ struct SegmentRows {
 };
 
 struct BaseSegment {
-    std::span<const uint64_t> node_ids;
-    std::span<const uint32_t> node_tags;
-    std::span<const uint64_t> out_off; // N + 1, or empty when N == 0
-    std::span<const uint64_t> in_off;
-    std::span<const uint32_t> out_nbr;
-    std::span<const uint32_t> out_edge;
-    std::span<const uint32_t> in_nbr;
-    std::span<const uint32_t> in_edge;
-    std::span<const uint64_t> edge_ids;
-    std::span<const uint32_t> edge_from;
-    std::span<const uint32_t> edge_to;
-    std::span<const uint32_t> edge_tags;
+    std::vector<uint64_t> node_ids;
+    std::vector<uint32_t> node_tags;
+    std::vector<uint64_t> out_off; // N + 1, or empty when N == 0
+    std::vector<uint64_t> in_off;
+    std::vector<uint32_t> out_nbr;
+    std::vector<uint32_t> out_edge;
+    std::vector<uint32_t> in_nbr;
+    std::vector<uint32_t> in_edge;
+    std::vector<uint64_t> edge_ids;
+    std::vector<uint32_t> edge_from;
+    std::vector<uint32_t> edge_to;
+    std::vector<uint32_t> edge_tags;
     Postings node_postings;
     Postings edge_postings;
-    std::shared_ptr<const void> storage; // owns what the views above point into
 
     [[nodiscard]] uint32_t node_count() const noexcept {
         return static_cast<uint32_t>(node_ids.size());

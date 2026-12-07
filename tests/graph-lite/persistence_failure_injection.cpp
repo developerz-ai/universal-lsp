@@ -4,9 +4,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-#include <atomic>
 #include <cerrno>
-#include <csignal>
 #include <cstdarg>
 #include <cstdlib>
 #include <cstring>
@@ -16,29 +14,11 @@ bool fail(const char* name) {
     const char* stage = std::getenv("GRAPH_LITE_TEST_FAILURE");
     return stage && std::strcmp(stage, name) == 0;
 }
-
-// Crash simulation: once armed, the Nth filesystem call made by the process
-// dies with SIGKILL before it runs — no destructor, no flush, no cleanup.
-std::atomic<long> kill_at{0};
-std::atomic<long> calls{0};
-
-void step() {
-    const long target = kill_at.load();
-    if (target > 0 && calls.fetch_add(1) + 1 == target)
-        ::raise(SIGKILL);
-}
 } // namespace
 
 extern "C" void graph_lite_test_enable_interposition() {}
 
-// Arms the crash at the `step`th interposed call from now (1-based).
-extern "C" void graph_lite_test_kill_at_step(long target) {
-    calls.store(0);
-    kill_at.store(target);
-}
-
 extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
-    step();
     using Function = int (*)(int, const char*, mode_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "mkdirat"));
     const int result = real(dir, path, mode);
@@ -54,7 +34,6 @@ extern "C" int mkdirat(int dir, const char* path, mode_t mode) {
 }
 
 extern "C" ssize_t write(int fd, const void* data, size_t size) {
-    step();
     using Function = ssize_t (*)(int, const void*, size_t);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "write"));
     if (fail("short_write")) {
@@ -74,8 +53,6 @@ extern "C" ssize_t write(int fd, const void* data, size_t size) {
 }
 
 extern "C" int fsync(int fd) {
-    step();
-
     struct stat info {};
 
     if (::fstat(fd, &info) == 0 && ((S_ISDIR(info.st_mode) && fail("directory_sync")) ||
@@ -108,7 +85,6 @@ extern "C" int stat(const char* path, struct stat* info) {
 }
 
 extern "C" int renameat(int from_dir, const char* from, int to_dir, const char* to) {
-    step();
     if (fail("rename")) {
         errno = EIO;
         return -1;
@@ -146,7 +122,6 @@ extern "C" int fstatat(int dir, const char* path, struct stat* info, int flags) 
 }
 
 extern "C" int open(const char* path, int flags, ...) {
-    step();
     if (fail("directory_open") && (flags & O_DIRECTORY) != 0) {
         errno = EIO;
         return -1;
@@ -161,53 +136,4 @@ extern "C" int open(const char* path, int flags, ...) {
     using Function = int (*)(const char*, int, ...);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "open"));
     return real(path, flags, mode);
-}
-
-extern "C" int openat(int dir, const char* path, int flags, ...) {
-    step();
-    mode_t mode = 0;
-    if ((flags & O_CREAT) != 0) {
-        va_list args;
-        va_start(args, flags);
-        mode = static_cast<mode_t>(va_arg(args, int));
-        va_end(args);
-    }
-    using Function = int (*)(int, const char*, int, ...);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "openat"));
-    return real(dir, path, flags, mode);
-}
-
-extern "C" int unlinkat(int dir, const char* path, int flags) {
-    step();
-    using Function = int (*)(int, const char*, int);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "unlinkat"));
-    return real(dir, path, flags);
-}
-
-extern "C" int linkat(int from_dir, const char* from, int to_dir, const char* to, int flags) {
-    step();
-    using Function = int (*)(int, const char*, int, const char*, int);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "linkat"));
-    return real(from_dir, from, to_dir, to, flags);
-}
-
-extern "C" int close(int fd) {
-    step();
-    using Function = int (*)(int);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "close"));
-    return real(fd);
-}
-
-// renameat2 is reached through syscall(2); every argument is forwarded as is.
-extern "C" long syscall(long number, ...) {
-    step();
-    va_list args;
-    va_start(args, number);
-    long a[6];
-    for (long& value : a)
-        value = va_arg(args, long);
-    va_end(args);
-    using Function = long (*)(long, ...);
-    static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "syscall"));
-    return real(number, a[0], a[1], a[2], a[3], a[4], a[5]);
 }

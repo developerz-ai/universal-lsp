@@ -22,14 +22,6 @@ ffi.cdef(
     int graph_lite_cursor_open(const graph_lite_graph *graph, int kind, graph_lite_id node, graph_lite_cursor **out);
     int graph_lite_cursor_next(graph_lite_cursor *cursor, graph_lite_id *out_id);
     void graph_lite_cursor_destroy(graph_lite_cursor *cursor);
-    typedef struct graph_lite_batch graph_lite_batch;
-    size_t graph_lite_node_count(const graph_lite_graph *graph);
-    int graph_lite_snapshot(const graph_lite_graph *graph, graph_lite_graph **out);
-    int graph_lite_reserve_node_ids(graph_lite_graph *graph, uint64_t count, graph_lite_id *first);
-    int graph_lite_batch_create(graph_lite_batch **out);
-    void graph_lite_batch_destroy(graph_lite_batch *batch);
-    int graph_lite_batch_add_node(graph_lite_batch *batch, graph_lite_id id, graph_lite_tag tag);
-    int graph_lite_batch_apply(graph_lite_graph *graph, const graph_lite_batch *batch, uint64_t *error_op);
     """
 )
 lib = ffi.dlopen(library_path)
@@ -38,7 +30,6 @@ OK = 0
 INVALID_ARGUMENT = 1
 BUFFER_TOO_SMALL = 7
 END = 8
-READ_ONLY = 11
 NODE = 0
 CURSOR_EDGES = 1
 
@@ -88,22 +79,6 @@ if cursor_id[0] != edge:
     raise RuntimeError("cursor yielded the wrong edge")
 expect(lib.graph_lite_cursor_next(cursor, cursor_id), END, "cursor exhaustion")
 lib.graph_lite_cursor_destroy(cursor)
-
-reserved_out = ffi.new("graph_lite_id *")
-expect(lib.graph_lite_reserve_node_ids(graph, 1, reserved_out), OK, "reserve node id")
-batch_out = ffi.new("graph_lite_batch **")
-expect(lib.graph_lite_batch_create(batch_out), OK, "create batch")
-batch = batch_out[0]
-expect(lib.graph_lite_batch_add_node(batch, reserved_out[0], 50), OK, "batch add node")
-snapshot_out = ffi.new("graph_lite_graph **")
-expect(lib.graph_lite_snapshot(graph, snapshot_out), OK, "snapshot")
-snapshot = snapshot_out[0]
-expect(lib.graph_lite_batch_apply(graph, batch, ffi.NULL), OK, "apply batch")
-lib.graph_lite_batch_destroy(batch)
-if lib.graph_lite_node_count(graph) != 3 or lib.graph_lite_node_count(snapshot) != 2:
-    raise RuntimeError("snapshot did not stay frozen across a batch")
-expect(lib.graph_lite_add_node(snapshot, 60, first_out), READ_ONLY, "write through snapshot")
-lib.graph_lite_graph_destroy(snapshot)
 
 if ffi.string(lib.graph_lite_status_string(12_345)) != b"unknown status":
     raise RuntimeError("unknown status was not readable")

@@ -41,10 +41,7 @@ void Delta::commit_node(uint64_t id, uint32_t tag) noexcept {
 void Delta::make_dense(uint32_t node_slots) {
     std::vector<Lists> dense(node_slots, kEmptyLists);
     index_.for_each([&](uint64_t node, uint64_t at) noexcept {
-        // A record above node_slots was prepared for a batch that then failed
-        // before its nodes existed: empty, and dropped here.
-        if (node < node_slots)
-            dense[static_cast<size_t>(node)] = lists_[static_cast<size_t>(at)];
+        dense[static_cast<size_t>(node)] = lists_[static_cast<size_t>(at)];
     });
     lists_ = std::move(dense);
     index_ = U64Map{};
@@ -68,32 +65,6 @@ void Delta::prepare_edge(uint32_t from, uint32_t to, uint32_t node_slots) {
     prepare_record(from, node_slots);
     prepare_record(to, node_slots); // a record left by a throw here reads as none
     reserve_for(edges_, edges_.size() + 1);
-}
-
-void Delta::prepare_batch(uint32_t nodes, uint32_t edges, std::span<const uint32_t> touched,
-                          uint32_t node_slots) {
-    reserve_for(nodes_, nodes_.size() + nodes);
-    reserve_for(edges_, edges_.size() + edges);
-    if (!dense_) {
-        size_t fresh = 0;
-        for (const uint32_t node : touched)
-            fresh += index_.find(node) == nullptr ? size_t{1} : size_t{0};
-        if (fresh > 0 && dense_pays(uint64_t{lists_.size()} + fresh, node_slots + nodes)) {
-            make_dense(node_slots);
-        } else if (fresh > 0) {
-            reserve_for(lists_, lists_.size() + fresh);
-            index_.reserve(fresh); // the last fallible step of the sparse path
-            for (const uint32_t node : touched) {
-                assert(node < uint64_t{node_slots} + nodes && "a record names a dense node");
-                if (index_.find(node) != nullptr)
-                    continue;
-                index_.insert_reserved(node, lists_.size());
-                lists_.push_back(kEmptyLists); // reserved: cannot throw
-            }
-        }
-    }
-    if (dense_)
-        reserve_for(lists_, lists_.size() + nodes); // commit_node appends one each
 }
 
 Delta::Lists& Delta::record(uint32_t node) noexcept {

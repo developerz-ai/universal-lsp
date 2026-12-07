@@ -100,6 +100,9 @@ public:
         return patterns_.at(pattern).predicates;
     }
 
+    /// Some pattern has `#is? local` / `#is-not? local`: running it needs a LocalsIndex.
+    bool uses_locals() const noexcept;
+
     /// A `#set!` property of `pattern` (empty for a key-only `#set!`), or
     /// nullopt when the pattern sets none by `key`.
     std::optional<std::string_view> property(std::uint32_t pattern, std::string_view key) const;

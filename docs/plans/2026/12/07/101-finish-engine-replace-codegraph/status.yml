@@ -67,20 +67,21 @@ slices:
       evidence: "feat/plugin-system: Lua 5.4 state per worker thread, 1e5-instruction hook + 64 MiB lua_Alloc cap, sandbox, single-source schema -> validation + generated docs/plugins/schema.md, compiled rule structs, registry (scoping, callbacks, counters), ulsp.lock parser, plugins/lua embedded and its queries compiled vs the vendored grammar. Open: analysis consuming plugin queries/rules (09/10), CLI wiring of plugin check (14), git install (21), community grammar dlopen",
     }
   - file: 18-languages-deep.md
-    status: not_started
-    percent: 0
+    status: in_progress
+    percent: 35
+    evidence: "feat/plugins-deep-d1-d2: plugins for c, cpp, go, java, javascript, typescript, tsx, python, ruby, rust (+ markdown); plugin tables drive extraction (rules_from_plugin, builtin_rules*.cpp deleted, analysis goldens byte-identical); test/route/env/SQL facts; tests/plugins/<lang> goldens (outline, FileFacts, edges). Open per language: corpus smoke (23), SCIP precision (10), receiver rules"
     languages:
       {
-        lua: not_started,
-        c: not_started,
-        typescript: not_started,
-        javascript: not_started,
-        python: not_started,
-        ruby: not_started,
-        rust: not_started,
-        cpp: not_started,
-        go: not_started,
-        java: not_started,
+        lua: t2_goldens,
+        c: t2_goldens,
+        typescript: t2_goldens,
+        javascript: t2_goldens,
+        python: t2_goldens,
+        ruby: t2_goldens,
+        rust: t2_goldens,
+        cpp: t2_goldens,
+        go: t2_goldens,
+        java: t2_goldens,
         kotlin: not_started,
         swift: not_started,
         elixir: not_started,

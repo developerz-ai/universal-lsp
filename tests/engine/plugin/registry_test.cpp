@@ -35,7 +35,8 @@ TEST(EnginePluginRegistry, EachPluginStaysScopedToItsFiles) {
     EXPECT_EQ(language_of(r.for_path("a.d.cfg")), "cfg");
     EXPECT_EQ(language_of(r.for_path("Makefile")), "(none)");
     EXPECT_EQ(language_of(r.for_language("cfg")), "cfg");
-    EXPECT_EQ(language_of(r.for_language("python")), "(none)");
+    EXPECT_EQ(language_of(r.for_language("python")), "python");
+    EXPECT_EQ(language_of(r.for_language("cobol")), "(none)");
     EXPECT_EQ(r.for_path("x.toy")->plugin->manifest.name, "toy-lang");
 }
 

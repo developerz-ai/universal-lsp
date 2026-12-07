@@ -1,5 +1,7 @@
 // Languages the engine can parse: grammar + extraction rules + compiled queries,
-// and the detection that maps a file to one.
+// and the detection that maps a file to one. A grammar's official plugin
+// (plugins/<dir>/) supplies its rules, import resolution and detection; a
+// grammar without one (json, bash) has a detection row and its own tags.scm.
 //
 // Detection order, first hit wins: config override (by extension or file
 // name) → extension / exact file name → shebang interpreter → editor modeline
@@ -16,6 +18,7 @@
 #include "analysis/extract/rules.hpp"
 #include "analysis/grammars.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "engine/plugin/compile_rules.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -40,6 +43,8 @@ struct LanguageSpec {
     std::vector<std::string> interpreters;
     /// Other names (modelines, injection info strings): "py", "js".
     std::vector<std::string> aliases;
+    /// The plugin's `imports` table; resolution reads its resolvers.
+    plugin::ImportRules imports;
 };
 
 class Language {
@@ -60,7 +65,12 @@ public:
 
     const CompiledQuery* facts() const { return opt(compiled().facts); }
 
-    const CompiledQuery* locals() const { return opt(compiled().locals); }
+    /// The locals query when tags or facts use `#is? local`; nullptr otherwise,
+    /// so a language pays for scope analysis only when a predicate reads it.
+    const CompiledQuery* locals() const {
+        const auto& c = compiled();
+        return c.locals_used ? opt(c.locals) : nullptr;
+    }
 
     const CompiledQuery* injections() const { return opt(compiled().injections); }
 
@@ -74,6 +84,7 @@ private:
         std::optional<CompiledQuery> facts;
         std::optional<CompiledQuery> locals;
         std::optional<CompiledQuery> injections;
+        bool locals_used = false;
     };
 
     static const CompiledQuery* opt(const std::optional<CompiledQuery>& q) {
@@ -97,7 +108,8 @@ public:
     /// interpreter / alias claimed by two languages.
     explicit LanguageRegistry(std::vector<LanguageSpec> specs);
 
-    /// Every compiled-in grammar with its built-in detection data and rules.
+    /// Every compiled-in grammar with its official plugin's rules and detection.
+    /// Throws PluginError when an official plugin does not load.
     static const LanguageRegistry& builtin();
 
     const Language* find(std::string_view id) const noexcept;

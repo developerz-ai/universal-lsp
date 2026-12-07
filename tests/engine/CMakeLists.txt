@@ -2,6 +2,9 @@ ulsp_add_test(engine_version_test
     SOURCES version_test.cpp
     LINK    ulsp::engine)
 
+add_subdirectory(core)
+add_subdirectory(text)
+
 # Vendored runtime dependencies (cmake/Vendored.cmake) build under our flags and
 # sanitizers and each does one real thing.
 ulsp_add_test(engine_deps_smoke_test

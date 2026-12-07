@@ -1,0 +1,233 @@
+#include "engine/core/thread_pool.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+
+namespace ulsp::core {
+
+bool TaskHandle::done() const {
+    return valid() && done_.wait_for(std::chrono::seconds{0}) == std::future_status::ready;
+}
+
+void TaskHandle::wait() const {
+    if (!valid()) {
+        throw InvariantError("core::TaskHandle::wait", "wait() on an empty TaskHandle",
+                             "only wait on handles returned by a pool's submit()");
+    }
+    done_.get();
+}
+
+namespace detail {
+
+TaskHandle handle_for(QueuedTask& task) {
+    return {task.stop, task.run.get_future().share()};
+}
+
+Lane::Lane(std::size_t threads, bool lpt) : lpt_(lpt), running_(threads) {
+    if (threads == 0) {
+        throw InvariantError("core::Lane", "a worker pool needs at least one thread",
+                             "size pools with core::thread_count(), which never returns 0");
+    }
+    for (auto& source : running_) {
+        source = std::stop_source{std::nostopstate};
+    }
+    threads_.reserve(threads);
+    for (std::size_t slot = 0; slot < threads; ++slot) {
+        threads_.emplace_back([this, slot](const std::stop_token& stop) { work(stop, slot); });
+    }
+}
+
+Lane::~Lane() {
+    {
+        const std::scoped_lock lock(mutex_);
+        for (auto& source : running_) {
+            source.request_stop();
+        }
+        for (auto& task : fifo_) {
+            task.stop.request_stop();
+        }
+        for (auto& task : window_) {
+            task.stop.request_stop();
+        }
+    }
+    threads_.clear(); // request_stop + join, each jthread
+    // Workers drain the queue as Cancelled before exiting; whatever a worker
+    // could not reach is completed here, so no handle is ever left hanging.
+    for (auto* queue : {&window_, &fifo_}) {
+        for (auto& task : *queue) {
+            task.run(task.stop.get_token());
+        }
+    }
+}
+
+void Lane::push(QueuedTask task) {
+    {
+        const std::scoped_lock lock(mutex_);
+        fifo_.push_back(std::move(task));
+    }
+    ready_.notify_one();
+}
+
+std::optional<QueuedTask> Lane::pop_locked() {
+    if (lpt_ && window_.empty()) {
+        const auto take = static_cast<std::ptrdiff_t>(std::min(lpt_window, fifo_.size()));
+        std::move(fifo_.begin(), fifo_.begin() + take, std::back_inserter(window_));
+        fifo_.erase(fifo_.begin(), fifo_.begin() + take);
+        std::ranges::stable_sort(window_, std::ranges::greater{}, &QueuedTask::cost);
+    }
+    auto& source = lpt_ ? window_ : fifo_;
+    if (source.empty()) {
+        return std::nullopt;
+    }
+    QueuedTask task = std::move(source.front());
+    source.pop_front();
+    return task;
+}
+
+void Lane::work(const std::stop_token& stop, std::size_t slot) {
+    for (;;) {
+        std::optional<QueuedTask> task;
+        {
+            std::unique_lock lock(mutex_);
+            if (!ready_.wait(lock, stop, [this] { return !fifo_.empty() || !window_.empty(); })) {
+                return;
+            }
+            task = pop_locked();
+            running_[slot] = task->stop;
+        }
+        task->run(task->stop.get_token());
+        const std::scoped_lock lock(mutex_);
+        running_[slot] = std::stop_source{std::nostopstate};
+    }
+}
+
+} // namespace detail
+
+namespace {
+
+/// splitmix64 finaliser: sequential FileIds must spread across workers.
+constexpr std::uint64_t mix(std::uint64_t x) noexcept {
+    x += 0x9E3779B97F4A7C15ULL;
+    x = (x ^ (x >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+    x = (x ^ (x >> 27U)) * 0x94D049BB133111EBULL;
+    return x ^ (x >> 31U);
+}
+
+} // namespace
+
+InteractivePool::InteractivePool(std::size_t threads) {
+    if (threads == 0) {
+        throw InvariantError("core::InteractivePool", "a worker pool needs at least one thread",
+                             "size pools with core::thread_count(), which never returns 0");
+    }
+    lanes_.reserve(threads);
+    for (std::size_t i = 0; i < threads; ++i) {
+        lanes_.push_back(std::make_unique<detail::Lane>(1, false));
+    }
+}
+
+std::size_t InteractivePool::worker_for(FileId document) const noexcept {
+    return static_cast<std::size_t>(mix(document.value()) % lanes_.size());
+}
+
+BackgroundPool::BackgroundPool(std::size_t threads) : threads_(threads), lane_(threads, true) {}
+
+std::size_t thread_count(unsigned hardware, std::optional<unsigned> cgroup_cpus,
+                         const char* max_threads_env) {
+    std::size_t limit = std::max(hardware, 1U);
+    if (cgroup_cpus) {
+        limit = std::min<std::size_t>(limit, std::max(*cgroup_cpus, 1U));
+    }
+    if (max_threads_env != nullptr) {
+        const std::string_view text(max_threads_env);
+        std::size_t requested = 0;
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), requested);
+        if (ec != std::errc{} || end != text.data() + text.size() || requested == 0) {
+            throw ConfigError("core::thread_count",
+                              "ULSP_MAX_THREADS='" + std::string(text) +
+                                  "' is not a positive integer",
+                              "unset ULSP_MAX_THREADS, or set it to a thread count >= 1");
+        }
+        limit = std::min(limit, requested);
+    }
+    return limit;
+}
+
+std::optional<unsigned> parse_cgroup_cpu_max(std::string_view contents) {
+    while (!contents.empty() && (contents.back() == '\n' || contents.back() == ' ')) {
+        contents.remove_suffix(1);
+    }
+    const auto bad = [&] {
+        return ConfigError("core::parse_cgroup_cpu_max",
+                           "cgroup cpu.max reads '" + std::string(contents) +
+                               "', expected '<quota|max> <period>'",
+                           "report the kernel version; set ULSP_MAX_THREADS meanwhile");
+    };
+    const auto space = contents.find(' ');
+    if (space == std::string_view::npos) {
+        throw bad();
+    }
+    const std::string_view quota_text = contents.substr(0, space);
+    const std::string_view period_text = contents.substr(space + 1);
+    const auto parse = [&](std::string_view text) {
+        std::uint64_t value = 0;
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
+        if (ec != std::errc{} || end != text.data() + text.size()) {
+            throw bad();
+        }
+        return value;
+    };
+    const std::uint64_t period = parse(period_text);
+    if (period == 0) {
+        throw bad();
+    }
+    if (quota_text == "max") {
+        return std::nullopt;
+    }
+    const std::uint64_t cpus = (parse(quota_text) + period - 1) / period;
+    return static_cast<unsigned>(std::clamp<std::uint64_t>(cpus, 1, 1U << 16U));
+}
+
+namespace {
+
+std::optional<std::string> read_text(const std::filesystem::path& path) {
+    std::ifstream in(path);
+    if (!in) {
+        return std::nullopt;
+    }
+    std::ostringstream out;
+    out << in.rdbuf();
+    return out.str();
+}
+
+/// This process's cgroup v2 `cpu.max`, from the `0::<path>` line of
+/// /proc/self/cgroup; absent off Linux or without cgroup v2.
+std::optional<unsigned> cgroup_cpus() {
+    const auto self = read_text("/proc/self/cgroup");
+    if (!self) {
+        return std::nullopt;
+    }
+    std::istringstream lines(*self);
+    for (std::string line; std::getline(lines, line);) {
+        if (line.starts_with("0::")) {
+            const auto max = read_text("/sys/fs/cgroup" + line.substr(3) + "/cpu.max");
+            return max ? parse_cgroup_cpu_max(*max) : std::nullopt;
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
+std::size_t default_thread_count() {
+    return thread_count(std::thread::hardware_concurrency(), cgroup_cpus(),
+                        std::getenv("ULSP_MAX_THREADS"));
+}
+
+} // namespace ulsp::core

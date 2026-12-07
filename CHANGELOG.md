@@ -29,6 +29,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   storage, format v2 and thread contract, symbol keys, candidate edges, vendored
   dependencies, the MCP tool surface, process modes, cache location; numeric
   targets in [performance.md](docs/engine/performance.md).
+- Engine runtime core (`engine/include/engine/{core,text}/`): error hierarchy and
+  `Result<T>`, strong ids, per-job arena with ASan poisoning, interactive (sticky)
+  and background (LPT) worker pools, per-file cancellation generations, strand,
+  published snapshots, mapped files, injected clock, rotating JSON-lines log,
+  striped metrics, C-handle owners; UTF-8/16/32 position conversion and the line
+  index. `ulsp_add_test` gains `LABELS` (`concurrency` marks the TSan lane's suites).
 
 ### Fixed
 

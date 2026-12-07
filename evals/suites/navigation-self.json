@@ -1,0 +1,12 @@
+{
+  "name": "navigation-self",
+  "repo": "universal-lsp@self",
+  "cases": [
+    {
+      "id": "cli-exit-codes",
+      "question": "Where does the `ulsp` CLI map its verdicts to process exit codes, and which code means the index is unusable?",
+      "rubric": "rubrics/navigation.md",
+      "exact": [{ "contains": "3" }, { "matches": "engine/src/cli/" }]
+    }
+  ]
+}

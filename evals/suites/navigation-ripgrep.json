@@ -1,0 +1,21 @@
+{
+  "name": "navigation-ripgrep",
+  "repo": "ripgrep@4649aa970061",
+  "cases": [
+    {
+      "id": "matcher-implementors",
+      "question": "Which types implement the `Matcher` trait from the grep-matcher crate? Answer with each type name and the file that implements it.",
+      "rubric": "rubrics/navigation.md",
+      "exact": [
+        { "contains": "RegexMatcher" },
+        { "matches": "crates/(regex|pcre2)/src/matcher\\.rs" }
+      ]
+    },
+    {
+      "id": "search-path-callers",
+      "question": "What calls `search_path` in crates/core/search.rs, and what breaks if its signature changes?",
+      "rubric": "rubrics/impact.md",
+      "exact": [{ "matches": "search\\.rs" }, { "notContains": "I cannot" }]
+    }
+  ]
+}

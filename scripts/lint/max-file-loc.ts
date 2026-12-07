@@ -9,7 +9,13 @@ import type { Finding } from '../lib/guard.ts';
 
 const LIMIT = 500;
 const SCAN = '**/*.{cpp,h,hpp,c,lua,ts}';
-const SKIP = [/^build\//, /^node_modules\//, /^tmp\//, /^\.git\//];
+/**
+ * Vendored code is someone else's file layout — a generated grammar `parser.c` is
+ * megabytes by design. `third_party/` at the root or under a subsystem
+ * (graph-lite keeps its own copy) is pinned and checked by vendored-licenses.ts.
+ */
+const VENDORED = /(^|\/)third_party\//;
+const SKIP = [/^build\//, /^node_modules\//, /^tmp\//, /^\.git\//, VENDORED];
 
 export const name = 'max-file-loc';
 export const describe = `every source file is under ${LIMIT} lines`;

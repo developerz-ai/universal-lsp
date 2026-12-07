@@ -191,10 +191,10 @@ jobs:
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build clang-tidy
       - name: Configure (for compile_commands.json)
-        run: cmake --preset dev
+        run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy
         run: |
-          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v '^tests/')
+          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v -e '^tests/' -e 'third_party/')
           if [ ${#files[@]} -eq 0 ]; then echo "no sources yet"; exit 0; fi
           clang-tidy -p build/dev "${files[@]}"
       - name: actionlint

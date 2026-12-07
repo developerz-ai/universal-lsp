@@ -12,6 +12,7 @@ const CATALOG: Array<[string, string]> = [
   ['bin/fmt', 'clang-format --write over tracked C/C++ sources'],
   ['bun run scripts/lint/index.ts', 'repo guards only'],
   ['bun test scripts/', "the guards' own tests + the change detector's"],
+  ['bun run scripts/vendor/sync.ts', 'fetch third_party/ at its pins (dev-time; --pin to bump)'],
   ['bun run scripts/changed.ts', 'print the affected-subsystem JSON (CI reads the same function)'],
 ];
 

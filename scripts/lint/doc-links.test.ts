@@ -38,6 +38,15 @@ describe('doc-links', () => {
     fx.dispose();
   });
 
+  it('skips vendored third_party/ docs, and only those', async () => {
+    const fx = await fixture({
+      'third_party/mimalloc/src/prim/readme.md': 'See [upstream](../../doc/x.md).\n',
+      'docs/third_party.md': 'See [gone](gone.md).\n',
+    });
+    expect((await run(fx.root)).map((f) => f.file)).toEqual(['docs/third_party.md']);
+    fx.dispose();
+  });
+
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });

@@ -4,6 +4,7 @@ ulsp_add_test(engine_version_test
 
 add_subdirectory(core)
 add_subdirectory(text)
+add_subdirectory(plugin)
 add_subdirectory(workspace)
 
 # Vendored runtime dependencies (cmake/Vendored.cmake) build under our flags and

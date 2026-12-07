@@ -1,0 +1,49 @@
+# query <TAB> expected in the top 3 (path:qualified.name) — over fixtures/search/corpus
+# exact names
+loadConfig	src/config/loader.ts:loadConfig
+HttpServer	src/http/server.ts:HttpServer
+parseHTTPRequest	src/http/router.ts:parseHTTPRequest
+hashPassword	src/auth/session.ts:hashPassword
+run_migrations	src/db/migrations.py:run_migrations
+NewScheduler	src/jobs/scheduler.go:NewScheduler
+# camelCase / snake_case fragments and other spellings
+parseConf	src/config/loader.ts:parseConfig
+parCon	src/config/loader.ts:parseConfig
+validPort	src/config/loader.ts:ConfigValidator.validatePort
+findByEmail	src/db/user_repository.py:UserRepository.find_by_email
+refreshTok	src/auth/session.ts:SessionManager.refreshToken
+evictOldest	src/cache/lru.rs:LruCache::evict_oldest
+create_session	src/auth/session.ts:SessionManager.createSession
+rollback	src/db/migrations.py:rollback_migration
+# typos
+SessionManger	src/auth/session.ts:SessionManager
+verifyPasword	src/auth/session.ts:verifyPassword
+LruCahce	src/cache/lru.rs:LruCache
+schedular	src/jobs/scheduler.go:Scheduler
+InvoiceSevice	src/payments/InvoiceService.java:InvoiceService
+# file:Class.method and qualified names
+server.ts:HttpServer.start	src/http/server.ts:HttpServer.start
+loader.ts:ConfigValidator.validate	src/config/loader.ts:ConfigValidator.validate
+user_repository.py:UserRepository.save	src/db/user_repository.py:UserRepository.save
+lru.rs:LruCache::get	src/cache/lru.rs:LruCache::get
+src/http/router.ts:Router.match	src/http/router.ts:Router.match
+SessionManager.destroySession	src/auth/session.ts:SessionManager.destroySession
+Payments::StripeClient	src/payments/stripe_client.rb:Payments::StripeClient
+Scheduler.Cancel	src/jobs/scheduler.go:Scheduler.Cancel
+strings.lua:M.split	src/util/strings.lua:M.split
+# natural-language questions
+where is the config loaded?	src/config/loader.ts:loadConfig
+how do we verify a password	src/auth/session.ts:verifyPassword
+which function opens a connection to the database	src/db/user_repository.py:connect_database
+retry failing jobs with backoff	src/jobs/scheduler.go:retryWithBackoff
+route an incoming request to its handler	src/http/server.ts:routeRequest
+how are errors handled	src/http/handlers.ts:handleError
+refund a charge	src/payments/stripe_client.rb:Payments::StripeClient::refund_charge
+send the invoice email	src/payments/InvoiceService.java:InvoiceService.sendInvoiceEmail
+trim whitespace from a string	src/util/strings.lua:M.trim
+evict the oldest cache entry	src/cache/lru.rs:LruCache::evict_oldest
+parse http request	src/http/router.ts:parseHTTPRequest
+# bags of names, ranking between same names
+debounce	src/util/debounce.ts:debounce
+createServer handleRequest	src/http/server.ts:createServer
+loadConfigFixture	tests/config_loader.test.ts:loadConfigFixture

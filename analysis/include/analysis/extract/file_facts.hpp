@@ -77,8 +77,23 @@ struct Refs {
     std::vector<Range> range;
     /// Innermost definition containing the reference, or kNone.
     std::vector<std::uint32_t> enclosing;
+    /// What a member access hangs off (`obj` in `obj.m()`, `Mod` in `Mod::m`),
+    /// read lexically; `?` for an expression receiver, empty for none.
+    std::vector<StrRef> receiver;
 
     std::size_t size() const noexcept { return context.size(); }
+};
+
+/// Lexical type bindings for receiver typing (P1.5): `x = new Foo()`, `x: Foo`,
+/// `Foo x`. `type` is the type's name as written, unresolved.
+struct Bindings {
+    std::vector<StrRef> name;
+    std::vector<StrRef> type;
+    /// Where the name is visible: the enclosing definition (a class for
+    /// `self.x = ...` fields), or kNone at top level.
+    std::vector<std::uint32_t> scope;
+
+    std::size_t size() const noexcept { return name.size(); }
 };
 
 struct Imports {
@@ -121,6 +136,7 @@ struct FileFacts {
     Imports imports;
     Literals literals;
     TestMarkers tests;
+    Bindings bindings;
     /// A query hit its match limit: some facts are missing.
     bool partial = false;
     /// The tree contains ERROR or MISSING nodes.

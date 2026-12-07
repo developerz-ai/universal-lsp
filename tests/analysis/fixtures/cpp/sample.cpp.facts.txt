@@ -9,15 +9,16 @@ def module geo @5:1-30:2 name@5:11-5:14 sig="namespace geo"
 def function geo_helper @32:1-35:2 name@32:8-32:18 sig="double geo_helper()"
 def function TEST @37:1-39:2 name@37:1-37:5 sig="TEST(Geo, Area)"
 ref inherit Shape @12:23-12:28 in=geo::Circle
-ref type vector @22:32-22:38 in=geo::total
+ref type vector @22:32-22:38 in=geo::total recv=std
 ref type Shape @22:39-22:44 in=geo::total
 ref write sum @25:9-25:12 in=geo::total
-ref call area @25:19-25:23 in=geo::total
-ref type Circle @33:24-33:30 in=geo_helper
-ref call area @34:15-34:19 in=geo_helper
+ref call area @25:19-25:23 in=geo::total recv=s
+ref type Circle @33:24-33:30 in=geo_helper recv=geo
+ref call area @34:15-34:19 in=geo_helper recv=c
 ref type Geo @37:6-37:9 in=TEST
 ref type Area @37:11-37:15 in=TEST
 ref call geo_helper @38:5-38:15 in=TEST
+bind shapes: vector in=geo::total
 import "shape.hpp" @1:1-2:1
 import "vector" @3:1-4:1
 test test "(Geo, Area)" @37:1-39:2 def=TEST

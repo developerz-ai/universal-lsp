@@ -1,0 +1,10 @@
+src/main/java/com/acme/App.java -imports[resolved]-> src/main/java/com/acme/shapes/Circle.java
+src/main/java/com/acme/App.java:App.main -calls[heuristic]-> src/main/java/com/acme/shapes/Circle.java:Circle.area
+src/main/java/com/acme/App.java:App.main -calls[resolved]-> src/main/java/com/acme/Helper.java:Helper.assist
+src/main/java/com/acme/App.java:App.main -instantiates[resolved]-> src/main/java/com/acme/shapes/Circle.java:Circle
+src/main/java/com/acme/App.java:App.main -references[resolved]-> src/main/java/com/acme/shapes/Circle.java:Circle
+src/main/java/com/acme/shapes/Circle.java:Circle -extends[resolved]-> src/main/java/com/acme/shapes/Shape.java:Shape
+src/main/java/com/acme/shapes/Circle.java:Circle.area -calls[resolved]-> src/main/java/com/acme/shapes/Circle.java:Circle.scale
+src/test/java/com/acme/shapes/CircleTest.java -tests[synthesized]-> src/main/java/com/acme/shapes/Circle.java
+src/test/java/com/acme/shapes/CircleTest.java:CircleTest.area -calls[resolved]-> src/main/java/com/acme/shapes/Circle.java:Circle.area
+src/test/java/com/acme/shapes/CircleTest.java:CircleTest.area -instantiates[name_unique]-> src/main/java/com/acme/shapes/Circle.java:Circle

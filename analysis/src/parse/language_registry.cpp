@@ -17,7 +17,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-1";
+constexpr std::string_view kExtractorRevision = "filefacts-2";
 
 std::string lower(std::string_view s) {
     std::string out(s);

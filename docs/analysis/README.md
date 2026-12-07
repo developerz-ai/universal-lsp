@@ -9,13 +9,16 @@ Everything LSP-shaped stops here on the way down; everything graph-shaped stops
 here on the way up. See
 [`../architecture/graph-lite-boundary.md`](../architecture/graph-lite-boundary.md).
 
-> Shipped: parsing and per-file extraction (FileFacts). The graph translation
-> (resolution, materialization) is plan 101 slice 10.
+> Shipped: parsing and per-file extraction (FileFacts), cross-file resolution
+> and graph materialization (plan 101 slice 10), the symbol index, search and
+> ranking (slice 11).
 
 ## Dependencies
 
 `ulsp_analysis` links `ulsp::engine` (the runtime core: errors, arena, hash,
-cancellation) and the tree-sitter runtime + grammars. The direction is
+cancellation), the tree-sitter runtime + grammars, `ankerl::unordered_dense`
+(every flat map, hashed with XXH3 through `support/strings.hpp`) and yyjson
+(build files read as data). The direction is
 engine → analysis → daemon/cli (`scripts/lib/affected.ts` `DEPENDENTS`); the
 engine core never includes an analysis header. The engine core does not link
 tree-sitter, so tree-sitter's owner aliases (`Handle<TSTree, ts_tree_delete>`, …)
@@ -36,6 +39,14 @@ include, rather than in `engine/core/handles.hpp`.
 | `extract/symbol_key`               | ADR 0009 key, no range; `#xxxxxx` handles                                                                         |
 | `extract/facts_cache`              | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                          |
 | `extract/skip_policy`              | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                            |
+| `extract/lexical_hints`            | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes              |
+| `graph/vocabulary`                 | Node/edge kinds → fixed graph-lite tags; provenance values                                                        |
+| `graph/graph_sink`                 | The only graph-lite caller: RAII handle, one write bracket per file                                               |
+| `graph/materializer`               | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                             |
+| `graph/code_graph`                 | resolver + materializer + sink, driven by upsert / remove / settle                                                |
+| `resolve/*`                        | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                        |
+| `index/symbol_table` · `interval`  | SoA columns per definition; `file:line` → innermost enclosing definition                                          |
+| `search/*` · `rank/*`              | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                          |
 
 ## Extraction rules
 
@@ -52,12 +63,115 @@ Known gaps, by design until the plugin layer: Go imports bind no name unless
 aliased; doc comments are found only where `tags.scm` (or the rules) anchor them;
 Vue/Svelte/ERB injections wait for their grammars.
 
+## Resolution (slice 10)
+
+`graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
+files as data (`set_config`: tsconfig.json, package.json, go.mod,
+compile_commands.json — never a compiler), then `settle()` resolves the dirty
+files and rewrites only their edges.
+
+- **Vocabulary** (`graph/vocabulary.hpp`): node kinds (file, module, class,
+  function, method, field, …, plus `type` and `macro` until plugin rules split
+  them), edge kinds with a `*_candidate` twin for every reference-resolved kind
+  (ADR 0010), and a `provenance` property on every node and edge: `resolved`
+  (a declared rule proved it) · `name_unique` (the only definition of that
+  name) · `heuristic` (a candidate, or a receiver typed from a lexical hint) ·
+  `synthesized` (a convention, never a reference). Candidate edges carry
+  `candidates` = K. Tags are fixed numbers: a persisted one-way door.
+- **Ids** (ADR 0009): the materializer diffs a file's definitions by symbol key;
+  a kept key keeps its node id. Moving a function 40 lines changes nothing in
+  the graph; renaming a sibling replaces only that sibling's node.
+- **Ownership**: a file owns its out-edges. Re-resolving a file diffs its edge
+  list, so an unchanged edge keeps its id. Before a node is removed, every edge
+  touching it is dropped from its owner's bookkeeping and owners in other files
+  re-resolve: deletion never orphans.
+- **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
+  `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main`; Python
+  package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
+  by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
+  (inline `mod {}` aware); Go `go.mod` module path → package directory (no
+  `_test.go`); Java/Kotlin package path → class file, `.*` → directory; Ruby
+  `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
+  constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
+  includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
+  then `include/`; Lua dotted `require` over root, `lua/`, `src/`. A spec that
+  names nothing in the workspace is `external`, never parked.
+- **Lookup order**: local scope → (implicit `this` for Java/C++/Ruby, including
+  out-of-line `Foo::m` bodies) → imported names (named, then wildcard) → same
+  module (Go/Java package directory) → enclosing qualified scopes → globally
+  unique name. More than one target ⇒ candidate edges, capped at 32; past the
+  cap (or more than 4 × 32 same-named definitions) the reference is counted
+  `over_cap` without inspecting the bucket, so work per reference is bounded.
+- **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the
+  owner named by an `impl Foo` / Go receiver; an import namespace → its export
+  table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →
+  that class's member, provenance `heuristic`; a qualified path (`Mod::f`,
+  `M.add`) → the qualified-name table; a type name → static member. An untyped
+  receiver gives candidate edges only, even for a unique name.
+- **Incremental**: a resolution records every name it consulted. An upsert
+  diffs (name, qualified name, kind) entries; only files that consulted a
+  changed name re-resolve — which also retries parked references. A file that
+  appears or vanishes re-resolves importers whose spec mentions its stem.
+  `ResolveStats::files_resolved` is the counter the tests assert on.
+- **Synthesized**: test file → subject file by naming (`foo.test.ts`,
+  `test_foo.py`, `FooTest.java`, `foo_test.go`, `foo_spec.rb`), preferring an
+  imported subject; test function → subject function (`test_load` → `load`).
+  Only full pairs. Route → handler and emit → listen wait for plugin framework
+  rules (slice 17).
+
+Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
+`_expected.edges` lists its edges (minus `contains`) with provenance, and
+regenerates with `bin/dev golden`.
+
+Not done yet, by plan: the P2 partial-path resolver (stack-graphs style) and
+the SCIP ground-truth accuracy harness (precision/recall per language against
+scip-typescript / scip-python / rust-analyzer output for pinned repos). Until
+that harness exists, the goldens are the precision evidence and no
+precision/recall number is claimed.
+
+## Search and ranking (slice 11)
+
+`index::SymbolTable` holds one row per definition in struct-of-arrays columns
+(name, qualified name, kind, language, path, byte and line span, graph node,
+body and signature XXH3, doc head, PageRank, flags); removing a file
+tombstones its rows. `index::IntervalIndex` answers `file:line` → innermost
+definition in O(log n + depth). `search::SymbolSearch` is built from a settled
+table and is immutable:
+
+1. `parse_query` splits names, qualified names (`App.run`, `Store::get`), a
+   path (`src/app.ts:App.run`) and stemmed BM25 terms; sentences are tokenized
+   server-side, stopwords dropped.
+2. Candidates per name: exact and prefix hits on the normalized-name array,
+   trigram AND (segment-head trigrams, so `pcon` finds `parseConfig`) scored by
+   the fuzzy DP; only when nothing matched, a some-of-trigrams pass scored by
+   bounded Damerau-Levenshtein (typos). BM25 over subwords, qualified-name
+   parents, path segments and the doc head runs for questions, or when names
+   matched fewer than three symbols well.
+3. `rank::score`: `name × kind prior × (1 + log(1 + PR·N)) × proximity ×
+   (1 + BM25) × provenance`, tests and vendored/generated code × 0.6 unless the
+   query mentions tests; qualified and path matches boost, mismatches demote.
+
+`rank::PageRankJob` runs pull PageRank over calls + references + imports
+(candidate edges weigh 1/K) after a settle when more than 1% of edges changed;
+`personalized()` seeds it for context packs. It iterates its own CSR today;
+switch it to `graph_lite_pagerank` when graph-lite ships that entry point
+(plan slice 05 / PR #62) — the CSR build and the iteration are the only code
+that goes.
+
+Labelled queries: `tests/analysis/fixtures/search/queries.tsv` over
+`fixtures/search/corpus/` (camelCase fragments, typos, `file.ts:Class.method`,
+questions), top-3 hit rate ≥ 0.9 gated in `analysis_search_quality_test`.
+Latency: `analysis_search_bench` (not a ctest; run from `build/release`).
+
+Not done yet: `text_scan` (literal grep over mapped files, hits → enclosing
+symbols) and prefix-array front-coding, which only pays past ~32 MB of names.
+
 ## What it owns
 
 | Concern            | Shape                                                                                        |
 | ------------------ | -------------------------------------------------------------------------------------------- |
 | Node type tags     | The vocabulary — `function`, `class`, `module`, `file` — defined here, opaque to the library |
-| Edge type tags     | `calls`, `imports`, `defines`, `references`                                                  |
+| Edge type tags     | `contains`, `calls`, `imports`, `references`, … and their `*_candidate` twins                |
 | Id mapping         | LSP identity (URI + range, or a stable symbol key) ↔ graph node id                           |
 | Incremental update | A file changed → which nodes and edges are stale, and removing them without orphaning        |
 | Query shaping      | Impact radius, call path, architecture overview — composed from traversals, exposed to MCP   |

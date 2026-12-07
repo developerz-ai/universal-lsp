@@ -71,7 +71,8 @@ INSTANTIATE_TEST_SUITE_P(Languages, GoldenTest, ::testing::ValuesIn(kLanguages),
 TEST(GoldenFixtures, EveryFixtureDirectoryIsTested) {
     const std::set<std::string> listed(kLanguages.begin(), kLanguages.end());
     for (const auto& entry : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
-        if (entry.is_directory()) {
+        // search/ is the search suite's corpus, not a language (search_quality_test).
+        if (entry.is_directory() && entry.path().filename() != "search") {
             EXPECT_TRUE(listed.contains(entry.path().filename().string()))
                 << entry.path() << " has fixtures no test runs; add it to kLanguages";
         }

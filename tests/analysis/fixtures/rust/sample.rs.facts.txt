@@ -8,7 +8,7 @@ def method Circle::area @24:5-26:6 name@24:8-24:12 sig="fn area(&self) -> f64"
 def function load @29:1-33:2 name@29:21-29:25 vis=internal mods=async sig="pub(crate) async fn load(map: &HashMap<String, Circle>) -> i..."
 def module tests @35:1-42:2 name@35:5-35:10 sig="mod tests"
   def function tests::area_is_positive @39:5-41:6 name@39:8-39:24 sig="fn area_is_positive()"
-ref import HashMap @1:23-1:30
+ref import HashMap @1:23-1:30 recv=collections
 ref import Read @2:21-2:25
 ref import BaseShape @3:29-3:38
 ref decorate derive @8:3-8:9
@@ -20,15 +20,17 @@ ref type Circle @23:15-23:21
 ref type HashMap @29:32-29:39 in=load
 ref type String @29:40-29:46 in=load
 ref type Circle @29:48-29:54 in=load
-ref type Result @29:64-29:70 in=load
-ref call values @30:21-30:27 in=load
-ref call map @30:30-30:33 in=load
-ref call area @30:40-30:44 in=load
-ref call sum @30:48-30:51 in=load
+ref type Result @29:64-29:70 in=load recv=io
+ref call values @30:21-30:27 in=load recv=map
+ref call map @30:30-30:33 in=load recv=?
+ref call area @30:40-30:44 in=load recv=c
+ref call sum @30:48-30:51 in=load recv=?
 ref call println @31:5-31:12 in=load
 ref call Ok @32:5-32:7 in=load
 ref decorate test @38:7-38:11 in=tests
 ref call assert @40:9-40:15 in=tests::area_is_positive
+bind map: HashMap in=load
+bind total: values in=load
 import "std::collections::HashMap" @1:1-1:31 names=HashMap
 import "std::io::{self, Read}" @2:1-2:27 names=Read
 import "crate::shapes::Shape as BaseShape" @3:1-3:39 names=BaseShape

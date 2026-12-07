@@ -1,0 +1,202 @@
+#include "analysis/graph/materializer.hpp"
+
+#include "analysis/extract/symbol_key.hpp"
+#include "engine/core/error.hpp"
+
+#include <array>
+#include <cstring>
+#include <string>
+
+namespace ulsp::analysis::graph {
+namespace {
+
+using resolve::FileId;
+using resolve::SymRef;
+
+// A file's out-edges are written as one unit: today a begin/commit bracket on
+// the sink, a graph-lite batch once that ABI exists.
+class FileWrite {
+public:
+    explicit FileWrite(GraphSink& sink) : sink_(sink) { sink_.begin_file(); }
+
+    ~FileWrite() {
+        if (!committed_) {
+            sink_.abandon_file(); // unwinding: the throw in flight carries the cause
+        }
+    }
+
+    FileWrite(const FileWrite&) = delete;
+    FileWrite& operator=(const FileWrite&) = delete;
+    FileWrite(FileWrite&&) = delete;
+    FileWrite& operator=(FileWrite&&) = delete;
+
+    void commit() {
+        committed_ = true;
+        sink_.commit_file();
+    }
+
+private:
+    GraphSink& sink_;
+    bool committed_ = false;
+};
+
+} // namespace
+
+std::uint64_t Materializer::EdgeKeyHash::operator()(const EdgeKey& k) const noexcept {
+    const std::array<std::uint64_t, 3> words{
+        k.from, k.to,
+        (std::uint64_t{static_cast<std::uint8_t>(k.kind)} << 40U) |
+            (std::uint64_t{static_cast<std::uint8_t>(k.provenance)} << 32U) | k.candidates};
+    std::array<char, sizeof(words)> bytes{};
+    std::memcpy(bytes.data(), words.data(), sizeof(words));
+    return core::hash64(std::string_view(bytes.data(), bytes.size()));
+}
+
+void Materializer::drop_incident(GraphId node, FileId current) {
+    for (const auto e : sink_.incident_edges(node)) {
+        const auto it = edge_owner_.find(e);
+        if (it == edge_owner_.end()) {
+            throw core::InvariantError("graph::Materializer::drop_incident",
+                                       "edge " + std::to_string(e) + " has no owning file",
+                                       "every edge is added through sync_edges, which records "
+                                       "its owner");
+        }
+        const auto [owner, key] = it->second;
+        files_[owner].edges.erase(key);
+        edge_owner_.erase(it);
+        ++stats_.edges_removed;
+        if (owner != current) {
+            cut_.insert(owner);
+        }
+    }
+}
+
+void Materializer::remove_node(GraphId node, FileId current) {
+    drop_incident(node, current);
+    sink_.remove_node(node); // cascades the edges just dropped from bookkeeping
+    owner_.erase(node);
+    ++stats_.nodes_removed;
+}
+
+void Materializer::sync_nodes(FileId file, std::string_view path, const extract::FileFacts& facts) {
+    if (files_.size() <= file) {
+        files_.resize(file + 1);
+    }
+    FileWrite write(sink_);
+    auto& fn = files_[file];
+    if (fn.file == 0) {
+        fn.file = sink_.add_node(NodeKind::file, Provenance::resolved);
+        owner_[fn.file] = {file, extract::kNone};
+        ++stats_.nodes_added;
+    }
+    const auto keys = extract::symbol_keys(path, facts);
+    decltype(fn.by_key) next;
+    std::vector<GraphId> defs(keys.size());
+    for (std::uint32_t d = 0; d < keys.size(); ++d) {
+        const auto h = keys[d].hash();
+        GraphId id = 0;
+        if (const auto old = fn.by_key.find(h); old != fn.by_key.end()) {
+            id = old->second;
+            fn.by_key.erase(old);
+            ++stats_.nodes_kept;
+        } else {
+            id = sink_.add_node(node_kind(facts.defs.kind[d]), Provenance::resolved);
+            ++stats_.nodes_added;
+        }
+        if (!next.emplace(h, id).second) {
+            throw core::InvariantError("graph::Materializer::sync_nodes",
+                                       "two definitions in '" + std::string(path) +
+                                           "' share the key '" + keys[d].canonical() + "'",
+                                       "extract assigns ordinals so keys are unique per file");
+        }
+        owner_[id] = {file, d};
+        defs[d] = id;
+    }
+    for (const auto& [key, id] : fn.by_key) {
+        remove_node(id, file);
+    }
+    fn.by_key = std::move(next);
+    fn.defs = std::move(defs);
+    write.commit();
+}
+
+void Materializer::remove_file(FileId file) {
+    if (file >= files_.size() || files_[file].file == 0) {
+        throw core::InvariantError("graph::Materializer::remove_file",
+                                   "file id " + std::to_string(file) + " has no nodes",
+                                   "remove a file once, after its sync_nodes");
+    }
+    FileWrite write(sink_);
+    auto& fn = files_[file];
+    for (const auto id : fn.defs) {
+        remove_node(id, file);
+    }
+    remove_node(fn.file, file);
+    fn = FileNodes{};
+    cut_.erase(file);
+    write.commit();
+}
+
+void Materializer::sync_edges(FileId file, std::span<const resolve::ResolvedEdge> edges) {
+    FileWrite write(sink_);
+    auto& fn = files_.at(file);
+    decltype(fn.edges) next;
+    for (const auto& e : edges) {
+        const EdgeKey key{.from = e.from_def == extract::kNone ? fn.file : fn.defs.at(e.from_def),
+                          .to = node(e.to),
+                          .kind = e.kind,
+                          .provenance = e.provenance,
+                          .candidates = e.candidates};
+        if (next.contains(key)) {
+            continue;
+        }
+        GraphId id = 0;
+        if (const auto old = fn.edges.find(key); old != fn.edges.end()) {
+            id = old->second;
+            fn.edges.erase(old);
+        } else {
+            id = sink_.add_edge(key.from, key.to, key.kind, key.provenance, key.candidates);
+            edge_owner_[id] = {file, key};
+            ++stats_.edges_added;
+        }
+        next.emplace(key, id);
+    }
+    for (const auto& [key, id] : fn.edges) {
+        sink_.remove_edge(id);
+        edge_owner_.erase(id);
+        ++stats_.edges_removed;
+    }
+    fn.edges = std::move(next);
+    write.commit();
+}
+
+std::vector<FileId> Materializer::take_cut_owners() {
+    std::vector<FileId> out(cut_.begin(), cut_.end());
+    cut_.clear();
+    return out;
+}
+
+GraphId Materializer::node(SymRef ref) const {
+    if (ref.file < files_.size() && files_[ref.file].file != 0) {
+        const auto& fn = files_[ref.file];
+        if (ref.def == extract::kNone) {
+            return fn.file;
+        }
+        if (ref.def < fn.defs.size()) {
+            return fn.defs[ref.def];
+        }
+    }
+    throw core::InvariantError("graph::Materializer::node",
+                               "no node for file " + std::to_string(ref.file) + " def " +
+                                   std::to_string(ref.def),
+                               "edges may only target files whose nodes were synced");
+}
+
+std::optional<SymRef> Materializer::symbol_of(GraphId node) const {
+    if (const auto it = owner_.find(node); it != owner_.end()) {
+        return it->second;
+    }
+    return std::nullopt;
+}
+
+} // namespace ulsp::analysis::graph

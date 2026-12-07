@@ -1,0 +1,3 @@
+main.lua -calls[resolved]-> main.lua:run
+main.lua -imports[resolved]-> lib/util.lua
+main.lua:run -calls[resolved]-> lib/util.lua:M.double

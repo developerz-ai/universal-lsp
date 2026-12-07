@@ -1,0 +1,43 @@
+// What an agent typed, split into what search can use. Agents send bags of
+// names (`parseConfig loadFile`), locations (`src/app.ts:App.run`,
+// `Store::get`) and plain questions ("where is the config loaded?"); the
+// server tokenizes, so callers never have to (research.md, agent UX).
+#ifndef ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP
+#define ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::search {
+
+struct ParsedQuery {
+    /// Identifier-shaped tokens, as typed: `parseConfig`, `get`, `run`. The
+    /// last segment of a qualified token lands here too.
+    std::vector<std::string> names;
+    /// Qualified tokens with their separator normalized to `.`: `App.run`.
+    std::vector<std::string> qualified;
+    /// A path or file name: `src/app.ts`, `app.ts`.
+    std::string path;
+    /// Lowercased, stemmed subwords of everything that is not a stopword:
+    /// the BM25 terms.
+    std::vector<std::string> terms;
+    /// The query reads as a sentence, not as code.
+    bool question = false;
+};
+
+ParsedQuery parse_query(std::string_view query);
+
+/// `parseHTTPRequest2_v` -> parse, http, request, 2, v (lowercased).
+std::vector<std::string> split_identifier(std::string_view identifier);
+
+/// Light suffix stemming shared by indexing and querying: loaded -> load,
+/// parses / parse -> pars, entries / entry -> entri.
+std::string stem(std::string_view word);
+
+/// Lowercase ASCII letters and digits only: what name matching compares.
+std::string normalize(std::string_view identifier);
+
+} // namespace ulsp::analysis::search
+
+#endif // ULSP_ANALYSIS_SEARCH_QUERY_PARSE_HPP

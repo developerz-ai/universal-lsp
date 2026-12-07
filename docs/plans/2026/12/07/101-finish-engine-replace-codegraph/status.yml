@@ -33,8 +33,18 @@ slices:
       evidence: "feat/workspace-watch: walk+gitignore(golden vs git check-ignore)+config+file table+inotify/debounce/settle; 100k walk+hash warm 144-252 ms on 4 cores (RelWithDebInfo). Open: fsevents/rdcw compiled on no CI lane yet; worktree cache overlay is slice 12",
     }
   - { file: 09-parsing-extraction.md, status: not_started, percent: 0 }
-  - { file: 10-resolution-graph.md, status: not_started, percent: 0 }
-  - { file: 11-symbol-index-search.md, status: not_started, percent: 0 }
+  - {
+      file: 10-resolution-graph.md,
+      status: in_progress,
+      percent: 75,
+      evidence: "feat/resolution-search: vocabulary + provenance, key-diffing materializer behind a GraphSink seam (per-op C ABI until #62 batches), P1 imports for ts/js/py/rust/go/java/ruby/c/cpp/lua, lookup order + 32-candidate cap, reverse-name re-resolution (counter-tested), P1.5 receivers, test->subject synthesis; goldens in tests/analysis/fixtures/<lang>/resolve. Open: SCIP accuracy harness, P2 partial paths, route/event synthesis (slice 17)",
+    }
+  - {
+      file: 11-symbol-index-search.md,
+      status: in_progress,
+      percent: 80,
+      evidence: "feat/resolution-search: SoA symbol table, interval index, trigram+segment-head, prefix, fuzzy DP + typo, query parser, BM25, scoring, PageRank job (own CSR until graph_lite_pagerank). queries.tsv 42/42 top-3. 1M synthetic symbols, RelWithDebInfo, 16 cores under load: exact ranked p99 0.26 ms, fragment p99 4.6 ms, typo p99 3.7 ms. Open: text_scan, front-coding",
+    }
   - { file: 12-engine-cache.md, status: not_started, percent: 0 }
   - { file: 13-mcp-server.md, status: not_started, percent: 0 }
   - { file: 14-cli.md, status: not_started, percent: 0 }

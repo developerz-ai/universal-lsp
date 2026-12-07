@@ -1,0 +1,50 @@
+// The workspace's source files as resolution sees them: workspace-relative
+// path <-> FileId, plus the two indexes import resolution probes (files per
+// directory, files per base name). FileIds are never reused: a removed file's
+// id stays dead, so a stale id can only miss, never alias another file.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_FILE_SET_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_FILE_SET_HPP
+
+#include "analysis/resolve/types.hpp"
+#include "analysis/support/strings.hpp"
+
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+class FileSet {
+public:
+    /// The id of `path`, adding it when absent.
+    FileId add(std::string_view path);
+    void remove(FileId id);
+
+    std::optional<FileId> find(std::string_view path) const;
+
+    bool contains(std::string_view path) const { return find(path).has_value(); }
+
+    /// Throws InvariantError for an id never issued.
+    std::string_view path(FileId id) const;
+
+    bool live(FileId id) const noexcept { return id < live_.size() && live_[id]; }
+
+    /// One past the largest id issued.
+    FileId end() const noexcept { return static_cast<FileId>(paths_.size()); }
+
+    std::span<const FileId> in_dir(std::string_view dir) const;
+    std::span<const FileId> by_basename(std::string_view base) const;
+
+private:
+    std::vector<std::string> paths_;
+    std::vector<bool> live_;
+    StringMap<FileId> ids_;
+    StringMap<std::vector<FileId>> dirs_;
+    StringMap<std::vector<FileId>> bases_;
+};
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_FILE_SET_HPP

@@ -87,9 +87,12 @@ TEST(SymbolKey, RejectsNonRelativePaths) {
 TEST(SymbolKey, KeysAreUniqueWithinEveryGoldenFixture) {
     namespace fs = std::filesystem;
     for (const auto& dir : fs::directory_iterator(ULSP_ANALYSIS_FIXTURES)) {
+        if (dir.path().filename() == "search") {
+            continue; // the search suite's corpus, not a language directory
+        }
         for (const auto& file : fs::directory_iterator(dir.path())) {
-            if (file.path().string().ends_with(".facts.txt")) {
-                continue;
+            if (!file.is_regular_file() || file.path().string().ends_with(".facts.txt")) {
+                continue; // resolve/ projects are keyed by the resolution goldens
             }
             SCOPED_TRACE(file.path().string());
             const auto source = test::read_file(file.path().string());

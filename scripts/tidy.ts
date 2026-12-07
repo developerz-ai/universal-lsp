@@ -25,7 +25,6 @@ import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
 import {
-  isScanned,
   lintSources,
   parseTidyArgs,
   TIDY_BUILD_DIR,
@@ -55,25 +54,21 @@ if (!existsSync(`${REPO_ROOT}/${database}`)) {
 }
 
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
-const scanned = (await workingTreeFiles()).filter(
-  (path) => isScanned(path) && existsSync(`${REPO_ROOT}/${path}`),
+const all = lintSources(
+  (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`)),
 );
 
-if (lintSources(scanned).length === 0) {
+if (all.length === 0) {
   // Not a pass: every subsystem has sources, so zero means the listing is wrong.
   fail('no C++ sources found to lint — the check verified nothing. Fix the file listing.');
   process.exit(1);
 }
 
-let files = lintSources(scanned);
+let files = all;
 let reason = 'every source (--all)';
 if (mode === '--changed') {
-  const sources: Record<string, string> = {};
-  for (const path of scanned) {
-    sources[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
-  }
   const changed = await changedFiles(process.env.BASE_REF || 'origin/main');
-  const scope = tidyScope({ changed, sources });
+  const scope = tidyScope({ changed, files: all });
   files = scope.files;
   reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
 }

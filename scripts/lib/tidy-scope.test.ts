@@ -4,31 +4,28 @@ import { UNKNOWN_BASE } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import { lintSources, parseTidyArgs, TidyUsageError, tidyArgv, tidyScope } from './tidy-scope.ts';
 
-/** A small tree shaped like the real one: file → what it includes. */
-const INCLUDES: Record<string, string[]> = {
-  'graph-lite/include/graph-lite/graph-lite.h': [],
-  'graph-lite/src/store.hpp': ['graph-lite/graph-lite.h', 'vector'],
-  'graph-lite/src/csr.hpp': ['store.hpp'],
-  'graph-lite/src/store.cpp': ['store.hpp'],
-  'graph-lite/src/csr.cpp': ['csr.hpp'],
-  'graph-lite/src/abi.cpp': ['graph-lite/graph-lite.h'],
-  'engine/include/ulsp/core/arena.h': ['cstddef'],
-  'engine/src/core/arena.cpp': ['ulsp/core/arena.h'],
-  'engine/src/text/detail.h': [],
-  'engine/src/text/utf.cpp': ['detail.h'],
-  'engine/src/text/lines.cpp': ['../text/detail.h'],
-  'analysis/src/registry.cpp': ['ulsp/core/arena.h'],
-  'tests/engine/arena_test.cpp': ['ulsp/core/arena.h', 'gtest/gtest.h'],
-  'third_party/lua/lua.h': [],
-};
-const TREE: Record<string, string> = Object.fromEntries(
-  Object.entries(INCLUDES).map(([file, list]) => [
-    file,
-    list.map((include) => `#include "${include}"\n`).join(''),
-  ]),
-);
-const ALL = lintSources(Object.keys(TREE));
-const scope = (changed: string[]) => tidyScope({ changed, sources: TREE });
+/** A small tree shaped like the real one. Paths only: the scope never reads a file. */
+const TREE = [
+  'graph-lite/include/graph-lite/graph-lite.h',
+  'graph-lite/src/store.hpp',
+  'graph-lite/src/csr.hpp',
+  'graph-lite/src/store.cpp',
+  'graph-lite/src/csr.cpp',
+  'graph-lite/src/abi.cpp',
+  'engine/include/ulsp/core/arena.h',
+  'engine/src/core/arena.cpp',
+  'engine/src/text/detail.h',
+  'engine/src/text/utf.cpp',
+  'engine/src/text/lines.cpp',
+  'analysis/src/registry.cpp',
+  'daemon/src/main.cpp',
+  'tests/engine/arena_test.cpp',
+  'third_party/lua/lua.h',
+];
+const ALL = lintSources(TREE);
+const scope = (changed: string[]) => tidyScope({ changed, files: TREE });
+const under = (...subsystems: string[]) =>
+  ALL.filter((file) => subsystems.some((s) => file.startsWith(`${s}/`)));
 
 describe('lintSources', () => {
   it('is the C++ the project owns: no tests, nothing vendored', () => {
@@ -51,92 +48,58 @@ describe('tidyScope', () => {
     expect(scope(['engine/src/core/arena.cpp']).files).toEqual(['engine/src/core/arena.cpp']);
   });
 
-  it('follows a changed private header to the files that name it, transitively', () => {
-    // store.hpp ← csr.hpp ← csr.cpp: the second hop is the one a one-level scan misses.
-    expect(scope(['graph-lite/src/store.hpp']).files).toEqual([
-      'graph-lite/src/csr.cpp',
-      'graph-lite/src/csr.hpp',
-      'graph-lite/src/store.cpp',
-      'graph-lite/src/store.hpp',
-    ]);
-  });
-
-  it('resolves an include relative to the including file', () => {
-    expect(scope(['engine/src/text/detail.h']).files).toEqual([
-      'engine/src/text/detail.h',
-      'engine/src/text/lines.cpp',
-      'engine/src/text/utf.cpp',
-    ]);
-  });
-
-  it('follows a deleted header: its includers still name it', () => {
-    const { 'engine/src/text/detail.h': _deleted, ...rest } = TREE;
-    const s = tidyScope({ changed: ['engine/src/text/detail.h'], sources: rest });
-    expect(s.files).toEqual(['engine/src/text/lines.cpp', 'engine/src/text/utf.cpp']);
-  });
-
-  it.each([
-    ['a plain include', '#include "store.hpp"\n'],
-    ['a comment before the target', '#include /* private */ "store.hpp"\n'],
-    ['a comment inside the directive', '#/**/include "store.hpp"\n'],
-    ['a macro that expands to the name', '#define HDR "store.hpp"\n#include HDR\n'],
-    ['a stringized name', '#define STR(x) #x\n#include STR(store.hpp)\n'],
-    ['a macro that assembles the name', '#define HEADER(x) <x.hpp>\n#include HEADER(store)\n'],
-    ['a pasted name', '#define STR(x) #x\n#define H(x) STR(x.hpp)\n#include H(store)\n'],
-    ['a macro defined elsewhere', '#include "macros.hpp"\n#include HEADER(store)\n'],
-    ['a computed include behind a splice', '#inc\\\nlude HEADER(store)\n'],
-    ['a computed include behind a splice with a trailing blank', '#inc\\ \t\nlude HEADER(store)\n'],
-    ['a name split by a splice with a trailing blank', '#include "sto\\ \nre.hpp"\n'],
-    ['a computed __has_include probe', '#if __has_include(H(store))\n#endif\n'],
-    ['a computed __has_include_next probe', '#if __has_include_next (H(store))\n#endif\n'],
-    ['a spliced directive', '#include \\\n"store.hpp"\n'],
-    ['a name split by a splice', '#include "sto\\\r\nre.hpp"\n'],
-    ['a digraph directive', '%:include "store.hpp"\n'],
-    ['include_next', '#include_next <store.hpp>\n'],
-  ])('keeps a file that reaches the header through %s', (_how, text) => {
-    // Every one of these defeats a parser of `#include "..."` lines, and each
-    // miss is a file silently not linted. The scan looks for the name instead.
-    const sources = {
-      'graph-lite/src/store.hpp': '',
-      'graph-lite/src/csr.cpp': text,
-      'graph-lite/src/other.cpp':
-        '#include <vector>\n#  include "csr.hpp"\n#import <a.h>\n#if __has_include(<b.h>)\n#endif\n',
-    };
-    expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], sources }).files).toEqual([
-      'graph-lite/src/csr.cpp',
-      'graph-lite/src/store.hpp',
-    ]);
-  });
-
-  it('follows a macro defined in one header and used in another file', () => {
-    const sources = {
-      'graph-lite/src/store.hpp': '',
-      'graph-lite/src/names.hpp': '#define STORE_HEADER "store.hpp"\n',
-      'graph-lite/src/csr.cpp': '#include "names.hpp"\n#include STORE_HEADER\n',
-    };
-    expect(tidyScope({ changed: ['graph-lite/src/store.hpp'], sources }).files).toEqual([
-      'graph-lite/src/csr.cpp',
-      'graph-lite/src/names.hpp',
-      'graph-lite/src/store.hpp',
-    ]);
-  });
-
-  it('widens a public header to its subsystem and every dependent one', () => {
-    // An include scan cannot see through a generated header or a macro, and a
-    // public header is the one everything downstream reaches. Dependencies flow
-    // one way, so graph-lite stays out of an engine header's reach.
-    const s = scope(['engine/include/ulsp/core/arena.h']);
+  it('widens a private header to its subsystem and every dependent one', () => {
+    // Dependencies flow one way, so graph-lite stays out of an engine header's reach.
+    const s = scope(['engine/src/text/detail.h']);
     expect(s.full).toBe(false);
-    expect(s.files).toEqual(
-      ALL.filter((f) => f.startsWith('engine/') || f.startsWith('analysis/')),
+    expect(s.files).toEqual(under('engine', 'analysis', 'daemon'));
+    expect(s.reason).toContain('engine, analysis, daemon');
+    expect(scope(['graph-lite/src/store.hpp']).files).toEqual(ALL);
+  });
+
+  it('widens a public header exactly as it widens a private one', () => {
+    expect(scope(['engine/include/ulsp/core/arena.h']).files).toEqual(
+      scope(['engine/src/text/detail.h']).files,
     );
     expect(scope(['graph-lite/include/graph-lite/graph-lite.h']).files).toEqual(ALL);
   });
 
+  it.each([
+    'engine/src/text/detail.h',
+    'engine/src/text/detail.hpp',
+    'engine/src/text/tables.inc',
+    'engine/src/text/detail.ipp',
+    // A test header is owned by the subsystem it tests.
+    'tests/engine/fixtures.hpp',
+  ])('never narrows a change to %s below its subsystem', (header) => {
+    // No include scan decides who a header reaches, so no spelling of an include
+    // can hide an includer: `__has_include/**/(H(store))`, `#define HAS
+    // __has_include`, a name spliced with backslash + form feed or a bare CR —
+    // whatever the files say, the selection is the same.
+    expect(scope([header]).files).toEqual(under('engine', 'analysis', 'daemon'));
+  });
+
+  it('widens a deleted or newly added header the same way: the listing is not consulted', () => {
+    // An added header can flip a `__has_include` branch in a file that never names it.
+    expect(scope(['engine/src/text/added.hpp']).files).toEqual(
+      under('engine', 'analysis', 'daemon'),
+    );
+  });
+
+  it.each(['tools/gen/table.h', 'include/shared.hpp', 'config.inc', 'docs/snippets/x.ipp'])(
+    'runs everything when %s, a header no subsystem owns, changes',
+    (header) => {
+      const s = scope(['engine/src/core/arena.cpp', header]);
+      expect(s.full).toBe(true);
+      expect(s.files).toEqual(ALL);
+      expect(s.reason).toContain(header);
+    },
+  );
+
   it('widens a non-C++ file inside a subsystem the same way', () => {
     // A subsystem CMakeLists.txt moves flags; an embedded query becomes a
-    // generated header. Neither shows up in an include scan.
-    expect(scope(['analysis/queries/lua.scm']).files).toEqual(['analysis/src/registry.cpp']);
+    // generated header.
+    expect(scope(['analysis/queries/lua.scm']).files).toEqual(under('analysis', 'daemon'));
     expect(scope(['engine/CMakeLists.txt']).files).toEqual(
       scope(['engine/include/ulsp/core/arena.h']).files,
     );

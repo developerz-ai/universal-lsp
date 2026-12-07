@@ -1,39 +1,37 @@
 /**
  * Which files clang-tidy has to look at for a given change. One selection, two
  * callers: the CI `static` job on a pull request and `bin/dev tidy --changed`.
- * A pure function of the changed-file list and the source texts — no git, no fs.
+ * A pure function of the changed-file list and the file listing — no git, no fs.
  *
- * FAILS CLOSED, in three widening steps. Under-selection is the dangerous
+ * FAILS CLOSED, in two widening steps. Under-selection is the dangerous
  * direction: a skipped file reports nothing, and nothing is what clean looks like.
  *
- *   everything   the base is unknown, or computeAffected() calls it a full-gate
- *                change (build config, .clang-tidy, tooling, vendored code).
- *   a subsystem  a public header (under include/) or a non-C++ file inside a
- *   + dependents subsystem changed. An include scan cannot see through a
- *                generated header, a macro or a compile flag; the one-way
- *                dependency graph in affected.ts bounds the reach instead.
- *   mentioners   a private header changed: every file whose text contains its
- *                file name, transitively — plus every file with an `include`
- *                that is not followed by a literal target, since a macro can
- *                assemble any name. Deliberately not an `#include` parser: a
- *                comment inside the directive, a line splice, a macro that
- *                expands to the name all defeat one, and each miss is a file
- *                silently not linted. A name in a comment over-selects.
+ *   everything   the base is unknown, computeAffected() calls it a full-gate
+ *                change (build config, .clang-tidy, tooling, vendored code), or
+ *                a header changed that no subsystem owns.
+ *   a subsystem  anything but a translation unit changed inside a subsystem: a
+ *   + dependents header, public or private, or a non-C++ file. The one-way
+ *                dependency graph in affected.ts bounds the reach.
+ *
+ * Only a changed translation unit narrows to itself: nothing includes one.
+ *
+ * Deliberately NO include scan. Who includes a header is a question for the
+ * preprocessor — a macro alias, a comment inside the directive, a line splice,
+ * a computed `__has_include` all hide the name from a text search, and each
+ * miss is a file silently not linted. File contents are never read here, so no
+ * spelling of an include can narrow the selection.
  */
-import { posix } from 'node:path';
-
 import { computeAffected } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
 /** The build tree whose compile_commands.json clang-tidy reads. */
 export const TIDY_BUILD_DIR = 'build/dev';
 
-const CXX = /\.(?:cpp|cc|c|h|hpp)$/;
-const HEADER = /\.(?:h|hpp)$/;
+/** A file other files can include: its reach is its subsystem, never itself. */
+const HEADER = /\.(?:h|hpp|inc|ipp)$/;
+/** The one kind of file nothing includes. */
+const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
 const vendored = (path: string) => path.includes('third_party/');
-
-/** Files the include scan reads: the project's C and C++, tests included. */
-export const isScanned = (path: string) => CXX.test(path) && !vendored(path);
 
 /** What clang-tidy lints: the C++ the project owns — no tests, nothing vendored. */
 export const lintSources = (paths: string[]) =>
@@ -51,54 +49,25 @@ export interface TidyScope {
 export interface TidyScopeInput {
   /** Repo-relative changed paths, as `changedFiles()` returns them. */
   changed: string[];
-  /** Every scanned file (see `isScanned`) → its text. */
-  sources: Record<string, string>;
+  /** Every file in the working tree, repo-relative. Paths only — never contents. */
+  files: string[];
 }
 
-/**
- * The word `include` (or `include_next`, `import`) with no literal target right
- * after it: `#include HEADER(store)`, a comment before the target, and prose. The
- * target could be any header, so such a file reaches every one of them. A
- * computed `__has_include` probe counts too: a header appearing flips its branch.
- */
-const COMPUTED_INCLUDE =
-  /\b(?:(?:include|include_next|import)\b(?!\s*["<])|__has_include(?:_next)?\b\s*\((?!\s*["<]))/;
+export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
+  const all = lintSources(tree);
 
-/** `headers` plus every scanned file that mentions one of them, transitively. */
-function mentioners(headers: string[], sources: Record<string, string>): Set<string> {
-  // A backslash-newline may split a name or a keyword in two; the preprocessor
-  // joins it first, and clang and gcc do so with blanks after the backslash too.
-  const texts = Object.entries(sources).map(
-    ([file, text]) => [file, text.replace(/\\[ \t]*\r?\n/g, '')] as const,
-  );
-  const reached = new Set(headers);
-  const frontier = [...headers];
-  for (let header = frontier.pop(); header !== undefined; header = frontier.pop()) {
-    const name = posix.basename(header);
-    for (const [file, text] of texts) {
-      if (reached.has(file) || !(text.includes(name) || COMPUTED_INCLUDE.test(text))) continue;
-      reached.add(file);
-      frontier.push(file);
-    }
-  }
-  return reached;
-}
-
-export function tidyScope({ changed, sources }: TidyScopeInput): TidyScope {
-  const all = lintSources(Object.keys(sources));
-
-  const trigger = changed.find((file) => computeAffected([file]).fullGate);
+  const trigger =
+    changed.find((file) => computeAffected([file]).fullGate) ??
+    changed.find((file) => HEADER.test(file) && computeAffected([file]).subsystems.length === 0);
   if (trigger !== undefined) {
     return { full: true, files: all, reason: `${trigger} changed: its reach is unknown` };
   }
 
-  const wide = changed.filter((f) => !isScanned(f) || (HEADER.test(f) && f.includes('/include/')));
+  const wide = changed.filter((file) => !TRANSLATION_UNIT.test(file));
   const subsystems = computeAffected(wide).subsystems;
-  const privateHeaders = changed.filter((f) => HEADER.test(f) && !wide.includes(f));
 
-  const selected = new Set([...changed, ...mentioners(privateHeaders, sources)]);
   const files = all.filter(
-    (file) => selected.has(file) || subsystems.some((s) => file.startsWith(`${s}/`)),
+    (file) => changed.includes(file) || subsystems.some((s) => file.startsWith(`${s}/`)),
   );
   const widened = subsystems.length ? `, widened to ${subsystems.join(', ')}` : '';
   return {

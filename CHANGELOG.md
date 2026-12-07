@@ -11,6 +11,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Release pipeline: a `release-static` preset (LTO, per-architecture baseline,
+  musl-static on Linux), tarballs for five targets with separate debug symbols,
+  `SHA256SUMS`, a CycloneDX SBOM, cosign keyless signing and build-provenance
+  attestations; multi-arch `ulsp` and `ulsp-ci` images on GHCR with `latest`
+  promoted only to a green `main` ([releasing.md](docs/engine/releasing.md)).
 - Repository foundation: CMake + presets (`dev`, `asan`, `release`), GoogleTest +
   CTest wiring, a three-tier gate (`bin/check --files` / `--changed` / full),
   and CI with a matrix build, a standalone graph-lite build, and a sanitizer job.

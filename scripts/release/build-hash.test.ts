@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'bun:test';
+
+import { REPO_ROOT } from '../lib/git.ts';
+import { buildHash, copySources } from './build-hash.ts';
+
+const RELEASE = 'docker/release.Dockerfile';
+const CI = 'docker/ci.Dockerfile';
+
+describe('image build hash', () => {
+  it('reads context sources from COPY lines and ignores copies between stages', () => {
+    const dockerfile = [
+      'FROM a AS build',
+      'COPY CMakeLists.txt CMakePresets.json ./',
+      'COPY --chown=1:1 engine/ engine',
+      'COPY cli \\',
+      '     daemon \\',
+      '     /src/',
+      'COPY --from=build /out/ulsp /ulsp',
+      'RUN echo COPY not-a-source /x',
+    ].join('\n');
+    expect(copySources(dockerfile)).toEqual([
+      'CMakeLists.txt',
+      'CMakePresets.json',
+      'cli',
+      'daemon',
+      'engine',
+    ]);
+  });
+
+  it('refuses a COPY of the whole context or a glob: the hash could not name its inputs', () => {
+    expect(() => copySources('COPY . /src')).toThrow(/whole context/);
+    expect(() => copySources('COPY ./ /src')).toThrow(/whole context/);
+    expect(() => copySources('COPY *.txt /src/')).toThrow(/glob/);
+  });
+
+  it('is stable for a commit and differs between the two images', async () => {
+    const release = await buildHash(RELEASE);
+    expect(release).toMatch(/^[0-9a-f]{16}$/);
+    expect(await buildHash(RELEASE)).toBe(release);
+    expect(await buildHash(CI)).not.toBe(release);
+  });
+
+  it('fails on a Dockerfile that does not exist rather than hashing nothing', async () => {
+    await expect(buildHash('docker/absent.Dockerfile')).rejects.toThrow(/no docker\/absent/);
+  });
+
+  it('the toolchain image copies nothing, so only its Dockerfile rebuilds it', async () => {
+    expect(copySources(await Bun.file(`${REPO_ROOT}/${CI}`).text())).toEqual([]);
+  });
+
+  it('.dockerignore admits exactly what the release Dockerfile copies', async () => {
+    // Deny-by-default context: a COPY source missing here fails the build; an
+    // entry nothing copies ships bytes to the builder that the hash never saw.
+    const sources = copySources(await Bun.file(`${REPO_ROOT}/${RELEASE}`).text());
+    const ignore = (await Bun.file(`${REPO_ROOT}/.dockerignore`).text())
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line !== '' && !line.startsWith('#'));
+    expect(ignore[0]).toBe('*');
+    const admitted = ignore.slice(1).map((line) => {
+      expect(line.startsWith('!')).toBe(true);
+      return line.slice(1).replace(/\/$/, '');
+    });
+    expect(admitted.sort()).toEqual(sources);
+  });
+});

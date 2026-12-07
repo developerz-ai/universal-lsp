@@ -1,0 +1,107 @@
+#!/usr/bin/env bun
+/**
+ * clang-tidy, in parallel, over the files a change can reach.
+ *
+ *   bun run scripts/tidy.ts [--changed] [-j N] [-- <clang-tidy args>]
+ *   bun run scripts/tidy.ts --all       [-j N] [-- <clang-tidy args>]
+ *
+ * `--changed` (the default) diffs against $BASE_REF (default origin/main) and
+ * lints what scripts/lib/tidy-scope.ts selects; it widens to everything by
+ * itself when the change could reach anything. `--all` is what CI runs outside
+ * a pull request.
+ *
+ * One clang-tidy process per file, `-j` at a time (default: every core). The
+ * tool has no parallel mode of its own, and run-clang-tidy only visits files
+ * that are in the compile database — headers are not, and they are linted here.
+ *
+ * Needs build/dev configured and its generated sources built; `bin/dev tidy`
+ * does both first.
+ */
+import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
+
+import { run } from './lib/cmd.ts';
+import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
+import { dim, fail, ok, step } from './lib/log.ts';
+import { runPool } from './lib/pool.ts';
+import {
+  lintSources,
+  parseTidyArgs,
+  TIDY_BUILD_DIR,
+  type TidyArgs,
+  TidyUsageError,
+  tidyArgv,
+  tidyScope,
+} from './lib/tidy-scope.ts';
+
+let args: TidyArgs;
+try {
+  args = parseTidyArgs(process.argv.slice(2), availableParallelism());
+} catch (error) {
+  if (!(error instanceof TidyUsageError)) throw error;
+  fail(error.message);
+  process.exit(2);
+}
+const { mode, jobs, extra } = args;
+
+const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
+if (!existsSync(`${REPO_ROOT}/${database}`)) {
+  fail(
+    `${database} is missing, so clang-tidy has no compile flags to parse with.\n` +
+      `Fix: bin/dev tidy, or: cmake --preset dev && cmake --build ${TIDY_BUILD_DIR} --target ulsp_generated`,
+  );
+  process.exit(1);
+}
+
+// Tracked AND untracked: a file an agent has just written is not in the index yet.
+const all = lintSources(
+  (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`)),
+);
+
+if (all.length === 0) {
+  // Not a pass: every subsystem has sources, so zero means the listing is wrong.
+  fail('no C++ sources found to lint — the check verified nothing. Fix the file listing.');
+  process.exit(1);
+}
+
+let files = all;
+let reason = 'every source (--all)';
+if (mode === '--changed') {
+  const changed = await changedFiles(process.env.BASE_REF || 'origin/main');
+  const scope = tidyScope({ changed, files: all });
+  files = scope.files;
+  reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
+}
+
+step(`clang-tidy: ${files.length} file(s), -j${jobs} ${dim(reason)}`);
+if (files.length === 0) {
+  ok('nothing to lint: the change reaches no linted source');
+  process.exit(0);
+}
+
+const started = Date.now();
+const results = await runPool(files, jobs, async (file) => {
+  const at = Date.now();
+  const result = await run(tidyArgv(file, extra), REPO_ROOT);
+  const secs = dim(`${((Date.now() - at) / 1000).toFixed(1)}s`);
+  // Printed whole, as each file finishes: interleaved output from N processes
+  // cannot be read, and a warning on a passing file is still worth seeing.
+  if (result.code === 0) {
+    ok(`${file} ${secs}`);
+    if (result.stdout.trim()) console.log(result.stdout.trimEnd());
+  } else {
+    fail(`${file} ${secs}`);
+    console.error(result.stdout.trimEnd());
+    console.error(result.stderr.trimEnd());
+  }
+  return { file, code: result.code };
+});
+
+const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
+const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
+if (failed.length > 0) {
+  fail(`clang-tidy failed on ${failed.length} of ${files.length} file(s) ${total}`);
+  console.error(failed.map((f) => `  ${tidyArgv(f, extra).join(' ')}`).join('\n'));
+  process.exit(1);
+}
+ok(`clang-tidy clean: ${files.length} file(s) ${total}`);

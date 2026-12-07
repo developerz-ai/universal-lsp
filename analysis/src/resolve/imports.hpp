@@ -28,21 +28,6 @@ struct ImportRequest {
     std::uint32_t inline_modules = 0;
 };
 
-struct ImportResolution {
-    std::vector<FileId> targets;
-    /// Names nothing in the workspace: a library or the standard library.
-    bool external = false;
-    /// Brings every top-level name of the targets into scope (C `#include`,
-    /// Ruby `require`, Rust `::*`, Python `import *`, Java `.*`).
-    bool wildcard = false;
-    /// The imported name when the spec renames it (`Shape as BaseShape` ->
-    /// `Shape`); empty when the bound name is the imported one.
-    std::string original;
-    /// The name the import binds when the statement does not say (Go: the
-    /// package's last path segment).
-    std::string implicit_binding;
-};
-
 ImportResolution resolve_import(const ImportRequest& request, const FileSet& files,
                                 const ProjectConfig& config);
 

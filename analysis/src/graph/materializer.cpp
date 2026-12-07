@@ -137,16 +137,82 @@ void Materializer::remove_file(FileId file) {
     write.commit();
 }
 
+Materializer::EdgeKey Materializer::key_of(const FileNodes& fn,
+                                           const resolve::ResolvedEdge& e) const {
+    return {.from = e.from_def == extract::kNone ? fn.file : fn.defs.at(e.from_def),
+            .to = node(e.to),
+            .kind = e.kind,
+            .provenance = e.provenance,
+            .candidates = e.candidates};
+}
+
+void Materializer::restore_nodes(FileId file, std::string_view path,
+                                 const extract::FileFacts& facts, GraphId file_node,
+                                 std::span<const GraphId> def_nodes) {
+    if (files_.size() <= file) {
+        files_.resize(file + 1);
+    }
+    auto& fn = files_[file];
+    if (fn.file != 0 || file_node == 0 || def_nodes.size() != facts.defs.size()) {
+        throw core::InvariantError("graph::Materializer::restore_nodes",
+                                   "cannot restore '" + std::string(path) + "' (file id " +
+                                       std::to_string(file) + ", " +
+                                       std::to_string(def_nodes.size()) + " nodes for " +
+                                       std::to_string(facts.defs.size()) + " definitions)",
+                                   "restore each file once, with one node per definition");
+    }
+    fn.file = file_node;
+    owner_[file_node] = {file, extract::kNone};
+    const auto keys = extract::symbol_keys(path, facts);
+    fn.defs.assign(def_nodes.begin(), def_nodes.end());
+    for (std::uint32_t d = 0; d < keys.size(); ++d) {
+        fn.by_key.emplace(keys[d].hash(), def_nodes[d]);
+        owner_[def_nodes[d]] = {file, d};
+    }
+}
+
+void Materializer::restore_edges(FileId file, std::span<const resolve::ResolvedEdge> edges,
+                                 std::span<const GraphId> ids) {
+    auto& fn = files_.at(file);
+    if (ids.size() != edges.size() || !fn.edges.empty()) {
+        throw core::InvariantError("graph::Materializer::restore_edges",
+                                   std::to_string(ids.size()) + " edge ids for " +
+                                       std::to_string(edges.size()) + " edges of file id " +
+                                       std::to_string(file),
+                                   "restore a file's edges once, with the ids edge_ids() gave");
+    }
+    for (std::size_t i = 0; i < edges.size(); ++i) {
+        const auto key = key_of(fn, edges[i]);
+        if (fn.edges.emplace(key, ids[i]).second) {
+            edge_owner_[ids[i]] = {file, key};
+        }
+    }
+}
+
+std::vector<GraphId> Materializer::edge_ids(FileId file,
+                                            std::span<const resolve::ResolvedEdge> edges) const {
+    const auto& fn = files_.at(file);
+    std::vector<GraphId> out;
+    out.reserve(edges.size());
+    for (const auto& e : edges) {
+        const auto it = fn.edges.find(key_of(fn, e));
+        if (it == fn.edges.end()) {
+            throw core::InvariantError("graph::Materializer::edge_ids",
+                                       "an edge of file id " + std::to_string(file) +
+                                           " was never synced",
+                                       "ask for the edges sync_edges was last given");
+        }
+        out.push_back(it->second);
+    }
+    return out;
+}
+
 void Materializer::sync_edges(FileId file, std::span<const resolve::ResolvedEdge> edges) {
     FileWrite write(sink_);
     auto& fn = files_.at(file);
     decltype(fn.edges) next;
     for (const auto& e : edges) {
-        const EdgeKey key{.from = e.from_def == extract::kNone ? fn.file : fn.defs.at(e.from_def),
-                          .to = node(e.to),
-                          .kind = e.kind,
-                          .provenance = e.provenance,
-                          .candidates = e.candidates};
+        const EdgeKey key = key_of(fn, e);
         if (next.contains(key)) {
             continue;
         }

@@ -13,6 +13,21 @@ void PrefixIndex::add(std::uint32_t row, std::string_view name) {
     buffer_ += norm;
 }
 
+void PrefixIndex::save(BytesOut& out) const {
+    out.str(buffer_);
+    out.pods(entries_);
+}
+
+void PrefixIndex::load(BytesIn& in) {
+    buffer_ = std::string(in.str());
+    entries_ = in.pods<Entry>();
+    for (const auto& e : entries_) {
+        if (std::uint64_t{e.offset} + e.length > buffer_.size()) {
+            in.fail("a prefix entry points outside its buffer");
+        }
+    }
+}
+
 void PrefixIndex::finish() {
     std::ranges::sort(entries_, [this](const Entry& a, const Entry& b) {
         const auto ka = key(a);

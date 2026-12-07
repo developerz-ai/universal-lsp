@@ -1,18 +1,23 @@
 // One published version of a workspace's index: what every answer reads.
-// Immutable: the committer builds a new one and publishes it
-// (core::Published); a request acquires once and keeps it, so it never sees
-// two versions. The symbol search index is built on first use — a commit
-// that nobody searches pays nothing for it.
+// Immutable: the committer derives a new ReadModel (sharing everything a
+// change did not touch) and publishes it (core::Published); a request
+// acquires once and keeps it, so it never sees two versions.
+//
+// Row and dense node spaces contain tombstones between compactions: a
+// definition that changed has a new row, the old one is `!symbols().live(r)`
+// and a removed graph node is `!graph().live(n)`. Lookups and walks return
+// live entries only; code that iterates every row or node checks liveness.
+//
+// The name index behind `exact()` is shared across versions: a new version
+// reuses the previous one's and scans only the rows appended since. The full
+// search index is built on first use — a commit nobody searches pays nothing.
 #ifndef ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 #define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 
-#include "analysis/index/symbol_table.hpp"
 #include "analysis/search/symbol_search.hpp"
-#include "engine/index/file_record.hpp"
-#include "engine/index/query_graph.hpp"
+#include "engine/index/read_model.hpp"
 
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -37,18 +42,11 @@ struct IndexStatus {
 
 class IndexSnapshot {
 public:
-    struct Input {
-        /// Sorted by path, unique.
-        std::vector<RecordPtr> records;
-        /// The graph the records' node ids live in. Read during build only.
-        const graph_lite_graph* graph = nullptr;
-        /// PageRank by node id (0 when unknown).
-        std::function<float(std::uint64_t)> pagerank;
-        IndexStatus status;
-    };
-
-    /// Throws InvariantError when the graph and the records disagree.
-    static std::shared_ptr<const IndexSnapshot> build(Input input);
+    /// A version over `model`. `previous` (may be null): the version it
+    /// follows, whose name index it extends instead of rebuilding.
+    static std::shared_ptr<const IndexSnapshot> make(std::shared_ptr<const ReadModel> model,
+                                                     IndexStatus status,
+                                                     const IndexSnapshot* previous = nullptr);
 
     /// The same index under a new status: shares everything else, so a
     /// commit that changed no file republishes in O(1).
@@ -64,51 +62,60 @@ public:
 
     const IndexStatus& status() const noexcept { return status_; }
 
-    std::span<const RecordPtr> files() const noexcept { return body_->records; }
+    const ReadModel& model() const noexcept { return *body_->model; }
 
-    std::optional<std::uint32_t> file_index(std::string_view path) const;
+    const std::shared_ptr<const ReadModel>& shared_model() const noexcept { return body_->model; }
 
-    const analysis::index::SymbolTable& symbols() const noexcept { return body_->table; }
+    std::span<const RecordPtr> files() const noexcept { return model().records; }
 
-    /// The file (index into files()) and definition index of a symbol row.
-    std::uint32_t row_file(analysis::index::Row row) const { return body_->row_file.at(row); }
+    std::optional<std::uint32_t> file_index(std::string_view path) const {
+        return model().file_index(path);
+    }
 
-    std::uint32_t row_def(analysis::index::Row row) const { return body_->row_def.at(row); }
+    const analysis::index::SymbolTable& symbols() const noexcept { return model().table; }
+
+    /// The file (index into files()) and definition index of a live symbol row.
+    std::uint32_t row_file(analysis::index::Row row) const { return model().row_file.at(row); }
+
+    std::uint32_t row_def(analysis::index::Row row) const { return model().row_def.at(row); }
 
     /// Symbol rows of one file, in definition order.
-    std::span<const analysis::index::Row> rows_of_file(std::uint32_t file) const;
+    analysis::index::RowRange rows_of_file(std::uint32_t file) const;
 
-    const QueryGraph& graph() const noexcept { return body_->graph; }
+    const QueryGraph& graph() const noexcept { return model().graph; }
 
     /// Dense graph node of a row / a file; kNoIndex when it has none.
-    std::uint32_t row_node(analysis::index::Row row) const { return body_->row_node.at(row); }
+    std::uint32_t row_node(analysis::index::Row row) const { return model().row_node.at(row); }
 
-    std::uint32_t file_node(std::uint32_t file) const { return body_->file_node.at(file); }
+    std::uint32_t file_node(std::uint32_t file) const { return model().file_node.at(file); }
 
     /// The full search index (trigrams, BM25, prefix), built on first use.
     const analysis::search::SymbolSearch& search() const;
 
-    /// Rows whose normalized name equals normalize(name). Backed by a name
-    /// index alone, so lookups never pay for building `search()`.
+    /// Live rows whose normalized name equals normalize(name). Backed by a
+    /// name index alone, so lookups never pay for building `search()`.
     std::vector<analysis::index::Row> exact(std::string_view name) const;
 
-    std::size_t symbol_count() const noexcept { return body_->table.size(); }
+    /// Live symbols.
+    std::size_t symbol_count() const noexcept { return model().table.live_count(); }
 
 private:
+    /// Names of rows [0, upto), sorted for exact lookup.
+    struct NameIndex {
+        analysis::search::PrefixIndex index;
+        analysis::index::Row upto = 0;
+    };
+
     /// Everything but the status: immutable, shared by restatus'd snapshots.
     struct Body {
-        std::vector<RecordPtr> records;
-        analysis::index::SymbolTable table;
-        std::vector<std::uint32_t> row_file;
-        std::vector<std::uint32_t> row_def;
-        std::vector<std::uint32_t> row_node;
-        std::vector<std::uint32_t> file_node;
-        QueryGraph graph;
+        std::shared_ptr<const ReadModel> model;
         mutable std::once_flag search_once;
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
-        mutable std::once_flag names_once;
-        mutable std::unique_ptr<analysis::search::PrefixIndex> names;
+        mutable std::mutex names_mutex;
+        mutable std::shared_ptr<const NameIndex> names;
     };
+
+    std::shared_ptr<const NameIndex> names() const;
 
     IndexStatus status_;
     std::shared_ptr<const Body> body_;

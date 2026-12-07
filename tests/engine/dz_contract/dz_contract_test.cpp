@@ -163,10 +163,19 @@ TEST_F(DzContract, Item7WorktreeOverlaysTheMainCheckoutIndex) {
     EXPECT_EQ(run({"relations", "go/main.go:main", "--root", fresh.string()}).out, overlay.out);
     EXPECT_NE(overlay.out.find("wave"), std::string::npos);
 
-    // The worktree's own checkpoint stores only its delta.
-    const auto wt_bytes = fs::file_size(cache::cache_dir_for(wt, cache_env()) / cache::index_file);
-    const auto main_bytes = fs::file_size(cache_dir() / cache::index_file);
-    EXPECT_LT(wt_bytes, main_bytes);
+    // The worktree's own checkpoint stores only its delta: the facts of the
+    // one file that differs, not the main checkout's.
+    const auto facts_bytes = [](const fs::path& dir) {
+        std::uintmax_t n = 0;
+        for (const auto& e : fs::directory_iterator(dir)) {
+            n += e.path().filename().string().starts_with("facts-") ? e.file_size() : 0;
+        }
+        return n;
+    };
+    const auto wt_bytes = facts_bytes(cache::cache_dir_for(wt, cache_env()));
+    const auto main_bytes = facts_bytes(cache_dir());
+    EXPECT_GT(wt_bytes, 0U);
+    EXPECT_LT(wt_bytes * 3, main_bytes);
 }
 
 // #8 (runner side): batch verbs create nothing outside the cache directory

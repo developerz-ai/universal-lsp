@@ -1,0 +1,3 @@
+2 matches for "parse config"
+  interface  Config                       src/config.ts:10  #6439e3
+  function   parseConfig                  src/config.ts:2  #ca17fc

@@ -1,0 +1,202 @@
+// One workspace's index, end to end — the integration core every front-end
+// (CLI verbs, MCP, LSP, the daemon) drives:
+//
+//   Workspace (walk, watch, FileTable, epochs)
+//     └─ changed files ─▶ extract jobs on the BackgroundPool (parse + FileFacts,
+//                         reusing cached facts by content hash)
+//          └─ committer Strand: LiveIndex.apply (resolve, materialize into
+//             graph-lite via GraphSink, PageRank) ─▶ publish IndexSnapshot
+//
+// Warm start: the constructor loads the newest checkpoint from the engine
+// cache (engine/cache) and publishes it at once — answers flow before any
+// walk. `reconcile` then walks the disk against the checkpoint's file table
+// (stat fast path) and the published status carries the pending files until
+// `settle` integrates them.
+//
+// Driven by ONE owner thread (a CLI verb, the daemon loop, a test), which
+// must not be a worker of the pool. Readers on any thread call `snapshot()`.
+#ifndef ULSP_ENGINE_INDEX_WORKSPACE_INDEX_HPP
+#define ULSP_ENGINE_INDEX_WORKSPACE_INDEX_HPP
+
+#include "analysis/parse/language_registry.hpp"
+#include "engine/cache/checkpoint.hpp"
+#include "engine/cache/location.hpp"
+#include "engine/cache/overlay.hpp"
+#include "engine/core/clock.hpp"
+#include "engine/core/log.hpp"
+#include "engine/core/snapshot.hpp"
+#include "engine/core/strand.hpp"
+#include "engine/index/extract_job.hpp"
+#include "engine/index/live_index.hpp"
+#include "engine/workspace/workspace.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <map>
+#include <memory>
+#include <optional>
+#include <set>
+#include <string>
+#include <vector>
+
+namespace ulsp::indexer {
+
+struct IndexOptions {
+    const analysis::parse::LanguageRegistry* registry = nullptr;
+    core::BackgroundPool* pool = nullptr;
+    const core::Clock* clock = nullptr;
+    /// Null: nothing is logged.
+    core::Logger* log = nullptr;
+    /// Null: a NullWatcher (batch verbs learn the disk from their walk alone).
+    std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
+    workspace::GitEnv git_env;
+    /// The cache directory; nullopt keeps everything in memory.
+    std::optional<std::filesystem::path> cache_dir;
+    /// An explicit overlay base (a snapshot, another checkout's cache).
+    std::optional<std::filesystem::path> base_dir;
+    /// Look for a linked worktree's main checkout cache as the base.
+    bool auto_base = true;
+    cache::CacheEnv cache_env;
+    /// False: ignore any checkpoint and build from source (`index --rebuild`).
+    bool load_cache = true;
+    cache::FaultHook checkpoint_fault;
+};
+
+struct LoadReport {
+    enum class Source : std::uint8_t { none, own, base };
+
+    Source source = Source::none;
+    /// Why a checkpoint was not used ("" when one was, or none existed).
+    std::string discarded;
+    /// Languages whose extractor version changed since the checkpoint.
+    std::vector<std::string> invalidated_languages;
+    /// Files queued for re-extraction: stale language, facts lost from a base.
+    std::size_t stale_files = 0;
+    std::uint64_t bytes = 0;
+    /// Opening the checkpoint: verify checksums, decode META, LANGS, FILES.
+    std::chrono::nanoseconds elapsed{0};
+    /// `load_answers`: decoding facts, records and the graph ...
+    std::chrono::nanoseconds decode{0};
+    /// ... and building the first snapshot from them.
+    std::chrono::nanoseconds publish{0};
+};
+
+struct SettleReport {
+    SnapshotPtr snapshot;
+    /// Files integrated: added, modified, removed, re-extracted.
+    std::size_t changed = 0;
+    std::uint64_t parsed = 0;
+    std::uint64_t reused = 0;
+    ApplyStats apply;
+};
+
+class WorkspaceIndex {
+public:
+    /// Checkpoints at most this often while dirty (`maybe_checkpoint`).
+    static constexpr std::chrono::minutes checkpoint_interval{5};
+
+    /// Loads (or not) and publishes. Throws ConfigError / IoError for an
+    /// unusable root or cache directory; a bad checkpoint is not an error —
+    /// it is discarded, the reason logged and kept in `load_report()`.
+    WorkspaceIndex(const std::filesystem::path& root, IndexOptions options);
+    /// Checkpoints when dirty (shutdown); a failure is logged, never thrown.
+    ~WorkspaceIndex();
+    WorkspaceIndex(const WorkspaceIndex&) = delete;
+    WorkspaceIndex& operator=(const WorkspaceIndex&) = delete;
+    WorkspaceIndex(WorkspaceIndex&&) = delete;
+    WorkspaceIndex& operator=(WorkspaceIndex&&) = delete;
+
+    /// The published snapshot. After a warm start it is empty until
+    /// `load_answers` (or the first integration) decoded the checkpoint.
+    SnapshotPtr snapshot() const { return published_.acquire(); }
+
+    /// Decodes the checkpoint's records, facts and graph and publishes them:
+    /// what a warm start answers from. Idempotent; a no-op without a checkpoint.
+    void load_answers();
+
+    /// Walks the disk against the loaded state once; publishes the pending files.
+    void reconcile();
+
+    /// Reconciles, then integrates everything pending and publishes.
+    SettleReport settle();
+
+    /// Pumps watcher events; integrates when the workspace epoch moved.
+    void pump(std::chrono::milliseconds max_wait);
+
+    /// A client opened / closed `path`: in-flight background work on it is superseded.
+    void set_interactive(const std::string& path, bool interactive);
+
+    bool dirty() const noexcept { return dirty_; }
+
+    /// Writes a checkpoint when dirty and a cache directory is set; the
+    /// bytes written, nullopt when nothing was written.
+    std::optional<std::uint64_t> checkpoint();
+
+    /// `checkpoint()` when dirty and `checkpoint_interval` passed since the last.
+    std::optional<std::uint64_t> maybe_checkpoint();
+
+    const LoadReport& load_report() const noexcept { return load_; }
+
+    const ExtractCounters& counters() const noexcept { return counters_; }
+
+    const std::filesystem::path& root() const noexcept { return root_; }
+
+    /// Null before `reconcile`.
+    const workspace::Workspace* workspace() const noexcept { return ws_.get(); }
+
+    std::uint64_t epoch() const noexcept { return epoch_; }
+
+    std::uint64_t checkpoint_sequence() const noexcept { return sequence_; }
+
+    /// Nothing pending: every change on disk is integrated.
+    bool complete() const noexcept;
+
+    /// The overlay base in use, if any.
+    const cache::OverlayBase* base() const noexcept { return base_.get(); }
+
+private:
+    void load();
+    /// Takes the cheap part of a checkpoint (meta, file table) now; keeps
+    /// the reader for `load_answers`.
+    void open_head(std::unique_ptr<cache::CheckpointReader> reader, LoadReport::Source source);
+    void adopt(cache::LoadedCheckpoint loaded);
+    void log(core::LogLevel level, const std::string& message) const;
+    /// Publishes the current status; rebuilds the snapshot body only when
+    /// `rebuilt` (files were integrated), else shares the published one.
+    void publish(bool rebuilt);
+    std::vector<std::string> pending_paths() const;
+    FactsLookup lookup() const;
+    SettleReport integrate();
+
+    /// Runs `fn` on the committer strand and waits for it.
+    template <class F>
+    void on_committer(F&& fn);
+
+    std::filesystem::path root_;
+    IndexOptions options_;
+    std::unique_ptr<cache::OverlayBase> base_;
+    /// A checkpoint whose body is not decoded yet (see `load_answers`).
+    std::unique_ptr<cache::CheckpointReader> body_;
+    /// The body must be decoded even when nothing changed on disk: stale
+    /// language versions, an incomplete or base-started checkpoint.
+    bool needs_body_ = false;
+    workspace::FileTable seed_;
+    std::unique_ptr<workspace::Workspace> ws_;
+    LiveIndex live_;
+    std::uint64_t epoch_ = 0;
+    std::uint64_t sequence_ = 0;
+    workspace::Epoch integrated_{0};
+    /// Paths to (re-)extract regardless of the workspace's change log.
+    std::set<std::string, std::less<>> forced_;
+    bool dirty_ = false;
+    std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
+    LoadReport load_;
+    ExtractCounters counters_;
+    core::Published<IndexSnapshot> published_;
+    core::Strand committer_; // last: drained before the state it mutates dies
+};
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_WORKSPACE_INDEX_HPP

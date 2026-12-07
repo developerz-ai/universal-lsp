@@ -1,0 +1,28 @@
+# The integration core and its cache (plan 101 slice 12): WorkspaceIndex end
+# to end on a real multi-language fixture, the cache's failure modes, and the
+# ulix / codec / Merkle / marker units.
+set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
+
+ulsp_add_test(engine_workspace_index_test
+    SOURCES workspace_index_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_workspace_index_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_cache_test
+    SOURCES cache_test.cpp
+    LINK    ulsp::index
+    LABELS  concurrency)
+target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_ulix_test
+    SOURCES ulix_test.cpp
+    LINK    ulsp::index)
+
+# Single save -> settled, in-process (docs/engine/performance.md: p50 <= 20 ms).
+# Not a ctest: timing in a debug or sanitizer build means nothing. From an
+# optimised build, on a scratch copy of a corpus (it rewrites <file>):
+#   engine_settle_bench <root> <file> [iterations]
+add_executable(engine_settle_bench settle_bench.cpp)
+target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)

@@ -41,6 +41,12 @@ public:
                   std::span<const std::uint64_t> nodes);
     void remove_file(std::string_view path);
 
+    /// Sets the columns add_file derives from the file's text (doc head, body
+    /// and signature hashes) for a row added without it: the engine cache
+    /// restores a table from FileFacts and these, never re-reading sources.
+    void set_text_digest(Row r, std::string_view doc_head, std::uint64_t body,
+                         std::uint64_t signature);
+
     std::size_t size() const noexcept { return name_sid.size(); }
 
     bool live(Row r) const noexcept { return (flags[r] & symbol_flags::dead) == 0; }

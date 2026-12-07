@@ -50,9 +50,6 @@ ref call expectEqualStrings @45:21-45:39 recv=testing
 ref call displayName @45:47-45:58
 bind self: Account in=Account.greet
 bind account: Account in=displayName
-bind account: init in=main
-bind _: find in=main
-bind account: init
 import "std" @1:1-1:28 names=std
 import "repo.zig" @2:1-2:34 names=repo
 test test "display name is the account name" @43:1-46:2

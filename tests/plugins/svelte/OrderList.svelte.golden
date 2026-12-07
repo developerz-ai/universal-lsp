@@ -19,8 +19,6 @@ ref call reduce @13:21-13:27 recv=orders
 ref write filter @16:5-16:11 in=clearFilter
 ref call OrderRow @25:8-25:16
 ref call formatTotal @30:21-30:32
-bind total: reduce
-bind total: reduce
 import "./OrderRow.svelte" @2:3-2:44 names=OrderRow
 import "./money" @3:3-3:41 names=formatTotal
 

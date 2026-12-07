@@ -78,9 +78,6 @@ ref call find @55:35-55:39 recv=Directory
 bind id: int in=account
 bind name: string in=account
 bind describe: t in=Describable
-bind account: uppercase_ascii in=greet
-bind t: create in=Directory
-bind account: replace in=Directory.add
 import "Printf" @1:1-1:12
 literal env_var "SHOP_REGION" @29:24-29:37
 

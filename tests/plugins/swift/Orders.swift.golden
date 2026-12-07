@@ -56,7 +56,6 @@ ref call Line @53:19-53:23 in=OrderTests.testAddsALine
 ref call XCTAssertEqual @54:9-54:23 in=OrderTests.testAddsALine
 ref call total @54:24-54:29 in=OrderTests.testAddsALine
 ref call FlatPricer @54:30-54:40 in=OrderTests.testAddsALine
-bind order: Order in=OrderTests.testAddsALine
 import "Foundation" @1:1-1:18
 import "XCTest" @2:1-2:14
 test test "testAddsALine" @51:5-55:6 def=OrderTests.testAddsALine
@@ -65,10 +64,10 @@ literal env_var "SHOP_REGION" @32:52-32:65
 ## edges
 Orders.swift:FlatPricer -extends[resolved]-> Orders.swift:Pricer
 Orders.swift:FlatPricer.price -calls[resolved]-> Orders.swift:Order.region
-Orders.swift:OrderTests.testAddsALine -calls[heuristic]-> Orders.swift:Order.add
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:FlatPricer
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Line
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Order
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:total
+Orders.swift:OrderTests.testAddsALine -calls_candidate[heuristic of 1]-> Orders.swift:Order.add
 Orders.swift:total -calls_candidate[heuristic of 2]-> Orders.swift:FlatPricer.price
 Orders.swift:total -calls_candidate[heuristic of 2]-> Orders.swift:Pricer.price

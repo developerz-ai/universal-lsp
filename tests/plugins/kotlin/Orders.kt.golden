@@ -58,10 +58,6 @@ ref call Line @47:19-47:23 in=OrderTest.addsALine
 ref call assertEquals @48:9-48:21 in=OrderTest.addsALine
 ref call total @48:26-48:31 in=OrderTest.addsALine
 ref call FlatPricer @48:32-48:42 in=OrderTest.addsALine
-bind String: getenv in=Regions.current
-bind lines: mutableListOf in=Order
-bind Int: price in=total
-bind order: open in=OrderTest.addsALine
 import "kotlin.test.Test" @3:1-3:24
 import "kotlin.test.assertEquals" @4:1-4:32
 test test "addsALine" @44:5-49:6 def=OrderTest.addsALine

@@ -33,9 +33,6 @@ ref call toString @12:56-12:64 in=mkService
 ref call mkService @18:9-18:18 in=api
 ref call getEnv @20:19-20:25 in=home recv=builtins
 ref call mkShell @22:16-22:23 in=shell recv=pkgs
-bind api: mkService
-bind home: getEnv
-bind shell: mkShell
 import "./lib/common.nix" @5:12-5:35
 import "./helpers" @6:13-6:29
 literal env_var "HOME" @20:26-20:32

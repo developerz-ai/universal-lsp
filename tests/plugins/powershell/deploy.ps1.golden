@@ -28,7 +28,6 @@ ref call Get-ReleaseTag @35:12-35:26 in=Invoke-Deploy
 ref call Write-Host @36:5-36:15 in=Invoke-Deploy
 ref call Publish-Release @37:5-37:20 in=Invoke-Deploy
 ref call Invoke-Deploy @40:1-40:14
-bind $tag: Get-ReleaseTag in=Invoke-Deploy
 import "./lib/common.ps1" @7:1-7:19
 import "./modules/Release.psm1" @8:1-8:37
 

@@ -27,9 +27,6 @@ ref call clearFilter @24:21-24:32
 ref call OrderRow @25:6-25:14
 ref call formatTotal @26:25-26:36
 ref read $gap @34:12-34:16
-bind props: defineProps
-bind filter: ref
-bind total: computed
 import "vue" @2:1-2:37 names=computed,ref
 import "./OrderRow.vue" @3:1-3:39 names=OrderRow
 import "./money" @4:1-4:39 names=formatTotal

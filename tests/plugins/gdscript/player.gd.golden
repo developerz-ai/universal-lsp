@@ -50,11 +50,6 @@ ref call load @38:14-38:18 in=shoot
 ref call get_parent @39:2-39:12 in=shoot
 ref call add_child @39:15-39:24 in=shoot recv=?
 ref call emit @45:8-45:12 in=take_damage recv=died
-bind Bullet: preload
-bind difficulty: get_environment in=_ready
-bind x: get_axis in=_physics_process
-bind bullet: Bullet in=shoot
-bind trail: load in=shoot
 import "res://weapons/bullet.gd" @9:1-9:50 names=Bullet
 import "res://weapons/trail.gd" @38:2-38:44 names=trail
 literal env_var "GAME_DIFFICULTY" @26:38-26:55

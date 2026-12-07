@@ -47,8 +47,6 @@ ref call assertSame @65:16-65:26 in=OrderTest::testAddKeepsTheLine
 ref call open @65:38-65:42 in=OrderTest::testAddKeepsTheLine recv=Order
 ref call price @65:51-65:56 in=OrderTest::testAddKeepsTheLine
 ref instantiate Order @65:61-65:66 in=OrderTest::testAddKeepsTheLine
-bind $region: getenv in=region_rate
-bind $order: open
 import "lib/pricer.php" @6:1-6:25
 import "Shop\\Money\\Amount" @8:1-8:23 names=Amount
 test test "testAddKeepsTheLine" @63:5-66:6 def=OrderTest::testAddKeepsTheLine

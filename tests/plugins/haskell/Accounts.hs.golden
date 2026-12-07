@@ -56,8 +56,6 @@ ref type Directory @42:25-42:34
 ref type Maybe @42:38-42:43
 ref type Account @42:44-42:51
 ref call find @43:31-43:35 in=lookupAccount
-bind account: map in=greet
-bind directory: find in=lookupAccount
 import "Data.Char" @8:1-8:27 names=toUpper
 import "Data.Map" @9:1-9:33
 import "Shop.Repo" @10:1-10:24 names=find

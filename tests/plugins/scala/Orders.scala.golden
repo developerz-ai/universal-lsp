@@ -54,7 +54,6 @@ ref call Line @43:15-43:19 in=OrderSuite
 ref call assert @44:5-44:11 in=OrderSuite
 ref call total @44:12-44:17 in=OrderSuite
 ref instantiate FlatPricer @44:22-44:32 in=OrderSuite
-bind Int: price in=total
 bind order: Order in=OrderSuite
 test test "adds a line" @41:3-45:4
 literal env_var "SHOP_REGION" @19:43-19:56

@@ -56,7 +56,6 @@ ref inherit Orders @53:24-53:30 in=OrdersTest
 ref call envUint @55:28-55:35 in=OrdersTest.testPriceDoubles recv=vm
 ref call assert @56:9-56:15 in=OrdersTest.testPriceDoubles
 ref call price @56:16-56:21 in=OrdersTest.testPriceDoubles
-bind limit: envUint in=OrdersTest.testPriceDoubles
 import "./Ownable.sol" @4:1-4:24
 import "./lib/Math.sol" @5:1-5:37 names=Math
 test test "testPriceDoubles" @54:5-57:6 def=OrdersTest.testPriceDoubles

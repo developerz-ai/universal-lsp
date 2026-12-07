@@ -18,6 +18,7 @@ Strand::~Strand() {
     } catch (const Cancelled&) {
         // The pool shut down first and dropped the drain; nothing will run the
         // queue, and the owner is tearing down anyway.
+        return;
     }
 }
 

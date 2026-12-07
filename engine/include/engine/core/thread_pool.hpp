@@ -80,12 +80,12 @@ QueuedTask make_task(F&& fn, std::uint64_t cost) {
     QueuedTask task;
     task.cost = cost;
     task.run = std::packaged_task<void(std::stop_token)>(
-        [fn = std::forward<F>(fn)](std::stop_token stop) mutable {
+        [fn = std::forward<F>(fn)](const std::stop_token& stop) mutable {
             if (stop.stop_requested()) {
                 throw Cancelled("core::WorkerPool", "task cancelled before it started",
                                 "expected after TaskHandle::cancel() or pool shutdown");
             }
-            fn(std::move(stop));
+            fn(stop);
         });
     return task;
 }

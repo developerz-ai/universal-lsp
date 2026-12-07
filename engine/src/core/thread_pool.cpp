@@ -99,6 +99,9 @@ void Lane::work(const std::stop_token& stop, std::size_t slot) {
                 return;
             }
             task = pop_locked();
+            if (!task) {
+                continue; // another worker took it between wake-up and pop
+            }
             running_[slot] = task->stop;
         }
         task->run(task->stop.get_token());

@@ -19,7 +19,7 @@
 
 namespace ulsp::core {
 
-enum class LogLevel { trace, debug, info, warn, error };
+enum class LogLevel : std::uint8_t { trace, debug, info, warn, error };
 
 std::string_view to_string(LogLevel level) noexcept;
 

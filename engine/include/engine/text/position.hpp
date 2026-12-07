@@ -19,7 +19,7 @@
 namespace ulsp::text {
 
 /// LSP 3.17 `PositionEncodingKind`.
-enum class PositionEncoding { utf8, utf16, utf32 };
+enum class PositionEncoding : std::uint8_t { utf8, utf16, utf32 };
 
 /// The wire spelling: "utf-8", "utf-16", "utf-32".
 std::string_view wire_name(PositionEncoding encoding) noexcept;

@@ -25,7 +25,7 @@ namespace ulsp::core {
 namespace {
 
 Failure<IoError> io_failure(const std::filesystem::path& path, std::string_view step,
-                            std::string detail) {
+                            const std::string& detail) {
     return fail(IoError("core::MappedFile::open",
                         std::string(step) + " '" + path.string() + "' failed: " + detail,
                         "check the path exists, is a regular file and is readable"));

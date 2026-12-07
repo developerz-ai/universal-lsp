@@ -6,6 +6,7 @@
 #ifndef ULSP_ENGINE_CORE_ERROR_HPP
 #define ULSP_ENGINE_CORE_ERROR_HPP
 
+#include <cstdint>
 #include <exception>
 #include <string>
 #include <string_view>
@@ -15,7 +16,7 @@
 
 namespace ulsp::core {
 
-enum class ErrorCode {
+enum class ErrorCode : std::uint8_t {
     invariant,
     config,
     protocol,

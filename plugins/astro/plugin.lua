@@ -1,0 +1,27 @@
+-- The official Astro plugin. Level: T1+tags. Reference: plugins/lua/plugin.lua,
+-- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
+--
+-- A page's definitions, references and imports come from its frontmatter and
+-- <script>, analysed as TypeScript (queries/injections.scm); <style> is
+-- analysed as CSS or SCSS. tags.scm is authored here (the grammar ships none):
+-- markup ids and component tags.
+return {
+  name = "astro",
+  version = "0.1.0",
+  engine = ">=0.0",
+  description = "Astro pages and components",
+
+  languages = {
+    { id = "astro", extensions = { ".astro" } },
+  },
+
+  grammar = { official = "astro" },
+
+  queries = {
+    tags = "queries/tags.scm",
+    highlights = "queries/highlights.scm",
+    folds = "queries/folds.scm",
+    outline = "queries/outline.scm",
+    injections = "queries/injections.scm",
+  },
+}

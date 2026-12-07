@@ -72,6 +72,9 @@ protected:
         std::vector<std::string> lines;
         const auto& g = snap.graph();
         for (std::uint32_t n = 0; n < g.size(); ++n) {
+            if (!g.live(n)) {
+                continue;
+            }
             for (const auto& e : g.out(n)) {
                 const auto a = indexer::view(snap, n);
                 const auto b = indexer::view(snap, e.node);
@@ -92,6 +95,9 @@ protected:
         std::vector<std::string> lines;
         const auto& t = snap.symbols();
         for (analysis::index::Row r = 0; r < t.size(); ++r) {
+            if (!t.live(r)) {
+                continue;
+            }
             lines.push_back(std::string(t.path(r)) + ":" + std::to_string(t.start_line[r] + 1) +
                             " " + std::string(t.qualified_name(r)) + " " +
                             indexer::symbol_handle(snap, r) + " doc=" + std::string(t.doc_head(r)));

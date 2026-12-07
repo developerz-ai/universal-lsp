@@ -160,7 +160,9 @@ jobs:
       - name: Build
         run: cmake --build --preset dev
       - name: Test
-        run: ctest --preset dev
+        # One worker per core: the test presets leave `jobs` unset (see
+        # scripts/lib/presets.test.ts), and unset means serial.
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev
       - name: ccache statistics
         id: ccache-stats
         run: |
@@ -235,7 +237,9 @@ jobs:
       - name: Build
         run: cmake --build --preset asan
       - name: Test
-        run: ctest --preset asan
+        # One worker per core: the test presets leave `jobs` unset (see
+        # scripts/lib/presets.test.ts), and unset means serial.
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset asan
       - name: ccache statistics
         id: ccache-stats
         run: |

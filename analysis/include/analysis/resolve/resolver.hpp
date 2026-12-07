@@ -41,8 +41,20 @@ public:
     void remove_config(std::string_view path);
     static bool is_config(std::string_view path) noexcept;
 
-    /// Adds or replaces a file's facts. `path` is workspace-relative.
-    FileId upsert(std::string_view path, extract::FileFacts facts);
+    /// Adds or replaces a file's facts. `path` is workspace-relative. The
+    /// facts are shared, not copied: the caller's record stays their one owner.
+    FileId upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts);
+
+    /// Warm start: installs a file with the resolution a cache persisted,
+    /// marking nothing dirty — the restored workspace answers exactly as the
+    /// one that was saved. Files are restored in FileId order (the ids
+    /// `resolution` names); a config restored with restore_config.
+    FileId restore(std::string_view path, std::shared_ptr<const extract::FileFacts> facts,
+                   FileResolution resolution);
+    /// set_config without re-resolving every file (warm start).
+    core::Result<bool> restore_config(std::string_view path, std::string_view content);
+    /// What restore() takes back. Throws InvariantError for a dead file.
+    FileResolution resolution(FileId file) const;
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
     /// Forces `file` to re-resolve (its edges were cut by a removal elsewhere).
@@ -53,7 +65,10 @@ public:
     /// edge list. Edges point at (file, def) of the current facts.
     void resolve(const EdgeSink& sink);
 
-    /// Cumulative counters plus the current unresolved totals.
+    /// Files (re-)resolved so far: the incremental-cost counter, O(1).
+    std::uint64_t files_resolved() const noexcept { return files_resolved_; }
+
+    /// Cumulative counters plus the current unresolved totals (O(files)).
     ResolveStats stats() const;
 
     std::optional<FileId> find(std::string_view path) const;
@@ -67,6 +82,8 @@ public:
 
 private:
     void resolve_file(FileId file);
+    /// Rebuilds the per-import lookup tables from rec.imports.
+    void index_imports(FileId file);
 
     std::unique_ptr<Workspace> ws_;
     std::uint64_t files_resolved_ = 0;

@@ -1,0 +1,16 @@
+{
+  "name": "orders-web",
+  "version": "1.4.0",
+  "private": true,
+  "scripts": {
+    "build": "vite build",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "vue": "^3.5.0"
+  },
+  "files": ["dist", "README.md"],
+  "engines": {
+    "node": ">=20"
+  }
+}

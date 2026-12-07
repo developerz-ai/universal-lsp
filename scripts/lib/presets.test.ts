@@ -21,4 +21,16 @@ describe('CMakePresets.json', () => {
       expect(jobs(name)).toBeGreaterThan(0);
     }
   });
+
+  it('no test preset runs every test at once', async () => {
+    // `jobs: 0` started all ~800 ASan tests together on the 4-core CI runner;
+    // memory ran out and the runner was shut down mid-suite (exit 143). A preset
+    // with no `jobs` follows CTEST_PARALLEL_LEVEL, which bin/dev, bin/check and
+    // CI set to the core count.
+    const file = (await Bun.file(`${REPO_ROOT}/CMakePresets.json`).json()) as {
+      testPresets: TestPreset[];
+    };
+    const unbounded = file.testPresets.filter((p) => p.execution?.jobs === 0).map((p) => p.name);
+    expect(unbounded).toEqual([]);
+  });
 });

@@ -1,0 +1,49 @@
+"""An ISO-8601 timestamp."""
+scalar DateTime
+
+enum OrderStatus {
+  OPEN
+  PAID
+}
+
+interface Node {
+  id: ID!
+}
+
+type Customer implements Node {
+  id: ID!
+  email: String!
+  orders(status: OrderStatus): [Order!]!
+}
+
+type Order implements Node {
+  id: ID!
+  status: OrderStatus!
+  createdAt: DateTime!
+  customer: Customer!
+}
+
+union SearchResult = Customer | Order
+
+input OrderFilter {
+  status: OrderStatus
+}
+
+type Query {
+  order(id: ID!): Order
+  search(text: String!, filter: OrderFilter): [SearchResult!]!
+}
+
+fragment OrderFields on Order {
+  id
+  status
+}
+
+query GetOrder($id: ID!) {
+  order(id: $id) {
+    ...OrderFields
+    customer {
+      email
+    }
+  }
+}

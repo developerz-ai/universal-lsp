@@ -33,6 +33,8 @@ add_library(graph-lite SHARED
     src/intern.cpp
     src/base_segment.cpp
     src/delta.cpp
+    src/u64_map.cpp
+    src/column.cpp
     src/columns.cpp
     src/store.cpp
     src/store_compact.cpp

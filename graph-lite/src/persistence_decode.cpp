@@ -230,14 +230,14 @@ graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_gra
 
     for (uint64_t i = 0; i < node_count; ++i) {
         const size_t offset = kHeaderBytes + i * kNodeRecordBytes;
-        graph->maybe_compact();
+        graph->maintain();
         if (graph->store.restore_node(get64(bytes, offset), get64(bytes, offset + 8)) !=
             GRAPH_LITE_OK)
             return fail(GRAPH_LITE_ERR_CORRUPT, offset, error_offset, size);
     }
     for (uint64_t i = 0; i < edge_count; ++i) {
         const size_t offset = kHeaderBytes + node_count * kNodeRecordBytes + i * kEdgeRecordBytes;
-        graph->maybe_compact();
+        graph->maintain();
         if (graph->store.restore_edge(get64(bytes, offset), get64(bytes, offset + 8),
                                       get64(bytes, offset + 16),
                                       get64(bytes, offset + 24)) != GRAPH_LITE_OK)

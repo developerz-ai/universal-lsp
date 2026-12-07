@@ -319,6 +319,28 @@ TEST(StoreCsr, AddsTriggerCompactionAndBoundTheOverlay) {
               uint64_t{store.base().node_count()} + store.base().edge_count());
 }
 
+// Tombstones count toward the trigger: a compacted base whose every node was
+// removed is folded away by the next add, which then sits alone in the overlay.
+TEST(StoreCsr, TombstonesTriggerCompaction) {
+    GraphPtr g = make_graph();
+    Ids nodes;
+    for (int i = 0; i < 1024; ++i)
+        nodes.push_back(add_node(g.get()));
+    g->compact();
+    ASSERT_EQ(g->store.base().node_count(), 1024u);
+    for (const graph_lite_id id : nodes)
+        ASSERT_EQ(graph_lite_remove_node(g.get(), id), GRAPH_LITE_OK);
+    ASSERT_TRUE(g->store.wants_compaction());
+    const graph_lite_id fresh = add_node(g.get());
+    EXPECT_EQ(g->store.base().node_count(), 0u) << "the dead base survived the add";
+    EXPECT_EQ(g->store.delta().node_count(), 1u);
+    EXPECT_EQ(g->store.node_slots(), 1u);
+    EXPECT_EQ(graph_lite_node_count(g.get()), 1u);
+    graph_lite_tag tag = 0;
+    EXPECT_EQ(graph_lite_node_tag(g.get(), fresh, &tag), GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_node_tag(g.get(), nodes.front(), &tag), GRAPH_LITE_ERR_NOT_FOUND);
+}
+
 // The footprint budget: at most 32 bytes per node and 48 per edge, both
 // directions materialized, no properties, under a fixed seed — in the compacted
 // state and with an overlay pending.

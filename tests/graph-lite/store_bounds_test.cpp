@@ -1,0 +1,289 @@
+// Complexity bounds of the store, asserted as counts — probes, records,
+// allocated bytes — never as wall time. Each test pins one cost that must not
+// scale with the graph: the hash index under chosen keys, the overlay's
+// per-node records, live degree, delete-only reclamation, and the working set
+// of a walk. Generic node/edge vocabulary only.
+// Guard: scripts/lint/graph-lite-vocabulary.ts
+#include "graph-lite.h"
+
+#include "alloc_probe.hpp"
+#include "model_test_support.h"
+#include "store.hpp"
+
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <random>
+#include <vector>
+
+namespace {
+
+using graph_lite::internal::mix64;
+using graph_lite::internal::TagTable;
+using graph_lite::internal::U64Map;
+using graph_lite_test::AllocProbe;
+
+// Inverse of x ^= x >> shift.
+uint64_t unshift(uint64_t y, unsigned shift) {
+    uint64_t x = y;
+    for (unsigned done = shift; done < 64; done += shift)
+        x = y ^ (x >> shift);
+    return x;
+}
+
+// Inverse of an odd multiplier mod 2^64 (Newton: each step doubles the bits).
+uint64_t inverse(uint64_t a) {
+    uint64_t x = a;
+    for (int i = 0; i < 6; ++i)
+        x *= 2 - a * x;
+    return x;
+}
+
+uint64_t unmix64(uint64_t y) {
+    y = unshift(y, 31);
+    y *= inverse(0x94d049bb133111ebULL);
+    y = unshift(y, 27);
+    y *= inverse(0xbf58476d1ce4e5b9ULL);
+    return unshift(y, 30);
+}
+
+// Keys whose first-seed hash has 32 low zero bits: one home bucket at every
+// table size up to 2^32. What a crafted file of tags would hold.
+std::vector<uint64_t> colliding_keys(size_t count) {
+    std::vector<uint64_t> keys;
+    for (uint64_t i = 1; i <= count; ++i) {
+        const uint64_t key = unmix64(i << 32) ^ U64Map::kFirstSeed;
+        EXPECT_EQ(mix64(key ^ U64Map::kFirstSeed) & 0xffffffffULL, 0u);
+        keys.push_back(key);
+    }
+    return keys;
+}
+
+// Rebuilds pure growth costs: the first table, then one per doubling.
+uint64_t growths(size_t keys) {
+    uint64_t count = 1;
+    for (size_t capacity = 16; keys * 2 > capacity; capacity *= 2)
+        ++count;
+    return count;
+}
+
+// n keys sharing one bucket: every operation stays within kMaxReach probes and
+// the table rebuilds a logarithmic number of times — linear total, where
+// unbounded linear probing pays n^2/2.
+TEST(StoreBounds, CraftedCollidingKeysStayLinear) {
+    constexpr size_t kKeys = 20000;
+    const std::vector<uint64_t> keys = colliding_keys(kKeys);
+    U64Map map;
+    for (size_t i = 0; i < keys.size(); ++i)
+        map.insert(keys[i], i);
+    EXPECT_LE(map.reach(), U64Map::kMaxReach);
+    EXPECT_LE(map.rebuilds(), growths(kKeys) + 2 * U64Map::kSeedsPerSize);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        const uint64_t* found = map.find(keys[i]);
+        ASSERT_NE(found, nullptr);
+        EXPECT_EQ(U64Map::value(found), i);
+    }
+    EXPECT_EQ(map.find(unmix64(uint64_t{kKeys + 1} << 32) ^ U64Map::kFirstSeed), nullptr);
+
+    TagTable tags; // the path a loaded file's tags take
+    for (const uint64_t key : keys)
+        (void)tags.intern(key);
+    EXPECT_EQ(tags.size(), kKeys);
+    EXPECT_EQ(tags.find(keys.back()), kKeys - 1);
+}
+
+// Ordinary keys never pay for the defence: growth is the only rebuild.
+TEST(StoreBounds, SequentialKeysOnlyGrow) {
+    constexpr size_t kKeys = 300000;
+    U64Map map;
+    for (uint64_t key = 0; key < kKeys; ++key)
+        map.insert(key, key);
+    EXPECT_EQ(map.rebuilds(), growths(kKeys));
+    EXPECT_LE(map.reach(), U64Map::kMaxReach);
+}
+
+// Erase shifts back instead of leaving tombstones; the map matches a model
+// through random churn, collisions included.
+TEST(StoreBounds, EraseMatchesModel) {
+    std::mt19937_64 rng(7);
+    const std::vector<uint64_t> crafted = colliding_keys(200);
+    std::map<uint64_t, uint64_t> model;
+    U64Map map;
+    for (int step = 0; step < 20000; ++step) {
+        const uint64_t key = rng() % 2 == 0 ? crafted[rng() % crafted.size()] : rng() % 512;
+        const bool present = model.count(key) != 0;
+        if (rng() % 3 == 0) {
+            EXPECT_EQ(map.erase(key), present);
+            model.erase(key);
+        } else if (present) {
+            map.assign(key, static_cast<uint64_t>(step));
+            model[key] = static_cast<uint64_t>(step);
+        } else {
+            map.insert(key, static_cast<uint64_t>(step));
+            model[key] = static_cast<uint64_t>(step);
+        }
+    }
+    EXPECT_EQ(map.size(), model.size());
+    for (const auto& [key, value] : model) {
+        const uint64_t* found = map.find(key);
+        ASSERT_NE(found, nullptr);
+        EXPECT_EQ(U64Map::value(found), value);
+    }
+}
+
+GraphPtr compacted_nodes(size_t count, Ids& nodes) {
+    GraphPtr g = make_graph();
+    for (size_t i = 0; i < count; ++i)
+        nodes.push_back(add_node(g.get()));
+    g->compact();
+    return g;
+}
+
+// One edge into a large compacted graph costs two records, not one per node.
+TEST(StoreBounds, OverlayRecordsOnlyForTouchedNodes) {
+    Ids nodes;
+    GraphPtr g = compacted_nodes(100000, nodes);
+    uint64_t before = 0;
+    ASSERT_EQ(graph_lite_graph_memory_usage(g.get(), &before), GRAPH_LITE_OK);
+    (void)add_edge(g.get(), nodes[10], nodes[20]);
+    uint64_t after = 0;
+    ASSERT_EQ(graph_lite_graph_memory_usage(g.get(), &after), GRAPH_LITE_OK);
+    EXPECT_EQ(g->store.delta().record_count(), 2u);
+    EXPECT_FALSE(g->store.delta().dense());
+    EXPECT_LT(after - before, 4096u) << "the overlay grew with the node count";
+}
+
+// Removing an edge of a big compacted hub leaves every other node's degree a
+// slice length: no record, nothing to scan. The hub's own degree is its slice
+// length plus one adjustment.
+TEST(StoreBounds, LiveDegreeIsSliceLengthPlusRecord) {
+    GraphPtr g = make_graph();
+    const graph_lite_id hub = add_node(g.get());
+    const graph_lite_id a = add_node(g.get());
+    const graph_lite_id b = add_node(g.get());
+    for (int i = 0; i < 1000; ++i) // records stay sparse: few nodes touched
+        (void)add_node(g.get());
+    Ids spokes;
+    for (int i = 0; i < 5000; ++i)
+        spokes.push_back(add_edge(g.get(), hub, i % 2 == 0 ? a : b));
+    const graph_lite_id unrelated = add_edge(g.get(), a, b);
+    g->compact();
+    const auto& store = g->store;
+    const uint32_t dense_hub = store.node_dense(hub);
+
+    ASSERT_EQ(graph_lite_remove_edge(g.get(), unrelated), GRAPH_LITE_OK);
+    EXPECT_EQ(store.delta().lists(dense_hub), nullptr) << "the hub was never touched";
+    uint64_t degree = 0;
+    ASSERT_EQ(graph_lite_node_out_degree(g.get(), hub, &degree), GRAPH_LITE_OK);
+    EXPECT_EQ(degree, 5000u);
+
+    for (size_t i = 0; i < 100; ++i)
+        ASSERT_EQ(graph_lite_remove_edge(g.get(), spokes[i]), GRAPH_LITE_OK);
+    ASSERT_NE(store.delta().lists(dense_hub), nullptr);
+    EXPECT_EQ(store.degree<true>(dense_hub), 4900u);
+    ASSERT_EQ(graph_lite_node_out_degree(g.get(), hub, &degree), GRAPH_LITE_OK);
+    EXPECT_EQ(degree, 4900u);
+    ASSERT_EQ(graph_lite_node_in_degree(g.get(), a, &degree), GRAPH_LITE_OK);
+    EXPECT_EQ(degree, 2450u); // even spokes 100.. remain, the unrelated edge is gone
+}
+
+// Every parallel edge between two nodes removed: both endpoints read as having
+// no edges, and a walk from either visits nothing past itself.
+TEST(StoreBounds, FullyDeadListIsSkipped) {
+    GraphPtr g = make_graph();
+    const graph_lite_id a = add_node(g.get());
+    const graph_lite_id b = add_node(g.get());
+    Ids parallel;
+    for (int i = 0; i < 3000; ++i)
+        parallel.push_back(add_edge(g.get(), a, b));
+    g->compact();
+    for (const graph_lite_id e : parallel)
+        ASSERT_EQ(graph_lite_remove_edge(g.get(), e), GRAPH_LITE_OK);
+    const uint32_t dense_a = g->store.node_dense(a);
+    EXPECT_EQ(g->store.degree<true>(dense_a), 0u);
+    uint64_t visits = 0;
+    g->store.for_each_adjacent<true>(dense_a, [&visits](uint32_t, uint32_t) noexcept { ++visits; });
+    EXPECT_EQ(visits, 0u);
+}
+
+// Removals alone compact: once the tombstones reach the base's size, the next
+// removal folds them away. No add is needed to reclaim a deleted base.
+TEST(StoreBounds, DeleteOnlyWorkloadCompacts) {
+    Ids nodes;
+    GraphPtr g = compacted_nodes(8192, nodes);
+    for (size_t i = 0; i < 6000; ++i)
+        ASSERT_EQ(graph_lite_remove_node(g.get(), nodes[i]), GRAPH_LITE_OK);
+    EXPECT_LT(g->store.base().node_count(), 8192u) << "no removal ran the compaction trigger";
+    EXPECT_EQ(graph_lite_node_count(g.get()), 2192u);
+    for (size_t i = 6000; i < nodes.size(); ++i) {
+        uint64_t degree = 1;
+        ASSERT_EQ(graph_lite_node_out_degree(g.get(), nodes[i], &degree), GRAPH_LITE_OK);
+    }
+}
+
+size_t bytes_of(const std::function<void()>& fn) {
+    AllocProbe::Tally tally;
+    fn();
+    return tally.total();
+}
+
+// Walk and path answers that need no search allocate nothing graph-sized; a
+// walk that reaches a few nodes allocates a few pages.
+TEST(StoreBounds, WalkWorkingSetFollowsTheWalk) {
+    Ids nodes;
+    GraphPtr g = compacted_nodes(200000, nodes); // graph-sized bitmap: 25 KB
+    (void)add_edge(g.get(), nodes[5], nodes[150000]);
+    (void)add_edge(g.get(), nodes[150000], nodes[7]);
+    const graph_lite_graph* graph = g.get();
+
+    graph_lite_traversal* walk = nullptr;
+    EXPECT_LT(bytes_of([&] {
+                  EXPECT_EQ(
+                      graph_lite_traversal_open(graph, nodes[5], GRAPH_LITE_WALK_BREADTH_FIRST,
+                                                GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, 10, 0, &walk),
+                      GRAPH_LITE_OK);
+              }),
+              1024u)
+        << "zero-result walk";
+    graph_lite_traversal_destroy(walk);
+
+    uint64_t count = 0;
+    graph_lite_id path[4] = {};
+    EXPECT_LT(bytes_of([&] {
+                  EXPECT_EQ(graph_lite_shortest_path(graph, nodes[1], nodes[2],
+                                                     GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, path, 4,
+                                                     &count),
+                            GRAPH_LITE_ERR_NO_PATH);
+              }),
+              1024u)
+        << "path between isolated nodes";
+
+    EXPECT_LT(bytes_of([&] {
+                  EXPECT_EQ(
+                      graph_lite_traversal_open(graph, nodes[5], GRAPH_LITE_WALK_BREADTH_FIRST,
+                                                GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, 10, 10, &walk),
+                      GRAPH_LITE_OK);
+              }),
+              8192u)
+        << "three-node walk";
+    graph_lite_id id = 0;
+    Ids seen;
+    while (graph_lite_traversal_next(walk, &id) == GRAPH_LITE_OK)
+        seen.push_back(id);
+    EXPECT_EQ(seen, (Ids{nodes[5], nodes[150000], nodes[7]}));
+    graph_lite_traversal_destroy(walk);
+
+    EXPECT_LT(bytes_of([&] {
+                  EXPECT_EQ(graph_lite_shortest_path(graph, nodes[5], nodes[7],
+                                                     GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, path, 4,
+                                                     &count),
+                            GRAPH_LITE_OK);
+              }),
+              8192u)
+        << "two-hop path";
+    EXPECT_EQ(count, 3u);
+}
+
+} // namespace

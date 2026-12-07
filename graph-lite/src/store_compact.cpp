@@ -38,10 +38,13 @@ private:
 bool Store::wants_compaction() const noexcept {
     // Pending work at least the size of the base: the base at least doubles
     // between rebuilds, so each entity is rebuilt O(1) times amortized.
-    const uint64_t pending =
-        uint64_t{delta_.node_count()} + delta_.edge_count() + dead_nodes_ + dead_edges_;
+    // Tombstones alone trigger at half the base: a delete-only workload (which
+    // can never add as much as the base holds) still compacts, and the base
+    // at least halves between those rebuilds — O(1) amortized again.
+    const uint64_t dead = dead_nodes_ + dead_edges_;
+    const uint64_t pending = uint64_t{delta_.node_count()} + delta_.edge_count() + dead;
     const uint64_t base = uint64_t{base_.node_count()} + base_.edge_count();
-    return pending >= kMinPending && pending >= base;
+    return pending >= kMinPending && (pending >= base || dead * 2 >= base);
 }
 
 Compaction Store::build_compaction() const {
@@ -111,9 +114,18 @@ void Store::adopt(Compaction&& next) noexcept {
 
 void graph_lite_graph::compact() {
     graph_lite::internal::Compaction next = store.build_compaction();
-    graph_lite::internal::PropertyStore remapped = properties.remapped(
+    graph_lite::internal::PropertyLayout layout = properties.remapped(
         next.node_remap, next.base.node_count(), next.edge_remap, next.base.edge_count());
     // Nothing below can throw.
     store.adopt(std::move(next));
-    properties = std::move(remapped);
+    properties.adopt(std::move(layout));
+}
+
+void graph_lite_graph::maintain() {
+    if (store.wants_compaction()) {
+        compact(); // rebuilds the property layout too
+        return;
+    }
+    if (properties.wants_rebuild())
+        properties.adopt(properties.remapped({}, store.node_slots(), {}, store.edge_slots()));
 }

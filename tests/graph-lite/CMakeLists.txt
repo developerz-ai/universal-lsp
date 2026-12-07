@@ -30,6 +30,13 @@ ulsp_add_test(graph_lite_store_csr_test
     SOURCES store_csr_test.cpp store_csr_builders_test.cpp
     LINK    graph_lite_internal)
 
+# Complexity bounds asserted as counts (probes, records, allocated bytes):
+# chosen hash keys, overlay records, live degree, delete-only reclamation, walk
+# working sets, and property churn.
+ulsp_add_test(graph_lite_store_bounds_test
+    SOURCES store_bounds_test.cpp properties_bounds_test.cpp
+    LINK    graph_lite_internal)
+
 # Allocation-failure suite: a refusal at any allocation point of a mutating
 # entry point surfaces as a status code (OOM from create), never as an
 # exception escaping the C boundary.

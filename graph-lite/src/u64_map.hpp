@@ -1,14 +1,23 @@
 // A private open-addressing map from uint64 keys to uint64 values: linear
-// probing, power-of-two capacity, load factor at most 1/2, no deletion. Every
-// table that uses it is rebuilt wholesale by compaction, so erase never pays
-// for itself; leaving it out keeps probing free of tombstones.
+// probing, power-of-two capacity, load factor at most 1/2.
 //
-// Every key is legal (tags span the full uint64 range), so occupancy lives in
-// the value: a slot stores value + 1 and 0 means empty. A value of UINT64_MAX
-// is therefore unrepresentable — the callers store codes and offsets far below.
+// Every operation is bounded, including against chosen keys. Tags span the full
+// uint64 range and come from callers and from files, so a fixed hash lets
+// anyone pick keys that share one bucket; unbounded probing would then make n
+// inserts cost n^2/2 probes. Instead no key may sit more than kMaxReach slots
+// past its home bucket. An insert that cannot land within that reach rebuilds
+// the table under the next seed of a fixed, deterministic sequence (and, after
+// kSeedsPerSize failed seeds, at twice the capacity). Keys crafted to collide
+// under one seed are scattered by the next, so a rebuild is rare and each one is
+// O(n); a lookup never probes more than reach() + 1 slots, present or absent.
 //
-// Fallibility is split from mutation so callers can keep the strong guarantee:
-// reserve_one() is the only call that allocates, insert_reserved() cannot fail.
+// Every key is legal, so occupancy lives in the value: a slot stores value + 1
+// and 0 means empty. A value of UINT64_MAX is therefore unrepresentable — the
+// callers store codes and indices far below.
+//
+// insert() is the only call that allocates, and it keeps the strong guarantee:
+// on a throw the map is unchanged. erase() shifts later entries back (no
+// tombstones), so it cannot fail and never lengthens a probe.
 #ifndef GRAPH_LITE_U64_MAP_HPP
 #define GRAPH_LITE_U64_MAP_HPP
 
@@ -19,8 +28,8 @@
 
 namespace graph_lite::internal {
 
-// splitmix64's finalizer: cheap, and every input bit reaches every output bit,
-// so sequential tags and ids spread over the table.
+// splitmix64's finalizer: a bijection in which every input bit reaches every
+// output bit, so sequential tags and ids spread over the table.
 constexpr uint64_t mix64(uint64_t x) noexcept {
     x ^= x >> 30;
     x *= 0xbf58476d1ce4e5b9ULL;
@@ -32,54 +41,50 @@ constexpr uint64_t mix64(uint64_t x) noexcept {
 
 class U64Map {
 public:
-    // Null when absent. The pointer is valid until the next reserve_one().
+    // The longest distance a key may sit from its home bucket.
+    static constexpr uint32_t kMaxReach = 64;
+    // Seeds tried at one capacity before a rebuild doubles it.
+    static constexpr uint32_t kSeedsPerSize = 4;
+    // The seed every map starts with; the sequence after it is fixed too.
+    static constexpr uint64_t kFirstSeed = 0x9e3779b97f4a7c15ULL;
+
+    // Null when absent. The pointer is valid until the next insert or erase.
     [[nodiscard]] const uint64_t* find(uint64_t key) const noexcept {
-        if (slots_.empty())
-            return nullptr;
-        const size_t mask = slots_.size() - 1;
-        for (size_t at = static_cast<size_t>(mix64(key)) & mask;; at = (at + 1) & mask) {
-            const Slot& slot = slots_[at];
-            if (slot.stored == 0)
-                return nullptr;
-            if (slot.key == key)
-                return &slot.stored; // stored is value + 1; value() unpacks
-        }
+        const size_t at = locate(key);
+        return at == kAbsent ? nullptr : &slots_[at].stored; // value() unpacks
     }
 
     static uint64_t value(const uint64_t* found) noexcept { return *found - 1; }
 
-    // Guarantee that one more insert_reserved() needs no allocation. The only
-    // fallible call; on a throw the map is unchanged.
-    void reserve_one() {
-        if ((used_ + 1) * 2 <= slots_.size())
-            return;
-        std::vector<Slot> grown(slots_.empty() ? 16 : slots_.size() * 2);
-        const size_t mask = grown.size() - 1;
-        for (const Slot& slot : slots_) {
-            if (slot.stored == 0)
-                continue;
-            size_t at = static_cast<size_t>(mix64(slot.key)) & mask;
-            while (grown[at].stored != 0)
-                at = (at + 1) & mask;
-            grown[at] = slot;
-        }
-        slots_.swap(grown);
+    // The key must be absent. Strong guarantee.
+    void insert(uint64_t key, uint64_t value);
+
+    // Rewrite the value of a present key. Cannot fail.
+    void assign(uint64_t key, uint64_t value) noexcept {
+        const size_t at = locate(key);
+        assert(at != kAbsent && "assign to an absent key");
+        slots_[at].stored = value + 1;
     }
 
-    // The key must be absent and reserve_one() must have run since the last
-    // insert.
-    void insert_reserved(uint64_t key, uint64_t value) noexcept {
-        assert((used_ + 1) * 2 <= slots_.size() && "insert_reserved without reserve_one");
-        assert(value != UINT64_MAX && "value is unrepresentable");
-        const size_t mask = slots_.size() - 1;
-        size_t at = static_cast<size_t>(mix64(key)) & mask;
-        while (slots_[at].stored != 0)
-            at = (at + 1) & mask;
-        slots_[at] = Slot{key, value + 1};
-        ++used_;
-    }
+    // False when the key was absent.
+    bool erase(uint64_t key) noexcept;
 
     [[nodiscard]] size_t size() const noexcept { return used_; }
+
+    // fn(key, value) for every entry, in slot order.
+    template <typename Fn>
+    void for_each(Fn&& fn) const {
+        for (const Slot& slot : slots_)
+            if (slot.stored != 0)
+                fn(slot.key, slot.stored - 1);
+    }
+
+    // Longest distance any key has been placed from its home since the last
+    // rebuild; bounds every probe.
+    [[nodiscard]] uint32_t reach() const noexcept { return reach_; }
+
+    // Rebuilds so far, growth and reseeding both.
+    [[nodiscard]] uint64_t rebuilds() const noexcept { return rebuilds_; }
 
     [[nodiscard]] uint64_t memory_bytes() const noexcept {
         return static_cast<uint64_t>(slots_.capacity()) * sizeof(Slot);
@@ -93,8 +98,39 @@ private:
 
     static_assert(sizeof(Slot) == 16, "a probe touches one 16-byte slot");
 
+    static constexpr size_t kAbsent = SIZE_MAX;
+
+    [[nodiscard]] static size_t home(uint64_t key, uint64_t seed, size_t mask) noexcept {
+        return static_cast<size_t>(mix64(key ^ seed)) & mask;
+    }
+
+    [[nodiscard]] size_t locate(uint64_t key) const noexcept {
+        if (slots_.empty())
+            return kAbsent;
+        const size_t mask = slots_.size() - 1;
+        size_t at = home(key, seed_, mask);
+        for (uint32_t step = 0; step <= reach_; ++step, at = (at + 1) & mask) {
+            const Slot& slot = slots_[at];
+            if (slot.stored == 0)
+                return kAbsent;
+            if (slot.key == key)
+                return at;
+        }
+        return kAbsent;
+    }
+
+    // Place into slots under seed within kMaxReach; false if it cannot.
+    static bool place(std::vector<Slot>& slots, uint64_t seed, Slot slot, uint32_t& reach) noexcept;
+
+    // Rebuild holding every key plus extra, at capacity or larger. Strong.
+    void rebuild(size_t capacity, Slot extra, bool reseed);
+
     std::vector<Slot> slots_;
     size_t used_ = 0;
+    uint64_t seed_ = kFirstSeed;
+    uint64_t generation_ = 0; // position in the seed sequence
+    uint32_t reach_ = 0;
+    uint64_t rebuilds_ = 0;
 };
 
 } // namespace graph_lite::internal

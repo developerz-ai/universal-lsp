@@ -60,7 +60,7 @@ What each row measures:
 ## What the numbers say
 
 - Bulk insert is bounded by the per-call path: two rank lookups, one overlay row,
-  two list links, and the amortized share of compaction (about a third of the
+  two list links and degree records, and the amortized share of compaction (about a third of the
   row). Random endpoints miss cache on the list heads. The plan's ≥ 10× bulk-insert
   target is NOT met through the per-edge C API; a batch entry point (slice 04) is
   where that headroom is.
@@ -69,6 +69,40 @@ What each row measures:
 - Forward and reverse walks stay within noise of each other, as they should — both
   directions are materialized with the same structure. That symmetry is the
   property this table should keep showing after future storage changes.
+
+## Review fixes: O(1) degree, sparse overlay records, bounded indexes (2026-12-07)
+
+The CSR store before and after the review fixes, both RelWithDebInfo standalone
+builds, run alternately five times on the same busy box (load average ~14).
+Medians:
+
+| scenario       | before (ms) | after (ms) |
+| -------------- | ----------: | ---------: |
+| `bulk_insert`  |        81.7 |       96.8 |
+| `forward_walk` |        14.4 |       16.5 |
+| `reverse_walk` |        14.4 |       15.1 |
+| `churn`        |        40.1 |       49.0 |
+
+| footprint row | before bytes/node | before bytes/edge | after bytes/node | after bytes/edge | of budget |
+| ------------- | ----------------: | ----------------: | ---------------: | ---------------: | --------: |
+| `bulk_insert` |             248.2 |              49.6 |            256.8 |             51.4 |       94% |
+| `footprint`   |             197.3 |              52.6 |            201.2 |             53.7 |       95% |
+
+What moved, and why it was paid:
+
+- `churn` is slower by about one compaction: removals now count toward the
+  trigger, so the half of the graph the row deletes is folded away during the
+  deletes instead of waiting for the re-adds. That is the delete-only
+  reclamation the store now promises; isolating it (trigger on adds only) put
+  `churn` within ~8 ms of before, which is the per-removal degree bookkeeping.
+- Footprint grows ~2%: the per-node overlay record is 24 B (heads, tails and
+  the live-degree adjustment) where it was 16 B, and it exists only for
+  touched nodes.
+- `bulk_insert` and the walks are within this box's noise of each other. Under
+  callgrind (deterministic instruction counts) the walks now execute fewer
+  instructions than before — a node with no record skips the tombstone test —
+  and the whole benchmark about 10% more, most of it the hash-indexed records in
+  the first sixteenth of every overlay.
 
 ## Previous baseline (2026-11-10, run-and-gap store)
 

@@ -54,6 +54,7 @@ graph_lite_status set_property(graph_lite_graph* g, graph_lite_kind kind, graph_
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     if (cell.kind == GRAPH_LITE_VALUE_STRING && !string_value)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    g->maintain(); // first: it may move dense indices
     const uint32_t owner = g->owner_dense(kind, id);
     if (owner == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
@@ -115,7 +116,7 @@ graph_lite_status graph_lite_add_node(graph_lite_graph* g, graph_lite_tag tag,
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        g->maybe_compact();
+        g->maintain();
         return g->store.node_add(tag, out_id);
     });
 }
@@ -123,10 +124,28 @@ graph_lite_status graph_lite_add_node(graph_lite_graph* g, graph_lite_tag tag,
 graph_lite_status graph_lite_remove_node(graph_lite_graph* g, graph_lite_id id) {
     if (!g)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    // Tombstones only: the node, its incident edges and with them every
-    // property they carried become unreadable at once, and nothing allocates,
-    // so a removal cannot be half-done. Compaction reclaims the bytes.
-    return g->store.node_remove(id);
+    // Maintenance and the degree records allocate first; a refusal there is
+    // OOM with nothing changed. Then, without allocating: the properties of
+    // the node and of every incident edge are dropped (string bytes freed at
+    // once), and the store tombstones the lot. Tombstones count toward
+    // compaction, which this call's successors run even if nothing is added.
+    return guarded([&] {
+        g->maintain();
+        const uint32_t node = g->store.node_dense(id);
+        if (node == kNoIndex)
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->store.prepare_node_remove(node);
+        const auto drop = [g](uint32_t, uint32_t edge) noexcept {
+            g->properties.erase_owner(GRAPH_LITE_EDGE, edge);
+        };
+        if (g->properties.any(GRAPH_LITE_EDGE)) {
+            g->store.for_each_adjacent<true>(node, drop);
+            g->store.for_each_adjacent<false>(node, drop);
+        }
+        g->properties.erase_owner(GRAPH_LITE_NODE, node);
+        g->store.commit_node_remove(node);
+        return GRAPH_LITE_OK;
+    });
 }
 
 graph_lite_status graph_lite_node_tag(const graph_lite_graph* g, graph_lite_id id,
@@ -141,7 +160,7 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        g->maybe_compact();
+        g->maintain();
         return g->store.edge_add(from, to, tag, out_id);
     });
 }
@@ -149,7 +168,16 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
 graph_lite_status graph_lite_remove_edge(graph_lite_graph* g, graph_lite_id id) {
     if (!g)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return g->store.edge_remove(id); // a dead edge's properties die with it
+    return guarded([&] {
+        g->maintain();
+        const uint32_t edge = g->store.edge_dense(id);
+        if (edge == kNoIndex)
+            return GRAPH_LITE_ERR_NOT_FOUND;
+        g->store.prepare_edge_remove(edge);
+        g->properties.erase_owner(GRAPH_LITE_EDGE, edge); // its properties die with it
+        g->store.commit_edge_remove(edge);
+        return GRAPH_LITE_OK;
+    });
 }
 
 graph_lite_status graph_lite_edge_info(const graph_lite_graph* g, graph_lite_id id,
@@ -267,6 +295,8 @@ graph_lite_status graph_lite_remove_property(graph_lite_graph* g, graph_lite_kin
                                              graph_lite_id id, const char* key) {
     if (!g || !key || !valid_kind(kind))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
+    // Never allocates: an erased cell frees its string at once, and the run
+    // entry it leaves is churn the next write's maintenance reclaims.
     const uint32_t owner = g->owner_dense(kind, id);
     if (owner == kNoIndex || !g->properties.erase(static_cast<unsigned>(kind), owner, key))
         return GRAPH_LITE_ERR_NOT_FOUND;

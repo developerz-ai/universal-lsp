@@ -2,22 +2,20 @@
 
 #include "grow.hpp"
 
+#include <cassert>
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 
 namespace graph_lite::internal {
 
-uint32_t TagTable::intern(uint64_t tag) {
-    const uint32_t found = find(tag);
-    if (found != kNoIndex)
-        return found;
+uint32_t TagTable::add(uint64_t tag) {
     if (tags_.size() >= kNoIndex)
         throw std::length_error("graph-lite: tag table exceeds u32 codes");
     reserve_for(tags_, tags_.size() + 1);
-    index_.reserve_one();
     const auto code = static_cast<uint32_t>(tags_.size());
-    tags_.push_back(tag); // reserved: cannot throw
-    index_.insert_reserved(tag, code);
+    index_.insert(tag, code); // strong: the table is unchanged on a throw
+    tags_.push_back(tag);     // reserved: cannot throw
     return code;
 }
 
@@ -57,12 +55,10 @@ uint32_t KeyTable::intern(const char* key) {
     const bool indexed = index_.find(hash) == nullptr;
     std::string copy(key, length);
     reserve_for(keys_, keys_.size() + 1);
-    if (indexed)
-        index_.reserve_one();
     const auto id = static_cast<uint32_t>(keys_.size());
-    keys_.push_back(std::move(copy)); // reserved, and a string move cannot throw
     if (indexed)
-        index_.insert_reserved(hash, id);
+        index_.insert(hash, id);      // strong
+    keys_.push_back(std::move(copy)); // reserved, and a string move cannot throw
     return id;
 }
 
@@ -73,23 +69,52 @@ uint64_t KeyTable::memory_bytes() const noexcept {
     return bytes + index_.memory_bytes();
 }
 
-uint64_t StringPool::intern(const char* text) {
+uint64_t StringPool::acquire(const char* text) {
     size_t length = 0;
     const uint64_t hash = hash_text(text, &length);
     const uint64_t* found = index_.find(hash);
     if (found != nullptr) {
-        const uint64_t offset = U64Map::value(found);
-        if (std::strcmp(bytes_.data() + offset, text) == 0)
-            return offset;
+        Entry& entry = entries_[U64Map::value(found)];
+        if (std::strcmp(entry.text.get(), text) == 0) {
+            ++entry.refs;
+            return U64Map::value(found);
+        }
     }
-    const uint64_t offset = bytes_.size();
-    reserve_for(bytes_, bytes_.size() + length + 1);
+    auto copy = std::make_unique<char[]>(length + 1);
+    std::memcpy(copy.get(), text, length + 1);
+    const uint64_t handle = free_.empty() ? entries_.size() : free_.back();
+    if (free_.empty()) {
+        reserve_for(entries_, entries_.size() + 1);
+        reserve_for(free_, entries_.size() + 1); // release() pushes without allocating
+    }
     if (found == nullptr)
-        index_.reserve_one();
-    bytes_.insert(bytes_.end(), text, text + length + 1); // reserved: cannot throw
-    if (found == nullptr)
-        index_.insert_reserved(hash, offset);
-    return offset;
+        index_.insert(hash, handle); // strong; the last fallible step
+    if (free_.empty())
+        entries_.emplace_back(); // reserved: cannot throw
+    else
+        free_.pop_back();
+    entries_[handle] = Entry{std::move(copy), hash, length, 1};
+    bytes_ += length + 1;
+    return handle;
+}
+
+void StringPool::release(uint64_t handle) noexcept {
+    Entry& entry = entries_[handle];
+    assert(entry.refs > 0 && "release of an unreferenced string");
+    if (--entry.refs != 0)
+        return;
+    const uint64_t* indexed = index_.find(entry.hash);
+    if (indexed != nullptr && U64Map::value(indexed) == handle)
+        index_.erase(entry.hash);
+    bytes_ -= entry.length + 1;
+    entry = Entry{};
+    free_.push_back(handle); // capacity covers every entry: cannot throw
+}
+
+uint64_t StringPool::memory_bytes() const noexcept {
+    return static_cast<uint64_t>(entries_.capacity()) * sizeof(Entry) +
+           static_cast<uint64_t>(free_.capacity()) * sizeof(uint64_t) + bytes_ +
+           index_.memory_bytes();
 }
 
 } // namespace graph_lite::internal

@@ -44,7 +44,7 @@ graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t
     const uint32_t code = edge_tags_.intern(tag);
     edge_rank_.prepare(id);
     edge_live_.prepare();
-    delta_.prepare_edge(node_slots());
+    delta_.prepare_edge(source, target, node_slots());
     edge_rank_.commit(id);
     edge_live_.push_prepared();
     delta_.commit_edge(id, source, target, code);
@@ -54,34 +54,49 @@ graph_lite_status Store::edge_add(graph_lite_id from, graph_lite_id to, uint64_t
     return GRAPH_LITE_OK;
 }
 
-graph_lite_status Store::node_remove(graph_lite_id id) noexcept {
-    const uint32_t node = node_dense(id);
-    if (node == kNoIndex)
-        return GRAPH_LITE_ERR_NOT_FOUND;
+void Store::prepare_node_remove(uint32_t node) {
+    assert(node_live_.test(node) && "removal of a dead node");
+    if (delta_.dense())
+        return; // every node already has its record
+    // Every incident edge dies, so every neighbour's degree moves. Gathered
+    // first: preparing a record can move the records the walk is reading.
+    std::vector<uint32_t> neighbors;
+    neighbors.reserve(static_cast<size_t>(degree<true>(node) + degree<false>(node)));
+    const auto gather = [&neighbors](uint32_t neighbor, uint32_t) noexcept {
+        neighbors.push_back(neighbor); // reserved: cannot throw
+    };
+    for_each_adjacent<true>(node, gather);
+    for_each_adjacent<false>(node, gather);
+    if (neighbors.empty())
+        return;
+    delta_.prepare_record(node, node_slots()); // each death adjusts both ends
+    for (const uint32_t neighbor : neighbors)
+        delta_.prepare_record(neighbor, node_slots());
+}
+
+void Store::commit_node_remove(uint32_t node) noexcept {
     // An edge never outlives an endpoint (docs/graph-lite/data-model.md).
     // Tombstoning moves nothing, so the lists can be walked while they die; a
     // self-loop dies in the out pass and is skipped by the in pass.
-    const auto kill = [this](uint32_t, uint32_t edge) noexcept {
-        edge_live_.clear(edge);
-        --edge_count_;
-        ++dead_edges_;
-    };
+    const auto kill = [this](uint32_t, uint32_t edge) noexcept { commit_edge_remove(edge); };
     for_each_adjacent<true>(node, kill);
     for_each_adjacent<false>(node, kill);
     node_live_.clear(node);
     --node_count_;
     ++dead_nodes_;
-    return GRAPH_LITE_OK;
 }
 
-graph_lite_status Store::edge_remove(graph_lite_id id) noexcept {
-    const uint32_t edge = edge_dense(id);
-    if (edge == kNoIndex)
-        return GRAPH_LITE_ERR_NOT_FOUND;
+void Store::prepare_edge_remove(uint32_t edge) {
+    assert(edge_live_.test(edge) && "removal of a dead edge");
+    delta_.prepare_record(edge_from(edge), node_slots());
+    delta_.prepare_record(edge_to(edge), node_slots());
+}
+
+void Store::commit_edge_remove(uint32_t edge) noexcept {
     edge_live_.clear(edge);
+    delta_.commit_removed(edge_from(edge), edge_to(edge));
     --edge_count_;
     ++dead_edges_;
-    return GRAPH_LITE_OK;
 }
 
 graph_lite_status Store::restore_node(graph_lite_id id, uint64_t tag) {
@@ -154,27 +169,10 @@ graph_lite_status Store::edge_info(graph_lite_id id, graph_lite_id* from, graph_
 }
 
 template <bool Out>
-uint64_t Store::degree(uint32_t node) const noexcept {
-    uint64_t count = 0;
-    if (dead_edges_ == 0) {
-        // No tombstones: a base slice is all live, its length is its degree.
-        if (node < base_.node_count()) {
-            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
-            count = off[node + 1] - off[node];
-        }
-        for (uint32_t local = Out ? delta_.out_head(node) : delta_.in_head(node); local != kNoIndex;
-             local = Out ? delta_.edge(local).next_out : delta_.edge(local).next_in)
-            ++count;
-        return count;
-    }
-    for_each_adjacent<Out>(node, [&count](uint32_t, uint32_t) noexcept { ++count; });
-    return count;
-}
-
-template <bool Out>
-void Store::fill(uint32_t node, bool edges, graph_lite_id* buffer) const noexcept {
+void Store::fill(uint32_t node, const Delta::Lists* lists, bool edges,
+                 graph_lite_id* buffer) const noexcept {
     uint64_t at = 0;
-    for_each_adjacent<Out>(node, [&](uint32_t nbr, uint32_t edge) noexcept {
+    walk<Out>(node, lists, [&](uint32_t nbr, uint32_t edge) noexcept {
         buffer[at++] = edges ? edge_id_at(edge) : node_id_at(nbr);
     });
 }
@@ -188,11 +186,12 @@ graph_lite_status Store::list(graph_lite_id id, graph_lite_id* buffer, uint64_t 
     const uint32_t node = node_dense(id);
     if (node == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
-    const uint64_t required = degree<Out>(node);
+    const Delta::Lists* lists = delta_.lists(node); // looked up once per call
+    const uint64_t required = degree<Out>(node, lists);
     *out_count = required;
     if (required > capacity)
         return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
-    fill<Out>(node, true, buffer);
+    fill<Out>(node, lists, true, buffer);
     return GRAPH_LITE_OK;
 }
 
@@ -206,14 +205,15 @@ graph_lite_status Store::neighbors(graph_lite_id id, graph_lite_id* buffer, uint
     // Check order is the contract: capacity first (so buffer == NULL with
     // capacity 0 stays the "how many?" probe), then a null buffer that would
     // actually be written into.
-    const uint64_t required = degree<Out>(node);
+    const Delta::Lists* lists = delta_.lists(node); // looked up once per call
+    const uint64_t required = degree<Out>(node, lists);
     if (required > capacity) {
         *out_count = required;
         return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
     }
     if (required > 0 && buffer == nullptr)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    fill<Out>(node, false, buffer);
+    fill<Out>(node, lists, false, buffer);
     *out_count = required;
     return GRAPH_LITE_OK;
 }

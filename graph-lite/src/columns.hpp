@@ -3,19 +3,33 @@
 // adjacency walk never touches property bytes (docs/graph-lite/data-model.md).
 //
 // A column picks its layout from its density:
-//   - sparse: entries sorted by owner, binary searched — for keys few owners use;
+//   - sparse: a sorted run, binary searched, plus a pending buffer of cells
+//     written since the run was built, found through a hash index. A write is
+//     O(1) whatever order owners arrive in — nothing shifts — and an erase
+//     marks a run entry or swap-removes a pending one. The property rebuild
+//     merges pending into the run.
 //   - dense: kind[] + value[] indexed by owner — once at least 1/8 of the owner
 //     slots carry the key. The kind byte doubles as the presence map (0 = absent):
 //     a key may hold different value kinds on different owners, so the kind has
 //     to be stored per owner anyway.
-// A column turns dense as it fills; compaction re-decides from scratch.
+// A column turns dense as it fills; a rebuild re-decides from scratch.
 //
 // Values are 8-byte payloads: int64 and double bits, 0/1 for bool, and a
-// StringPool offset for strings.
+// StringPool handle for strings.
+//
+// Reclamation. Nothing here waits for a topology change:
+//   - a string is reference counted and freed the moment its last cell is
+//     overwritten, erased, or dies with its owner (StringPool);
+//   - removing an owner erases its cells at once (erase_owner);
+//   - every write and erase counts as churn, and once churn reaches the live
+//     cell count the owner graph rebuilds the layout (wants_rebuild): keys
+//     nobody carries are dropped, pending buffers merge, layouts re-decide.
+//     Rebuild cost is O(live cells), paid once per that many operations.
 #ifndef GRAPH_LITE_COLUMNS_HPP
 #define GRAPH_LITE_COLUMNS_HPP
 
 #include "intern.hpp"
+#include "u64_map.hpp"
 
 #include <array>
 #include <cstdint>
@@ -25,9 +39,12 @@
 
 namespace graph_lite::internal {
 
-// kind is a graph_lite_value_kind (0..3).
+// No cell: an erased run entry, or "nothing was replaced".
+inline constexpr uint8_t kNoKind = 0xFF;
+
+// kind is a graph_lite_value_kind (0..3), or kNoKind.
 struct Cell {
-    uint8_t kind = 0;
+    uint8_t kind = kNoKind;
     uint64_t payload = 0;
 };
 
@@ -35,7 +52,7 @@ class Column {
 public:
     struct Entry {
         uint32_t owner = 0;
-        uint8_t kind = 0;
+        uint8_t kind = 0; // kNoKind marks an erased run entry
         uint64_t payload = 0;
     };
 
@@ -46,17 +63,30 @@ public:
 
     [[nodiscard]] bool find(uint32_t owner, Cell* out) const noexcept;
 
+    // Write a cell; *old receives the cell it replaced (kind kNoKind if none).
     // Strong guarantee. owner_slots is the owner kind's dense slot count.
-    void set(uint32_t owner, Cell cell, uint32_t owner_slots);
+    void set(uint32_t owner, Cell cell, uint32_t owner_slots, Cell* old);
 
-    bool erase(uint32_t owner) noexcept;
+    // *old receives the erased cell. False when the owner had none.
+    bool erase(uint32_t owner, Cell* old) noexcept;
+
+    [[nodiscard]] uint64_t count() const noexcept { return count_; }
 
     [[nodiscard]] bool dense() const noexcept { return dense_; }
 
+    // Sorted-run entries (erased ones included) and pending cells, for tests.
+    [[nodiscard]] uint64_t run_size() const noexcept { return run_.size(); }
+
+    [[nodiscard]] uint64_t pending() const noexcept { return pending_.size(); }
+
+    // fn(owner, cell) for every cell, in no particular order.
     template <typename Fn>
     void for_each(Fn&& fn) const {
         if (!dense_) {
-            for (const Entry& e : sparse_)
+            for (const Entry& e : run_)
+                if (e.kind != kNoKind)
+                    fn(e.owner, Cell{e.kind, e.payload});
+            for (const Entry& e : pending_)
                 fn(e.owner, Cell{e.kind, e.payload});
             return;
         }
@@ -70,12 +100,23 @@ public:
 
 private:
     void make_dense(uint32_t owner_slots);
+    void set_dense(uint32_t owner, Cell cell, Cell* old);
 
     bool dense_ = false;
     uint64_t count_ = 0;
-    std::vector<Entry> sparse_;  // sorted by owner
+    std::vector<Entry> run_;     // sparse: sorted by owner, built by a rebuild
+    std::vector<Entry> pending_; // sparse: written since, unordered
+    U64Map pending_index_;       // sparse: owner -> pending_ position
     std::vector<uint8_t> kinds_; // dense: kind + 1, 0 = absent
     std::vector<uint64_t> values_;
+};
+
+// Everything a rebuild replaces; strings stay put (handles are stable).
+struct PropertyLayout {
+    KeyTable keys;
+    std::array<std::vector<Column>, 2> columns;    // [kind][key id]
+    std::array<std::vector<uint64_t>, 2> carriers; // [kind] bit per owner with cells
+    uint64_t cells = 0;
 };
 
 class PropertyStore {
@@ -85,37 +126,52 @@ public:
                             Cell* out) const noexcept;
 
     // text is the string value when cell.kind is STRING, else null. Strong for
-    // what readers see; a key or string interned for a failed set stays behind
-    // unused until compaction.
+    // what readers see; a key interned for a failed set stays behind unused
+    // until the next rebuild.
     void set(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key, Cell cell,
              const char* text);
 
     bool erase(unsigned kind, uint32_t owner, const char* key) noexcept;
 
-    [[nodiscard]] const char* text(uint64_t offset) const noexcept { return strings_.text(offset); }
+    // False when no owner of this kind ever carried a cell since the last
+    // rebuild — removal then skips the per-owner work entirely.
+    [[nodiscard]] bool any(unsigned kind) const noexcept { return !layout_.columns[kind].empty(); }
 
-    // fn(owner dense, key, cell), dead owners included — the caller filters.
+    // Drop every cell of an owner that is being removed. Cannot fail.
+    void erase_owner(unsigned kind, uint32_t owner) noexcept;
+
+    [[nodiscard]] const char* text(uint64_t handle) const noexcept { return strings_.text(handle); }
+
+    // fn(owner dense, key, cell), in no particular order.
     template <typename Fn>
     void for_each(unsigned kind, Fn&& fn) const {
-        const std::vector<Column>& columns = columns_[kind];
+        const std::vector<Column>& columns = layout_.columns[kind];
         for (uint32_t key = 0; key < columns.size(); ++key)
             columns[key].for_each(
-                [&](uint32_t owner, Cell cell) { fn(owner, keys_.key(key), cell); });
+                [&](uint32_t owner, Cell cell) { fn(owner, layout_.keys.key(key), cell); });
     }
 
-    // The same properties over compacted owner slots: remap[old dense] is the
-    // new dense index, or kNoIndex for an owner that did not survive. Strings
-    // move to a fresh pool, so values orphaned by overwrites are dropped.
-    [[nodiscard]] PropertyStore remapped(std::span<const uint32_t> node_remap, uint32_t node_slots,
-                                         std::span<const uint32_t> edge_remap,
-                                         uint32_t edge_slots) const;
+    // Churn since the last rebuild has reached the live cell count.
+    [[nodiscard]] bool wants_rebuild() const noexcept;
+
+    // The layout over compacted owner slots: remap[old dense] is the new dense
+    // index. An empty remap is the identity. Keys no cell carries are dropped.
+    // Read-only and fallible; adopt() commits without allocating.
+    [[nodiscard]] PropertyLayout remapped(std::span<const uint32_t> node_remap, uint32_t node_slots,
+                                          std::span<const uint32_t> edge_remap,
+                                          uint32_t edge_slots) const;
+    void adopt(PropertyLayout&& next) noexcept;
+
+    [[nodiscard]] uint32_t key_count() const noexcept { return layout_.keys.size(); }
+
+    [[nodiscard]] const Column* column(unsigned kind, const char* key) const noexcept;
 
     [[nodiscard]] uint64_t memory_bytes() const noexcept;
 
 private:
-    KeyTable keys_;
+    PropertyLayout layout_;
     StringPool strings_;
-    std::array<std::vector<Column>, 2> columns_; // [kind][key id]
+    uint64_t churn_ = 0; // writes and erases since the last rebuild
 };
 
 } // namespace graph_lite::internal

@@ -4,8 +4,14 @@
 //     (local index i is dense base_nodes + i); edges likewise.
 //   - Each node's added edges form a singly linked FIFO list per direction: a
 //     head/tail record keyed by node dense index, next links in the edge row.
-//     The head/tail records exist only while the overlay holds an edge, so a
-//     freshly compacted store pays nothing for them.
+//   - The same record carries the node's live-degree adjustment per direction:
+//     overlay edges added minus incident edges removed since the last
+//     compaction. Base slice length plus adjustment is the live degree, O(1).
+//   - Records exist only for nodes an overlay edge or a removal touched. They
+//     start in a hash index keyed by dense node (sparse: one edge into a graph
+//     of millions costs two records, not millions) and switch to an array over
+//     every dense node once 1/16 of the nodes have one (delta.cpp says
+//     why that point). A freshly compacted store pays nothing.
 //   - Edge ids are issued ascending and lists append at the tail, so a list is
 //     ascending by id and every id is above any base id: base slice, then
 //     overlay list, is the order contract without a sort.
@@ -20,6 +26,7 @@
 #define GRAPH_LITE_DELTA_HPP
 
 #include "id_rank.hpp" // kNoIndex
+#include "u64_map.hpp"
 
 #include <cstdint>
 #include <vector>
@@ -47,9 +54,11 @@ public:
         uint32_t out_tail;
         uint32_t in_head;
         uint32_t in_tail;
+        uint32_t out_adjust; // live out-degree minus base slice length, mod 2^32
+        uint32_t in_adjust;
     };
 
-    static_assert(sizeof(NodeRow) == 16 && sizeof(EdgeRow) == 32 && sizeof(Lists) == 16,
+    static_assert(sizeof(NodeRow) == 16 && sizeof(EdgeRow) == 32 && sizeof(Lists) == 24,
                   "overlay rows are sized for one cache-line touch per add");
 
     [[nodiscard]] uint32_t node_count() const noexcept {
@@ -64,30 +73,53 @@ public:
 
     [[nodiscard]] const EdgeRow& edge(uint32_t local) const noexcept { return edges_[local]; }
 
-    // First overlay edge of a node's list, or kNoIndex.
-    [[nodiscard]] uint32_t out_head(uint32_t node) const noexcept {
-        return lists_.empty() ? kNoIndex : lists_[node].out_head;
+    // A node's record, or null when nothing touched it since compaction.
+    [[nodiscard]] const Lists* lists(uint32_t node) const noexcept {
+        if (dense_)
+            return &lists_[node];
+        if (index_.size() == 0)
+            return nullptr;
+        const uint64_t* found = index_.find(node);
+        return found ? &lists_[U64Map::value(found)] : nullptr;
     }
 
-    [[nodiscard]] uint32_t in_head(uint32_t node) const noexcept {
-        return lists_.empty() ? kNoIndex : lists_[node].in_head;
+    // Records currently held, for accounting and tests.
+    [[nodiscard]] uint32_t record_count() const noexcept {
+        return static_cast<uint32_t>(lists_.size());
     }
 
-    // Allocation halves; on a throw the overlay reads exactly as before.
-    // node_slots is the store's dense node count before the add.
+    [[nodiscard]] bool dense() const noexcept { return dense_; }
+
+    // Allocation halves; on a throw the overlay reads exactly as before (an
+    // empty record is indistinguishable from none). node_slots is the store's
+    // dense node count before the operation.
     void prepare_node();
-    void prepare_edge(uint32_t node_slots);
+    void prepare_edge(uint32_t from, uint32_t to, uint32_t node_slots);
+
+    void prepare_record(uint32_t node, uint32_t node_slots) {
+        if (!dense_) // dense: every node already has one
+            add_record(node, node_slots);
+    }
 
     // Cannot fail once the matching prepare succeeded.
     void commit_node(uint64_t id, uint32_t tag) noexcept;
     void commit_edge(uint64_t id, uint32_t from, uint32_t to, uint32_t tag) noexcept;
+    // An incident edge died: one fewer live edge out of from and into to. Both
+    // records must have been prepared.
+    void commit_removed(uint32_t from, uint32_t to) noexcept;
 
     [[nodiscard]] uint64_t memory_bytes() const noexcept;
 
 private:
+    void add_record(uint32_t node, uint32_t node_slots);
+    [[nodiscard]] Lists& record(uint32_t node) noexcept;
+    void make_dense(uint32_t node_slots);
+
     std::vector<NodeRow> nodes_;
     std::vector<EdgeRow> edges_;
-    std::vector<Lists> lists_; // per dense node; empty until the first edge
+    std::vector<Lists> lists_; // sparse: one per touched node; dense: per dense node
+    U64Map index_;             // sparse: dense node -> lists_ position
+    bool dense_ = false;
 };
 
 } // namespace graph_lite::internal

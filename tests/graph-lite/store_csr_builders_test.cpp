@@ -23,6 +23,7 @@ using graph_lite::internal::BaseSegment;
 using graph_lite::internal::build_base_segment;
 using graph_lite::internal::IdRank;
 using graph_lite::internal::kNoIndex;
+using graph_lite::internal::PropertyLayout;
 using graph_lite::internal::PropertyStore;
 using graph_lite::internal::SegmentRows;
 using graph_lite::internal::TagTable;
@@ -169,16 +170,26 @@ TEST(StoreCsrBuilders, PropertyRemapRefusalThrowsCleanly) {
         store.set(0, owner, 30, owner % 2 == 0 ? "even" : "odd", {GRAPH_LITE_VALUE_STRING, 0},
                   owner % 4 == 0 ? "x" : "y");
     std::vector<uint32_t> remap(30, kNoIndex);
-    for (uint32_t owner = 0; owner < 30; owner += 3)
-        remap[owner] = owner / 3;
-    PropertyStore next;
-    sweep("PropertyStore::remapped", [&] { next = store.remapped(remap, 10, {}, 0); }, [] {});
+    for (uint32_t owner = 0; owner < 30; ++owner) {
+        if (owner % 3 == 0)
+            remap[owner] = owner / 3;
+        else
+            store.erase_owner(0, owner); // a removed owner's cells go with it
+    }
+    PropertyLayout next;
+    sweep(
+        "PropertyStore::remapped", [&] { next = store.remapped(remap, 10, {}, 0); },
+        [&] {
+            graph_lite::internal::Cell cell;
+            EXPECT_TRUE(store.find(0, 12, "even", &cell)); // the old layout still answers
+        });
+    store.adopt(std::move(next));
     graph_lite::internal::Cell cell;
-    ASSERT_TRUE(next.find(0, 4, "even", &cell)); // old owner 12
-    EXPECT_STREQ(next.text(cell.payload), "x");
-    EXPECT_FALSE(next.find(0, 4, "odd", &cell));
-    ASSERT_TRUE(next.find(0, 1, "odd", &cell)); // old owner 3
-    EXPECT_STREQ(next.text(cell.payload), "y");
+    ASSERT_TRUE(store.find(0, 4, "even", &cell)); // old owner 12
+    EXPECT_STREQ(store.text(cell.payload), "x");
+    EXPECT_FALSE(store.find(0, 4, "odd", &cell));
+    ASSERT_TRUE(store.find(0, 1, "odd", &cell)); // old owner 3
+    EXPECT_STREQ(store.text(cell.payload), "y");
 }
 
 Ids snapshot_of(const graph_lite_graph* g) {

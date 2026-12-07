@@ -36,17 +36,34 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
-// One bit per dense node slot.
+// One bit per dense node slot, in 4096-bit pages allocated as the walk first
+// reaches them: a walk that touches k nodes allocates at most k pages and a
+// directory of one pointer per 4096 slots, never a graph-sized bitmap.
 class NodeSet {
 public:
-    explicit NodeSet(uint32_t slots) : words_((static_cast<size_t>(slots) + 63) / 64, 0) {}
+    explicit NodeSet(uint32_t slots) : slots_(slots) {}
 
-    bool contains(uint32_t node) const noexcept { return (words_[node / 64] >> (node % 64)) & 1U; }
+    bool contains(uint32_t node) const noexcept {
+        const size_t page = node / kPageBits;
+        return page < pages_.size() && pages_[page] &&
+               ((pages_[page][node % kPageBits / 64] >> (node % 64)) & 1U) != 0;
+    }
 
-    void insert(uint32_t node) noexcept { words_[node / 64] |= uint64_t{1} << (node % 64); }
+    // May throw; on a throw the set is unchanged.
+    void insert(uint32_t node) {
+        const size_t page = node / kPageBits;
+        if (pages_.empty())
+            pages_.resize((static_cast<size_t>(slots_) + kPageBits - 1) / kPageBits);
+        if (!pages_[page])
+            pages_[page] = std::make_unique<uint64_t[]>(kPageBits / 64); // zeroed
+        pages_[page][node % kPageBits / 64] |= uint64_t{1} << (node % 64);
+    }
 
 private:
-    std::vector<uint64_t> words_;
+    static constexpr size_t kPageBits = 4096;
+
+    uint32_t slots_;
+    std::vector<std::unique_ptr<uint64_t[]>> pages_;
 };
 
 // Tag filters resolved to codes once per walk. A filter on a tag no entity
@@ -95,18 +112,23 @@ graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
     if (origin == kNoIndex)
         return GRAPH_LITE_ERR_NOT_FOUND;
 
+    if (max_results == 0) { // nothing may be admitted: answer before allocating
+        traversal.partial = true;
+        return GRAPH_LITE_OK;
+    }
+    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
+    if ((reverse ? store.degree<false>(origin) : store.degree<true>(origin)) == 0) {
+        traversal.ids.push_back(start); // a dead end: the walk is the origin alone
+        return GRAPH_LITE_OK;
+    }
+
     NodeSet discovered(store.node_slots());
     NodeSet depth_blocked(store.node_slots());
     std::vector<uint32_t> blocked;
     std::vector<Work> work;
     discovered.insert(origin);
-    if (max_results == 0) {
-        traversal.partial = true;
-        return GRAPH_LITE_OK;
-    }
     work.push_back({origin, 0});
     uint64_t admitted = 1;
-    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
 
     size_t next = 0;
     while (order == GRAPH_LITE_WALK_BREADTH_FIRST ? next < work.size() : !work.empty()) {
@@ -165,10 +187,16 @@ graph_lite_status build_shortest_path(const graph_lite_graph& graph, graph_lite_
         uint32_t parent; // queue index; kNoIndex for the origin
     };
 
+    // O(1) refusals before any graph-sized work: nothing leaves the origin, or
+    // nothing enters the goal, in the walked direction.
+    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
+    if ((reverse ? store.degree<false>(origin) : store.degree<true>(origin)) == 0 ||
+        (reverse ? store.degree<true>(goal) : store.degree<false>(goal)) == 0)
+        return GRAPH_LITE_ERR_NO_PATH;
+
     NodeSet discovered(store.node_slots());
     discovered.insert(origin);
     std::vector<Step> queue{{origin, kNoIndex}};
-    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
     bool found = false;
     for (size_t next = 0; next < queue.size() && !found; ++next) {
         const uint32_t current = queue[next].node;

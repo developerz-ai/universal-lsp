@@ -6,7 +6,9 @@
 //     in id order, then overlay entities in the order they were added. Ids are
 //     issued ascending, so dense order IS id order across both halves.
 //   - id -> dense goes through a rank bitmap (id_rank.hpp); dense -> id is an
-//     array read. Removal clears a tombstone bit and moves nothing.
+//     array read. Removal clears a tombstone bit and moves nothing, and adjusts
+//     the endpoints' live-degree records (delta.hpp), so a degree is O(1) and a
+//     node whose every edge died is skipped without reading its list.
 //   - A node's adjacency, per direction, is its base slice minus tombstones,
 //     then its overlay list. Both halves ascend by edge id and every overlay id
 //     is above every base id, so lists ascend by edge id with no sort.
@@ -14,7 +16,8 @@
 //     list per tag code.
 //   - Compaction folds overlay and tombstones into a fresh base. It runs when
 //     the pending work (overlay entities plus tombstones) reaches the size of
-//     the base, so every entity is rebuilt O(1) times amortized.
+//     the base, so every entity is rebuilt O(1) times amortized. Removals count
+//     and check the trigger too, so a delete-only workload compacts.
 //
 // Single-writer by contract (docs/graph-lite/README.md): nothing here is
 // thread-safe; the caller serializes.
@@ -62,12 +65,18 @@ struct Compaction {
 class Store {
 public:
     // Fallible mutations keep the strong guarantee: on a throw, nothing a
-    // reader can observe has changed. Removal never allocates.
+    // reader can observe has changed.
     graph_lite_status node_add(uint64_t tag, graph_lite_id* out_id);
     graph_lite_status edge_add(graph_lite_id from, graph_lite_id to, uint64_t tag,
                                graph_lite_id* out_id);
-    graph_lite_status node_remove(graph_lite_id id) noexcept;
-    graph_lite_status edge_remove(graph_lite_id id) noexcept;
+
+    // Removal of a LIVE entity by dense index, in two halves: prepare
+    // allocates the degree records the removal adjusts (invisible on a throw),
+    // commit cannot fail. A node's commit kills every incident edge first.
+    void prepare_node_remove(uint32_t node);
+    void commit_node_remove(uint32_t node) noexcept;
+    void prepare_edge_remove(uint32_t edge);
+    void commit_edge_remove(uint32_t edge) noexcept;
 
     // Loader-only: rebuild a saved record with its original id, which must be
     // above every id issued so far (the file is ascending). reserve_ids
@@ -162,6 +171,23 @@ public:
         return node < base ? base_.node_tags[node] : delta_.node(node - base).tag;
     }
 
+    [[nodiscard]] uint32_t edge_from(uint32_t edge) const noexcept {
+        const uint32_t base = base_.edge_count();
+        return edge < base ? base_.edge_from[edge] : delta_.edge(edge - base).from;
+    }
+
+    [[nodiscard]] uint32_t edge_to(uint32_t edge) const noexcept {
+        const uint32_t base = base_.edge_count();
+        return edge < base ? base_.edge_to[edge] : delta_.edge(edge - base).to;
+    }
+
+    // Live out- (Out) or in-degree of a live node: base slice length plus the
+    // node's record adjustment. O(1); never reads the list.
+    template <bool Out>
+    [[nodiscard]] uint64_t degree(uint32_t node) const noexcept {
+        return degree<Out>(node, delta_.lists(node));
+    }
+
     [[nodiscard]] uint32_t edge_tag_code(uint32_t edge) const noexcept {
         const uint32_t base = base_.edge_count();
         return edge < base ? base_.edge_tags[edge] : delta_.edge(edge - base).tag;
@@ -182,19 +208,7 @@ public:
     template <bool Out, typename Fn>
     void for_each_adjacent(uint32_t node, Fn&& fn) const
         noexcept(noexcept(fn(uint32_t{}, uint32_t{}))) {
-        if (node < base_.node_count()) {
-            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
-            const std::vector<uint32_t>& nbr = Out ? base_.out_nbr : base_.in_nbr;
-            const std::vector<uint32_t>& edge = Out ? base_.out_edge : base_.in_edge;
-            for (uint64_t p = off[node], end = off[node + 1]; p < end; ++p)
-                if (edge_live_.test(edge[p]))
-                    fn(nbr[p], edge[p]);
-        }
-        const uint32_t base_edges = base_.edge_count();
-        for (uint32_t local = Out ? delta_.out_head(node) : delta_.in_head(node); local != kNoIndex;
-             local = Out ? delta_.edge(local).next_out : delta_.edge(local).next_in)
-            if (edge_live_.test(base_edges + local))
-                fn(Out ? delta_.edge(local).to : delta_.edge(local).from, base_edges + local);
+        walk<Out>(node, delta_.lists(node), fn);
     }
 
     // --- compaction (store_compact.cpp) -------------------------------------
@@ -209,16 +223,60 @@ public:
     [[nodiscard]] const Delta& delta() const noexcept { return delta_; }
 
 private:
+    // for_each_adjacent with the node's record already looked up.
+    template <bool Out, typename Fn>
+    void walk(uint32_t node, const Delta::Lists* lists, Fn&& fn) const
+        noexcept(noexcept(fn(uint32_t{}, uint32_t{}))) {
+        if (degree<Out>(node, lists) == 0)
+            return; // nothing live: skip a list of tombstones unread
+        if (node < base_.node_count()) {
+            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
+            const std::vector<uint32_t>& nbr = Out ? base_.out_nbr : base_.in_nbr;
+            const std::vector<uint32_t>& edge = Out ? base_.out_edge : base_.in_edge;
+            const uint64_t begin = off[node];
+            const uint64_t end = off[node + 1];
+            if (lists == nullptr) {
+                // No record: no incident edge died since compaction, so the
+                // slice is all live.
+                for (uint64_t p = begin; p < end; ++p)
+                    fn(nbr[p], edge[p]);
+                return;
+            }
+            for (uint64_t p = begin; p < end; ++p)
+                if (edge_live_.test(edge[p]))
+                    fn(nbr[p], edge[p]);
+        }
+        if (lists == nullptr)
+            return;
+        const uint32_t base_edges = base_.edge_count();
+        for (uint32_t local = Out ? lists->out_head : lists->in_head; local != kNoIndex;
+             local = Out ? delta_.edge(local).next_out : delta_.edge(local).next_in)
+            if (edge_live_.test(base_edges + local))
+                fn(Out ? delta_.edge(local).to : delta_.edge(local).from, base_edges + local);
+    }
+
     template <bool Out>
-    void fill(uint32_t node, bool edges, graph_lite_id* buffer) const noexcept;
+    void fill(uint32_t node, const Delta::Lists* lists, bool edges,
+              graph_lite_id* buffer) const noexcept;
     template <bool Out>
     graph_lite_status list(graph_lite_id id, graph_lite_id* buffer, uint64_t capacity,
                            uint64_t* out_count) const noexcept;
     template <bool Out>
     graph_lite_status neighbors(graph_lite_id id, graph_lite_id* buffer, uint64_t capacity,
                                 uint64_t* out_count) const noexcept;
+
     template <bool Out>
-    [[nodiscard]] uint64_t degree(uint32_t node) const noexcept;
+    [[nodiscard]] uint64_t degree(uint32_t node, const Delta::Lists* lists) const noexcept {
+        // Every live count fits u32 (kMaxSlots), so the mod-2^32 sum is exact.
+        uint32_t count = 0;
+        if (node < base_.node_count()) {
+            const std::vector<uint64_t>& off = Out ? base_.out_off : base_.in_off;
+            count = static_cast<uint32_t>(off[node + 1] - off[node]);
+        }
+        if (lists != nullptr)
+            count += Out ? lists->out_adjust : lists->in_adjust;
+        return count;
+    }
 
     BaseSegment base_;
     Delta delta_;
@@ -268,11 +326,11 @@ struct graph_lite_graph {
     // alongside. Strong guarantee: on a throw the graph is unchanged.
     void compact();
 
-    // compact() when the store asks for it — call before an add.
-    void maybe_compact() {
-        if (store.wants_compaction())
-            compact();
-    }
+    // compact() when the store asks for it, else rebuild the property layout
+    // when its churn asks for it. Every mutating entry point calls this first,
+    // so neither topology nor property history outgrows the live graph by more
+    // than a constant factor. Strong guarantee.
+    void maintain();
 };
 
 #endif // GRAPH_LITE_STORE_HPP

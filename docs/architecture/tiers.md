@@ -4,10 +4,10 @@ A language gets exactly the depth its plugin's rules describe. Never more, never
 less, and **never as a function of what is installed on the machine** — that
 independence is the product.
 
-_Tiers 3 and 4 are planned build phases — not yet shipped. Only Tier 1
-(syntax/tree-sitter) and Tier 2 (structure with Lua callbacks) are implemented
-across the launch languages. Tier depths grow per language from Tier 2 onward,
-with Tiers 3 and 4 available as future phases._
+_The engine is pre-implementation, so no tier is shipped for any language.
+Tiers 1 (syntax/tree-sitter) and 2 (structure with Lua callbacks) are the first
+planned rollout across the launch languages. Tiers 3 and 4 are future phases,
+with tier depth growing per language._
 
 | Tier              | Capability                                         | Engine machinery                                      | Plugin declares                                                                          |
 | ----------------- | -------------------------------------------------- | ----------------------------------------------------- | ---------------------------------------------------------------------------------------- |

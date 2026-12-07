@@ -68,7 +68,8 @@ less, and never dependent on what is installed on the box.
 | **3 — Semantics**     | type-aware hover, type diagnostics, semantic completion      | declarative type rules over a shared native unification core  |
 | **4 — Relationships** | call graphs, import graphs, impact radius, call paths        | Tier 2/3 output materialised into graph-lite                  |
 
-_Tiers 3 and 4 are planned build phases — not yet shipped for any language._
+_All tiers are planned and not yet shipped for any language. Tiers 1 and 2 are
+the first planned rollout across the launch languages._
 
 Tier 4 is what an agent actually wants: _what calls this, transitively_ and _what
 breaks if I change this_ — answered from a pre-computed graph instead of a hundred

@@ -25,7 +25,6 @@ ref call describe @34:2-34:10 in=TestDescribe
 bind Radius: float64 in=Circle
 bind c: Circle in=Circle.Area
 bind s: Shape in=describe
-bind name: ToUpper in=describe
 import "fmt" @4:2-4:7
 import "strings" @5:2-5:15 names=str
 test test "TestDescribe" @32:1-35:2 def=TestDescribe

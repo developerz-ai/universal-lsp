@@ -52,13 +52,11 @@ graph_lite_status snapshot_adjacency(const Store& store, ListFn list, graph_lite
 graph_lite_status snapshot(const Store& store, graph_lite_cursor_kind kind, graph_lite_id node,
                            std::vector<graph_lite_id>& ids) {
     switch (kind) {
-    case GRAPH_LITE_CURSOR_NODES:
+    case GRAPH_LITE_CURSOR_NODES: // dense order is id order: ascending, no sort
         store.collect_node_ids(ids);
-        std::sort(ids.begin(), ids.end());
         return GRAPH_LITE_OK;
     case GRAPH_LITE_CURSOR_EDGES:
         store.collect_edge_ids(ids);
-        std::sort(ids.begin(), ids.end());
         return GRAPH_LITE_OK;
     case GRAPH_LITE_CURSOR_OUT_EDGES:
         return snapshot_adjacency(store, &Store::out_edge_ids, node, ids);

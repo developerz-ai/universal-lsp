@@ -29,7 +29,9 @@ allowlist entry, and never a looser rule.
 ## Layout
 
 ```
-include/graph-lite.h    THE CONTRACT — C linkage. Every binding pins this.
+include/graph-lite.h    THE CONTRACT — C linkage. Every binding pins this. An umbrella
+                        over include/graph-lite/{core,props,walk,persist,batch,algo}.h;
+                        embedders include only the umbrella.
 include/graph-lite.hpp  header-only C++ ergonomics over it; exports nothing
 src/                    implementation
 CMakeLists.txt          configures standalone AND as a subdirectory

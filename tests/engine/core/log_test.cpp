@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -95,15 +96,24 @@ TEST(EngineLog, OversizedRecordsAreTruncatedSoTheTotalBoundHolds) {
     {
         Logger log(LogConfig{.file = file, .max_file_bytes = cap, .keep_rotated = keep}, clock);
         for (int i = 0; i < 5; ++i) {
-            log.log(LogLevel::info, std::string(cap * 4, 'x'), std::string(cap, 'r'));
+            // A short request id: the message alone must force the truncation.
+            log.log(LogLevel::info, std::string(cap * 4, 'x'), "r");
         }
     }
     std::uint64_t total = 0;
+    unsigned files = 0;
     for (const auto& entry : std::filesystem::directory_iterator(dir.path())) {
+        ++files;
         EXPECT_LE(entry.file_size(), cap) << entry.path();
         total += entry.file_size();
-        EXPECT_TRUE(read(entry.path()).ends_with(",\"truncated\":true}\n")) << entry.path();
+        // Exactly one record per file: each oversized record was kept, cut to fit.
+        const std::string text = read(entry.path());
+        EXPECT_EQ(std::ranges::count(text, '\n'), 1) << entry.path();
+        EXPECT_TRUE(text.starts_with("{\"ts\":")) << entry.path();
+        EXPECT_NE(text.find(",\"req\":\"r\",\"msg\":\"xxx"), std::string::npos) << entry.path();
+        EXPECT_TRUE(text.ends_with("x\",\"truncated\":true}\n")) << entry.path();
     }
+    EXPECT_EQ(files, keep + 1);
     EXPECT_LE(total, cap * (keep + 1));
 }
 

@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# Dev-time QA on real repositories — never part of the gate. See docs/engine/qa.md.
+#   bin/qa corpus | smoke | mcp | diff-codegraph | soak | sandbox | evals | all
+# No `cd`: a directory argument (`bin/qa smoke ../some-repo`) is relative to where you are.
+set -euo pipefail
+exec bun run "$(dirname "${BASH_SOURCE[0]}")/../scripts/qa/main.ts" "$@"

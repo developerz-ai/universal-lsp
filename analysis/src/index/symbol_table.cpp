@@ -61,8 +61,12 @@ std::uint8_t path_flags(std::string_view path) {
     if (base.starts_with("test_")) {
         out |= symbol_flags::test;
     }
+    // The trees workspace::default_excludes skips as vendored: re-included by
+    // config, they still rank below the code the user wrote.
     for (const std::string_view seg :
-         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/dist/", "/build/"}) {
+         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/__generated__/", "/dist/",
+          "/build/", "/external/", "/extern/", "/deps/", "/.yarn/", "/bower_components/", "/Pods/",
+          "/Carthage/"}) {
         if (p.find(seg) != std::string::npos) {
             out |= symbol_flags::vendored;
         }

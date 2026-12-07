@@ -1,9 +1,9 @@
 #include "engine/mcp/code_tools.hpp"
 
+#include "engine/index/index_stats.hpp"
 #include "engine/mcp/tools.hpp"
 
 #include <fstream>
-#include <map>
 #include <system_error>
 
 namespace ulsp::mcp {
@@ -103,37 +103,32 @@ std::string index_status(IndexHost& host) {
                std::to_string(e.retry_after()->count()) + "s\n";
     }
     const auto& st = snap->status();
+    const auto stats = indexer::index_stats(*snap);
     std::string out =
         "root: " + host.root().string() + "\ncache_dir: " + host.cache_dir().string() +
-        "\nindex: " + render::freshness(st) + "\nfiles: " + std::to_string(snap->files().size()) +
-        "\nsymbols: " + std::to_string(snap->symbol_count()) +
-        "\nedges: " + std::to_string(snap->graph().edge_count()) +
-        "\nworkspace_files: " + std::to_string(st.workspace_files) + "\n";
-
-    struct Lang {
-        std::size_t files = 0;
-        std::size_t errors = 0;
-        std::size_t unparsed = 0;
-    };
-
-    std::map<std::string, Lang> langs;
-    for (const auto& rec : snap->files()) {
-        auto& l = langs[rec->extracted ? rec->extracted->facts.language : "config"];
-        ++l.files;
-        if (rec->extracted && rec->extracted->facts.syntax_errors) {
-            ++l.errors;
-        }
-        if (rec->extracted && rec->extracted->facts.unparsed) {
-            ++l.unparsed;
-        }
-    }
+        "\nindex: " + render::freshness(st) + "\nfiles: " + std::to_string(stats.files) +
+        "\nsymbols: " + std::to_string(stats.symbols) + "\nedges: " + std::to_string(stats.edges) +
+        "\nworkspace_files: " + std::to_string(st.workspace_files) +
+        "\nparse_errors: " + std::to_string(stats.parse_errors) +
+        "\nunparsed: " + std::to_string(stats.unparsed) +
+        "\nfailed: " + std::to_string(stats.failed) + "\n";
     out += "languages:\n";
-    for (const auto& [name, l] : langs) {
+    for (const auto& [name, l] : stats.languages) {
         out += "  " + name + ": " + std::to_string(l.files) + " files, " +
-               std::to_string(l.errors) + " with parse errors, " + std::to_string(l.unparsed) +
-               " not parsed\n";
+               std::to_string(l.symbols) + " symbols, " + std::to_string(l.parse_errors) +
+               " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
+               std::to_string(l.failed) + " failed\n";
     }
     constexpr std::size_t listed = 10;
+    if (!stats.failures.empty()) {
+        out += "failed:\n";
+        for (std::size_t i = 0; i < stats.failures.size() && i < listed; ++i) {
+            out += "  " + stats.failures[i].path + ": " + stats.failures[i].reason + "\n";
+        }
+        if (stats.failures.size() > listed) {
+            out += "  +" + std::to_string(stats.failures.size() - listed) + " more\n";
+        }
+    }
     if (!st.pending.empty()) {
         out += "pending:\n";
         for (std::size_t i = 0; i < st.pending.size() && i < listed; ++i) {

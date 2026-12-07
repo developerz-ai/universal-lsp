@@ -48,7 +48,7 @@ std::string blast_line(const IndexSnapshot& snap, Row row) {
     std::vector<std::string> files;
     std::size_t uncertain = 0;
     for (const auto& e : snap.graph().in(node)) {
-        if (!detail::dependency(e.kind) || e.node == node) {
+        if (!analysis::graph::is_call(e.kind) || e.node == node) {
             continue;
         }
         const indexer::NodeView c = indexer::view(snap, e.node);

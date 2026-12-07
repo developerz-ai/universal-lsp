@@ -45,8 +45,9 @@ Rendered relations(const indexer::IndexSnapshot& snap, const indexer::Relations&
 Rendered impact(const indexer::IndexSnapshot& snap, const indexer::Impact& impact,
                 std::uint32_t depth, JsonOut out);
 
+/// Every hop with the edge it took and that edge's provenance.
 Rendered path(const indexer::IndexSnapshot& snap, std::string_view from, std::string_view to,
-              const std::optional<std::vector<std::uint32_t>>& path, JsonOut out);
+              const indexer::PathResult& result, JsonOut out);
 
 Rendered cycles(const std::vector<std::vector<std::string>>& cycles, JsonOut out);
 

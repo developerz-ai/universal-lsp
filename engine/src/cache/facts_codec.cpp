@@ -31,6 +31,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.u8(static_cast<std::uint8_t>((f.partial ? 1U : 0U) | (f.syntax_errors ? 2U : 0U) |
                                      (f.unparsed ? 4U : 0U)));
     out.u8(static_cast<std::uint8_t>(f.skip));
+    out.str(ex.failure);
 
     const auto& d = f.defs;
     out.pods(d.kind);
@@ -92,6 +93,7 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     f.syntax_errors = (bits & 2U) != 0;
     f.unparsed = (bits & 4U) != 0;
     f.skip = static_cast<analysis::extract::SkipReason>(in.u8());
+    ex->failure = std::string(in.str());
 
     auto& d = f.defs;
     d.kind = in.pods<analysis::extract::DefKind>();

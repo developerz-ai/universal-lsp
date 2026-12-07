@@ -109,10 +109,13 @@ public:
     void push(QueuedTask task);
 
     /// Shutdown without joining: `cancel_queued()`, then `stop_running()`.
-    /// Nothing runs under the lock — a stop callback runs on this thread and
-    /// may wait on any handle. Idempotent. A pool with several lanes runs each
-    /// phase across all of them before the next and joins none until both are
-    /// done, so tasks on different lanes may wait for each other.
+    /// Nothing runs under the lock. A stop callback runs on this thread, so it
+    /// may wait on a queued handle (already completed by phase one) but never
+    /// on a running task that ends only on stop — the same rule as for any
+    /// `request_stop()`, `TaskHandle::cancel()` included. Idempotent. A pool
+    /// with several lanes runs each phase across all of them before the next
+    /// and joins none until both are done, so task bodies on different lanes
+    /// may wait for each other.
     void cancel();
     /// Phase one: refuses new work, completes every queued handle as `Cancelled`.
     void cancel_queued();

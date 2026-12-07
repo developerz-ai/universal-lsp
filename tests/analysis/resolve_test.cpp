@@ -165,6 +165,28 @@ TEST(Resolve, HundredSameNamedMethodsStayCappedAndLinear) {
     EXPECT_LE(examined_400, 4 * examined + 400U * 4) << "4x the classes, at most ~4x the work";
 }
 
+// `T::m()` names T's m. An external or unresolved T, or a T without an m, is
+// unknown: never a candidate for some other type's same-name method.
+TEST(Resolve, QualifiedCallsNeverFanOutToOtherTypes) {
+    CodeGraph g;
+    test::load(g, {{"main.rs", "struct User { name: String }\n"
+                               "struct Admin;\n"
+                               "impl User {\n"
+                               "    fn new() -> User { User { name: String::new() } }\n"
+                               "    fn var() -> u8 { 0 }\n"
+                               "}\n"
+                               "fn main() {\n"
+                               "    let u = User::new();\n"
+                               "    let a = Admin::new();\n"
+                               "    let p = env::var(\"PORT\");\n"
+                               "}\n"}});
+    for (const auto& line : g.dump_edges()) {
+        EXPECT_EQ(line.find("_candidate"), std::string::npos) << line;
+    }
+    EXPECT_TRUE(has_edge(g, "main.rs:main -calls[resolved]-> main.rs:User::new"));
+    EXPECT_GE(g.resolver().stats().parked, 3U) << "String::new, Admin::new, env::var";
+}
+
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
     CodeGraph g;
     const auto r = g.set_config("tsconfig.json", "{ not json");

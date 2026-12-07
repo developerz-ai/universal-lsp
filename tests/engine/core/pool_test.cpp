@@ -201,6 +201,7 @@ TEST(EnginePool, ShutdownCompletesQueuedHandlesBeforeRunningStopCallbacks) {
     std::promise<void> started;
     TaskHandle queued;
     bool queued_cancelled = false;
+    std::latch callback_ran(1);
     {
         InteractivePool pool(1);
         pool.submit(FileId{3}, [&](const std::stop_token& stop) {
@@ -211,14 +212,74 @@ TEST(EnginePool, ShutdownCompletesQueuedHandlesBeforeRunningStopCallbacks) {
                 } catch (const Cancelled&) {
                     queued_cancelled = true;
                 }
+                callback_ran.count_down();
             });
             started.set_value();
-            wait_for_stop(stop);
+            callback_ran.wait(); // parked until on_stop ran: it cannot be unregistered first
         });
         started.get_future().wait();
         queued = pool.submit(FileId{3}, [](const std::stop_token&) {});
     }
     EXPECT_TRUE(queued_cancelled);
+}
+
+TEST(EnginePool, ShutdownCompletesEveryLanesQueueBeforeAnyStopCallback) {
+    std::latch started(2);
+    std::latch callback_ran(1);
+    TaskHandle queued;
+    bool queued_cancelled = false;
+    {
+        InteractivePool pool(2);
+        // The destructor visits lanes in index order: the waiting callback is on lane 0.
+        FileId first{0};
+        while (pool.worker_for(first) != 0) {
+            first = FileId{first.value() + 1};
+        }
+        FileId second{0};
+        while (pool.worker_for(second) != 1) {
+            second = FileId{second.value() + 1};
+        }
+        pool.submit(first, [&](const std::stop_token& stop) {
+            const std::stop_callback on_stop(stop, [&] {
+                try {
+                    queued.wait(); // queued behind a lane-1 task that only ends on stop
+                } catch (const Cancelled&) {
+                    queued_cancelled = true;
+                }
+                callback_ran.count_down();
+            });
+            started.count_down();
+            callback_ran.wait();
+        });
+        pool.submit(second, [&](const std::stop_token& stop) {
+            started.count_down();
+            wait_for_stop(stop);
+        });
+        started.wait();
+        queued = pool.submit(second, [](const std::stop_token&) {});
+    }
+    EXPECT_TRUE(queued_cancelled);
+}
+
+TEST(EnginePool, ATaskWaitingOnWorkItSubmittedDuringShutdownDoesNotHang) {
+    std::promise<void> started;
+    bool cleanup_cancelled = false;
+    {
+        BackgroundPool pool(1);
+        pool.submit(0, [&](const std::stop_token& stop) {
+            started.set_value();
+            wait_for_stop(stop);
+            // The only worker is this one: a queued cleanup would never run.
+            const TaskHandle cleanup = pool.submit(0, [](const std::stop_token&) {});
+            try {
+                cleanup.wait();
+            } catch (const Cancelled&) {
+                cleanup_cancelled = true;
+            }
+        });
+        started.get_future().wait();
+    }
+    EXPECT_TRUE(cleanup_cancelled);
 }
 
 TEST(EnginePool, ShutdownStopsEveryLaneBeforeJoiningAny) {

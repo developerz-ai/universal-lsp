@@ -49,9 +49,7 @@ public:
             const std::scoped_lock lock(mutex_);
             ++pending_;
         }
-        pool_.submit(1, [this, task = std::move(task)](const std::stop_token&) mutable {
-            run(std::move(task));
-        });
+        pool_.submit(1, [this, task = std::move(task)](const std::stop_token&) { run(task); });
     }
 
     WalkResult wait() {
@@ -64,7 +62,7 @@ public:
     }
 
 private:
-    void run(DirTask task) {
+    void run(const DirTask& task) {
         DirBatch batch;
         std::exception_ptr failure;
         try {
@@ -112,9 +110,9 @@ private:
         auto gitignore = reader.value().read_gitignore();
         if (!gitignore) {
             batch.problems.push_back({task.rel + ".gitignore", gitignore.error().problem()});
-        } else if (gitignore.value()) {
+        } else if (const std::optional<std::string>& text = gitignore.value(); text) {
             batch.owned_layer = std::make_unique<IgnoreLayer>(
-                IgnoreLayer{layer, IgnoreRules::parse(*gitignore.value(), git_dir)});
+                IgnoreLayer{layer, IgnoreRules::parse(*text, git_dir)});
             layer = batch.owned_layer.get();
         }
         batch.listed = true;
@@ -128,10 +126,11 @@ private:
                 batch.problems.push_back({task.rel, next.error().problem()});
                 return;
             }
-            if (!next.value()) {
+            const std::optional<DirEntry>& listed = next.value();
+            if (!listed) {
                 return;
             }
-            const DirEntry& entry = *next.value();
+            const DirEntry& entry = *listed;
             if (entry.kind == EntryKind::symlink) {
                 ++batch.symlinks;
                 continue;
@@ -155,8 +154,8 @@ private:
             auto stat = reader.value().stat(entry);
             if (!stat) {
                 batch.problems.push_back({task.rel + entry.name, stat.error().problem()});
-            } else if (stat.value()) {
-                batch.files.push_back({task.rel + entry.name, *stat.value()});
+            } else if (const std::optional<FileStat>& found = stat.value(); found) {
+                batch.files.push_back({task.rel + entry.name, *found});
             }
         }
     }

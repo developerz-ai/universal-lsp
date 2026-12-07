@@ -3,7 +3,9 @@
 // was a directory; the workspace stats each path and treats a directory, or a
 // vanished path, as a subtree. ERROR_NOTIFY_ENUM_DIR (or a zero-byte
 // completion) means the buffer overflowed: everything is rescanned.
-// Compiled only on _WIN32 (engine/CMakeLists.txt).
+// Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
+// unit for CI's clang-tidy, which lists every tracked source on Linux.
+#if defined(_WIN32)
 #include "engine/core/error.hpp"
 #include "engine/watch/watcher.hpp"
 
@@ -129,3 +131,5 @@ std::unique_ptr<Watcher> make_native_watcher(const std::filesystem::path& root) 
 }
 
 } // namespace ulsp::watch
+
+#endif // defined(_WIN32)

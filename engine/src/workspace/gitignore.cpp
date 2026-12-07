@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
 #include <utility>
 
@@ -53,7 +54,7 @@ bool in_named_class(std::string_view name, char c) {
     return false;
 }
 
-enum class Bracket { match, no_match, malformed };
+enum class Bracket : std::uint8_t { match, no_match, malformed };
 
 /// `p[pi]` is '['. On return `pi` is past the closing ']'.
 Bracket match_bracket(std::string_view p, std::size_t& pi, char c) {

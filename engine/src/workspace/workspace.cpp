@@ -53,7 +53,7 @@ struct Workspace::Scan {
     std::vector<std::string> subtrees;
 };
 
-Workspace::Workspace(fs::path root, core::BackgroundPool& pool, const core::Clock& clock,
+Workspace::Workspace(const fs::path& root, core::BackgroundPool& pool, const core::Clock& clock,
                      std::unique_ptr<watch::Watcher> watcher, GitEnv git_env)
     : root_(canonical_root(root)), pool_(pool), clock_(clock), watcher_(std::move(watcher)),
       git_env_(std::move(git_env)), git_(find_git_layout(root_)), prefix_(prefix_for(root_, git_)),
@@ -239,26 +239,27 @@ void Workspace::check_path(const std::string& path, Scan& scan) {
         report({{path, info.error().problem()}});
         return;
     }
-    if (!info.value()) {
+    const std::optional<detail::PathInfo>& present = info.value();
+    if (!present) {
         scan.gone.insert(path);
         for (const core::FileId id : table_.live_under(path + "/")) {
             scan.gone.insert(table_.path(id)); // a removed directory (backends that cannot tell)
         }
         return;
     }
-    if (info.value()->kind == detail::EntryKind::directory) {
+    if (present->kind == detail::EntryKind::directory) {
         scan.subtrees.push_back(path + "/");
         return;
     }
     const IgnoreLayer* layer = ignores_->layer_for_dir(prefix_ + parent_dir(path));
     const std::string git_path = prefix_ + path;
-    const bool ignored = layer == nullptr || info.value()->kind != detail::EntryKind::file ||
+    const bool ignored = layer == nullptr || present->kind != detail::EntryKind::file ||
                          config_.ignores(layer, git_path, false) || !config_.wants_file(git_path);
     if (ignored) {
         scan.gone.insert(path);
         return;
     }
-    scan.candidates.insert_or_assign(path, info.value()->stat);
+    scan.candidates.insert_or_assign(path, present->stat);
 }
 
 void Workspace::walk_into(const std::string& dir, const IgnoreLayer* parent, Scan& scan) {

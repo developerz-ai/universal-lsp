@@ -7,6 +7,7 @@
 #include "engine/core/handles.hpp"
 #include "engine/workspace/walker.hpp"
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -14,7 +15,7 @@
 
 namespace ulsp::workspace::detail {
 
-enum class EntryKind { file, directory, symlink, other };
+enum class EntryKind : std::uint8_t { file, directory, symlink, other };
 
 struct DirEntry {
     std::string name;

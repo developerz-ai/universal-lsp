@@ -1,6 +1,9 @@
 // Windows listing: FindFirstFileExW with the basic info level and large
 // fetches, so one call returns names, attributes, sizes and write times — no
 // per-file stat. Reparse points (symlinks, junctions) are never followed.
+// Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
+// unit for CI's clang-tidy, which lists every tracked source on Linux.
+#if defined(_WIN32)
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
 
@@ -154,3 +157,5 @@ core::Result<std::optional<FileStat>> DirReader::stat(const DirEntry& /*entry*/)
 }
 
 } // namespace ulsp::workspace::detail
+
+#endif // defined(_WIN32)

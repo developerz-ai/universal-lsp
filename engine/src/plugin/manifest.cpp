@@ -27,6 +27,17 @@ bool identifier(std::string_view s, std::string_view extra) {
     });
 }
 
+/// An integer the schema marks required: validation already rejected its absence.
+std::int64_t required_integer(const Table& table, std::string_view key) {
+    const std::optional<std::int64_t> v = integer_at(table, key);
+    if (!v.has_value()) {
+        throw core::InvariantError("plugin::manifest",
+                                   "required key '" + std::string(key) + "' is absent",
+                                   "the schema row for this key must say required");
+    }
+    return *v;
+}
+
 std::optional<std::uint32_t> number(std::string_view s) {
     std::uint32_t out = 0;
     const auto [end, ec] = std::from_chars(s.data(), s.data() + s.size(), out);
@@ -174,8 +185,8 @@ GrammarRef read_grammar(const Table& root, std::string_view source, const LoadOp
         fail_at(source, "grammar.abi", "is required with grammar.path",
                 "add abi = { min = 14, max = 15 } for the ABI the library was generated with");
     }
-    const std::int64_t lo = integer_at(*abi, "min").value();
-    const std::int64_t hi = integer_at(*abi, "max").value();
+    const std::int64_t lo = required_integer(*abi, "min");
+    const std::int64_t hi = required_integer(*abi, "max");
     if (lo < 1 || hi < lo || hi > 1000) {
         fail_at(source, "grammar.abi",
                 "is " + std::to_string(lo) + ".." + std::to_string(hi) + ", not an ABI range",

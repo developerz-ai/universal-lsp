@@ -41,9 +41,9 @@ extern "C" {
  * it when the reads are done.
  * ------------------------------------------------------------------------ */
 
-/* NULL g or out_ro -> INVALID_ARGUMENT; allocation failure -> OUT_OF_MEMORY.
- * A snapshot of a read-only handle is that handle again. *out_ro is set on
- * success only. */
+/* NULL g or out_ro -> INVALID_ARGUMENT; allocation failure, or a handle
+ * already holding 2^32 - 1 references -> OUT_OF_MEMORY. A snapshot of a
+ * read-only handle is that handle again. *out_ro is set on success only. */
 GRAPH_LITE_API
 graph_lite_status graph_lite_snapshot(const graph_lite_graph* g, graph_lite_graph** out_ro);
 

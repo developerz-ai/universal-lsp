@@ -32,7 +32,7 @@ graph_lite_status add_tag(std::vector<uint64_t>& tags, graph_lite_tag tag) {
 // a set none of whose tags is stored is still non-empty and restricts to
 // nothing, which is what it means.
 template <typename Find>
-CompiledFilter::Codes::Codes(const std::vector<uint64_t>& tags, uint32_t codes, Find find) {
+CompiledFilter::Codes::Codes(std::span<const uint64_t> tags, uint32_t codes, Find find) {
     if (tags.empty())
         return;
     if (tags.size() == 1) {
@@ -58,11 +58,12 @@ CompiledFilter::CompiledFilter(const Store& store, const graph_lite_filter* filt
 
 CompiledFilter::CompiledFilter(const Store& store, int filter_node_tag, graph_lite_tag node_tag,
                                int filter_edge_tag, graph_lite_tag edge_tag) {
+    // Spans over the arguments themselves: a one-tag filter allocates nothing.
     if (filter_node_tag != 0)
-        nodes_ = Codes({node_tag}, store.node_tag_codes(),
+        nodes_ = Codes(std::span<const uint64_t>(&node_tag, 1), store.node_tag_codes(),
                        [&](uint64_t tag) { return store.find_node_tag(tag); });
     if (filter_edge_tag != 0)
-        edges_ = Codes({edge_tag}, store.edge_tag_codes(),
+        edges_ = Codes(std::span<const uint64_t>(&edge_tag, 1), store.edge_tag_codes(),
                        [&](uint64_t tag) { return store.find_edge_tag(tag); });
 }
 

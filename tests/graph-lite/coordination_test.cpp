@@ -115,4 +115,21 @@ TEST(GraphLiteCoordination, ReservationsOutliveSnapshotsAndSaves) {
     }
 }
 
+// A handle at the reference limit refuses one more instead of wrapping the
+// count (a wrapped count frees a handle still in use).
+TEST(GraphLiteCoordination, SnapshotReferencesRefuseToWrap) {
+    GraphPtr g = sample(10);
+    graph_lite_graph* snap = nullptr;
+    ASSERT_EQ(graph_lite_snapshot(g.get(), &snap), GRAPH_LITE_OK);
+    const GraphPtr held(snap);
+    const uint32_t refs = snap->refs.load();
+    snap->refs.store(UINT32_MAX);
+    graph_lite_graph* again = nullptr;
+    EXPECT_EQ(graph_lite_snapshot(snap, &again), GRAPH_LITE_ERR_OUT_OF_MEMORY);    // read-only path
+    EXPECT_EQ(graph_lite_snapshot(g.get(), &again), GRAPH_LITE_ERR_OUT_OF_MEMORY); // cached path
+    EXPECT_EQ(again, nullptr);
+    EXPECT_EQ(snap->refs.load(), UINT32_MAX);
+    snap->refs.store(refs);
+}
+
 } // namespace

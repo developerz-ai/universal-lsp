@@ -29,16 +29,19 @@ graph_lite_status guarded_algo(Fn&& fn) {
     return graph && out_count && ((ids && values) || capacity == 0);
 }
 
-// The size check, before any mapping is built: a short capacity is the
-// answer, with the count. OK means "compute"; the caller writes the count with
-// the results, so a later failure leaves every output untouched.
-[[nodiscard]] inline graph_lite_status sized(const Store& store, const CompiledFilter& filter,
-                                             uint64_t capacity, uint64_t* out_count) noexcept {
+// The size check, before any mapping is built. True means "compute": the
+// caller writes the count with the results, so a later failure leaves every
+// output untouched. False means *answer is the whole answer, count written:
+// BUFFER_TOO_SMALL for a short capacity, OK for an empty subgraph — which
+// computes nothing and so allocates nothing.
+[[nodiscard]] inline bool sized(const Store& store, const CompiledFilter& filter, uint64_t capacity,
+                                uint64_t* out_count, graph_lite_status* answer) noexcept {
     const uint64_t count = admitted_count(store, filter);
-    if (capacity >= count)
-        return GRAPH_LITE_OK;
+    if (count > 0 && capacity >= count)
+        return true;
     *out_count = count;
-    return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
+    *answer = count == 0 ? GRAPH_LITE_OK : GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
+    return false;
 }
 
 inline void write_ids(const Subgraph& graph, graph_lite_id* ids) noexcept {

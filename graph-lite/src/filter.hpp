@@ -13,6 +13,7 @@
 #include "store.hpp"
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 struct graph_lite_filter {
@@ -41,7 +42,7 @@ public:
         Codes() = default;
 
         template <typename Find>
-        Codes(const std::vector<uint64_t>& tags, uint32_t codes, Find find);
+        Codes(std::span<const uint64_t> tags, uint32_t codes, Find find);
 
         [[nodiscard]] bool admits(uint32_t code) const noexcept {
             if (!table_.empty())

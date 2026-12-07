@@ -12,6 +12,8 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <cerrno>
 #endif
 
 namespace graph_lite::internal {
@@ -24,6 +26,7 @@ MappedFile::MappedFile(MappedFile&& other) noexcept
     : data_(std::exchange(other.data_, nullptr)), size_(std::exchange(other.size_, 0)) {
 #ifdef _WIN32
     mapping_ = std::exchange(other.mapping_, nullptr);
+    file_ = std::exchange(other.file_, nullptr);
 #endif
 }
 
@@ -34,6 +37,7 @@ MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
         size_ = std::exchange(other.size_, 0);
 #ifdef _WIN32
         mapping_ = std::exchange(other.mapping_, nullptr);
+        file_ = std::exchange(other.file_, nullptr);
 #endif
     }
     return *this;
@@ -46,15 +50,22 @@ void MappedFile::release() noexcept {
         UnmapViewOfFile(data_);
     if (mapping_)
         CloseHandle(mapping_);
+    if (file_)
+        CloseHandle(file_);
     data_ = nullptr;
     mapping_ = nullptr;
+    file_ = nullptr;
     size_ = 0;
 }
 
-bool MappedFile::open(const char* path, MappedFile* out) noexcept {
-    HANDLE file =
-        CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char> prefix,
+                      size_t* prefix_read) noexcept {
+    *prefix_read = 0;
+    // No FILE_SHARE_WRITE: while this handle is open nobody may open the file
+    // for writing, and the open fails if somebody already has. Delete sharing
+    // stays: a rename over the name leaves the mapped file intact.
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_DELETE, nullptr,
+                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return false;
     LARGE_INTEGER size{};
@@ -63,15 +74,21 @@ bool MappedFile::open(const char* path, MappedFile* out) noexcept {
                          GetFileInformationByHandle(file, &info) &&
                          (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 &&
                          GetFileSizeEx(file, &size) && size.QuadPart >= 0;
-    if (!regular || static_cast<unsigned long long>(size.QuadPart) > SIZE_MAX) {
+    if (!regular) {
+        CloseHandle(file);
+        return false;
+    }
+    DWORD read = 0;
+    if (ReadFile(file, prefix.data(), static_cast<DWORD>(prefix.size()), &read, nullptr))
+        *prefix_read = read;
+    if (static_cast<unsigned long long>(size.QuadPart) > SIZE_MAX) {
         CloseHandle(file);
         return false;
     }
     MappedFile mapped;
+    mapped.file_ = file; // released with the image: it is what keeps writers out
     if (size.QuadPart > 0) {
-        // The mapping object holds its own reference to the file.
         mapped.mapping_ = CreateFileMappingW(file, nullptr, PAGE_READONLY, 0, 0, nullptr);
-        CloseHandle(file);
         if (!mapped.mapping_)
             return false;
         mapped.data_ = static_cast<const unsigned char*>(
@@ -79,8 +96,6 @@ bool MappedFile::open(const char* path, MappedFile* out) noexcept {
         if (!mapped.data_)
             return false;
         mapped.size_ = static_cast<uint64_t>(size.QuadPart);
-    } else {
-        CloseHandle(file);
     }
     *out = std::move(mapped);
     return true;
@@ -99,7 +114,42 @@ void MappedFile::release() noexcept {
     size_ = 0;
 }
 
-bool MappedFile::open(const char* path, MappedFile* out) noexcept {
+namespace {
+
+// All of [0, size) through pread into `into`; false on any error or early end.
+bool read_all(int fd, unsigned char* into, size_t size) noexcept {
+    size_t done = 0;
+    while (done < size) {
+        const ssize_t n = ::pread(fd, into + done, size - done, static_cast<off_t>(done));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n <= 0)
+            return false;
+        done += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+// A private, read-only copy of the file in an anonymous mapping: bytes nobody
+// else can change, released by the same munmap as a file mapping.
+const unsigned char* private_copy(int fd, size_t size) noexcept {
+    void* address =
+        ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (address == MAP_FAILED)
+        return nullptr;
+    if (!read_all(fd, static_cast<unsigned char*>(address), size) ||
+        ::mprotect(address, size, PROT_READ) != 0) {
+        ::munmap(address, size);
+        return nullptr;
+    }
+    return static_cast<const unsigned char*>(address);
+}
+
+} // namespace
+
+bool MappedFile::open(const char* path, MappedFile* out, std::span<unsigned char> prefix,
+                      size_t* prefix_read) noexcept {
+    *prefix_read = 0;
     // O_NONBLOCK: opening a FIFO must not wait for a writer.
     const int fd = ::open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
     if (fd < 0)
@@ -107,19 +157,30 @@ bool MappedFile::open(const char* path, MappedFile* out) noexcept {
 
     struct stat info {};
 
-    const bool regular = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_size >= 0 &&
-                         static_cast<unsigned long long>(info.st_size) <= SIZE_MAX;
-    MappedFile mapped;
-    if (regular && info.st_size > 0) {
-        void* address =
-            ::mmap(nullptr, static_cast<size_t>(info.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
-        if (address != MAP_FAILED) {
-            mapped.data_ = static_cast<const unsigned char*>(address);
-            mapped.size_ = static_cast<uint64_t>(info.st_size);
-        }
+    const bool regular = ::fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_size >= 0;
+    if (regular) {
+        const ssize_t n = ::pread(fd, prefix.data(), prefix.size(), 0);
+        *prefix_read = n > 0 ? static_cast<size_t>(n) : 0;
     }
-    ::close(fd); // the mapping keeps its own reference
-    if (!regular || (info.st_size > 0 && !mapped.data_))
+    // Zero-copy only for the caller's own file that nobody else may write;
+    // anything else could change after validation, so it is copied.
+    const bool trusted = info.st_uid == ::geteuid() && (info.st_mode & 0022) == 0;
+    MappedFile mapped;
+    const bool fits = static_cast<unsigned long long>(info.st_size) <= SIZE_MAX;
+    if (regular && fits && info.st_size > 0) {
+        const auto size = static_cast<size_t>(info.st_size);
+        if (trusted) {
+            void* address = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+            mapped.data_ =
+                address == MAP_FAILED ? nullptr : static_cast<const unsigned char*>(address);
+        } else {
+            mapped.data_ = private_copy(fd, size);
+        }
+        if (mapped.data_)
+            mapped.size_ = static_cast<uint64_t>(info.st_size);
+    }
+    ::close(fd); // a file mapping keeps its own reference
+    if (!regular || !fits || (info.st_size > 0 && !mapped.data_))
         return false;
     *out = std::move(mapped);
     return true;

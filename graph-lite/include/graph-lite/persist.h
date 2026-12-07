@@ -22,9 +22,11 @@ extern "C" {
  * one rename on POSIX. Windows creates absent names only and refuses existing
  * destinations, including concurrent creations. A load verifies the format
  * version and every checksum before publishing any graph state; on POSIX the
- * loaded graph reads its base arrays straight from a read-only mapping, so
- * the file must not be modified in place (or truncated) while that graph
- * lives; replace it by rename instead, as graph_lite_save does.
+ * loaded graph reads its base arrays straight from a read-only mapping of a
+ * file the caller owns and nobody else may write (any other file is copied).
+ * Such a file must not be modified in place or truncated from the start of
+ * the load until the graph is destroyed; replace it by rename instead, as
+ * graph_lite_save does.
  * `error_offset` is optional; on failure it receives the byte offset that
  * failed validation, on success the total file size.
  * ------------------------------------------------------------------------ */

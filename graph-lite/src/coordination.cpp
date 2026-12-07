@@ -19,6 +19,16 @@ graph_lite_status guarded(Fn&& fn) {
     }
 }
 
+// One more reference to a read-only handle, or a CapacityError when the
+// count is at its limit: a wrapped count would free a handle still in use.
+void retain(const graph_lite_graph& snapshot) {
+    uint32_t refs = snapshot.refs.load(std::memory_order_relaxed);
+    do {
+        if (refs == std::numeric_limits<uint32_t>::max())
+            throw CapacityError("graph-lite: snapshot reference count exhausted");
+    } while (!snapshot.refs.compare_exchange_weak(refs, refs + 1, std::memory_order_relaxed));
+}
+
 // A new reference to a frozen copy of the graph as it is now. Caller holds
 // the mutex; reuses the cached copy while no write or reservation happened
 // since (both drop the cache).
@@ -36,7 +46,7 @@ SnapshotRef acquire_snapshot(const graph_lite_graph& graph) {
         coord.cached.reset(copy.release()); // refs == 1: the cache's
         coord.cached_version = coord.version;
     }
-    coord.cached->refs.fetch_add(1, std::memory_order_relaxed);
+    retain(*coord.cached);
     return SnapshotRef(coord.cached.get());
 }
 
@@ -161,9 +171,11 @@ graph_lite_status graph_lite_snapshot(const graph_lite_graph* g, graph_lite_grap
     if (!g || !out_ro)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     if (g->read_only) { // frozen already: another reference to the same handle
-        g->refs.fetch_add(1, std::memory_order_relaxed);
-        *out_ro = const_cast<graph_lite_graph*>(g);
-        return GRAPH_LITE_OK;
+        return guarded([&] {
+            graph_lite::internal::retain(*g);
+            *out_ro = const_cast<graph_lite_graph*>(g);
+            return GRAPH_LITE_OK;
+        });
     }
     return guarded([&] {
         const std::lock_guard<std::mutex> lock(g->coordination->mutex);

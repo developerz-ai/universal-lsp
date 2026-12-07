@@ -222,6 +222,14 @@ TEST(GraphLitePersistenceV2, StructuralDamageIsRefusedAtTheElement) {
         {"edge endpoint out of range", set32(v2::kEdgeFrom, 1, 4), at(v2::kEdgeFrom, 4)},
         {"node tag code out of range", set32(v2::kNodeTags, 2, 3), at(v2::kNodeTags, 8)},
         {"edge tag code out of range", set32(v2::kEdgeTags, 0, 3), at(v2::kEdgeTags, 0)},
+        // Codes 0,1,0,2 renumbered 0,2,0,1: the same graph under another
+        // numbering would save back differently, so it is not canonical.
+        {"node tag codes not in first-use order",
+         [](v2::Image& i) {
+             i.at(v2::kNodeTags).set32(1, 2);
+             i.at(v2::kNodeTags).set32(3, 1);
+         },
+         at(v2::kNodeTags, 4)},
         {"offsets not starting at zero", set64(v2::kOutOff, 0, 1), at(v2::kOutOff, 0)},
         {"offsets decreasing", set64(v2::kInOff, 1, 9), at(v2::kInOff, 8)},
         {"slice holds another node's edge", set32(v2::kOutEdge, 0, 1), at(v2::kOutEdge, 0)},
@@ -242,6 +250,12 @@ TEST(GraphLitePersistenceV2, StructuralDamageIsRefusedAtTheElement) {
         {"value kind out of range", property_byte(0, 25, 4), at(v2::kProperties, 25)},
         {"nonzero record padding", property_byte(0, 31, 1), at(v2::kProperties, 31)},
         {"key offset past the strings", property_byte(0, 16 + 7, 1), at(v2::kProperties, 16)},
+        {"key offset inside a string",
+         [](v2::Image& i) {
+             v2::Section& records = i.at(v2::kProperties);
+             records.set64(2, records.u64(2) + 1); // record 0's key, one byte in
+         },
+         at(v2::kProperties, 16)},
         {"unterminated last string", [](v2::Image& i) { i.at(v2::kStrings).bytes.back() = 'x'; },
          at(v2::kProperties, 32 * 4 + 16)},
         {"boolean other than 0 or 1", property_byte(3, 8, 2), at(v2::kProperties, 32 * 3 + 8)},
@@ -309,6 +323,10 @@ TEST(GraphLitePersistenceV2, SparseOversizedFileIsRefusedBeforeItsBody) {
     v2::put64(&header[56], XXH3_64bits(header.data(), 56)); // header only: no table here
     v2::write_file(file.path, header);
     std::filesystem::resize_file(file.path, size);
+    // The caller's private file is mapped, not copied: only then is a refusal
+    // before the body also a refusal before reading it.
+    std::filesystem::permissions(file.path, std::filesystem::perms::owner_read |
+                                                std::filesystem::perms::owner_write);
     graph_lite_graph* raw = nullptr;
     uint64_t offset = 0;
     EXPECT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_ERR_CORRUPT);

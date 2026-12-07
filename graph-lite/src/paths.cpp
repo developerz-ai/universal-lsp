@@ -147,27 +147,8 @@ bool valid_direction(graph_lite_walk_direction direction) {
     return direction == GRAPH_LITE_WALK_FORWARD || direction == GRAPH_LITE_WALK_REVERSE;
 }
 
-graph_lite_status find_path(const graph_lite_graph* graph, graph_lite_id start,
-                            graph_lite_id target, graph_lite_walk_direction direction,
-                            const CompiledFilter& filter, graph_lite_id* buffer, uint64_t capacity,
-                            uint64_t* out_count) {
-    const Store& store = graph->store;
-    const uint32_t origin = store.node_dense(start);
-    const uint32_t goal = store.node_dense(target);
-    if (origin == kNoIndex || goal == kNoIndex)
-        return GRAPH_LITE_ERR_NOT_FOUND;
-    // O(1) refusals before any search state exists: nothing leaves the
-    // origin, or nothing enters the goal, in the walked direction.
-    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
-    const bool dead_end =
-        origin != goal &&
-        ((reverse ? store.degree<false>(origin) : store.degree<true>(origin)) == 0 ||
-         (reverse ? store.degree<true>(goal) : store.degree<false>(goal)) == 0);
-    std::vector<graph_lite_id> path;
-    if (origin == goal)
-        path.push_back(start);
-    else if (!dead_end && filter.admits_node(store, goal))
-        path = PathSearch(store, filter, reverse, origin, goal).run();
+graph_lite_status deliver(const std::vector<graph_lite_id>& path, graph_lite_id* buffer,
+                          uint64_t capacity, uint64_t* out_count) {
     if (path.empty()) {
         *out_count = 0;
         return GRAPH_LITE_ERR_NO_PATH;
@@ -177,6 +158,40 @@ graph_lite_status find_path(const graph_lite_graph* graph, graph_lite_id start,
         return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
     std::copy(path.begin(), path.end(), buffer);
     return GRAPH_LITE_OK;
+}
+
+// Everything a path query can answer before any filter is compiled or search
+// state exists: a missing endpoint, the one-node path, and the O(1) dead ends
+// — nothing leaves the origin, or nothing enters the goal, in the walked
+// direction. Allocates nothing, so these answers never become OUT_OF_MEMORY.
+template <typename Compile>
+graph_lite_status find_path(const graph_lite_graph* graph, graph_lite_id start,
+                            graph_lite_id target, graph_lite_walk_direction direction,
+                            Compile compile, graph_lite_id* buffer, uint64_t capacity,
+                            uint64_t* out_count) {
+    const Store& store = graph->store;
+    const uint32_t origin = store.node_dense(start);
+    const uint32_t goal = store.node_dense(target);
+    if (origin == kNoIndex || goal == kNoIndex)
+        return GRAPH_LITE_ERR_NOT_FOUND;
+    if (origin == goal) {
+        *out_count = 1;
+        if (capacity < 1)
+            return GRAPH_LITE_ERR_BUFFER_TOO_SMALL;
+        buffer[0] = start;
+        return GRAPH_LITE_OK;
+    }
+    const bool reverse = direction == GRAPH_LITE_WALK_REVERSE;
+    if ((reverse ? store.degree<false>(origin) : store.degree<true>(origin)) == 0 ||
+        (reverse ? store.degree<true>(goal) : store.degree<false>(goal)) == 0) {
+        *out_count = 0;
+        return GRAPH_LITE_ERR_NO_PATH;
+    }
+    const CompiledFilter filter = compile();
+    std::vector<graph_lite_id> path;
+    if (filter.admits_node(store, goal))
+        path = PathSearch(store, filter, reverse, origin, goal).run();
+    return deliver(path, buffer, capacity, out_count);
 }
 
 bool valid_arguments(const graph_lite_graph* graph, graph_lite_walk_direction direction,
@@ -208,9 +223,13 @@ graph_lite_status graph_lite_shortest_path(const graph_lite_graph* graph, graph_
     if (!valid_arguments(graph, direction, buffer, capacity, out_count))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        const CompiledFilter filter(graph->store, filter_node_tag, node_tag, filter_edge_tag,
-                                    edge_tag);
-        return find_path(graph, start, target, direction, filter, buffer, capacity, out_count);
+        return find_path(
+            graph, start, target, direction,
+            [&] {
+                return CompiledFilter(graph->store, filter_node_tag, node_tag, filter_edge_tag,
+                                      edge_tag);
+            },
+            buffer, capacity, out_count);
     });
 }
 
@@ -223,8 +242,9 @@ graph_lite_status graph_lite_shortest_path_filtered(const graph_lite_graph* grap
     if (!valid_arguments(graph, direction, buffer, capacity, out_count))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        const CompiledFilter compiled(graph->store, filter);
-        return find_path(graph, start, target, direction, compiled, buffer, capacity, out_count);
+        return find_path(
+            graph, start, target, direction, [&] { return CompiledFilter(graph->store, filter); },
+            buffer, capacity, out_count);
     });
 }
 

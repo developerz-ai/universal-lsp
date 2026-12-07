@@ -89,9 +89,15 @@ graph_lite_status graph_lite_pagerank(const graph_lite_graph* graph,
     return guarded_algo([&] {
         const Store& store = graph->store;
         const CompiledFilter compiled(store, filter);
-        const graph_lite_status size = sized(store, compiled, capacity, out_count);
-        if (size != GRAPH_LITE_OK)
-            return size;
+        // Seeds first, without a mapping: a seed must be a live, admitted node.
+        for (uint64_t i = 0; i < seed_count; ++i) {
+            const uint32_t dense = store.node_dense(seeds[i]);
+            if (dense == kNoIndex || !compiled.admits_node(store, dense))
+                return GRAPH_LITE_ERR_NOT_FOUND;
+        }
+        graph_lite_status answer = GRAPH_LITE_OK;
+        if (!sized(store, compiled, capacity, out_count, &answer))
+            return answer;
         Subgraph sub = admitted_nodes(store, compiled);
         std::vector<float> tele;
         const graph_lite_status seeded = teleport(store, sub, seeds, seed_count, tele);

@@ -20,7 +20,8 @@ void propagate(const Subgraph& graph, uint32_t max_iterations, std::vector<uint3
     label.resize(n);
     for (uint32_t v = 0; v < n; ++v)
         label[v] = v;
-    std::vector<uint32_t> votes(n, 0); // per label, reset through `seen`
+    std::vector<uint64_t> votes(n, 0); // per label, reset through `seen`; u64: a
+                                       // self-loop votes twice, and 2^31 of them must not wrap
     std::vector<uint32_t> seen;
     for (uint32_t round = 0; round < max_iterations; ++round) {
         bool changed = false;
@@ -67,9 +68,12 @@ graph_lite_status graph_lite_label_propagation(const graph_lite_graph* graph,
     return guarded_algo([&] {
         const Store& store = graph->store;
         const CompiledFilter compiled(store, filter);
-        const graph_lite_status size = sized(store, compiled, capacity, out_count);
-        if (size != GRAPH_LITE_OK)
-            return size;
+        graph_lite_status answer = GRAPH_LITE_OK;
+        if (!sized(store, compiled, capacity, out_count, &answer)) {
+            if (answer == GRAPH_LITE_OK && out_communities)
+                *out_communities = 0;
+            return answer;
+        }
         Subgraph sub = admitted_nodes(store, compiled);
         with_edges(store, compiled, sub);
         std::vector<uint32_t> label;

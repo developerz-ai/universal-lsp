@@ -7,6 +7,7 @@
 #include "persistence.hpp"
 #include "store.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <memory>
 #include <span>
@@ -40,6 +41,15 @@ private:
     std::unordered_map<uint64_t, uint64_t> by_offset_;
 };
 
+// Key offset -> what a record needs of its key, resolved once per distinct
+// offset: its rank among the distinct key strings (equal strings, equal rank)
+// for the ordering check, and its interned id. Comparing ranks keeps the
+// ordering check O(1) per record, however long keys or their common prefixes.
+struct KeyInfo {
+    uint32_t rank = 0;
+    uint32_t id = kNoIndex; // interned on first use
+};
+
 class Decoder {
 public:
     Decoder(std::span<const unsigned char> bytes, const Layout& layout, uint64_t* error_offset)
@@ -62,6 +72,20 @@ public:
     graph_lite_status build(std::shared_ptr<const void> keepalive, Compaction* out);
     graph_lite_status load_properties(graph_lite_graph* graph);
 
+private:
+    // Ranks every well-formed key offset the records use (bad ones are left
+    // for the record pass to refuse, in record order).
+    std::unordered_map<uint64_t, KeyInfo> rank_keys() const;
+
+    // A key offset names a whole string: in range, terminated, and at a
+    // string's first byte.
+    [[nodiscard]] bool key_at_boundary(uint64_t offset) const noexcept {
+        const Section& strings = at(Kind::Strings);
+        return offset < terminated_below_ &&
+               (offset == 0 || bytes_[static_cast<size_t>(strings.offset + offset - 1)] == 0);
+    }
+
+public:
 private:
     graph_lite_status corrupt(uint64_t offset) {
         if (error_offset_)
@@ -92,6 +116,7 @@ private:
 
     graph_lite_status ascending_ids(Kind kind, uint64_t next, size_t next_offset);
     graph_lite_status below(Kind kind, uint64_t limit);
+    graph_lite_status first_use_order(Kind codes, Kind values);
     graph_lite_status adjacency(Kind off, Kind nbr, Kind edge, Kind owner, Kind other);
     graph_lite_status postings(Kind off, Kind members, Kind codes, uint64_t buckets);
     graph_lite_status tag_table(Kind kind, TagTable* table);
@@ -118,6 +143,22 @@ graph_lite_status Decoder::ascending_ids(Kind kind, uint64_t next, size_t next_o
         previous = ids[i];
     }
     return next > previous ? GRAPH_LITE_OK : corrupt(next_offset);
+}
+
+// Tag codes are numbered in order of first use, entity by entity, and every
+// code is used — what compaction produces. Any other numbering describes the
+// same graph but would save back to different bytes, so it is refused: one
+// image per logical graph.
+graph_lite_status Decoder::first_use_order(Kind codes, Kind values) {
+    const std::span<const uint32_t> code = array<uint32_t>(codes);
+    uint64_t next = 0;
+    for (size_t i = 0; i < code.size(); ++i) {
+        if (code[i] == next)
+            ++next;
+        else if (code[i] > next)
+            return corrupt(where(codes, i));
+    }
+    return next == at(values).count ? GRAPH_LITE_OK : corrupt(at(values).row + kRowCount);
 }
 
 graph_lite_status Decoder::below(Kind kind, uint64_t limit) {
@@ -211,6 +252,8 @@ graph_lite_status Decoder::check_base() {
     GRAPH_LITE_CHECK(ascending_ids(Kind::EdgeIds, layout_.next_edge, kNextEdgeOffset));
     GRAPH_LITE_CHECK(below(Kind::NodeTags, node_codes));
     GRAPH_LITE_CHECK(below(Kind::EdgeTags, edge_codes));
+    GRAPH_LITE_CHECK(first_use_order(Kind::NodeTags, Kind::NodeTagValues));
+    GRAPH_LITE_CHECK(first_use_order(Kind::EdgeTags, Kind::EdgeTagValues));
     GRAPH_LITE_CHECK(below(Kind::EdgeFrom, nodes));
     GRAPH_LITE_CHECK(below(Kind::EdgeTo, nodes));
     GRAPH_LITE_CHECK(
@@ -275,10 +318,40 @@ graph_lite_status Decoder::text(uint64_t offset, size_t field, const char** out)
 
 // Records are strictly ascending by (owner kind, owner id, key), so an owner
 // never holds a key twice, and each names a live owner.
+std::unordered_map<uint64_t, KeyInfo> Decoder::rank_keys() const {
+    const Section& section = at(Kind::Properties);
+    std::vector<uint64_t> offsets;
+    for (uint64_t i = 0; i < section.count; ++i) {
+        const uint64_t key = load64(bytes_.data() + section.offset + i * kPropertyBytes + 16);
+        if (key_at_boundary(key))
+            offsets.push_back(key);
+    }
+    std::sort(offsets.begin(), offsets.end());
+    offsets.erase(std::unique(offsets.begin(), offsets.end()), offsets.end());
+    // Distinct offsets at string starts are distinct strings in memory: the
+    // sort compares each byte a bounded number of times.
+    const unsigned char* base = bytes_.data() + at(Kind::Strings).offset;
+    const auto text_at = [base](uint64_t offset) {
+        return reinterpret_cast<const char*>(base + offset);
+    };
+    std::sort(offsets.begin(), offsets.end(),
+              [&](uint64_t a, uint64_t b) { return std::strcmp(text_at(a), text_at(b)) < 0; });
+    std::unordered_map<uint64_t, KeyInfo> keys;
+    keys.reserve(offsets.size());
+    uint32_t rank = 0;
+    for (size_t k = 0; k < offsets.size(); ++k) {
+        if (k > 0 && std::strcmp(text_at(offsets[k - 1]), text_at(offsets[k])) != 0)
+            ++rank;
+        keys.emplace(offsets[k], KeyInfo{rank, kNoIndex});
+    }
+    return keys;
+}
+
 graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
     const Section& section = at(Kind::Properties);
     StringHandles handles;
-    const char* previous_key = nullptr;
+    std::unordered_map<uint64_t, KeyInfo> keys = rank_keys();
+    uint32_t previous_rank = 0;
     unsigned previous_kind = 0;
     uint64_t previous_owner = 0;
     for (uint64_t i = 0; i < section.count; ++i) {
@@ -295,12 +368,14 @@ graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
         for (uint64_t pad = 26; pad < kPropertyBytes; ++pad)
             if (r[pad] != 0)
                 return corrupt(row + pad);
-        const char* key = nullptr;
-        GRAPH_LITE_CHECK(text(load64(r + 16), row + 16, &key));
+        const uint64_t key_offset = load64(r + 16);
+        if (!key_at_boundary(key_offset))
+            return corrupt(row + 16);
+        KeyInfo& key = keys.at(key_offset);
         const bool same_owner = i > 0 && kind == previous_kind && owner_id == previous_owner;
         const bool ascending = i == 0 || kind > previous_kind ||
                                (kind == previous_kind && owner_id > previous_owner) ||
-                               (same_owner && std::strcmp(key, previous_key) > 0);
+                               (same_owner && key.rank > previous_rank);
         if (!ascending)
             return corrupt(row);
         const uint32_t owner = graph->owner_dense(static_cast<graph_lite_kind>(kind), owner_id);
@@ -316,9 +391,14 @@ graph_lite_status Decoder::load_properties(graph_lite_graph* graph) {
         }
         if (value_kind == GRAPH_LITE_VALUE_BOOL && value > 1)
             return corrupt(row + 8);
+        if (key.id == kNoIndex) {
+            const char* name = nullptr;
+            GRAPH_LITE_CHECK(text(key_offset, row + 16, &name));
+            key.id = graph->properties.intern_key(name);
+        }
         graph->properties.set_acquired(
-            kind, owner, graph->owner_slots(static_cast<graph_lite_kind>(kind)), key, cell);
-        previous_key = key;
+            kind, owner, graph->owner_slots(static_cast<graph_lite_kind>(kind)), key.id, cell);
+        previous_rank = key.rank;
         previous_kind = kind;
         previous_owner = owner_id;
     }

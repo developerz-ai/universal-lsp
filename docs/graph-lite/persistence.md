@@ -112,7 +112,10 @@ start at 0, never decrease and end at E, and a node's slice lists the edges it
 owns in strictly ascending order with the matching neighbor. The posting lists
 have the same shape keyed by tag code. The writer always stores the canonical
 compacted base — a graph with pending overlay work is compacted aside, read-only,
-for the save — so one logical graph has exactly one byte image.
+for the save — so one logical graph has exactly one byte image. To keep it so, a
+load refuses any other numbering of tag codes: codes are numbered in order of
+first use, node by node and edge by edge in dense order, and every code is used.
+A key offset must name the first byte of a string in the strings section.
 
 A property record is owner id `u64`, value `u64`, key offset `u64`, owner kind `u8`
 (0 node, 1 edge), value kind `u8` (0 int, 1 double, 2 bool, 3 string), then six zero
@@ -157,13 +160,23 @@ strings, the block table and skipped optional sections) are released from the
 process with `madvise(MADV_DONTNEED)` after the load — advice, best effort. On
 Windows the call is a no-op and the cache manager decides what stays resident.
 
-**A loaded file must stay unchanged.** The checksums are verified once, at load;
-afterwards the graph reads its base arrays from the mapping, and a private mapping
-does not freeze pages it has not yet read. So while any graph loaded from a file
-lives, nothing may write that file in place: an in-place edit can change answers
-the load verified, and a truncation faults the process on the lost pages. Replace
-the file instead — write a new one and rename it over the old, which is what
-`graph_lite_save` does — and the mapped graph keeps the old inode and its bytes.
+**Zero-copy only where the bytes cannot change.** The checksums are verified once,
+at load; afterwards the graph indexes its base arrays directly, so those bytes must
+never change. A private mapping does not freeze pages it has not yet read, so:
+
+- On POSIX the file is mapped only when it is the caller's own (owner is the
+  effective user) and nobody else may write it (no group or other write bit). Any
+  other file is read into a private, read-only anonymous copy first: another user
+  rewriting it after the load changes nothing.
+- On Windows the file stays open, denying write sharing, for as long as the graph
+  lives: nobody can open it for writing, and a load of a file someone is writing
+  fails with `IO`.
+- The caller's own mapped file is bound by contract instead: from the start of
+  `graph_lite_load` until the last graph loaded from it is destroyed, nothing may
+  write it in place or truncate it. An in-place edit can change answers the load
+  verified; a truncation faults the process on the lost pages. Replace the file —
+  write a new one and rename it over the old, which is what `graph_lite_save`
+  does — and the mapped graph keeps the old inode and its bytes.
 
 **v1 is refused, not migrated.** A v1 file returns `GRAPH_LITE_ERR_VERSION_MISMATCH`
 at offset 8, and `graph_lite_status_string` for that code names the fix: re-create

@@ -137,9 +137,12 @@ graph_lite_status components(const graph_lite_graph* graph, const graph_lite_fil
     return guarded_algo([&] {
         const Store& store = graph->store;
         const CompiledFilter compiled(store, filter);
-        const graph_lite_status size = sized(store, compiled, capacity, out_count);
-        if (size != GRAPH_LITE_OK)
-            return size;
+        graph_lite_status answer = GRAPH_LITE_OK;
+        if (!sized(store, compiled, capacity, out_count, &answer)) {
+            if (answer == GRAPH_LITE_OK && out_components)
+                *out_components = 0;
+            return answer;
+        }
         Subgraph sub = admitted_nodes(store, compiled);
         with_edges(store, compiled, sub);
         std::vector<uint32_t> of;

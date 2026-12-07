@@ -39,23 +39,30 @@ int fail(const char* what, graph_lite_status status) {
 }
 
 // A directory nobody else has written into: create_directory succeeds only for
-// a name that did not exist, so the image inside it cannot collide.
+// a name that did not exist, so the image inside it cannot collide, and it is
+// made owner-only at once (graph_lite_save refuses a group-writable one).
 std::filesystem::path fresh_dir(const std::filesystem::path& parent) {
     std::random_device entropy;
     for (int attempt = 0; attempt < 16; ++attempt) {
         auto dir = parent / ("graph_lite_load_bench_" + std::to_string(entropy()));
-        if (std::filesystem::create_directory(dir))
+        if (std::filesystem::create_directory(dir)) {
+            std::filesystem::permissions(dir, std::filesystem::perms::owner_all);
             return dir;
+        }
     }
     throw std::filesystem::filesystem_error("no fresh directory", parent,
                                             std::make_error_code(std::errc::file_exists));
 }
 
-// Removes the run's directory on every exit path, failures included.
+// Removes what the run created — its image, then its directory if empty — on
+// every exit path, failures included. Never recursive: anything else found in
+// the directory is not ours to delete.
 struct RemoveOnExit {
     std::filesystem::path dir;
+    std::filesystem::path image;
 
-    explicit RemoveOnExit(std::filesystem::path d) : dir(std::move(d)) {}
+    RemoveOnExit(std::filesystem::path d, std::filesystem::path i)
+        : dir(std::move(d)), image(std::move(i)) {}
 
     RemoveOnExit(const RemoveOnExit&) = delete;
     RemoveOnExit& operator=(const RemoveOnExit&) = delete;
@@ -64,15 +71,16 @@ struct RemoveOnExit {
 
     ~RemoveOnExit() {
         std::error_code ignored; // best effort: a leftover temp dir is not worth a crash
-        std::filesystem::remove_all(dir, ignored);
+        std::filesystem::remove(image, ignored);
+        std::filesystem::remove(dir, ignored);
     }
 };
 
 int run(int argc, char** argv) {
     const std::filesystem::path dir = fresh_dir(argc > 1 ? std::filesystem::path(argv[1])
                                                          : std::filesystem::temp_directory_path());
-    const RemoveOnExit cleanup{dir};
     const std::string path = (dir / "load_bench.bin").string();
+    const RemoveOnExit cleanup{dir, path};
     graph_lite_graph* g = nullptr;
     if (const auto s = graph_lite_graph_create(&g); s != GRAPH_LITE_OK)
         return fail("create", s);

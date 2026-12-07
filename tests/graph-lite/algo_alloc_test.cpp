@@ -230,4 +230,57 @@ TEST(GraphLiteAlgoAlloc, WalkWithLargeLimitStartsSmall) {
     EXPECT_LT(bytes, 32U * 1024);
 }
 
+// A filter that admits nothing makes an empty subgraph: OK with count 0, and
+// nothing graph-sized built for it — refuse every allocation and it still is.
+TEST(GraphLiteAlgoAlloc, EmptySubgraphAnswersWithoutAllocating) {
+    const GraphPtr g = edgeless(100000);
+    graph_lite_filter* raw = nullptr;
+    ASSERT_EQ(graph_lite_filter_create(&raw), GRAPH_LITE_OK);
+    const std::unique_ptr<graph_lite_filter, decltype(&graph_lite_filter_destroy)> none(
+        raw, &graph_lite_filter_destroy);
+    ASSERT_EQ(graph_lite_filter_add_node_tag(none.get(), 999), GRAPH_LITE_OK);
+    uint64_t count = 99;
+    uint64_t groups = 99;
+    graph_lite_status wcc = GRAPH_LITE_ERR_IO;
+    graph_lite_status rank = GRAPH_LITE_ERR_IO;
+    {
+        const AllocProbe::Scope refuse_all(1);
+        wcc = graph_lite_wcc(g.get(), none.get(), nullptr, nullptr, 0, &count, &groups);
+        rank = graph_lite_pagerank(g.get(), none.get(), 0.85, 5, 0.0, nullptr, 0, nullptr, nullptr,
+                                   0, &count);
+    }
+    EXPECT_EQ(wcc, GRAPH_LITE_OK);
+    EXPECT_EQ(rank, GRAPH_LITE_OK);
+    EXPECT_EQ(count, 0U);
+    EXPECT_EQ(groups, 0U);
+    const graph_lite_id seed = 1; // live, but not admitted
+    EXPECT_EQ(graph_lite_pagerank(g.get(), none.get(), 0.85, 5, 0.0, &seed, 1, nullptr, nullptr, 0,
+                                  &count),
+              GRAPH_LITE_ERR_NOT_FOUND);
+}
+
+// A path query answered by an O(1) dead end allocates nothing — not even its
+// filter — so it stays NO_PATH with every allocation refused.
+TEST(GraphLiteAlgoAlloc, DeadEndPathNeedsNoAllocation) {
+    const GraphPtr g = edgeless(2);
+    graph_lite_filter* raw = nullptr;
+    ASSERT_EQ(graph_lite_filter_create(&raw), GRAPH_LITE_OK);
+    const std::unique_ptr<graph_lite_filter, decltype(&graph_lite_filter_destroy)> two(
+        raw, &graph_lite_filter_destroy);
+    ASSERT_EQ(graph_lite_filter_add_node_tag(two.get(), 1), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_filter_add_node_tag(two.get(), 2), GRAPH_LITE_OK);
+    uint64_t count = 99;
+    graph_lite_status filtered = GRAPH_LITE_ERR_IO;
+    graph_lite_status legacy = GRAPH_LITE_ERR_IO;
+    {
+        const AllocProbe::Scope refuse_all(1);
+        filtered = graph_lite_shortest_path_filtered(g.get(), 1, 2, GRAPH_LITE_WALK_FORWARD,
+                                                     two.get(), nullptr, 0, &count);
+        legacy = graph_lite_shortest_path(g.get(), 1, 2, GRAPH_LITE_WALK_FORWARD, 1, 1, 0, 0,
+                                          nullptr, 0, &count);
+    }
+    EXPECT_EQ(filtered, GRAPH_LITE_ERR_NO_PATH);
+    EXPECT_EQ(legacy, GRAPH_LITE_ERR_NO_PATH);
+}
+
 } // namespace

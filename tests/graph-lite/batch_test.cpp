@@ -422,4 +422,29 @@ TEST(GraphLiteBatch, FarIdOnDenseBaseApplies) {
     EXPECT_EQ(tag, 0U);
 }
 
+// A bulk build's base is saved as is: its tag codes must already be in the
+// canonical first-use order the loader insists on, ids added out of order too.
+TEST(GraphLiteBatch, BulkBuiltBaseSavesCanonically) {
+    GraphPtr g = make_graph();
+    graph_lite_id nodes = 0, edges = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(g.get(), 4, &nodes), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(g.get(), 3, &edges), GRAPH_LITE_OK);
+    BatchPtr batch = make_batch();
+    const graph_lite_tag tags[4] = {9, 4, 9, 7};
+    for (const graph_lite_id k :
+         {graph_lite_id{3}, graph_lite_id{1}, graph_lite_id{0}, graph_lite_id{2}})
+        ASSERT_EQ(graph_lite_batch_add_node(batch.get(), nodes + k, tags[k]), GRAPH_LITE_OK);
+    for (graph_lite_id k = 0; k < 3; ++k)
+        ASSERT_EQ(graph_lite_batch_add_edge(batch.get(), edges + 2 - k, nodes + k, nodes + k + 1,
+                                            k == 1 ? 8 : 2),
+                  GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(g.get(), batch.get(), nullptr), GRAPH_LITE_OK);
+    TempFile file("bulk.glite");
+    ASSERT_EQ(graph_lite_save(g.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    graph_lite_graph* raw = nullptr;
+    ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, nullptr), GRAPH_LITE_OK);
+    GraphPtr loaded(raw);
+    EXPECT_EQ(dump(loaded.get()), dump(g.get()));
+}
+
 } // namespace

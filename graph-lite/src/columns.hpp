@@ -138,10 +138,13 @@ public:
     void set(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key, Cell cell,
              const char* text);
 
-    // set() for a string the caller already holds a reference to (cell.payload
-    // is its handle): the cell takes the reference over, and a throw releases
-    // it. A loader reusing one handle for many cells reads the text once.
-    void set_acquired(unsigned kind, uint32_t owner, uint32_t owner_slots, const char* key,
+    // set() split for a loader that resolves each distinct key and string once:
+    // intern_key names a key, and set_acquired writes under that id. For a
+    // string, cell.payload is a handle the caller holds a reference to; the
+    // cell takes it over, and a throw releases it.
+    [[nodiscard]] uint32_t intern_key(const char* key) { return layout_.keys.intern(key); }
+
+    void set_acquired(unsigned kind, uint32_t owner, uint32_t owner_slots, uint32_t key_id,
                       Cell cell);
 
     bool erase(unsigned kind, uint32_t owner, const char* key) noexcept;

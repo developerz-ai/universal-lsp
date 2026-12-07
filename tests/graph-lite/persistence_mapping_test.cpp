@@ -10,8 +10,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <random>
 #include <string>
 #include <vector>
@@ -82,6 +84,31 @@ void mutate(std::mt19937_64& rng, graph_lite_graph* a, graph_lite_graph* b) {
     }
     }
 }
+#ifndef _WIN32
+// A file other users may write is not trusted to stay as validated: it is
+// copied, so rewriting it in place after the load changes no answer. (The
+// caller's own private file is mapped; persist.h binds the caller instead.)
+TEST(GraphLitePersistenceMapping, FileOthersCanWriteIsCopiedNotMapped) {
+    std::mt19937_64 rng(11);
+    GraphPtr source = random_graph(rng, 300, 900);
+    TempFile file("shared.bin");
+    ASSERT_EQ(graph_lite_save(source.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
+    std::filesystem::permissions(file.path, std::filesystem::perms::others_write,
+                                 std::filesystem::perm_options::add);
+    GraphPtr loaded = load(file.path);
+    ASSERT_NE(loaded, nullptr);
+    const Bytes before = saved(loaded.get());
+    Bytes zeros = v2::read_file(file.path);
+    std::fill(zeros.begin() + 64, zeros.end(), 0); // in place: same inode, same size
+    {
+        std::fstream out(file.path, std::ios::in | std::ios::out | std::ios::binary);
+        out.write(reinterpret_cast<const char*>(zeros.data()),
+                  static_cast<std::streamsize>(zeros.size()));
+    }
+    EXPECT_EQ(saved(loaded.get()), before);
+}
+#endif
+
 } // namespace
 
 TEST(GraphLitePersistenceMapping, LoadedGraphMutatesExactlyLikeTheInMemoryOne) {

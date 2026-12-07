@@ -266,8 +266,10 @@ jobs:
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy
+        # graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp (they
+        # #error when included alone); HeaderFilterRegex lints them through it.
         run: |
-          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v -e '^tests/' -e 'third_party/')
+          mapfile -t files < <(git ls-files '*.cpp' '*.h' '*.hpp' | grep -v -e '^tests/' -e 'third_party/' -e '^graph-lite/include/graph-lite/.*\.hpp$')
           if [ ${#files[@]} -eq 0 ]; then echo "no sources yet"; exit 0; fi
           clang-tidy-18 -p build/dev "${files[@]}"
       # A pinned release, verified by checksum. The download script on the

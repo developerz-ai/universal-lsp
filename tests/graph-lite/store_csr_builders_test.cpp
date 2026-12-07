@@ -142,11 +142,15 @@ TEST(StoreCsrBuilders, SegmentBuildRefusalLeavesRowsIntact) {
             EXPECT_EQ(rows.edge_to, original.edge_to);
             EXPECT_EQ(rows.node_ids, original.node_ids);
         });
-    EXPECT_EQ(segment.out_off, (std::vector<uint64_t>{0, 2, 3, 4}));
-    EXPECT_EQ(segment.in_edge, (std::vector<uint32_t>{3, 0, 1, 2}));
-    EXPECT_EQ(segment.in_nbr, (std::vector<uint32_t>{2, 0, 0, 1}));
+    EXPECT_EQ(std::vector<uint64_t>(segment.out_off.begin(), segment.out_off.end()),
+              (std::vector<uint64_t>{0, 2, 3, 4}));
+    EXPECT_EQ(std::vector<uint32_t>(segment.in_edge.begin(), segment.in_edge.end()),
+              (std::vector<uint32_t>{3, 0, 1, 2}));
+    EXPECT_EQ(std::vector<uint32_t>(segment.in_nbr.begin(), segment.in_nbr.end()),
+              (std::vector<uint32_t>{2, 0, 0, 1}));
     EXPECT_EQ(segment.node_postings.of(0).size(), 2u);
-    EXPECT_EQ(segment.edge_ids, original.edge_ids);
+    EXPECT_EQ(std::vector<uint64_t>(segment.edge_ids.begin(), segment.edge_ids.end()),
+              original.edge_ids);
 }
 
 TEST(StoreCsrBuilders, TagInternRefusalLeavesTableUnchanged) {

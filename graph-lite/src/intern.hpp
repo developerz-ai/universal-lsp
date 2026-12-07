@@ -78,6 +78,15 @@ private:
 // afterwards, with no rebuild needed to get the bytes back.
 class StringPool {
 public:
+    StringPool() = default;
+    // Deep: a snapshot (coordination.cpp) owns its strings outright, so the
+    // writer releasing a value never touches bytes a reader holds.
+    StringPool(const StringPool& other);
+    StringPool& operator=(const StringPool& other);
+    StringPool(StringPool&&) noexcept = default;
+    StringPool& operator=(StringPool&&) noexcept = default;
+    ~StringPool() = default;
+
     // A handle to text with one more reference. Strong guarantee.
     [[nodiscard]] uint64_t acquire(const char* text);
     // Drop one reference; the last one frees the string. Cannot fail.

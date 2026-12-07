@@ -133,6 +133,24 @@ void IdRank::commit(uint64_t id) noexcept {
     ++slotted_;
 }
 
+void IdRank::reserve_appends(std::span<const uint64_t> ids) {
+    std::vector<uint64_t> numbers;
+    numbers.reserve(ids.size());
+    for (const uint64_t id : ids)
+        numbers.push_back(id / kBlockBits);
+    std::sort(numbers.begin(), numbers.end());
+    numbers.erase(std::unique(numbers.begin(), numbers.end()), numbers.end());
+    if (numbers.empty())
+        return;
+    const size_t blocks = numbers_.size() + numbers.size();
+    reserve_for(numbers_, blocks);
+    reserve_for(ranks_, blocks);
+    reserve_for(words_, blocks * kWordsPerBlock);
+    reserve_for(sub_, blocks * kWordsPerBlock);
+    if (direct_)
+        reserve_for(table_, static_cast<size_t>(numbers.back()) + 1);
+}
+
 uint64_t IdRank::memory_bytes() const noexcept {
     return static_cast<uint64_t>(numbers_.capacity()) * sizeof(uint64_t) +
            static_cast<uint64_t>(ranks_.capacity()) * sizeof(uint32_t) +
@@ -152,6 +170,14 @@ LiveBits LiveBits::all_set(uint32_t count) {
 
 void LiveBits::prepare() {
     const size_t words = static_cast<size_t>(size_) / 64 + 1;
+    if (words <= words_.size())
+        return;
+    reserve_for(words_, words);
+    words_.resize(words, 0);
+}
+
+void LiveBits::reserve(uint32_t extra) {
+    const size_t words = (static_cast<size_t>(size_) + extra) / 64 + 1;
     if (words <= words_.size())
         return;
     reserve_for(words_, words);

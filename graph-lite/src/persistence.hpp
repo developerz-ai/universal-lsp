@@ -1,71 +1,216 @@
 // Internal declarations for the on-disk form. Never included from a public
 // header: the byte layout is documented in docs/graph-lite/persistence.md and
 // stays private to src/.
+//
+// Format v2 in one paragraph: a 64-byte header, a table of 64-byte section
+// rows, then the sections themselves — each 64-byte aligned (4 KiB once it
+// reaches 1 MiB) and laid out back to back with zero padding — and finally the
+// block table: one xxh3-64 per 64 KiB block of every other section. The base
+// segment's arrays ARE sections, so a load verifies the bytes and points the
+// arrays into the mapping. Little-endian only.
 #ifndef GRAPH_LITE_PERSISTENCE_HPP
 #define GRAPH_LITE_PERSISTENCE_HPP
 
 #include "graph-lite.h"
 
-#include "store.hpp"
-
+#include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
-#include <stdexcept>
-#include <string>
+#include <memory>
+#include <span>
 #include <vector>
 
 namespace graph_lite::internal {
 
-constexpr uint16_t kFormatVersion = 1;
-constexpr uint64_t kHeaderBytes = 64;
-constexpr uint64_t kFooterBytes = 56;
-constexpr uint64_t kMinFileBytes = kHeaderBytes + kFooterBytes;
-constexpr uint64_t kMaxFileBytes = 256ULL * 1024 * 1024;
-constexpr uint16_t kChecksumFlag = 1;
+constexpr uint16_t kFormatVersion = 2;
 
-constexpr size_t kMagicOffset = 0;
-constexpr size_t kNamespaceOffset = 4;
-constexpr size_t kVersionOffset = 8;
-constexpr size_t kFlagsOffset = 10;
-constexpr size_t kReservedOffset = 12;
-constexpr size_t kTotalSizeOffset = 16;
-constexpr size_t kHeaderHashOffset = 24;
-constexpr size_t kNodeCountOffset = 32;
-constexpr size_t kEdgeCountOffset = 40;
-constexpr size_t kPropertyCountOffset = 48;
-constexpr size_t kStringBytesOffset = 56;
+// Header fields (byte offsets). Magic and version sit where v1 kept them, so
+// every version is refused at the same byte.
+constexpr size_t kHeaderBytes = 64;
+constexpr size_t kMagicOffset = 0;       // "GLGF" "GLGF"
+constexpr size_t kVersionOffset = 8;     // u16
+constexpr size_t kFlagsOffset = 10;      // u16, zero
+constexpr size_t kCountOffset = 12;      // u32 section rows, block table included
+constexpr size_t kTotalSizeOffset = 16;  // u64
+constexpr size_t kNextNodeOffset = 24;   // u64
+constexpr size_t kNextEdgeOffset = 32;   // u64
+constexpr size_t kReservedOffset = 40;   // u64, zero
+constexpr size_t kTableHashOffset = 48;  // u64 xxh3-64 of every row
+constexpr size_t kHeaderHashOffset = 56; // u64 xxh3-64 of bytes 0..55
 
-constexpr size_t kNodeRecordBytes = 16;
-constexpr size_t kEdgeRecordBytes = 32;
-constexpr size_t kPropertyRecordBytes = 26;
+// Section row fields, relative to the row.
+constexpr size_t kRowBytes = 64;
+constexpr size_t kRowKind = 0;      // u32
+constexpr size_t kRowFlags = 4;     // u32, bit 0 = REQUIRED
+constexpr size_t kRowOffset = 8;    // u64
+constexpr size_t kRowLength = 16;   // u64 = count * elem_size
+constexpr size_t kRowElemSize = 24; // u32
+constexpr size_t kRowReserved = 28; // u32 zero, then bytes 48..63 zero
+constexpr size_t kRowCount = 32;    // u64
+constexpr size_t kRowHash = 40;     // u64 xxh3-64 of the section bytes
+constexpr size_t kRowTail = 48;
+constexpr uint32_t kRequired = 1;
 
-inline uint32_t checked_string_offset(uint64_t base, uint64_t relative) {
-#ifdef GRAPH_LITE_TEST_OFFSET_LIMIT
-    constexpr uint64_t maximum = GRAPH_LITE_TEST_OFFSET_LIMIT;
-#else
-    constexpr uint64_t maximum = std::numeric_limits<uint32_t>::max();
-#endif
-    if (base > maximum || relative > maximum - base)
-        throw std::length_error("graph-lite: string offset exceeds file format");
-    return static_cast<uint32_t>(base + relative);
+constexpr uint64_t kSmallAlign = 64;
+constexpr uint64_t kPageAlign = 4096;
+constexpr uint64_t kPageAlignFrom = uint64_t{1} << 20; // sections this long are page aligned
+constexpr uint64_t kBlockBytes = uint64_t{64} * 1024;
+
+// Property record: owner id u64, value u64, key offset u64, owner kind u8,
+// value kind u8, six zero bytes. Offsets index the strings section.
+constexpr uint32_t kPropertyBytes = 32;
+
+// On disk a kind is a u32 (the section table's kind field); every defined
+// value fits a byte, so the enum is one, and every serialization casts to
+// uint32_t explicitly.
+enum class Kind : uint8_t {
+    NodeIds = 1,
+    NodeTags = 2,
+    EdgeIds = 3,
+    EdgeFrom = 4,
+    EdgeTo = 5,
+    EdgeTags = 6,
+    OutOff = 7,
+    OutNbr = 8,
+    OutEdge = 9,
+    InOff = 10,
+    InNbr = 11,
+    InEdge = 12,
+    NodeTagValues = 13,
+    EdgeTagValues = 14,
+    NodePostingOff = 15,
+    NodePostingMembers = 16,
+    EdgePostingOff = 17,
+    EdgePostingMembers = 18,
+    Properties = 19,
+    Strings = 20,
+    Blocks = 21, // always the last row; covers every other section
+};
+
+constexpr uint32_t kKnownKinds = 21;
+
+// Element size of a known kind; 0 for an unknown one.
+constexpr uint32_t elem_size_of(uint32_t kind) noexcept {
+    if (kind == 0 || kind > kKnownKinds) // a file's kind field is any u32
+        return 0;
+    switch (static_cast<Kind>(kind)) {
+    case Kind::NodeIds:
+    case Kind::EdgeIds:
+    case Kind::OutOff:
+    case Kind::InOff:
+    case Kind::NodeTagValues:
+    case Kind::EdgeTagValues:
+    case Kind::NodePostingOff:
+    case Kind::EdgePostingOff:
+    case Kind::Blocks:
+        return 8;
+    case Kind::NodeTags:
+    case Kind::EdgeFrom:
+    case Kind::EdgeTo:
+    case Kind::EdgeTags:
+    case Kind::OutNbr:
+    case Kind::OutEdge:
+    case Kind::InNbr:
+    case Kind::InEdge:
+    case Kind::NodePostingMembers:
+    case Kind::EdgePostingMembers:
+        return 4;
+    case Kind::Properties:
+        return kPropertyBytes;
+    case Kind::Strings:
+        return 1;
+    }
+    return 0;
 }
 
-// FNV-1a 64-bit. Chosen for a fixed byte layout and a trivial C binding: no
-// table, no platform word assumptions, and every byte position is verifiable
-// by hand when a golden fixture is audited.
-uint64_t hash_bytes(const unsigned char* data, size_t len);
+constexpr uint64_t align_of_length(uint64_t length) noexcept {
+    return length >= kPageAlignFrom ? kPageAlign : kSmallAlign;
+}
 
-// Builds the complete v1 byte image, with header hash and trailing file hash.
-// Throws std::bad_alloc / std::length_error on impossible sizes.
+// Blocks a section of `length` bytes contributes to the block table.
+constexpr uint64_t blocks_of(uint64_t length) noexcept {
+    return length / kBlockBytes + (length % kBlockBytes != 0 ? 1 : 0);
+}
+
+inline uint64_t load64(const unsigned char* p) noexcept {
+    uint64_t value = 0;
+    for (unsigned i = 0; i < 8; ++i)
+        value |= static_cast<uint64_t>(p[i]) << (8 * i);
+    return value;
+}
+
+inline uint32_t load32(const unsigned char* p) noexcept {
+    uint32_t value = 0;
+    for (unsigned i = 0; i < 4; ++i)
+        value |= static_cast<uint32_t>(p[i]) << (8 * i);
+    return value;
+}
+
+inline void store64(unsigned char* p, uint64_t value) noexcept {
+    for (unsigned i = 0; i < 8; ++i)
+        p[i] = static_cast<unsigned char>(value >> (8 * i));
+}
+
+inline void store32(unsigned char* p, uint32_t value) noexcept {
+    for (unsigned i = 0; i < 4; ++i)
+        p[i] = static_cast<unsigned char>(value >> (8 * i));
+}
+
+// xxh3-64 (persistence_hash.cpp, the only translation unit that sees xxhash).
+uint64_t hash_bytes(const unsigned char* data, size_t length) noexcept;
+
+// Hashes one section: its 64 KiB block hashes into `blocks` (blocks_of(length)
+// little-endian u64s) and the whole-section hash as the return value, in one
+// read.
+uint64_t hash_section(const unsigned char* data, uint64_t length, unsigned char* blocks) noexcept;
+
+// Verifies one section against its stored block hashes (little-endian u64s)
+// and its section hash in one read. Returns the index of the first block whose
+// hash differs, kSectionHashOnly when every block matches but the section hash
+// does not, or kSectionIntact.
+constexpr uint64_t kSectionIntact = UINT64_MAX;
+constexpr uint64_t kSectionHashOnly = UINT64_MAX - 1;
+uint64_t verify_section(const unsigned char* data, uint64_t length,
+                        const unsigned char* stored_blocks, uint64_t section_hash) noexcept;
+
+// The complete v2 image of a graph. Throws std::bad_alloc / std::length_error.
 std::vector<unsigned char> encode(const graph_lite_graph& graph);
 
-// Validates every byte before publishing any state: version first, then bounds,
-// header hash, arrays and file hash. On failure sets error_offset.
-// On success populates a temporary graph and returns it by pointer; the caller
-// owns it. Never throws across the C ABI.
-graph_lite_status decode(const std::vector<unsigned char>& bytes, graph_lite_graph** out,
-                         uint64_t* error_offset);
+// One verified row of the section table.
+struct Section {
+    uint32_t kind = 0;
+    uint64_t offset = 0;
+    uint64_t length = 0;
+    uint64_t count = 0;
+    size_t row = 0; // file offset of the row, for error reporting
+};
+
+// The verified shape of an image: every known section by kind (absent ones
+// have length 0 and row 0), the id counters, and the unknown optional
+// sections a loader may release.
+struct Layout {
+    std::array<Section, kKnownKinds + 1> known{}; // indexed by kind
+    std::vector<Section> skipped;
+    uint64_t next_node = 0;
+    uint64_t next_edge = 0;
+};
+
+// Header, table, padding and every checksum (persistence_layout.cpp). Reads
+// every byte once; examines no array until the version is accepted. On
+// failure sets *error_offset to the failing byte or to the start of the
+// failing 64 KiB block.
+graph_lite_status verify_layout(std::span<const unsigned char> bytes, Layout* layout,
+                                uint64_t* error_offset);
+
+// verify_layout, then the structural checks, then a new graph whose base
+// arrays point into `bytes` (persistence_decode.cpp). `bytes` must be 64-byte
+// aligned and stay valid while `keepalive` lives; the graph holds keepalive.
+// *out is set only on success. On success `unused` (optional) receives the
+// sections the graph never reads again — copied into the heap or skipped —
+// which a mapping may release. Throws std::bad_alloc only.
+graph_lite_status decode(std::span<const unsigned char> bytes,
+                         std::shared_ptr<const void> keepalive, graph_lite_graph** out,
+                         uint64_t* error_offset, std::vector<Section>* unused);
 
 // Writes `bytes` to a temporary file beside `path`, flushes it and renames it
 // into place. A failure after rename can leave the new file visible even though

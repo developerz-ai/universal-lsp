@@ -29,6 +29,7 @@
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/syscall.h>
+#include <sys/xattr.h>
 #endif
 
 #endif
@@ -197,12 +198,27 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     } owner{directory};
 
     // Cleanup by name is safe only when untrusted users cannot rename entries.
+    // Group write is tolerated for the caller's own primary group only: that
+    // is the user-private-group scheme a umask of 0002 assumes, where every
+    // directory the caller creates is group-writable by a group of one. With
+    // a POSIX ACL the group bits are the ACL mask, which also grants named
+    // users and groups, so group write plus an ACL is refused.
     struct stat parent_info {};
 
     if (::fstat(directory, &parent_info) != 0)
         return errno;
-    if (parent_info.st_uid != ::geteuid() || (parent_info.st_mode & 0022) != 0)
+    if (parent_info.st_uid != ::geteuid() || (parent_info.st_mode & 0002) != 0)
         return EPERM;
+    if ((parent_info.st_mode & 0020) != 0) {
+        if (parent_info.st_gid != ::getegid())
+            return EPERM;
+#ifdef __linux__
+        if (::fgetxattr(directory, "system.posix_acl_access", nullptr, 0) >= 0)
+            return EPERM;
+        if (errno != ENODATA && errno != ENOTSUP)
+            return errno;
+#endif
+    }
 #ifdef __APPLE__
     acl_t parent_acl = ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED);
     if (parent_acl != nullptr) {

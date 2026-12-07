@@ -70,6 +70,13 @@ public:
     // *old receives the erased cell. False when the owner had none.
     bool erase(uint32_t owner, Cell* old) noexcept;
 
+    // Room for `count` more set_prepared() calls by owners below owner_slots.
+    // May switch to the dense layout now, which readers cannot tell apart.
+    // Strong guarantee.
+    void prepare(uint64_t count, uint32_t owner_slots);
+    // set() without allocating or changing layout; prepare() made room.
+    void set_prepared(uint32_t owner, Cell cell, Cell* old) noexcept;
+
     [[nodiscard]] uint64_t count() const noexcept { return count_; }
 
     [[nodiscard]] bool dense() const noexcept { return dense_; }
@@ -132,6 +139,21 @@ public:
              const char* text);
 
     bool erase(unsigned kind, uint32_t owner, const char* key) noexcept;
+
+    // The two-phase split of set(), for batches (batch_apply.cpp): prepare_key
+    // interns a key and makes room for `count` writes to it by owners below
+    // owner_slots; acquire_text takes one reference to a string value; then
+    // set_prepared cannot fail, and the cell takes over a string's reference.
+    // A batch that fails before committing releases what it acquired; a key
+    // it interned stays behind unused until the next rebuild.
+    [[nodiscard]] uint32_t prepare_key(unsigned kind, const char* key, uint64_t count,
+                                       uint32_t owner_slots);
+
+    [[nodiscard]] uint64_t acquire_text(const char* text) { return strings_.acquire(text); }
+
+    void release_text(uint64_t handle) noexcept { strings_.release(handle); }
+
+    void set_prepared(unsigned kind, uint32_t key_id, uint32_t owner, Cell cell) noexcept;
 
     // False when no owner of this kind ever carried a cell since the last
     // rebuild — removal then skips the per-owner work entirely.

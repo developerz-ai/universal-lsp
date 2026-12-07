@@ -1,0 +1,13 @@
+status: ok
+summary: 2 callers within 2 hops (2 certain, 0 uncertain)
+index: epoch 1 · pending 0 files
+
+subject: function open_store (pkg/store.py:6) #698d88
+
+pkg/service.py
+  1 calls  function serve (pkg/service.py:4) #8491ac
+
+tests/test_service.py
+  2 calls  function test_serve (tests/test_service.py:4) #3059fb
+
+next: impact {"handles":["#698d88"]}

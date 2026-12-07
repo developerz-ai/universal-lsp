@@ -1,6 +1,7 @@
 // End to end, in-process: a whole runner session over a socketpair — framing,
 // Asio I/O, dispatcher, workers and front-end — with nothing spawned.
 #include "engine/core/handles.hpp"
+#include "engine/mcp/tools.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/runner/runner.hpp"
 #include "engine/transport/framing.hpp"
@@ -44,7 +45,12 @@ Outcome serve(Protocol protocol, const std::string& input) {
     ulsp::core::Logger log(quiet, clock);
 
     Outcome outcome;
-    outcome.exit_code = ulsp::runner::run_session(protocol, server.get(), server.get(), log, clock);
+    outcome.exit_code = ulsp::runner::run_session(protocol, server.get(), server.get(), log, clock,
+                                                  [](const ulsp::core::Clock& c) {
+                                                      ulsp::mcp::ToolRegistry tools;
+                                                      tools.add(ulsp::mcp::status_tool(c));
+                                                      return tools;
+                                                  });
     server = UniqueFd{}; // last writer gone: the client reads to EOF
 
     FrameDecoder decoder(protocol == Protocol::lsp ? Framing::content_length : Framing::newline);

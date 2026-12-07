@@ -1,0 +1,9 @@
+status: ok
+summary: outline of src/config.ts: 5 symbols
+index: epoch 1 · pending 0 files
+
+2  function parseConfig(path: string): Config  #ca17fc
+6  function defaults(): Config  #4db975
+10  interface Config  #6439e3
+  11  path: string  #072d4f
+  12  verbose: boolean  #ec0778

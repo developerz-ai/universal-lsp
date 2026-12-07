@@ -3,132 +3,149 @@
 #include "engine/core/error.hpp"
 
 #include <algorithm>
-#include <numeric>
 #include <string>
 
 namespace ulsp::indexer {
-namespace {
-
-using analysis::graph::EdgeKind;
-using analysis::graph::Provenance;
-
-void check(graph_lite_status status, const char* call, std::uint64_t id) {
-    if (status != GRAPH_LITE_OK) {
-        throw core::InvariantError("indexer::QueryGraph::build",
-                                   std::string(call) + "(" + std::to_string(id) +
-                                       ") failed: " + graph_lite_status_string(status),
-                                   "the graph and the file records disagree; rebuild the index "
-                                   "(`ulsp index --rebuild`)");
-    }
-}
-
-std::int64_t edge_int(const graph_lite_graph* g, graph_lite_id e, const char* key,
-                      std::int64_t absent) {
-    std::int64_t value = 0;
-    const auto status = graph_lite_get_int(g, GRAPH_LITE_EDGE, e, key, &value);
-    if (status == GRAPH_LITE_ERR_NOT_FOUND) {
-        return absent;
-    }
-    check(status, "graph_lite_get_int", e);
-    return value;
-}
-
-} // namespace
-
-QueryGraph QueryGraph::build(const graph_lite_graph* graph, std::vector<std::uint64_t> ids,
-                             std::vector<NodeRef> refs) {
-    if (ids.size() != refs.size()) {
-        throw core::InvariantError("indexer::QueryGraph::build",
-                                   std::to_string(ids.size()) + " ids for " +
-                                       std::to_string(refs.size()) + " refs",
-                                   "describe every node id once");
-    }
-    std::vector<std::uint32_t> order(ids.size());
-    std::iota(order.begin(), order.end(), 0U);
-    std::sort(order.begin(), order.end(), [&](auto a, auto b) { return ids[a] < ids[b]; });
-    QueryGraph q;
-    q.ids_.reserve(ids.size());
-    q.refs_.reserve(ids.size());
-    for (const auto i : order) {
-        q.ids_.push_back(ids[i]);
-        q.refs_.push_back(refs[i]);
-    }
-    if (std::adjacent_find(q.ids_.begin(), q.ids_.end()) != q.ids_.end()) {
-        throw core::InvariantError("indexer::QueryGraph::build", "a node id is described twice",
-                                   "the file records disagree with each other; rebuild the index");
-    }
-
-    std::vector<graph_lite_id> edges;
-    std::vector<std::uint32_t> in_degree(q.ids_.size(), 0);
-    q.out_offsets_.reserve(q.ids_.size() + 1);
-    q.out_offsets_.push_back(0);
-    std::vector<std::uint32_t> sources;
-    for (std::uint32_t n = 0; n < q.ids_.size(); ++n) {
-        std::size_t count = 0;
-        auto status = graph_lite_out_edges(graph, q.ids_[n], nullptr, 0, &count);
-        if (status == GRAPH_LITE_ERR_BUFFER_TOO_SMALL || status == GRAPH_LITE_OK) {
-            edges.resize(count);
-            if (count != 0) {
-                check(graph_lite_out_edges(graph, q.ids_[n], edges.data(), edges.size(), &count),
-                      "graph_lite_out_edges", q.ids_[n]);
-            }
-        } else {
-            check(status, "graph_lite_out_edges", q.ids_[n]);
-        }
-        for (const graph_lite_id e : edges) {
-            graph_lite_id to = 0;
-            graph_lite_tag tag = 0;
-            check(graph_lite_edge_info(graph, e, nullptr, &to, &tag), "graph_lite_edge_info", e);
-            const auto kind = analysis::graph::edge_kind_from_tag(tag);
-            const auto target = q.dense(to);
-            if (!kind || !target) {
-                throw core::InvariantError("indexer::QueryGraph::build",
-                                           "edge " + std::to_string(e) +
-                                               " has a foreign tag or ends at node " +
-                                               std::to_string(to) + ", which no file record holds",
-                                           "the graph and the file records disagree; rebuild the "
-                                           "index (`ulsp index --rebuild`)");
-            }
-            q.out_.push_back(
-                {*target, *kind,
-                 static_cast<Provenance>(edge_int(graph, e, analysis::graph::kProvenanceKey, 0)),
-                 static_cast<std::uint32_t>(
-                     edge_int(graph, e, analysis::graph::kCandidatesKey, 0))});
-            sources.push_back(n);
-            ++in_degree[*target];
-        }
-        q.out_offsets_.push_back(static_cast<std::uint32_t>(q.out_.size()));
-    }
-
-    q.in_offsets_.assign(q.ids_.size() + 1, 0);
-    for (std::uint32_t n = 0; n < q.ids_.size(); ++n) {
-        q.in_offsets_[n + 1] = q.in_offsets_[n] + in_degree[n];
-    }
-    q.in_.resize(q.out_.size());
-    std::vector<std::uint32_t> fill(q.in_offsets_.begin(), q.in_offsets_.end() - 1);
-    for (std::size_t e = 0; e < q.out_.size(); ++e) {
-        const QueryEdge& edge = q.out_[e];
-        q.in_[fill[edge.node]++] = {sources[e], edge.kind, edge.provenance, edge.candidates};
-    }
-    return q;
-}
 
 std::optional<std::uint32_t> QueryGraph::dense(std::uint64_t id) const {
-    const auto it = std::lower_bound(ids_.begin(), ids_.end(), id);
-    if (it == ids_.end() || *it != id) {
+    if (id == 0 || id >= dense_of_.size() || dense_of_[id] == kNoIndex) {
         return std::nullopt;
     }
-    return static_cast<std::uint32_t>(it - ids_.begin());
+    return dense_of_[id];
 }
 
-std::span<const QueryEdge> QueryGraph::out(std::uint32_t node) const {
-    return std::span<const QueryEdge>(out_).subspan(out_offsets_.at(node),
-                                                    out_offsets_.at(node + 1) - out_offsets_[node]);
+std::uint32_t QueryGraph::place(std::uint64_t id, NodeRef ref) {
+    if (id == 0) {
+        throw core::InvariantError("indexer::QueryGraph::place", "node id 0",
+                                   "place nodes the materializer issued (ids start at 1)");
+    }
+    if (const auto known = dense(id)) {
+        refs_.set(*known, ref);
+        return *known;
+    }
+    if (id >= dense_of_.size()) {
+        dense_of_.resize(id + 1, kNoIndex);
+    }
+    const auto node = static_cast<std::uint32_t>(ids_.size());
+    ids_.push_back(id);
+    refs_.push_back(ref);
+    out_.push_back({});
+    in_.push_back({});
+    dense_of_.set(id, node);
+    ++live_;
+    return node;
 }
 
-std::span<const QueryEdge> QueryGraph::in(std::uint32_t node) const {
-    return std::span<const QueryEdge>(in_).subspan(in_offsets_.at(node),
-                                                   in_offsets_.at(node + 1) - in_offsets_[node]);
+void QueryGraph::remove(std::uint32_t node) {
+    const auto id = ids_.at(node);
+    if (id == 0) {
+        throw core::InvariantError("indexer::QueryGraph::remove",
+                                   "node " + std::to_string(node) + " is already a tombstone",
+                                   "remove each node once");
+    }
+    set_out(node, {});
+    set_in(node, {});
+    dense_of_.set(id, kNoIndex);
+    ids_.set(node, 0);
+    refs_.set(node, {});
+    --live_;
+}
+
+std::uint32_t QueryGraph::add_block(std::shared_ptr<const EdgeBlock> block) {
+    blocks_.push_back(std::move(block));
+    return static_cast<std::uint32_t>(blocks_.size() - 1);
+}
+
+void QueryGraph::account(const Adj& before, const Adj& after, bool out) {
+    garbage_ += before.size;
+    if (out) {
+        edges_ = edges_ - before.size + after.size;
+    }
+}
+
+void QueryGraph::set_out(std::uint32_t node, Adj adj) {
+    account(out_.at(node), adj, true);
+    out_.set(node, adj);
+}
+
+void QueryGraph::set_in(std::uint32_t node, Adj adj) {
+    account(in_.at(node), adj, false);
+    in_.set(node, adj);
+}
+
+QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>& keep) {
+    const auto n = c.ids.size();
+    if (c.refs.size() != n || c.out.size() != n || c.in.size() != n) {
+        throw core::InvariantError(
+            "indexer::QueryGraph::adopt",
+            "columns of " + std::to_string(n) + ", " + std::to_string(c.refs.size()) + ", " +
+                std::to_string(c.out.size()) + " and " + std::to_string(c.in.size()) + " nodes",
+            "adopt the columns flatten() wrote together");
+    }
+    QueryGraph g;
+    g.ids_ = core::CowArray<std::uint64_t>::adopt(c.ids, keep);
+    g.refs_ = core::CowArray<NodeRef>::adopt(c.refs, keep);
+    g.out_ = core::CowArray<Adj>::adopt(c.out, keep);
+    g.in_ = core::CowArray<Adj>::adopt(c.in, keep);
+    g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.out_edges, keep}));
+    g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.in_edges, keep}));
+    std::uint64_t max_id = 0;
+    for (std::size_t v = 0; v < n; ++v) {
+        max_id = std::max(max_id, c.ids[v]);
+    }
+    g.dense_of_.resize(max_id + 1, kNoIndex);
+    for (std::uint32_t v = 0; v < n; ++v) {
+        const auto check = [&](const Adj& a, std::uint32_t block, std::size_t edges) {
+            if (a.size != 0 && (a.block != block || std::size_t{a.offset} + a.size > edges)) {
+                throw core::InvariantError("indexer::QueryGraph::adopt",
+                                           "node " + std::to_string(v) +
+                                               " has edges outside its block",
+                                           "adopt the columns flatten() wrote together");
+            }
+        };
+        check(c.out[v], 0, c.out_edges.size());
+        check(c.in[v], 1, c.in_edges.size());
+        if (c.ids[v] == 0) {
+            continue;
+        }
+        if (g.dense_of_[c.ids[v]] != kNoIndex) {
+            throw core::InvariantError("indexer::QueryGraph::adopt",
+                                       "node id " + std::to_string(c.ids[v]) + " twice",
+                                       "adopt the columns flatten() wrote together");
+        }
+        g.dense_of_.set(c.ids[v], v);
+        ++g.live_;
+        g.edges_ += c.out[v].size;
+    }
+    for (const auto& e : c.out_edges) {
+        if (e.node >= n || c.ids[e.node] == 0) {
+            throw core::InvariantError("indexer::QueryGraph::adopt",
+                                       "an edge ends at node " + std::to_string(e.node) +
+                                           ", which is not live",
+                                       "adopt the columns flatten() wrote together");
+        }
+    }
+    return g;
+}
+
+QueryGraph::Flat QueryGraph::flatten() const {
+    Flat f;
+    const auto n = ids_.size();
+    f.out.resize(n);
+    f.in.resize(n);
+    f.out_edges.reserve(edges_);
+    f.in_edges.reserve(edges_);
+    for (std::uint32_t v = 0; v < n; ++v) {
+        const auto o = out(v);
+        f.out[v] = {0, static_cast<std::uint32_t>(f.out_edges.size()),
+                    static_cast<std::uint32_t>(o.size())};
+        f.out_edges.insert(f.out_edges.end(), o.begin(), o.end());
+        const auto i = in(v);
+        f.in[v] = {1, static_cast<std::uint32_t>(f.in_edges.size()),
+                   static_cast<std::uint32_t>(i.size())};
+        f.in_edges.insert(f.in_edges.end(), i.begin(), i.end());
+    }
+    return f;
 }
 
 } // namespace ulsp::indexer

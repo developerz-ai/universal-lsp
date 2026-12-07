@@ -2,33 +2,86 @@
 
 #include "engine/core/error.hpp"
 
+#include <algorithm>
 #include <utility>
 
 namespace ulsp::indexer {
+namespace {
 
 using analysis::extract::kNone;
+using analysis::resolve::FileId;
+using analysis::resolve::kNoFile;
+
+std::shared_ptr<const analysis::extract::FileFacts> facts_of(const FileRecord& record) {
+    // Aliasing: the resolver shares the record's facts, it never copies them.
+    return {record.extracted, &record.extracted->facts};
+}
+
+/// Rewrites every FileId of `r` through `map` (old id -> new id).
+void renumber(analysis::resolve::FileResolution& r, const std::vector<FileId>& map,
+              const std::string& path) {
+    const auto to = [&](FileId id) {
+        if (id >= map.size() || map[id] == kNoFile) {
+            throw core::InvariantError("indexer::LiveIndex",
+                                       "a resolution of '" + path + "' names file id " +
+                                           std::to_string(id) + ", which is not indexed",
+                                       "persist resolutions of live files only");
+        }
+        return map[id];
+    };
+    for (auto& import : r.imports) {
+        for (auto& target : import.targets) {
+            target = to(target);
+        }
+    }
+    for (auto& edge : r.edges) {
+        edge.to.file = to(edge.to.file);
+    }
+}
+
+} // namespace
 
 LiveIndex::LiveIndex(std::string root)
-    : root_(std::move(root)), code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_)) {}
+    : root_(std::move(root)), model_(std::make_shared<const ReadModel>()),
+      code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_)) {}
 
-void LiveIndex::adopt(RecordMap records, OwnedGraph graph,
-                      std::unordered_map<std::uint64_t, float> pagerank) {
-    if (graph == nullptr) {
-        throw core::InvariantError("indexer::LiveIndex::adopt", "no graph",
-                                   "adopt records together with the graph their node ids name");
+void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, GraphLoader graph,
+                      ResolutionLoader resolutions) {
+    if (model == nullptr || !graph) {
+        throw core::InvariantError("indexer::LiveIndex::adopt", "no read model or no graph",
+                                   "adopt a read model with the graph its node ids name");
     }
-    records_ = std::move(records);
+    model_ = std::move(model);
     by_key_.clear();
-    for (const auto& [path, record] : records_) {
+    for (const auto& record : model_->records) {
         track(record);
     }
-    adopted_graph_ = std::move(graph);
-    adopted_rank_ = std::move(pagerank);
+    graph_loader_ = std::move(graph);
+    adopted_resolutions_ = std::move(resolutions);
     code_graph_.reset();
+    rank_ = analysis::rank::PageRankJob{};
+    graph_rebuilt_ = false;
 }
 
 const graph_lite_graph* LiveIndex::graph() const noexcept {
-    return code_graph_ ? code_graph_->sink().raw() : adopted_graph_.get();
+    return code_graph_ ? code_graph_->sink().raw() : nullptr;
+}
+
+std::uint64_t LiveIndex::graph_changes() const noexcept {
+    if (!code_graph_) {
+        return 0;
+    }
+    const auto& s = code_graph_->materializer().stats();
+    return s.nodes_added + s.nodes_removed + s.edges_added + s.edges_removed;
+}
+
+bool LiveIndex::graph_dirty() const noexcept {
+    return graph_rebuilt_ || graph_changes() != saved_changes_;
+}
+
+void LiveIndex::graph_saved() noexcept {
+    graph_rebuilt_ = false;
+    saved_changes_ = graph_changes();
 }
 
 void LiveIndex::track(const RecordPtr& record) {
@@ -56,14 +109,6 @@ std::shared_ptr<const Extracted> LiveIndex::find(const analysis::extract::FactsK
     return it == by_key_.end() ? nullptr : it->second.extracted;
 }
 
-float LiveIndex::pagerank(std::uint64_t node) const {
-    if (code_graph_) {
-        return rank_.score(node);
-    }
-    const auto it = adopted_rank_.find(node);
-    return it == adopted_rank_.end() ? 0.0F : it->second;
-}
-
 void LiveIndex::feed(const FileRecord& record, ApplyStats& stats) {
     if (record.is_config()) {
         auto set = code_graph_->set_config(record.path, record.config);
@@ -72,7 +117,16 @@ void LiveIndex::feed(const FileRecord& record, ApplyStats& stats) {
         }
         return;
     }
-    code_graph_->upsert(record.path, record.extracted->facts);
+    code_graph_->upsert(record.path, facts_of(record));
+}
+
+analysis::resolve::FileId LiveIndex::file_of(const std::string& path) const {
+    const auto file = code_graph_->resolver().find(path);
+    if (!file) {
+        throw core::InvariantError("indexer::LiveIndex", "'" + path + "' is not in the graph",
+                                   "feed every source record before reading its nodes");
+    }
+    return *file;
 }
 
 RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
@@ -82,21 +136,101 @@ RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
     if (record.is_config()) {
         return out;
     }
-    const auto& resolver = code_graph_->resolver();
-    const auto file = resolver.find(record.path);
-    if (!file) {
-        throw core::InvariantError("indexer::LiveIndex",
-                                   "'" + record.path + "' is not in the graph",
-                                   "feed every source record before reading its nodes");
-    }
+    const auto file = file_of(record.path);
     const auto& materializer = code_graph_->materializer();
-    out->file_node = materializer.node({*file, kNone});
+    out->file_node = materializer.node({file, kNone});
     const auto defs = record.extracted->facts.defs.size();
     out->def_nodes.reserve(defs);
     for (std::uint32_t d = 0; d < defs; ++d) {
-        out->def_nodes.push_back(materializer.node({*file, d}));
+        out->def_nodes.push_back(materializer.node({file, d}));
     }
     return out;
+}
+
+std::vector<GraphEdge> LiveIndex::edges_of(FileId file) const {
+    const auto& materializer = code_graph_->materializer();
+    std::vector<GraphEdge> out;
+    const auto edges = code_graph_->resolver().edges(file);
+    out.reserve(edges.size());
+    for (const auto& e : edges) {
+        out.push_back({materializer.node({file, e.from_def}), materializer.node(e.to), e.kind,
+                       e.provenance, e.candidates});
+    }
+    return out;
+}
+
+bool LiveIndex::restore(ApplyStats& stats) {
+    if (!adopted_resolutions_ || !graph_loader_) {
+        return false;
+    }
+    try {
+        auto resolutions = adopted_resolutions_();
+        std::size_t sources = 0;
+        for (const auto& record : model_->records) {
+            sources += record->is_config() ? 0U : 1U;
+        }
+        if (resolutions.size() != sources) {
+            throw core::InvariantError("indexer::LiveIndex::restore",
+                                       std::to_string(resolutions.size()) +
+                                           " cached resolutions for " + std::to_string(sources) +
+                                           " source files",
+                                       "save one resolution per source record");
+        }
+        code_graph_ =
+            std::make_unique<analysis::graph::CodeGraph>(root_, graph_loader_().release());
+        for (const auto& record : model_->records) {
+            if (record->is_config()) {
+                if (auto set = code_graph_->restore_config(record->path, record->config); !set) {
+                    stats.problems.push_back(set.error().what());
+                }
+            }
+        }
+        FileId next = 0;
+        for (const auto& record : model_->records) {
+            if (record->is_config()) {
+                continue;
+            }
+            auto& persisted = resolutions[next];
+            if (persisted.edge_ids.size() != persisted.resolution.edges.size()) {
+                throw core::InvariantError(
+                    "indexer::LiveIndex::restore",
+                    "'" + record->path + "' has " + std::to_string(persisted.edge_ids.size()) +
+                        " edge ids for " + std::to_string(persisted.resolution.edges.size()) +
+                        " edges",
+                    "persist one graph edge per resolved edge");
+            }
+            const FileId id = code_graph_->restore(record->path, facts_of(*record),
+                                                   std::move(persisted.resolution),
+                                                   record->file_node, record->def_nodes);
+            if (id != next) {
+                throw core::InvariantError("indexer::LiveIndex::restore",
+                                           "'" + record->path + "' restored as file id " +
+                                               std::to_string(id) + ", not " + std::to_string(next),
+                                           "restore into a fresh CodeGraph, in path order");
+            }
+            ++next;
+        }
+        for (FileId f = 0; f < next; ++f) {
+            code_graph_->restore_edges(f, resolutions[f].edge_ids);
+        }
+    } catch (const core::Error& e) {
+        stats.problems.push_back(std::string("cached graph or resolutions unusable, "
+                                             "re-resolving every file: ") +
+                                 e.what());
+        code_graph_.reset();
+        return false;
+    }
+    analysis::FlatMap<std::uint64_t, float> scores;
+    const auto& table = model_->table;
+    for (analysis::index::Row r = 0; r < table.size(); ++r) {
+        if (table.live(r)) {
+            scores.emplace(table.node_id[r], table.pr_score[r]);
+        }
+    }
+    rank_ = analysis::rank::PageRankJob{};
+    rank_.restore(std::move(scores), *code_graph_);
+    stats.restored = true;
+    return true;
 }
 
 void LiveIndex::materialize(ApplyStats& stats) {
@@ -104,91 +238,167 @@ void LiveIndex::materialize(ApplyStats& stats) {
     rank_ = analysis::rank::PageRankJob{};
     // Configs first: they decide how every source file's imports resolve.
     for (const bool configs : {true, false}) {
-        for (const auto& [path, record] : records_) {
+        for (const auto& record : model_->records) {
             if (record->is_config() == configs) {
                 feed(*record, stats);
             }
         }
     }
+    code_graph_->settle();
+    rank_.update(*code_graph_);
+    // Every node id changed: a new read model, from scratch.
+    ReadModelChange change;
+    for (const auto& record : model_->records) {
+        auto now = with_nodes(*record);
+        std::vector<GraphEdge> edges;
+        if (!now->is_config()) {
+            edges = edges_of(file_of(now->path));
+        }
+        change.upserts.push_back({std::move(now), std::move(edges)});
+    }
+    change.pagerank = [this](std::uint64_t id) { return rank_.score(id); };
+    ReadModel fresh;
+    fresh.apply(change);
+    model_ = std::make_shared<const ReadModel>(std::move(fresh));
     stats.materialized = true;
+    graph_rebuilt_ = true;
 }
 
-ApplyStats LiveIndex::apply(std::vector<std::shared_ptr<FileRecord>> upserts,
+void LiveIndex::go_live(ApplyStats& stats) {
+    if (!restore(stats)) {
+        materialize(stats);
+    }
+    saved_changes_ = graph_changes();
+    graph_loader_ = nullptr;
+    adopted_resolutions_ = nullptr;
+}
+
+ApplyStats LiveIndex::prepare() {
+    ApplyStats stats;
+    if (!code_graph_) {
+        go_live(stats);
+    }
+    return stats;
+}
+
+ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upserts,
                             const std::vector<std::string>& removals) {
     ApplyStats stats;
-    const bool rebuild = !code_graph_;
+    if (!code_graph_) {
+        go_live(stats);
+    }
+    const auto resolved_at_start = code_graph_->resolver().files_resolved();
+    const auto& model = *model_;
     for (const std::string& path : removals) {
-        const auto it = records_.find(path);
-        if (it == records_.end()) {
+        const auto index = model.file_index(path);
+        if (!index) {
             throw core::InvariantError("indexer::LiveIndex::apply",
                                        "removing '" + path + "', which is not indexed",
                                        "remove only paths a record exists for");
         }
-        if (!rebuild) {
-            if (it->second->is_config()) {
-                code_graph_->remove_config(path);
-            } else {
-                code_graph_->remove(path);
-            }
+        const RecordPtr& old = model.records[*index];
+        if (old->is_config()) {
+            code_graph_->remove_config(path);
+        } else {
+            code_graph_->remove(path);
         }
-        untrack(it->second);
-        records_.erase(it);
+        untrack(old);
         ++stats.removed;
     }
-    std::vector<std::string> changed;
-    for (auto& record : upserts) {
-        if (const auto it = records_.find(record->path); it != records_.end()) {
-            untrack(it->second);
+    for (const auto& record : upserts) {
+        if (const auto index = model.file_index(record->path)) {
+            untrack(model.records[*index]);
         }
-        changed.push_back(record->path);
-        RecordPtr frozen = std::move(record);
-        track(frozen);
-        records_.insert_or_assign(frozen->path, std::move(frozen));
+        track(record);
         ++stats.upserted;
     }
-    if (rebuild) {
-        materialize(stats);
-        adopted_graph_.reset();
-        adopted_rank_.clear();
-    } else {
-        for (const bool configs : {true, false}) {
-            for (const std::string& path : changed) {
-                const auto& record = records_.at(path);
-                if (record->is_config() == configs) {
-                    feed(*record, stats);
-                }
+    for (const bool configs : {true, false}) {
+        for (const auto& record : upserts) {
+            if (record->is_config() == configs) {
+                feed(*record, stats);
             }
         }
     }
-    const auto resolved_before = code_graph_->resolver().stats().files_resolved;
-    code_graph_->settle();
-    stats.files_resolved = code_graph_->resolver().stats().files_resolved - resolved_before;
+    const auto resolved = code_graph_->settle();
+    stats.files_resolved = code_graph_->resolver().files_resolved() - resolved_at_start;
+    const bool rescored = rank_.update(*code_graph_);
 
-    // Node ids: every record after a rebuild, the changed ones otherwise (a
-    // kept file keeps its nodes — the materializer diffs by symbol key).
-    if (rebuild) {
-        for (auto& [path, record] : records_) {
-            record = with_nodes(*record);
+    // The read model: every upserted record (with its node ids), and the
+    // out-edges of every file that was re-resolved.
+    ReadModelChange change;
+    change.removals = removals;
+    analysis::FlatSet<FileId> covered;
+    for (const auto& record : upserts) {
+        auto now = with_nodes(*record);
+        std::vector<GraphEdge> edges;
+        if (!now->is_config()) {
+            const auto id = file_of(now->path);
+            edges = edges_of(id);
+            covered.insert(id);
         }
-    } else {
-        for (const std::string& path : changed) {
-            auto& record = records_.at(path);
-            record = with_nodes(*record);
-        }
+        change.upserts.push_back({std::move(now), std::move(edges)});
     }
-    rank_.update(*code_graph_);
+    for (const FileId f : resolved) {
+        if (!code_graph_->resolver().live(f) || covered.contains(f)) {
+            continue;
+        }
+        const auto index = model.file_index(code_graph_->resolver().path(f));
+        if (!index) {
+            throw core::InvariantError("indexer::LiveIndex::apply",
+                                       "re-resolved '" +
+                                           std::string(code_graph_->resolver().path(f)) +
+                                           "', which the read model does not hold",
+                                       "keep the read model and the code graph in step");
+        }
+        change.upserts.push_back({model.records[*index], edges_of(f)});
+    }
+    change.pagerank = [this](std::uint64_t id) { return rank_.score(id); };
+    change.rescored = rescored;
+    stats.files_republished = change.upserts.size() + change.removals.size();
+    ReadModel next = model;
+    next.apply(change);
+    if (next.garbage() >= compact_at) {
+        next = next.compacted();
+        stats.compacted = true;
+    }
+    model_ = std::make_shared<const ReadModel>(std::move(next));
     return stats;
 }
 
-SnapshotPtr LiveIndex::publish(IndexStatus status) const {
-    std::vector<RecordPtr> records;
-    records.reserve(records_.size());
-    for (const auto& [path, record] : records_) {
-        records.push_back(record);
+std::vector<PersistedResolution> LiveIndex::resolutions() const {
+    if (!code_graph_) {
+        return adopted_resolutions_ ? adopted_resolutions_() : std::vector<PersistedResolution>{};
     }
-    return IndexSnapshot::build({std::move(records), graph(),
-                                 [this](std::uint64_t node) { return pagerank(node); },
-                                 std::move(status)});
+    const auto& resolver = code_graph_->resolver();
+    std::vector<FileId> ordinal(resolver.file_end(), kNoFile);
+    std::vector<FileId> ids;
+    for (const auto& record : model_->records) {
+        if (record->is_config()) {
+            continue;
+        }
+        const auto id = resolver.find(record->path);
+        if (!id) {
+            throw core::InvariantError("indexer::LiveIndex::resolutions",
+                                       "'" + record->path + "' is not in the graph",
+                                       "feed every source record before saving");
+        }
+        ordinal[*id] = static_cast<FileId>(ids.size());
+        ids.push_back(*id);
+    }
+    std::vector<PersistedResolution> out;
+    out.reserve(ids.size());
+    for (const FileId id : ids) {
+        PersistedResolution p;
+        p.resolution = resolver.resolution(id);
+        p.edge_ids = code_graph_->materializer().edge_ids(id, p.resolution.edges);
+        renumber(p.resolution, ordinal, std::string(resolver.path(id)));
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
+SnapshotPtr LiveIndex::publish(const IndexStatus& status, const IndexSnapshot* previous) const {
+    return IndexSnapshot::make(model_, status, previous);
 }
 
 } // namespace ulsp::indexer

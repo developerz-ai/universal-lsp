@@ -96,6 +96,7 @@ indexer::WorkspaceIndex& Session::open_for_query() {
                               (load.discarded.empty() ? "" : ": " + load.discarded),
                           "run `ulsp init " + root_.string() + "` to rebuild it");
     }
+    index_->prefetch_answers(); // decodes while reconcile walks the disk
     index_->reconcile();
     index_->load_answers();
     if (load.source == indexer::LoadReport::Source::none) {

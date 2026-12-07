@@ -8,6 +8,7 @@
 #ifndef ULSP_ANALYSIS_SEARCH_BM25_HPP
 #define ULSP_ANALYSIS_SEARCH_BM25_HPP
 
+#include "analysis/support/bytes.hpp"
 #include "analysis/support/strings.hpp"
 
 #include <cstdint>
@@ -33,6 +34,10 @@ public:
 
     /// row -> score for rows matching any term; terms as query_parse produced them.
     FlatMap<std::uint32_t, float> score(std::span<const std::string> terms) const;
+
+    /// The index as bytes, and back (what a cache persists).
+    void save(BytesOut& out) const;
+    void load(BytesIn& in);
 
 private:
     struct Posting {

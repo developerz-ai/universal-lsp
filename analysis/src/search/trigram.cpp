@@ -307,6 +307,41 @@ std::vector<std::uint32_t> TrigramIndex::some_of(std::string_view query, std::si
     return out;
 }
 
+void TrigramIndex::save(BytesOut& out) const {
+    if (!finished_) {
+        throw core::InvariantError("search::TrigramIndex::save", "the index is not finished",
+                                   "finish() before saving");
+    }
+    std::vector<std::uint32_t> tokens;
+    tokens.reserve(postings_.size());
+    for (const auto& [token, p] : postings_) {
+        tokens.push_back(token);
+    }
+    std::ranges::sort(tokens);
+    out.pods(tokens);
+    for (const auto token : tokens) {
+        const auto& p = postings_.at(token);
+        out.pods(p.bytes);
+        out.pods(p.skips);
+        out.pod(p.count);
+    }
+}
+
+void TrigramIndex::load(BytesIn& in) {
+    raw_.clear();
+    postings_.clear();
+    const auto tokens = in.pods<std::uint32_t>();
+    postings_.reserve(tokens.size());
+    for (const auto token : tokens) {
+        Postings p;
+        p.bytes = in.pods<std::uint8_t>();
+        p.skips = in.pods<Skip>();
+        p.count = in.pod<std::uint32_t>();
+        postings_.emplace(token, std::move(p));
+    }
+    finished_ = true;
+}
+
 std::size_t TrigramIndex::memory_bytes() const noexcept {
     std::size_t total = 0;
     for (const auto& [t, p] : postings_) {

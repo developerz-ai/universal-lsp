@@ -29,7 +29,7 @@ inline void feed(graph::CodeGraph& g, const std::string& path, const std::string
         return;
     }
     if (const auto* lang = detect(path, text)) {
-        g.upsert(path, extract(lang->id(), text));
+        g.upsert(path, std::make_shared<const extract::FileFacts>(extract(lang->id(), text)));
     }
 }
 

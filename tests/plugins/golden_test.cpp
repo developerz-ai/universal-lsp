@@ -21,6 +21,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <set>
 #include <sstream>
 #include <string>
@@ -113,7 +114,7 @@ std::string outline(const parse::Language& language, std::string_view source) {
 // Every edge but `contains` (the FileFacts dump pins structure), with provenance.
 std::string edges(const std::string& path, extract::FileFacts facts) {
     graph::CodeGraph g("/ws");
-    g.upsert(path, std::move(facts));
+    g.upsert(path, std::make_shared<const extract::FileFacts>(std::move(facts)));
     g.settle();
     std::string out;
     for (const auto& line : g.dump_edges()) {

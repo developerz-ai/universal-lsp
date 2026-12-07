@@ -7,6 +7,8 @@
 #ifndef ULSP_ANALYSIS_SEARCH_PREFIX_HPP
 #define ULSP_ANALYSIS_SEARCH_PREFIX_HPP
 
+#include "analysis/support/bytes.hpp"
+
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -24,6 +26,10 @@ public:
     std::vector<std::uint32_t> exact(std::string_view name) const;
     /// Rows whose normalized name starts with normalize(prefix), shortest names first.
     std::vector<std::uint32_t> prefix(std::string_view prefix, std::size_t limit) const;
+
+    /// A finished index as bytes, and back (what a cache persists).
+    void save(BytesOut& out) const;
+    void load(BytesIn& in);
 
 private:
     struct Entry {

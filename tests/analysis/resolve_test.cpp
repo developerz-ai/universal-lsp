@@ -203,6 +203,22 @@ TEST(Resolve, ExternalImportsAreNotParked) {
     EXPECT_EQ(stats.parked, 0U);
 }
 
+// plugins/ruby and plugins/lua resolve through their `imports.resolvers` tables.
+TEST(Resolve, PluginResolversDoNotAppendASuffixTheSpecHas) {
+    CodeGraph g;
+    test::load(g, {{"lib/shapes.rb", "module Shapes\nend\n"},
+                   {"app.rb", "require \"shapes.rb\"\nrequire \"shapes\"\n"}});
+    EXPECT_TRUE(has_edge(g, "app.rb -imports[resolved]-> lib/shapes.rb"));
+    EXPECT_EQ(g.resolver().stats().external, 0U);
+}
+
+TEST(Resolve, PluginResolversFallBackToTheRequiringFilesDir) {
+    CodeGraph g;
+    test::load(g, {{"pkg/util.lua", "local M = {}\nfunction M.f() end\nreturn M\n"},
+                   {"pkg/main.lua", "local util = require(\"util\")\nutil.f()\n"}});
+    EXPECT_TRUE(has_edge(g, "pkg/main.lua -imports[resolved]-> pkg/util.lua"));
+}
+
 TEST(Resolve, ChangingConfigReResolvesImports) {
     CodeGraph g;
     test::load(g, {{"src/lib/x.ts", "export function x() {}\n"},

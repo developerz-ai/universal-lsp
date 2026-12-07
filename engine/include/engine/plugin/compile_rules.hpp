@@ -57,6 +57,18 @@ enum class LiteralKind : std::uint8_t { route, env_var, sql_table, topic, event,
 inline constexpr std::array<std::string_view, 6> literal_kind_names{
     "route", "env_var", "sql_table", "topic", "event", "css_class"};
 
+/// `extraction.keywords[].visibility` values; a rule stores the index.
+inline constexpr std::array<std::string_view, 4> visibility_names{"public", "protected", "private",
+                                                                  "internal"};
+
+/// `extraction.keywords[].modifiers[]` values; bit i of a rule's mask is name i.
+inline constexpr std::array<std::string_view, 9> modifier_names{
+    "static", "async", "abstract", "const", "export", "override", "virtual", "final", "readonly"};
+
+/// `extraction.name_visibility` values; the rules store the index.
+inline constexpr std::array<std::string_view, 2> name_visibility_names{"capitalized_is_public",
+                                                                       "underscore_is_private"};
+
 struct DefinitionRule {
     std::string node;
     std::string name_field; // "name" unless the plugin says otherwise
@@ -80,6 +92,7 @@ struct ImportResolver {
 struct ImportRules {
     std::vector<std::string> calls;
     std::vector<std::string> nodes;
+    bool wildcard = false;
     std::vector<ImportResolver> resolvers;
 };
 
@@ -125,7 +138,21 @@ struct StringLiteralRule {
     std::uint32_t argument = 1; // 1-based
 };
 
+struct KeywordToken {
+    std::string token;
+    std::optional<std::uint8_t> visibility; // index into visibility_names
+    std::uint16_t modifiers = 0;            // bit i: modifier_names[i]
+};
+
+struct ExtractionTable {
+    std::string qualifier = ".";
+    std::vector<KeywordToken> keywords;
+    std::vector<std::string> wrappers;
+    std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
+};
+
 struct Rules {
+    ExtractionTable extraction;
     ScopeRules scopes;
     ImportRules imports;
     TestMarkerRules test_markers;
@@ -137,7 +164,8 @@ struct Rules {
 
 /// Compiles the tier tables of a schema-validated plugin.lua `root`. Throws
 /// `PluginError` (seam `source`) for what the schema cannot say: a resolver
-/// whose `fn` does not match its kind, an argument index below 1.
+/// whose `fn` does not match its kind, an argument index below 1, a keyword
+/// that sets nothing.
 Rules compile_rules(const Table& root, std::string_view source);
 
 } // namespace ulsp::plugin

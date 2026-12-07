@@ -1,0 +1,19 @@
+<%# Orders index: one row per order, a total at the bottom. %>
+<section id="orders">
+  <h1><%= t("orders.title") %></h1>
+  <% if @orders.any? %>
+    <ul class="order-list">
+      <% @orders.each do |order| %>
+        <li class="order-row">
+          <%= link_to order.number, order_path(order) %>
+          <%= number_to_currency(order.total) %>
+        </li>
+      <% end %>
+    </ul>
+    <p id="total"><%= format_total(@orders.sum(&:total)) %></p>
+  <% else %>
+    <p><%= t("orders.empty") %></p>
+  <% end -%>
+  <%== render "shared/footer" %>
+  <p>100%% done</p>
+</section>

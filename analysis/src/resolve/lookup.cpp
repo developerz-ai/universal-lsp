@@ -98,7 +98,7 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     if (scope == extract::kNone) {
         return true;
     }
-    for (auto p = enclosing; p != extract::kNone; p = self_.facts.defs.parent[p]) {
+    for (auto p = enclosing; p != extract::kNone; p = self_.facts().defs.parent[p]) {
         if (p == scope) {
             return true;
         }
@@ -107,13 +107,13 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 }
 
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto& refs = self_.facts.refs;
+    const auto& refs = self_.facts().refs;
     const auto context = refs.context[ref];
     if (context == RefContext::import) {
         return {};
     }
-    const auto text = self_.facts.str(refs.name[ref]);
-    const auto receiver = self_.facts.str(refs.receiver[ref]);
+    const auto text = self_.facts().str(refs.name[ref]);
+    const auto receiver = self_.facts().str(refs.receiver[ref]);
     if (!receiver.empty()) {
         return member(receiver, refs.receiver_is_path[ref] != 0, text, context,
                       refs.enclosing[ref]);
@@ -152,7 +152,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     if (it == self_.by_name.end()) {
         return {};
     }
-    const auto& defs = self_.facts.defs;
+    const auto& defs = self_.facts().defs;
     int best_depth = -1;
     std::vector<SymRef> best;
     for (const auto d : it->second) {
@@ -198,7 +198,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (const auto it = r.exports.find(sid); it != r.exports.end()) {
             for (const auto d : it->second) {
                 ++ws_.candidates_examined;
-                if (accepts(context, r.facts.defs.kind[d]) && !member_kind(r.facts.defs.kind[d])) {
+                if (accepts(context, r.facts().defs.kind[d]) &&
+                    !member_kind(r.facts().defs.kind[d])) {
                     found.push_back({f, d});
                 }
             }
@@ -250,7 +251,8 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
         if (const auto it = r.exports.find(name); it != r.exports.end()) {
             for (const auto d : it->second) {
                 ++ws_.candidates_examined;
-                if (accepts(context, r.facts.defs.kind[d]) && !member_kind(r.facts.defs.kind[d])) {
+                if (accepts(context, r.facts().defs.kind[d]) &&
+                    !member_kind(r.facts().defs.kind[d])) {
                     found.push_back({f, d});
                 }
             }
@@ -260,12 +262,12 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
 }
 
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
-    const auto& defs = self_.facts.defs;
+    const auto& defs = self_.facts().defs;
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
         if (!class_like(defs.kind[scope])) {
             continue;
         }
-        std::string q(self_.facts.str(defs.qualified_name[scope]));
+        std::string q(self_.facts().str(defs.qualified_name[scope]));
         q += self_.sep;
         q += text;
         const auto qsid = ws_.strings.find(q);

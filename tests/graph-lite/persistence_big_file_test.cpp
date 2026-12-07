@@ -27,6 +27,13 @@ uint64_t resident_bytes() {
     return resident * static_cast<uint64_t>(::sysconf(_SC_PAGESIZE));
 }
 
+// Bytes the resident set grew by. A load may also shrink it (the sanitizer
+// runtime returns freed builder buffers to the OS meanwhile): that is no growth,
+// and an unsigned difference would read it as ~2^64.
+uint64_t resident_growth(uint64_t before, uint64_t after) {
+    return after > before ? after - before : 0;
+}
+
 v2::Bytes small_graph_image() {
     GraphPtr g = make_graph();
     const auto a = add_node(g.get(), 1), b = add_node(g.get(), 2);
@@ -37,6 +44,11 @@ v2::Bytes small_graph_image() {
     return v2::read_file(file.path);
 }
 } // namespace
+
+TEST(GraphLitePersistenceBigFile, AShrinkingResidentSetIsNoGrowth) {
+    EXPECT_EQ(resident_growth(100, 40), 0u);
+    EXPECT_EQ(resident_growth(40, 100), 60u);
+}
 
 TEST(GraphLitePersistenceBigFile, LoadsPastTheOldCapWithoutCopyingIntoMemory) {
     TempFile file("big.bin");
@@ -58,7 +70,7 @@ TEST(GraphLitePersistenceBigFile, LoadsPastTheOldCapWithoutCopyingIntoMemory) {
     uint64_t offset = 0;
     ASSERT_EQ(graph_lite_load(file.path.c_str(), &raw, &offset), GRAPH_LITE_OK);
     GraphPtr loaded(raw);
-    const uint64_t growth = resident_bytes() - before;
+    const uint64_t growth = resident_growth(before, resident_bytes());
     EXPECT_EQ(offset, std::filesystem::file_size(file.path));
     EXPECT_LT(growth, 16ULL * 1024 * 1024) << "resident growth " << growth << " bytes";
 

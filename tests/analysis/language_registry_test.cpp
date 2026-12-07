@@ -95,6 +95,13 @@ TEST(LanguageRegistry, UnknownDefinitionKindIsAConfigError) {
     EXPECT_THROW((void)registry.find("python")->facts(), ulsp::core::ConfigError);
 }
 
+TEST(LanguageRegistry, UnknownLiteralKindIsAConfigError) {
+    const auto registry = python_with_facts("(string) @literal.url");
+    EXPECT_THROW((void)registry.find("python")->facts(), ulsp::core::ConfigError);
+    const auto ok = python_with_facts("(string) @literal.env_var");
+    EXPECT_NO_THROW((void)ok.find("python")->facts());
+}
+
 TEST(LanguageRegistry, ExtractorVersionChangesWithRules) {
     const auto registry = python_with_facts("(identifier) @name @reference.read");
     EXPECT_NE(registry.find("python")->extractor_version(),

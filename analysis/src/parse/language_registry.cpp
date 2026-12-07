@@ -1,8 +1,10 @@
 #include "analysis/parse/language_registry.hpp"
 
+#include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/plugin/registry.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -18,6 +20,11 @@ namespace {
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
 constexpr std::string_view kExtractorRevision = "filefacts-3";
+
+std::string_view tags_source(const LanguageSpec& spec) {
+    return spec.rules.tags_query.empty() ? spec.grammar->tags_query
+                                         : std::string_view(spec.rules.tags_query);
+}
 
 std::string lower(std::string_view s) {
     std::string out(s);
@@ -43,7 +50,7 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
                            std::to_string(meta->minor_version) + "." +
                            std::to_string(meta->patch_version));
     }
-    hash_into(acc, spec.grammar->tags_query);
+    hash_into(acc, tags_source(spec));
     const auto& r = spec.rules;
     hash_into(acc, r.facts_query);
     hash_into(acc, r.locals_query);
@@ -61,8 +68,8 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
     return core::hash64(acc);
 }
 
-// A `definition.x` / `reference.x` capture extraction cannot classify is a
-// rule-authoring bug; surface it when the language is first used.
+// A `definition.x` / `reference.x` / `literal.x` capture extraction cannot
+// classify is a rule-authoring bug; surface it when the language is first used.
 void validate_vocabulary(const CompiledQuery& q) {
     for (std::uint32_t i = 0; i < q.capture_count(); ++i) {
         const auto name = q.capture_name(i);
@@ -71,81 +78,70 @@ void validate_vocabulary(const CompiledQuery& q) {
             ok = extract::def_kind_from_capture(name.substr(11)).has_value();
         } else if (name.starts_with("reference.")) {
             ok = extract::ref_context_from_capture(name.substr(10)).has_value();
+        } else if (name.starts_with("literal.")) {
+            ok = std::ranges::find(plugin::literal_kind_names, name.substr(8)) !=
+                 plugin::literal_kind_names.end();
         }
         if (!ok) {
             throw core::ConfigError("parse::Language",
                                     q.what() + ": unknown capture @" + std::string(name),
-                                    "use a kind/context from analysis/extract/vocabulary.hpp");
+                                    "use a kind/context from analysis/extract/vocabulary.hpp, "
+                                    "a literal kind from engine/plugin/compile_rules.hpp");
         }
     }
 }
 
-// Owning vectors, not initializer_lists: an initializer_list member's backing
-// array dies with the full-expression that built it (fuzz_extract found that).
-struct Detection {
-    std::string_view id;
-    std::vector<std::string> extensions;
-    std::vector<std::string> file_names;
-    std::vector<std::string> interpreters;
-    std::vector<std::string> aliases;
+std::vector<plugin::Plugin> official_plugins() {
+    plugin::LoadOptions options;
+    for (const auto& g : grammars()) {
+        options.official_grammars.emplace_back(g.id);
+    }
+    return plugin::load_official_plugins(options);
+}
+
+struct Served {
+    const plugin::Plugin* plugin = nullptr;
+    const plugin::LanguageSpec* language = nullptr;
 };
 
-// Detection data for every compiled-in grammar. `.h` is C: a C++ project
-// overrides it in config (DetectOverrides) rather than the registry guessing.
-const std::vector<Detection>& detection_table() {
-    static const std::vector<Detection> table{
-        Detection{"c", {".c", ".h"}, {}, {"tcc"}, {}},
-        Detection{"cpp",
-                  {".cc", ".cpp", ".cxx", ".c++", ".hh", ".hpp", ".hxx", ".h++", ".ipp", ".inl"},
-                  {},
-                  {},
-                  {"c++", "cxx"}},
-        Detection{
-            "javascript", {".js", ".mjs", ".cjs", ".jsx"}, {}, {"node", "nodejs"}, {"js", "jsx"}},
-        Detection{"typescript", {".ts", ".mts", ".cts"}, {}, {"ts-node", "deno", "tsx"}, {"ts"}},
-        Detection{"tsx", {".tsx"}, {}, {}, {}},
-        Detection{"python",
-                  {".py", ".pyi", ".pyw"},
-                  {"SConstruct", "SConscript"},
-                  {"python", "python2", "python3"},
-                  {"py", "python3"}},
-        Detection{"lua", {".lua"}, {}, {"lua", "luajit"}, {}},
-        Detection{"ruby",
-                  {".rb", ".rake", ".gemspec", ".ru"},
-                  {"Rakefile", "Gemfile", "Guardfile"},
-                  {"ruby"},
-                  {"rb"}},
-        Detection{"rust", {".rs"}, {}, {}, {"rs"}},
-        Detection{"go", {".go"}, {}, {}, {"golang"}},
-        Detection{"java", {".java"}, {}, {}, {}},
-        Detection{"json", {".json"}, {}, {}, {"jsonc"}},
-        Detection{"bash",
-                  {".sh", ".bash"},
-                  {".bashrc", ".bash_profile"},
-                  {"sh", "bash", "zsh", "dash"},
-                  {"sh", "shell", "zsh"}},
-        Detection{"markdown", {".md", ".markdown"}, {}, {}, {"md"}},
-    };
-    return table;
+// The plugin language serving each grammar, by id. A plugin language without
+// a grammar of the same id, or parsed by another grammar, is a plugin bug.
+std::unordered_map<std::string_view, Served> served(const std::vector<plugin::Plugin>& plugins) {
+    std::unordered_map<std::string_view, Served> out;
+    for (const auto& p : plugins) {
+        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar).id;
+        for (const auto& lang : p.manifest.languages) {
+            if (lang.id != grammar) {
+                throw core::InvariantError(
+                    "parse::LanguageRegistry::builtin",
+                    p.origin + " serves language '" + lang.id + "' with grammar '" + grammar + "'",
+                    "give each official grammar its own plugin dir, language id = grammar id");
+            }
+            out[lang.id] = {.plugin = &p, .language = &lang};
+        }
+    }
+    return out;
 }
 
 std::vector<LanguageSpec> builtin_specs() {
+    const auto plugins = official_plugins();
+    const auto by_grammar = served(plugins);
     std::vector<LanguageSpec> specs;
     for (const auto& grammar : grammars()) {
-        const auto& table = detection_table();
-        const auto it = std::ranges::find(table, grammar.id, &Detection::id);
-        if (it == table.end()) {
-            throw core::InvariantError(
-                "parse::LanguageRegistry::builtin",
-                "grammar '" + std::string(grammar.id) + "' has no detection row",
-                "add it to detection_table() in analysis/src/parse/language_registry.cpp");
+        if (const auto s = by_grammar.find(grammar.id); s != by_grammar.end()) {
+            const auto& lang = *s->second.language;
+            specs.push_back({.grammar = &grammar,
+                             .rules = extract::rules_from_plugin(*s->second.plugin),
+                             .extensions = lang.extensions,
+                             .file_names = lang.filenames,
+                             .interpreters = lang.shebangs,
+                             .aliases = lang.aliases,
+                             .imports = s->second.plugin->rules.imports});
+            continue;
         }
-        specs.push_back({.grammar = &grammar,
-                         .rules = extract::builtin_rules(grammar.id),
-                         .extensions = it->extensions,
-                         .file_names = it->file_names,
-                         .interpreters = it->interpreters,
-                         .aliases = it->aliases});
+        throw core::InvariantError("parse::LanguageRegistry::builtin",
+                                   "grammar '" + std::string(grammar.id) + "' has no plugin",
+                                   "add plugins/" + std::string(grammar.id) + "/plugin.lua");
     }
     return specs;
 }
@@ -243,11 +239,13 @@ const Language::Compiled& Language::compiled() const {
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
         Compiled c;
-        c.tags.emplace(lang, grammar().tags_query, id + " tags.scm");
+        c.tags.emplace(lang, tags_source(spec_), id + " tags.scm");
         validate_vocabulary(*c.tags);
+        c.locals_used = c.tags->uses_locals();
         if (!spec_.rules.facts_query.empty()) {
             c.facts.emplace(lang, spec_.rules.facts_query, id + " facts query");
             validate_vocabulary(*c.facts);
+            c.locals_used = c.locals_used || c.facts->uses_locals();
         }
         if (!spec_.rules.locals_query.empty()) {
             c.locals.emplace(lang, spec_.rules.locals_query, id + " locals query");

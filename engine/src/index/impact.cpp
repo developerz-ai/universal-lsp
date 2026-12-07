@@ -269,7 +269,7 @@ std::vector<std::vector<std::string>> import_cycles(const IndexSnapshot& snap) {
     };
 
     for (std::uint32_t root = 0; root < g.size(); ++root) {
-        if (g.ref(root).row != kNoIndex || index[root] != kNoIndex) {
+        if (!g.live(root) || g.ref(root).row != kNoIndex || index[root] != kNoIndex) {
             continue;
         }
         std::vector<Frame> frames;

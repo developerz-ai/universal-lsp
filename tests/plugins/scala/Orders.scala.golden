@@ -1,0 +1,69 @@
+## outline
+L1 package shop.orders
+L6 trait Pricer
+L7 def price
+L10 enum Status
+L11 Open
+L11 Paid
+L14 class Line
+L16 object Regions
+L17 val Default
+L19 def current
+L22 class Order
+L23 val lines
+L24 var status
+L26 def add
+L31 class FlatPricer
+L32 def price
+L36 type Lines
+L38 def total
+L40 class OrderSuite
+
+## facts
+language scala
+def module shop.orders @1:1-1:20 name@1:9-1:20 sig="package shop.orders"
+def interface Pricer @6:1-8:2 name@6:7-6:13 sig="trait Pricer"
+  def method Pricer.price @7:3-7:31 name@7:7-7:12 sig="def price(order: Order): Int"
+def type Status @10:1-12:2 name@10:6-10:12 sig="enum Status"
+  def constant Status.Open @11:8-11:12 name@11:8-11:12 sig="Open"
+  def constant Status.Paid @11:14-11:18 name@11:14-11:18 sig="Paid"
+def class Line @14:1-14:44 name@14:12-14:16 sig="case class Line(sku: String, quantity: Int)"
+  def field Line.sku @14:17-14:28 name@14:17-14:20 sig="sku: String"
+  def field Line.quantity @14:30-14:43 name@14:30-14:38 sig="quantity: Int"
+def module Regions @16:1-20:2 name@16:8-16:15 sig="object Regions"
+  def field Regions.Default @17:3-17:21 name@17:7-17:14 sig="val Default = \"eu\""
+  def method Regions.current @19:3-19:66 name@19:7-19:14 sig="def current: String ="
+def class Order @22:1-29:2 name@22:7-22:12 sig="class Order(val customer: String)"
+  def field Order.customer @22:13-22:33 name@22:17-22:25 sig="val customer: String"
+  def field Order.lines @23:3-23:45 name@23:15-23:20 vis=private sig="private val lines = ListBuffer.empty[Line]"
+  def field Order.status @24:3-24:35 name@24:7-24:13 sig="var status: Status = Status.Open"
+  def method Order.add @26:3-28:4 name@26:7-26:10 sig="def add(line: Line): Unit ="
+def class FlatPricer @31:1-34:2 name@31:7-31:17 sig="class FlatPricer extends Pricer"
+  def method FlatPricer.price @32:3-34:1 name@32:7-32:12 sig="def price(order: Order): Int ="
+def type Lines @36:1-36:24 name@36:6-36:11 sig="type Lines = List[Line]"
+def function total @38:1-38:67 name@38:5-38:10 sig="def total(pricer: Pricer, order: Order): Int ="
+def class OrderSuite @40:1-46:2 name@40:7-40:17 sig="class OrderSuite extends AnyFunSuite"
+ref call getOrElse @19:33-19:42 in=Regions.current recv=env
+ref inherit Pricer @31:26-31:32 in=FlatPricer
+ref call price @38:55-38:60 in=total recv=pricer
+ref inherit AnyFunSuite @40:26-40:37 in=OrderSuite
+ref call test @41:3-41:7 in=OrderSuite
+ref instantiate Order @42:21-42:26 in=OrderSuite
+ref call add @43:11-43:14 in=OrderSuite recv=order
+ref call Line @43:15-43:19 in=OrderSuite
+ref call assert @44:5-44:11 in=OrderSuite
+ref call total @44:12-44:17 in=OrderSuite
+ref instantiate FlatPricer @44:22-44:32 in=OrderSuite
+bind order: Order in=OrderSuite
+test test "adds a line" @41:3-45:4
+literal env_var "SHOP_REGION" @19:43-19:56
+
+## edges
+Orders.scala:FlatPricer -extends[resolved]-> Orders.scala:Pricer
+Orders.scala:OrderSuite -calls[heuristic]-> Orders.scala:Order.add
+Orders.scala:OrderSuite -calls[resolved]-> Orders.scala:Line
+Orders.scala:OrderSuite -calls[resolved]-> Orders.scala:total
+Orders.scala:OrderSuite -instantiates[resolved]-> Orders.scala:FlatPricer
+Orders.scala:OrderSuite -instantiates[resolved]-> Orders.scala:Order
+Orders.scala:total -calls_candidate[heuristic of 2]-> Orders.scala:FlatPricer.price
+Orders.scala:total -calls_candidate[heuristic of 2]-> Orders.scala:Pricer.price

@@ -114,13 +114,13 @@ void synthesize_tests(Workspace& ws, FileId file, Lookup& lookup, std::vector<Re
                            .candidates = 0});
         }
     }
-    const auto& tests = r.facts.tests;
+    const auto& tests = r.facts().tests;
     for (std::uint32_t t = 0; t < tests.size(); ++t) {
         const auto def = tests.def[t];
         if (def == extract::kNone || tests.kind[t] != extract::TestKind::test) {
             continue;
         }
-        for (const auto& name : subject_names(r.facts.str(r.facts.defs.name[def]))) {
+        for (const auto& name : subject_names(r.facts().str(r.facts().defs.name[def]))) {
             auto o = lookup.by_name(name, extract::RefContext::call, def);
             if (o.certain() && o.targets.front() != SymRef{file, def}) {
                 out.push_back({.from_def = def,

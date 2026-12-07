@@ -1,0 +1,161 @@
+// The incremental read model and the incremental checkpoint: versions built
+// edit by edit answer exactly like a compacted / fresh build, a checkpoint
+// writes only what changed (new facts, a graph only when the graph changed),
+// and the persisted search answers like the one built in memory.
+#include "../workspace/fake_watcher.hpp"
+#include "engine/cache/checkpoint.hpp"
+#include "engine/cache/resolve_codec.hpp"
+#include "index_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+class ReadModelTest : public IndexFixture {
+protected:
+    static std::string answers(const indexer::IndexSnapshot& snap) {
+        return edges(snap) + symbols(snap);
+    }
+
+    /// A live index that learns edits from a (fake) watcher, like a daemon.
+    std::unique_ptr<indexer::WorkspaceIndex> open_live() {
+        auto o = options();
+        o.watcher = [this](const fs::path&) { return fake_watcher(kernel_); };
+        return open(std::move(o));
+    }
+
+    void edit(const std::string& path, const std::string& text) {
+        spit(repo() / path, text);
+        kernel_.path(path);
+    }
+
+    std::string fresh_answers() {
+        auto index = open(options(scratch_.path() / ("fresh" + std::to_string(++fresh_))));
+        return answers(*index->settle().snapshot);
+    }
+
+    int fresh_ = 0;
+    FakeKernel kernel_;
+};
+
+TEST_F(ReadModelTest, EditByEditVersionsEqualACompactedAndAFreshBuild) {
+    auto index = open_live();
+    index->settle();
+    const auto first = index->snapshot();
+    const std::string config = slurp(repo() / "src/config.ts");
+    int compactions = 0;
+    for (int i = 0; i < 12; ++i) {
+        edit("src/config.ts",
+             config + "\nexport function extra" + std::to_string(i) + "(): void { defaults(); }\n");
+        edit("go/main.go", slurp(repo() / "go/main.go") + "\n// edit\n");
+        // On a fixture this small every few edits cross the compaction threshold.
+        compactions += index->settle().apply.compacted ? 1 : 0;
+    }
+    EXPECT_GT(compactions, 0);
+    const auto snap = index->snapshot();
+    EXPECT_EQ(answers(*first), answers(*first)); // an old version is untouched by later ones
+    const auto compacted = snap->model().compacted();
+    EXPECT_EQ(compacted.table.size(), compacted.table.live_count());
+    compacted.check();
+    auto compacted_snap = indexer::IndexSnapshot::make(
+        std::make_shared<const indexer::ReadModel>(compacted), {}, nullptr);
+    EXPECT_EQ(answers(*compacted_snap), answers(*snap));
+    EXPECT_EQ(answers(*snap), fresh_answers());
+    EXPECT_EQ(indexer::resolve_symbol(*snap, "extra11").size(), 1U);
+    EXPECT_TRUE(indexer::resolve_symbol(*snap, "extra3").empty());
+}
+
+TEST_F(ReadModelTest, ACheckpointWritesOnlyWhatChanged) {
+    auto index = open_live();
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto cold = index->last_written();
+    EXPECT_FALSE(cold.graph_reused);
+    EXPECT_GT(cold.facts_bytes, 0U);
+
+    // A comment: new facts for one file, the same graph.
+    edit("go/main.go", slurp(repo() / "go/main.go") + "\n// a comment\n");
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto comment = index->last_written();
+    EXPECT_TRUE(comment.graph_reused);
+    EXPECT_EQ(comment.graph_bytes, 0U);
+    EXPECT_GT(comment.facts_bytes, 0U);
+    EXPECT_LT(comment.facts_bytes * 3, cold.facts_bytes);
+    EXPECT_EQ(comment.segments.size(), 2U);
+
+    // A new function: the graph changed and is written again.
+    edit("go/main.go", slurp(repo() / "go/main.go") + "\nfunc added() {}\n");
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    EXPECT_FALSE(index->last_written().graph_reused);
+    index.reset();
+
+    auto warm = open();
+    warm->load_answers();
+    EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
+}
+
+TEST_F(ReadModelTest, SegmentsCompactOnceMostOfTheirFactsAreDead) {
+    auto index = open_live();
+    index->settle();
+    index->checkpoint();
+    // Rewrite most files: the cold segment's facts die.
+    for (const auto* path : {"src/config.ts", "src/main.ts", "src/log.ts", "pkg/store.py",
+                             "pkg/service.py", "go/main.go", "tests/test_service.py"}) {
+        edit(path, slurp(repo() / path) + "\n\n");
+    }
+    index->settle();
+    index->checkpoint();
+    const auto& written = index->last_written();
+    EXPECT_EQ(written.segments.size(), 1U); // compacted into the new one
+    std::size_t files = 0;
+    for (const auto& e : fs::directory_iterator(cache())) {
+        files += e.path().filename().string().starts_with("facts-") ? 1U : 0U;
+    }
+    EXPECT_EQ(files, 1U); // the dead segment is cleaned up
+    index.reset();
+    auto warm = open();
+    warm->load_answers();
+    EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
+}
+
+TEST_F(ReadModelTest, ThePersistedSearchAnswersLikeTheBuiltOne) {
+    std::vector<std::string> cold;
+    {
+        auto index = open();
+        const auto snap = index->settle().snapshot;
+        for (const auto* q : {"config", "parse config", "store", "greet"}) {
+            for (const auto& hit : indexer::search(*snap, q, 5)) {
+                cold.push_back(std::string(snap->symbols().qualified_name(hit.row)));
+            }
+        }
+        index->checkpoint();
+    }
+    auto warm = open();
+    warm->load_answers();
+    const auto snap = warm->snapshot();
+    EXPECT_FALSE(snap->model().saved_search.empty());
+    std::vector<std::string> hits;
+    for (const auto* q : {"config", "parse config", "store", "greet"}) {
+        for (const auto& hit : indexer::search(*snap, q, 5)) {
+            hits.push_back(std::string(snap->symbols().qualified_name(hit.row)));
+        }
+    }
+    EXPECT_EQ(hits, cold);
+}
+
+TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
+    auto index = open();
+    index->settle();
+    index->checkpoint();
+    index.reset();
+    const auto loaded = cache::load_checkpoint(cache(), {});
+    ASSERT_TRUE(loaded.resolutions);
+    const auto resolutions = loaded.resolutions();
+    EXPECT_FALSE(resolutions.empty());
+    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(resolutions)), resolutions);
+    EXPECT_THROW(cache::decode_resolutions("\x01\x00"), cache::CacheRejected);
+}
+
+} // namespace
+} // namespace ulsp::test

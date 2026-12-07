@@ -1,0 +1,28 @@
+## outline
+L2 name
+L3 version
+L4 private
+L5 scripts
+L6 build
+L7 test
+L9 dependencies
+L10 vue
+L12 files
+L13 engines
+L14 node
+
+## facts
+language json
+def field name @2:3-2:23 name@2:4-2:8 sig="\"name\": \"orders-web\""
+def field version @3:3-3:21 name@3:4-3:11 sig="\"version\": \"1.4.0\""
+def field private @4:3-4:18 name@4:4-4:11 sig="\"private\": true"
+def field scripts @5:3-8:4 name@5:4-5:11 sig="\"scripts\": {"
+  def field scripts.build @6:5-6:26 name@6:6-6:11 sig="\"build\": \"vite build\""
+  def field scripts.test @7:5-7:25 name@7:6-7:10 sig="\"test\": \"vitest run\""
+def field dependencies @9:3-11:4 name@9:4-9:16 sig="\"dependencies\": {"
+  def field dependencies.vue @10:5-10:20 name@10:6-10:9 sig="\"vue\": \"^3.5.0\""
+def field files @12:3-12:33 name@12:4-12:9 sig="\"files\": [\"dist\", \"README.md\"]"
+def field engines @13:3-15:4 name@13:4-13:11 sig="\"engines\": {"
+  def field engines.node @14:5-14:19 name@14:6-14:10 sig="\"node\": \">=20\""
+
+## edges

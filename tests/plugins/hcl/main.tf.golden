@@ -1,0 +1,33 @@
+## outline
+L1 terraform 
+L5 variable region
+L10 locals 
+L11 name_prefix
+L12 tags
+L17 provider aws
+L21 module network
+L26 data aws_ami ubuntu
+L31 resource aws_instance web
+L38 output web_ip
+
+## facts
+language hcl
+def variable region @5:1-8:2 name@5:11-5:17 sig="variable \"region\" {"
+def variable name_prefix @11:3-11:36 name@11:3-11:14 sig="name_prefix = \"app-${var.region}\""
+def variable tags @12:3-14:4 name@12:3-12:7 sig="tags = {"
+def module network @21:1-24:2 name@21:9-21:16 sig="module \"network\" {"
+def class aws_ami.ubuntu @26:1-29:2 name@26:17-26:23 sig="data \"aws_ami\" \"ubuntu\" {"
+def class aws_instance.web @31:1-36:2 name@31:26-31:29 sig="resource \"aws_instance\" \"web\" {"
+def field web_ip @38:1-40:2 name@38:9-38:15 sig="output \"web_ip\" {"
+ref read region @11:28-11:34 in=name_prefix recv=var
+ref read region @18:16-18:22 recv=var
+ref read ubuntu @32:32-32:38 in=aws_instance.web recv=aws_ami
+ref read network @34:26-34:33 in=aws_instance.web recv=module
+ref read tags @35:31-35:35 in=aws_instance.web recv=local
+ref read name_prefix @35:55-35:66 in=aws_instance.web recv=local
+ref read web @39:24-39:27 in=web_ip recv=aws_instance
+import "./modules/network" @21:1-24:2 names=network
+
+## edges
+main.tf:aws_instance.web -reads[resolved]-> main.tf:aws_ami.ubuntu
+main.tf:web_ip -reads[resolved]-> main.tf:aws_instance.web

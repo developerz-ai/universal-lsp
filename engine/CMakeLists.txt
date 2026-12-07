@@ -13,6 +13,14 @@ add_library(ulsp_engine
     src/core/metrics.cpp
     src/core/strand.cpp
     src/core/thread_pool.cpp
+    src/plugin/budget.cpp
+    src/plugin/compile_rules.cpp
+    src/plugin/lockfile.cpp
+    src/plugin/lua_state.cpp
+    src/plugin/manifest.cpp
+    src/plugin/registry.cpp
+    src/plugin/sandbox.cpp
+    src/plugin/schema.cpp
     src/text/line_index.cpp
     src/text/position.cpp
     src/version.cpp
@@ -46,4 +54,22 @@ find_package(Threads REQUIRED)
 
 target_link_libraries(ulsp_engine
     PUBLIC  graph-lite::graph-lite Threads::Threads
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua)
+
+# Official plugins (plugins/<dir>/) compiled in: the binary reads no plugin file at
+# runtime and has no install step. registry.cpp includes the generated table.
+#
+# Generated at configure time, not build time, so a configure-only consumer
+# (CI's clang-tidy job) sees the include. Every plugin file is a configure
+# dependency: editing one re-runs this, and the table is rewritten only when its
+# content changed.
+file(GLOB_RECURSE _official_plugin_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/plugins/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${_official_plugin_files} "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake")
+set(_plugin_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -DPLUGINS_DIR=${PROJECT_SOURCE_DIR}/plugins
+            -DOUT=${_plugin_gen}/official_plugins.inc
+            -P "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake"
+    COMMAND_ERROR_IS_FATAL ANY)
+target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")

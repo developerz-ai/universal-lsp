@@ -13,17 +13,29 @@
 // sets that quote private code stay out of this tree. ULSP_BIN picks the binary
 // (default build/dev/ulsp; numbers in the docs come from a release build).
 // The model-in-the-loop evals are `bin/qa evals` (scripts/qa/evals/run.ts).
-import { readFileSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  fstatSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { has } from '../../scripts/lib/cmd.ts';
 import {
   type ArmResult,
+  answerKeyPaths,
   type EvalTask,
+  exploreFailure,
   filesToRead,
   grepEvent,
   missingFacts,
+  READ_PREFIX_BYTES,
   readView,
+  rgFailure,
   summarize,
   type TaskSet,
   validateTaskSet,
@@ -61,6 +73,8 @@ async function runSet(
   using scratch = new Scratch(`evals-offline-${taskSet.name}`);
   const copy = await snapshotTree(repoRoot, join(scratch.dir, 'repo'));
   const root = copy.root;
+  const answerKey = answerKeyPaths(copy.files);
+  for (const f of answerKey) rmSync(join(root, f));
   const env = { XDG_CACHE_HOME: scratch.cacheHome };
   const bin = ulspBin();
   const init = await timed([bin, 'init', '--no-marker', root], {
@@ -81,7 +95,7 @@ async function runSet(
   }
   const run: SetRun = {
     set: taskSet.name,
-    files: copy.files.length,
+    files: copy.files.length - answerKey.length,
     initMs: init.ms,
     codegraphInitMs,
     results: [],
@@ -137,6 +151,18 @@ async function runSet(
 
 const words = (t: EvalTask) => t.query.split(/\s+/).filter(Boolean);
 
+/** The part of a file a Read can show, never the whole of a huge one. */
+function readPrefix(path: string): string {
+  const fd = openSync(path, 'r');
+  try {
+    const buf = Buffer.alloc(Math.min(fstatSync(fd).size, READ_PREFIX_BYTES));
+    const n = readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString('utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 async function grepRead(
   set: string,
   task: EvalTask,
@@ -150,10 +176,12 @@ async function grepRead(
     scratch,
     timeoutMs: CALL_TIMEOUT_MS,
   });
+  const failed = rgFailure(list.code, list.stderr, task.grep);
+  if (failed) throw new QaError(`grep-read ${task.id}: ${failed}`);
   const files = filesToRead(list.stdout, readFiles);
   // The Grep result an agent sees (files_with_matches), then one Read per file.
   let output = `${list.stdout.replace(/:\d+$/gm, '')}`;
-  for (const f of files) output += readView(f, readFileSync(join(root, f), 'utf8'));
+  for (const f of files) output += readView(f, readPrefix(join(root, f)));
   return {
     set,
     task: task.id,
@@ -174,6 +202,8 @@ async function oneCall(
 ): Promise<ArmResult> {
   const t = await timed(argv, { ...o, timeoutMs: CALL_TIMEOUT_MS });
   if (t.timedOut || t.signal) throw new QaError(`${arm} ${task.id}: ${t.signal ?? 'timed out'}`);
+  const failed = exploreFailure(arm, t.code, t.stderr);
+  if (failed) throw new QaError(`${task.id}: ${failed}`);
   return {
     set,
     task: task.id,

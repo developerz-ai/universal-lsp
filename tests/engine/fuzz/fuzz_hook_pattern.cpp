@@ -53,8 +53,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
         // The pattern's raw bytes as the location: the renderer must not care.
         matches.push_back({w, {{"function", w, std::string(bytes.substr(1)), "#000000"}}, 2});
     }
-    const std::string hint = ulsp::cli::hint_text(matches);
-    if (hint.size() > ulsp::cli::max_hint_chars + ulsp::cli::max_identifier_length * 3) {
+    // The pattern doubles as a workspace root: any bytes, any length.
+    const std::string hint = ulsp::cli::hint_text(matches, bytes.substr(1));
+    if (hint.size() > ulsp::cli::max_hint_chars) {
         std::abort();
     }
     std::string json;

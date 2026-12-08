@@ -94,6 +94,7 @@ Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORK
 ([packaging/agents](../../packaging/agents/README.md)): it reads the hook event on
 stdin and, when the pattern's words name indexed definitions, prints them with the one
 `explore` call as non-blocking `additionalContext`. It answers from the last checkpoint
-without a disk walk, and fails open: every problem, a usage error included, is a
-stderr line and **exit 0** — Claude Code reads exit 2 from a PreToolUse hook as "block
+without a disk walk, and fails open: nothing to say prints nothing; a problem (a
+malformed or oversized event, an unusable index, a usage error) prints one stderr line;
+both **exit 0** — Claude Code reads exit 2 from a PreToolUse hook as "block
 the call", so this verb sits outside the exit-code table above.

@@ -51,3 +51,4 @@ target_compile_definitions(engine_agent_packs_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     ULSP_AGENT_PACKS="${PROJECT_SOURCE_DIR}/packaging/agents")
+target_include_directories(engine_agent_packs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

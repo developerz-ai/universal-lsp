@@ -8,7 +8,8 @@ namespace {
 
 using cli::Exit;
 
-std::string event(std::string_view tool, std::string_view pattern, const fs::path& cwd) {
+std::string event(std::string_view tool, std::string_view pattern, const fs::path& cwd,
+                  std::string_view path = {}) {
     rpc::MutDoc doc;
     const auto root = doc.object();
     doc.set(root, "session_id", doc.string("s1"));
@@ -17,6 +18,9 @@ std::string event(std::string_view tool, std::string_view pattern, const fs::pat
     doc.set(root, "tool_name", doc.string(tool));
     const auto input = doc.object();
     doc.set(input, "pattern", doc.string(pattern));
+    if (!path.empty()) {
+        doc.set(input, "path", doc.string(path));
+    }
     doc.set(root, "tool_input", input);
     return doc.write(root);
 }
@@ -53,6 +57,26 @@ TEST_F(CliHook, AWorkspaceSubdirectoryFindsTheIndexAbove) {
     const auto r = hook(event("Grep", "parseConfig", repo() / "src"));
     EXPECT_EQ(r.exit, Exit::ok);
     EXPECT_NE(context(r).find("src/config.ts:"), std::string::npos);
+    // A bare `ulsp explore` there would look for an index at src/: name the root.
+    EXPECT_NE(
+        context(r).find("`ulsp explore parseConfig --root " + fs::canonical(repo()).string() + "`"),
+        std::string::npos);
+}
+
+TEST_F(CliHook, TheToolsOwnPathPicksTheIndex) {
+    // Relative to the event's cwd: from an unindexed cwd into the repo...
+    const auto in_repo = hook(event("Grep", "parseConfig", scratch_.path(), "repo/src"));
+    EXPECT_NE(context(in_repo).find("src/config.ts:"), std::string::npos);
+    // ...and from the repo out to a directory with no index: no hint.
+    const auto elsewhere = hook(event("Grep", "parseConfig", repo(), xdg().string()));
+    EXPECT_EQ(elsewhere.out, "");
+}
+
+TEST_F(CliHook, AnOversizedEventIsRefusedWithoutReadingItAll) {
+    const auto r = hook(std::string((std::size_t{1} << 20) + 10, ' '));
+    EXPECT_EQ(r.exit, Exit::ok);
+    EXPECT_EQ(r.out, "");
+    EXPECT_NE(r.err.find("not a hook event"), std::string::npos);
 }
 
 TEST_F(CliHook, NothingToSayPrintsNothing) {

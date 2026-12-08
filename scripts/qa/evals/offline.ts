@@ -90,15 +90,54 @@ export function filesToRead(rgCount: string, limit: number): string[] {
   return rows.slice(0, limit).map((r) => r.path);
 }
 
-/** What Claude Code's Read returns for a file: the first 2000 lines, numbered. */
+/** Read shows at most this many characters of one line. */
+export const READ_LINE_CHARS = 2000;
+/** Bytes of a file worth loading for a Read: 2000 full-width lines. */
+export const READ_PREFIX_BYTES = 2000 * (READ_LINE_CHARS + 1);
+
+/**
+ * What Claude Code's Read returns for a file: the first 2000 lines, numbered, each
+ * cut at 2000 characters. `content` may be a prefix of the file (READ_PREFIX_BYTES).
+ */
 export function readView(path: string, content: string, maxLines = 2000): string {
   const lines = content.split('\n');
   if (lines.at(-1) === '') lines.pop();
   const shown = lines
     .slice(0, maxLines)
-    .map((l, i) => `${String(i + 1).padStart(6)}\t${l}`)
+    .map((l, i) => `${String(i + 1).padStart(6)}\t${l.slice(0, READ_LINE_CHARS)}`)
     .join('\n');
   return `${path}\n${shown}\n`;
+}
+
+/**
+ * Files in the scratch copy that hold the answers: the task sets and the published
+ * results. A grep over the copy would find the expected facts there and score a
+ * read of the answer key as a correct answer, so the runner deletes them first.
+ */
+export function answerKeyPaths(files: string[]): string[] {
+  return files.filter((f) => f.startsWith('bench/evals/') || f === 'docs/engine/evals.md');
+}
+
+/**
+ * ripgrep's verdict: 0 matches, 1 no match (a fair miss), anything else a broken
+ * search (bad regex, I/O) that must not be scored as an answer.
+ */
+export function rgFailure(code: number, stderr: string, pattern: string): string | null {
+  if (code === 0 || code === 1) return null;
+  return `rg exited ${code} on ${JSON.stringify(pattern)}: ${stderr.trim().slice(0, 300)}`;
+}
+
+/**
+ * `ulsp explore` exit codes (docs/engine/cli.md): 0 an answer, 1 "nothing found" (a
+ * fair miss); 2 usage, 3 unusable index, 4 internal error are failures of the run.
+ */
+export function exploreFailure(
+  arm: 'ulsp' | 'codegraph',
+  code: number,
+  stderr: string,
+): string | null {
+  const fine = arm === 'ulsp' ? code === 0 || code === 1 : code === 0;
+  return fine ? null : `${arm} explore exited ${code}: ${stderr.trim().slice(0, 300)}`;
 }
 
 export interface ArmResult {

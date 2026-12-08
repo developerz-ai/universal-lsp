@@ -23,9 +23,16 @@ them (kind, name, `path:line`, `#handle`) and the `explore` call that returns th
 source, callers and tests, as non-blocking `additionalContext`. Otherwise it prints
 nothing. The Grep always runs.
 
-- **Fails open.** No index, a malformed event, an unknown tool: one stderr line, exit 0,
-  no stdout. It never exits 2 (Claude Code reads exit 2 as "block this call") and never
-  sets a permission decision.
+- **Fails open, always exit 0.** Nothing to say — not Grep/Glob, no identifier words, no
+  index at or above the searched path, no matching definition — is no output at all. A
+  problem — a malformed or oversized (> 1 MiB) event, an unusable index, a usage error —
+  is one `ulsp hook:` line on stderr and no stdout. It never exits 2 (Claude Code reads
+  exit 2 as "block this call") and never sets a permission decision.
+- **The right index.** The search's own `path` (relative to the event's `cwd`) picks the
+  workspace, else the `cwd`; the nearest indexed directory at or above it wins. Below
+  the workspace root, the suggested call carries `--root`.
+- **Index text is data.** Control bytes in indexed fields (a file name may hold a
+  newline) print as `?`, so a name cannot add a line of its own to the hint.
 - **Fast.** Answers from the last checkpoint without walking the disk. Target p99
   300 ms; measured by `bun run bench/evals/run.ts` (the `hook` column,
   [docs/engine/evals.md](../../docs/engine/evals.md)). The `timeout` in `hooks.json` is a

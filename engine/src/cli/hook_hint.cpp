@@ -120,7 +120,39 @@ std::vector<std::string> pattern_identifiers(std::string_view pattern, PatternKi
     return out;
 }
 
-std::string hint_text(const std::vector<HintMatch>& matches) {
+namespace {
+
+/// Index-derived text (a path may hold any byte but `/` and NUL) with control
+/// bytes replaced, so a file name cannot start a line of its own in the hint.
+std::string printable(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) {
+        const auto b = static_cast<unsigned char>(c);
+        if (b < 0x20 || b == 0x7f) {
+            c = '?';
+        }
+    }
+    return out;
+}
+
+/// `root` as one shell word: bare when it is plain, else single-quoted.
+std::string shell_word(std::string_view root) {
+    const bool plain = std::all_of(root.begin(), root.end(), [](char c) {
+        return word_byte(c) || c == '/' || c == '.' || c == '-';
+    });
+    if (plain && !root.empty()) {
+        return std::string(root);
+    }
+    std::string out = "'";
+    for (const char c : root) {
+        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    return out + "'";
+}
+
+} // namespace
+
+std::string hint_text(const std::vector<HintMatch>& matches, std::string_view root) {
     std::string words;
     std::vector<std::string> lines;
     for (const auto& m : matches) {
@@ -130,8 +162,8 @@ std::string hint_text(const std::vector<HintMatch>& matches) {
         words += (words.empty() ? "" : " ") + m.word;
         lines.push_back("ulsp index: `" + m.word + "` is defined at\n");
         for (const auto& s : m.symbols) {
-            lines.push_back("  " + s.kind + " " + s.name + "  " + s.location + "  " + s.handle +
-                            "\n");
+            lines.push_back("  " + printable(s.kind) + " " + printable(s.name) + "  " +
+                            printable(s.location) + "  " + printable(s.handle) + "\n");
         }
         if (m.total > m.symbols.size()) {
             lines.push_back("  (+" + std::to_string(m.total - m.symbols.size()) + " more)\n");
@@ -140,7 +172,11 @@ std::string hint_text(const std::vector<HintMatch>& matches) {
     if (lines.empty()) {
         return {};
     }
-    const std::string call = "`ulsp explore " + words +
+    // The quoted word is what takes room: quoting can quadruple a root (`'` → `'\''`).
+    const std::string quoted = root.empty() ? std::string() : shell_word(root);
+    const std::string at =
+        quoted.empty() || quoted.size() > max_root_in_hint ? std::string() : " --root " + quoted;
+    const std::string call = "`ulsp explore " + words + at +
                              "` (MCP tool `explore`) returns these definitions with their "
                              "source, callers and tests in one call.\n";
     std::string out;

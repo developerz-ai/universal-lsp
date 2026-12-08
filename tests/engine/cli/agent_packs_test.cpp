@@ -5,6 +5,7 @@
 #include "cli_fixture.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/watch/null_watcher.hpp"
+#include "workspace/toml_lite.hpp"
 
 #include <regex>
 #include <set>
@@ -14,8 +15,8 @@ namespace {
 
 /// Backticked bare words in the packs that are argument names or other
 /// programs, not ulsp tools or verbs.
-const std::set<std::string> not_ulsp_names{"apply",   "def",   "diff", "function", "ulsp",
-                                           "handles", "query", "rg",   "timeout"};
+const std::set<std::string> not_ulsp_names{"apply", "cwd",     "def",   "diff", "function",
+                                           "ulsp",  "handles", "query", "rg",   "timeout"};
 
 class AgentPacks : public CliFixture {
 protected:
@@ -69,7 +70,8 @@ TEST_F(AgentPacks, EveryNamedToolAndVerbExists) {
     const std::regex ticked("`([^`\n]+)`");
     const std::regex mcp_name(R"(mcp__ulsp__([A-Za-z0-9_]+))");
     const std::regex bare("^[a-z]+(_[a-z]+)*$");
-    const std::regex command(R"(^ulsp (\S+))");
+    // Every `ulsp <verb>` in a span, pipeline stages included.
+    const std::regex command(R"((?:^|[|;&(]\s*)ulsp ([A-Za-z-]+))");
     std::size_t checked = 0;
     for (const auto& file : files()) {
         const std::string text = slurp(file);
@@ -80,11 +82,16 @@ TEST_F(AgentPacks, EveryNamedToolAndVerbExists) {
         for (auto it = std::sregex_iterator(text.begin(), text.end(), ticked);
              it != std::sregex_iterator(); ++it) {
             const std::string word = (*it)[1];
-            std::smatch m;
-            if (std::regex_search(word, m, command)) {
-                ++checked;
-                EXPECT_TRUE(verbs.contains(m[1])) << file << ": no CLI verb in `" << word << "`";
-            } else if (std::regex_match(word, bare) && !not_ulsp_names.contains(word)) {
+            bool invocation = false;
+            for (auto c = std::sregex_iterator(word.begin(), word.end(), command);
+                 c != std::sregex_iterator(); ++c, ++checked) {
+                invocation = true;
+                EXPECT_TRUE(verbs.contains((*c)[1])) << file << ": no CLI verb in `" << word << "`";
+            }
+            if (invocation) {
+                continue;
+            }
+            if (std::regex_match(word, bare) && !not_ulsp_names.contains(word)) {
                 ++checked;
                 EXPECT_TRUE(tools.contains(word) || verbs.contains(word))
                     << file << ": `" << word << "` is neither a tool nor a verb (if it is an "
@@ -118,10 +125,18 @@ TEST_F(AgentPacks, McpServerEntriesRunTheRunner) {
         args.emplace_back(a.as_string());
     }
     EXPECT_EQ(args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));
-    const std::string codex = slurp(packs() / "codex/config.toml");
-    EXPECT_NE(codex.find("[mcp_servers.ulsp]\ncommand = \"ulsp\"\n"
-                         "args = [\"serve\", \"--mcp\", \"--no-daemon\"]\n"),
-              std::string::npos);
+    // A strict parse: a duplicate table or key is an error, not a pass.
+    const auto codex =
+        workspace::toml::parse(slurp(packs() / "codex/config.toml"), "codex/config.toml");
+    EXPECT_EQ(codex.size(), 2U); // the root table and [mcp_servers.ulsp]
+    const auto table = codex.find("mcp_servers.ulsp");
+    ASSERT_NE(table, codex.end());
+    EXPECT_EQ(table->second.entries.size(), 2U);
+    const auto* command = table->second.find("command");
+    const auto* codex_args = table->second.find("args");
+    ASSERT_TRUE(command != nullptr && codex_args != nullptr);
+    EXPECT_EQ(std::get<std::string>(command->value), "ulsp");
+    EXPECT_EQ(std::get<std::vector<std::string>>(codex_args->value), args);
 }
 
 } // namespace

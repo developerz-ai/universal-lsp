@@ -15,7 +15,7 @@
 #include "engine/index/queries.hpp"
 
 #include <exception>
-#include <iterator>
+#include <istream>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -24,6 +24,8 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t symbols_per_word = 3;
+/// Claude Code's events are a few KiB; anything near this is not one.
+constexpr std::size_t max_event_bytes = std::size_t{1} << 20;
 
 /// The nearest directory at or above `dir` with an index (its own, or a
 /// worktree's base); nullopt when there is none.
@@ -62,8 +64,13 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
     if (words.empty()) {
         return {};
     }
+    // Where the search runs: the tool's own `path` (relative to the event's
+    // cwd), else that cwd — another checkout has another index.
     const std::string cwd = optional_string(root.field("cwd"));
-    const auto workspace = indexed_root(cwd.empty() ? env.cwd : fs::path(cwd), env.cache);
+    const fs::path base = cwd.empty() ? env.cwd : fs::path(cwd);
+    const std::string path = optional_string(tool_input.field("path"));
+    const fs::path at = path.empty() ? base : base / path; // an absolute path replaces base
+    const auto workspace = indexed_root(at, env.cache);
     if (!workspace) {
         return {};
     }
@@ -82,7 +89,10 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
         }
         matches.push_back(std::move(m));
     }
-    const std::string text = hint_text(matches);
+    // A bare `ulsp explore` runs at the shell's cwd: name the root when that is not it.
+    std::error_code ec;
+    const bool from_root = fs::weakly_canonical(base, ec) == *workspace;
+    const std::string text = hint_text(matches, from_root ? std::string() : workspace->string());
     return text.empty() ? std::string() : hook_output(text);
 }
 
@@ -95,8 +105,14 @@ Exit run_hook(std::span<const std::string_view> args, const CliEnv& env) {
                        "event on stdin); the tool call proceeds without a hint\n";
             return Exit::ok;
         }
-        const std::string input{std::istreambuf_iterator<char>(env.in),
-                                std::istreambuf_iterator<char>()};
+        std::string input(max_event_bytes + 1, '\0');
+        env.in.read(input.data(), static_cast<std::streamsize>(input.size()));
+        input.resize(static_cast<std::size_t>(env.in.gcount()));
+        if (input.size() > max_event_bytes) {
+            env.err << "ulsp hook: the event on stdin is over " << max_event_bytes
+                    << " bytes, not a hook event; the tool call proceeds without a hint\n";
+            return Exit::ok;
+        }
         env.out << pre_tool_use(input, env);
     } catch (const std::exception& e) {
         env.err << "ulsp hook: " << e.what() << " (the tool call proceeds without a hint)\n";

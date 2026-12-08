@@ -5,10 +5,14 @@ import { join } from 'node:path';
 import { REPO_ROOT } from '../lib/paths.ts';
 import {
   type ArmResult,
+  answerKeyPaths,
+  exploreFailure,
   filesToRead,
   grepEvent,
   missingFacts,
+  READ_LINE_CHARS,
   readView,
+  rgFailure,
   summarize,
   type TaskSet,
   tokens,
@@ -78,6 +82,28 @@ describe('the grep-read agent', () => {
   it('sees what Read shows: numbered lines, capped', () => {
     expect(readView('a.ts', 'one\ntwo\n')).toBe('a.ts\n     1\tone\n     2\ttwo\n');
     expect(readView('a.ts', 'x\ny\nz', 2)).toBe('a.ts\n     1\tx\n     2\ty\n');
+    const long = readView('a.ts', 'y'.repeat(READ_LINE_CHARS + 50));
+    expect(long).toBe(`a.ts\n     1\t${'y'.repeat(READ_LINE_CHARS)}\n`);
+  });
+  it('never searches the answer key', () => {
+    expect(
+      answerKeyPaths([
+        'bench/evals/tasks/self.json',
+        'bench/evals/run.ts',
+        'docs/engine/evals.md',
+        'docs/engine/mcp.md',
+        'engine/src/a.cpp',
+      ]),
+    ).toEqual(['bench/evals/tasks/self.json', 'bench/evals/run.ts', 'docs/engine/evals.md']);
+  });
+  it('a broken search or explore is a failure, a no-match is a miss', () => {
+    expect(rgFailure(0, '', 'x')).toBeNull();
+    expect(rgFailure(1, '', 'x')).toBeNull();
+    expect(rgFailure(2, 'regex parse error', '(a)\\1')).toContain('regex parse error');
+    expect(exploreFailure('ulsp', 0, '')).toBeNull();
+    expect(exploreFailure('ulsp', 1, '')).toBeNull();
+    expect(exploreFailure('ulsp', 3, 'no index')).toContain('exited 3: no index');
+    expect(exploreFailure('codegraph', 1, 'boom')).toContain('codegraph explore exited 1');
   });
 });
 

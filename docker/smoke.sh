@@ -29,6 +29,10 @@ trap 'rm -rf "$fixture"' EXIT
 chmod 755 "$fixture"
 printf 'def greet(name):\n    return "hello " + name\n' >"$fixture/hello.py"
 
+# Create the index for /work workspace prerequisite
+# The smoke test mounts /work:ro and expects an index; run init first.
+docker run --rm -i --network none -v "$fixture:/work" -w /work "$image" init /work
+
 requests=$(
   cat <<'JSON'
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}

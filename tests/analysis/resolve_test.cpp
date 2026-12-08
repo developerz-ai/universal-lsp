@@ -131,6 +131,18 @@ TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
     EXPECT_EQ(candidates, 5);
 }
 
+// A file that imported one stem twice and now imports it once still depends
+// on that stem: when the file it names appears, the importer re-resolves.
+TEST(Resolve, DroppingADuplicateImportKeepsTheStemsDependent) {
+    CodeGraph g;
+    test::load(g, {{"a.py", "import b\nimport b\n"}});
+    test::feed(g, "a.py", "import b\n");
+    g.settle();
+    test::feed(g, "b.py", "def x():\n    return 1\n");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "a.py -imports[resolved]-> b.py")) << test::reference_edges(g);
+}
+
 // Provenance and the candidate count travel in an edge's tag: a property
 // record per edge cost the cache more than the topology (32 B each, plus its
 // key string), and the committer's heap a property column.

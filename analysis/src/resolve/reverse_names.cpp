@@ -49,8 +49,11 @@ void ReverseNames::update_stems(FileId file, std::span<const std::string> before
     // shift it once per file.
     std::vector<std::string_view> was(before.begin(), before.end());
     std::vector<std::string_view> now(after.begin(), after.end());
-    std::ranges::sort(was);
-    std::ranges::sort(now);
+    for (auto* stems : {&was, &now}) { // a file may import one stem twice: a set, not a multiset
+        std::ranges::sort(*stems);
+        const auto dup = std::ranges::unique(*stems);
+        stems->erase(dup.begin(), dup.end());
+    }
     std::vector<std::string_view> gone;
     std::vector<std::string_view> added;
     std::ranges::set_difference(was, now, std::back_inserter(gone));

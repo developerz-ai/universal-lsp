@@ -139,7 +139,7 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
 
     {
         auto session = mcp(repo("a"));
-        EXPECT_EQ(field(session.client->tool("settle"), "settled"), "true");
+        EXPECT_TRUE(test::settled(session.client->settle()));
         EXPECT_NE(session.client->tool("search", R"({"query":"alphaFn7"})").find("alphaFn7"),
                   std::string::npos);
         const std::string busy = stats();
@@ -172,7 +172,7 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
     }
     {
         auto session = mcp(poly);
-        EXPECT_EQ(field(session.client->tool("settle"), "settled"), "true");
+        EXPECT_TRUE(test::settled(session.client->settle()));
         session.process->close_input();
         EXPECT_EQ(session.process->wait(), 0);
     }

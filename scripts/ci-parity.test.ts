@@ -26,6 +26,7 @@ interface Step {
   with?: Record<string, unknown>;
 }
 interface Job {
+  'runs-on'?: string;
   needs?: string | string[];
   if?: string;
   steps: Step[];
@@ -64,7 +65,18 @@ describe('CI parity', () => {
     // a repo's required check goes absent rather than red.
     const runners = [...ci.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
     expect(runners.length).toBeGreaterThan(0);
-    expect([...new Set(runners)]).toEqual(['ubuntu-latest']);
+    expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
+    // One job leaves Linux, on purpose: graph-lite on the release's own macOS
+    // and Windows labels (release.yml `native`), so a label change is made in both.
+    const offLinux = Object.entries(ciJobs).filter(([, job]) => job['runs-on'] !== 'ubuntu-latest');
+    expect(offLinux.map(([id]) => id)).toEqual(['portability']);
+    expect(ciJobs.portability?.['runs-on']).toBe('$' + '{{ matrix.runner }}');
+    expect(ciJobs.portability?.strategy?.matrix.runner).toEqual(['macos-15', 'windows-2025']);
+    const cells = (jobsOf(release).native?.strategy?.matrix.include ?? []) as Array<{
+      runner: string;
+    }>;
+    const releaseRunners = cells.map((cell) => cell.runner);
+    for (const runner of ['macos-15', 'windows-2025']) expect(releaseRunners).toContain(runner);
   });
 
   it('every CI job carries a timeout — a hung job holds the merge and teaches nothing', () => {
@@ -399,7 +411,13 @@ const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()
 describe('nightly QA parity', () => {
   it('runs on the pinned runner, with a timeout on every job', () => {
     const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
-    expect([...new Set(runners)]).toEqual(['ubuntu-latest']);
+    expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
+    // Only the release-build job leaves Linux; release-parity.test.ts holds its
+    // matrix equal to release.yml's.
+    const offLinux = Object.entries(jobsOf(nightly))
+      .filter(([, job]) => job['runs-on'] !== 'ubuntu-latest')
+      .map(([id]) => id);
+    expect(offLinux).toEqual(['native']);
     const jobs = [...nightlyJobs.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)];
     expect(jobs.length).toBeGreaterThan(0);
     expect([...nightlyJobs.matchAll(/^ {4}timeout-minutes:/gm)].length).toBe(jobs.length);

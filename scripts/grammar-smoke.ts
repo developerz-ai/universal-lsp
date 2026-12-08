@@ -14,7 +14,7 @@
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -35,7 +35,10 @@ interface Envelope {
 }
 
 const binary = process.argv[2] ?? 'build/release/ulsp';
-if (!(await Bun.file(join(REPO_ROOT, binary)).exists())) {
+// Absolute, so the spawn finds it whatever the platform's lookup rules for a
+// relative path with a separator (native-build.ts passes build/…/ulsp.exe).
+const executable = resolve(REPO_ROOT, binary);
+if (!(await Bun.file(executable).exists())) {
   fail(`${binary} not found — build it first: cmake --build --preset release`);
   process.exit(2);
 }
@@ -43,7 +46,7 @@ if (!(await Bun.file(join(REPO_ROOT, binary)).exists())) {
 // A private cache: the smoke must neither read a stale index nor leave one behind.
 const cache = mkdtempSync(join(tmpdir(), 'ulsp-grammar-smoke-'));
 try {
-  const res = await run([binary, 'init', SAMPLES, '--no-marker', '--json'], REPO_ROOT, {
+  const res = await run([executable, 'init', SAMPLES, '--no-marker', '--json'], REPO_ROOT, {
     ...process.env,
     XDG_CACHE_HOME: cache,
   });

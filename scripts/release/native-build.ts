@@ -1,0 +1,232 @@
+#!/usr/bin/env bun
+/**
+ * The macOS and Windows release build, defined once. release.yml's `native` job
+ * runs it to ship; nightly.yml's `native` job runs it, unchanged, so a
+ * portability break shows up the morning after it merges rather than at a tag.
+ * scripts/release-parity.test.ts holds the two jobs equal.
+ *
+ *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
+ *   bun run scripts/release/native-build.ts --graph-lite
+ *
+ * `--target` configures and builds the `release-static` preset, stages the
+ * binary and its symbols (macOS: a .dSYM, then strip and ad-hoc re-sign), and
+ * smokes it: `ulsp --version`, then every plugin sample (scripts/grammar-smoke.ts).
+ * Under Actions it exports BINARY and DEBUG through $GITHUB_ENV for packaging.
+ *
+ * `--graph-lite` builds graph-lite standalone with the same toolchain: the PR
+ * lane's cheap portability check (ci.yml `portability`).
+ *
+ * WINDOWS TOOLCHAIN: the clang that ships inside the Visual Studio install the
+ * build links against, never a separately installed LLVM. The MSVC STL refuses a
+ * clang older than the one it was released with (STL1000), so a runner image
+ * that upgrades Visual Studio ahead of its standalone LLVM breaks every build;
+ * the bundled clang moves with its own STL by construction. vcvars64 supplies the
+ * SDK and runtime library paths; the bundled LLVM bin goes first on PATH so the
+ * linker (lld), archiver and resource compiler are that same release.
+ */
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFile, cp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+import { run } from '../lib/cmd.ts';
+import { REPO_ROOT } from '../lib/git.ts';
+import { fail, ok, step } from '../lib/log.ts';
+
+export const NATIVE_TARGETS = ['darwin-arm64', 'darwin-x64', 'windows-x64'] as const;
+export type NativeTarget = (typeof NATIVE_TARGETS)[number];
+
+/** The host each target must be built on: these are native builds, not cross-compiles. */
+const HOST: Record<NativeTarget, { platform: NodeJS.Platform; arch: string }> = {
+  'darwin-arm64': { platform: 'darwin', arch: 'arm64' },
+  'darwin-x64': { platform: 'darwin', arch: 'x64' },
+  'windows-x64': { platform: 'win32', arch: 'x64' },
+};
+
+/** Visual Studio components the Windows build needs: the MSVC toolset and its bundled clang. */
+export const VS_COMPONENTS = [
+  'Microsoft.VisualStudio.Component.VC.Tools.x86.x64',
+  'Microsoft.VisualStudio.Component.VC.Llvm.Clang',
+];
+
+export type Mode = { kind: 'target'; target: NativeTarget } | { kind: 'graph-lite' };
+
+export function parseArgs(argv: string[]): Mode {
+  if (argv.length === 1 && argv[0] === '--graph-lite') return { kind: 'graph-lite' };
+  if (argv.length === 2 && argv[0] === '--target') {
+    const target = argv[1] as NativeTarget;
+    if (NATIVE_TARGETS.includes(target)) return { kind: 'target', target };
+    throw new Error(`--target '${argv[1]}': expected one of ${NATIVE_TARGETS.join(', ')}`);
+  }
+  throw new Error(
+    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite (got: ${argv.join(' ') || 'nothing'})`,
+  );
+}
+
+/** Why `target` cannot be built here, or undefined when this host builds it. */
+export function hostProblem(
+  target: NativeTarget,
+  platform: NodeJS.Platform,
+  arch: string,
+): string | undefined {
+  const want = HOST[target];
+  if (want.platform === platform && want.arch === arch) return undefined;
+  return `${target} builds natively on ${want.platform}/${want.arch}; this host is ${platform}/${arch}`;
+}
+
+/**
+ * The environment `set` prints after vcvars64, as a map. cmd also lists its
+ * per-drive working directories as `=C:=C:\…`; those are not variables and are
+ * dropped.
+ */
+export function parseSetOutput(text: string): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const m = /^([^=]+)=(.*)$/.exec(line);
+    if (m) env[m[1] as string] = m[2] as string;
+  }
+  return env;
+}
+
+/** `dir` first on the search path. Windows names it `Path`; the key is matched case-insensitively. */
+export function prependPath(env: Record<string, string>, dir: string): Record<string, string> {
+  const key = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+  const rest = env[key];
+  return { ...env, [key]: rest ? `${dir};${rest}` : dir };
+}
+
+async function capture(argv: string[], env?: Record<string, string | undefined>) {
+  const res = await run(argv, REPO_ROOT, env);
+  if (res.code !== 0) {
+    throw new Error(`\`${argv.join(' ')}\` exited ${res.code}:\n${res.stderr}${res.stdout}`);
+  }
+  return res.stdout;
+}
+
+/** Streams output: a build log is read in the job, not after it. */
+async function stream(argv: string[], env: Record<string, string | undefined>): Promise<void> {
+  step(argv.join(' '));
+  const proc = Bun.spawn(argv, { cwd: REPO_ROOT, env, stdout: 'inherit', stderr: 'inherit' });
+  const code = await proc.exited;
+  if (code !== 0) throw new Error(`\`${argv.join(' ')}\` exited ${code}`);
+}
+
+/** vcvars64's environment with Visual Studio's own clang as CC/CXX. */
+async function windowsToolchain(): Promise<Record<string, string>> {
+  const vswhere = join(
+    process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)',
+    'Microsoft Visual Studio\\Installer\\vswhere.exe',
+  );
+  if (!existsSync(vswhere)) throw new Error(`${vswhere} not found: no Visual Studio installer`);
+  const requires = VS_COMPONENTS.flatMap((c) => ['-requires', c]);
+  const root = (
+    await capture([
+      vswhere,
+      '-latest',
+      '-products',
+      '*',
+      ...requires,
+      '-property',
+      'installationPath',
+    ])
+  ).trim();
+  if (!root) {
+    throw new Error(
+      `vswhere found no Visual Studio with ${VS_COMPONENTS.join(' + ')}. ` +
+        'Install "C++ Clang tools for Windows" in the Visual Studio Installer.',
+    );
+  }
+
+  // A batch file, not `cmd /c "…"`: cmd's quote stripping mangles a quoted path
+  // followed by more arguments.
+  const dir = mkdtempSync(join(tmpdir(), 'ulsp-vcvars-'));
+  try {
+    const bat = join(dir, 'env.bat');
+    const vcvars = join(root, 'VC\\Auxiliary\\Build\\vcvars64.bat');
+    await Bun.write(bat, `@call "${vcvars}" >nul || exit /b 1\r\n@set\r\n`);
+    const env = parseSetOutput(await capture(['cmd.exe', '/d', '/c', bat]));
+    const llvm = join(root, 'VC\\Tools\\Llvm\\x64\\bin');
+    const clang = join(llvm, 'clang.exe');
+    if (!existsSync(clang)) throw new Error(`${clang} not found under ${root}`);
+    const version = (await capture([clang, '--version'])).split(/\r?\n/)[0];
+    ok(`Visual Studio ${root}; ${version}`);
+    return { ...prependPath(env, llvm), CC: clang, CXX: join(llvm, 'clang++.exe') };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+async function toolchain(): Promise<Record<string, string | undefined>> {
+  if (process.platform === 'win32') return windowsToolchain();
+  if ((await run(['sh', '-c', 'command -v ninja'])).code !== 0) {
+    throw new Error('ninja not on PATH — install it first (macOS: brew install ninja)');
+  }
+  return { ...process.env };
+}
+
+interface Staged {
+  binary: string;
+  debug: string;
+}
+
+async function stage(target: NativeTarget, env: Record<string, string | undefined>) {
+  const built = 'build/release-static';
+  if (target === 'windows-x64') {
+    return { binary: `${built}/ulsp.exe`, debug: `${built}/ulsp.pdb` } satisfies Staged;
+  }
+  // Symbols into a .dSYM bundle, then strip. Stripping invalidates the linker's
+  // ad-hoc signature, and arm64 macOS refuses to run an unsigned binary.
+  mkdirSync(join(REPO_ROOT, 'out'), { recursive: true });
+  await cp(join(REPO_ROOT, built, 'ulsp'), join(REPO_ROOT, 'out/ulsp'));
+  // dsymutil only warns when it finds no debug map (an LTO link that kept no
+  // objects): the symbols artifact would ship empty, so that is a failure here.
+  const dsym = await run(['dsymutil', `${built}/ulsp`, '-o', 'out/ulsp.dSYM'], REPO_ROOT, env);
+  process.stderr.write(dsym.stderr);
+  if (dsym.code !== 0 || /no debug symbols/.test(dsym.stderr + dsym.stdout)) {
+    throw new Error(`dsymutil found no debug symbols in ${built}/ulsp (exit ${dsym.code})`);
+  }
+  // -x: local symbols only. A bare strip made the binary abort (SIGABRT) on
+  // `--version`: it also drops the exported weak operator new/delete that dyld
+  // coalesces across the process, splitting the heap between libc++ (system
+  // malloc) and this binary (mimalloc).
+  await stream(['strip', '-x', 'out/ulsp'], env);
+  await stream(['codesign', '--force', '--sign', '-', 'out/ulsp'], env);
+  return { binary: 'out/ulsp', debug: 'out/ulsp.dSYM' } satisfies Staged;
+}
+
+async function buildTarget(target: NativeTarget): Promise<void> {
+  const problem = hostProblem(target, process.platform, process.arch);
+  if (problem) throw new Error(problem);
+  const env = await toolchain();
+  await stream(['cmake', '--preset', 'release-static'], env);
+  await stream(['cmake', '--build', '--preset', 'release-static'], env);
+  const staged = await stage(target, env);
+
+  await stream([resolve(REPO_ROOT, staged.binary), '--version'], env);
+  await stream(['bun', 'run', 'scripts/grammar-smoke.ts', staged.binary], env);
+
+  const exported = process.env.GITHUB_ENV;
+  if (exported) await appendFile(exported, `BINARY=${staged.binary}\nDEBUG=${staged.debug}\n`);
+  ok(`${target}: ${staged.binary} built and smoked`);
+}
+
+async function buildGraphLite(): Promise<void> {
+  const env = await toolchain();
+  const dir = 'build/graph-lite-standalone';
+  await stream(
+    ['cmake', '-S', 'graph-lite', '-B', dir, '-G', 'Ninja', '-DCMAKE_BUILD_TYPE=Release'],
+    env,
+  );
+  await stream(['cmake', '--build', dir], env);
+  ok(`graph-lite standalone builds on ${process.platform}/${process.arch}`);
+}
+
+if (import.meta.main) {
+  try {
+    const mode = parseArgs(process.argv.slice(2));
+    await (mode.kind === 'target' ? buildTarget(mode.target) : buildGraphLite());
+  } catch (err) {
+    fail(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
+}

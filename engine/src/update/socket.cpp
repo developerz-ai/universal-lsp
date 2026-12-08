@@ -48,7 +48,8 @@ void close_native(std::intptr_t handle) {
 
 bool set_nonblocking(Native s, bool on) {
     u_long mode = on ? 1 : 0;
-    return ::ioctlsocket(s, FIONBIO, &mode) == 0;
+    // FIONBIO is an unsigned long bit pattern; ioctlsocket takes it as a long.
+    return ::ioctlsocket(s, static_cast<long>(FIONBIO), &mode) == 0;
 }
 
 bool in_progress(int code) {

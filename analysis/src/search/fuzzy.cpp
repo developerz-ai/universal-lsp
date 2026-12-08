@@ -60,7 +60,7 @@ Word shape(std::string_view name) {
 
 // Optimal-string-alignment distance, i.e. Damerau-Levenshtein with adjacent
 // transpositions.
-std::size_t distance(std::string_view a, std::string_view b) {
+std::size_t edit_distance(std::string_view a, std::string_view b) {
     a = a.substr(0, kMaxName);
     b = b.substr(0, kMaxName);
     std::array<std::size_t, kMaxName + 1> prev2{};
@@ -147,11 +147,11 @@ std::optional<float> typo_match(std::string_view pattern, std::string_view name)
         return std::nullopt;
     }
     const std::size_t allowed = p.size() >= 8 ? 2 : 1;
-    std::size_t best = distance(p, w);
+    std::size_t best = edit_distance(p, w);
     // A typo inside the leading part of a longer name: `parseConfg` -> parseConfigFile.
     for (const auto len : {p.size() - 1, p.size(), p.size() + 1}) {
         if (len < w.size()) {
-            best = std::min(best, distance(p, std::string_view(w).substr(0, len)));
+            best = std::min(best, edit_distance(p, std::string_view(w).substr(0, len)));
         }
     }
     if (best > allowed) {

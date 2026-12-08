@@ -34,6 +34,7 @@ option(ULSP_BUILD_FUZZ  "Build the libFuzzer targets (clang only; tests/analysis
 
 include(BuildSpeed)
 include(ReleaseStatic)
+include(StdLibrary)
 include(CompilerWarnings)
 include(Sanitizers)
 include(ThirdParty)

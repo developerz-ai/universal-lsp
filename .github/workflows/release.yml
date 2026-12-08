@@ -35,8 +35,9 @@ env:
   CPM_SOURCE_CACHE: ~/.cache/CPM
 
 # RUNNERS: ubuntu-latest for everything except the builds that need the target's
-# own OS or CPU. A release runs on a tag only, so the macOS and Windows minutes
-# are paid per release, never per PR. The label set is pinned by
+# own OS or CPU. The macOS and Windows minutes are paid per release, per night
+# (nightly.yml rehearses `native`) and by ci.yml's graph-lite portability cells
+# — never for the engine build on a PR. The label set is pinned by
 # scripts/release-parity.test.ts; docs/engine/releasing.md is the runbook.
 
 jobs:
@@ -146,7 +147,7 @@ jobs:
     needs: verify
     if: startsWith(github.ref_name, 'v')
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -165,39 +166,19 @@ jobs:
         with:
           bun-version-file: .bun-version
 
-      - name: Build (macOS)
-        if: runner.os == 'macOS'
+      # The whole build, defined once in scripts/release/native-build.ts and run
+      # unchanged by nightly.yml's `native` job, so a portability break is a red
+      # nightly, not a failed release. Builds, stages symbols, smokes the binary
+      # and exports BINARY and DEBUG. Windows builds with the clang bundled in
+      # Visual Studio: the MSVC STL refuses an older standalone LLVM (STL1000).
+      - name: Build and smoke
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
-          command -v ninja >/dev/null || brew install ninja
-          cmake --preset release-static
-          cmake --build --preset release-static
-          # Symbols into a .dSYM bundle, then strip. Stripping invalidates the
-          # linker's ad-hoc signature, and arm64 macOS refuses an unsigned binary.
-          mkdir out
-          cp build/release-static/ulsp out/ulsp
-          dsymutil build/release-static/ulsp -o out/ulsp.dSYM
-          strip out/ulsp
-          codesign --force --sign - out/ulsp
-          echo "BINARY=out/ulsp" >> "$GITHUB_ENV"
-          echo "DEBUG=out/ulsp.dSYM" >> "$GITHUB_ENV"
-
-      # clang, not cl: the build's warning and optimisation flags are GCC-style.
-      # vcvars64 puts the Windows SDK and the MSVC runtime libraries on the path.
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        shell: cmd
-        env:
-          CC: clang
-          CXX: clang++
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSROOT=%%i"
-          if not defined VSROOT (echo error: vswhere found no Visual Studio installation& exit /b 1)
-          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
-          cmake --preset release-static || exit /b 1
-          cmake --build --preset release-static || exit /b 1
-          echo BINARY=build/release-static/ulsp.exe>> "%GITHUB_ENV%"
-          echo DEBUG=build/release-static/ulsp.pdb>> "%GITHUB_ENV%"
+          if [ "$RUNNER_OS" = macOS ]; then command -v ninja >/dev/null || brew install ninja; fi
+          bun run scripts/release/native-build.ts --target "$TARGET"
 
       - name: Binary matches the tag
         shell: bash

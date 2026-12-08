@@ -1,0 +1,64 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  hostProblem,
+  NATIVE_TARGETS,
+  parseArgs,
+  parseSetOutput,
+  prependPath,
+  VS_COMPONENTS,
+} from './native-build.ts';
+import { TARGETS } from './package.ts';
+
+describe('native release build', () => {
+  it('builds exactly the packager targets that are not Linux', () => {
+    expect([...NATIVE_TARGETS].sort()).toEqual(
+      TARGETS.filter((t) => !t.startsWith('linux-')).sort(),
+    );
+  });
+
+  it('takes one target or --graph-lite, and refuses anything else by name', () => {
+    expect(parseArgs(['--target', 'darwin-arm64'])).toEqual({
+      kind: 'target',
+      target: 'darwin-arm64',
+    });
+    expect(parseArgs(['--graph-lite'])).toEqual({ kind: 'graph-lite' });
+    expect(() => parseArgs(['--target', 'linux-x64'])).toThrow(/'linux-x64': expected one of/);
+    expect(() => parseArgs([])).toThrow(/got: nothing/);
+    expect(() => parseArgs(['--target'])).toThrow(/usage/);
+    expect(() => parseArgs(['--graph-lite', '--target', 'darwin-x64'])).toThrow(/usage/);
+  });
+
+  it('builds a target only on its own OS and CPU: these are not cross-compiles', () => {
+    expect(hostProblem('darwin-arm64', 'darwin', 'arm64')).toBeUndefined();
+    expect(hostProblem('darwin-x64', 'darwin', 'x64')).toBeUndefined();
+    expect(hostProblem('windows-x64', 'win32', 'x64')).toBeUndefined();
+    // Rosetta or a mislabelled runner would ship the wrong architecture under the right name.
+    expect(hostProblem('darwin-x64', 'darwin', 'arm64')).toBe(
+      'darwin-x64 builds natively on darwin/x64; this host is darwin/arm64',
+    );
+    expect(hostProblem('windows-x64', 'linux', 'x64')).toContain('this host is linux/x64');
+  });
+
+  it("reads vcvars64's environment from `set`, without cmd's drive pseudo-variables", () => {
+    const out =
+      '=C:=C:\\work\r\nPath=C:\\VS\\bin;C:\\Windows\r\nINCLUDE=C:\\VS\\include\r\nEMPTY=\r\n';
+    expect(parseSetOutput(out)).toEqual({
+      Path: 'C:\\VS\\bin;C:\\Windows',
+      INCLUDE: 'C:\\VS\\include',
+      EMPTY: '',
+    });
+  });
+
+  it("puts Visual Studio's LLVM first on the path, under the key Windows already uses", () => {
+    // Two keys differing only in case would leave which PATH wins to the spawner.
+    expect(prependPath({ Path: 'C:\\Windows', X: '1' }, 'C:\\VS\\Llvm\\x64\\bin')).toEqual({
+      Path: 'C:\\VS\\Llvm\\x64\\bin;C:\\Windows',
+      X: '1',
+    });
+    expect(prependPath({}, 'C:\\llvm')).toEqual({ PATH: 'C:\\llvm' });
+  });
+
+  it('requires the Visual Studio clang, so its STL never meets an older standalone LLVM', () => {
+    expect(VS_COMPONENTS).toContain('Microsoft.VisualStudio.Component.VC.Llvm.Clang');
+  });
+});

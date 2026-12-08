@@ -1,6 +1,7 @@
 // The solver on hand-built constraints: the occurs check, the step budget,
 // conflicts degrading to unknown, let-generalization, and order independence.
 #include "analysis/types/solver.hpp"
+#include "engine/core/error.hpp"
 
 #include <gtest/gtest.h>
 
@@ -74,6 +75,31 @@ TEST(TypesSolver, OccursCheckRejectsAnInfiniteTypeWithoutHanging) {
     EXPECT_EQ(solver.errors()[0].kind, ErrorKind::infinite);
     EXPECT_EQ(show(s, solver, t), "unknown");
     EXPECT_FALSE(solver.exhausted());
+}
+
+TEST(TypesStore, AnEmptyRecordAfterOtherTermsHasNoLabelsAndHashConses) {
+    // `{}` consed after a function type: its label range starts past every
+    // label stored so far. Reading it (and hash-consing a second `{}` against
+    // it) must see an empty range, not read out of bounds.
+    TypeStore s;
+    const std::vector<TermId> params{s.prim("number")};
+    (void)s.function(params, s.prim("string"));
+    const auto empty = s.record({}, {});
+    EXPECT_TRUE(s.labels(empty).empty());
+    EXPECT_EQ(s.record({}, {}), empty);
+    const std::vector<Sym> labels{s.intern("n")};
+    const std::vector<TermId> types{s.prim("number")};
+    const auto one = s.record(labels, types);
+    ASSERT_EQ(s.labels(one).size(), 1U);
+    EXPECT_EQ(s.name(s.labels(one)[0]), "n");
+    EXPECT_TRUE(s.labels(s.record({}, {})).empty());
+}
+
+TEST(TypesStore, ARecordWithMoreLabelsThanTypesFailsLoudly) {
+    TypeStore s;
+    const std::vector<Sym> labels{s.intern("a"), s.intern("b")};
+    const std::vector<TermId> types{s.prim("number")};
+    EXPECT_THROW((void)s.record(labels, types), ulsp::core::InvariantError);
 }
 
 TEST(TypesSolver, OccursCheckSeesThroughBoundVariables) {

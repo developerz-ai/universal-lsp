@@ -106,6 +106,16 @@ TEST(TypesInfer, HoverExplainsWithProvenance) {
     EXPECT_EQ(at->why.front().where.line, 1U);
 }
 
+TEST(TypesInfer, TwoEmptyObjectLiteralsAfterAFunctionTypeCheck) {
+    // Hash-consing the second `{}` reads the first one's labels; that range
+    // once started past the label store (engine_lsp_latency_test abort).
+    const std::string text = "function f(x: number): number { return x; }\n"
+                             "const a = {};\n"
+                             "const b = {};\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), test::type_at(in, text, "b ="));
+}
+
 TEST(TypesInfer, DeepNestingDegradesInsteadOfOverflowing) {
     std::string text = "const x = ";
     for (int i = 0; i < 5000; ++i) {

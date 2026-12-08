@@ -1,7 +1,10 @@
 #include "analysis/types/term.hpp"
 
+#include "engine/core/error.hpp"
+
 #include <algorithm>
 #include <numeric>
+#include <string>
 
 namespace ulsp::analysis::types {
 namespace {
@@ -41,8 +44,10 @@ TermId TypeStore::cons(TermKind kind, std::uint32_t name, std::span<const TermId
     const auto id = static_cast<TermId>(terms_.size());
     const auto first = static_cast<std::uint32_t>(args_.size());
     args_.insert(args_.end(), args.begin(), args.end());
-    if (!labels.empty()) {
+    if (kind == TermKind::record) {
         // Labels share the argument index space: labels_[i] names args_[i].
+        // Every record, `{}` included, extends labels_ to its range's end, so
+        // labels(id) never starts past the store.
         labels_.resize(first, 0);
         labels_.insert(labels_.end(), labels.begin(), labels.end());
     }
@@ -64,6 +69,13 @@ std::span<const Sym> TypeStore::labels(TermId id) const {
     const Term& t = terms_[id];
     if (t.kind != TermKind::record) {
         return {};
+    }
+    if (std::uint64_t{t.first} + t.count > labels_.size()) {
+        throw core::InvariantError(
+            "types::TypeStore::labels",
+            "record term " + std::to_string(id) + " spans labels [" + std::to_string(t.first) +
+                ", " + std::to_string(t.first + t.count) + ") of " + std::to_string(labels_.size()),
+            "cons must extend labels_ for every record term");
     }
     return std::span<const Sym>(labels_).subspan(t.first, t.count);
 }
@@ -87,6 +99,12 @@ TermId TypeStore::function(std::span<const TermId> params, TermId result) {
 }
 
 TermId TypeStore::record(std::span<const Sym> labels, std::span<const TermId> types) {
+    if (labels.size() != types.size()) {
+        throw core::InvariantError("types::TypeStore::record",
+                                   std::to_string(labels.size()) + " labels for " +
+                                       std::to_string(types.size()) + " types",
+                                   "pass one type per label");
+    }
     std::vector<std::uint32_t> order(labels.size());
     std::iota(order.begin(), order.end(), 0U);
     // Stable: equal labels keep their source order, and the last of each run

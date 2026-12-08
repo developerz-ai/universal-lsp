@@ -43,7 +43,10 @@ jobs:
   verify:
     name: Verify the tag builds clean
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 70
+    permissions:
+      contents: read
+      checks: read
     steps:
       # First, before checkout: a dispatch accepts any ref, and `github.ref` is
       # the only thing that says which one this is. Every job below reads the
@@ -80,20 +83,16 @@ jobs:
         env:
           REF_NAME: ${{ github.ref_name }}
         run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
-      # clang-format-18, by name: the major scripts/format.ts pins and probes for
-      # first. The bare `clang-format` package is whatever the runner image ships.
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-      # A tag is not exempt from the gate. Releasing an untested tree is how a
-      # broken release becomes permanent — the tag is immutable, the mistake is not.
-      - name: Full gate
+      # The tagged commit is a release PR's squash on main, and ci.yml's push run
+      # already graded it: the required "Aggregate CI" check, ASan included. A tag
+      # is not exempt from that gate, so this waits for its verdict and refuses a
+      # red one. Re-running the whole gate here on one runner outlasted the job's
+      # timeout and proved nothing CI had not (scripts/release/ci-passed.ts).
+      - name: CI passed on the tagged commit
         env:
-          CLANG_FORMAT: clang-format-18
-        run: bin/check
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60
 
   # linux-x64 and linux-arm64: musl, fully static, built by the same Dockerfile
   # that produces the GHCR image — the tarball and the image carry the same build.

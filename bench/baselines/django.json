@@ -1,0 +1,79 @@
+{
+  "corpus": "django",
+  "box": "local estimate (16-core dev box), to be re-pinned from this PR's perf.yml run",
+  "metrics": {
+    "cache_mb": {
+      "value": 32.46,
+      "tolerance": 0.05,
+      "better": "lower"
+    },
+    "cache_ratio": {
+      "value": 0.737,
+      "tolerance": 0.05,
+      "better": "lower"
+    },
+    "cache_growth_mb": {
+      "value": 9.97,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "cold_init_rss_mb": {
+      "value": 390.4,
+      "tolerance": 0.15,
+      "better": "lower"
+    },
+    "warm_search_rss_mb": {
+      "value": 184.5,
+      "tolerance": 0.15,
+      "better": "lower"
+    },
+    "answers_anon_mb": {
+      "value": 37.1,
+      "tolerance": 0.2,
+      "better": "lower"
+    },
+    "live_anon_mb": {
+      "value": 84.6,
+      "tolerance": 0.2,
+      "better": "lower"
+    },
+    "live_anon_mb_per_mloc": {
+      "value": 172.5,
+      "tolerance": 0.2,
+      "better": "lower"
+    },
+    "cold_init_ms": {
+      "value": 1342.5,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "noop_sync_ms": {
+      "value": 34.6,
+      "tolerance": 0.5,
+      "better": "lower",
+      "target": 200
+    },
+    "warm_search_ms": {
+      "value": 53.4,
+      "tolerance": 0.5,
+      "better": "lower",
+      "target": 250
+    },
+    "warm_impact_ms": {
+      "value": 54.8,
+      "tolerance": 0.5,
+      "better": "lower",
+      "target": 250
+    },
+    "edit_sync_ms": {
+      "value": 417.3,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "settle_p50_ms": {
+      "value": 23.42,
+      "tolerance": 0.5,
+      "better": "lower"
+    }
+  }
+}

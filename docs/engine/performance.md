@@ -40,10 +40,15 @@ When you add a bench for a target above, follow
 What runs today:
 
 - **Macro**: `.github/workflows/perf.yml` builds the `perf` preset (`ulsp` +
-  `engine_settle_bench`), runs `bench/index_bench.ts --json` on the pinned corpus and
-  compares with `bench/baselines/<corpus>.json` through `scripts/perf/gate.ts` (per-metric
-  value, tolerance, direction; a regression or a missing metric fails, an improvement past
-  the tolerance asks for a re-pin). On main and nightly; on a PR only when it touches the
+  `engine_settle_bench`), runs `bench/index_bench.ts --json` on the pinned corpora
+  (ripgrep, ~59k LOC; django, ~0.5M LOC) and compares with
+  `bench/baselines/<corpus>.json` through `scripts/perf/gate.ts` (per-metric value,
+  tolerance, direction; a regression or a missing metric fails, an improvement past the
+  tolerance asks for a re-pin). A metric may carry its spec `target` from the table
+  above: past it the gate fails however small the drift (`off target`), so tolerances
+  cannot walk a met target back out of reach. `indexed_kloc` is the lines of the files
+  the index parsed; `live_anon_mb_per_mloc` divides the committer's anonymous RSS by it —
+  the unit of the memory target. On main and nightly; on a PR only when it touches the
   gate itself (`bench/**`, `scripts/perf/**`, the workflow). The JSON and the table are the
   run's artifact and summary.
 - **Deterministic counters**: `engine_memory_test` pins heap bytes per warm-start phase and
@@ -164,7 +169,7 @@ What moved it:
 - **`malloc_trim` after restore and checkpoint** (`core::release_free_heap`), so a
   long-lived process does not keep its transient peak resident (glibc builds).
 
-Still open — the targets this does not reach, and their levers:
+Still open at the time — the next section closes the first two on developerz.ai:
 
 - **Live memory 724 MB vs ≤ 150 MB / 1M LOC.** Facts in heap (210 MB: lazy, per-file
   decode from the mapped segments instead of decoding every file at load), the
@@ -175,3 +180,75 @@ Still open — the targets this does not reach, and their levers:
   rebuilt per change. Small repositories pay fixed overhead (ripgrep: 1.9×).
 - **SEARCH is rewritten per checkpoint** (43 MB here): a delta over the saved postings
   would make it O(change) like the rest.
+
+## Measured: memory and cache targets (2026-12-08)
+
+`perf/memory-cache-targets`. Before = origin/main `221812e`, after = this branch; both
+the `perf` preset (gcc, mimalloc), `bun run bench/index_bench.ts … --runs 5`, same box,
+same hour. Box: 16 cores, shared (load average 12–25): sizes and resident memory are what
+this change is about and are stable; times are a trend. LOC = `indexed_kloc` (lines of
+the files the index parsed).
+
+| Metric                                   | developerz.ai before | after              | django before   | after               | ripgrep before | after              | Target            |
+| ---------------------------------------- | -------------------- | ------------------ | --------------- | ------------------- | -------------- | ------------------ | ----------------- |
+| indexed LOC                              | 4.75 M               | 4.75 M             | 491 k           | 491 k               | 59 k           | 59 k               |                   |
+| source (tracked bytes)                   | 560 MB               | 560 MB             | 44 MB           | 44 MB               | 3.0 MB         | 3.0 MB             |                   |
+| cache size                               | 471 MB (0.84×)       | **225 MB (0.40×)** | 66.9 MB (1.52×) | **32.5 MB (0.74×)** | 5.8 MB (1.92×) | **2.6 MB (0.87×)** | ≤ 0.5× source     |
+| live committer anon RSS                  | 759 MB               | **574 MB**         | 113 MB          | **85 MB**           | 11.1 MB        | 8.9 MB             |                   |
+| … per 1M LOC                             | 160 MB               | **121 MB**         | 231 MB          | **172 MB**          | 189 MB         | 151 MB             | ≤ 150 MB / 1M LOC |
+| answers-only anon RSS                    | 270 MB               | 270 MB             | 37 MB           | 37 MB               | 4.1 MB         | 4.1 MB             |                   |
+| committer restore (background)           | 1.46 s               | **0.78 s**         | 166 ms          | 92 ms               | 16 ms          | 9 ms               |                   |
+| committer peak RSS (settle bench)        | 1.37 GB              | **1.16 GB**        | —               | —                   | —              | —                  |                   |
+| cold `init` peak RSS                     | 2.22 GB              | **1.47 GB**        | 515 MB          | **390 MB**          | 181 MB         | 183 MB             |                   |
+| CLI `sync` after a 1-file edit, peak RSS | 1.45 GB              | **1.11 GB**        | 341 MB          | 303 MB              | 111 MB         | 106 MB             |                   |
+| CLI `sync` after a 1-file edit           | 3.22 s               | 2.20 s             | 520 ms          | 417 ms              | 145 ms         | 116 ms             |                   |
+| cache growth over the edit syncs         | 87 MB                | 54 MB              | 13.3 MB         | 10.0 MB             | 0.77 MB        | 0.62 MB            |                   |
+| single save → settled p50 / p99          | 21 / 160 ms          | 20 / 149 ms        | 23 / 63 ms      | 23 / 54 ms          | 8.2 / 54 ms    | 7.7 / 41 ms        | ≤ 20 / ≤ 100 ms   |
+| daemon at rest after a cold index (anon) | 30.0 MiB             | **6.9 MiB**        | —               | —                   | —              | —                  |                   |
+
+Where the committer's live heap went on developerz.ai (heaptrack, `engine_settle_bench`
+stopped right after going live; 709 MB of heap before):
+
+| Holder                                     | Before                  | After  | Change                                                                                     |
+| ------------------------------------------ | ----------------------- | ------ | ------------------------------------------------------------------------------------------ |
+| materializer per-file edge maps            | 106 MB                  | 0      | a file's edges are the out-edges of its nodes: read from graph-lite when a sync diffs them |
+| graph-lite                                 | 35 MB + 197 MB file map | 88 MB  | one bulk build from the records and RESOLVE instead of a mapped file; no property column   |
+| resolver name tables (by name, exports, …) | 93 MB                   | 39 MB  | sorted (name, row) arrays instead of a hash map of vectors per file                        |
+| resolver reverse index + consulted names   | 53 MB + 13 MB           | 10 MB  | sorted file and name vectors instead of hash sets                                          |
+| facts decoded in heap                      | 225 MB                  | 225 MB | not touched — the remaining lever (below)                                                  |
+
+graph-lite's own fix: a batch that consumed reserved ids kept a buffer of one range per
+consumed id for the graph's life (`IdRanges::without`, 36 MB of address space after the
+bulk build; `graph_lite_store_bounds_test…ARemainingReservationHoldsOnlyItsRanges`).
+
+What moved it:
+
+- **No graph file in the cache** ([cache.md](cache.md)). The graph-lite graph is derived
+  from the records' node ids and RESOLVE, so it is rebuilt in one bulk build (~0.3 s at
+  2M edges) instead of being stored (197 MB on developerz.ai, 40-50% of every cache);
+  META keeps the node end so ids are never reissued. RESOLVE drops the per-edge graph ids.
+- **Provenance and candidate counts in the edge tag** (`analysis/graph/vocabulary.hpp`):
+  graph-lite stored a 32-byte property record plus its key string per edge — 106 MB of
+  the 197 MB graph file and a property column in the committer's heap.
+- **Tighter encodings**: the VIEW's edges 12 → 8 bytes per direction; empty string
+  references one byte; one-line ranges imply their end column; a reference's three flag
+  bytes packed into one; BM25 postings as row gaps; RECORDS' node ids as deltas.
+- **Compiled queries dropped at rest** ([daemon.md](daemon.md)): the 15–30 MiB a daemon
+  kept after a cold index is back to ~7 MiB.
+
+Targets, honestly:
+
+- **≤ 150 MB / 1M LOC live: met on developerz.ai (121), not on django (172) nor ripgrep
+  (151, where the process's fixed few MB dominate).** What remains above it is the facts
+  decoded into the heap at load (≈ 55 MB / 1M LOC on both large corpora, every file's
+  references included, though only a re-resolved file or a references query reads them).
+  The lever is a design change: facts decoded per file on demand from the mapped
+  segments, behind a handle every consumer (resolver, LSP, MCP tools) goes through.
+- **≤ 0.5× source: met on developerz.ai (0.40×), not on django (0.74×) nor ripgrep
+  (0.87×).** The cache costs ~47 B per indexed line on all three; developerz.ai's ratio
+  is low because a third of its tracked bytes are JSON and assets. Halving it again
+  means general-purpose compression of the facts and packs, a new vendored dependency
+  (ADR 0011) — or not persisting SEARCH (26 MB) and RESOLVE (21 MB), trading warm-start
+  latency for size.
+- The gate pins both corpora's numbers (`bench/baselines/`), the met latency targets as
+  `target` ceilings, and `live_anon_mb_per_mloc` / `cache_ratio` as regressions.

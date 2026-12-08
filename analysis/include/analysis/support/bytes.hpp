@@ -40,6 +40,15 @@ public:
         out_.append(s);
     }
 
+    /// LEB128: 7 bits per byte, low first; small values take one byte.
+    void varint(std::uint64_t v) {
+        while (v >= 0x80U) {
+            out_.push_back(static_cast<char>((v & 0x7fU) | 0x80U));
+            v >>= 7U;
+        }
+        out_.push_back(static_cast<char>(v));
+    }
+
     std::string take() { return std::move(out_); }
 
 private:
@@ -71,6 +80,19 @@ public:
         }
         at_ += n * sizeof(T);
         return v;
+    }
+
+    /// LEB128 (BytesOut::varint). Rejects an encoding over 64 bits.
+    std::uint64_t varint() {
+        std::uint64_t v = 0;
+        for (unsigned shift = 0; shift < 64; shift += 7) {
+            const auto byte = pod<std::uint8_t>();
+            v |= std::uint64_t{byte & 0x7fU} << shift;
+            if ((byte & 0x80U) == 0) {
+                return v;
+            }
+        }
+        fail("varint over 64 bits");
     }
 
     std::string_view str() {

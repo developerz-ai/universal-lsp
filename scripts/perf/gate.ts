@@ -10,7 +10,9 @@
  *
  * A baseline changes only in a PR that says why — the same rule as
  * docs/graph-lite/benchmark.md. An improvement past the tolerance is reported
- * ("re-pin"), never silently absorbed.
+ * ("re-pin"), never silently absorbed. A metric may also carry its spec
+ * `target` (docs/engine/performance.md): past it the gate fails however small
+ * the drift, so tolerances cannot creep a met target back out of reach.
  */
 
 export type Better = 'lower' | 'higher';
@@ -20,6 +22,8 @@ export interface Pinned {
   /** Allowed relative drift, e.g. 0.1 = 10%. */
   tolerance: number;
   better: Better;
+  /** The spec target: a hard bound on the `better` side's opposite. */
+  target?: number;
 }
 
 export interface Baseline {
@@ -34,7 +38,7 @@ export interface Result {
   metrics: Record<string, number>;
 }
 
-export type Verdict = 'ok' | 'regressed' | 'improved' | 'missing';
+export type Verdict = 'ok' | 'regressed' | 'improved' | 'missing' | 'off target';
 
 export interface Row {
   metric: string;
@@ -44,6 +48,8 @@ export interface Row {
   delta: number | null;
   tolerance: number;
   verdict: Verdict;
+  target?: number;
+  better: Better;
 }
 
 export class PerfGateError extends Error {}
@@ -66,8 +72,20 @@ export function parseBaseline(raw: unknown, file: string): Baseline {
         `${file}: metric "${name}" needs value > 0, tolerance > 0 and better "lower"|"higher"`,
       );
     }
+    if (
+      p.target !== undefined &&
+      !(Number.isFinite(p.target) && meets(p.value, p.target, p.better))
+    ) {
+      throw new PerfGateError(
+        `${file}: metric "${name}" is pinned at ${p.value}, past its own target ${p.target}`,
+      );
+    }
   }
   return b;
+}
+
+function meets(value: number, target: number, better: Better): boolean {
+  return better === 'lower' ? value <= target : value >= target;
 }
 
 export function compare(result: Result, baseline: Baseline): Row[] {
@@ -86,18 +104,37 @@ export function compare(result: Result, baseline: Baseline): Row[] {
         delta: null,
         tolerance: pin.tolerance,
         verdict: 'missing',
+        target: pin.target,
+        better: pin.better,
       };
     }
     const delta = measured / pin.value - 1;
     const worse = pin.better === 'lower' ? delta : -delta;
     const verdict: Verdict =
-      worse > pin.tolerance ? 'regressed' : worse < -pin.tolerance ? 'improved' : 'ok';
-    return { metric, baseline: pin.value, measured, delta, tolerance: pin.tolerance, verdict };
+      pin.target !== undefined && !meets(measured, pin.target, pin.better)
+        ? 'off target'
+        : worse > pin.tolerance
+          ? 'regressed'
+          : worse < -pin.tolerance
+            ? 'improved'
+            : 'ok';
+    return {
+      metric,
+      baseline: pin.value,
+      measured,
+      delta,
+      tolerance: pin.tolerance,
+      verdict,
+      target: pin.target,
+      better: pin.better,
+    };
   });
 }
 
 export function failed(rows: Row[]): boolean {
-  return rows.some((r) => r.verdict === 'regressed' || r.verdict === 'missing');
+  return rows.some(
+    (r) => r.verdict === 'regressed' || r.verdict === 'missing' || r.verdict === 'off target',
+  );
 }
 
 export function markdown(corpus: string, rows: Row[]): string {
@@ -109,7 +146,12 @@ export function markdown(corpus: string, rows: Row[]): string {
     '| --- | --- | --- | --- | --- | --- |',
   ];
   for (const r of rows) {
-    const verdict = r.verdict === 'improved' ? 'improved (re-pin)' : r.verdict;
+    const verdict =
+      r.verdict === 'improved'
+        ? 'improved (re-pin)'
+        : r.verdict === 'off target'
+          ? `off target (${r.better === 'lower' ? '≤' : '≥'} ${r.target})`
+          : r.verdict;
     out.push(
       `| ${r.metric} | ${r.baseline} | ${r.measured ?? '—'} | ${r.delta === null ? '—' : pct(r.delta)} | ±${(r.tolerance * 100).toFixed(0)}% | ${verdict} |`,
     );
@@ -138,7 +180,7 @@ async function main(argv: string[]): Promise<number> {
   }
   if (failed(rows)) {
     console.error(
-      `perf gate: a metric regressed past its tolerance or is missing against ${baselineFile}. ` +
+      `perf gate: a metric regressed past its tolerance or its target, or is missing, against ${baselineFile}. ` +
         'Find the commit (the nightly trend), fix it, or re-pin in a PR that says why.',
     );
     return 1;

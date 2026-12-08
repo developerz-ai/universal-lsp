@@ -152,12 +152,10 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
     expect_at_rest(pid, "evicted");
     EXPECT_TRUE(alive(pid)) << "idle exit 0: never";
 
-    // Known gap, pinned (8.5 MiB measured with 4 workers, ~17 MiB with 16):
-    // every language a workspace parsed leaves its compiled tree-sitter queries
-    // in the process-wide LanguageRegistry::builtin() (analysis/), allocated on
-    // whichever worker parsed first, so they also pin that worker's heap pages
-    // after it exits. The fix is a droppable query cache there; then this bound
-    // becomes `anon_budget`.
+    // Every language a workspace parsed compiles its tree-sitter queries into
+    // the process-wide LanguageRegistry::builtin() (8.5 MiB with 4 workers,
+    // ~17 MiB with 16, pinning the heap pages of whichever worker parsed
+    // first): going at rest drops them, so the budget is the same as above.
     const fs::path poly = repo("poly");
     const std::vector<std::pair<std::string, std::string>> files{
         {"a.c", "int c1(void) { return 1; }\n"},    {"b.cpp", "int cc1() { return 1; }\n"},
@@ -180,7 +178,7 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
     const auto every_language = daemon::read_footprint(proc(pid));
     ASSERT_TRUE(every_language);
 #if !ULSP_TEST_SANITIZED
-    EXPECT_LE(every_language->anon_rss, std::uint64_t{12} << 20);
+    EXPECT_LE(every_language->anon_rss, anon_budget);
 #endif
     RecordProperty("every_language_anon_kib", std::to_string(every_language->anon_rss / 1024));
 }

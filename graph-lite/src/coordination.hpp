@@ -52,24 +52,33 @@ public:
         return it != ranges_.begin() && id < std::prev(it)->second;
     }
 
-    // These ranges minus `used` (ascending, each contained).
+    // These ranges minus `used` (ascending, each contained). Sized exactly:
+    // the result outlives the batch, so a bound of one range per used id
+    // would hold a batch-sized buffer for the graph's life.
     [[nodiscard]] IdRanges without(std::span<const uint64_t> used) const {
+        size_t count = 0;
+        split(used, [&count](uint64_t, uint64_t) { ++count; });
         IdRanges out;
-        out.ranges_.reserve(ranges_.size() + used.size());
-        size_t at = 0;
-        for (auto [first, end] : ranges_) {
-            for (; at < used.size() && used[at] < end; ++at) {
-                if (used[at] > first)
-                    out.ranges_.emplace_back(first, used[at]);
-                first = used[at] + 1;
-            }
-            if (first < end)
-                out.ranges_.emplace_back(first, end);
-        }
+        out.ranges_.reserve(count);
+        split(used, [&out](uint64_t first, uint64_t end) { out.ranges_.emplace_back(first, end); });
         return out;
     }
 
 private:
+    template <class Fn>
+    void split(std::span<const uint64_t> used, Fn&& emit) const {
+        size_t at = 0;
+        for (auto [first, end] : ranges_) {
+            for (; at < used.size() && used[at] < end; ++at) {
+                if (used[at] > first)
+                    emit(first, used[at]);
+                first = used[at] + 1;
+            }
+            if (first < end)
+                emit(first, end);
+        }
+    }
+
     std::vector<std::pair<uint64_t, uint64_t>> ranges_;
 };
 

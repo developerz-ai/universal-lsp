@@ -35,20 +35,21 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     parse::RunOptions options{
         .match_limit = rules.match_limit, .stop = context.stop, .locals = nullptr};
 
+    const parse::Queries queries = language.queries();
     std::optional<parse::LocalsIndex> locals;
-    if (const auto* q = language.locals()) {
+    if (const auto* q = queries.locals()) {
         parse::RunResult r;
         locals.emplace(parse::LocalsIndex::build(*q, root, source, options, r));
         status.fold(r);
         options.locals = &*locals;
     }
-    for (const auto* q : {&language.tags(), language.facts()}) {
+    for (const auto* q : {&queries.tags(), queries.facts()}) {
         if (q == nullptr || status.cancelled) {
             continue;
         }
         const auto roles = detail::roles_for(*q, context.scratch);
         status.fold(parse::run_query(*q, root, source, options, [&](const parse::Match& m) {
-            out.add(m, roles, rules, q != &language.tags());
+            out.add(m, roles, rules, q != &queries.tags());
         }));
     }
 }
@@ -65,7 +66,8 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     // Injected trees are parsed over the host text, so their nodes carry host
     // offsets; they must outlive finalize(), which reads their nodes.
     std::vector<parse::TreeHandle> injected;
-    const auto* injections = language.injections();
+    const parse::Queries queries = language.queries();
+    const auto* injections = queries.injections();
     if (injections != nullptr && context.registry != nullptr && !status.cancelled) {
         const parse::RunOptions options{
             .match_limit = language.rules().match_limit, .stop = context.stop, .locals = nullptr};

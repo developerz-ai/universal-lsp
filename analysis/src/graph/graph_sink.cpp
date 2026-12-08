@@ -41,11 +41,71 @@ GraphSink::GraphSink() {
     graph_.reset(g);
 }
 
-GraphSink::GraphSink(graph_lite_graph* adopted) : graph_(adopted) {
-    if (adopted == nullptr) {
-        throw core::InvariantError("graph::GraphSink", "adopting a null graph",
-                                   "pass the graph a cache loaded");
+GraphSink::~GraphSink() {
+    graph_lite_batch_destroy(restoring_);
+}
+
+void GraphSink::begin_restore(GraphId node_end) {
+    if (restoring_ != nullptr || node_count() != 0 || node_end == 0) {
+        throw core::InvariantError("graph::GraphSink::begin_restore",
+                                   "a restore into a non-empty graph, or to node end 0",
+                                   "restore once, into a fresh sink, up to a saved node end");
     }
+    if (node_end > 1) {
+        graph_lite_id first = 0;
+        check(graph_lite_reserve_node_ids(graph_.get(), node_end - 1, &first), "begin_restore",
+              node_end);
+        if (first != 1) {
+            throw core::InvariantError("graph::GraphSink::begin_restore",
+                                       "a fresh graph reserved node ids from " +
+                                           std::to_string(first) + ", not 1",
+                                       "restore into a graph nothing was added to");
+        }
+    }
+    check(graph_lite_batch_create(&restoring_), "begin_restore", 0);
+    node_end_ = node_end;
+}
+
+void GraphSink::restore_node(GraphId id, NodeKind kind) {
+    if (restoring_ == nullptr || id == 0 || id >= node_end_) {
+        throw core::InvariantError("graph::GraphSink::restore_node",
+                                   "node " + std::to_string(id) + " outside [1, " +
+                                       std::to_string(node_end_) + ") or no restore open",
+                                   "begin_restore with the node end the cache saved");
+    }
+    check(graph_lite_batch_add_node(restoring_, id, tag(NodeTag{kind, Provenance::resolved})),
+          "restore_node", id);
+}
+
+void GraphSink::restore_edges(std::span<const EdgeEnds> edges) {
+    if (restoring_ == nullptr) {
+        throw core::InvariantError("graph::GraphSink::restore_edges", "no restore open",
+                                   "call begin_restore first");
+    }
+    if (edges.empty()) {
+        return;
+    }
+    graph_lite_id id = 0;
+    check(graph_lite_reserve_edge_ids(graph_.get(), edges.size(), &id), "restore_edges",
+          edges.front().from);
+    for (const auto& e : edges) {
+        check(graph_lite_batch_add_edge(restoring_, id, e.from, e.to,
+                                        tag(EdgeTag{e.kind, e.provenance, e.candidates})),
+              "restore_edges", id);
+        ++id;
+    }
+}
+
+void GraphSink::finish_restore() {
+    if (restoring_ == nullptr) {
+        throw core::InvariantError("graph::GraphSink::finish_restore", "no restore open",
+                                   "call begin_restore first");
+    }
+    std::uint64_t refused = 0;
+    const auto applied = graph_lite_batch_apply(graph_.get(), restoring_, &refused);
+    graph_lite_batch_destroy(restoring_);
+    restoring_ = nullptr;
+    check(applied, "finish_restore", refused);
 }
 
 void GraphSink::begin_file() {
@@ -66,12 +126,8 @@ void GraphSink::commit_file() {
 
 GraphId GraphSink::add_node(NodeKind kind, Provenance provenance) {
     graph_lite_id id = 0;
-    check(graph_lite_add_node(graph_.get(), tag(kind), &id), "add_node", 0);
-    if (provenance != Provenance::resolved) { // the default is not stored
-        check(graph_lite_set_int(graph_.get(), GRAPH_LITE_NODE, id, kProvenanceKey,
-                                 static_cast<std::int64_t>(provenance)),
-              "add_node", id);
-    }
+    check(graph_lite_add_node(graph_.get(), tag(NodeTag{kind, provenance}), &id), "add_node", 0);
+    node_end_ = std::max(node_end_, id + 1);
     return id;
 }
 
@@ -82,16 +138,9 @@ void GraphSink::remove_node(GraphId id) {
 GraphId GraphSink::add_edge(GraphId from, GraphId to, EdgeKind kind, Provenance provenance,
                             std::uint32_t candidates) {
     graph_lite_id id = 0;
-    check(graph_lite_add_edge(graph_.get(), from, to, tag(kind), &id), "add_edge", from);
-    if (provenance != Provenance::resolved) { // the default is not stored
-        check(graph_lite_set_int(graph_.get(), GRAPH_LITE_EDGE, id, kProvenanceKey,
-                                 static_cast<std::int64_t>(provenance)),
-              "add_edge", id);
-    }
-    if (candidates != 0) {
-        check(graph_lite_set_int(graph_.get(), GRAPH_LITE_EDGE, id, kCandidatesKey, candidates),
-              "add_edge", id);
-    }
+    check(graph_lite_add_edge(graph_.get(), from, to, tag(EdgeTag{kind, provenance, candidates}),
+                              &id),
+          "add_edge", from);
     return id;
 }
 
@@ -118,62 +167,27 @@ EdgeEnds GraphSink::edge(GraphId id) const {
     graph_lite_id to = 0;
     graph_lite_tag t = 0;
     check(graph_lite_edge_info(graph_.get(), id, &from, &to, &t), "edge", id);
-    const auto kind = edge_kind_from_tag(t);
-    if (!kind) {
+    const auto decoded = edge_tag(t);
+    if (!decoded) {
         throw core::InvariantError("graph::GraphSink::edge",
                                    "edge " + std::to_string(id) + " has foreign tag " +
                                        std::to_string(t),
                                    "only this sink writes the graph; something else did");
     }
-    return {from, to, *kind};
+    return {from, to, decoded->kind, decoded->provenance, decoded->candidates};
 }
 
-NodeKind GraphSink::node_kind(GraphId id) const {
+NodeTag GraphSink::node(GraphId id) const {
     graph_lite_tag t = 0;
-    check(graph_lite_node_tag(graph_.get(), id, &t), "node_kind", id);
-    const auto kind = node_kind_from_tag(t);
-    if (!kind) {
-        throw core::InvariantError("graph::GraphSink::node_kind",
+    check(graph_lite_node_tag(graph_.get(), id, &t), "node", id);
+    const auto decoded = node_tag(t);
+    if (!decoded) {
+        throw core::InvariantError("graph::GraphSink::node",
                                    "node " + std::to_string(id) + " has foreign tag " +
                                        std::to_string(t),
                                    "only this sink writes the graph; something else did");
     }
-    return *kind;
-}
-
-Provenance GraphSink::node_provenance(GraphId id) const {
-    return provenance(GRAPH_LITE_NODE, id, "node_provenance");
-}
-
-Provenance GraphSink::edge_provenance(GraphId id) const {
-    return provenance(GRAPH_LITE_EDGE, id, "edge_provenance");
-}
-
-Provenance GraphSink::provenance(graph_lite_kind kind, GraphId id, const char* op) const {
-    std::int64_t value = 0;
-    const auto status = graph_lite_get_int(graph_.get(), kind, id, kProvenanceKey, &value);
-    if (status == GRAPH_LITE_ERR_NOT_FOUND) {
-        // Absent is the default (`resolved`) — unless the entity itself is gone.
-        graph_lite_tag t = 0;
-        check(kind == GRAPH_LITE_NODE
-                  ? graph_lite_node_tag(graph_.get(), id, &t)
-                  : graph_lite_edge_info(graph_.get(), id, nullptr, nullptr, &t),
-              op, id);
-        return Provenance::resolved;
-    }
-    check(status, op, id);
-    return static_cast<Provenance>(value);
-}
-
-std::uint32_t GraphSink::edge_candidates(GraphId id) const {
-    std::int64_t value = 0;
-    const auto status =
-        graph_lite_get_int(graph_.get(), GRAPH_LITE_EDGE, id, kCandidatesKey, &value);
-    if (status == GRAPH_LITE_ERR_NOT_FOUND) {
-        return 0;
-    }
-    check(status, "edge_candidates", id);
-    return static_cast<std::uint32_t>(value);
+    return *decoded;
 }
 
 std::size_t GraphSink::node_count() const noexcept {

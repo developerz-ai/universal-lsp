@@ -28,15 +28,17 @@ inline constexpr std::uint32_t kNoIndex = std::numeric_limits<std::uint32_t>::ma
 /// No padding: the cache writes these as bytes (12 per edge).
 struct QueryEdge {
     std::uint32_t node = 0; // the other end, dense
-    std::uint32_t candidates = 0;
+    /// Candidate count of a `*_candidate` edge (ADR 0010 caps it at 32); 0 on a certain edge.
+    std::uint16_t candidates = 0;
     analysis::graph::EdgeKind kind = analysis::graph::EdgeKind::calls;
     analysis::graph::Provenance provenance = analysis::graph::Provenance::resolved;
-    std::uint16_t reserved = 0;
 
     friend bool operator==(const QueryEdge&, const QueryEdge&) = default;
 };
 
-static_assert(sizeof(QueryEdge) == 12);
+// The cache maps edge arrays as they lie (cache::adopt_view): this size is
+// the VIEW's bytes per edge and direction.
+static_assert(sizeof(QueryEdge) == 8);
 
 /// What a dense node stands for: a file (row == kNoIndex) or a symbol row.
 /// Both kNoIndex: a tombstone.

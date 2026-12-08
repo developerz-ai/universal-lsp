@@ -93,7 +93,7 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
             if (!ranked(ends.kind)) {
                 continue;
             }
-            const auto c = sink.edge_candidates(e);
+            const auto c = ends.candidates;
             edges.emplace_back(dense.at(ends.to), u, c == 0 ? 1.0F : 1.0F / static_cast<float>(c));
         }
     }

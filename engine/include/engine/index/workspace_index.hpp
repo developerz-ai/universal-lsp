@@ -82,7 +82,7 @@ struct LoadReport {
     std::uint64_t bytes = 0;
     /// Opening the checkpoint: verify checksums, decode META, LANGS, FILES.
     std::chrono::nanoseconds elapsed{0};
-    /// `load_answers`: decoding facts, records and the graph ...
+    /// `load_answers`: decoding facts and records, mapping the read model ...
     std::chrono::nanoseconds decode{0};
     /// ... and building the first snapshot from them.
     std::chrono::nanoseconds publish{0};
@@ -121,7 +121,7 @@ public:
     /// `load_answers` (or the first integration) decoded the checkpoint.
     SnapshotPtr snapshot() const { return published_.acquire(); }
 
-    /// Decodes the checkpoint's records, facts and graph and publishes them:
+    /// Decodes the checkpoint's records and facts, maps its read model and publishes them:
     /// what a warm start answers from. Idempotent; a no-op without a checkpoint.
     void load_answers();
 
@@ -227,11 +227,10 @@ private:
     bool dirty_ = false;
     /// Facts of a checkpoint whose view could not be used, for reuse by content.
     cache::FactsMap reuse_;
-    /// The own checkpoint's facts segments and graph file, which the next
+    /// The own checkpoint's facts segments and packs, which the next
     /// checkpoint extends or keeps.
     std::vector<cache::FactsSegment> segments_;
     cache::PackIndex packs_;
-    std::string graph_file_;
     cache::Written last_written_;
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
     LoadReport load_;

@@ -22,6 +22,41 @@ void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const
     check_rows(in, rows, column.size(), name);
 }
 
+// A reference's context, receiver typing and path flag share one byte:
+// bits 0-2 the RefContext, 3-4 the TypeVia, 5 receiver_is_path.
+constexpr unsigned via_shift = 3;
+constexpr unsigned path_bit = 5;
+static_assert(static_cast<unsigned>(analysis::extract::RefContext::decorate) < (1U << via_shift),
+              "a new RefContext needs a wider field in the reference flags");
+
+std::vector<std::uint8_t> ref_flags(const analysis::extract::Refs& r) {
+    std::vector<std::uint8_t> out(r.size());
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        out[i] = static_cast<std::uint8_t>(static_cast<unsigned>(r.context[i]) |
+                                           (static_cast<unsigned>(r.receiver_via[i]) << via_shift) |
+                                           (r.receiver_is_path[i] != 0 ? 1U << path_bit : 0U));
+    }
+    return out;
+}
+
+void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
+    const auto flags = columns::get_column<std::uint8_t>(in);
+    r.context.resize(flags.size());
+    r.receiver_via.resize(flags.size());
+    r.receiver_is_path.resize(flags.size());
+    for (std::size_t i = 0; i < flags.size(); ++i) {
+        const unsigned f = flags[i];
+        const unsigned via = (f >> via_shift) & 3U;
+        if (via > static_cast<unsigned>(analysis::extract::TypeVia::call_result) ||
+            (f >> (path_bit + 1)) != 0) {
+            in.fail("reference flags " + std::to_string(f) + " hold no TypeVia or stray bits");
+        }
+        r.context[i] = static_cast<analysis::extract::RefContext>(f & 7U);
+        r.receiver_via[i] = static_cast<analysis::extract::TypeVia>(via);
+        r.receiver_is_path[i] = static_cast<std::uint8_t>((f >> path_bit) & 1U);
+    }
+}
+
 } // namespace
 
 void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
@@ -50,14 +85,12 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     columns::put_column(out, d.type);
 
     const auto& r = f.refs;
-    columns::put_column(out, r.context);
+    columns::put_column(out, ref_flags(r));
     columns::put_column(out, r.name);
     columns::put_column(out, r.range);
     columns::put_column(out, r.enclosing);
     columns::put_column(out, r.receiver);
-    columns::put_column(out, r.receiver_is_path);
     columns::put_column(out, r.receiver_type);
-    columns::put_column(out, r.receiver_via);
 
     const auto& i = f.imports;
     columns::put_column(out, i.spec);
@@ -118,21 +151,13 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, d.type, defs, "defs.type");
 
     auto& r = f.refs;
-    r.context = columns::get_column<analysis::extract::RefContext>(in);
+    split_ref_flags(in, r);
     const auto refs = r.context.size();
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
     read_column(in, r.receiver, refs, "refs.receiver");
-    read_column(in, r.receiver_is_path, refs, "refs.receiver_is_path");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
-    read_column(in, r.receiver_via, refs, "refs.receiver_via");
-    for (const auto via : r.receiver_via) {
-        if (via > analysis::extract::TypeVia::call_result) {
-            in.fail("refs.receiver_via holds " + std::to_string(static_cast<int>(via)) +
-                    ", not a TypeVia");
-        }
-    }
 
     auto& i = f.imports;
     i.spec = columns::get_column<analysis::extract::StrRef>(in);

@@ -47,22 +47,33 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.implicit_self = implicit_self_language(r.language);
     r.facts_owner = std::move(facts);
     const auto& defs = r.facts().defs;
+    std::vector<std::pair<Sid, std::uint32_t>> by_name;
+    std::vector<std::pair<Sid, std::uint32_t>> exports;
+    r.def_name.reserve(defs.size());
+    r.def_qname.reserve(defs.size());
+    r.def_type.reserve(defs.size());
+    by_name.reserve(defs.size());
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
         const auto name = ws.strings.intern(r.facts().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.facts().str(defs.qualified_name[d])));
         r.def_type.push_back(ws.strings.intern(r.facts().str(defs.type[d])));
-        r.by_name[name].push_back(d);
+        by_name.emplace_back(name, d);
         if (defs.parent[d] == kNone) {
-            r.exports[name].push_back(d);
+            exports.emplace_back(name, d);
         }
     }
+    r.by_name = Index(std::move(by_name));
+    r.exports = Index(std::move(exports));
     r.reexports =
         std::ranges::any_of(r.facts().imports.reexport, [](std::uint8_t x) { return x != 0; });
     const auto& b = r.facts().bindings;
+    std::vector<std::pair<Sid, std::uint32_t>> bindings;
+    bindings.reserve(b.size());
     for (std::uint32_t i = 0; i < b.size(); ++i) {
-        r.bindings[ws.strings.intern(r.facts().str(b.name[i]))].push_back(i);
+        bindings.emplace_back(ws.strings.intern(r.facts().str(b.name[i])), i);
     }
+    r.bindings = Index(std::move(bindings));
     return r;
 }
 
@@ -162,21 +173,22 @@ void Resolver::index_imports(FileId file) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
     const auto& facts = rec.facts();
-    rec.imports_by_name.clear();
     rec.wildcard_imports.clear();
+    std::vector<std::pair<Sid, std::uint32_t>> by_name;
     for (std::uint32_t i = 0; i < rec.imports.size(); ++i) {
         const auto bound = bound_names(facts, i);
         for (const auto b : bound) {
-            rec.imports_by_name[ws.strings.intern(b)].push_back(i);
+            by_name.emplace_back(ws.strings.intern(b), i);
         }
         const auto& res = rec.imports[i];
         if (bound.empty() && !res.implicit_binding.empty()) {
-            rec.imports_by_name[ws.strings.intern(res.implicit_binding)].push_back(i);
+            by_name.emplace_back(ws.strings.intern(res.implicit_binding), i);
         }
         if (res.wildcard) {
             rec.wildcard_imports.push_back(i);
         }
     }
+    rec.imports_by_name = Index(std::move(by_name));
 }
 
 FileId Resolver::restore(std::string_view path, std::shared_ptr<const extract::FileFacts> facts,
@@ -205,9 +217,13 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const extract::F
     index_imports(id);
     rec.import_stems = std::move(resolution.import_stems);
     ws.reverse.update_stems(id, {}, rec.import_stems);
+    rec.consulted.reserve(resolution.consulted.size());
     for (const auto& name : resolution.consulted) {
-        rec.consulted.insert(ws.strings.intern(name));
+        rec.consulted.push_back(ws.strings.intern(name));
     }
+    std::ranges::sort(rec.consulted);
+    const auto dup = std::ranges::unique(rec.consulted);
+    rec.consulted.erase(dup.begin(), dup.end());
     ws.reverse.update(id, {}, rec.consulted);
     rec.edges = std::move(resolution.edges);
     rec.parked = resolution.parked;
@@ -395,8 +411,10 @@ void Resolver::resolve_file(FileId file) {
     std::ranges::sort(edges, {}, key);
     const auto dup = std::ranges::unique(edges);
     edges.erase(dup.begin(), dup.end());
-    ws.reverse.update(file, rec.consulted, consulted);
-    rec.consulted = std::move(consulted);
+    std::vector<Sid> sorted(consulted.begin(), consulted.end());
+    std::ranges::sort(sorted);
+    ws.reverse.update(file, rec.consulted, sorted);
+    rec.consulted = std::move(sorted);
     // Stems of this file's imports and of the re-exports its lookups followed.
     ws.reverse.update_stems(file, rec.import_stems, stems);
     rec.import_stems = std::move(stems);

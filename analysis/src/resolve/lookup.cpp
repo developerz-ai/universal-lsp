@@ -168,14 +168,14 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
 }
 
 Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
-    const auto it = self_.by_name.find(name);
-    if (it == self_.by_name.end()) {
+    const auto rows = self_.by_name.find(name);
+    if (rows.empty()) {
         return {};
     }
     const auto& defs = self_.facts().defs;
     int best_depth = -1;
     std::vector<SymRef> best;
-    for (const auto d : it->second) {
+    for (const auto d : rows) {
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
         if (!accepts(context, kind)) {
@@ -220,8 +220,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (!r.live) {
             continue;
         }
-        if (const auto it = r.exports.find(sid); it != r.exports.end()) {
-            for (const auto d : it->second) {
+        if (const auto rows = r.exports.find(sid); !rows.empty()) {
+            for (const auto d : rows) {
                 if (usable(r, d)) {
                     found.push_back({f, d});
                 }
@@ -276,8 +276,8 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
         if (!r.live) {
             continue;
         }
-        if (const auto it = r.exports.find(sid); it != r.exports.end()) {
-            for (const auto d : it->second) {
+        if (const auto rows = r.exports.find(sid); !rows.empty()) {
+            for (const auto d : rows) {
                 out.defs.push_back({f, d});
             }
             continue; // its own definition shadows anything it re-exports
@@ -339,9 +339,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                     continue;
                 }
                 visited.push_back(t);
-                for (const auto& [name, defs] : target.exports) {
-                    out.insert(name);
-                }
+                target.exports.for_each_name([&](Sid name) { out.insert(name); });
                 self(self, ws.files.path(t), target.language, target.facts(), depth + 1);
             }
         }
@@ -350,8 +348,8 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
 }
 
 Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
-    if (const auto it = self_.imports_by_name.find(name); it != self_.imports_by_name.end()) {
-        for (const auto i : it->second) {
+    if (const auto rows = self_.imports_by_name.find(name); !rows.empty()) {
+        for (const auto i : rows) {
             const auto& imp = self_.imports[i];
             if (imp.external) {
                 Outcome o;
@@ -389,8 +387,8 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
         if (f == file_ || !r.live || r.family != self_.family) {
             continue;
         }
-        if (const auto it = r.exports.find(name); it != r.exports.end()) {
-            for (const auto d : it->second) {
+        if (const auto rows = r.exports.find(name); !rows.empty()) {
+            for (const auto d : rows) {
                 ++ws_.candidates_examined;
                 if (accepts(context, r.facts().defs.kind[d]) &&
                     !member_kind(r.facts().defs.kind[d])) {

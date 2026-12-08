@@ -23,11 +23,6 @@ class CodeGraph {
 public:
     explicit CodeGraph(std::string root = {}) : resolver_(std::move(root)), materializer_(sink_) {}
 
-    /// Continues a graph a cache loaded: restore() every file, then
-    /// restore_edges() every file, before any upsert.
-    CodeGraph(std::string root, graph_lite_graph* adopted)
-        : sink_(adopted), resolver_(std::move(root)), materializer_(sink_) {}
-
     core::Result<bool> set_config(std::string_view path, std::string_view content) {
         return resolver_.set_config(path, content);
     }
@@ -36,17 +31,23 @@ public:
 
     void upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts);
 
-    /// Warm start, in FileId order: the file's facts, its persisted
-    /// resolution and the nodes it already has in the adopted graph.
+    /// Warm start, before anything else: the graph is rebuilt from what a
+    /// cache saved — begin_restore, restore() every file in FileId order,
+    /// restore_edges() every file, finish_restore — then upserts go on as usual.
+    /// `node_end`: what sink().node_end() was when the cache was saved.
+    void begin_restore(GraphId node_end) { materializer_.begin_restore(node_end); }
+
+    /// The file's facts, its persisted resolution and the node ids it had.
     resolve::FileId restore(std::string_view path, std::shared_ptr<const extract::FileFacts> facts,
                             resolve::FileResolution resolution, GraphId file_node,
                             std::span<const GraphId> def_nodes);
 
-    /// Warm start, once every file is restored: the graph ids of `file`'s
-    /// edges (Materializer::edge_ids at save time).
-    void restore_edges(resolve::FileId file, std::span<const GraphId> edge_ids) {
-        materializer_.restore_edges(file, resolver_.edges(file), edge_ids);
+    /// Once every file is restored: `file`'s resolved edges.
+    void restore_edges(resolve::FileId file) {
+        materializer_.restore_edges(file, resolver_.edges(file));
     }
+
+    void finish_restore() { materializer_.finish_restore(); }
 
     core::Result<bool> restore_config(std::string_view path, std::string_view content) {
         return resolver_.restore_config(path, content);

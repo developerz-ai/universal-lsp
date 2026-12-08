@@ -29,8 +29,7 @@ protected:
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
     const std::string before = first_checkpoint();
-    for (const std::string step :
-         {"facts", "graph", "pack", "write", "write-half", "fsync", "rename"}) {
+    for (const std::string step : {"facts", "pack", "write", "write-half", "fsync", "rename"}) {
         SCOPED_TRACE(step);
         spit(repo() / "go/crash.go", "package main\n\nfunc crash_" + step.substr(0, 5) + "() {}\n");
         {
@@ -90,26 +89,29 @@ TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
     EXPECT_EQ(symbols(*report.snapshot), before);
 }
 
-TEST_F(CacheTest, ATruncatedGraphFileIsRebuiltWhenGoingLive) {
+TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
     const std::string before = first_checkpoint();
-    for (const auto& entry : fs::directory_iterator(cache())) {
-        if (entry.path().filename().string().starts_with("graph-")) {
-            spit(entry.path(), "truncated");
-        }
+    {
+        auto loaded = cache::load_checkpoint(cache(), {});
+        loaded.state.meta.node_end = 2; // below every node id but the first
+        loaded.state.keep_resolutions = true;
+        loaded.state.keep_search = true;
+        cache::write_checkpoint(cache(), std::move(loaded.state), {});
     }
-    // Answers come from the checksummed read model: the graph is not read.
+    // Answers come from the checksummed read model: the graph is not built.
     auto index = open();
     index->load_answers();
     EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
     EXPECT_EQ(symbols(*index->snapshot()), before);
-    // Integrating a change needs the graph: it is rejected and rebuilt from
-    // the records, never trusted.
+    // Integrating a change rebuilds the graph: the node end is refused and the
+    // graph built from the records, never trusted.
     spit(repo() / "go/later.go", "package main\n\nfunc later() {}\n");
     const auto report = index->settle();
     EXPECT_FALSE(report.apply.restored);
     EXPECT_TRUE(report.apply.materialized);
     ASSERT_FALSE(report.apply.problems.empty());
-    EXPECT_NE(report.apply.problems.front().find("graph"), std::string::npos);
+    EXPECT_NE(report.apply.problems.front().find("node"), std::string::npos)
+        << report.apply.problems.front();
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "later").size(), 1U);
     auto fresh = open(options(scratch_.path() / "fresh"));
     EXPECT_EQ(edges(*report.snapshot), edges(*fresh->settle().snapshot));
@@ -157,11 +159,14 @@ TEST_F(CacheTest, TheCacheDirectoryIsPrivate) {
     EXPECT_EQ(perms & (fs::perms::group_all | fs::perms::others_all), fs::perms::none);
 #endif
     EXPECT_TRUE(fs::exists(cache() / cache::index_file));
-    std::size_t graphs = 0;
+}
+
+TEST_F(CacheTest, NoGraphFileIsStoredAndAnOldOneIsRemoved) {
+    spit(cache() / "graph-1.bin", "what a cache before ulix format 5 kept");
+    first_checkpoint();
     for (const auto& entry : fs::directory_iterator(cache())) {
-        graphs += entry.path().filename().string().starts_with("graph-") ? 1U : 0U;
+        EXPECT_FALSE(entry.path().filename().string().starts_with("graph-")) << entry.path();
     }
-    EXPECT_EQ(graphs, 1U); // older graph files are cleaned up
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

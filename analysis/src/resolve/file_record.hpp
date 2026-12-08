@@ -10,13 +10,55 @@
 #include "analysis/support/strings.hpp"
 #include "imports.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <memory>
+#include <numeric>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
 
-using Index = FlatMap<Sid, std::vector<std::uint32_t>>;
+/// Name -> rows, as two parallel arrays sorted by name (rows ascending within
+/// a name): 8 bytes a row. A hash map of vectors paid a bucket, a vector and
+/// its allocation per name, in every file — the resolver's largest table.
+class Index {
+public:
+    Index() = default;
+
+    /// From (name, row) pairs in ascending row order.
+    explicit Index(std::vector<std::pair<Sid, std::uint32_t>> pairs) {
+        std::ranges::stable_sort(pairs, {}, &std::pair<Sid, std::uint32_t>::first);
+        keys_.reserve(pairs.size());
+        rows_.reserve(pairs.size());
+        for (const auto& [key, row] : pairs) {
+            keys_.push_back(key);
+            rows_.push_back(row);
+        }
+    }
+
+    /// The rows of `key`, ascending; empty when it has none.
+    std::span<const std::uint32_t> find(Sid key) const {
+        const auto [first, last] = std::ranges::equal_range(keys_, key);
+        return {rows_.data() + (first - keys_.begin()), static_cast<std::size_t>(last - first)};
+    }
+
+    /// Calls `fn(name)` once per distinct name.
+    template <class Fn>
+    void for_each_name(Fn&& fn) const {
+        for (std::size_t i = 0; i < keys_.size(); ++i) {
+            if (i == 0 || keys_[i] != keys_[i - 1]) {
+                fn(keys_[i]);
+            }
+        }
+    }
+
+private:
+    std::vector<Sid> keys_;
+    std::vector<std::uint32_t> rows_;
+};
 
 struct FileRecord {
     bool live = false;
@@ -51,8 +93,8 @@ struct FileRecord {
     std::vector<std::uint32_t> wildcard_imports;
     std::vector<std::string> import_stems;
 
-    /// Names the last resolution consulted: the reverse index's input.
-    FlatSet<Sid> consulted;
+    /// Names the last resolution consulted, sorted: the reverse index's input.
+    std::vector<Sid> consulted;
     std::vector<ResolvedEdge> edges;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;

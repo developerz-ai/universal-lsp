@@ -107,8 +107,9 @@ else:
 - **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
   something is connected or loaded. At rest exactly one timer may be armed: the
   idle-exit deadline.
-- **Memory goes back.** Going at rest calls `mi_collect(true)` (mimalloc, the release
-  allocator) and `malloc_trim(0)` (glibc).
+- **Memory goes back.** Going at rest drops every compiled tree-sitter query
+  (`LanguageRegistry::drop_queries`: the next parse compiles them again), then calls
+  `mi_collect(true)` (mimalloc, the release allocator) and `malloc_trim(0)` (glibc).
 - **Background work yields.** Background pool threads run at nice +10 relative to the
   daemon (capped at 19) and I/O best-effort level 7, on any init system. Not
   `SCHED_IDLE` and not the idle I/O class: demand indexing for a waiting request runs on
@@ -130,17 +131,18 @@ Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
 | At rest after the small repos (idle test)        | 1       | 4.8 MiB   | 12.8 MiB   | 0               | 0   |
 | At rest after developerz.ai reloaded from cache  | 1       | 3.6 MiB   | —          | 0               | 0   |
 | At rest after developerz.ai **cold-indexed**     | 1       | 15.2 MiB  | 22.0 MiB   | 0               | 0   |
+| At rest after the polyglot repo, queries dropped | 1       | 5.7 MiB   | —          | 0               | 0   |
 
 Warm wake-ups are the host thread's 100 ms watcher pump plus the 1 s maintenance tick:
 the cost of being loaded, not of being idle.
 
-**Known gap: compiled queries.** A cold index leaves every parsed language's compiled
-tree-sitter queries in the process-wide `LanguageRegistry::builtin()` (analysis/),
-allocated on whichever worker parsed first, so they also pin that worker's heap pages
-after it exits: ~8.5 MiB with 4 workers, ~17 MiB with 16, for a repo touching all
-fourteen grammars. A reload from the cache parses nothing and leaves nothing. The fix is
-a droppable query cache in analysis/; until then the idle test pins the polyglot case
-at ≤ 12 MiB (4 workers), and its bound becomes 8 MiB when the fix lands.
+**Compiled queries are dropped at rest.** A cold index compiles every parsed language's
+tree-sitter queries into the process-wide `LanguageRegistry::builtin()` (analysis/),
+allocated on whichever worker parsed first, so they also pinned that worker's heap
+pages after it exited: ~8.5 MiB with 4 workers, ~17 MiB with 16, for a repo touching
+all fourteen grammars. Queries are held through a handle (`parse::Queries`), so going
+at rest drops them safely and the next parse compiles them again; the idle test holds
+the polyglot case to the same 8 MiB as the rest (5.7 MiB measured, Debug, 16 cores).
 
 ## Running as a service
 

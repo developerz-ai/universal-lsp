@@ -243,14 +243,15 @@ Queries Language::queries() const {
     if (compiled_ == nullptr) {
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
-        auto c = std::make_shared<Queries::Compiled>();
-        c->tags.emplace(lang, tags_source(spec_), id + " tags.scm");
-        validate_vocabulary(*c->tags);
-        c->locals_used = c->tags->uses_locals();
+        auto c = std::make_shared<Queries::Compiled>(
+            CompiledQuery(lang, tags_source(spec_), id + " tags.scm"));
+        validate_vocabulary(c->tags);
+        c->locals_used = c->tags.uses_locals();
         if (!spec_.rules.facts_query.empty()) {
-            c->facts.emplace(lang, spec_.rules.facts_query, id + " facts query");
-            validate_vocabulary(*c->facts);
-            c->locals_used = c->locals_used || c->facts->uses_locals();
+            const auto& facts =
+                c->facts.emplace(lang, spec_.rules.facts_query, id + " facts query");
+            validate_vocabulary(facts);
+            c->locals_used = c->locals_used || facts.uses_locals();
         }
         if (!spec_.rules.locals_query.empty()) {
             c->locals.emplace(lang, spec_.rules.locals_query, id + " locals query");

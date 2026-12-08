@@ -30,6 +30,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::parse {
@@ -52,7 +53,7 @@ struct LanguageSpec {
 /// One language's compiled queries, alive as long as a handle to them is.
 class Queries {
 public:
-    const CompiledQuery& tags() const { return *compiled_->tags; }
+    const CompiledQuery& tags() const { return compiled_->tags; }
 
     const CompiledQuery* facts() const { return opt(compiled_->facts); }
 
@@ -68,7 +69,9 @@ private:
     friend class Language;
 
     struct Compiled {
-        std::optional<CompiledQuery> tags;
+        explicit Compiled(CompiledQuery t) : tags(std::move(t)) {}
+
+        CompiledQuery tags;
         std::optional<CompiledQuery> facts;
         std::optional<CompiledQuery> locals;
         std::optional<CompiledQuery> injections;

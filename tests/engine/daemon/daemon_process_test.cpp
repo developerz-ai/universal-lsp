@@ -274,7 +274,8 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
         uri + R"(","name":"a"}],"capabilities":{}}})"));
     EXPECT_NE(read_frame().find(R"("id":1)"), std::string::npos);
     shim->write(frame(R"({"jsonrpc":"2.0","method":"initialized","params":{}})"));
-    shim->write(frame(R"({"jsonrpc":"2.0","id":2,"method":"ulsp/settle","params":{}})"));
+    shim->write(
+        frame(R"({"jsonrpc":"2.0","id":2,"method":"ulsp/settle","params":{"timeoutMs":60000}})"));
     const std::string settled = read_frame();
     EXPECT_NE(settled.find(R"("settled":true)"), std::string::npos) << settled;
     shim->write(frame(R"({"jsonrpc":"2.0","id":3,"method":"ulsp/status","params":{}})"));

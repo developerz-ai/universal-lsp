@@ -170,10 +170,9 @@ TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {
         ASSERT_TRUE(d.change().has_value()) << d.name;
         changes.push_back(std::string(to_string(*d.change())) + " " + d.path + " " + d.name);
     }
-    EXPECT_EQ(changes, (std::vector<std::string>{"signature src/config.ts parseConfig",
-                                                 "body src/config.ts defaults",
-                                                 "removed src/log.ts restart",
-                                                 "added src/log.ts fresh"}));
+    EXPECT_EQ(changes, (std::vector<std::string>{
+                           "signature src/config.ts parseConfig", "body src/config.ts defaults",
+                           "removed src/log.ts restart", "added src/log.ts fresh"}));
     EXPECT_TRUE(indexer::symbol_diff(*after, *after).empty());
 }
 
@@ -186,10 +185,10 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
         return indexer::SymbolDelta{key, "#h", "p", key, "function", x, y};
     };
     // added then removed: nothing; body then signature: signature; changed back: nothing.
-    const auto out = indexer::compose({delta("gone", std::nullopt, a), delta("f", a, b),
-                                       delta("back", a, b)},
-                                      {delta("gone", a, std::nullopt), delta("f", b, c),
-                                       delta("back", b, a), delta("new", std::nullopt, c)});
+    const auto out =
+        indexer::compose({delta("gone", std::nullopt, a), delta("f", a, b), delta("back", a, b)},
+                         {delta("gone", a, std::nullopt), delta("f", b, c), delta("back", b, a),
+                          delta("new", std::nullopt, c)});
     ASSERT_EQ(out.size(), 2U);
     EXPECT_EQ(out[0].key, "f");
     EXPECT_EQ(out[0].change(), SymbolChangeKind::signature);

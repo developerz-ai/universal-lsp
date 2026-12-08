@@ -58,8 +58,9 @@ public:
 
     bool covers(std::string_view language, std::string_view path, std::string_view name) {
         const auto& rules = of(language);
-        return std::any_of(rules.files.begin(), rules.files.end(),
-                           [&](const workspace::PathPattern& p) { return p.matches(path, false); }) ||
+        return std::any_of(
+                   rules.files.begin(), rules.files.end(),
+                   [&](const workspace::PathPattern& p) { return p.matches(path, false); }) ||
                std::find(rules.functions.begin(), rules.functions.end(), name) !=
                    rules.functions.end();
     }

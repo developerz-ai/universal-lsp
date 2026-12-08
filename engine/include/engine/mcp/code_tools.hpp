@@ -9,6 +9,7 @@
 #ifndef ULSP_ENGINE_MCP_CODE_TOOLS_HPP
 #define ULSP_ENGINE_MCP_CODE_TOOLS_HPP
 
+#include "engine/index/symbol_diff.hpp"
 #include "engine/mcp/server.hpp"
 #include "engine/mcp/tool_args.hpp"
 #include "engine/mcp/tool_env.hpp"
@@ -72,7 +73,7 @@ struct ExploreParams {
 render::Frame explore(const ToolEnv& env, const ExploreParams& params);
 
 struct MapParams {
-    std::string mode = "repo_map"; // repo_map | architecture | file_tree
+    std::string mode = "repo_map"; // repo_map | architecture | file_tree | unreferenced
     std::vector<std::string> focus;
     std::optional<std::size_t> budget_chars;
 };
@@ -88,6 +89,15 @@ struct StructuralParams {
 
 render::Frame structural_search(const ToolEnv& env, const StructuralParams& params);
 
+/// `trace_to_symbols`: each frame of a pasted stack trace that points into the
+/// workspace, with its enclosing definition and that definition's callers.
+render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace);
+
+/// The answer of `changes_since` (and `ulsp changes`): per-definition changes,
+/// `since` naming the baseline ("epoch 12", a snapshot directory).
+render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::SymbolDelta>& deltas,
+                             const std::string& since);
+
 // --- MCP tool specs ---------------------------------------------------------
 
 ToolSpec explore_tool(const ToolContext& ctx);
@@ -101,6 +111,8 @@ ToolSpec structural_search_tool(const ToolContext& ctx);
 ToolSpec settle_tool(const ToolContext& ctx);
 ToolSpec edit_symbol_tool(const ToolContext& ctx);
 ToolSpec rename_tool(const ToolContext& ctx);
+ToolSpec changes_since_tool(const ToolContext& ctx);
+ToolSpec trace_to_symbols_tool(const ToolContext& ctx);
 
 struct CodeToolsOptions {
     std::chrono::milliseconds deadline = default_deadline;

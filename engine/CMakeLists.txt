@@ -191,6 +191,8 @@ add_library(ulsp_index
     src/cli/verbs_index.cpp
     src/cli/verbs_mcp.cpp
     src/cli/verbs_query.cpp
+    src/cli/verbs_sg.cpp
+    src/edit/structural_rewrite.cpp
     src/edit/text_edit.cpp
     src/index/architecture.cpp
     src/index/explore_rank.cpp
@@ -231,6 +233,7 @@ add_library(ulsp_index
     src/mcp/code_tools.cpp
     src/mcp/tool_args.cpp
     src/mcp/tool_env.cpp
+    src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
     src/mcp/tools/explore.cpp
@@ -244,12 +247,14 @@ add_library(ulsp_index
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp
     src/mcp/tools/symbol.cpp
+    src/mcp/tools/trace.cpp
     src/mcp/tools/write_plan.cpp
     src/render/answers.cpp
     src/render/budget.cpp
     src/render/source_block.cpp
     src/render/text_frame.cpp
     src/session/cache_writer.cpp
+    src/session/change_log.cpp
     src/session/demand.cpp
     src/session/federation.cpp
     src/session/host_state.cpp

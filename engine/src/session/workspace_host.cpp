@@ -466,6 +466,7 @@ void WorkspaceHost::publish_status(std::string problem) {
         next.reloads = loaded_->reloads;
         memory_.store(estimate_bytes(*snap));
         state_.store(next.complete ? HostState::warm : HostState::indexing);
+        changes_.record(latest_.get(), *snap); // latest_ is written on this thread only
     }
     const std::scoped_lock lock(status_mutex_);
     next.root = status_.root;

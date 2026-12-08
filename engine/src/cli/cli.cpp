@@ -25,6 +25,10 @@ const FlagSpec depth_flag{"--depth", true, "at most this many hops"};
 const FlagSpec diff_flag{"--diff", true, "a unified diff file (- for stdin) naming the change"};
 const FlagSpec heuristic_flag{"--allow-heuristic", false,
                               "also follow heuristic/candidate edges (default: certain only)"};
+// Declared so the refusal can say how instead of "unknown flag": reading git
+// history means running git, and the engine spawns nothing (ADR 0003).
+const FlagSpec git_range_flag{"--git-range", true,
+                              "refused: pipe it instead, `git diff A..B | ulsp affected --diff -`"};
 
 using Handler = Answer (*)(Session&);
 
@@ -35,8 +39,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 16>& verbs() {
-    static const std::array<Verb, 16> table{{
+const std::array<Verb, 19>& verbs() {
+    static const std::array<Verb, 19> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -104,7 +108,8 @@ const std::array<Verb, 16>& verbs() {
         {{"impact",
           "[symbol...] [--diff <file>]",
           "what depends on this, transitively, over certain edges",
-          {json_flag, root_flag, diff_flag, depth_flag, limit_flag, heuristic_flag},
+          {json_flag, root_flag, diff_flag, depth_flag, limit_flag, heuristic_flag,
+           git_range_flag},
           0},
          verb_impact,
          std::nullopt},
@@ -124,6 +129,7 @@ const std::array<Verb, 16>& verbs() {
            diff_flag,
            depth_flag,
            limit_flag,
+           git_range_flag,
            {"--stdin", false, "read file paths from stdin, one per line"}},
           0},
          verb_affected,
@@ -139,24 +145,55 @@ const std::array<Verb, 16>& verbs() {
          verb_explore,
          std::nullopt},
         {{"map",
-          "[focus...] [--mode repo_map|architecture|file_tree]",
-          "the MCP `map` answer: repo map, architecture or file tree",
+          "[focus...] [--mode repo_map|architecture|file_tree|unreferenced]",
+          "the MCP `map` answer: repo map, architecture, file tree or unreferenced code",
           {json_flag,
            root_flag,
-           {"--mode", true, "repo_map (default), architecture or file_tree"},
+           {"--mode", true, "repo_map (default), architecture, file_tree or unreferenced"},
            {"--budget", true, "answer size cap in characters"}},
           0},
          verb_map,
          std::nullopt},
         {{"sg",
-          "<pattern> --lang <id> [paths...]",
-          "the MCP `structural_search` answer: code-shaped search with $X / $$$",
-          {json_flag, root_flag, limit_flag, {"--lang", true, "language id: typescript, ..."}},
-          1},
+          "<pattern> --lang <id> [paths...] [--rewrite <template> [--dry-run]] | --rules <file>",
+          "the MCP `structural_search` answer: code-shaped search with $X / $$$; "
+          "--rewrite replaces each match ($X substituted), --rules runs a lint rule file",
+          {json_flag,
+           root_flag,
+           limit_flag,
+           {"--lang", true, "language id: typescript, ..."},
+           {"--rewrite", true, "replace each match with this template ($X: the binding)"},
+           {"--dry-run", false, "with --rewrite: print the diff, write nothing"},
+           {"--rules", true, "a TOML file of [rule.<id>] lang/pattern/message; exit 1 on a match"}},
+          0},
          verb_sg,
+         std::nullopt},
+        {{"trace",
+          "[file|-]",
+          "the MCP `trace_to_symbols` answer: a stack trace (default: stdin) to definitions",
+          {json_flag, root_flag},
+          0,
+          1},
+         verb_trace,
+         std::nullopt},
+        {{"changes",
+          "--since <snapshot dir>",
+          "definitions added, removed, or changed in signature or body since a snapshot",
+          {json_flag, root_flag, {"--since", true, "a directory from `ulsp index snapshot`"}},
+          0,
+          0},
+         verb_changes,
          std::nullopt},
         {{"cycles", "[path]", "import cycles; exit 1 when there are any", {json_flag}, 0, 1},
          verb_cycles,
+         0},
+        {{"check-layers",
+          "[path]",
+          "dependencies that break ulsp.toml [layers.*] rules; exit 1 when there are any",
+          {json_flag},
+          0,
+          1},
+         verb_check_layers,
          0},
         {{"doctor", "[path]", "one row per thing that can drift", {json_flag}, 0, 1},
          verb_doctor,
@@ -245,6 +282,13 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
         return fail(args, env, Exit::usage, parsed.error().what());
     }
     const auto& verb = verbs()[static_cast<std::size_t>(parsed.value().verb - table.data())];
+    if (parsed.value().has("--git-range")) {
+        return fail(args, env, Exit::usage,
+                    "--git-range would run git, and ulsp spawns no process (ADR 0003) (pipe the "
+                    "diff instead: `git diff " +
+                        parsed.value().value("--git-range").value_or("A..B") + " | ulsp " +
+                        std::string(verb.spec.name) + " --diff -`)");
+    }
     try {
         auto root_operand = verb.root_operand;
         if (verb.spec.name == "index" &&

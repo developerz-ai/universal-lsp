@@ -26,3 +26,6 @@ index: epoch 1 · pending 0 files
 - src/log.ts ↔ src/main.ts
 
 ## layer violations: production code depending on test code (0)
+
+## declared layer violations (0)
+- no [layers.<name>] tables in ulsp.toml (docs/engine/config.md)

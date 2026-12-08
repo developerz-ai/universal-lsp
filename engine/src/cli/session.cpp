@@ -3,7 +3,10 @@
 #include "engine/cache/overlay.hpp"
 #include "engine/index/index_stats.hpp"
 
+#include <fstream>
+#include <iterator>
 #include <ostream>
+#include <sstream>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -101,6 +104,47 @@ void Session::open_checkpoint() {
                               (load.discarded.empty() ? "" : ": " + load.discarded),
                           "run `ulsp init " + root_.string() + "` to rebuild it");
     }
+}
+
+std::unique_ptr<indexer::WorkspaceIndex> Session::open_baseline(const fs::path& dir) {
+    const fs::path at = dir.is_relative() ? env_.cwd / dir : dir;
+    std::error_code ec;
+    if (!fs::exists(at / cache::index_file, ec)) {
+        throw VerbFailure(Exit::unusable, "no index checkpoint in '" + at.string() + "'",
+                          "pass a directory made by `ulsp index snapshot <dir>`");
+    }
+    auto o = options(true);
+    o.cache_dir = at;
+    o.base_dir.reset();
+    o.auto_base = false;
+    o.write_cache = false;
+    auto index = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
+    if (index->load_report().source == indexer::LoadReport::Source::none) {
+        throw VerbFailure(Exit::unusable,
+                          "the index in '" + at.string() +
+                              "' is unusable: " + index->load_report().discarded,
+                          "take a new one with `ulsp index snapshot <dir>`");
+    }
+    index->load_answers();
+    return index;
+}
+
+std::string Session::read_input(const std::string& path) const {
+    if (path == "-") {
+        return {std::istreambuf_iterator<char>(env_.in), std::istreambuf_iterator<char>()};
+    }
+    fs::path file = path;
+    if (file.is_relative()) {
+        file = env_.cwd / file;
+    }
+    std::ifstream in(file, std::ios::binary);
+    if (!in) {
+        throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
+                          "pass a readable file, or - for stdin");
+    }
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
 }
 
 indexer::WorkspaceIndex& Session::open_warm() {

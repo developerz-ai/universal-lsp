@@ -1,0 +1,129 @@
+// The agent power verbs (plan 101 slices 14 and 21), in-process: check-layers
+// (exit 1 on a violation), trace, changes --since a snapshot, sg --rewrite
+// (dry run and write, refusing a rewrite that breaks the syntax), sg --rules,
+// map --mode unreferenced, and the --git-range refusal.
+#include "cli_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+
+constexpr const char* kLayers = "[layers.app]\n"
+                                "paths = [\"src/main.ts\"]\n"
+                                "may_use = [\"util\"]\n"
+                                "[layers.util]\n"
+                                "paths = [\"src/log.ts\", \"src/config.ts\"]\n";
+
+class CliAgent : public CliFixture {
+protected:
+    void SetUp() override { ASSERT_EQ(run({"init"}).exit, Exit::ok); }
+};
+
+TEST_F(CliAgent, CheckLayersIsAGate) {
+    const auto none = run({"check-layers"});
+    EXPECT_EQ(none.exit, Exit::usage) << "no rules declared is a mistake, not a pass";
+    EXPECT_NE(none.err.find("[layers.<name>]"), std::string::npos) << none.err;
+
+    spit(repo() / "ulsp.toml", kLayers);
+    const auto r = run({"check-layers"});
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    expect_golden("check_layers.txt", r.out);
+    const auto json = run({"check-layers", "--json"}).json();
+    EXPECT_EQ(json.root().require("data").require("violations").elements().size(), 2U);
+
+    spit(repo() / "ulsp.toml", std::string(kLayers) + "may_use = [\"app\"]\n");
+    EXPECT_EQ(run({"check-layers"}).exit, Exit::ok);
+}
+
+TEST_F(CliAgent, TraceReadsStdinOrAFile) {
+    const std::string trace = "TypeError: boom\n"
+                              "    at parseConfig (/ci/repo/src/config.ts:3:10)\n"
+                              "    at main (/ci/repo/src/main.ts:5:18)\n";
+    const auto r = run({"trace"}, trace);
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    expect_golden("trace.txt", r.out);
+    spit(scratch_.path() / "crash.txt", trace);
+    EXPECT_EQ(run({"trace", (scratch_.path() / "crash.txt").string()}).out, r.out);
+    EXPECT_EQ(run({"trace"}, "nothing to see\n").exit, Exit::verdict_false);
+}
+
+TEST_F(CliAgent, ChangesSinceASnapshot) {
+    const auto base = scratch_.path() / "base";
+    ASSERT_EQ(run({"index", "snapshot", base.string()}).exit, Exit::ok);
+    spit(repo() / "pkg/store.py", "class Store:\n    def get(self, key, default=None):\n"
+                                  "        return key\n\n\n"
+                                  "def open_store():\n    return Store()\n\n\n"
+                                  "def close_store():\n    return None\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"changes", "--since", base.string()});
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    // The class body holds the method: it changed too.
+    EXPECT_NE(r.out.find("body  class Store (pkg/store.py:1)"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("signature  method Store.get (pkg/store.py:2)"), std::string::npos)
+        << r.out;
+    EXPECT_NE(r.out.find("added  function close_store (pkg/store.py:10)"), std::string::npos)
+        << r.out;
+    EXPECT_NE(r.out.find("summary: 3 definitions changed since"), std::string::npos) << r.out;
+    EXPECT_EQ(run({"changes"}).exit, Exit::usage);
+    EXPECT_EQ(run({"changes", "--since", (scratch_.path() / "nope").string()}).exit,
+              Exit::unusable);
+}
+
+TEST_F(CliAgent, SgRewriteDryRunThenWrite) {
+    const std::string before = slurp(repo() / "src/main.ts");
+    const auto dry = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",
+                          "parseConfig($X, true)", "--dry-run"});
+    EXPECT_EQ(dry.exit, Exit::ok) << dry.err;
+    expect_golden("sg_rewrite_dry_run.txt", dry.out);
+    EXPECT_EQ(slurp(repo() / "src/main.ts"), before) << "a dry run writes nothing";
+
+    const auto wrote = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",
+                            "parseConfig($X, true)", "src/"});
+    EXPECT_EQ(wrote.exit, Exit::ok) << wrote.err;
+    EXPECT_NE(slurp(repo() / "src/main.ts").find("parseConfig(\"ulsp.toml\", true)"),
+              std::string::npos);
+    EXPECT_EQ(slurp(repo() / "test/config.test.ts").find(", true)"), std::string::npos)
+        << "outside the path prefix";
+
+    const auto broken = run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($X"});
+    EXPECT_EQ(broken.exit, Exit::verdict_false);
+    EXPECT_NE(broken.out.find("refused: src/main.ts"), std::string::npos) << broken.out;
+    EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($Y)"}).exit,
+              Exit::usage);
+    EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--dry-run"}).exit, Exit::usage);
+}
+
+TEST_F(CliAgent, SgRulesIsALintGate) {
+    spit(scratch_.path() / "rules.toml", "[rule.no-console]\n"
+                                         "lang = \"typescript\"\n"
+                                         "pattern = \"console.log($X)\"\n"
+                                         "message = \"use the logger\"\n"
+                                         "[rule.no-eq-none]\n"
+                                         "lang = \"python\"\n"
+                                         "pattern = \"$A == None\"\n");
+    const auto r = run({"sg", "--rules", (scratch_.path() / "rules.toml").string()});
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    expect_golden("sg_rules.txt", r.out);
+    spit(scratch_.path() / "bad.toml",
+         "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
+    const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
+    EXPECT_EQ(bad.exit, Exit::usage);
+    EXPECT_NE(bad.err.find("unknown or mistyped key 'rule.x.fix'"), std::string::npos) << bad.err;
+}
+
+TEST_F(CliAgent, MapUnreferencedAndGitRangeRefusal) {
+    spit(repo() / "pkg/unused.py", "def helper():\n    return 1\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"map", "--mode", "unreferenced"});
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_NE(r.out.find("- function helper (pkg/unused.py:1)"), std::string::npos) << r.out;
+
+    const auto refused = run({"affected", "--git-range", "main..HEAD"});
+    EXPECT_EQ(refused.exit, Exit::usage);
+    EXPECT_NE(refused.err.find("git diff main..HEAD | ulsp affected --diff -"), std::string::npos)
+        << refused.err;
+}
+
+} // namespace
+} // namespace ulsp::test

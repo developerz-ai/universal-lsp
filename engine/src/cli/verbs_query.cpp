@@ -1,13 +1,11 @@
-// Question verbs: search, symbol, relations, impact, path, affected, cycles.
+// Question verbs: search, symbol, relations, impact, path, affected, cycles,
+// check-layers.
 // Each opens the index read-only, reconciles with the disk (answers carry
 // the files pending since the last sync), asks engine/index/queries and
 // prints through engine/render — the same calls the MCP tools make.
 #include "cli/verbs.hpp"
+#include "engine/index/architecture.hpp"
 #include "engine/render/answers.hpp"
-
-#include <fstream>
-#include <iterator>
-#include <sstream>
 
 namespace ulsp::cli {
 namespace {
@@ -53,24 +51,6 @@ indexer::Row one_symbol(const IndexSnapshot& snap, const std::string& spec) {
                           "run `ulsp search " + spec + "` and pass a handle (#xxxxxx)");
     }
     return rows.front();
-}
-
-std::string read_input(const Session& s, const std::string& path) {
-    if (path == "-") {
-        return {std::istreambuf_iterator<char>(s.env().in), std::istreambuf_iterator<char>()};
-    }
-    fs::path file = path;
-    if (file.is_relative()) {
-        file = s.env().cwd / file;
-    }
-    std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
-                          "pass a readable file, or - for stdin");
-    }
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
 }
 
 /// Paths as given (relative to cwd or absolute) made workspace-relative.
@@ -137,7 +117,7 @@ Answer verb_impact(Session& s) {
     std::vector<std::string> unknown;
     if (const auto diff = args.value("--diff")) {
         seeds = indexer::seeds_for_changes(
-            *q.snap, indexer::parse_unified_diff(read_input(s, *diff)), unknown);
+            *q.snap, indexer::parse_unified_diff(s.read_input(*diff)), unknown);
     }
     for (const auto& spec : args.positional) {
         seeds.push_back(q.snap->row_node(one_symbol(*q.snap, spec)));
@@ -179,7 +159,7 @@ Answer verb_affected(Session& s) {
     std::vector<std::string> unknown;
     if (const auto diff = args.value("--diff")) {
         seeds = indexer::seeds_for_changes(
-            *q.snap, indexer::parse_unified_diff(read_input(s, *diff)), unknown);
+            *q.snap, indexer::parse_unified_diff(s.read_input(*diff)), unknown);
     }
     auto more = indexer::seeds_for_files(*q.snap, workspace_paths(s, files), unknown);
     seeds.insert(seeds.end(), more.begin(), more.end());
@@ -198,6 +178,49 @@ Answer verb_cycles(Session& s) {
     auto q = open(s);
     const auto cycles = indexer::import_cycles(*q.snap);
     return from(render::cycles(cycles, q.out), cycles.empty() ? Exit::ok : Exit::verdict_false);
+}
+
+Answer verb_check_layers(Session& s) {
+    const auto config = workspace::Config::load(s.root(), "");
+    if (config.layers().empty()) {
+        throw VerbFailure(Exit::usage, "no layers declared for " + s.root().string(),
+                          "add [layers.<name>] tables with paths and may_use to ulsp.toml "
+                          "(docs/engine/config.md)");
+    }
+    auto q = open(s);
+    const auto violations = indexer::layer_violations(*q.snap, config);
+    auto& d = s.doc();
+    const auto list = d.array();
+    std::string text;
+    for (const auto& v : violations) {
+        const auto from = indexer::view(*q.snap, v.from);
+        const auto to = indexer::view(*q.snap, v.to);
+        const auto at = [](const indexer::NodeView& n) {
+            return n.line == 0 ? n.path : n.path + ":" + std::to_string(n.line);
+        };
+        const auto name = [](const indexer::NodeView& n) {
+            return n.name.empty() ? n.path : n.name;
+        };
+        text += at(from) + ": " + v.from_layer + " may not use " + v.to_layer + ": `" + name(from) +
+                "` " + std::string(analysis::graph::to_string(v.edge.kind)) + " `" + name(to) +
+                "` (" + at(to) + ")\n";
+        const auto item = d.object();
+        d.set(item, "from", d.string(at(from)));
+        d.set(item, "from_symbol", d.string(from.name));
+        d.set(item, "from_layer", d.string(v.from_layer));
+        d.set(item, "to", d.string(at(to)));
+        d.set(item, "to_symbol", d.string(to.name));
+        d.set(item, "to_layer", d.string(v.to_layer));
+        d.set(item, "edge", d.string(analysis::graph::to_string(v.edge.kind)));
+        d.push(list, item);
+    }
+    d.set(s.data(), "violations", list);
+    Answer a;
+    a.exit = violations.empty() ? Exit::ok : Exit::verdict_false;
+    a.summary = std::to_string(violations.size()) + " layer violations across " +
+                std::to_string(config.layers().size()) + " declared layers";
+    a.text = text + a.summary + "\n";
+    return a;
 }
 
 } // namespace ulsp::cli

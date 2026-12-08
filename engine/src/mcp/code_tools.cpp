@@ -200,6 +200,8 @@ ToolRegistry code_tools(session::Session& workspaces, const core::Clock& clock,
     tools.add(settle_tool(ctx));
     tools.add(edit_symbol_tool(ctx));
     tools.add(rename_tool(ctx));
+    tools.add(changes_since_tool(ctx));
+    tools.add(trace_to_symbols_tool(ctx));
     return tools;
 }
 

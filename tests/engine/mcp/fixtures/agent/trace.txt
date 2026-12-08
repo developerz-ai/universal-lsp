@@ -1,0 +1,16 @@
+status: ok
+summary: 4 frames, 3 in the workspace, 3 distinct definitions
+index: epoch 1 · pending 0 files
+
+frame 1 (trace line 2): tests/test_service.py:5
+    in function test_serve (tests/test_service.py:4) #3059fb
+    no callers in the index
+frame 2 (trace line 3): pkg/service.py:6
+    in function serve (pkg/service.py:4) #8491ac
+    caller: function test_serve (tests/test_service.py:4) #3059fb
+frame 3 (trace line 4): pkg/store.py:3
+    in method Store.get (pkg/store.py:2) #d4ad72
+    caller: function serve (pkg/service.py:4) #8491ac (candidate 1 of 1)
+1 frames outside the workspace (runtime, libraries)
+
+next: explore {"query":"#3059fb"}

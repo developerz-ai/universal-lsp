@@ -1,0 +1,3 @@
+src/log.ts:4: no-console: use the logger
+      console.log(message);
+1 matches of 2 rules

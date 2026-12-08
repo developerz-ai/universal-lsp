@@ -1,0 +1,32 @@
+status: ok
+summary: 6 communities, 1 import cycles, 2 layer violations
+index: epoch 1 · pending 0 files
+
+## communities
+- 3 files, 7 internal / 0 external edges: pkg/service.py, pkg/store.py, tests/test_service.py
+- 2 files, 4 internal / 2 external edges: src/log.ts, src/main.ts
+- 2 files, 3 internal / 2 external edges: src/config.ts, test/config.test.ts
+- 1 files, 0 internal / 0 external edges: README.md
+- 1 files, 0 internal / 0 external edges: go/main.go
+- 1 files, 0 internal / 0 external edges: pkg/__init__.py
+
+## hubs (fan-in)
+- function serve (pkg/service.py:4) #8491ac — 2
+- function parseConfig (src/config.ts:2) #ca17fc — 2
+- interface Config (src/config.ts:10) #6439e3 — 2
+- function greet (go/main.go:3) #96a723 — 1
+- class Store (pkg/store.py:1) #c23a49 — 1
+- method Store.get (pkg/store.py:2) #d4ad72 — 1
+- function open_store (pkg/store.py:6) #698d88 — 1
+- function defaults (src/config.ts:6) #4db975 — 1
+- function log (src/log.ts:3) #c014ab — 1
+- function main (src/main.ts:4) #3fd5ab — 1
+
+## import cycles (1)
+- src/log.ts ↔ src/main.ts
+
+## layer violations: production code depending on test code (0)
+
+## declared layer violations (2)
+- util → app: file src/log.ts → file src/main.ts
+- util → app: function restart (src/log.ts:7) #8707a4 → function main (src/main.ts:4) #3fd5ab

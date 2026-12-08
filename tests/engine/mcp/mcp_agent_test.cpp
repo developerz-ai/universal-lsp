@@ -1,0 +1,81 @@
+// The agent power tools (plan 101 slice 21) through a real McpServer:
+// changes_since (F5), trace_to_symbols (F7), map architecture with declared
+// layers (F6) and map unreferenced (F8). Goldens in fixtures/agent/
+// (ULSP_UPDATE_GOLDEN=1 rewrites them; review the diff).
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using ulsp::test::McpFixture;
+
+class EngineMcpAgent : public McpFixture {
+protected:
+    void SetUp() override { start(); }
+
+    std::uint64_t epoch() { return session_->workspace("").latest()->status().epoch; }
+};
+
+TEST_F(EngineMcpAgent, ChangesSinceListsPerDefinitionChanges) {
+    const auto before = epoch();
+    const auto none = call("changes_since", R"({"epoch":)" + std::to_string(before) + "}");
+    EXPECT_FALSE(none.is_error) << none.text;
+    EXPECT_NE(none.text.find("summary: 0 definitions changed since epoch"), std::string::npos)
+        << none.text;
+
+    write_file("src/config.ts",
+               "/** Parses the configuration file at `path`. */\n"
+               "export function parseConfig(path: string, strict: boolean): Config {\n"
+               "  return { path, verbose: defaults().verbose };\n"
+               "}\n\n"
+               "export function defaults(): Config {\n"
+               "  return { path: \"/\", verbose: false };\n"
+               "}\n\n"
+               "export function added(): void {}\n\n"
+               "export interface Config {\n  path: string;\n  verbose: boolean;\n}\n");
+    const auto settled = call("settle", R"({"timeout_ms":8000})");
+    ASSERT_NE(settled.text.find("changed: src/config.ts"), std::string::npos) << settled.text;
+    const auto r = call("changes_since", R"({"epoch":)" + std::to_string(before) + "}");
+    EXPECT_FALSE(r.is_error) << r.text;
+    expect_golden("agent/changes_since.txt", r.text);
+
+    const auto too_old = call("changes_since", R"({"epoch":0})");
+    EXPECT_FALSE(too_old.is_error) << too_old.text;
+    EXPECT_NE(too_old.text.find("status: not_found"), std::string::npos) << too_old.text;
+    EXPECT_TRUE(call("changes_since", R"({})").is_error);
+}
+
+TEST_F(EngineMcpAgent, TraceToSymbols) {
+    const auto r = call("trace_to_symbols",
+                        R"({"trace":"Traceback (most recent call last):\n)"
+                        R"(  File \"/srv/app/tests/test_service.py\", line 5, in test_serve\n)"
+                        R"(  File \"/srv/app/pkg/service.py\", line 6, in serve\n)"
+                        R"(  File \"/srv/app/pkg/store.py\", line 3, in get\n)"
+                        R"(  File \"/usr/lib/python3.12/json/decoder.py\", line 9\n"})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    expect_golden("agent/trace.txt", r.text);
+    const auto none = call("trace_to_symbols", R"({"trace":"no frames here"})");
+    EXPECT_NE(none.text.find("status: not_found"), std::string::npos) << none.text;
+}
+
+TEST_F(EngineMcpAgent, ArchitectureReportsDeclaredLayerViolations) {
+    ulsp::test::spit(repo() / "ulsp.toml", "[layers.app]\n"
+                                           "paths = [\"src/main.ts\"]\n"
+                                           "may_use = [\"util\"]\n"
+                                           "[layers.util]\n"
+                                           "paths = [\"src/log.ts\", \"src/config.ts\"]\n");
+    const auto r = call("map", R"({"mode":"architecture"})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    expect_golden("agent/architecture_layers.txt", r.text);
+}
+
+TEST_F(EngineMcpAgent, MapUnreferenced) {
+    write_file("pkg/unused.py", "def helper():\n    return 1\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto r = call("map", R"({"mode":"unreferenced"})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    expect_golden("agent/unreferenced.txt", r.text);
+}
+
+} // namespace

@@ -1,10 +1,12 @@
 // The verb handlers: each turns a Session into an Answer. Index lifecycle
 // verbs live in verbs_index.cpp, questions in verbs_query.cpp, doctor in
-// verbs_doctor.cpp, MCP parity (explore, map, sg) in verbs_mcp.cpp.
+// verbs_doctor.cpp, MCP parity (explore, map, sg, trace, changes) in
+// verbs_mcp.cpp, `sg --rewrite` / `--rules` in verbs_sg.cpp.
 #ifndef ULSP_ENGINE_CLI_VERBS_HPP
 #define ULSP_ENGINE_CLI_VERBS_HPP
 
 #include "cli/session.hpp"
+#include "engine/mcp/code_tools.hpp"
 
 #include <chrono>
 
@@ -24,10 +26,17 @@ Answer verb_impact(Session& s);
 Answer verb_path(Session& s);
 Answer verb_affected(Session& s);
 Answer verb_cycles(Session& s);
+Answer verb_check_layers(Session& s);
 
 Answer verb_explore(Session& s);
 Answer verb_map(Session& s);
 Answer verb_sg(Session& s);
+Answer verb_trace(Session& s);
+Answer verb_changes(Session& s);
+
+/// `sg --rewrite` and `sg --rules` (verbs_sg.cpp).
+Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement);
+Answer sg_rules(Session& s, const std::string& file);
 
 /// `ulsp cache ls|prune` (verbs_cache.cpp): `args` start at the subcommand;
 /// `ttl` is ULSP_CACHE_TTL's. Throws UsageError on bad usage.

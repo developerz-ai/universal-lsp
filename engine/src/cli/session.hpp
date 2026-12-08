@@ -81,6 +81,15 @@ public:
     /// last sync". Same failures as `open_for_query`.
     indexer::WorkspaceIndex& open_warm();
 
+    /// The index checkpointed in `dir` (a `ulsp index snapshot`, another
+    /// cache directory) for this root, read-only, answers loaded. An unusable
+    /// one is a VerbFailure with Exit::unusable.
+    std::unique_ptr<indexer::WorkspaceIndex> open_baseline(const std::filesystem::path& dir);
+
+    /// A file's bytes (relative to the cwd), or stdin for "-". An unreadable
+    /// file is a VerbFailure with Exit::usage.
+    std::string read_input(const std::string& path) const;
+
     /// `data.index`: epoch, pending files, the cache directory; with
     /// `counts`, the files and symbols the snapshot holds; with `stats`,
     /// also edges and, overall and per language, files, symbols, parse

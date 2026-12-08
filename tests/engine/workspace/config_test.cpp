@@ -201,8 +201,7 @@ TEST(EngineConfig, LayerMistakesFailLoudly) {
               std::string::npos);
     EXPECT_NE(error_of("[layers.ui]\npaths = [\"!src/\"]\n").find("not a positive pattern"),
               std::string::npos);
-    EXPECT_NE(error_of("[layers]\nui = [\"src/\"]\n").find("[layers.<name>]"),
-              std::string::npos);
+    EXPECT_NE(error_of("[layers]\nui = [\"src/\"]\n").find("[layers.<name>]"), std::string::npos);
 }
 
 } // namespace

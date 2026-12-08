@@ -197,8 +197,7 @@ std::vector<Layer> read_layers(const Reader& reader) {
                              [&](const Layer& l) { return l.name == used; })) {
                 const std::string table = "layers." + layer.name;
                 reader.error(reader.line(table, "may_use"),
-                             table + ".may_use names '" + used +
-                                 "', which is not a declared layer",
+                             table + ".may_use names '" + used + "', which is not a declared layer",
                              "declare [layers." + used + "] or remove it from may_use");
             }
         }

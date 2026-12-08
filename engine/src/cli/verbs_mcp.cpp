@@ -20,8 +20,8 @@ template <class F>
 Answer answer(Session& s, F&& fn) {
     auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    const mcp::ToolEnv env{snap, s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
-                           nullptr, nullptr};
+    const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(s.env().clock, mcp::default_deadline),
+                           nullptr, nullptr,  s.cache_dir()};
     render::Frame frame = fn(env);
     frame.freshness = render::freshness(snap->status());
     Answer a;

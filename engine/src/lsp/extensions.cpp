@@ -188,7 +188,7 @@ rpc::MutVal explore(Service& service, rpc::RequestContext& context) {
     const mcp::ToolEnv env{
         ready(folder), folder->root,
         mcp::Deadline(*service.options().clock, mcp::default_deadline, context.stop()), nullptr,
-        folder->host};
+        folder->host, {}};
     mcp::ExploreParams p;
     p.query = std::string(params.require("query").as_string());
     if (params.field("maxFiles").present()) {

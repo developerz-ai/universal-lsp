@@ -5,6 +5,7 @@
 // prints through engine/render — the same calls the MCP tools make.
 #include "cli/verbs.hpp"
 #include "engine/index/architecture.hpp"
+#include "engine/index/history.hpp"
 #include "engine/render/answers.hpp"
 
 namespace ulsp::cli {
@@ -92,7 +93,8 @@ Answer verb_symbol(Session& s) {
     if (rows.size() > limit) {
         rows.resize(limit);
     }
-    Answer a = from(render::symbols(*q.snap, s.root(), spec, rows, q.out),
+    const auto history = indexer::History::load(s.cache_dir());
+    Answer a = from(render::symbols(*q.snap, s.root(), spec, rows, q.out, &history),
                     rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {
         a.next.push_back("ulsp search " + spec);

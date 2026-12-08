@@ -125,5 +125,54 @@ TEST_F(CliAgent, MapUnreferencedAndGitRangeRefusal) {
         << refused.err;
 }
 
+TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
+    const auto out = scratch_.path() / "out";
+    for (const char* format : {"--jsonl", "--graphml", "--scip"}) {
+        const auto file = out / (std::string(format + 2) + ".out");
+        const auto r = run({"export", format, file.string()});
+        EXPECT_EQ(r.exit, Exit::ok) << format << r.err;
+        EXPECT_FALSE(slurp(file).empty()) << format;
+    }
+    const auto stdout_jsonl = run({"export", "--jsonl", "-"});
+    EXPECT_EQ(stdout_jsonl.out, slurp(out / "jsonl.out"));
+    EXPECT_EQ(run({"export", "--jsonl", "--scip", "x"}).exit, Exit::usage);
+
+    const auto cmp = run({"import", "--scip", (out / "scip.out").string()});
+    EXPECT_EQ(cmp.exit, Exit::ok) << cmp.err;
+    EXPECT_NE(cmp.out.find("missing from our graph: 0"), std::string::npos) << cmp.out;
+    spit(out / "junk.scip", "\x12\x7f");
+    EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
+}
+
+TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
+    const auto log = run({"ingest-cochange"}, "commit aaaaaaa\n\npkg/store.py\npkg/service.py\n\n"
+                                              "commit bbbbbbb\n\npkg/store.py\npkg/service.py\n");
+    EXPECT_EQ(log.exit, Exit::ok) << log.err;
+    EXPECT_NE(log.out.find("co-change: 2 commits"), std::string::npos) << log.out;
+    const auto blame = run({"ingest-blame"},
+                           "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
+                           "author-time 1765152000\nfilename pkg/store.py\n\tdef open_store():\n");
+    EXPECT_EQ(blame.exit, Exit::ok) << blame.err;
+    const auto profile = run({"ingest-profile"}, "serve;open_store 9\n");
+    EXPECT_EQ(profile.exit, Exit::ok) << profile.err;
+
+    const auto r = run({"symbol", "open_store"});
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    EXPECT_NE(r.out.find("  last changed 2025-12-08 by Ann (3333333)\n"), std::string::npos)
+        << r.out;
+    EXPECT_NE(r.out.find("  profile: 9 samples (9 self)\n"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("  changes with: pkg/service.py (2)\n"), std::string::npos) << r.out;
+    EXPECT_EQ(run({"ingest-profile"}, "nothing 1\n").exit, Exit::verdict_false);
+}
+
+TEST_F(CliAgent, BenchLeavesTheUsersIndexAlone) {
+    const auto before = slurp(cache_dir() / "index.ulix");
+    const auto r = run({"bench", "--runs", "1", "--json"});
+    EXPECT_EQ(r.exit, Exit::ok) << r.err;
+    const auto doc = r.json();
+    EXPECT_EQ(doc.root().require("data").require("phases").elements().size(), 5U);
+    EXPECT_EQ(slurp(cache_dir() / "index.ulix"), before);
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -32,6 +32,14 @@ Answer verb_explore(Session& s);
 Answer verb_map(Session& s);
 Answer verb_sg(Session& s);
 Answer verb_trace(Session& s);
+Answer verb_bench(Session& s);
+
+/// verbs_export.cpp: data out and in (F11-F14).
+Answer verb_export(Session& s);
+Answer verb_import(Session& s);
+Answer verb_ingest_cochange(Session& s);
+Answer verb_ingest_blame(Session& s);
+Answer verb_ingest_profile(Session& s);
 Answer verb_changes(Session& s);
 
 /// `sg --rewrite` and `sg --rules` (verbs_sg.cpp).

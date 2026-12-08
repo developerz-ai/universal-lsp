@@ -186,8 +186,10 @@ add_library(ulsp_index
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
+    src/cli/verbs_bench.cpp
     src/cli/verbs_cache.cpp
     src/cli/verbs_doctor.cpp
+    src/cli/verbs_export.cpp
     src/cli/verbs_hook.cpp
     src/cli/verbs_index.cpp
     src/cli/verbs_mcp.cpp

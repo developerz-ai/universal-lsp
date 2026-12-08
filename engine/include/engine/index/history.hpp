@@ -96,6 +96,13 @@ public:
     /// Handles by total samples, hottest first.
     std::vector<std::string> hottest(std::size_t limit) const;
 
+    /// What a symbol answer adds for one definition, `prefix` before each
+    /// line: `last changed 2026-12-01 by Ann (1a2b3c4)`, `profile: 42
+    /// samples (7 self)`, `changes with: a.ts (5), b.ts (3)` (its file's).
+    /// "" when nothing was ingested for it.
+    std::string describe(std::string_view handle, std::string_view path,
+                         std::string_view prefix) const;
+
 private:
     std::map<std::string, std::vector<std::pair<std::string, std::uint32_t>>, std::less<>>
         cochange_;

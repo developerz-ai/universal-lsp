@@ -125,7 +125,8 @@ Rendered search(const IndexSnapshot& snap, std::string_view query,
 }
 
 Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
-                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out) {
+                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out,
+                 const indexer::History* history) {
     Rendered r;
     r.summary = rows.empty()
                     ? "no symbol matches \"" + std::string(spec) + "\""
@@ -153,6 +154,9 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
         std::snprintf(pr.data(), pr.size(), "%.6f", static_cast<double>(t.pr_score[row]));
         r.text += "  in " + std::to_string(rel.incoming.size()) + ", out " +
                   std::to_string(rel.outgoing.size()) + ", pagerank " + pr.data() + "\n";
+        if (history != nullptr) {
+            r.text += history->describe(indexer::symbol_handle(snap, row), v.path, "  ");
+        }
         out.doc.set(item, "incoming",
                     out.doc.integer(static_cast<std::int64_t>(rel.incoming.size())));
         out.doc.set(item, "outgoing",

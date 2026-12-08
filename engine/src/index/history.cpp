@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <charconv>
+#include <chrono>
 #include <optional>
 #include <set>
 
@@ -372,6 +373,33 @@ const Blame* History::blame(std::string_view handle) const {
 const Samples* History::samples(std::string_view handle) const {
     const auto it = samples_.find(handle);
     return it == samples_.end() ? nullptr : &it->second;
+}
+
+std::string History::describe(std::string_view handle, std::string_view path,
+                              std::string_view prefix) const {
+    std::string out;
+    if (const Blame* b = blame(handle)) {
+        const std::chrono::sys_seconds at{std::chrono::seconds{b->time}};
+        const std::chrono::year_month_day day{std::chrono::floor<std::chrono::days>(at)};
+        const auto two = [](unsigned v) { return (v < 10 ? "0" : "") + std::to_string(v); };
+        out += std::string(prefix) + "last changed " + std::to_string(int(day.year())) + "-" +
+               two(unsigned(day.month())) + "-" + two(unsigned(day.day())) + " by " + b->author +
+               " (" + b->commit.substr(0, 7) + ")\n";
+    }
+    if (const Samples* s = samples(handle)) {
+        out += std::string(prefix) + "profile: " + std::to_string(s->total) + " samples (" +
+               std::to_string(s->self) + " self)\n";
+    }
+    const auto with = cochanges(path, 5);
+    if (!with.empty()) {
+        out += std::string(prefix) + "changes with:";
+        for (std::size_t i = 0; i < with.size(); ++i) {
+            out += (i == 0 ? " " : ", ") + with[i].first + " (" + std::to_string(with[i].second) +
+                   ")";
+        }
+        out += "\n";
+    }
+    return out;
 }
 
 std::vector<std::string> History::hottest(std::size_t limit) const {

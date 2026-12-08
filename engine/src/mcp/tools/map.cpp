@@ -7,6 +7,7 @@
 //   unreferenced  definitions with no static references (never "dead":
 //                 reflection and outside callers are invisible)
 #include "engine/index/architecture.hpp"
+#include "engine/index/history.hpp"
 #include "engine/index/repo_map.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
@@ -244,6 +245,10 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
     std::vector<std::string> focus = params.focus;
     if (focus.empty() && env.session != nullptr && params.mode == "repo_map") {
         focus = env.session->focus();
+    }
+    if (focus.empty() && params.mode == "repo_map" && !env.cache_dir.empty()) {
+        // An ingested profile: rank around where the time goes (F14).
+        focus = indexer::History::load(env.cache_dir).hottest(20);
     }
     if (params.mode == "architecture") {
         f.body = architecture(env, f.summary);

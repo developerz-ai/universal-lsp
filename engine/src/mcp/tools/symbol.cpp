@@ -1,6 +1,7 @@
 // `symbol`: one symbol — every overload of an ambiguous name — with its
 // body and the signatures of what it calls, one hop out, so reading it needs
 // no second call. With only `file`: the file's outline, signatures only.
+#include "engine/index/history.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/federation.hpp"
 #include "mcp/tools/common.hpp"
@@ -44,6 +45,8 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     const auto& t = snap.symbols();
     detail::SourceCache sources(snap, env.root);
     render::Frame f;
+    const auto history = env.cache_dir.empty() ? indexer::History{}
+                                               : indexer::History::load(env.cache_dir);
     f.cap = render::resolve_budget(std::nullopt, env.tier());
     if (p.spec.empty()) {
         const auto file = snap.file_index(p.file);
@@ -91,6 +94,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             ", other relations: " +
             std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
             "\n";
+        f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
             const std::string key = v.path + ":" + std::to_string(v.line) + "-" +

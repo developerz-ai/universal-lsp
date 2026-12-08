@@ -21,6 +21,7 @@ the reasoning survives the reversal.
 | [0013](0013-process-modes-daemon-and-runner.md)           | Two process modes: shared per-user daemon, and `--no-daemon` runner mode                    | Accepted |
 | [0014](0014-engine-cache-location-and-index-marker.md)    | Engine cache lives outside the repo; `.ulsp/index.json` is the in-repo contract             | Accepted |
 | [0015](0015-lazy-workspaces-and-cross-process-sharing.md) | Lazy on-demand workspaces; one cache writer per root; federation by package                 | Accepted |
+| [0016](0016-distribution-and-explicit-self-update.md)     | Distribution channels; updating is an explicit, verified command; serving never networks    | Accepted |
 
 ## When to write one
 

@@ -94,6 +94,62 @@ execute_process(
     COMMAND_ERROR_IS_FATAL ANY)
 target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
 
+# `ulsp self-update` (ADR 0016): the only code in the product that touches the
+# network. Its own library, linked into the `ulsp` executable's command dispatch
+# and never into ulsp_engine — every serving path runs from ulsp_engine, so a
+# serving process cannot reach TLS even by accident. scripts/lint/no-network.ts
+# keeps socket and TLS calls inside src/update/.
+add_library(ulsp_update
+    src/update/archive.cpp
+    src/update/command.cpp
+    src/update/http.cpp
+    src/update/http_wire.cpp
+    src/update/install_location.cpp
+    src/update/notice.cpp
+    src/update/release.cpp
+    src/update/replace.cpp
+    src/update/self_update.cpp
+    src/update/socket.cpp
+    src/update/stream.cpp
+    src/update/trust_store.cpp
+    src/update/verify.cpp)
+add_library(ulsp::update ALIAS ulsp_update)
+target_include_directories(ulsp_update
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_update
+    PUBLIC  ulsp::engine
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::mbedtls vendor::monocypher vendor::tinf)
+if(WIN32)
+    # The ROOT certificate store; Winsock.
+    target_link_libraries(ulsp_update PRIVATE crypt32 ws2_32)
+endif()
+
+# The release signing public key, compiled in. The release workflow signs
+# SHA256SUMS with its secret half (ULSP_MINISIGN_KEY) and verifies with this file.
+set(_release_key "${PROJECT_SOURCE_DIR}/packaging/minisign.pub")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_release_key}")
+file(READ "${_release_key}" _release_key_text)
+file(CONFIGURE OUTPUT "${_plugin_gen}/release_key.inc"
+    CONTENT "R\"ulsp(${_release_key_text})ulsp\"\n" @ONLY)
+target_include_directories(ulsp_update PRIVATE "${_plugin_gen}")
+
+# `ulsp install --client` / `uninstall`: MCP client configuration. No network.
+add_library(ulsp_install
+    src/install/clients.cpp
+    src/install/command.cpp
+    src/install/diff.cpp
+    src/install/installer.cpp
+    src/install/json_edit.cpp
+    src/install/text_block.cpp)
+add_library(ulsp::install ALIAS ulsp_install)
+target_include_directories(ulsp_install
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_install
+    PUBLIC  ulsp::engine
+    PRIVATE ulsp_warnings ulsp_sanitizers ulsp::update)
+
 # ulsp_index — the integration core over engine + analysis: the per-workspace
 # indexer (index/), its persistent cache (cache/), the answer renderers MCP
 # and the CLI share (render/), the batch CLI verbs (cli/), the LSP backend

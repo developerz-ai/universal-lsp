@@ -1,0 +1,38 @@
+# Rendered per release by scripts/release/manifests.ts from the signed SHA256SUMS;
+# release.yml pushes the result to the tap as Formula/ulsp.rb. Edit the template.
+class Ulsp < Formula
+  desc "One language server for many languages, over LSP for editors and MCP for agents"
+  homepage "https://github.com/developerz-ai/universal-lsp"
+  version "{{version}}"
+  license "Apache-2.0"
+
+  on_macos do
+    on_arm do
+      url "https://github.com/developerz-ai/universal-lsp/releases/download/v{{version}}/ulsp-darwin-arm64.tar.gz"
+      sha256 "{{sha256:ulsp-darwin-arm64.tar.gz}}"
+    end
+    on_intel do
+      url "https://github.com/developerz-ai/universal-lsp/releases/download/v{{version}}/ulsp-darwin-x64.tar.gz"
+      sha256 "{{sha256:ulsp-darwin-x64.tar.gz}}"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "https://github.com/developerz-ai/universal-lsp/releases/download/v{{version}}/ulsp-linux-arm64.tar.gz"
+      sha256 "{{sha256:ulsp-linux-arm64.tar.gz}}"
+    end
+    on_intel do
+      url "https://github.com/developerz-ai/universal-lsp/releases/download/v{{version}}/ulsp-linux-x64.tar.gz"
+      sha256 "{{sha256:ulsp-linux-x64.tar.gz}}"
+    end
+  end
+
+  def install
+    bin.install "bin/ulsp"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/ulsp --version")
+  end
+end

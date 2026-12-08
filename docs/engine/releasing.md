@@ -2,7 +2,8 @@
 
 How a version of `ulsp` gets built, signed and published, and how a consumer
 checks what they downloaded. Two workflows do the work; nobody builds a release
-by hand.
+by hand. The channels users install from (install script, npm, Homebrew, Scoop,
+winget, deb/rpm) and `ulsp self-update` are in [distribution.md](distribution.md).
 
 | Workflow                                             | Runs on                                   | Publishes                                                |
 | ---------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
@@ -35,14 +36,20 @@ bun run scripts/release/version-check.ts --tag v0.1.0
 
 ## What a `v*` tag runs
 
-| Job       | Does                                                                                                 | Token                      |
-| --------- | ---------------------------------------------------------------------------------------------------- | -------------------------- |
-| `verify`  | tag == version, then the full gate (`bin/check`)                                                     | read                       |
-| `linux`   | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU | read                       |
-| `native`  | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners           | read                       |
-| `sbom`    | CycloneDX from `third_party/manifest.json`                                                           | read                       |
-| `sign`    | `SHA256SUMS`, cosign keyless signature, GitHub build-provenance attestation                          | `id-token`, `attestations` |
-| `publish` | re-checks the sums, creates the release                                                              | `contents: write`          |
+| Job                   | Does                                                                                                                      | Token                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `verify`              | tag == version, then the full gate (`bin/check`)                                                                          | read                       |
+| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                      | read                       |
+| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                | read                       |
+| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                | read                       |
+| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                          | read                       |
+| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                   | read                       |
+| `installers`          | `install.sh`, `install.ps1` as release assets                                                                             | read                       |
+| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation | `id-token`, `attestations` |
+| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                        | read                       |
+| `publish`             | re-checks the sums, creates the release (a prerelease or graph-lite release never takes "latest")                         | `contents: write`          |
+| `npm-packages`, `npm` | packs the npm packages; publishes them with provenance (skips without `NPM_TOKEN`)                                        | `id-token` (`npm` only)    |
+| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                   | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tag, byte for byte. **Five targets or none:** `sign` refuses to continue
@@ -83,13 +90,18 @@ docker build -f docker/release.Dockerfile -t ulsp . && docker/smoke.sh ulsp
 
 ## Release assets
 
-| Asset                        | Content                                                                        |
-| ---------------------------- | ------------------------------------------------------------------------------ |
-| `ulsp-<target>.tar.gz`       | `ulsp-<target>/bin/ulsp`, `LICENSE`, `licenses/` (every vendored dependency's) |
-| `ulsp-<target>-debug.tar.gz` | the separate debug symbols for that exact binary                               |
-| `ulsp.cdx.json`              | CycloneDX 1.5 SBOM                                                             |
-| `SHA256SUMS`                 | sha256 of every asset above                                                    |
-| `SHA256SUMS.sigstore.json`   | cosign bundle: signature, certificate, transparency-log entry                  |
+| Asset                                                               | Content                                                                        |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `ulsp-<target>.tar.gz`                                              | `ulsp-<target>/bin/ulsp`, `LICENSE`, `licenses/` (every vendored dependency's) |
+| `ulsp-<target>-debug.tar.gz`                                        | the separate debug symbols for that exact binary                               |
+| `ulsp.cdx.json`                                                     | CycloneDX 1.5 SBOM                                                             |
+| `ulsp-windows-x64.zip`                                              | the same tree as the windows tarball, for Scoop, winget and `install.ps1`      |
+| `ulsp_<ver>_{amd64,arm64}.deb`, `ulsp-<ver>-1.{x86_64,aarch64}.rpm` | `/usr/bin/ulsp`, built by nfpm from the release binary                         |
+| `install.sh`, `install.ps1`                                         | the install scripts ([distribution.md](distribution.md))                       |
+| `SHA256SUMS`                                                        | sha256 of every asset above                                                    |
+| `SHA256SUMS.minisig`                                                | minisign signature by the key compiled into `ulsp` (`packaging/minisign.pub`)  |
+| `SHA256SUMS.sigstore.json`                                          | cosign bundle: signature, certificate, transparency-log entry                  |
+| `ulsp.rb`, `ulsp.json`, `DeveloperzAI.ulsp*.yaml`                   | Homebrew formula, Scoop and winget manifests for this release                  |
 
 The tarball layout is a contract (`scripts/release/package.ts` and its test):
 `tar --strip-components=1` leaves `bin/ulsp`.
@@ -105,8 +117,15 @@ mkdir -p ~/.local && tar -xzf "ulsp-$target.tar.gz" -C ~/.local --strip-componen
 ~/.local/bin/ulsp --version
 ```
 
-The checksum proves the download is intact. To prove `SHA256SUMS` itself came
-from this repository's release workflow at that tag:
+The checksum proves the download is intact. To prove `SHA256SUMS` itself is
+signed by the release key (what `ulsp self-update` checks):
+
+```bash
+curl -fsSLO "$base/SHA256SUMS.minisig"
+minisign -Vm SHA256SUMS -P RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB
+```
+
+Or that it came from this repository's release workflow at that tag:
 
 ```bash
 curl -fsSLO "$base/SHA256SUMS.sigstore.json"
@@ -175,6 +194,17 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
 ```
 
 ## One-time repository setup
+
+- **`ULSP_MINISIGN_KEY` (required).** The unencrypted secret key matching
+  `packaging/minisign.pub` (`minisign -G -W`), as a repository secret. `sign`
+  fails without it and checks the signature against the committed public key, so
+  a mismatched secret fails before anything is published. Rotation:
+  [distribution.md § The signing key](distribution.md#the-signing-key).
+- **`NPM_TOKEN` (optional).** An npm automation token that can publish the
+  `@developerz-ai` scope. Without it the `npm` job prints a notice and succeeds.
+- **`HOMEBREW_TAP_TOKEN` (optional)** and the organisation's `homebrew-tap`
+  repository. A token with `contents: write` on it; without it the `homebrew` job
+  prints a notice and succeeds.
 
 - The first push of each GHCR package is private. Make `ulsp` (and `ulsp-ci`, if
   CI is to pull it anonymously) public in the package settings, and confirm the

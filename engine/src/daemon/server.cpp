@@ -73,10 +73,10 @@ private:
     };
 
     struct Pending {
-        asio::posix::stream_descriptor socket;
+        asio::posix::stream_descriptor stream;
         asio::streambuf buffer{max_handshake_line};
 
-        Pending(asio::io_context& io, int fd) : socket(io, fd) {}
+        Pending(asio::io_context& io, int fd) : stream(io, fd) {}
     };
 
     void info(const std::string& message) { log_.log(core::LogLevel::info, message); }
@@ -100,7 +100,7 @@ private:
         auto pending = std::make_shared<Pending>(io_, fd);
         handshakes_.push_back(pending);
         std::erase_if(handshakes_, [](const auto& weak) { return weak.expired(); });
-        asio::async_read_until(pending->socket, pending->buffer, '\n',
+        asio::async_read_until(pending->stream, pending->buffer, '\n',
                                [this, pending](const std::error_code& error, std::size_t) {
                                    if (!error) {
                                        on_hello(pending, take_line(pending->buffer));
@@ -110,7 +110,7 @@ private:
 
     void reply(Pending& pending, bool ok) {
         // A short line to a fresh local socket: written synchronously.
-        write_all(pending.socket.native_handle(),
+        write_all(pending.stream.native_handle(),
                   encode(Reply{ok, std::string(version_string()), process_.pid}));
     }
 
@@ -122,7 +122,7 @@ private:
         }
         if (hello.value().kind == ClientKind::control) {
             reply(*pending, true);
-            asio::async_read_until(pending->socket, pending->buffer, '\n',
+            asio::async_read_until(pending->stream, pending->buffer, '\n',
                                    [this, pending](const std::error_code& error, std::size_t) {
                                        if (!error) {
                                            control(*pending, take_line(pending->buffer));
@@ -144,7 +144,7 @@ private:
     }
 
     void control(Pending& pending, const std::string& command) {
-        const int fd = pending.socket.native_handle();
+        const int fd = pending.stream.native_handle();
         if (command == "status") {
             write_all(fd, session::render_status(registry_, process_));
         } else if (command == "stats") {
@@ -158,7 +158,7 @@ private:
     }
 
     void open(Pending& pending, const Hello& hello) {
-        const int fd = pending.socket.release();
+        const int fd = pending.stream.release();
         const int out = ::dup(fd);
         if (out < 0) {
             ::close(fd);
@@ -251,7 +251,7 @@ private:
         signals_.cancel(ignored);
         for (const auto& weak : handshakes_) {
             if (const auto pending = weak.lock()) {
-                pending->socket.close(ignored); // a client that never said hello
+                pending->stream.close(ignored); // a client that never said hello
             }
         }
     }

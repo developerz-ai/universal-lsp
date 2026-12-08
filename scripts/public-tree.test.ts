@@ -43,6 +43,9 @@ const PUBLIC_REPOS = new Set([
   'db-mcp-gateway',
   'fast_rspec',
   'gold-standards-in-ai',
+  // The Homebrew tap (public by nature: brew clones it), and `<org>/tap`, brew's
+  // shorthand for it in `brew install <org>/tap/ulsp`.
+  'homebrew-tap',
   'magik',
   'mcp-ssh',
   'mini',
@@ -51,6 +54,7 @@ const PUBLIC_REPOS = new Set([
   'open-mmorpg',
   'open-remote-ssh-tmux',
   'research',
+  'tap',
   'tessera',
   'ts23d',
   'ui-debugger-mcp',
@@ -58,8 +62,9 @@ const PUBLIC_REPOS = new Set([
   'universal-lsp',
   'wurk',
 ]);
-// A GitHub reference to an org repository, after `github.com/` or bare; a registry path is an image.
-const ORG_REPO = new RegExp(`(?:github\\.com/|(?<![\\w./-]))${ORG}/([\\w.-]+)`, 'gi');
+// A GitHub reference to an org repository, after `github.com/` or bare; a registry path is an
+// image, and `@org/name` is an npm package in the org's scope.
+const ORG_REPO = new RegExp(`(?:github\\.com/|(?<![\\w./@-]))${ORG}/([\\w.-]+)`, 'gi');
 // A bare tracker reference to a private repository (`name#12`, `name #12`); `dz` is the platform's shorthand.
 const BARE_TRACKER = new RegExp(
   `(?<![\\w./-])(?:infrastructure|${DOMAIN.replace('.', '\\.')}|dz) ?#\\d`,
@@ -67,9 +72,10 @@ const BARE_TRACKER = new RegExp(
 );
 // A workspace checkout under someone's home names them (`~/workspace/<owner>/…`); a dotfile path does not.
 const WORKSPACE_PATH = /(?:^|[^\w.-])~\/workspace\/[\w-][\w.-]*\//;
-// CI's and the tests' generic users are nobody's machine.
+// CI's and the tests' generic users are nobody's machine; `linuxbrew` is Homebrew's
+// fixed Linux prefix (/home/linuxbrew/.linuxbrew), not a person.
 const HOME_PATH =
-  /(?:^|[^\w.-])\/(?:home|Users)\/(?!(?:runner|user|app|tester|sdk|someone|u|ubuntu|alice|bob)\b)[\w.-]+/;
+  /(?:^|[^\w.-])\/(?:home|Users)\/(?!(?:runner|user|app|tester|sdk|someone|u|ubuntu|alice|bob|linuxbrew)\b)[\w.-]+/;
 // Listed backwards so no literal here reads as the name.
 const SETUP_MODE = new RegExp(
   `(?<![a-z0-9])${['runner', 'dz'].reverse().join('[-_ ]?')}(?![a-z0-9])`,
@@ -181,6 +187,8 @@ test('a private repository or bare tracker fires; public repositories and image 
   expect(violations(`(${['d', 'z'].join('')}#12)`, [])).toEqual(['private repository']);
   expect(violations(`${ORG}/ui-debugger-mcp#12, github.com/${ORG}/wurk`, [])).toEqual([]);
   expect(violations(`registry.example.com/${ORG}/vault-demo:sha-1`, [])).toEqual([]);
+  expect(violations(`npx -y @${ORG}/ulsp-linux-x64`, [])).toEqual([]);
+  expect(violations(`github.com/${ORG}/ulsp`, [])).toEqual(['private repository']);
 });
 
 test("someone's home directory and the setup mode fire", () => {

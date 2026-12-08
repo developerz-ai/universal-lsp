@@ -50,14 +50,15 @@ function checkPin(dep: Dependency, field: 'commit' | 'sha256', got: string, pin:
 async function fetchUpstream(dep: Dependency, work: string, pin: boolean): Promise<string> {
   const tarball = dep.archive ?? (isTarball(dep) ? dep.url : undefined);
   if (tarball) {
-    const archive = join(work, 'archive.tar.gz');
+    const archive = join(work, 'archive');
     await must(['curl', '-fsSL', '-o', archive, tarball]);
     const hasher = new Bun.CryptoHasher('sha256');
     hasher.update(await Bun.file(archive).arrayBuffer());
     checkPin(dep, 'sha256', hasher.digest('hex'), pin);
     const out = join(work, 'x');
     mkdirSync(out);
-    await must(['tar', '-xzf', archive, '-C', out]);
+    // `-xf` lets tar pick gzip or bzip2 from the archive's own header.
+    await must(['tar', '-xf', archive, '-C', out]);
     const top = readdirSync(out);
     if (top.length !== 1) throw new SyncError(`${dep.name}: archive has ${top.length} top dirs`);
     return join(out, top[0] as string);

@@ -102,6 +102,8 @@ bool write_all(int /*fd*/, std::string_view /*bytes*/) {
     return false;
 }
 
+void close_write(int /*fd*/) {}
+
 #else
 
 namespace {
@@ -286,6 +288,10 @@ bool write_all(int fd, std::string_view bytes) {
         bytes.remove_prefix(static_cast<std::size_t>(put));
     }
     return true;
+}
+
+void close_write(int fd) {
+    ::shutdown(fd, SHUT_WR);
 }
 
 #endif

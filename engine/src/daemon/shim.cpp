@@ -16,7 +16,6 @@
 
 #if !defined(_WIN32)
 #include <poll.h>
-#include <sys/socket.h>
 #include <unistd.h>
 #endif
 
@@ -134,7 +133,7 @@ int forward(int sock) {
             }
             if (got <= 0) {
                 input_open = false;
-                ::shutdown(sock, SHUT_WR); // EOF: the daemon answers what is in flight, then closes
+                close_write(sock); // EOF: the daemon answers what is in flight, then closes
                 continue;
             }
             if (!write_all(sock, std::string_view(buffer.data(), static_cast<std::size_t>(got)))) {

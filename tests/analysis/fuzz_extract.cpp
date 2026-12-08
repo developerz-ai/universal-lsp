@@ -2,13 +2,12 @@
 // must not crash, trip a sanitizer, or produce facts pointing outside the input.
 // Build (no preset: libFuzzer needs clang):
 //   cmake -S . -B build/fuzz -G Ninja -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
-//         -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address
+//         -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
 //   cmake --build build/fuzz --target fuzz_extract
 //   build/fuzz/tests/analysis/fuzz_extract -max_total_time=120 -timeout=10 <corpus-dir>
-// ASan only: clang's UBSan `function` check fires inside the vendored
-// tree-sitter runtime (scanner entry points called through `void *(*)(void)`),
-// which is upstream's ABI, not a bug here; the GCC asan preset runs UBSan on
-// this code. With a newer libstdc++ than clang supports, add
+// The nightly runs it under ASan + UBSan, -fsanitize=function included: grammar
+// scanners get a prototyped `external_scanner_create(void)` (cmake/Grammars.cmake).
+// With a newer libstdc++ than clang supports, add
 // `--gcc-install-dir=<older gcc>` to CMAKE_CXX_FLAGS and CMAKE_EXE_LINKER_FLAGS.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"

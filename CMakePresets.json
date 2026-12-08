@@ -37,9 +37,11 @@
     {
       "name": "asan",
       "inherits": "base",
-      "displayName": "asan \u2014 ASan + UBSan, the suite's real home",
+      "displayName": "asan \u2014 clang, ASan + UBSan, the suite's real home",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
         "ULSP_BUILD_TESTS": "ON",
         "ULSP_SANITIZE": "address,undefined"
       }

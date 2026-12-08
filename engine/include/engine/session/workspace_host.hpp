@@ -124,6 +124,14 @@ public:
     /// Integrates everything pending (`timed_out` when `deadline` passes first).
     Answerable settle(const std::stop_token& stop, std::chrono::milliseconds deadline);
 
+    /// Starts loading without waiting (an editor opened this folder); the
+    /// background integrates the rest. A failure shows in `status().problem`.
+    void load();
+
+    /// A client opened / closed `path` (workspace-relative): the index
+    /// supersedes in-flight background work on it. Ignored until loaded.
+    void set_interactive(const std::string& path, bool interactive);
+
     /// Checkpoints (when writing) and drops the heap state. The future is
     /// ready once done; a later request reloads from the cache.
     std::future<void> evict();

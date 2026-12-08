@@ -16,6 +16,7 @@ add_library(ulsp_engine
     src/core/thread_pool.cpp
     src/lsp/document_store.cpp
     src/lsp/server.cpp
+    src/lsp/uri.cpp
     src/mcp/server.cpp
     src/mcp/tools/status.cpp
     src/plugin/budget.cpp
@@ -95,9 +96,10 @@ target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
 
 # ulsp_index — the integration core over engine + analysis: the per-workspace
 # indexer (index/), its persistent cache (cache/), the answer renderers MCP
-# and the CLI share (render/), the batch CLI verbs (cli/), the MCP code tools
-# (mcp/ beyond server + status), the write tools' edit layer (edit/), and the
-# workspace registry and hosts those tools answer from (session/, ADR 0015). A library of its
+# and the CLI share (render/), the batch CLI verbs (cli/), the LSP backend
+# (lsp/ past lifecycle and text sync), the MCP code tools (mcp/ beyond server
+# + status), the write tools' edit layer (edit/), and the workspace registry
+# and hosts those answer from (session/, ADR 0015). A library of its
 # own because analysis already depends on ulsp_engine: this is where the two
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
@@ -127,11 +129,28 @@ add_library(ulsp_index
     src/index/live_index.cpp
     src/index/queries.cpp
     src/index/read_model.cpp
+    src/index/reference_sites.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/structural.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
+    src/lsp/assist.cpp
+    src/lsp/diagnostics.cpp
+    src/lsp/documents.cpp
+    src/lsp/extensions.cpp
+    src/lsp/folders.cpp
+    src/lsp/hierarchy.cpp
+    src/lsp/index_backend.cpp
+    src/lsp/links.cpp
+    src/lsp/navigation.cpp
+    src/lsp/navigation_methods.cpp
+    src/lsp/references.cpp
+    src/lsp/rename.cpp
+    src/lsp/semantic_tokens.cpp
+    src/lsp/service.cpp
+    src/lsp/syntax.cpp
+    src/lsp/wire.cpp
     src/mcp/code_tools.cpp
     src/mcp/tool_args.cpp
     src/mcp/tool_env.cpp

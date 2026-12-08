@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <random>
@@ -23,11 +24,13 @@ public:
         // Random suffix: the dev and asan suites may run the same test at once.
         // `create_directory` claims the name — it reports false for one that
         // already exists — so two runs never share (and delete) a directory.
+        // A parameterized test is named `Name/param`: one path component, please.
+        std::string name = info->name();
+        std::replace(name.begin(), name.end(), '/', '_');
         std::random_device random;
         for (int attempt = 0; attempt < 100; ++attempt) {
-            auto candidate =
-                std::filesystem::temp_directory_path() /
-                ("ulsp_test_" + std::string(info->name()) + "_" + std::to_string(random()));
+            auto candidate = std::filesystem::temp_directory_path() /
+                             ("ulsp_test_" + name + "_" + std::to_string(random()));
             if (std::filesystem::create_directory(candidate)) {
                 path_ = std::move(candidate);
                 return;

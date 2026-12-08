@@ -195,6 +195,20 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
                 stop, deadline);
 }
 
+void WorkspaceHost::load() {
+    touch();
+    // Fire and forget: ensure_loaded publishes a failure to status() itself.
+    static_cast<void>(post([this](const std::stop_token& /*host_stop*/) { ensure_loaded(); }));
+}
+
+void WorkspaceHost::set_interactive(const std::string& path, bool interactive) {
+    static_cast<void>(post([this, path, interactive](const std::stop_token& /*host_stop*/) {
+        if (loaded_) {
+            loaded_->index->set_interactive(path, interactive);
+        }
+    }));
+}
+
 std::future<void> WorkspaceHost::evict() {
     return post([this](const std::stop_token& /*host_stop*/) { unload(); });
 }

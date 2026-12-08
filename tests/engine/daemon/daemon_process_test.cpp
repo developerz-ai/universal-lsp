@@ -279,7 +279,8 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
     EXPECT_NE(settled.find(R"("settled":true)"), std::string::npos) << settled;
     shim->write(frame(R"({"jsonrpc":"2.0","id":3,"method":"ulsp/status","params":{}})"));
     const std::string status = read_frame();
-    EXPECT_NE(status.find(R"("state":"warm")"), std::string::npos) << status;
+    EXPECT_NE(status.find(R"("state":"ready")"), std::string::npos) << status;
+    EXPECT_NE(status.find(R"(  state: warm\n)"), std::string::npos) << status;
     EXPECT_NE(status.find(fs::canonical(repo("a")).string()), std::string::npos) << status;
     shim->write(frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})"));
     read_frame();

@@ -2,9 +2,9 @@
 // in the daemon (one per socket connection) and in runner mode (one for
 // stdio). MCP gets the ADR 0012 code tools (engine/mcp/code_tools.hpp), each
 // call routed to the workspace its `projectPath` names (default: the client's
-// cwd) and demand-indexed before it answers. LSP gets the text-sync server
-// plus `ulsp/status` and `ulsp/settle`, attaching the initialize workspace
-// folders on first use.
+// cwd) and demand-indexed before it answers. LSP gets the index backend
+// (engine/lsp/index_backend.hpp), its workspace folders leased from the same
+// session, so an editor and an agent on one root share one index.
 #ifndef ULSP_ENGINE_SESSION_FRONT_END_HPP
 #define ULSP_ENGINE_SESSION_FRONT_END_HPP
 
@@ -26,8 +26,6 @@ struct FrontEndContext {
     /// How long a tool call may take, demand indexing included (ADR 0012:
     /// never block on indexing; under dz's 10 s call timeout).
     std::chrono::milliseconds answer_deadline = mcp::default_deadline;
-    /// The longest LSP `ulsp/settle` may wait.
-    std::chrono::milliseconds settle_deadline{std::chrono::minutes{5}};
 };
 
 /// Builds the front-end for `dispatcher`'s protocol.

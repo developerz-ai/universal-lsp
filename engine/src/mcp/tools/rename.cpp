@@ -4,6 +4,7 @@
 // symbol of the same name) makes the rename refuse, listing those sites —
 // unless `include_candidates` says to rename them too (GitNexus's rule:
 // never silently rename what cannot be proven).
+#include "engine/index/reference_sites.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
@@ -11,13 +12,10 @@
 
 #include <algorithm>
 #include <map>
-#include <set>
+#include <tuple>
 
 namespace ulsp::mcp {
 namespace {
-
-using analysis::extract::kNone;
-using analysis::extract::RefContext;
 
 struct RenameParams {
     std::string spec;
@@ -36,29 +34,7 @@ bool identifier(std::string_view s) {
     });
 }
 
-struct Site {
-    std::uint32_t file = 0;
-    std::uint32_t begin = 0;
-    std::uint32_t end = 0;
-    bool certain = true;
-    std::uint32_t source = 0; // the referencing node, for the candidate list
-};
-
-/// References named `name` inside `source` (a definition, or a file's top level).
-void sites_in(const indexer::IndexSnapshot& snap, std::uint32_t source, std::string_view name,
-              bool certain, std::vector<Site>& out) {
-    const auto& ref = snap.graph().ref(source);
-    const auto& facts = snap.files()[ref.file]->extracted->facts;
-    const std::uint32_t scope = ref.row == indexer::kNoIndex ? kNone : snap.row_def(ref.row);
-    for (std::size_t i = 0; i < facts.refs.size(); ++i) {
-        if (facts.str(facts.refs.name[i]) != name ||
-            (facts.refs.enclosing[i] != scope && facts.refs.context[i] != RefContext::import)) {
-            continue;
-        }
-        const auto span = facts.refs.range[i].bytes;
-        out.push_back({ref.file, span.begin, span.end, certain, source});
-    }
-}
+using Site = indexer::ReferenceSite;
 
 render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     const auto& snap = *env.snap;
@@ -77,32 +53,15 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     const auto file = snap.row_file(*row);
     const auto& facts = snap.files()[file]->extracted->facts;
     const auto name_span = facts.defs.name_range[snap.row_def(*row)].bytes;
-    std::vector<Site> sites{{file, name_span.begin, name_span.end, true, node}};
-    std::set<std::uint32_t> sources;
-    for (const auto& e : snap.graph().in(node)) {
-        if (!detail::dependency(e.kind) || !sources.insert(e.node).second) {
-            continue;
-        }
-        // A source that also reaches another symbol of this name cannot say which one a site means.
-        std::size_t same_name_targets = 0;
-        for (const auto& o : snap.graph().out(e.node)) {
-            const auto& oref = snap.graph().ref(o.node);
-            same_name_targets +=
-                oref.row != indexer::kNoIndex && t.name(oref.row) == old_name && o.node != node
-                    ? 1U
-                    : 0U;
-        }
-        const bool certain = detail::provenance(e).empty() && same_name_targets == 0;
-        sites_in(snap, e.node, old_name, certain, sites);
-    }
-    std::sort(sites.begin(), sites.end(), [](const Site& a, const Site& b) {
-        return std::tie(a.file, a.begin) < std::tie(b.file, b.begin);
-    });
-    sites.erase(std::unique(sites.begin(), sites.end(),
-                            [](const Site& a, const Site& b) {
-                                return a.file == b.file && a.begin == b.begin;
-                            }),
-                sites.end());
+    std::vector<Site> sites = indexer::reference_sites(snap, node);
+    const Site definition{file, name_span.begin, name_span.end, true, node};
+    std::erase_if(sites,
+                  [&](const Site& s) { return s.file == file && s.begin == name_span.begin; });
+    sites.insert(std::lower_bound(sites.begin(), sites.end(), definition,
+                                  [](const Site& a, const Site& b) {
+                                      return std::tie(a.file, a.begin) < std::tie(b.file, b.begin);
+                                  }),
+                 definition);
     std::vector<Site> candidates;
     for (const auto& s : sites) {
         if (!s.certain) {

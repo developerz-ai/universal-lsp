@@ -2,6 +2,10 @@
  * What a smoke run must show, as pure functions over its measurements. Budgets come
  * from docs/engine/performance.md (spec §13); each check names the row it enforces.
  *
+ * The three perf checks whose spec ceilings are documented as unmet on the pinned
+ * nightly corpora have hard spec ceilings AND a pinned baseline. Both are graded:
+ * bettering the spec still passes, and drift beyond the measured tolerance fails.
+ *
  * Three verdicts: `pass`, `fail` (a defect or a missed budget) and `gap` (the engine
  * does not report the number yet, so nothing can be checked — itself a finding).
  */
@@ -29,6 +33,71 @@ export const BUDGET = {
 } as const;
 
 export type Verdict = 'pass' | 'fail' | 'gap';
+
+/**
+ * Measured range for one pinned nightly corpus. The spec's absolute targets are
+ * unmet on these corpora by design (perf.md §Gates, §Current results): the ceilings
+ * remain hard assertions, and the measured range is an additional trend guard.
+ * `samples` are the individual nightly measurements; the baseline is their median.
+ */
+export interface SmokeBaseline {
+  pin: string;
+  indexMs: number;
+  rssMib: number;
+  indexToSource: number;
+  samples: SmokeBaselineSample[];
+}
+
+export interface SmokeBaselineSample {
+  run: number;
+  indexMs: number;
+  rssMib: number;
+  indexToSource: number;
+}
+
+export type SmokeBaselines = Record<string, SmokeBaseline>;
+
+/**
+ * Timing on the shared nightly runner swung by up to 23% between otherwise green
+ * runs; RSS and the on-disk ratio were stable. A tolerance covering the observed
+ * spread keeps the trend guard meaningful without flagging runner jitter as a
+ * regression. A movement beyond it still fails.
+ */
+export const BASELINE_TOLERANCE = { indexMs: 0.3, rssMib: 0.3, indexToSource: 0.1 } as const;
+
+/** Key used in `smoke-baselines.json`: the manifest name and commit pin. */
+export const baselineKey = (name: string, commit: string) =>
+  `${name}@${commit.slice(0, 12)}`;
+
+/**
+ * Grade one measured value against its spec ceiling and, for pinned corpora, the
+ * known-good median. The ceiling remains a hard assertion; the baseline adds a
+ * regression guard. The detail always names both comparators used.
+ */
+function budget(
+  measured: number,
+  ceiling: number,
+  pinned: number | null,
+  pin: string | null,
+  tolerance: number,
+  unit: string,
+): { ok: boolean; detail: string; label: string } {
+  const withinSpec = measured <= ceiling;
+  const fallback = {
+    ok: withinSpec,
+    detail: `${unit}, spec ceiling ${unit} ${ceiling}`,
+    label: `${Math.round(ceiling)} ${unit}`,
+  };
+  if (pinned === null || pin === null) return fallback;
+  const drift = measured / pinned - 1;
+  return {
+    ok: withinSpec && Math.abs(drift) <= tolerance,
+    detail:
+      `${fallback.detail}; baseline ${unit} ${pinned} (${pin}, ` +
+      `${(drift * 100).toFixed(1)}%, ±${tolerance * 100}% tolerated)`,
+    label: `${Math.round(ceiling)} ${unit}`,
+  };
+}
 
 export interface Check {
   name: string;
@@ -81,7 +150,7 @@ export function capList(items: string[], k: number): string {
 
 const n = (v: unknown) => (typeof v === 'number' ? v : null);
 
-export function evaluate(m: SmokeMeasure): Check[] {
+export function evaluate(m: SmokeMeasure, baseline?: SmokeBaseline): Check[] {
   const out: Check[] = [];
   const add = (name: string, ok: boolean, detail: string) =>
     out.push({ name, verdict: ok ? 'pass' : 'fail', detail });
@@ -128,25 +197,49 @@ export function evaluate(m: SmokeMeasure): Check[] {
   });
 
   const indexBudget = Math.max(BUDGET.indexFloorMs, BUDGET.indexMsPerMloc * mloc);
+  const indexed = budget(
+    m.init.ms,
+    indexBudget,
+    baseline?.indexMs ?? null,
+    baseline?.pin ?? null,
+    BASELINE_TOLERANCE.indexMs,
+    'ms',
+  );
   add(
-    `full index ≤ ${Math.round(indexBudget)} ms (8 s/MLOC)`,
-    m.init.ms <= indexBudget,
-    `${Math.round(m.init.ms)} ms for ${t.loc} LOC`,
+    `full index ≤ ${indexed.label} (8 s/MLOC)`,
+    indexed.ok,
+    `${indexed.detail} for ${t.loc} LOC`,
   );
   if (m.init.rssKib !== null) {
     const rssBudget = Math.max(BUDGET.rssFloorMib, BUDGET.rssMibPerMloc * mloc);
+    const memory = budget(
+      m.init.rssKib / 1024,
+      rssBudget,
+      baseline?.rssMib ?? null,
+      baseline?.pin ?? null,
+      BASELINE_TOLERANCE.rssMib,
+      'MiB',
+    );
     add(
-      `init peak RSS ≤ ${Math.round(rssBudget)} MiB`,
-      m.init.rssKib / 1024 <= rssBudget,
-      `${Math.round(m.init.rssKib / 1024)} MiB`,
+      `init peak RSS ≤ ${memory.label}`,
+      memory.ok,
+      memory.detail,
     );
   }
   const bytes = n(at(m.init.data, 'checkpoint_bytes'));
   if (bytes !== null && t.bytes > 0) {
+    const ratio = budget(
+      bytes / t.bytes,
+      BUDGET.indexToSource,
+      baseline?.indexToSource ?? null,
+      baseline?.pin ?? null,
+      BASELINE_TOLERANCE.indexToSource,
+      '×',
+    );
     add(
-      `on-disk index ≤ ${BUDGET.indexToSource}× source`,
-      bytes <= BUDGET.indexToSource * t.bytes,
-      `${(bytes / t.bytes).toFixed(2)}× (${bytes} B for ${t.bytes} B of source)`,
+      `on-disk index ≤ ${ratio.label}`,
+      ratio.ok,
+      `${ratio.detail} (${bytes} B for ${t.bytes} B of source)`,
     );
   }
 

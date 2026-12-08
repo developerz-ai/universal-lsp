@@ -8,6 +8,7 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
+import { type CorpusRepo, loadManifest } from './corpus-manifest.ts';
 import { resolveTarget, type Target } from './corpus.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { sampleSymbols } from './lib/sample.ts';
@@ -17,9 +18,11 @@ import { at, type Ctx, num, ulsp } from './lib/ulsp.ts';
 import { census, languageOf, snapshotTree } from './lib/workspace.ts';
 import {
   answered,
+  baselineKey,
   type Check,
   evaluate,
   type QueryRun,
+  type SmokeBaselines,
   type SmokeMeasure,
 } from './smoke-checks.ts';
 
@@ -31,7 +34,30 @@ export interface SmokeReport {
   picked: string[];
 }
 
+const BASELINES_PATH = `${import.meta.dir}/smoke-baselines.json`;
+
 const DEFAULT_REPOS = ['universal-lsp'];
+
+/**
+ * Baseline for a pinned nightly corpus. `Target.pin` is `tag@commit` for fetched
+ * rows; self, local and path runs have no stable pin and keep the spec ceilings.
+ * A nightly row with no baseline fails loudly instead of silently falling back to
+ * a spec target the corpus cannot meet.
+ */
+function baselineFor(target: Target, baselines: SmokeBaselines, nightly: boolean) {
+  const commit = target.pin.split('@')[1];
+  if (!commit || !nightly) return undefined;
+  const key = baselineKey(target.name, commit);
+  const baseline = baselines[key];
+  if (!baseline) {
+    throw new Error(
+      `no smoke baseline for ${key}; add a pinned row to ${BASELINES_PATH} ` +
+        `using the nightly's measured values`,
+    );
+  }
+  return baseline;
+}
+
 /** Generous: a hung engine must end the run, but a slow one must still be measured. */
 const CALL_TIMEOUT_MS = 15 * 60_000;
 
@@ -86,6 +112,12 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
   const [a, b] = sample.picked;
   if (a && b) await ask('path', [a.handle, b.handle], true);
 
+  const nightly =
+    (await loadManifest()).repos.find(
+      (r: CorpusRepo) => r.name === target.name,
+    )?.nightly === true;
+  const baselines = (await Bun.file(BASELINES_PATH).json()) as SmokeBaselines;
+  const baseline = baselineFor(target, baselines, nightly);
   const measure: SmokeMeasure = {
     census: langs,
     init: {
@@ -112,7 +144,7 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
     repo: target.name,
     pin: target.pin,
     measure,
-    checks: evaluate(measure),
+    checks: evaluate(measure, baseline),
     picked: sample.picked.map((p) => `${p.name} ${p.handle} (${p.path}:${p.line})`),
   };
 }

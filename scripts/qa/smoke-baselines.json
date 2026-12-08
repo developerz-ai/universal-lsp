@@ -1,0 +1,55 @@
+{
+  "comment": "Known-good nightly smoke measurements for the pinned corpora. Median of three measured release-build CI runs: 48083445824 (job 147537395378, 2026-12-08), 48120213111 (job 147668584806, 2026-12-08) and 48129306842 (job 147700859875, 2026-12-08). Slow-runner timing swings exceeded 10%, so index/RSS tolerances are 30%; the on-disk ratio is stable at 10%. The spec ceilings remain hard assertions in smoke-checks.ts; these values are an additional non-regression trend guard (docs/engine/performance.md §Gates, §Current results). Re-baseline only with measured CI evidence, never to silence a regression.",
+  "fastapi@bb8c2a64981d": {
+    "pin": "0.115.6@bb8c2a64981d",
+    "indexMs": 1231,
+    "rssMib": 134,
+    "indexToSource": 2.46,
+    "samples": [
+      {
+        "run": 48083445824,
+        "indexMs": 1051,
+        "rssMib": 133,
+        "indexToSource": 2.46
+      },
+      {
+        "run": 48120213111,
+        "indexMs": 1231,
+        "rssMib": 134,
+        "indexToSource": 2.46
+      },
+      {
+        "run": 48129306842,
+        "indexMs": 1354,
+        "rssMib": 144,
+        "indexToSource": 2.46
+      }
+    ]
+  },
+  "ripgrep@4649aa970061": {
+    "pin": "14.1.1@4649aa970061",
+    "indexMs": 415,
+    "rssMib": 86,
+    "indexToSource": 1.56,
+    "samples": [
+      {
+        "run": 48083445824,
+        "indexMs": 338,
+        "rssMib": 96,
+        "indexToSource": 1.56
+      },
+      {
+        "run": 48120213111,
+        "indexMs": 415,
+        "rssMib": 86,
+        "indexToSource": 1.56
+      },
+      {
+        "run": 48129306842,
+        "indexMs": 446,
+        "rssMib": 86,
+        "indexToSource": 1.56
+      }
+    ]
+  }
+}

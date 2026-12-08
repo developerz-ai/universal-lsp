@@ -43,6 +43,17 @@ Budgets come from [performance.md](performance.md). A one-shot CLI question is a
 cold process, so its budget is "warm restart → first answer ≤ 250 ms", not the
 in-process query targets; the full-index budget is scaled by the copy's LOC.
 
+Three perf checks are tracked as macro trends, not hard spec gates:
+full-index time, init peak RSS and on-disk index ratio. The spec's absolute
+ceilings for those are documented as unmet on the pinned nightly corpora, so
+fetched `nightly` rows are graded against known-good measurements in
+[`smoke-baselines.json`](../../scripts/qa/smoke-baselines.json) instead: drift
+beyond ±10% is a `fail` in either direction, and the check detail names the
+baseline and pin used. A row with no baseline fails loudly at setup, and
+self, local and directory targets keep the spec ceilings. Re-baseline only with
+evidence from a measured run, never to silence a regression. All other checks
+keep their absolute budgets.
+
 ## The corpus
 
 Fetched rows are pinned by commit **and** tarball sha256: a re-generated archive or

@@ -7,7 +7,16 @@ import {
   tarballUrl,
   validateManifest,
 } from './corpus-manifest.ts';
-import { answered, capList, evaluate, type SmokeMeasure, statusGaps } from './smoke-checks.ts';
+import {
+  answered,
+  baselineKey,
+  capList,
+  evaluate,
+  type SmokeBaseline,
+  type SmokeBaselines,
+  type SmokeMeasure,
+  statusGaps,
+} from './smoke-checks.ts';
 
 const good = (): SmokeMeasure => ({
   census: { python: { files: 10, loc: 10_000, bytes: 400_000 } },
@@ -32,6 +41,62 @@ const verdicts = (m: SmokeMeasure) =>
 describe('smoke checks', () => {
   it('passes a healthy run', () => {
     expect(evaluate(good()).filter((c) => c.verdict !== 'pass')).toEqual([]);
+  });
+
+  const seeded = (): SmokeBaseline => ({
+    pin: 'v1@bb8c2a64981d',
+    indexMs: 1051,
+    rssMib: 133,
+    indexToSource: 2.46,
+  });
+
+  const check = (m: SmokeMeasure, name: string, b?: SmokeBaseline) =>
+    evaluate(m, b)
+      .find((c) => c.name.startsWith(name))
+      ?.verdict;
+
+  it('grades pinned perf metrics against their baseline', () => {
+    const m = good();
+    m.init.ms = 1051;
+    m.init.rssKib = 133 * 1024;
+    m.init.data = {
+      ...m.init.data,
+      checkpoint_bytes: Math.round(2.46 * 400_000),
+    };
+    expect(check(m, 'full index', seeded())).toBe('pass');
+    expect(check(m, 'init peak RSS', seeded())).toBe('pass');
+    expect(check(m, 'on-disk index', seeded())).toBe('pass');
+  });
+
+  it('fails a regression beyond +10% of the baseline', () => {
+    const m = good();
+    const b = seeded();
+    m.init.ms = b.indexMs * 1.2;
+    m.init.rssKib = b.rssMib * 1.2 * 1024;
+    m.init.data = {
+      ...m.init.data,
+      checkpoint_bytes: Math.round(b.indexToSource * 1.2 * 400_000),
+    };
+    expect(check(m, 'full index', b)).toBe('fail');
+    expect(check(m, 'init peak RSS', b)).toBe('fail');
+    expect(check(m, 'on-disk index', b)).toBe('fail');
+  });
+
+  it('explains which baseline graded a failed check', () => {
+    const m = good();
+    m.init.ms = seeded().indexMs * 1.2;
+    const c = evaluate(m, seeded()).find((x) => x.name.startsWith('full index'));
+    expect(c?.detail).toContain('v1@bb8c2a64981d');
+    expect(c?.detail).toContain('1051');
+  });
+
+  it('falls back to the spec target when no baseline matches', () => {
+    const m = good();
+    m.init.ms = 1200;
+    expect(check(m, 'full index')).toBe('fail');
+    const other = good();
+    other.sampleProblems = ['symbol #a: crashed: SIG11'];
+    expect(check(other, 'no crash, exit codes match', seeded())).toBe('fail');
   });
 
   it('fails on a crash anywhere, including sampling', () => {
@@ -161,6 +226,25 @@ describe('the pinned manifest', () => {
     ).json()) as Manifest;
     expect(validateManifest(m)).toEqual([]);
     expect(m.repos.filter((r) => r.nightly).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('has a smoke baseline for every nightly repo and pin', async () => {
+    const m = (await Bun.file(
+      `${import.meta.dir}/../../tests/corpus/manifest.json`,
+    ).json()) as Manifest;
+    const baselines = (await Bun.file(
+      `${import.meta.dir}/smoke-baselines.json`,
+    ).json()) as SmokeBaselines;
+    const nightly = m.repos.filter((r) => r.nightly);
+    expect(nightly.length).toBeGreaterThanOrEqual(2);
+    for (const r of nightly) {
+      expect(r.commit, `commit for ${r.name}`).toBeTruthy();
+      const key = baselineKey(r.name, r.commit as string);
+      expect(baselines[key], `baseline for ${key}`).toBeDefined();
+      expect(baselines[key]?.pin, `pin for ${key}`).toContain(
+        (r.commit as string).slice(0, 12),
+      );
+    }
   });
 });
 

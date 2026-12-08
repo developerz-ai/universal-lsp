@@ -21,7 +21,7 @@ shim
 ```
 
 The daemon holds `<uid>.lock` for its whole life, so a second one exits at once; 16
-shims started together start exactly one daemon (`engine_daemon_process_test`).
+shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
 `spawn.cpp` is the product's only spawn site, pinned in
 `scripts/lint/no-subprocess-allowlist.ts`.
 

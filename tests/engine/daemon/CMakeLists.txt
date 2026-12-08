@@ -27,6 +27,18 @@ foreach(suite daemon_process runner_process)
     add_dependencies(engine_${suite}_test ulsp)
 endforeach()
 
+# PROCESSORS 4: sixteen shims and their daemon are seventeen sanitized `ulsp`
+# processes started at once, which ctest would count as one slot. Beside the
+# other process suites on a 4-core ASan runner the daemon then took ~18 s to
+# listen — past the shim's 10 s spawn wait — and failed all three suites.
+ulsp_add_test(engine_daemon_spawn_race_test
+    SOURCES    spawn_race_test.cpp
+    LINK       ulsp::daemon
+    LABELS     integration concurrency
+    PROCESSORS 4)
+target_compile_definitions(engine_daemon_spawn_race_test PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
+add_dependencies(engine_daemon_spawn_race_test ulsp)
+
 # The idle budget (docs/engine/daemon.md, "Resource footprint"): reads the
 # daemon's /proc over real quiet windows, so ~25 s. Its RSS bound is skipped
 # under a sanitizer, whose shadow memory is anonymous RSS of its own.

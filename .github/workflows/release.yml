@@ -666,7 +666,7 @@ jobs:
       id-token: write
     environment:
       name: npm-publish
-      url: https://www.npmjs.com/package/@developerz-ai/ulsp
+      url: https://www.npmjs.com/package/@developerz.ai/ulsp
     steps:
       # No `registry-url`: it writes an .npmrc with an `_authToken` line that, with
       # no token set, is an empty credential npm prefers over the OIDC exchange
@@ -705,8 +705,8 @@ jobs:
         working-directory: packed
         run: |
           set -euo pipefail
-          platforms=(developerz-ai-ulsp-[a-z]*.tgz)
-          meta=(developerz-ai-ulsp-[0-9]*.tgz)
+          platforms=(developerz.ai-ulsp-[a-z]*.tgz)
+          meta=(developerz.ai-ulsp-[0-9]*.tgz)
           if [ "${#platforms[@]}" -ne 5 ] || [ "${#meta[@]}" -ne 1 ]; then
             echo "::error::expected 5 platform tarballs and 1 meta tarball, found: $(ls)"
             exit 1

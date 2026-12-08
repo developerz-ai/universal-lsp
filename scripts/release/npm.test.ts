@@ -33,6 +33,17 @@ async function dist(): Promise<string> {
   return dir;
 }
 
+describe('npm scope', () => {
+  it('is the npm organization the project owns, and nothing names another', async () => {
+    // npm's org is `developerz.ai`. The GitHub org's hyphenated spelling is a scope
+    // nobody here owns, so a package named there cannot be published.
+    expect(META).toBe('@developerz.ai/ulsp');
+    const wrong = ['@developerz', 'ai/'].join('-');
+    const stray = await run(['git', 'grep', '-n', '-F', wrong], REPO_ROOT);
+    expect(stray.stdout.trim()).toBe('');
+  });
+});
+
 describe('npm packages', () => {
   it('writes one platform package per target and stamps the meta package', async () => {
     const out = join(work, 'out');
@@ -48,7 +59,7 @@ describe('npm packages', () => {
 
     const win = await Bun.file(join(out, 'ulsp-win32-x64', 'package.json')).json();
     expect(win).toMatchObject({
-      name: '@developerz-ai/ulsp-win32-x64',
+      name: '@developerz.ai/ulsp-win32-x64',
       version: '1.2.3',
       license: 'Apache-2.0',
       os: ['win32'],
@@ -95,7 +106,7 @@ describe.skipIf(!node || !hostTarget || process.platform === 'win32')('npm launc
   async function project(name: string, withPlatform: boolean): Promise<string> {
     const out = join(work, 'out');
     if (!existsSync(out)) await buildNpmPackages({ version: '1.2.3', dist: await dist(), out });
-    const scope = join(work, name, 'node_modules', '@developerz-ai');
+    const scope = join(work, name, 'node_modules', '@developerz.ai');
     mkdirSync(scope, { recursive: true });
     cpSync(join(out, 'ulsp'), join(scope, 'ulsp'), { recursive: true });
     if (withPlatform)
@@ -135,8 +146,8 @@ describe.skipIf(!node || !hostTarget || process.platform === 'win32')('npm launc
     const ran = await launch(await project('missing', false), ['--version']);
     expect(ran.code).toBe(1);
     expect(ran.stderr).toContain(
-      `the platform package @developerz-ai/ulsp-${hostPlatform} is not installed`,
+      `the platform package @developerz.ai/ulsp-${hostPlatform} is not installed`,
     );
-    expect(ran.stderr).toContain(`Fix: npm install @developerz-ai/ulsp-${hostPlatform}`);
+    expect(ran.stderr).toContain(`Fix: npm install @developerz.ai/ulsp-${hostPlatform}`);
   });
 });

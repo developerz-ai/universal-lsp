@@ -57,7 +57,7 @@ curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/downlo
 # Windows (PowerShell)
 irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 | iex
 # npm: nothing to install, ideal in an MCP client config
-npx -y @developerz-ai/ulsp serve --mcp --no-daemon
+npx -y @developerz.ai/ulsp serve --mcp --no-daemon
 # Homebrew
 brew install developerz-ai/tap/ulsp
 # Scoop

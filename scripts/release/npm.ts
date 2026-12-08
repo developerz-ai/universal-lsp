@@ -2,8 +2,8 @@
 /**
  * The npm channel: one meta package plus one package per platform holding the binary.
  *
- *   <out>/ulsp/                   @developerz-ai/ulsp, from packages/npm/ulsp, version stamped
- *   <out>/ulsp-<platform>/        @developerz-ai/ulsp-<platform>: package.json + bin/ulsp[.exe]
+ *   <out>/ulsp/                   @developerz.ai/ulsp, from packages/npm/ulsp, version stamped
+ *   <out>/ulsp-<platform>/        @developerz.ai/ulsp-<platform>: package.json + bin/ulsp[.exe]
  *
  * The meta package lists every platform package as an optional dependency at
  * the same version; npm installs only the one whose `os` and `cpu` match, and the
@@ -21,7 +21,9 @@ import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { TARGETS, type Target } from './package.ts';
 
-export const SCOPE = '@developerz-ai';
+// The npm organization the project owns is `developerz.ai` (dot), not the GitHub
+// org's `developerz-ai` (hyphen): a package under any other scope cannot be published.
+export const SCOPE = '@developerz.ai';
 export const META = `${SCOPE}/ulsp`;
 
 /** Release target → npm `os`/`cpu`, which also name the platform package. */

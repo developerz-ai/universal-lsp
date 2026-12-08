@@ -55,6 +55,37 @@ std::vector<FileId> js_file(const FileSet& files, std::string_view base) {
     return out;
 }
 
+// A package.json target in the package's build output (`dist/index.js`,
+// `lib/x.d.ts`), which a source checkout rarely holds: the source file it
+// was built from, by the universal convention (`src/index.ts`, `src/x.ts`).
+// Nothing when the target exists or no source file mirrors it.
+std::vector<FileId> package_file(const FileSet& files, std::string_view pkg_dir,
+                                 std::string_view target) {
+    auto out = js_file(files, target);
+    if (!out.empty()) {
+        return out;
+    }
+    std::string_view rel = target;
+    if (!pkg_dir.empty()) {
+        if (!rel.starts_with(pkg_dir) || rel.substr(pkg_dir.size()).front() != '/') {
+            return out;
+        }
+        rel.remove_prefix(pkg_dir.size() + 1);
+    }
+    const auto slash = rel.find('/');
+    const auto top = rel.substr(0, slash);
+    if (slash == std::string_view::npos || (top != "dist" && top != "build" && top != "lib" &&
+                                            top != "out" && top != "esm" && top != "cjs")) {
+        return out;
+    }
+    std::string source = (pkg_dir.empty() ? "" : std::string(pkg_dir) + "/") + "src/" +
+                         std::string(rel.substr(slash + 1));
+    if (source.ends_with(".d.ts")) {
+        source.resize(source.size() - 5);
+    }
+    return js_file(files, source);
+}
+
 // `@scope/pkg/sub` -> ("@scope/pkg", "./sub"); `pkg` -> ("pkg", ".").
 std::pair<std::string_view, std::string> split_package(std::string_view spec) {
     auto slash = spec.find('/');
@@ -188,14 +219,14 @@ ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
     if (const auto* pkg = config.package_named(name)) {
         for (const auto& [subpath, target] : pkg->exports) {
             if (const auto star = star_match(subpath, sub)) {
-                out.targets = js_file(files, replace_star(target, *star));
+                out.targets = package_file(files, pkg->dir, replace_star(target, *star));
                 if (!out.targets.empty()) {
                     return out;
                 }
             }
         }
         if (sub == "." && !pkg->main.empty()) {
-            out.targets = js_file(files, pkg->main);
+            out.targets = package_file(files, pkg->dir, pkg->main);
         }
         if (out.targets.empty()) {
             if (const auto base = paths::join(pkg->dir, sub)) {

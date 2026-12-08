@@ -300,15 +300,27 @@ std::string_view CheckpointFile::bytes(const ChunkRef& c) const {
     return mapped_[c.pack].view().substr(c.offset, c.length);
 }
 
+void CheckpointFile::verify(const PackedSection& s) const {
+    for (const auto& c : s.chunks) {
+        if (core::hash128(bytes(c)) != c.hash) {
+            throw CacheRejected("cache::CheckpointFile::verify",
+                                "section " + std::to_string(s.id) + ": a chunk in '" +
+                                    packs_.packs[c.pack].file + "' at byte " +
+                                    std::to_string(c.offset) + " fails its checksum");
+        }
+    }
+}
+
 void CheckpointFile::verify_packs() const {
     for (const auto& s : packs_.sections) {
-        for (const auto& c : s.chunks) {
-            if (core::hash128(bytes(c)) != c.hash) {
-                throw CacheRejected("cache::CheckpointFile::verify_packs",
-                                    "section " + std::to_string(s.id) + ": a chunk in '" +
-                                        packs_.packs[c.pack].file + "' at byte " +
-                                        std::to_string(c.offset) + " fails its checksum");
-            }
+        verify(s);
+    }
+}
+
+void CheckpointFile::verify_sections(std::initializer_list<std::uint32_t> ids) const {
+    for (const auto id : ids) {
+        if (const auto* s = packed(id)) {
+            verify(*s);
         }
     }
 }

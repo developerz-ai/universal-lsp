@@ -1,5 +1,5 @@
 status: ok
-summary: 13 symbols across 6 files; source for 10, ≈528 tokens
+summary: 13 symbols across 6 files; source for 2, ≈382 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: parseConfig open_store**
@@ -11,80 +11,45 @@ Found 13 symbols across 6 files.
 - `parseConfig` (src/config.ts:2) — 1 caller in `src/main.ts`; tests: `test/config.test.ts`  #ca17fc
 - `open_store` (pkg/store.py:6) — 1 caller in `pkg/service.py`; tests: `tests/test_service.py`  #698d88
 
-**Relationships**
+**Uses of `parseConfig`** (2; 1 in tests)
 
-**calls:**
-- main → log
-- main → parseConfig
-- open_store → Store
-- parseConfig → defaults
-- restart → main
-- serve → open_store
-- test_serve → serve
+- src/main.ts:5 in `main`: `const config = parseConfig("ulsp.toml");`
+- tests: test/config.test.ts (line 5)
 
-**calls_candidate:**
-- serve → Store.get (candidate 1 of 1)
+**Uses of `open_store`** (1)
 
-**references:**
-- defaults → Config
-- parseConfig → Config
+- pkg/service.py:5 in `serve`: `store = open_store()`
 
-**tests:**
-- test_serve → serve (synthesized)
+`parseConfig` calls `defaults` src/config.ts:6
+`open_store` calls `Store` pkg/store.py:1
 
 **Source Code**
 
 > Verbatim source re-read from disk on this call, line-numbered like a Read: treat each block as already read.
 
-**`src/config.ts`** — parseConfig(function), Config(interface), defaults(function), Config.path(field), Config.verbose(field)
+**`src/config.ts`** — parseConfig(function)
 
 ```typescript
 2	export function parseConfig(path: string): Config {
 3	  return { path, verbose: defaults().verbose };
 4	}
-5	
-6	export function defaults(): Config {
-7	  return { path: "", verbose: false };
-8	}
-9	
-10	export interface Config {
-11	  path: string;
-12	  verbose: boolean;
-13	}
 ```
 
-**`pkg/store.py`** — open_store(function), Store(class), Store.get(method)
+**`pkg/store.py`** — open_store(function)
 
 ```python
-1	class Store:
-2	    def get(self, key):
-3	        return key
-... (gap) ...
 6	def open_store():
 7	    return Store()
 ```
 
-**`pkg/service.py`** — serve(function)
-
-```python
-4	def serve():
-5	    store = open_store()
-6	    return store.get("k")
-```
-
-**`src/main.ts`** — main(function)
-
-```typescript
-4	export function main(): void {
-5	  const config = parseConfig("ulsp.toml");
-6	  log(config.path);
-7	}
-```
-
 **Not shown above — explore these names for their source**
 
+- pkg/service.py: serve:4
+- pkg/store.py: Store:1, Store.get:2
+- src/config.ts: Config:10, defaults:6, Config.path:11, Config.verbose:12
+- src/main.ts: main:4
 - tests/test_service.py: test_serve:4
-- src/log.ts: log:3, restart:7
+- ... and 1 more files
 
-next: explore {"query":"test_serve log restart"}
+next: explore {"query":"serve Store Config main defaults Store.get"}
 next: impact {"handles":["#ca17fc"]}

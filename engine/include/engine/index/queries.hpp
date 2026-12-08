@@ -31,6 +31,10 @@ std::string symbol_handle(const IndexSnapshot& snap, Row row);
 /// Empty when nothing matches: a lookup never guesses (use `search` for that).
 std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec);
 
+/// resolve_symbol for a bare `name`, over a symbol table alone (a scan, no
+/// name index): what `ulsp hook` answers from the cache without decoding facts.
+std::vector<Row> rows_named(const analysis::index::SymbolTable& table, std::string_view name);
+
 struct SearchHit {
     Row row = 0;
     float score = 0;

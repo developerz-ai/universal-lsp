@@ -20,6 +20,15 @@ namespace ulsp::cache {
 /// off the committer).
 void add_view(PackWriter& out, const indexer::ReadModel& model);
 
+/// The symbol table alone over `file`'s VIEW sections, zero-copy, into
+/// `table`: what a name lookup needs, without the records, their facts or
+/// the graph (`ulsp hook`). Returns the view's string count.
+std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& file,
+                          analysis::index::SymbolTable& table);
+
+/// Verifies the checksums of the chunks adopt_symbols reads (CacheRejected).
+void verify_symbols(const CheckpointFile& file);
+
 /// The read model over `file`'s VIEW sections, zero-copy (`file` is kept
 /// alive by the model). `records`: the RECORDS section, path order. Throws
 /// CacheRejected when a section is missing or the parts disagree.

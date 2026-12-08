@@ -1,0 +1,1 @@
+{ "name": "@acme/built", "main": "./dist/index.js", "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.mjs" }, "./client": { "types": "./dist/client.d.ts", "import": "./dist/client.mjs" } } }

@@ -21,6 +21,9 @@ struct ReferenceSite {
     /// heuristic edge, or a source that also reaches another same-name symbol.
     bool certain = true;
     std::uint32_t source = 0; // the referencing dense node
+    std::uint32_t line = 0;   // 0-based, of `begin`
+    /// The name in an import statement, not a use.
+    bool import = false;
 };
 
 /// Edges a change propagates along (not structure, not history).

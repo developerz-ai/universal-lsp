@@ -213,14 +213,27 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     }
     std::unordered_map<std::uint32_t, double> x = restart_mass;
     const QueryGraph& g = snap.graph();
-    std::vector<std::uint32_t> neighbours; // per-call scratch, reused across nodes
+    // A namespace, a module or a file contains everything in it: mass that
+    // reaches one would spread to unrelated symbols, so it stops there.
+    const auto container = [&](std::uint32_t node) {
+        const NodeRef& ref = g.ref(node);
+        if (ref.row == kNoIndex) {
+            return true;
+        }
+        const auto k = t.kind[ref.row];
+        return k == analysis::graph::NodeKind::module || k == analysis::graph::NodeKind::namespace_;
+    };
+    // (node, weight): a candidate edge (`x.size()` → one of 30 `size`s) is
+    // worth 1/candidates of a resolved one.
+    std::vector<std::pair<std::uint32_t, double>> neighbours; // per-call scratch
     const auto collect = [&](std::span<const QueryEdge> edges) {
         for (const QueryEdge& e : edges) {
             if (neighbours.size() == max_spread_edges) {
                 return;
             }
-            if (dependency_or_structure(e.kind)) {
-                neighbours.push_back(e.node);
+            if (dependency_or_structure(e.kind) && !container(e.node)) {
+                neighbours.emplace_back(
+                    e.node, e.candidates > 1 ? 1.0 / static_cast<double>(e.candidates) : 1.0);
             }
         }
     };
@@ -231,16 +244,24 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
         }
         for (const auto& entry : x) {
             neighbours.clear();
-            collect(g.out(entry.first));
-            collect(g.in(entry.first));
+            if (!container(entry.first)) {
+                collect(g.out(entry.first));
+                collect(g.in(entry.first));
+            }
+            double total_weight = 0;
+            for (const auto& [other, w] : neighbours) {
+                total_weight += w;
+            }
             if (neighbours.empty()) {
                 next[entry.first] += restart * entry.second;
                 continue;
             }
-            const double share = restart * entry.second / static_cast<double>(neighbours.size());
-            for (const auto other : neighbours) {
-                next[other] += share;
+            // Mass a guess does not carry stays where it is.
+            const double unit = restart * entry.second / static_cast<double>(neighbours.size());
+            for (const auto& [other, w] : neighbours) {
+                next[other] += unit * w;
             }
+            next[entry.first] += unit * (static_cast<double>(neighbours.size()) - total_weight);
         }
         x = std::move(next);
     }

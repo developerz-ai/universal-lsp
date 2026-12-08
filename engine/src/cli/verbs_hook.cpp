@@ -7,11 +7,13 @@
 // Fail open, always: any problem is one stderr line and exit 0 with no
 // stdout, so the agent's tool call proceeds untouched. Never exit 2 — Claude
 // Code reads exit 2 from a PreToolUse hook as "block this call". Answers come
-// from the last checkpoint without a disk walk: a hint rides along with every
-// Grep, so it must cost less than the read it saves (target p99 300 ms).
+// from the last checkpoint's symbol table alone — mapped, never decoded: no
+// facts, records, graph or disk walk — since a hint rides along with every
+// Grep and must cost less than the read it saves (target p99 50 ms).
 #include "cli/hook_hint.hpp"
 #include "cli/verbs.hpp"
 #include "engine/cache/overlay.hpp"
+#include "engine/cache/view_codec.hpp"
 #include "engine/index/queries.hpp"
 
 #include <exception>
@@ -27,14 +29,21 @@ constexpr std::size_t symbols_per_word = 3;
 /// Claude Code's events are a few KiB; anything near this is not one.
 constexpr std::size_t max_event_bytes = std::size_t{1} << 20;
 
-/// The nearest directory at or above `dir` with an index (its own, or a
-/// worktree's base); nullopt when there is none.
-std::optional<fs::path> indexed_root(const fs::path& dir, const cache::CacheEnv& cache) {
+struct Indexed {
+    fs::path root;
+    /// The cache directory holding its checkpoint: its own, or a worktree's base.
+    fs::path cache_dir;
+};
+
+/// The nearest directory at or above `dir` with an index; nullopt when there is none.
+std::optional<Indexed> indexed_root(const fs::path& dir, const cache::CacheEnv& cache) {
     std::error_code ec;
     for (fs::path at = fs::weakly_canonical(dir, ec); !ec && !at.empty(); at = at.parent_path()) {
-        if (fs::exists(cache::cache_dir_for(at, cache) / cache::index_file, ec) ||
-            cache::default_base_dir(at, cache)) {
-            return at;
+        if (auto own = cache::cache_dir_for(at, cache); fs::exists(own / cache::index_file, ec)) {
+            return Indexed{at, std::move(own)};
+        }
+        if (auto base = cache::default_base_dir(at, cache)) {
+            return Indexed{at, std::move(*base)};
         }
         if (at == at.root_path()) {
             break;
@@ -74,25 +83,29 @@ std::string pre_tool_use(const std::string& input, const CliEnv& env) {
     if (!workspace) {
         return {};
     }
-    const Parsed none;
-    const CliEnv at_root{*workspace, env.cache, env.in, env.out, env.err, env.clock};
-    Session session(none, at_root, std::nullopt);
-    const auto snap = session.open_warm().snapshot();
+    const auto checkpoint = cache::CheckpointFile::open(workspace->cache_dir);
+    cache::verify_symbols(*checkpoint);
+    analysis::index::SymbolTable table;
+    cache::adopt_symbols(checkpoint, table);
     std::vector<HintMatch> matches;
     for (const auto& word : words) {
-        const auto rows = indexer::resolve_symbol(*snap, word);
+        const auto rows = indexer::rows_named(table, word);
         HintMatch m{word, {}, rows.size()};
         for (std::size_t i = 0; i < rows.size() && i < symbols_per_word; ++i) {
-            const auto v = indexer::view(*snap, snap->row_node(rows[i]));
-            m.symbols.push_back({v.kind, v.name, v.path + ":" + std::to_string(v.line),
-                                 indexer::symbol_handle(*snap, rows[i])});
+            const auto r = rows[i];
+            m.symbols.push_back(
+                {std::string(analysis::graph::to_string(table.kind[r])),
+                 std::string(table.qualified_name(r)),
+                 std::string(table.path(r)) + ":" + std::to_string(table.start_line[r] + 1),
+                 table.key(r).handle()});
         }
         matches.push_back(std::move(m));
     }
     // A bare `ulsp explore` runs at the shell's cwd: name the root when that is not it.
     std::error_code ec;
-    const bool from_root = fs::weakly_canonical(base, ec) == *workspace;
-    const std::string text = hint_text(matches, from_root ? std::string() : workspace->string());
+    const bool from_root = fs::weakly_canonical(base, ec) == workspace->root;
+    const std::string text =
+        hint_text(matches, from_root ? std::string() : workspace->root.string());
     return text.empty() ? std::string() : hook_output(text);
 }
 

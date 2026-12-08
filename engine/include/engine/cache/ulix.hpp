@@ -17,6 +17,7 @@
 #include "engine/core/mapped_file.hpp"
 
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -27,7 +28,7 @@
 
 namespace ulsp::cache {
 
-inline constexpr std::uint32_t ulix_format = 2;
+inline constexpr std::uint32_t ulix_format = 3;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.
@@ -70,6 +71,41 @@ private:
     };
 
     std::vector<Entry> sections_;
+};
+
+/// A file written in pieces and published atomically: the pieces go to a
+/// sibling temp file; `commit` fsyncs it, renames it over `path` and fsyncs the
+/// directory. Destroyed uncommitted (a throw, a simulated crash), the temp file
+/// is removed and `path` is untouched. Throws `IoError` naming the failing call.
+class AtomicWriter {
+public:
+    explicit AtomicWriter(std::filesystem::path path);
+    ~AtomicWriter();
+    AtomicWriter(const AtomicWriter&) = delete;
+    AtomicWriter& operator=(const AtomicWriter&) = delete;
+    AtomicWriter(AtomicWriter&&) = delete;
+    AtomicWriter& operator=(AtomicWriter&&) = delete;
+
+    void write(std::string_view bytes);
+
+    /// Bytes written so far.
+    std::uint64_t size() const noexcept { return size_; }
+
+    /// `fault("fsync")` and `fault("rename")` are called before those steps.
+    void commit(const FaultHook& fault = {});
+
+private:
+    [[noreturn]] void fail(const std::string& call) const;
+
+    std::filesystem::path path_;
+    std::filesystem::path tmp_;
+    std::uint64_t size_ = 0;
+    bool committed_ = false;
+#if !defined(_WIN32)
+    int fd_ = -1;
+#else
+    std::FILE* file_ = nullptr;
+#endif
 };
 
 /// Writes `bytes` to `path` atomically: a sibling temp file, fsync, rename,

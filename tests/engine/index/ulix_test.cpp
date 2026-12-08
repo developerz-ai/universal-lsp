@@ -2,6 +2,7 @@
 // codec, FileFacts round trips, the Merkle tree and the in-repo marker.
 #include "../core/temp_dir.hpp"
 #include "analysis/extract/file_facts.hpp"
+#include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "engine/cache/marker.hpp"
 #include "engine/cache/merkle.hpp"
@@ -110,6 +111,79 @@ TEST(EngineByteCodec, ReaderIsBoundsChecked) {
     EXPECT_THROW(static_cast<void>(cut.str()), cache::CacheRejected);
     cache::ByteReader huge("\xff\xff\xff\x7f", "T");
     EXPECT_THROW(static_cast<void>(huge.pods<std::uint64_t>()), cache::CacheRejected);
+}
+
+TEST(EngineByteCodec, VarintsRoundTripAndRejectOverlongOrOversizedEncodings) {
+    cache::ByteWriter w;
+    for (const std::uint64_t v : {0ULL, 1ULL, 127ULL, 128ULL, 0xffffffffULL, ~0ULL}) {
+        w.varint(v);
+    }
+    const std::string bytes = w.take();
+    EXPECT_EQ(bytes.size(), 1U + 1 + 1 + 2 + 5 + 10);
+    cache::ByteReader r(bytes, "V");
+    for (const std::uint64_t v : {0ULL, 1ULL, 127ULL, 128ULL, 0xffffffffULL, ~0ULL}) {
+        EXPECT_EQ(r.varint(), v);
+    }
+    EXPECT_TRUE(r.done());
+    cache::ByteReader overlong(std::string_view("\x80\x00", 2), "V");
+    EXPECT_THROW(static_cast<void>(overlong.varint()), cache::CacheRejected);
+    cache::ByteReader wide("\xff\xff\xff\xff\xff\xff\xff\xff\xff\x7f", "V");
+    EXPECT_THROW(static_cast<void>(wide.varint()), cache::CacheRejected);
+    cache::ByteReader cut("\x80", "V");
+    EXPECT_THROW(static_cast<void>(cut.varint()), cache::CacheRejected);
+}
+
+TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
+    using analysis::extract::kNone;
+    using analysis::extract::Range;
+    using analysis::extract::StrRef;
+    const std::vector<std::uint32_t> ids{0, kNone, 7, 0xfffffffeU};
+    const std::vector<std::uint16_t> mods{0, 0xffff, 3};
+    const std::vector<StrRef> refs{{100, 3}, {4, 0}, {0xffffffffU, 0xffffffffU}, {0, 1}};
+    const std::vector<Range> ranges{{{50, 40}, 9, 2, 3, 1}, // a span that ends before it begins
+                                    {{0, 0xffffffffU}, 0, 0, 0xffffffffU, 0xffffffffU},
+                                    {{10, 20}, 1, 0, 1, 10}};
+    cache::ByteWriter w;
+    cache::columns::put_column(w, ids);
+    cache::columns::put_column(w, mods);
+    cache::columns::put_column(w, refs);
+    cache::columns::put_column(w, ranges);
+    const std::string bytes = w.take();
+    cache::ByteReader r(bytes, "C");
+    EXPECT_EQ(cache::columns::get_column<std::uint32_t>(r), ids);
+    EXPECT_EQ(cache::columns::get_column<std::uint16_t>(r), mods);
+    const auto refs_back = cache::columns::get_column<StrRef>(r);
+    ASSERT_EQ(refs_back.size(), refs.size());
+    for (std::size_t i = 0; i < refs.size(); ++i) {
+        EXPECT_EQ(refs_back[i].offset, refs[i].offset);
+        EXPECT_EQ(refs_back[i].length, refs[i].length);
+    }
+    const auto ranges_back = cache::columns::get_column<Range>(r);
+    ASSERT_EQ(ranges_back.size(), ranges.size());
+    for (std::size_t i = 0; i < ranges.size(); ++i) {
+        EXPECT_EQ(ranges_back[i].bytes, ranges[i].bytes);
+        EXPECT_EQ(ranges_back[i].start_line, ranges[i].start_line);
+        EXPECT_EQ(ranges_back[i].start_col, ranges[i].start_col);
+        EXPECT_EQ(ranges_back[i].end_line, ranges[i].end_line);
+        EXPECT_EQ(ranges_back[i].end_col, ranges[i].end_col);
+    }
+    EXPECT_TRUE(r.done());
+
+    cache::ByteWriter bad;
+    bad.u32(1);
+    bad.varint(0x10001); // a u16 column value of 0x10000
+    const std::string b = bad.take();
+    cache::ByteReader too_wide(b, "C");
+    EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint16_t>(too_wide)),
+                 cache::CacheRejected);
+    cache::ByteWriter negative;
+    negative.u32(1);
+    negative.varint(cache::columns::zigzag(-1)); // an offset before the first byte
+    negative.varint(0);
+    const std::string n = negative.take();
+    cache::ByteReader before_start(n, "C");
+    EXPECT_THROW(static_cast<void>(cache::columns::get_column<StrRef>(before_start)),
+                 cache::CacheRejected);
 }
 
 TEST(EngineFactsCodec, RoundTripsRealFacts) {

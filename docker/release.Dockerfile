@@ -33,6 +33,9 @@ COPY daemon daemon
 COPY cli cli
 # The release signing public key, compiled into `ulsp self-update` (engine/CMakeLists.txt).
 COPY packaging/minisign.pub packaging/minisign.pub
+# The service units `ulsp service install` writes, compiled in (engine/CMakeLists.txt).
+COPY packaging/systemd packaging/systemd
+COPY packaging/launchd packaging/launchd
 
 # CPM/FetchContent sources are cached across builds. The release configuration
 # fetches nothing today (tests are off, everything else is vendored); the mount

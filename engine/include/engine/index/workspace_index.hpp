@@ -230,6 +230,7 @@ private:
     /// The own checkpoint's facts segments and graph file, which the next
     /// checkpoint extends or keeps.
     std::vector<cache::FactsSegment> segments_;
+    cache::PackIndex packs_;
     std::string graph_file_;
     cache::Written last_written_;
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;

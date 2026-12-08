@@ -1,5 +1,5 @@
-// FileFacts and their text digests to bytes and back, column by column (the
-// struct-of-arrays layout makes each column one memcpy). Values are not
+// FileFacts and their text digests to bytes and back, column by column, each
+// column delta + varint encoded (engine/cache/column_codec.hpp). Values are not
 // range-checked beyond what decoding needs: an entry is only ever read back
 // by the binary that wrote it — the extractor version in its key, which folds
 // in the engine version, guarantees that.

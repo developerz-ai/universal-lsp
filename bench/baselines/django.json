@@ -1,6 +1,6 @@
 {
   "corpus": "django",
-  "box": "local estimate (16-core dev box), to be re-pinned from this PR's perf.yml run",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48043523571, PR 111), 2026-12-08",
   "metrics": {
     "cache_mb": {
       "value": 32.46,
@@ -18,60 +18,60 @@
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 390.4,
+      "value": 277.2,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 184.5,
+      "value": 123.6,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 37.1,
+      "value": 37.0,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb": {
-      "value": 84.6,
+      "value": 83.3,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 172.5,
+      "value": 169.7,
       "tolerance": 0.2,
       "better": "lower"
     },
     "cold_init_ms": {
-      "value": 1342.5,
+      "value": 2930.3,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 34.6,
+      "value": 85.1,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 53.4,
+      "value": 106.8,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 54.8,
+      "value": 106.7,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 417.3,
+      "value": 459.3,
       "tolerance": 0.5,
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 23.42,
+      "value": 25.75,
       "tolerance": 0.5,
       "better": "lower"
     }

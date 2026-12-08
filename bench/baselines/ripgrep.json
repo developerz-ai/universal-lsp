@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep",
-  "box": "local estimate (16-core dev box), to be re-pinned from this PR's perf.yml run",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48043523571, PR 111), 2026-12-08",
   "metrics": {
     "cache_mb": {
       "value": 2.64,
@@ -18,60 +18,60 @@
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 182.7,
+      "value": 88.8,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 76.7,
+      "value": 47.0,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 4.1,
+      "value": 4.0,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb": {
-      "value": 8.9,
+      "value": 8.3,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 151.1,
+      "value": 140.9,
       "tolerance": 0.2,
       "better": "lower"
     },
     "cold_init_ms": {
-      "value": 363.2,
+      "value": 581.9,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 17.2,
+      "value": 24.4,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 18.4,
+      "value": 28.5,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 20.2,
+      "value": 27.4,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 115.5,
+      "value": 103.2,
       "tolerance": 0.5,
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 7.69,
+      "value": 8.36,
       "tolerance": 0.5,
       "better": "lower",
       "target": 20

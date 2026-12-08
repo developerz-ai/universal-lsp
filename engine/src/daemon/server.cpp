@@ -1,5 +1,6 @@
 #include "daemon/server.hpp"
 
+#include "engine/cache/sweep.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/daemon/footprint.hpp"
 #include "engine/daemon/socket_activation.hpp"
@@ -20,11 +21,13 @@
 #endif
 
 #include <algorithm>
+#include <atomic>
 #include <csignal>
 #include <istream>
 #include <map>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -69,6 +72,7 @@ public:
              config_.paths.socket.string() + " (pid " + std::to_string(process_.pid) +
              ", version " + std::string(version_string()) + ")");
         tell_manager("READY=1");
+        sweep_caches();
         review();
         io_.run();
         info("drained; checkpointing and exiting");
@@ -97,6 +101,47 @@ private:
         if (!notify_service(state)) {
             log_.log(core::LogLevel::warn,
                      "could not tell the service manager '" + std::string(state) + "'");
+        }
+    }
+
+    /// The cache sweep (engine/cache/sweep.hpp): at start, then at most once a
+    /// day, on a session arriving — an event, never a timer of its own, so the
+    /// daemon at rest still has nothing to wake for. It runs on a thread of its
+    /// own, never on the I/O thread: the daemon is listening before it starts,
+    /// and no handshake waits for it however many caches it deletes.
+    void sweep_caches() {
+        next_sweep_ = process_.clock->now() + cache::sweep_interval;
+        if (sweeper_.joinable()) {
+            sweeper_.join(); // the previous one, a day old
+        }
+        sweeping_ = true;
+        sweeper_ = std::jthread([this] {
+            sweep_now();
+            sweeping_ = false;
+        });
+    }
+
+    void sweep_now() {
+        try {
+            cache::SweepPolicy policy;
+            policy.ttl = config_.cache_ttl;
+            policy.now = process_.clock->wall_now();
+            const auto report = cache::sweep_if_due(config_.cache_base, policy);
+            if (!report) {
+                return;
+            }
+            for (const auto& warning : report->warnings) {
+                log_.log(core::LogLevel::warn, "cache sweep: " + warning);
+            }
+            for (const auto& e : report->entries) {
+                if (e.removed) {
+                    info("cache sweep: removed " + e.dir.string() + " (" + e.reason + ")");
+                }
+            }
+            info("cache sweep: removed " + std::to_string(report->removed) + " caches, " +
+                 std::to_string(report->freed) + " bytes");
+        } catch (const core::Error& e) {
+            log_.log(core::LogLevel::warn, std::string("cache sweep failed: ") + e.what());
         }
     }
 
@@ -199,6 +244,9 @@ private:
                       [this, id] { close_when_idle(id); },
                       [this, id] { asio::post(io_, [this, id] { remove(id); }); });
         connections_.emplace(id, std::move(conn));
+        if (process_.clock->now() >= next_sweep_) {
+            sweep_caches();
+        }
         review();
     }
 
@@ -287,6 +335,9 @@ private:
             return;
         }
         at_rest_ = true;
+        if (!sweeping_ && sweeper_.joinable()) {
+            sweeper_.join(); // finished: hand its stack back too
+        }
         // Pools and indexes just went, and nothing parses until a session
         // comes: drop the compiled queries too, then hand the heap back.
         if (const auto* languages = config_.registry.host.registry) {
@@ -353,9 +404,12 @@ private:
     std::map<std::uint64_t, std::unique_ptr<Connection>> connections_;
     std::vector<std::weak_ptr<Pending>> handshakes_;
     std::uint64_t next_id_ = 0;
+    std::chrono::steady_clock::time_point next_sweep_;
     bool draining_ = false;
     bool maintaining_ = false;
     bool at_rest_ = false;
+    std::atomic<bool> sweeping_{false};
+    std::jthread sweeper_; // last: joined before anything it reads dies
 };
 
 } // namespace

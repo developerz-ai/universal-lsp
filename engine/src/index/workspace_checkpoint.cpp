@@ -72,6 +72,9 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     sequence_ = written.sequence;
     dirty_ = false;
     last_checkpoint_ = options_.clock->now();
+    if (usage_) {
+        usage_->note_written(options_.clock->wall_now()); // names the root as it is now
+    }
     core::release_free_heap(); // the encoded sections were a transient
     return written.bytes;
 }

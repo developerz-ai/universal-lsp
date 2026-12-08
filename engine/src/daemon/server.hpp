@@ -24,6 +24,7 @@
 #include "engine/session/workspace_registry.hpp"
 
 #include <chrono>
+#include <filesystem>
 #include <memory>
 #include <optional>
 
@@ -37,6 +38,9 @@ struct DaemonConfig {
     /// How often eviction is looked at — only while anything is connected
     /// or loaded; an idle daemon has no periodic timer.
     std::chrono::milliseconds maintenance{std::chrono::seconds{1}};
+    /// `<cache home>/ulsp` and its TTL (ULSP_CACHE_TTL; 0: no automatic sweep).
+    std::filesystem::path cache_base;
+    std::chrono::seconds cache_ttl{0};
     /// The listening socket a service manager handed over (socket_activation.hpp).
     std::optional<int> inherited_socket;
 };

@@ -1,6 +1,7 @@
 // The `ulsp` binary. Wiring only: the verbs and `serve` live in engine/daemon/entry,
 // `self-update` in engine/update (the one module allowed the network, ADR 0016),
 // and `install` / `uninstall` in engine/install.
+#include "engine/core/stdio.hpp"
 #include "engine/daemon/entry.hpp"
 #include "engine/install/command.hpp"
 #include "engine/update/command.hpp"
@@ -11,6 +12,7 @@
 #include <vector>
 
 int main(int argc, char** argv) {
+    ulsp::core::use_binary_stdio();
     const std::span<char*> raw(argv, static_cast<std::size_t>(argc));
     const std::vector<std::string_view> args(raw.begin() + 1, raw.end());
     if (const std::optional<int> code = ulsp::update::run_update_command(args)) {

@@ -1,0 +1,43 @@
+# The shipped binary: one baseline per architecture, debug info for the separate
+# symbols artifact, and a link that needs nothing from the box it lands on.
+# Switched on by the `release-static` preset only (docs/engine/releasing.md).
+#
+# Included before any target exists, so the flags reach vendored code too: a
+# single TU built for a newer CPU than the baseline is an illegal instruction on
+# someone else's machine, not a build error here.
+option(ULSP_RELEASE_STATIC "Baseline -march, debug info and a static link: the release binary" OFF)
+
+if(ULSP_RELEASE_STATIC)
+    string(TOLOWER "${CMAKE_SYSTEM_PROCESSOR}" _ulsp_arch)
+    if(CMAKE_OSX_ARCHITECTURES)
+        string(TOLOWER "${CMAKE_OSX_ARCHITECTURES}" _ulsp_arch)
+    endif()
+
+    if(_ulsp_arch MATCHES "^(x86_64|amd64)$")
+        set(_ulsp_march x86-64-v2)
+    elseif(_ulsp_arch MATCHES "^(aarch64|arm64)$")
+        set(_ulsp_march armv8-a)
+    else()
+        message(FATAL_ERROR
+            "ULSP_RELEASE_STATIC: no release baseline for processor '${_ulsp_arch}'. "
+            "Releases ship x86_64 (x86-64-v2) and arm64 (armv8-a); add the baseline in "
+            "cmake/ReleaseStatic.cmake before releasing another architecture.")
+    endif()
+
+    # -g with a Release build type: full optimisation, and symbols to split out
+    # of the binary after the link (stripped binary + separate debug file).
+    add_compile_options(-march=${_ulsp_march} -g)
+    add_link_options(-g)
+
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        # Fully static. The release build links musl (docker/release.Dockerfile), so
+        # the binary runs on any distro and in a `scratch` container.
+        add_link_options(-static)
+    elseif(WIN32)
+        set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded")
+    endif()
+    # macOS has no static libSystem: the binary links the system libraries every
+    # Mac ships, and nothing else.
+
+    message(STATUS "Release static: -march=${_ulsp_march}")
+endif()

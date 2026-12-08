@@ -10,6 +10,7 @@
 #include "analysis/support/strings.hpp"
 #include "imports.hpp"
 
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -26,7 +27,10 @@ struct FileRecord {
     std::string sep = ".";
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
     bool implicit_self = false;
-    extract::FileFacts facts;
+    /// Shared with whoever extracted them (the engine's records): one copy.
+    std::shared_ptr<const extract::FileFacts> facts_owner;
+
+    const extract::FileFacts& facts() const { return *facts_owner; }
 
     std::vector<Sid> def_name;
     std::vector<Sid> def_qname;

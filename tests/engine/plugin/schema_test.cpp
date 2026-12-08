@@ -50,15 +50,15 @@ TEST(EnginePluginSchema, WrongTypeNamesTheNestedKey) {
 TEST(EnginePluginSchema, UnknownTopLevelKeyListsTheKnownOnes) {
     EXPECT_EQ(load_error(manifest("x", "  langauges = {},\n")),
               expect("key 'langauges' is not a known key (fix: use one of: name, version, engine, "
-                     "description, languages, grammar, queries, scopes, imports, test_markers, "
-                     "entrypoints, frameworks, completion, string_literals, types "
+                     "description, languages, grammar, queries, extraction, scopes, imports, "
+                     "test_markers, entrypoints, frameworks, completion, string_literals, types "
                      "(docs/plugins/schema.md))"));
 }
 
 TEST(EnginePluginSchema, UnknownNestedKey) {
     EXPECT_EQ(load_error(manifest("x", "  queries = { tag = 'queries/tags.scm' },\n")),
               expect("key 'queries.tag' is not a known key (fix: use one of: tags, locals, "
-                     "highlights, folds, outline, injections, textobjects "
+                     "highlights, folds, outline, injections, textobjects, facts "
                      "(docs/plugins/schema.md))"));
 }
 
@@ -125,11 +125,16 @@ TEST(EnginePluginSchema, LanguageMatchingNoFile) {
 }
 
 TEST(EnginePluginSchema, UnknownOfficialGrammar) {
+    std::string shipped;
+    for (const auto& id : test::options().official_grammars) {
+        shipped += (shipped.empty() ? "" : ", ") + id;
+    }
     EXPECT_EQ(
         load_error("return { name = 'x', version = '0.1.0', engine = '>=0.0', languages = "
                    "{ { id = 'x', extensions = { '.x' } } }, grammar = { official = 'cobol' } }"),
         expect("key 'grammar.official' names \"cobol\", which this engine does not ship "
-               "(fix: use one of: json, lua)"));
+               "(fix: use one of: " +
+               shipped + ")"));
 }
 
 TEST(EnginePluginSchema, CommunityGrammarIsValidatedThenRefused) {

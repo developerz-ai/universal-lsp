@@ -33,9 +33,10 @@ TEST(EnginePluginRegistry, EachPluginStaysScopedToItsFiles) {
     EXPECT_EQ(language_of(r.for_path("deep/dir/Toyfile")), "toy");
     EXPECT_EQ(language_of(r.for_path(".luacheckrc")), "lua");
     EXPECT_EQ(language_of(r.for_path("a.d.cfg")), "cfg");
-    EXPECT_EQ(language_of(r.for_path("Makefile")), "(none)");
+    EXPECT_EQ(language_of(r.for_path("Jenkinsfile")), "(none)");
     EXPECT_EQ(language_of(r.for_language("cfg")), "cfg");
-    EXPECT_EQ(language_of(r.for_language("python")), "(none)");
+    EXPECT_EQ(language_of(r.for_language("python")), "python");
+    EXPECT_EQ(language_of(r.for_language("cobol")), "(none)");
     EXPECT_EQ(r.for_path("x.toy")->plugin->manifest.name, "toy-lang");
 }
 
@@ -44,7 +45,7 @@ TEST(EnginePluginRegistry, ShebangSelectsByInterpreter) {
     EXPECT_EQ(language_of(r.for_shebang("#!/usr/bin/env lua5.4")), "lua");
     EXPECT_EQ(language_of(r.for_shebang("#!/usr/bin/luajit")), "lua");
     EXPECT_EQ(language_of(r.for_shebang("#!/usr/bin/env -S toy --fast")), "toy");
-    EXPECT_EQ(language_of(r.for_shebang("#!/bin/sh")), "(none)");
+    EXPECT_EQ(language_of(r.for_shebang("#!/usr/bin/awk -f")), "(none)");
     EXPECT_EQ(language_of(r.for_shebang("#!/usr/bin/env luarocks")), "(none)");
     EXPECT_EQ(language_of(r.for_shebang("print('no shebang')")), "(none)");
 }

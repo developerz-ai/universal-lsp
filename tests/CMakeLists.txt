@@ -9,14 +9,34 @@
 # by hand is a suite that eventually stops being run.
 function(ulsp_add_test name)
     # LABELS adds to "unit" — e.g. `concurrency`, the suites the tsan lane runs.
-    cmake_parse_arguments(T "" "" "SOURCES;LINK;LABELS" ${ARGN})
+    # SERIAL: a wall-clock budget assertion; under a parallel ctest the scheduler
+    # owns the measurement, so the suite runs with nothing beside it.
+    cmake_parse_arguments(T "SERIAL" "" "SOURCES;LINK;LABELS" ${ARGN})
+    set(serial)
+    if(T_SERIAL)
+        set(serial RUN_SERIAL TRUE)
+    endif()
     add_executable(${name} ${T_SOURCES})
     target_link_libraries(${name} PRIVATE ${T_LINK} GTest::gtest_main ulsp_warnings ulsp_sanitizers)
+    # gtest.h is most of every suite's compile time, so it is parsed once: the
+    # first suite precompiles it and the rest reuse that file. Only headers
+    # gtest.h already pulls in are listed — a suite still names what it uses.
+    get_property(pch_owner GLOBAL PROPERTY ULSP_TEST_PCH_OWNER)
+    if(pch_owner)
+        target_precompile_headers(${name} REUSE_FROM ${pch_owner})
+    else()
+        target_precompile_headers(${name} PRIVATE
+            "$<$<COMPILE_LANGUAGE:CXX>:<gtest/gtest.h$<ANGLE-R>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
+            "$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>")
+        set_property(GLOBAL PROPERTY ULSP_TEST_PCH_OWNER ${name})
+    endif()
     gtest_discover_tests(${name}
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)
         # so scoped runs select by the subsystem prefixes in scripts/lib/affected.ts.
         TEST_PREFIX "${name}."
-        PROPERTIES LABELS "unit"
+        PROPERTIES LABELS "unit" ${serial}
         DISCOVERY_TIMEOUT 30)
     if(T_LABELS)
         # gtest_discover_tests passes PROPERTIES through a command line that

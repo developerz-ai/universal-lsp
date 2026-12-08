@@ -1,0 +1,40 @@
+## outline
+L8 function secret
+L12 function M.render
+L16 function M:show
+
+## facts
+language lua
+def function secret @8:1-10:4 name@8:16-8:22 vis=private sig="local function secret()"
+def function M.render @12:1-14:4 name@12:12-12:18 sig="function M.render(name)"
+def method M.show @16:1-18:4 name@16:12-16:16 sig="function M:show(id)"
+ref import lapis @1:7-1:12
+ref call require @1:15-1:22
+ref import util @2:7-2:11
+ref call require @2:14-2:21
+ref write app @4:7-4:10
+ref call Application @4:19-4:30 recv=lapis rcall=require
+ref write M @6:7-6:8
+ref call getenv @9:13-9:19 in=secret recv=os
+ref call escape @13:15-13:21 in=M.render recv=util rcall=require
+ref call secret @13:31-13:37 in=M.render
+ref call render @17:12-17:18 in=M.show recv=M
+ref call get @20:5-20:8 recv=app
+ref call show @21:12-21:16 recv=M
+ref call match @23:5-23:10 recv=app
+ref call describe @25:1-25:9
+ref call it @26:3-26:5
+ref call render @27:7-27:13 recv=M
+import "lapis" @1:1-1:31 names=lapis
+import "app.util" @2:1-2:33 names=util
+test suite "render" @25:1-29:5
+test test "escapes" @26:3-28:7
+literal env_var "SECRET_KEY" @9:20-9:32
+literal route "/users/:id" @20:9-20:21
+literal route "/u/:id" @23:19-23:27
+
+## edges
+app.lua -calls[resolved]-> app.lua:M.render
+app.lua -calls[resolved]-> app.lua:M.show
+app.lua:M.render -calls[resolved]-> app.lua:secret
+app.lua:M.show -calls[resolved]-> app.lua:M.render

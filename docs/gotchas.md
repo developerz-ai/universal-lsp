@@ -32,11 +32,11 @@ _(2026-08)_
 
 ### clangd shows "file not found" for a header that plainly exists
 
-**Cause:** no `compile_commands.json` at the repo root, or it points at a stale
-build tree.
-**Fix:** `bin/setup` symlinks it to `build/dev/`. `bin/dev doctor` has a row for
-it.
-_(2026-08)_
+**Cause:** `.clangd` points clangd at `build/dev/compile_commands.json`, and that
+file is absent (a fresh checkout or worktree) or older than the CMake files.
+**Fix:** `bin/setup`, or `cmake --preset dev` when only stale. `bin/dev doctor`
+has a row for both cases.
+_(2026-12)_
 
 ---
 

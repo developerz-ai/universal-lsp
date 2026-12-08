@@ -58,8 +58,9 @@ std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
     }
     const unsigned digits = std::clamp<unsigned>(static_cast<unsigned>(want.size()), 1U, 32U);
     std::vector<Row> rows;
-    for (Row r = 0; r < snap.symbol_count(); ++r) {
-        if (key_of(snap, r).handle(digits).substr(1) == want) {
+    const auto& t = snap.symbols();
+    for (Row r = 0; r < t.size(); ++r) {
+        if (t.live(r) && key_of(snap, r).handle(digits).substr(1) == want) {
             rows.push_back(r);
         }
     }

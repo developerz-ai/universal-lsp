@@ -1,0 +1,37 @@
+---
+import Layout from "../layouts/Layout.astro";
+import OrderRow from "../components/OrderRow.astro";
+import { formatTotal } from "../lib/money";
+
+interface Order {
+  id: number;
+  cents: number;
+}
+
+const orders: Order[] = await loadOrders();
+
+function sum(list: Order[]): number {
+  return list.reduce((acc, o) => acc + o.cents, 0);
+}
+---
+
+<Layout title="Orders">
+  <section id="orders" class="order-list">
+    {orders.map((order) => <OrderRow order={order} />)}
+    <p class="total">{formatTotal(sum(orders))}</p>
+  </section>
+</Layout>
+
+<script>
+  function track(name: string): void {
+    console.log(name);
+  }
+
+  track("orders");
+</script>
+
+<style>
+  .order-list {
+    padding: 8px;
+  }
+</style>

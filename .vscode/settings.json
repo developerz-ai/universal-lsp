@@ -1,6 +1,6 @@
 {
   "terminal.integrated.defaultProfile.linux": "Persistent Shell",
-  "//": "clangd reads compile_commands.json, symlinked to build/dev by bin/setup.",
+  "//": "clangd finds build/dev/compile_commands.json through .clangd; bin/setup writes it.",
   "clangd.arguments": ["--background-index", "--clang-tidy", "--header-insertion=never"],
   "cmake.configureOnOpen": false,
   "editor.formatOnSave": true,

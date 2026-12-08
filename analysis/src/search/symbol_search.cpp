@@ -58,6 +58,27 @@ SymbolSearch::SymbolSearch(const index::SymbolTable& table) : table_(table) {
     bm25_.finish();
 }
 
+SymbolSearch::SymbolSearch(const index::SymbolTable& table, std::string_view saved)
+    : table_(table) {
+    BytesIn in(saved, "search::SymbolSearch");
+    if (in.pod<std::uint64_t>() != table.size()) {
+        in.fail("saved for a table of another size");
+    }
+    trigrams_.load(in);
+    prefix_.load(in);
+    bm25_.load(in);
+    in.expect_done();
+}
+
+std::string SymbolSearch::save() const {
+    BytesOut out;
+    out.pod(static_cast<std::uint64_t>(table_.size()));
+    trigrams_.save(out);
+    prefix_.save(out);
+    bm25_.save(out);
+    return out.take();
+}
+
 void SymbolSearch::name_candidates(std::string_view token, FlatMap<index::Row, float>& out) const {
     std::size_t strong = 0;
     auto consider = [&](index::Row r, float s) {

@@ -27,32 +27,32 @@ include, rather than in `engine/core/handles.hpp`.
 
 ## Layout
 
-| Path                               | Job                                                                                                               |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `parse/parser_pool`                | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback         |
-| `parse/language_registry`          | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile |
-| `parse/query_runner` · `locals`    | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                   |
-| `parse/injections`                 | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets             |
-| `parse/interactive_tree`           | Open-document tree: incremental reparse, full reparse every 50 edits and on save, debug-build cross-check         |
-| `extract/file_facts` · `collector` | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                  |
-| `extract/rules` · `builtin_rules*` | What a language adds to `tags.scm`; built-in today, built from Lua plugins later (same struct)                    |
-| `extract/symbol_key`               | ADR 0009 key, no range; `#xxxxxx` handles                                                                         |
-| `extract/facts_cache`              | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                          |
-| `extract/skip_policy`              | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                            |
-| `extract/lexical_hints`            | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes              |
-| `graph/vocabulary`                 | Node/edge kinds → fixed graph-lite tags; provenance values                                                        |
-| `graph/graph_sink`                 | The only graph-lite caller: RAII handle, one write bracket per file                                               |
-| `graph/materializer`               | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                             |
-| `graph/code_graph`                 | resolver + materializer + sink, driven by upsert / remove / settle                                                |
-| `resolve/*`                        | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                        |
-| `index/symbol_table` · `interval`  | SoA columns per definition; `file:line` → innermost enclosing definition                                          |
-| `search/*` · `rank/*`              | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                          |
-| `types/*`                          | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                 |
+| Path                                  | Job                                                                                                               |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `parse/parser_pool`                   | One `TSParser` + `TSQueryCursor` per thread; the stop_token is checked in tree-sitter's progress callback         |
+| `parse/language_registry`             | Language = grammar + `ExtractionRules`; detection (override → extension → shebang → modeline); lazy query compile |
+| `parse/query_runner` · `locals`       | Predicates/directives tree-sitter leaves to the host; match limit ⇒ `partial`; `#is-not? local`                   |
+| `parse/injections`                    | Embedded languages; guest trees parse the host text over included ranges, so offsets are host offsets             |
+| `parse/interactive_tree`              | Open-document tree: incremental reparse, full reparse every 50 edits and on save, debug-build cross-check         |
+| `extract/file_facts` · `collector`    | `(bytes, language) → FileFacts`, struct-of-arrays, arena scratch                                                  |
+| `extract/rules` · `rules_from_plugin` | What a language adds to `tags.scm`, compiled from its plugin (`plugins/<lang>/`); no per-language C++ data        |
+| `extract/symbol_key`                  | ADR 0009 key, no range; `#xxxxxx` handles                                                                         |
+| `extract/facts_cache`                 | `(content XXH3-128, extractor version)` → FileFacts, LRU                                                          |
+| `extract/skip_policy`                 | > 1 MiB, minified or binary ⇒ `unparsed` with a reason                                                            |
+| `extract/lexical_hints`               | Receivers (`x` in `x.m()`) and type bindings (`x = new Foo()`, `x: Foo`, `Foo x`) read off the bytes              |
+| `graph/vocabulary`                    | Node/edge kinds → fixed graph-lite tags; provenance values                                                        |
+| `graph/graph_sink`                    | The only graph-lite caller: RAII handle, one write bracket per file                                               |
+| `graph/materializer`                  | FileFacts ⇒ nodes diffed by symbol key; resolved edges ⇒ edges diffed per owning file                             |
+| `graph/code_graph`                    | resolver + materializer + sink, driven by upsert / remove / settle                                                |
+| `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                        |
+| `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                          |
+| `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                          |
+| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                 |
 
 ## Extraction rules
 
-Extraction runs the grammar's `tags.scm`, then the language's `facts_query`, in
-one capture vocabulary (documented in `extract/rules.hpp`): definitions,
+Extraction runs the plugin's `tags.scm` (the grammar's when the plugin has
+none), then its `facts.scm`, in one capture vocabulary (documented in `extract/rules.hpp`): definitions,
 references with a context (call, read, write, type, import, inherit,
 instantiate, decorate), imports, test markers, plugin-declared string literals.
 When both report the same definition, the rules' kind wins. Qualified names
@@ -60,7 +60,7 @@ come from the nesting of definition nodes, or an explicit `@qualifier` (Go
 receivers, Rust `impl` types, C++ `Foo::`). Goldens:
 `tests/analysis/fixtures/<language>/`, regenerated with `bin/dev golden`.
 
-Known gaps, by design until the plugin layer: Go imports bind no name unless
+Known gaps: Go imports bind no name unless
 aliased; doc comments are found only where `tags.scm` (or the rules) anchor them;
 Vue/Svelte/ERB injections wait for their grammars.
 

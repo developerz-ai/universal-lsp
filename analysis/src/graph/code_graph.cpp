@@ -4,9 +4,18 @@
 
 namespace ulsp::analysis::graph {
 
-void CodeGraph::upsert(std::string_view path, extract::FileFacts facts) {
+void CodeGraph::upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts) {
     const auto id = resolver_.upsert(path, std::move(facts));
     materializer_.sync_nodes(id, path, resolver_.facts(id));
+}
+
+resolve::FileId CodeGraph::restore(std::string_view path,
+                                   std::shared_ptr<const extract::FileFacts> facts,
+                                   resolve::FileResolution resolution, GraphId file_node,
+                                   std::span<const GraphId> def_nodes) {
+    const auto id = resolver_.restore(path, std::move(facts), std::move(resolution));
+    materializer_.restore_nodes(id, path, resolver_.facts(id), file_node, def_nodes);
+    return id;
 }
 
 void CodeGraph::remove(std::string_view path) {
@@ -20,13 +29,17 @@ void CodeGraph::remove(std::string_view path) {
     resolver_.remove(path);
 }
 
-void CodeGraph::settle() {
+std::vector<resolve::FileId> CodeGraph::settle() {
     for (const auto f : materializer_.take_cut_owners()) {
         resolver_.mark_dirty(f);
     }
-    resolver_.resolve([this](resolve::FileId file, std::span<const resolve::ResolvedEdge> edges) {
-        materializer_.sync_edges(file, edges);
-    });
+    std::vector<resolve::FileId> resolved;
+    resolver_.resolve(
+        [this, &resolved](resolve::FileId file, std::span<const resolve::ResolvedEdge> edges) {
+            materializer_.sync_edges(file, edges);
+            resolved.push_back(file);
+        });
+    return resolved;
 }
 
 std::optional<GraphId> CodeGraph::node(std::string_view path,

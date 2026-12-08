@@ -1,0 +1,49 @@
+## outline
+L4 interface User
+L5 id
+L6 name
+L9 type UserId
+L12 class UserRecord
+L13 id
+L17 class UsersController
+L18 constructor
+L21 async show
+L26 const region
+L27 const token
+L28 const rows
+
+## facts
+language typescript
+def interface User @4:8-7:2 name@4:18-4:22 mods=export sig="interface User"
+  def field User.id @5:3-5:13 name@5:3-5:5 sig="id: number"
+  def field User.name @6:3-6:15 name@6:3-6:7 sig="name: string"
+def type UserId @9:8-9:33 name@9:13-9:19 mods=export sig="type UserId = User[\"id\"];"
+def class UserRecord @12:8-14:2 name@12:14-12:24 mods=export sig="class UserRecord"
+  def field UserRecord.id @13:3-13:26 name@13:12-13:14 mods=readonly sig="readonly id: number = 0"
+def class UsersController @17:8-24:2 name@17:14-17:29 mods=export sig="class UsersController"
+  def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async type=Promise sig="async show(id: UserId): Promise<User>"
+ref import Controller @1:10-1:20
+ref import Get @1:22-1:25
+ref import Repository @2:15-2:25
+ref decorate Entity @11:2-11:8
+ref decorate Controller @16:2-16:12
+ref decorate Get @20:4-20:7 in=UsersController
+ref type UserId @21:18-21:24 in=UsersController.show
+ref call find @22:22-22:26 in=UsersController.show recv=repo
+ref call get @27:24-27:27 recv=env
+ref call from @28:23-28:27 recv=supabase
+ref call select @28:40-28:46 recv=?
+ref call only @30:6-30:10 recv=test
+bind id: UserId in=UsersController.show
+import "@nestjs/common" @1:1-1:50 names=Controller,Get
+import "./repository" @2:1-2:48 names=Repository
+test test "shows a user" @30:1-30:36
+literal sql_table "users" @11:10-11:15
+literal route "users" @16:14-16:19
+literal route ":id" @20:9-20:12
+literal env_var "AWS_REGION" @26:36-26:46
+literal env_var "API_TOKEN" @27:29-27:38
+literal sql_table "profiles" @28:29-28:37
+
+## edges
+users.controller.ts:UsersController.show -references[resolved]-> users.controller.ts:UserId

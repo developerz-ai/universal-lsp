@@ -49,6 +49,10 @@ public:
     /// the last run. Returns whether it ran.
     bool update(const graph::CodeGraph& graph);
 
+    /// Warm start: the scores of a run a cache saved, over the graph the
+    /// CodeGraph was restored into. The next update() counts changes from here.
+    void restore(FlatMap<graph::GraphId, float> scores, const graph::CodeGraph& graph);
+
     /// Raw score of a node (0 for one unknown at the last run).
     float score(graph::GraphId node) const noexcept;
     /// Writes scores into the table's pr_score column by node_id.

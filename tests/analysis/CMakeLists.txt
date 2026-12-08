@@ -15,7 +15,7 @@ ulsp_add_test(analysis_bindings_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
-    SOURCES language_registry_test.cpp query_runner_test.cpp
+    SOURCES language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_symbol_key_test
@@ -76,6 +76,7 @@ ulsp_add_test(analysis_incremental_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_cancellation_test
+    SERIAL
     SOURCES cancellation_test.cpp
     LINK    ulsp::analysis
     LABELS  concurrency)

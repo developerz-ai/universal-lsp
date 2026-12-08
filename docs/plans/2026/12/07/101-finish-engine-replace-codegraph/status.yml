@@ -67,20 +67,21 @@ slices:
       evidence: "feat/plugin-system: Lua 5.4 state per worker thread, 1e5-instruction hook + 64 MiB lua_Alloc cap, sandbox, single-source schema -> validation + generated docs/plugins/schema.md, compiled rule structs, registry (scoping, callbacks, counters), ulsp.lock parser, plugins/lua embedded and its queries compiled vs the vendored grammar. Open: analysis consuming plugin queries/rules (09/10), CLI wiring of plugin check (14), git install (21), community grammar dlopen",
     }
   - file: 18-languages-deep.md
-    status: not_started
-    percent: 0
+    status: in_progress
+    percent: 35
+    evidence: "feat/plugins-deep-d1-d2: plugins for c, cpp, go, java, javascript, typescript, tsx, python, ruby, rust (+ markdown); plugin tables drive extraction (rules_from_plugin, builtin_rules*.cpp deleted, analysis goldens byte-identical); test/route/env/SQL facts; tests/plugins/<lang> goldens (outline, FileFacts, edges). Open per language: corpus smoke (23), SCIP precision (10), receiver rules"
     languages:
       {
-        lua: not_started,
-        c: not_started,
-        typescript: not_started,
-        javascript: not_started,
-        python: not_started,
-        ruby: not_started,
-        rust: not_started,
-        cpp: not_started,
-        go: not_started,
-        java: not_started,
+        lua: t2_goldens,
+        c: t2_goldens,
+        typescript: t2_goldens,
+        javascript: t2_goldens,
+        python: t2_goldens,
+        ruby: t2_goldens,
+        rust: t2_goldens,
+        cpp: t2_goldens,
+        go: t2_goldens,
+        java: t2_goldens,
         kotlin: not_started,
         swift: not_started,
         elixir: not_started,
@@ -89,10 +90,11 @@ slices:
       }
   - {
       file: 19-languages-breadth.md,
-      status: not_started,
-      percent: 0,
-      languages_done: 0,
+      status: in_progress,
+      percent: 90,
+      languages_done: 52,
       languages_target: 45,
+      evidence: "feat/languages-breadth: 38 grammars + 40 plugins, 52 languages at T1+tags or T2 (docs/plugins/languages.md). Grammar .text+.data 12.8 -> 68.2 MB (dev, -O2): over the 60 MB cap of ADR 0011, sql alone 12.8 MB. Open: mentions graph edges, nightly corpus, `ulsp status` level column, EJS (two languages on one grammar)",
     }
   - {
       file: 20-tier3-types.md,
@@ -121,7 +123,12 @@ slices:
         F14: not_started,
         F15: not_started,
       }
-  - { file: 22-qa-strategy.md, status: not_started, percent: 0 }
+  - {
+      file: 22-qa-strategy.md,
+      status: in_progress,
+      percent: 40,
+      evidence: "feat/qa-harness: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals/all (scripts/qa, pure logic unit-tested), tests/corpus/manifest.json (8 pinned tarballs + local siblings), tests/qa/sandbox/Dockerfile, evals/ skeleton, nightly.yml (smoke fastapi+ripgrep, fuzz 10 min/target, soak 10 min) guarded by ci-parity. Open: SCIP ground truth, crash-consistency shim, TSan lane, LLM judge, differential triage records, 7 green nightlies",
+    }
   - { file: 23-perf-benchmarks.md, status: not_started, percent: 0 }
   - { file: 24-ci-release-packaging.md, status: not_started, percent: 0 }
   - { file: 25-devex-agent-config.md, status: in_progress, percent: 5 }

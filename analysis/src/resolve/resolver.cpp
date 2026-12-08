@@ -32,36 +32,45 @@ using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts.defs.kind[d], r.def_type[d]);
+        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
     }
     std::ranges::sort(out);
     return out;
 }
 
-FileRecord build_record(Workspace& ws, extract::FileFacts facts) {
+FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts) {
     FileRecord r;
     r.live = true;
-    r.language = facts.language;
+    r.language = facts->language;
     r.family = ws.strings.intern(family(r.language));
     r.sep = separator(r.language);
     r.implicit_self = implicit_self_language(r.language);
-    r.facts = std::move(facts);
-    const auto& defs = r.facts.defs;
+    r.facts_owner = std::move(facts);
+    const auto& defs = r.facts().defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto name = ws.strings.intern(r.facts.str(defs.name[d]));
+        const auto name = ws.strings.intern(r.facts().str(defs.name[d]));
         r.def_name.push_back(name);
-        r.def_qname.push_back(ws.strings.intern(r.facts.str(defs.qualified_name[d])));
-        r.def_type.push_back(ws.strings.intern(r.facts.str(defs.type[d])));
+        r.def_qname.push_back(ws.strings.intern(r.facts().str(defs.qualified_name[d])));
+        r.def_type.push_back(ws.strings.intern(r.facts().str(defs.type[d])));
         r.by_name[name].push_back(d);
         if (defs.parent[d] == kNone) {
             r.exports[name].push_back(d);
         }
     }
-    const auto& b = r.facts.bindings;
+    const auto& b = r.facts().bindings;
     for (std::uint32_t i = 0; i < b.size(); ++i) {
-        r.bindings[ws.strings.intern(r.facts.str(b.name[i]))].push_back(i);
+        r.bindings[ws.strings.intern(r.facts().str(b.name[i]))].push_back(i);
     }
     return r;
+}
+
+std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i) {
+    const auto& im = facts.imports;
+    std::vector<std::string_view> bound;
+    for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+        bound.push_back(facts.str(im.bound_names[im.first_bound[i] + k]));
+    }
+    return bound;
 }
 
 core::InvariantError not_live(const char* seam, FileId file) {
@@ -89,7 +98,12 @@ void Resolver::remove_config(std::string_view path) {
     ws_->config.remove(path);
 }
 
-FileId Resolver::upsert(std::string_view path, extract::FileFacts facts) {
+FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts) {
+    if (facts == nullptr) {
+        throw core::InvariantError("resolve::Resolver::upsert",
+                                   "no facts for '" + std::string(path) + "'",
+                                   "pass the extracted facts of the file");
+    }
     auto& ws = *ws_;
     const bool existed = ws.files.find(path).has_value();
     const auto id = ws.files.add(path);
@@ -122,6 +136,88 @@ FileId Resolver::upsert(std::string_view path, extract::FileFacts facts) {
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
     dirty_.push_back(id);
     return id;
+}
+
+void Resolver::index_imports(FileId file) {
+    auto& ws = *ws_;
+    auto& rec = ws.records[file];
+    const auto& facts = rec.facts();
+    rec.imports_by_name.clear();
+    rec.wildcard_imports.clear();
+    for (std::uint32_t i = 0; i < rec.imports.size(); ++i) {
+        const auto bound = bound_names(facts, i);
+        for (const auto b : bound) {
+            rec.imports_by_name[ws.strings.intern(b)].push_back(i);
+        }
+        const auto& res = rec.imports[i];
+        if (bound.empty() && !res.implicit_binding.empty()) {
+            rec.imports_by_name[ws.strings.intern(res.implicit_binding)].push_back(i);
+        }
+        if (res.wildcard) {
+            rec.wildcard_imports.push_back(i);
+        }
+    }
+}
+
+FileId Resolver::restore(std::string_view path, std::shared_ptr<const extract::FileFacts> facts,
+                         FileResolution resolution) {
+    auto& ws = *ws_;
+    if (facts == nullptr || ws.files.contains(path) ||
+        resolution.imports.size() != facts->imports.size()) {
+        throw core::InvariantError(
+            "resolve::Resolver::restore",
+            "cannot restore '" + std::string(path) + "': " +
+                (facts == nullptr ? std::string("no facts")
+                 : ws.files.contains(path)
+                     ? std::string("already present")
+                     : std::to_string(resolution.imports.size()) + " import resolutions for " +
+                           std::to_string(facts->imports.size()) + " imports"),
+            "restore each file once, with the resolution saved beside its facts");
+    }
+    const auto id = ws.files.add(path);
+    if (ws.records.size() <= id) {
+        ws.records.resize(id + 1);
+    }
+    auto& rec = ws.records[id];
+    rec = build_record(ws, std::move(facts));
+    ws.names.add(id, rec);
+    rec.imports = std::move(resolution.imports);
+    index_imports(id);
+    rec.import_stems = std::move(resolution.import_stems);
+    ws.reverse.update_stems(id, {}, rec.import_stems);
+    for (const auto& name : resolution.consulted) {
+        rec.consulted.insert(ws.strings.intern(name));
+    }
+    ws.reverse.update(id, {}, rec.consulted);
+    rec.edges = std::move(resolution.edges);
+    rec.parked = resolution.parked;
+    rec.over_cap = resolution.over_cap;
+    rec.external = resolution.external;
+    return id;
+}
+
+core::Result<bool> Resolver::restore_config(std::string_view path, std::string_view content) {
+    return ws_->config.set(path, content);
+}
+
+FileResolution Resolver::resolution(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::resolution", file);
+    }
+    const auto& rec = ws_->records[file];
+    FileResolution out;
+    out.imports = rec.imports;
+    out.edges = rec.edges;
+    out.consulted.reserve(rec.consulted.size());
+    for (const auto sid : rec.consulted) {
+        out.consulted.emplace_back(ws_->strings.str(sid));
+    }
+    std::ranges::sort(out.consulted);
+    out.import_stems = rec.import_stems;
+    out.parked = rec.parked;
+    out.over_cap = rec.over_cap;
+    out.external = rec.external;
+    return out;
 }
 
 void Resolver::remove(std::string_view path) {
@@ -178,21 +274,16 @@ void Resolver::resolve(const EdgeSink& sink) {
 void Resolver::resolve_file(FileId file) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
-    const auto& facts = rec.facts;
+    const auto& facts = rec.facts();
     const auto path = ws.files.path(file);
     ++files_resolved_;
 
     // ---- imports
     rec.imports.clear();
-    rec.imports_by_name.clear();
-    rec.wildcard_imports.clear();
     std::vector<std::string> stems;
     const auto& im = facts.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
-        std::vector<std::string_view> bound;
-        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-            bound.push_back(facts.str(im.bound_names[im.first_bound[i] + k]));
-        }
+        const auto bound = bound_names(facts, i);
         std::uint32_t inline_modules = 0;
         for (std::uint32_t d = 0; rec.language == "rust" && d < facts.defs.size(); ++d) {
             const auto& outer = facts.defs.range[d].bytes;
@@ -206,15 +297,6 @@ void Resolver::resolve_file(FileId file) {
                                    .bound = bound,
                                    .inline_modules = inline_modules},
                                   ws.files, ws.config);
-        for (const auto b : bound) {
-            rec.imports_by_name[ws.strings.intern(b)].push_back(i);
-        }
-        if (bound.empty() && !res.implicit_binding.empty()) {
-            rec.imports_by_name[ws.strings.intern(res.implicit_binding)].push_back(i);
-        }
-        if (res.wildcard) {
-            rec.wildcard_imports.push_back(i);
-        }
         for (auto& s : import_stems(facts.str(im.spec[i]))) {
             stems.push_back(std::move(s));
         }
@@ -223,6 +305,7 @@ void Resolver::resolve_file(FileId file) {
     if (const auto subject = subject_base(paths::basename(path))) {
         stems.emplace_back(paths::stem(*subject)); // the subject may appear later
     }
+    index_imports(file);
     ws.reverse.update_stems(file, rec.import_stems, stems);
     rec.import_stems = std::move(stems);
 
@@ -329,7 +412,7 @@ const extract::FileFacts& Resolver::facts(FileId file) const {
     if (!live(file)) {
         throw not_live("resolve::Resolver::facts", file);
     }
-    return ws_->records[file].facts;
+    return ws_->records[file].facts();
 }
 
 std::span<const ResolvedEdge> Resolver::edges(FileId file) const {

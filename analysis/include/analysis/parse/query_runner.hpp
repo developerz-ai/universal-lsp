@@ -59,6 +59,9 @@ enum class PredicateOp : std::uint8_t {
     is_not_local,
     select_adjacent,
     strip,
+    /// Neovim's #has-ancestor? / #not-has-ancestor?: `literals` are node types.
+    has_ancestor,
+    not_has_ancestor,
 };
 
 struct Predicate {
@@ -75,6 +78,10 @@ struct Property {
     std::string key;
     std::string value;
 };
+
+/// A Lua pattern (Neovim's #lua-match?) as the ECMAScript regex that matches
+/// the same strings. Throws ConfigError for %b, %f and back-references.
+std::string lua_pattern_to_regex(std::string_view pattern);
 
 class CompiledQuery {
 public:
@@ -99,6 +106,9 @@ public:
     std::span<const Predicate> predicates(std::uint32_t pattern) const {
         return patterns_.at(pattern).predicates;
     }
+
+    /// Some pattern has `#is? local` / `#is-not? local`: running it needs a LocalsIndex.
+    bool uses_locals() const noexcept;
 
     /// A `#set!` property of `pattern` (empty for a key-only `#set!`), or
     /// nullopt when the pattern sets none by `key`.

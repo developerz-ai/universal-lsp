@@ -116,6 +116,15 @@ bool text_test(const Predicate& p, std::string_view text) {
     }
 }
 
+bool has_ancestor(TSNode node, const TextSet& types) {
+    for (TSNode up = ts_node_parent(node); !ts_node_is_null(up); up = ts_node_parent(up)) {
+        if (types.contains(std::string_view(ts_node_type(up)))) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool satisfies(const Predicate& p, std::span<const Capture> captures, std::string_view source,
                const LocalsIndex* locals) {
     if (p.op == PredicateOp::strip || p.op == PredicateOp::select_adjacent) {
@@ -131,6 +140,15 @@ bool satisfies(const Predicate& p, std::span<const Capture> captures, std::strin
             }
             const bool local = locals != nullptr && locals->is_local(c.node, source);
             if (local != want_local) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (p.op == PredicateOp::has_ancestor || p.op == PredicateOp::not_has_ancestor) {
+        for (const auto& c : captures) {
+            if (c.id == p.capture &&
+                has_ancestor(c.node, p.literals) != (p.op == PredicateOp::has_ancestor)) {
                 return false;
             }
         }
@@ -261,10 +279,14 @@ void CompiledQuery::read_predicates(std::uint32_t pattern) {
             } else {
                 p.literals.insert(string_arg(1));
             }
-        } else if (name == "match?" || name == "not-match?" || name == "any-match?") {
-            p.op = name == "not-match?" ? PredicateOp::not_match : PredicateOp::match;
+        } else if (name == "match?" || name == "not-match?" || name == "any-match?" ||
+                   name == "lua-match?" || name == "not-lua-match?") {
+            const bool negated = name == "not-match?" || name == "not-lua-match?";
+            p.op = negated ? PredicateOp::not_match : PredicateOp::match;
             p.capture = capture_arg(0);
-            const auto re = string_arg(1);
+            const auto re = name.find("lua-") == std::string::npos
+                                ? string_arg(1)
+                                : lua_pattern_to_regex(string_arg(1));
             if (auto literals = literal_alternatives(re)) {
                 p.literals = std::move(*literals);
             } else {
@@ -282,6 +304,13 @@ void CompiledQuery::read_predicates(std::uint32_t pattern) {
             }
             p.op = name == "is?" ? PredicateOp::is_local : PredicateOp::is_not_local;
             p.capture = capture_id("name");
+        } else if (name == "has-ancestor?" || name == "not-has-ancestor?") {
+            p.op =
+                name == "has-ancestor?" ? PredicateOp::has_ancestor : PredicateOp::not_has_ancestor;
+            p.capture = capture_arg(0);
+            for (std::size_t k = 1; k < args.size(); ++k) {
+                p.literals.insert(string_arg(k));
+            }
         } else if (name == "select-adjacent!" || name == "set-adjacent!") {
             p.op = PredicateOp::select_adjacent;
             p.capture = capture_arg(0);
@@ -307,6 +336,14 @@ std::uint32_t CompiledQuery::capture_id(std::string_view name) const noexcept {
     const auto it = std::ranges::find(capture_names_, name);
     return it == capture_names_.end() ? kNoCapture
                                       : static_cast<std::uint32_t>(it - capture_names_.begin());
+}
+
+bool CompiledQuery::uses_locals() const noexcept {
+    return std::ranges::any_of(patterns_, [](const Pattern& p) {
+        return std::ranges::any_of(p.predicates, [](const Predicate& pred) {
+            return pred.op == PredicateOp::is_local || pred.op == PredicateOp::is_not_local;
+        });
+    });
 }
 
 std::optional<std::string_view> CompiledQuery::property(std::uint32_t pattern,

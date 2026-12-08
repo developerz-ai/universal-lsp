@@ -50,7 +50,8 @@ struct HintMatch {
 /// returns them; "" when nothing matched. At most `max_hint_chars`. Control
 /// bytes in index-derived fields (a file name may hold a newline) print as
 /// `?`. A non-empty `root` (the agent works below the indexed workspace) is
-/// passed to the suggested call as `--root`.
+/// passed to the suggested shell call as `--root`; a root that cannot be shown
+/// safely or within `max_root_in_hint` drops the shell call, keeping the MCP one.
 std::string hint_text(const std::vector<HintMatch>& matches, std::string_view root = {});
 
 /// `{"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":…}}`:

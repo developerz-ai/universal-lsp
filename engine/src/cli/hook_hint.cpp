@@ -172,13 +172,22 @@ std::string hint_text(const std::vector<HintMatch>& matches, std::string_view ro
     if (lines.empty()) {
         return {};
     }
-    // The quoted word is what takes room: quoting can quadruple a root (`'` → `'\''`).
+    // A shell example is only offered when it is right where the agent stands: a
+    // root that is needed but cannot be shown safely (a control byte or backtick
+    // would break the line or the code span) or briefly (quoting can quadruple a
+    // root: `'` -> `'\''`) leaves the MCP call alone, never a call at the wrong root.
     const std::string quoted = root.empty() ? std::string() : shell_word(root);
-    const std::string at =
-        quoted.empty() || quoted.size() > max_root_in_hint ? std::string() : " --root " + quoted;
-    const std::string call = "`ulsp explore " + words + at +
-                             "` (MCP tool `explore`) returns these definitions with their "
-                             "source, callers and tests in one call.\n";
+    const bool showable = std::none_of(root.begin(), root.end(), [](char c) {
+        const auto b = static_cast<unsigned char>(c);
+        return b < 0x20 || b == 0x7f || c == '`';
+    });
+    const bool cli = root.empty() || (showable && quoted.size() <= max_root_in_hint);
+    const std::string tail = " returns these definitions with their source, callers and "
+                             "tests in one call.\n";
+    const std::string call = cli ? "`ulsp explore " + words +
+                                       (root.empty() ? "" : " --root " + quoted) +
+                                       "` (MCP tool `explore`)" + tail
+                                 : "MCP tool `explore` with query `" + words + "`" + tail;
     std::string out;
     for (const auto& line : lines) {
         if (out.size() + line.size() + call.size() > max_hint_chars) {

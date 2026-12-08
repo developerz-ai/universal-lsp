@@ -13,16 +13,8 @@
 // sets that quote private code stay out of this tree. ULSP_BIN picks the binary
 // (default build/dev/ulsp; numbers in the docs come from a release build).
 // The model-in-the-loop evals are `bin/qa evals` (scripts/qa/evals/run.ts).
-import {
-  closeSync,
-  fstatSync,
-  openSync,
-  readFileSync,
-  readSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { join, resolve } from 'node:path';
+import { closeSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 
 import { has } from '../../scripts/lib/cmd.ts';
 import {
@@ -33,7 +25,7 @@ import {
   filesToRead,
   grepEvent,
   missingFacts,
-  READ_PREFIX_BYTES,
+  readLines,
   readView,
   rgFailure,
   summarize,
@@ -69,11 +61,13 @@ async function runSet(
   taskSet: TaskSet,
   repoRoot: string,
   opts: { readFiles: number; hookRuns: number; codegraph: boolean },
+  taskFile: string,
 ): Promise<SetRun> {
   using scratch = new Scratch(`evals-offline-${taskSet.name}`);
   const copy = await snapshotTree(repoRoot, join(scratch.dir, 'repo'));
   const root = copy.root;
-  const answerKey = answerKeyPaths(copy.files);
+  const inRepo = relative(resolve(repoRoot), taskFile);
+  const answerKey = answerKeyPaths(copy.files, inRepo.startsWith('..') ? [] : [inRepo]);
   for (const f of answerKey) rmSync(join(root, f));
   const env = { XDG_CACHE_HOME: scratch.cacheHome };
   const bin = ulspBin();
@@ -151,13 +145,18 @@ async function runSet(
 
 const words = (t: EvalTask) => t.query.split(/\s+/).filter(Boolean);
 
-/** The part of a file a Read can show, never the whole of a huge one. */
+/** The part of a file a Read can show, streamed: never the whole of a huge one. */
 function readPrefix(path: string): string {
   const fd = openSync(path, 'r');
   try {
-    const buf = Buffer.alloc(Math.min(fstatSync(fd).size, READ_PREFIX_BYTES));
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    return buf.subarray(0, n).toString('utf8');
+    const buf = Buffer.alloc(64 * 1024);
+    const decoder = new TextDecoder();
+    function* chunks(): Generator<string> {
+      for (let n = readSync(fd, buf); n > 0; n = readSync(fd, buf)) {
+        yield decoder.decode(buf.subarray(0, n), { stream: true });
+      }
+    }
+    return readLines(chunks());
   } finally {
     closeSync(fd);
   }
@@ -237,7 +236,7 @@ async function main(argv: string[]): Promise<number> {
     const repo =
       p.values['--repo'] ??
       (set.repo === 'self' ? REPO_ROOT : resolve(await mainCheckoutRoot(), '..', set.repo));
-    runs.push(await runSet(set, repo, opts));
+    runs.push(await runSet(set, repo, opts, file));
   }
   const results = runs.flatMap((r) => r.results);
   const out = join(reportDir(new Date()), 'evals-offline.json');

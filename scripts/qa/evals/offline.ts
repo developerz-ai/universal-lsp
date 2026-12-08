@@ -92,12 +92,10 @@ export function filesToRead(rgCount: string, limit: number): string[] {
 
 /** Read shows at most this many characters of one line. */
 export const READ_LINE_CHARS = 2000;
-/** Bytes of a file worth loading for a Read: 2000 full-width lines. */
-export const READ_PREFIX_BYTES = 2000 * (READ_LINE_CHARS + 1);
 
 /**
  * What Claude Code's Read returns for a file: the first 2000 lines, numbered, each
- * cut at 2000 characters. `content` may be a prefix of the file (READ_PREFIX_BYTES).
+ * cut at 2000 characters. `content` comes from `readLines`, so a huge file costs what Read shows.
  */
 export function readView(path: string, content: string, maxLines = 2000): string {
   const lines = content.split('\n');
@@ -114,8 +112,39 @@ export function readView(path: string, content: string, maxLines = 2000): string
  * results. A grep over the copy would find the expected facts there and score a
  * read of the answer key as a correct answer, so the runner deletes them first.
  */
-export function answerKeyPaths(files: string[]): string[] {
-  return files.filter((f) => f.startsWith('bench/evals/') || f === 'docs/engine/evals.md');
+export function answerKeyPaths(files: string[], taskFiles: string[] = []): string[] {
+  return files.filter(
+    (f) => f.startsWith('bench/evals/') || f === 'docs/engine/evals.md' || taskFiles.includes(f),
+  );
+}
+
+/**
+ * The first `maxLines` lines of a stream of chunks, each cut at `lineChars`, never
+ * holding more than one cut line in memory: a 1 GB single-line file costs 2000 chars.
+ */
+export function readLines(
+  chunks: Iterable<string>,
+  maxLines = 2000,
+  lineChars = READ_LINE_CHARS,
+): string {
+  const lines: string[] = [];
+  let cur = '';
+  for (const chunk of chunks) {
+    let at = 0;
+    while (at < chunk.length) {
+      const nl = chunk.indexOf('\n', at);
+      const end = nl < 0 ? chunk.length : nl;
+      if (cur.length < lineChars)
+        cur += chunk.slice(at, Math.min(end, at + lineChars - cur.length));
+      if (nl < 0) break;
+      lines.push(cur);
+      cur = '';
+      if (lines.length === maxLines) return `${lines.join('\n')}\n`;
+      at = nl + 1;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? `${lines.join('\n')}\n` : '';
 }
 
 /**

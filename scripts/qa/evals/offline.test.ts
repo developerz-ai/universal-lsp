@@ -11,6 +11,7 @@ import {
   grepEvent,
   missingFacts,
   READ_LINE_CHARS,
+  readLines,
   readView,
   rgFailure,
   summarize,
@@ -84,6 +85,18 @@ describe('the grep-read agent', () => {
     expect(readView('a.ts', 'x\ny\nz', 2)).toBe('a.ts\n     1\tx\n     2\ty\n');
     const long = readView('a.ts', 'y'.repeat(READ_LINE_CHARS + 50));
     expect(long).toBe(`a.ts\n     1\t${'y'.repeat(READ_LINE_CHARS)}\n`);
+  });
+  it('reads lines from chunks without holding a long line', () => {
+    expect(readLines(['ab', 'c\nde', 'f\n'])).toBe('abc\ndef\n');
+    expect(readLines(['x'.repeat(10), 'y\ndef(\n'], 2000, 4)).toBe('xxxx\ndef(\n');
+    expect(readLines(['1\n2\n3\n'], 2)).toBe('1\n2\n');
+    expect(readLines([''])).toBe('');
+    expect(readLines(['tail'])).toBe('tail\n');
+  });
+  it('a task file inside the measured repo is part of the answer key', () => {
+    expect(answerKeyPaths(['fixtures/eval.json', 'src/a.ts'], ['fixtures/eval.json'])).toEqual([
+      'fixtures/eval.json',
+    ]);
   });
   it('never searches the answer key', () => {
     expect(

@@ -3,6 +3,10 @@
 // exit 2 from a PreToolUse hook as "block this call". Fail open, always.
 #include "cli_fixture.hpp"
 
+#include <array>
+#include <istream>
+#include <streambuf>
+
 namespace ulsp::test {
 namespace {
 
@@ -72,11 +76,41 @@ TEST_F(CliHook, TheToolsOwnPathPicksTheIndex) {
     EXPECT_EQ(elsewhere.out, "");
 }
 
+/// An endless stdin that counts what the reader took.
+class EndlessInput final : public std::streambuf {
+public:
+    std::size_t served() const noexcept { return served_; }
+
+protected:
+    int_type underflow() override {
+        served_ += chunk_.size();
+        setg(chunk_.data(), chunk_.data(), chunk_.data() + chunk_.size());
+        return traits_type::to_int_type(chunk_.front());
+    }
+
+private:
+    std::array<char, 4096> chunk_ = filled();
+    std::size_t served_ = 0;
+
+    static std::array<char, 4096> filled() {
+        std::array<char, 4096> a{};
+        a.fill(' ');
+        return a;
+    }
+};
+
 TEST_F(CliHook, AnOversizedEventIsRefusedWithoutReadingItAll) {
-    const auto r = hook(std::string((std::size_t{1} << 20) + 10, ' '));
-    EXPECT_EQ(r.exit, Exit::ok);
-    EXPECT_EQ(r.out, "");
-    EXPECT_NE(r.err.find("not a hook event"), std::string::npos);
+    EndlessInput endless;
+    std::istream in(&endless);
+    std::ostringstream out;
+    std::ostringstream err;
+    const cli::CliEnv env{scratch_.path(), cache_env(), in, out, err, clock_};
+    const std::vector<std::string_view> args{"hook", "pre-tool-use"};
+    EXPECT_EQ(cli::run(args, env), Exit::ok);
+    EXPECT_EQ(out.str(), "");
+    EXPECT_NE(err.str().find("not a hook event"), std::string::npos);
+    // Bounded: the cap plus one buffer, never "until EOF" (there is none).
+    EXPECT_LE(endless.served(), (std::size_t{1} << 20) + 1 + 4096);
 }
 
 TEST_F(CliHook, NothingToSayPrintsNothing) {

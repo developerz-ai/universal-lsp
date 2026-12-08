@@ -60,7 +60,8 @@
       "expect": [
         "engine/src/index/queries.cpp",
         "std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec)",
-        "engine/src/cli/verbs_query.cpp"
+        "engine/src/cli/verbs_query.cpp",
+        "indexer::resolve_symbol(snap, spec)"
       ]
     },
     {

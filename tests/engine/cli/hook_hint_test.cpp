@@ -136,6 +136,16 @@ TEST(EngineHookHint, ARootBelowTheWorkspaceIsNamedInTheCall) {
     const std::string text = hint_text(m, quotes);
     EXPECT_EQ(text.find("--root"), std::string::npos);
     EXPECT_LE(text.size(), max_hint_chars);
+    // A root that cannot be shown drops the shell call (it would run at the wrong
+    // root), keeps the definitions and the MCP call.
+    for (const std::string& bad :
+         {long_root, quotes, std::string("/w/a\nb"), std::string("/w/a`b")}) {
+        const std::string hint = hint_text(m, bad);
+        EXPECT_EQ(hint.find("ulsp explore"), std::string::npos) << bad;
+        EXPECT_NE(hint.find("class Store  a.py:1"), std::string::npos) << bad;
+        EXPECT_NE(hint.find("MCP tool `explore` with query `Store` returns"), std::string::npos);
+        EXPECT_EQ(std::count(hint.begin(), hint.end(), '\n'), 3) << bad;
+    }
 }
 
 TEST(EngineHookHint, NoMatchesIsNoHint) {

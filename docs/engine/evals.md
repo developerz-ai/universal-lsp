@@ -37,58 +37,71 @@ next to every number.
 
 ## Results
 
-2026-12-08, on main after #73/#75/#83/#96, clang -O2 `release` preset
-(`build/prof/ulsp`), codegraph 1.6.7. Box: 16 cores, shared (load average 6–9 during
-the runs), so wall times are a trend, not a claim; tokens, calls and answers do not
-depend on load. The answer key (`bench/evals/`, this file, any in-repo `--tasks` file)
-is deleted from the scratch copy before any arm runs, and `offline.test.ts` fails when a
-fact of the self set stops being true of the tree.
+2026-12-08, clang -O2 `release` preset, codegraph 1.6.7. Box: 16 cores, shared (load
+average 8–17 during the runs), so wall times are a trend, not a claim; tokens, calls and
+answers do not depend on load. The answer key (`bench/evals/`, this file, any in-repo
+`--tasks` file) is deleted from the scratch copy before any arm runs, and
+`offline.test.ts` fails when a fact of the self set stops being true of the tree.
+"Before" is main after #92; "after" is the branch that fixed what the misses below
+named (C++ nested namespaces, re-exports through barrels, the focused `explore`, the
+hook's symbol-table read).
 
-**self** — this repo, 3226 files, 12 tasks. `ulsp init` 1.0 s, `codegraph init` 26.0 s.
+**self** — this repo, 3241 files, 12 tasks. `ulsp init` 1.5 s, `codegraph init` 30.6 s.
 
-| arm       | answered | calls / task | tokens / task (median) | tokens / answer | wall / task (median) |
-| --------- | -------- | ------------ | ---------------------- | --------------- | -------------------- |
-| grep-read | 12/12    | 5            | 7747                   | 7642            | 20 ms                |
-| ulsp      | 10/12    | 1            | 3831                   | 4655            | 33 ms                |
-| codegraph | 11/12    | 1            | 955                    | 2296            | 170 ms               |
+| arm              | answered | calls / task | tokens / task (median) | tokens / answer | wall / task (median) |
+| ---------------- | -------- | ------------ | ---------------------- | --------------- | -------------------- |
+| grep-read        | 12/12    | 5            | 7747                   | 7667            | 25 ms                |
+| ulsp (before)    | 10/12    | 1            | 3831                   | 4711            | 31 ms                |
+| **ulsp (after)** | 12/12    | 1            | 1324                   | 1595            | 40 ms                |
+| codegraph        | 11/12    | 1            | 955                    | 2293            | 378 ms               |
 
-Hook: p50 26 ms, p99 30 ms, a hint on 12/12 Greps.
+Hook: before p50 25 ms, p99 29 ms; after p50 3 ms, p99 29 ms (one outlier under load),
+a hint on 12/12 Greps.
 
-**dz** — the developerz.ai monorepo (TypeScript), 24238 files, 9 tasks (task set out of
-tree). `ulsp init` 13.5 s. codegraph not run (its init took 598 s on this repo, research.md).
+**dz** — the developerz.ai monorepo (TypeScript), 23972 files, 9 tasks (task set out of
+tree). `ulsp init` 21 s. codegraph not run (its init took 598 s on this repo, research.md).
 
-| arm       | answered | calls / task | tokens / task (median) | tokens / answer | wall / task (median) |
-| --------- | -------- | ------------ | ---------------------- | --------------- | -------------------- |
-| grep-read | 8/9      | 5.44         | 27556                  | 37177           | 34 ms                |
-| ulsp      | 7/9      | 1            | 2868                   | 4102            | 410 ms               |
+| arm              | answered | calls / task | tokens / task (median) | tokens / answer | wall / task (median) |
+| ---------------- | -------- | ------------ | ---------------------- | --------------- | -------------------- |
+| grep-read        | 8/9      | 5.44         | 27556                  | 37177           | 38 ms                |
+| ulsp (before)    | 7/9      | 1            | 2868                   | 4102            | 410 ms               |
+| **ulsp (after)** | 8/9      | 1            | 579                    | 877             | 381 ms               |
 
-Hook: p50 354 ms, p99 370 ms — **over the 300 ms target**. The time is CPU, not
-waiting: 0.33 s user per call, of which the checkpoint decode (`load_answers`, every
-file's facts) is ~284 ms (`ulsp status --json` `load.decode_ms`). The hook needs only
-exact-name lookups; a decode that defers facts until a query touches them would bring it
-under target. That is a cache-layer change (engine/src/cache, `ulix` reader) and is left
-for its own PR. The `timeout` in packaging/agents/claude-code/hooks.json (2 s) bounds the
-cost meanwhile.
+Hook: before p50 354 ms, p99 370 ms (over the 300 ms target: it decoded every file's
+facts); after p50 11 ms, p99 15 ms. It now maps the checkpoint's symbol-table columns,
+verifies their chunks and scans the name column — no facts, records or graph
+(`engine/src/cli/verbs_hook.cpp`, pinned by `CliHook.AnswersFromTheSymbolTableAlone…`,
+which deletes the facts and graph files first).
 
-### What the misses are
+### What the misses were, and what fixed them
 
-| Miss                                                             | Cause                                                                                                                                                                                                                              | Owner                          |
-| ---------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| self `callers-default-base-dir`, `callers-resolve-symbol` (ulsp) | C++17 nested namespace definitions (`namespace ulsp::cache {`) are not scopes for the C++ plugin: definitions inside are unqualified, so `cache::default_base_dir(...)` calls resolve nowhere. `namespace a { namespace b {` works | plugins/cpp (facts.scm)        |
-| dz `callers-parse-related-context`, `…-symbols-touched…`         | Calls through a workspace package import (`from '@scope/review'`) are not resolved to the package's source: no package-name → directory mapping                                                                                    | analysis resolution (slice 10) |
-| dz `def-build-managed-mcp-servers` (grep-read)                   | The defining file is not among the 5 files with the most matches                                                                                                                                                                   | the baseline, as designed      |
-| self `def-column-to-byte` (codegraph)                            | Its answer names the function but not the header it is declared in                                                                                                                                                                 | —                              |
+| Miss (before)                                                    | Cause                                                                                                                                                                                | Fix                                                                                                                                                                                                      |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| self `callers-default-base-dir`, `callers-resolve-symbol` (ulsp) | C++17 `namespace ulsp::cache {` was no scope, and `cache::f()` was looked up as the top-level `cache::f` only; `a::b::f()` was not even a reference                                  | `@name.path`: one module per segment (plugins/cpp/queries/facts.scm, the collector); qualified lookup from each enclosing scope outward (resolve/receivers.cpp); `a::b::f()` / `a::b::c::f()` references |
+| dz `callers-symbols-touched-by-diff` (ulsp)                      | `@developerz/review` resolved to `src/index.ts` already; the name is not defined there but re-exported (`export * from './related-context'`), and re-exports were not imports at all | `@import.reexport` (ts/tsx/js facts.scm); lookups follow re-exports ≤ 8 deep (resolve/lookup.cpp), a barrel edit re-resolves the names it re-exports; package.json targets in `dist/` map to `src/`      |
+| dz `callers-parse-related-context` (ulsp, still)                 | `apps/runner/src/modes/worker/review/context.ts` names `parseRelatedContext` only in a comment: a text match, not a reference                                                        | — (grep's answer, not a code fact)                                                                                                                                                                       |
+| dz `def-build-managed-mcp-servers` (grep-read)                   | The defining file is not among the 5 files with the most matches                                                                                                                     | the baseline, as designed                                                                                                                                                                                |
+| self `def-column-to-byte` (codegraph)                            | Its answer names the function but not the header it is declared in                                                                                                                   | —                                                                                                                                                                                                        |
 
-Also found while measuring: `ulsp init` aborted on the whole dz repo (an SCSS
-interpolation `#{$at + 22%},` and one TS test file yielded an empty definition name at
-`SymbolKey::make`). #75 fixed it (zero-width names, per-file failure isolation); the
-numbers above index dz unmodified.
+### Why codegraph used half the tokens, and what changed
+
+Side by side on the self tasks, `explore` spent its tokens on: candidate edges in
+**Relationships** (`x.size()` → every `size` method: 300+ lines on `wildmatch`), the
+walk spreading through those guesses and through namespaces (a C++ namespace contains
+its whole file), whole namespace and caller bodies as source, and a budget filled to
+the cap on every answer. codegraph shows the definition, each caller as its one line,
+the callees as names. Now, when a query term names a symbol (`focused`, docs/engine/mcp.md):
+
+- **Uses** list each reference site's line (`` path:line in `caller`: `code` ``), test
+  sites folded per file — the call-site text a callers question needs, without bodies.
+- Source is the named symbols only (3 per name); a body over 60 lines shows 40 + its last.
+- The walk weighs a candidate edge 1/candidates and stops at namespaces, modules and
+  files; Relationships (unfocused answers only) drop candidate edges.
 
 ### Reading the numbers
 
 - **Calls**: one `explore` replaces 5–6 grep/read calls on both repos.
-- **Tokens**: on the large repo the grep-read agent reads whole big files: one answer
-  costs 37k tokens against 4.1k for `explore` (9.1×). On this repo's smaller files the
-  gap is 1.6×. codegraph's answers are the smallest; they hold less source per symbol.
-- **Answers**: grep-read answers more definition/caller questions than `explore` today;
-  every `explore` miss above is a resolution gap, not a ranking or budget one.
+- **Tokens**: per correct answer `explore` now costs 1595 tokens on this repo (codegraph
+  2293, grep-read 7667) and 877 on dz (grep-read 37177).
+- **Answers**: `explore` answers every self task and as many dz tasks as grep-read; the
+  one dz miss is a comment mention, which no index of code facts holds.

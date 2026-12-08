@@ -149,12 +149,9 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     out.add(graph_in_edges, bytes_of(flat.in_edges));
 }
 
-std::shared_ptr<const indexer::ReadModel>
-adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
-           std::vector<indexer::RecordPtr> records, std::string_view search) {
+std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, SymbolTable& t) {
     const CheckpointFile& f = *mapping;
     const std::shared_ptr<const void> keep = mapping;
-    auto model = std::make_shared<indexer::ReadModel>();
     try {
         const auto offsets = array_of<std::uint32_t>(f, strings_offsets, "VIEW strings");
         auto store = core::StringStore::adopt(f.require(strings_blob, "VIEW blob"), offsets, keep);
@@ -167,7 +164,6 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
             }
             r.expect_done();
         }
-        auto& t = model->table;
         t.name_sid = column<analysis::Sid>(f, name_sid, "VIEW name", keep);
         t.qname_sid = column<analysis::Sid>(f, qname_sid, "VIEW qname", keep);
         t.kind = column<analysis::graph::NodeKind>(f, kind, "VIEW kind", keep);
@@ -189,13 +185,33 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
         for (std::size_t r = 0; r < t.size(); ++r) {
             const auto max_sid = std::max({t.name_sid[r], t.qname_sid[r], t.file[r], t.doc_sid[r]});
             if (max_sid >= n_strings || t.lang[r] >= langs.size()) {
-                throw CacheRejected("cache::adopt_view", "row " + std::to_string(r) +
-                                                             " names a string or language "
-                                                             "the view does not hold");
+                throw CacheRejected("cache::adopt_symbols", "row " + std::to_string(r) +
+                                                                " names a string or language "
+                                                                "the view does not hold");
             }
         }
         t.restore(std::move(store), std::move(langs), files);
-        model->strings = n_strings;
+        return n_strings;
+    } catch (const core::InvariantError& e) {
+        throw CacheRejected("cache::adopt_symbols", "symbol table: " + e.problem());
+    }
+}
+
+void verify_symbols(const CheckpointFile& checkpoint) {
+    checkpoint.verify_sections({strings_offsets, strings_blob, languages, file_rows, name_sid,
+                                qname_sid,       kind,         lang,      file,      start_byte,
+                                end_byte,        start_line,   end_line,  parent,    node_id,
+                                body_xxh3,       sig_xxh3,     doc_sid,   pr_score,  flags});
+}
+
+std::shared_ptr<const indexer::ReadModel>
+adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
+           std::vector<indexer::RecordPtr> records, std::string_view search) {
+    const CheckpointFile& f = *mapping;
+    const std::shared_ptr<const void> keep = mapping;
+    auto model = std::make_shared<indexer::ReadModel>();
+    try {
+        model->strings = adopt_symbols(mapping, model->table);
         model->row_file = column<std::uint32_t>(f, row_file, "VIEW row_file", keep);
         model->row_def = column<std::uint32_t>(f, row_def, "VIEW row_def", keep);
         model->row_node = column<std::uint32_t>(f, row_node, "VIEW row_node", keep);

@@ -9,6 +9,7 @@
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
     src/extract/collector.cpp
+    src/extract/roles.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp

@@ -17,12 +17,14 @@ namespace ulsp::analysis::extract::detail {
 enum class RoleKind : std::uint8_t {
     none,
     name,
+    name_path,
     doc,
     qualifier,
     def,
     ref,
     ref_class,
     import,
+    import_reexport,
     import_source,
     import_name,
     test,
@@ -73,6 +75,7 @@ private:
         TSNode statement;
         TSNode source; // null when the piece only carries a name
         TSNode name;   // null when the piece only carries the spec
+        bool reexport = false;
     };
 
     struct RawTest {

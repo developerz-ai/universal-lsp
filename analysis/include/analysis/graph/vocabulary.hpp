@@ -99,6 +99,8 @@ std::optional<EdgeKind> edge_kind_from_tag(std::uint64_t tag) noexcept;
 
 /// The node kind an extracted definition becomes.
 NodeKind node_kind(extract::DefKind kind) noexcept;
+/// The inverse of node_kind(DefKind): nullopt for a kind no definition becomes.
+std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept;
 
 /// The certain edge a reference context becomes; nullopt for `import`
 /// (imports are file → file edges, not reference edges).

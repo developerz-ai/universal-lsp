@@ -34,21 +34,12 @@ std::string last_segment(std::string_view qualified) {
 }
 
 /// Best first: higher PageRank, then path, then line.
-void rank_rows(const IndexSnapshot& snap, std::vector<Row>& rows) {
-    const auto& t = snap.symbols();
+void rank_rows(const analysis::index::SymbolTable& t, std::vector<Row>& rows) {
     std::sort(rows.begin(), rows.end(), [&](Row a, Row b) {
         return std::make_tuple(-t.pr_score[a], t.path(a), t.start_line[a]) <
                std::make_tuple(-t.pr_score[b], t.path(b), t.start_line[b]);
     });
     rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
-}
-
-analysis::extract::SymbolKey key_of(const IndexSnapshot& snap, Row row) {
-    const FileRecord& rec = *snap.files()[snap.row_file(row)];
-    const auto& f = rec.extracted->facts;
-    const auto d = snap.row_def(row);
-    return analysis::extract::SymbolKey::make(rec.path, f.str(f.defs.qualified_name[d]),
-                                              f.defs.kind[d], f.defs.ordinal[d]);
 }
 
 std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
@@ -60,7 +51,7 @@ std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
     std::vector<Row> rows;
     const auto& t = snap.symbols();
     for (Row r = 0; r < t.size(); ++r) {
-        if (t.live(r) && key_of(snap, r).handle(digits).substr(1) == want) {
+        if (t.live(r) && t.key(r).handle(digits).substr(1) == want) {
             rows.push_back(r);
         }
     }
@@ -70,7 +61,26 @@ std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
 } // namespace
 
 std::string symbol_handle(const IndexSnapshot& snap, Row row) {
-    return key_of(snap, row).handle();
+    return snap.symbols().key(row).handle();
+}
+
+std::vector<Row> rows_named(const analysis::index::SymbolTable& t, std::string_view name) {
+    std::vector<Row> rows;
+    for (Row r = 0; r < t.size(); ++r) {
+        if (t.live(r) && (t.name(r) == name || t.qualified_name(r) == name)) {
+            rows.push_back(r);
+        }
+    }
+    if (rows.empty()) {
+        const auto want = analysis::search::normalize(name);
+        for (Row r = 0; r < t.size(); ++r) {
+            if (t.live(r) && analysis::search::normalize(t.name(r)) == want) {
+                rows.push_back(r);
+            }
+        }
+    }
+    rank_rows(t, rows);
+    return rows;
 }
 
 std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec) {
@@ -78,7 +88,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     std::vector<Row> rows;
     if (spec.starts_with('#')) {
         rows = by_handle(snap, spec);
-        rank_rows(snap, rows);
+        rank_rows(snap.symbols(), rows);
         return rows;
     }
     std::string qualified = dotted(spec);
@@ -108,7 +118,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     if (rows.empty()) {
         rows = std::move(loose);
     }
-    rank_rows(snap, rows);
+    rank_rows(snap.symbols(), rows);
     return rows;
 }
 

@@ -131,7 +131,7 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         return found;
     }
     // Not declared here: the bases, resolved from the owner's own file.
-    Lookup there(ws_, owner.file, consulted_);
+    Lookup there(ws_, owner.file, consulted_, stems_);
     const auto& refs = o.facts().refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
@@ -161,23 +161,43 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
     return o.targets.front();
 }
 
-Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context) {
-    std::string q(receiver);
-    q += self_.sep;
-    q += name;
-    const auto qsid = ws_.strings.find(q);
-    if (!qsid) {
-        return {};
+Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
+                          std::uint32_t enclosing) {
+    const auto& defs = self_.facts().defs;
+    auto scope = enclosing;
+    while (scope != extract::kNone && !class_like(defs.kind[scope])) {
+        scope = defs.parent[scope];
     }
-    std::vector<SymRef> found;
-    for (const auto& e : ws_.names.by_qname(*qsid)) {
-        ++ws_.candidates_examined;
-        if (e.family == self_.family && e.global && accepts(context, e.kind)) {
-            found.push_back(e.ref);
+    for (;;) {
+        std::string q(scope == extract::kNone ? std::string_view{}
+                                              : self_.facts().str(defs.qualified_name[scope]));
+        if (!q.empty()) {
+            q += self_.sep;
         }
+        q += receiver;
+        q += self_.sep;
+        q += name;
+        if (const auto qsid = ws_.strings.find(q)) {
+            std::vector<SymRef> found;
+            for (const auto& e : ws_.names.by_qname(*qsid)) {
+                ++ws_.candidates_examined;
+                if (e.family == self_.family && e.global && accepts(context, e.kind)) {
+                    found.push_back(e.ref);
+                }
+            }
+            prefer_file(found, file_);
+            if (auto o = Outcome::of(std::move(found), Provenance::resolved);
+                o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
+        if (scope == extract::kNone) {
+            return {};
+        }
+        do {
+            scope = defs.parent[scope];
+        } while (scope != extract::kNone && !class_like(defs.kind[scope]));
     }
-    prefer_file(found, file_);
-    return Outcome::of(std::move(found), Provenance::resolved);
 }
 
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
@@ -187,7 +207,7 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
         return Outcome::of(member_of(*cls, name, context, 0), p);
     }
     // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context); o.certain()) {
+    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
         return o;
     }
     return {};
@@ -212,7 +232,7 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     if (type.empty()) {
         return {};
     }
-    Lookup there(ws_, target.file, consulted_);
+    Lookup there(ws_, target.file, consulted_, stems_);
     return there.member_of_type(type, name, context, target.def);
 }
 
@@ -239,7 +259,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             if (receiver != "super") {
                 found = member_of(*owner, name, context, 0);
             } else {
-                Lookup there(ws_, owner->file, consulted_);
+                Lookup there(ws_, owner->file, consulted_, stems_);
                 const auto& o = rec(owner->file);
                 for (std::uint32_t r = 0; r < o.facts().refs.size() && found.empty(); ++r) {
                     if (o.facts().refs.context[r] == RefContext::inherit &&
@@ -295,7 +315,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
         }
     }
-    if (auto o = qualified(receiver, name, context); o.kind != Outcome::Kind::none) {
+    if (auto o = qualified(receiver, name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says

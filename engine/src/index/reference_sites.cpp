@@ -38,7 +38,9 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
             continue;
         }
         const auto span = facts.refs.range[i].bytes;
-        out.push_back({ref.file, span.begin, span.end, certain, source});
+        out.push_back({ref.file, span.begin, span.end, certain, source,
+                       facts.refs.range[i].start_line,
+                       facts.refs.context[i] == RefContext::import});
     }
 }
 

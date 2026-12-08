@@ -14,8 +14,11 @@
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 
+#include <map>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -32,6 +35,20 @@ struct Workspace {
     std::uint64_t candidates_examined = 0;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;
+    /// (file << 32 | import) -> the targets of a re-export statement. Valid
+    /// for one Resolver::resolve() batch: no facts or config change inside one.
+    FlatMap<std::uint64_t, std::vector<FileId>> reexport_targets;
+
+    /// A name looked up through re-exports from a set of files: every
+    /// definition reached, and the re-export statements that named no file
+    /// (one appearing later can change the answer).
+    struct ExportWalk {
+        std::vector<SymRef> defs;
+        std::vector<std::uint64_t> missing; // file << 32 | import
+    };
+
+    /// (files, name) -> its walk, for the same batch.
+    std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
 };
 
 /// A reference's Tier 3 receiver type (FileFacts `receiver_type`).
@@ -58,9 +75,22 @@ struct Outcome {
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
+/// `facts`' re-export statements (spec and names), in order: a change to
+/// them is a change to the file's export surface.
+std::vector<std::string> reexports_of(const extract::FileFacts& facts);
+
+/// Every name `facts` (the file `importer`) re-exports: the names a
+/// `export { a } from` lists, every export of an `export * from` target
+/// (transitively). A lookup of one of them through this file depends on its
+/// re-export statements; the reverse index re-resolves those lookups by name.
+void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
+                      const extract::FileFacts& facts, FlatSet<Sid>& out);
+
 class Lookup {
 public:
-    Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted);
+    /// `consulted` and `stems` collect what the lookups depended on: names
+    /// (ReverseNames) and import-spec stems of re-exports followed.
+    Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted, std::vector<std::string>& stems);
 
     Outcome resolve(std::uint32_t ref);
 
@@ -78,8 +108,13 @@ private:
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member);
+    /// `name` in the export tables of `files`, following re-exports
+    /// (`export * from`, `export { name } from`) where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
                        extract::RefContext context);
+    void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
+                      std::uint32_t depth, std::vector<FileId>& visited,
+                      Workspace::ExportWalk& out);
 
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
@@ -97,8 +132,11 @@ private:
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
     std::optional<SymRef> owner_of(std::uint32_t enclosing);
-    Outcome qualified(std::string_view receiver, std::string_view name,
-                      extract::RefContext context);
+    /// `receiver<sep>name` by qualified name, looked up as C++ and Ruby do:
+    /// inside each class-like scope enclosing `enclosing`, innermost first,
+    /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
+    Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
+                      std::uint32_t enclosing);
     std::optional<std::uint32_t> binding(Sid name, std::uint32_t enclosing) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
@@ -110,6 +148,9 @@ private:
     FileId file_;
     const FileRecord& self_;
     FlatSet<Sid>& consulted_;
+    std::vector<std::string>& stems_;
+    /// Re-export statements (file << 32 | import) whose stems are in stems_.
+    FlatSet<std::uint64_t> stemmed_;
 };
 
 } // namespace ulsp::analysis::resolve

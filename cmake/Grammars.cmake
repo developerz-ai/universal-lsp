@@ -7,6 +7,14 @@
 # under the asan preset (instrumenting table reads costs minutes and finds
 # nothing). scanner.c is hand-written C where grammar bugs actually live, so it
 # gets the project sanitizers.
+#
+# Both are built -fno-strict-aliasing (#95). Most upstreams still ship the old
+# `tree_sitter/array.h`, whose macros cast `Array(T) *` to `Array *` and write
+# `contents` through the cast. Under GCC -O2 type-based alias analysis then keeps
+# a stale `contents` across the realloc in `array_push`: a use-after-realloc that
+# corrupts the heap. The flag changes codegen semantics; it silences no warning.
+# MSVC is excluded: it has no type-based alias analysis to turn off.
+# Guard: scripts/lint/grammar-array-aliasing.ts.
 
 set(_manifest_file "${ULSP_THIRD_PARTY}/manifest.json")
 set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -23,12 +31,15 @@ function(_ulsp_add_grammar id src_dir)
     endif()
     add_library(ts_grammar_${id} STATIC "${src_dir}/parser.c")
     target_include_directories(ts_grammar_${id} PRIVATE "${src_dir}")
-    target_compile_options(ts_grammar_${id} PRIVATE -O2)
+    target_compile_options(ts_grammar_${id} PRIVATE -O2
+        $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>)
     ulsp_vendored_target(ts_grammar_${id})
 
     if(EXISTS "${src_dir}/scanner.c")
         add_library(ts_grammar_${id}_scanner OBJECT "${src_dir}/scanner.c")
         target_include_directories(ts_grammar_${id}_scanner PRIVATE "${src_dir}")
+        target_compile_options(ts_grammar_${id}_scanner PRIVATE
+            $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>)
         target_link_libraries(ts_grammar_${id}_scanner PRIVATE ulsp_sanitizers)
         ulsp_vendored_target(ts_grammar_${id}_scanner)
         target_sources(ts_grammar_${id} PRIVATE $<TARGET_OBJECTS:ts_grammar_${id}_scanner>)

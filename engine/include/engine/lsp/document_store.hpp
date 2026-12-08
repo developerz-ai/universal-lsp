@@ -20,12 +20,21 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::lsp {
 
 struct WireRange {
     text::WirePosition start;
     text::WirePosition end;
+};
+
+/// One applied change in internal offsets: bytes [begin, end) of the text
+/// before it became `text`.
+struct ByteEdit {
+    std::uint32_t begin = 0;
+    std::uint32_t end = 0;
+    std::string text;
 };
 
 /// One `TextDocumentContentChangeEvent`: a range edit, or the whole text when
@@ -43,9 +52,11 @@ public:
     /// Applies `changes` in order, each against the text the previous one left
     /// (LSP 3.17). All or nothing: on a `ProtocolError` — unknown document,
     /// version not increasing, a position inside a character, end before start
-    /// — the document keeps its previous text and version.
-    void change(std::string_view uri, std::int64_t version, std::span<const ContentChange> changes,
-                text::PositionEncoding encoding);
+    /// — the document keeps its previous text and version. Returns the edits
+    /// applied, in order, converted to byte offsets.
+    std::vector<ByteEdit> change(std::string_view uri, std::int64_t version,
+                                 std::span<const ContentChange> changes,
+                                 text::PositionEncoding encoding);
 
     /// Throws `ProtocolError` when `uri` is not open.
     void close(std::string_view uri);

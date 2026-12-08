@@ -1,0 +1,254 @@
+// The agent extensions over LSP — the same engine calls as the MCP tools, so
+// an LSP-native agent (Claude Code's LSP tool, OpenCode, Helix) gets them
+// without a second protocol:
+//   ulsp/settle   integrate every pending disk change, then answer (spec §6.5)
+//   ulsp/impact   what breaks if this changes: a symbol, the cursor, or a diff
+//   ulsp/explore  the `explore` answer text (ADR 0012)
+//   ulsp/status   folders, index state and open documents
+#include "engine/index/queries.hpp"
+#include "engine/mcp/code_tools.hpp"
+#include "engine/render/text_frame.hpp"
+#include "lsp/features.hpp"
+#include "lsp/navigation.hpp"
+
+#include <algorithm>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+using std::chrono::milliseconds;
+
+std::uint32_t uint_param(const rpc::JsonValue& params, std::string_view key,
+                         std::uint32_t fallback) {
+    const rpc::JsonValue value = params.field(key);
+    return value.present() ? value.as_uint32() : fallback;
+}
+
+rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
+    const milliseconds timeout{uint_param(context.params(), "timeoutMs", 8000)};
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal folders = out.array();
+    bool settled = true;
+    for (const FolderPtr& folder : service.folders().all()) {
+        context.throw_if_cancelled();
+        rpc::MutVal entry = out.object();
+        out.set(entry, "uri", out.string(folder->uri));
+        try {
+            if (!folder->host) {
+                throw mcp::IndexUnavailable(folder->problem, "fix the folder and reopen it");
+            }
+            const mcp::SettleOutcome outcome = folder->host->settle(timeout);
+            settled = settled && outcome.finished;
+            out.set(entry, "finished", out.boolean(outcome.finished));
+            out.set(entry, "changed", out.integer(static_cast<std::int64_t>(outcome.changed)));
+            out.set(entry, "epoch",
+                    out.integer(static_cast<std::int64_t>(outcome.after->status().epoch)));
+        } catch (const mcp::IndexUnavailable& e) {
+            settled = false;
+            out.set(entry, "finished", out.boolean(false));
+            out.set(entry, "problem", out.string(e.what()));
+        }
+        out.push(folders, entry);
+    }
+    rpc::MutVal result = out.object();
+    out.set(result, "settled", out.boolean(settled));
+    out.set(result, "folders", folders);
+    return result;
+}
+
+/// The folder a request names: `textDocument`'s, else `folder` (a URI), else the first.
+FolderPtr pick_folder(Service& service, const rpc::JsonValue& params) {
+    const std::vector<FolderPtr> all = service.folders().all();
+    const rpc::JsonValue named = params.field("folder");
+    if (named.present()) {
+        for (const FolderPtr& f : all) {
+            if (f->uri == named.as_string()) {
+                return f;
+            }
+        }
+        throw core::ProtocolError(
+            "ulsp/*", "folder " + std::string(named.as_string()) + " is not a workspace folder",
+            "pass one of the workspaceFolders URIs");
+    }
+    return all.empty() ? nullptr : all.front();
+}
+
+indexer::SnapshotPtr ready(const FolderPtr& folder) {
+    indexer::SnapshotPtr snap = folder ? folder->snapshot() : nullptr;
+    if (!snap) {
+        throw rpc::RpcError(rpc::ErrorCode::content_modified, "ulsp/*",
+                            "the workspace index is not ready" +
+                                (folder && !folder->problem.empty() ? ": " + folder->problem : ""),
+                            "call ulsp/settle, or retry shortly");
+    }
+    return snap;
+}
+
+rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
+    const rpc::JsonValue& params = context.params();
+    std::vector<std::uint32_t> seeds;
+    FolderPtr folder;
+    indexer::SnapshotPtr snap;
+    if (params.field("textDocument").present()) {
+        const ViewPtr view =
+            service.documents().view(params.require("textDocument").require("uri").as_string());
+        const auto cursor = cursor_at(*view, view->facts(context.stop()),
+                                      request_offset(context, *view, service.encoding()));
+        if (cursor) {
+            for (const Symbol& s : resolve(service, view, *cursor, context.stop())) {
+                if (s.snap && s.row != kNoRow && (seeds.empty() || s.certain)) {
+                    folder = s.folder;
+                    snap = s.snap;
+                    seeds.push_back(s.snap->row_node(s.row));
+                }
+            }
+        }
+        if (!snap) {
+            folder = context_of(service, *view).folder;
+            snap = ready(folder);
+        }
+    } else {
+        folder = pick_folder(service, params);
+        snap = ready(folder);
+        std::vector<std::string> unknown;
+        if (params.field("symbol").present()) {
+            for (const Row row :
+                 indexer::resolve_symbol(*snap, params.require("symbol").as_string())) {
+                seeds.push_back(snap->row_node(row));
+            }
+        } else {
+            seeds = indexer::seeds_for_changes(
+                *snap, indexer::parse_unified_diff(params.require("diff").as_string()), unknown);
+        }
+    }
+    const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
+                                                   uint_param(params, "limit", 200));
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal items = out.array();
+    for (const indexer::ImpactItem& item : result.items) {
+        const indexer::NodeView v = indexer::view(*snap, item.node);
+        rpc::MutVal entry = out.object();
+        out.set(entry, "name", out.string(v.name.empty() ? v.path : v.name));
+        out.set(entry, "kind", out.string(v.kind));
+        out.set(entry, "uri", out.string(service.uri_for(*folder, v.path)));
+        out.set(entry, "line", out.integer(v.line == 0 ? 0 : v.line - 1));
+        out.set(entry, "depth", out.integer(item.depth));
+        out.set(entry, "via", out.string(analysis::graph::to_string(item.via)));
+        out.set(entry, "heuristic", out.boolean(item.heuristic));
+        out.push(items, entry);
+    }
+    const auto strings = [&out](const std::vector<std::string>& list) {
+        rpc::MutVal array = out.array();
+        for (const std::string& s : list) {
+            out.push(array, out.string(s));
+        }
+        return array;
+    };
+    rpc::MutVal answer = out.object();
+    out.set(answer, "seeds", out.integer(static_cast<std::int64_t>(result.seeds.size())));
+    out.set(answer, "items", items);
+    out.set(answer, "files", strings(result.files));
+    out.set(answer, "tests", strings(result.tests));
+    out.set(answer, "truncated", out.boolean(result.truncated));
+    return answer;
+}
+
+rpc::MutVal explore(Service& service, rpc::RequestContext& context) {
+    const rpc::JsonValue& params = context.params();
+    const FolderPtr folder = pick_folder(service, params);
+    const mcp::ToolEnv env{
+        ready(folder), folder->root,
+        mcp::Deadline(*service.options().clock, mcp::default_deadline, context.stop()), nullptr};
+    mcp::ExploreParams p;
+    p.query = std::string(params.require("query").as_string());
+    if (params.field("maxFiles").present()) {
+        p.max_files = params.require("maxFiles").as_uint32();
+    }
+    if (params.field("budgetChars").present()) {
+        p.budget_chars = params.require("budgetChars").as_uint32();
+    }
+    render::Frame frame = mcp::explore(env, p);
+    frame.freshness = render::freshness(env.snap->status());
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal result = out.object();
+    out.set(result, "status", out.string(frame.status));
+    out.set(result, "text", out.string(render::render(frame)));
+    return result;
+}
+
+rpc::MutVal status(Service& service, rpc::RequestContext& context) {
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal folders = out.array();
+    for (const FolderPtr& folder : service.folders().all()) {
+        rpc::MutVal entry = out.object();
+        out.set(entry, "uri", out.string(folder->uri));
+        out.set(entry, "root", out.string(folder->root.generic_string()));
+        const indexer::SnapshotPtr snap = folder->snapshot();
+        const std::string problem =
+            !folder->host ? folder->problem : (snap ? "" : folder->host->problem());
+        out.set(entry, "state",
+                out.string(snap ? "ready" : (problem.empty() ? "loading" : "unavailable")));
+        if (!problem.empty()) {
+            out.set(entry, "problem", out.string(problem));
+        }
+        if (snap) {
+            out.set(entry, "epoch", out.integer(static_cast<std::int64_t>(snap->status().epoch)));
+            out.set(entry, "files", out.integer(static_cast<std::int64_t>(snap->files().size())));
+            out.set(entry, "symbols", out.integer(static_cast<std::int64_t>(snap->symbol_count())));
+            out.set(entry, "pending",
+                    out.integer(static_cast<std::int64_t>(snap->status().pending.size())));
+        }
+        out.push(folders, entry);
+    }
+    rpc::MutVal documents = out.array();
+    for (const ViewPtr& view : service.documents().all()) {
+        rpc::MutVal entry = out.object();
+        out.set(entry, "uri", out.string(view->uri()));
+        out.set(entry, "version", out.integer(view->version()));
+        const auto tier = service.tier(view->language());
+        out.set(entry, "language",
+                out.string(view->language() != nullptr ? view->language()->id() : "plaintext"));
+        out.set(entry, "tier", out.string(tier ? to_string(*tier) : "none"));
+        out.push(documents, entry);
+    }
+    rpc::MutVal result = out.object();
+    out.set(result, "positionEncoding", out.string(text::wire_name(service.encoding())));
+    out.set(result, "folders", folders);
+    out.set(result, "documents", documents);
+    return result;
+}
+
+} // namespace
+
+void advertise_extensions(rpc::MutDoc& out, rpc::MutVal capabilities) {
+    rpc::MutVal methods = out.array();
+    for (const char* method : {"ulsp/settle", "ulsp/impact", "ulsp/explore", "ulsp/status"}) {
+        out.push(methods, out.string(method));
+    }
+    // build_capabilities made `experimental.ulsp`; the methods join it.
+    yyjson_mut_val* experimental = yyjson_mut_obj_get(capabilities, "experimental");
+    yyjson_mut_val* ulsp =
+        experimental != nullptr ? yyjson_mut_obj_get(experimental, "ulsp") : nullptr;
+    if (ulsp == nullptr) {
+        throw core::InvariantError("lsp::advertise_extensions", "no experimental.ulsp capability",
+                                   "build_capabilities creates it before backends advertise");
+    }
+    out.set(ulsp, "methods", methods);
+}
+
+void register_extensions(Service& service, rpc::Dispatcher& dispatcher) {
+    service.add_workspace_request(dispatcher, "ulsp/settle", [&service](rpc::RequestContext& c) {
+        return settle(service, c);
+    });
+    service.add_workspace_request(dispatcher, "ulsp/impact", [&service](rpc::RequestContext& c) {
+        return impact(service, c);
+    });
+    service.add_workspace_request(dispatcher, "ulsp/explore", [&service](rpc::RequestContext& c) {
+        return explore(service, c);
+    });
+    service.add_workspace_request(dispatcher, "ulsp/status", [&service](rpc::RequestContext& c) {
+        return status(service, c);
+    });
+}
+
+} // namespace ulsp::lsp::detail

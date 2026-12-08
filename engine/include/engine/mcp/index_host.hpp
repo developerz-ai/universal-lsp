@@ -59,6 +59,9 @@ struct IndexHostOptions {
     std::chrono::milliseconds pump_interval{250};
     /// Extraction workers; 0: core::default_thread_count().
     std::size_t threads = 0;
+    /// Build the index when the workspace has none (an editor's LSP session:
+    /// nobody ran `ulsp init`). False: a missing index is `IndexUnavailable`.
+    bool build_missing = false;
 };
 
 struct SettleOutcome {
@@ -100,6 +103,10 @@ public:
 
     /// Appends one audit line (write tools) to the cache directory's log.
     void audit(const std::string& line);
+
+    /// A client opened / closed `path` (workspace-relative): the owner tells
+    /// the index, which supersedes in-flight background work on it.
+    void set_interactive(const std::string& path, bool interactive);
 
 private:
     enum class State : std::uint8_t { opening, ready, missing };

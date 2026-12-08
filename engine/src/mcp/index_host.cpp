@@ -46,7 +46,8 @@ IndexHost::~IndexHost() {
 std::unique_ptr<indexer::WorkspaceIndex> IndexHost::open() {
     std::error_code ec;
     const bool own_cache = fs::exists(cache_dir_ / cache::index_file, ec);
-    if (!own_cache && !cache::default_base_dir(options_.root, options_.cache_env)) {
+    if (!own_cache && !options_.build_missing &&
+        !cache::default_base_dir(options_.root, options_.cache_env)) {
         throw IndexUnavailable("no index for " + options_.root.string(), init_fix(options_.root));
     }
     indexer::IndexOptions o;
@@ -61,6 +62,10 @@ std::unique_ptr<indexer::WorkspaceIndex> IndexHost::open() {
     };
     auto index = std::make_unique<indexer::WorkspaceIndex>(options_.root, std::move(o));
     const auto& load = index->load_report();
+    if (load.source == indexer::LoadReport::Source::none && options_.build_missing) {
+        index->settle(); // reconciles, then integrates the whole walk
+        return index;
+    }
     if (load.source == indexer::LoadReport::Source::none) {
         throw IndexUnavailable("the index for " + options_.root.string() + " is unusable" +
                                    (load.discarded.empty() ? "" : ": " + load.discarded),
@@ -178,6 +183,14 @@ SettleOutcome IndexHost::settle(std::chrono::milliseconds timeout) {
 
 void IndexHost::audit(const std::string& line) {
     log_->log(core::LogLevel::info, "audit " + line);
+}
+
+void IndexHost::set_interactive(const std::string& path, bool interactive) {
+    const std::scoped_lock lock(mutex_);
+    jobs_.emplace_back([path, interactive](indexer::WorkspaceIndex& index) {
+        index.set_interactive(path, interactive);
+    });
+    changed_.notify_all();
 }
 
 std::string IndexHost::problem() const {

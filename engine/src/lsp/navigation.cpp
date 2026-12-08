@@ -1,0 +1,308 @@
+#include "lsp/navigation.hpp"
+
+#include "engine/core/mapped_file.hpp"
+#include "engine/index/reference_sites.hpp"
+
+#include <algorithm>
+#include <set>
+#include <tuple>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+using analysis::extract::Span;
+using analysis::graph::Provenance;
+
+bool word_byte(char c) noexcept {
+    const auto u = static_cast<unsigned char>(c);
+    return std::isalnum(u) != 0 || c == '_' || c == '$' || u >= 0x80U;
+}
+
+bool contains(Span span, std::uint32_t offset) noexcept {
+    return span.begin <= offset && offset <= span.end && !span.empty();
+}
+
+struct Identity {
+    std::string_view qualified_name;
+    analysis::extract::DefKind kind;
+    std::uint32_t ordinal;
+
+    friend bool operator==(const Identity&, const Identity&) = default;
+};
+
+Identity identity(const FileFacts& facts, std::uint32_t def) {
+    return {facts.str(facts.defs.qualified_name[def]), facts.defs.kind[def],
+            facts.defs.ordinal[def]};
+}
+
+const FileFacts* snapshot_facts(const indexer::IndexSnapshot& snap, std::uint32_t file) {
+    const auto& record = snap.files()[file];
+    return record->is_config() ? nullptr : &record->extracted->facts;
+}
+
+bool proven(const indexer::QueryEdge& edge) noexcept {
+    return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
+           edge.provenance == Provenance::resolved;
+}
+
+/// True when definition `def`'s scope (its parent) contains `at` (a def index or kNone).
+bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
+    const std::uint32_t scope = facts.defs.parent[def];
+    for (std::uint32_t e = at;; e = facts.defs.parent[e]) {
+        if (e == scope) {
+            return true;
+        }
+        if (e == kNone) {
+            return scope == kNone;
+        }
+    }
+}
+
+} // namespace
+
+Span identifier_in(std::string_view text, Span span, std::string_view name) {
+    if (span.end > text.size() || span.begin > span.end || name.empty()) {
+        return span;
+    }
+    const std::string_view inside = text.substr(span.begin, span.end - span.begin);
+    const std::size_t at = inside.rfind(name);
+    if (at == std::string_view::npos) {
+        return span;
+    }
+    const auto begin = span.begin + static_cast<std::uint32_t>(at);
+    return {begin, begin + static_cast<std::uint32_t>(name.size())};
+}
+
+std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std::uint32_t offset) {
+    Cursor cursor;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (contains(facts.defs.range[d].bytes, offset)) {
+            cursor.enclosing = d; // document order: the last container is the innermost
+        }
+    }
+    std::uint32_t best = UINT32_MAX;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        const Span name = facts.defs.name_range[d].bytes;
+        if (contains(name, offset) && name.end - name.begin < best) {
+            best = name.end - name.begin;
+            cursor = {Cursor::Kind::definition,
+                      d,
+                      std::string(facts.str(facts.defs.name[d])),
+                      name.begin,
+                      name.end,
+                      cursor.enclosing};
+        }
+    }
+    if (cursor.kind == Cursor::Kind::definition) {
+        return cursor;
+    }
+    for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+        const std::string_view name = facts.str(facts.refs.name[r]);
+        const Span ident = identifier_in(view.text(), facts.refs.range[r].bytes, name);
+        if (contains(ident, offset) && ident.end - ident.begin < best) {
+            best = ident.end - ident.begin;
+            cursor = {Cursor::Kind::reference, r, std::string(name), ident.begin, ident.end,
+                      facts.refs.enclosing[r]};
+        }
+    }
+    if (cursor.kind == Cursor::Kind::reference) {
+        return cursor;
+    }
+    const std::string_view text = view.text();
+    std::uint32_t begin = std::min<std::uint32_t>(offset, static_cast<std::uint32_t>(text.size()));
+    std::uint32_t end = begin;
+    while (begin > 0 && word_byte(text[begin - 1])) {
+        --begin;
+    }
+    while (end < text.size() && word_byte(text[end])) {
+        ++end;
+    }
+    if (begin == end || std::isdigit(static_cast<unsigned char>(text[begin])) != 0) {
+        return std::nullopt;
+    }
+    cursor.kind = Cursor::Kind::word;
+    cursor.name = std::string(text.substr(begin, end - begin));
+    cursor.begin = begin;
+    cursor.end = end;
+    return cursor;
+}
+
+Context context_of(Service& service, const DocView& view) {
+    Context context;
+    const std::optional<std::filesystem::path>& path = view.path();
+    if (!path) {
+        return context;
+    }
+    const auto hit = service.folders().locate(path.value());
+    if (!hit) {
+        return context;
+    }
+    context.folder = hit->folder;
+    context.relative = hit->relative;
+    context.snap = hit->folder->snapshot();
+    if (context.snap) {
+        context.file = context.snap->file_index(context.relative);
+    }
+    return context;
+}
+
+ViewPtr open_view(Service& service, const Folder& folder, std::string_view relative) {
+    return service.documents().find_path(folder.root / std::filesystem::path(relative));
+}
+
+std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFacts& live) {
+    const FileFacts* indexed = snapshot_facts(snap, snap.row_file(row));
+    if (indexed == nullptr) {
+        return kNone;
+    }
+    const Identity want = identity(*indexed, snap.row_def(row));
+    for (std::uint32_t d = 0; d < live.defs.size(); ++d) {
+        if (identity(live, d) == want) {
+            return d;
+        }
+    }
+    return kNone;
+}
+
+Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
+                std::uint32_t def) {
+    const FileFacts* indexed = snapshot_facts(snap, file);
+    if (indexed == nullptr) {
+        return kNoRow;
+    }
+    const Identity want = identity(live, def);
+    for (const Row row : snap.rows_of_file(file)) {
+        if (identity(*indexed, snap.row_def(row)) == want) {
+            return row;
+        }
+    }
+    return kNoRow;
+}
+
+Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
+                      Row row, bool certain, const std::stop_token& stop) {
+    Symbol symbol{
+        folder, snap, row, nullptr, kNone, certain, std::string(snap->symbols().name(row))};
+    const std::string& path = snap->files()[snap->row_file(row)]->path;
+    if (ViewPtr view = open_view(service, *folder, path); view && view->language() != nullptr) {
+        symbol.def = live_def(*snap, row, view->facts(stop));
+        symbol.view = std::move(view);
+    }
+    return symbol;
+}
+
+std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
+                            const std::stop_token& stop) {
+    const FileFacts& facts = view->facts(stop);
+    const Context ctx = context_of(service, *view);
+    std::vector<Symbol> out;
+    const auto live = [&](std::uint32_t def, bool certain) {
+        const Row row =
+            ctx.snap && ctx.file ? indexed_row(*ctx.snap, *ctx.file, facts, def) : kNoRow;
+        out.push_back(
+            {ctx.folder, row == kNoRow ? nullptr : ctx.snap, row, view, def, certain, cursor.name});
+    };
+    if (cursor.kind == Cursor::Kind::definition) {
+        live(cursor.index, true);
+        return out;
+    }
+    if (ctx.snap && ctx.file) {
+        const indexer::IndexSnapshot& snap = *ctx.snap;
+        std::uint32_t source = snap.file_node(*ctx.file);
+        if (cursor.enclosing != kNone) {
+            const Row row = indexed_row(snap, *ctx.file, facts, cursor.enclosing);
+            source = row == kNoRow ? indexer::kNoIndex : snap.row_node(row);
+        }
+        std::set<Row> seen;
+        if (source != indexer::kNoIndex && cursor.kind == Cursor::Kind::reference) {
+            for (const indexer::QueryEdge& e : snap.graph().out(source)) {
+                const indexer::NodeRef& target = snap.graph().ref(e.node);
+                if (!indexer::is_dependency(e.kind) || target.row == indexer::kNoIndex ||
+                    snap.symbols().name(target.row) != cursor.name ||
+                    !seen.insert(target.row).second) {
+                    continue;
+                }
+                out.push_back(
+                    symbol_for_row(service, ctx.folder, ctx.snap, target.row, proven(e), stop));
+            }
+        }
+    }
+    if (out.empty()) {
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            if (facts.str(facts.defs.name[d]) == cursor.name &&
+                visible_from(facts, d, cursor.enclosing)) {
+                live(d, true);
+            }
+        }
+    }
+    if (out.empty() && ctx.snap) {
+        for (const Row row : ctx.snap->exact(cursor.name)) {
+            if (out.size() >= 50) {
+                break;
+            }
+            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == cursor.name) {
+                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
+            }
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
+        return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);
+    });
+    return out;
+}
+
+Places::Text Places::doc(const ViewPtr& view) {
+    views_.push_back(view);
+    return {view->uri(), &view->locator()};
+}
+
+std::optional<Places::Text> Places::file(const Folder& folder, std::string_view relative) {
+    if (ViewPtr open = open_view(service_, folder, relative)) {
+        return doc(open);
+    }
+    const std::filesystem::path path = folder.root / std::filesystem::path(relative);
+    const std::string key = path.generic_string();
+    auto found = disk_.find(key);
+    if (found == disk_.end()) {
+        auto mapped = core::MappedFile::open(path);
+        if (!mapped) {
+            return std::nullopt; // deleted since it was indexed
+        }
+        found =
+            disk_.emplace(key, std::make_unique<Owned>(std::string(mapped.value().view()))).first;
+    }
+    return Text{service_.uri_for(folder, relative), &found->second->locator};
+}
+
+std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::stop_token& stop) {
+    DefPlace out;
+    if (symbol.view) {
+        if (symbol.def == kNone) {
+            return std::nullopt; // indexed, but gone from the open buffer
+        }
+        out.facts = &symbol.view->facts(stop);
+        out.def = symbol.def;
+        out.text = places.doc(symbol.view);
+    } else if (symbol.snap && symbol.row != kNoRow) {
+        const std::uint32_t file = symbol.snap->row_file(symbol.row);
+        out.facts = snapshot_facts(*symbol.snap, file);
+        out.def = symbol.snap->row_def(symbol.row);
+        auto text = places.file(*symbol.folder, symbol.snap->files()[file]->path);
+        if (!text || out.facts == nullptr) {
+            return std::nullopt;
+        }
+        out.text = *text;
+    } else {
+        return std::nullopt;
+    }
+    out.name = out.facts->defs.name_range[out.def].bytes;
+    out.whole = out.facts->defs.range[out.def].bytes;
+    return out;
+}
+
+rpc::MutVal location_of(rpc::MutDoc& out, const DefPlace& place, text::PositionEncoding encoding) {
+    return location_json(out, place.text.uri, *place.text.locator, place.name.begin, place.name.end,
+                         encoding);
+}
+
+} // namespace ulsp::lsp::detail

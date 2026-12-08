@@ -1,0 +1,17 @@
+status: ok
+summary: 1 symbol named "parseConfig"
+index: epoch 1 · pending 0 files
+
+## function parseConfig (src/config.ts:2-4) #ca17fc
+doc: Parses the configuration file at `path`.
+callers: 2, callees: 1, other relations: 1
+```typescript
+2	export function parseConfig(path: string): Config {
+3	  return { path, verbose: defaults().verbose };
+4	}
+```
+calls:
+- defaults (src/config.ts:6) #4db975 — function defaults(): Config
+
+
+next: relations {"handle":"#ca17fc","direction":"callers"}

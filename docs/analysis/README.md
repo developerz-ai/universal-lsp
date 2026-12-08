@@ -11,7 +11,7 @@ here on the way up. See
 
 > Shipped: parsing and per-file extraction (FileFacts), cross-file resolution
 > and graph materialization (plan 101 slice 10), the symbol index, search and
-> ranking (slice 11).
+> ranking (slice 11), Tier 3 types for TypeScript and Lua (slice 20).
 
 ## Dependencies
 
@@ -47,6 +47,7 @@ include, rather than in `engine/core/handles.hpp`.
 | `resolve/*`                           | P1 imports, qualified names, lookup, P1.5 receivers, reverse names, synthesized test edges                        |
 | `index/symbol_table` · `interval`     | SoA columns per definition; `file:line` → innermost enclosing definition                                          |
 | `search/*` · `rank/*`                 | Query parsing, trigram + prefix + fuzzy + BM25 candidates, one scoring formula, PageRank                          |
+| `types/*`                             | Tier 3: rule tables, constraint generation, the solver, hover/inlay answers, FileFacts annotation                 |
 
 ## Extraction rules
 
@@ -86,7 +87,11 @@ files and rewrites only their edges.
   touching it is dropped from its owner's bookkeeping and owners in other files
   re-resolve: deletion never orphans.
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
-  `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main`; Python
+  `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
+  in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
+  checkout does not hold maps to the `src/` file it was built from), and
+  re-exports followed through barrels (`export * from`, `export { a } from`,
+  ≤ 8 deep; a barrel's own definition shadows what it re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
@@ -106,7 +111,10 @@ files and rewrites only their edges.
   owner named by an `impl Foo` / Go receiver; an import namespace → its export
   table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →
   that class's member, provenance `heuristic`; a qualified path (`Mod::f`,
-  `M.add`) → the qualified-name table; a type name → static member. An untyped
+  `M.add`) → the qualified-name table, looked up from each enclosing class or
+  namespace outward as C++ does (`cache::f` inside `ulsp::cli` finds
+  `ulsp::cache::f`); a type name → static member. C++17 `namespace a::b {` is a
+  scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
 - **Incremental**: a resolution records every name it consulted. An upsert
   diffs (name, qualified name, kind) entries; only files that consulted a
@@ -185,3 +193,26 @@ symbols) and prefix-array front-coding, which only pays past ~32 MB of names.
   function moving down forty lines. Decide it deliberately, with an ADR.
 - **Deletion must not orphan.** An edge pointing at a removed node is a corrupt
   answer, not a missing one.
+
+## Types (Tier 3)
+
+[`../architecture/tiers.md`](../architecture/tiers.md#tier-3-today-plan-101-slice-20)
+has the design; the files:
+
+| Path                                               | Job                                                                                     |
+| -------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
+| `types/solver` · `members`                         | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
+| `types/rules` · `rules_typescript`                 | One row per node type; Lua's from its plugin, TypeScript's built in                     |
+| `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables                |
+| `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, the golden dump                    |
+| `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |
+
+Extraction runs it for every file of a language with type rules (budgeted,
+cancellable); the rules' fingerprint is part of the extractor version. The
+resolver tries a typed receiver before any Tier 2 receiver rule: the type's
+class (or a qualified owner, for a Lua class table) and its member, or — for
+`x = make()` with `make` in another file — `make`'s `Defs::type`. Goldens:
+`tests/analysis/types/fixtures/` (types with provenance) and
+`tests/analysis/types/projects/` (edges); `analysis_types_receiver_test` pins the
+candidate → certain gain and that no Tier 2 certain edge is lost.

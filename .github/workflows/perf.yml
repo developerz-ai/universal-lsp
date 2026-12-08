@@ -1,0 +1,77 @@
+name: Perf
+
+# The macro perf gate (docs/engine/performance.md §Gates): the indexer bench on
+# the pinned corpus, compared with bench/baselines/<corpus>.json. On main and
+# nightly, not on ordinary PRs — runner noise is what the per-metric tolerance
+# absorbs, and a PR gate on noisy numbers teaches agents to re-run until green.
+# A PR that changes the gate itself (a baseline, the bench, this file) runs it,
+# so a re-pin is proven on the runner before it lands.
+# The JSON and the table land as an artifact and in the run summary: the trend.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - bench/**
+      - scripts/perf/**
+      - .github/workflows/perf.yml
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  indexer:
+    name: Indexer bench (${{ matrix.corpus }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - corpus: ripgrep
+            edit: crates/searcher/src/searcher/mod.rs
+            query: Searcher
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build time
+      - name: Build (perf preset)
+        run: cmake --preset perf && cmake --build --preset perf
+      - name: Fetch the pinned corpus (sha256-checked)
+        env:
+          CORPUS: ${{ matrix.corpus }}
+        run: bin/qa corpus fetch "$CORPUS"
+      - name: Bench
+        env:
+          CORPUS: ${{ matrix.corpus }}
+          EDIT: ${{ matrix.edit }}
+          QUERY: ${{ matrix.query }}
+        run: |
+          mkdir -p tmp/perf
+          root="$(ls -d "$HOME"/.cache/ulsp-corpus/"$CORPUS"@*)"
+          bun run bench/index_bench.ts "$root" --name "$CORPUS" --ulsp build/perf/ulsp \
+            --settle-bench build/perf/tests/engine/index/engine_settle_bench \
+            --edit "$EDIT" --query "$QUERY" --runs 5 --json "tmp/perf/$CORPUS.json"
+      - name: Compare with the baseline
+        env:
+          CORPUS: ${{ matrix.corpus }}
+        run: bun run scripts/perf/gate.ts "tmp/perf/$CORPUS.json" "bench/baselines/$CORPUS.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: perf-${{ matrix.corpus }}
+          path: tmp/perf/
+          if-no-files-found: warn

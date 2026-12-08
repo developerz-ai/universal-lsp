@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-typescript (MIT, third_party/grammars/typescript/LICENSE): typescript/queries/tags.scm, javascript/queries/tags.scm.
+; From tree-sitter/tree-sitter-typescript (MIT, grammar-typescript in third_party/manifest.json): typescript/queries/tags.scm, javascript/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (function_signature

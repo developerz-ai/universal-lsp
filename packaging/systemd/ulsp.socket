@@ -1,0 +1,18 @@
+# ulsp: the per-user shared daemon's socket. systemd listens; the first
+# connect starts ulsp.service, which exits by itself when idle and is started
+# again by the next connect. Installed by `ulsp service install`
+# (docs/engine/daemon.md, "Running as a service").
+[Unit]
+Description=ulsp shared code-intelligence daemon (socket)
+Documentation=https://github.com/developerz-ai/universal-lsp/blob/main/docs/engine/daemon.md
+
+[Socket]
+# Exactly where the shim connects: $XDG_RUNTIME_DIR/ulsp/<uid>.sock. The
+# daemon refuses a socket bound anywhere else.
+ListenStream=%t/ulsp/%U.sock
+SocketMode=0600
+DirectoryMode=0700
+# Accept=no (the default): one daemon serves every connection.
+
+[Install]
+WantedBy=sockets.target

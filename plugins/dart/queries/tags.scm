@@ -1,4 +1,4 @@
-; From UserNobody14/tree-sitter-dart (MIT, third_party/grammars/dart/LICENSE): queries/tags.scm.
+; From UserNobody14/tree-sitter-dart (MIT, grammar-dart in third_party/manifest.json): queries/tags.scm.
 ; Rewritten against the vendored grammar pin: upstream uses kinds outside the
 ; engine's vocabulary (mixin, extension, enum), nameless method patterns, and
 ; reference patterns that tag any identifier. The grammar is flat: a body is

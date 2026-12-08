@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-python (MIT, third_party/grammars/python/LICENSE): python/queries/tags.scm.
+; From tree-sitter/tree-sitter-python (MIT, grammar-python in third_party/manifest.json): python/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (module (expression_statement (assignment left: (identifier) @name) @definition.constant))

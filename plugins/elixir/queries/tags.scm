@@ -1,4 +1,4 @@
-; From elixir-lang/tree-sitter-elixir (Apache-2.0, third_party/grammars/elixir/LICENSE): queries/tags.scm.
+; From elixir-lang/tree-sitter-elixir (Apache-2.0, grammar-elixir in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted: protocols are interfaces, macros and guards are macros, defimpl
 ; references the protocol it implements, and the definition keywords are

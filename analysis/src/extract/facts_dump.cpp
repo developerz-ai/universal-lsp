@@ -84,6 +84,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
                 }
             }
         }
+        if (d.type[i].length != 0) {
+            out += " type=" + std::string(f.str(d.type[i]));
+        }
         out += " sig=" + quoted(slice(source, d.signature[i]));
         if (!d.doc[i].empty()) {
             out += " doc=" + quoted(slice(source, d.doc[i]));
@@ -99,6 +102,10 @@ std::string dump(const FileFacts& f, std::string_view source) {
         if (f.refs.receiver[i].length != 0) {
             out += " recv=" + std::string(f.str(f.refs.receiver[i]));
         }
+        if (f.refs.receiver_via[i] != TypeVia::none) {
+            out += (f.refs.receiver_via[i] == TypeVia::type ? " rtype=" : " rcall=") +
+                   std::string(f.str(f.refs.receiver_type[i]));
+        }
         out += '\n';
     }
     for (std::size_t i = 0; i < f.bindings.size(); ++i) {
@@ -111,7 +118,8 @@ std::string dump(const FileFacts& f, std::string_view source) {
     }
     const auto& im = f.imports;
     for (std::size_t i = 0; i < im.size(); ++i) {
-        out += "import " + quoted(f.str(im.spec[i])) + " @" + pos(im.range[i]);
+        out += std::string(im.reexport[i] != 0 ? "reexport " : "import ") +
+               quoted(f.str(im.spec[i])) + " @" + pos(im.range[i]);
         if (im.bound_count[i] != 0) {
             out += " names=";
             for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {

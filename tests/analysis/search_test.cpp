@@ -143,6 +143,13 @@ TEST(SymbolTable, RemovingAFileTombstonesItsRows) {
     EXPECT_EQ(table.rows_of("a.py").size(), 1U);
     EXPECT_NE(index::path_flags("src/foo.test.ts") & index::symbol_flags::test, 0);
     EXPECT_NE(index::path_flags("vendor/x/y.js") & index::symbol_flags::vendored, 0);
+    // Every tree the engine excludes as vendored ranks low when a config re-includes it.
+    for (const char* path :
+         {"third_party/a.c", "external/a.c", "extern/a.c", "deps/a.ex", ".yarn/a.js",
+          "bower_components/a.js", "Pods/a.m", "Carthage/a.swift", "src/__generated__/a.ts"}) {
+        EXPECT_NE(index::path_flags(path) & index::symbol_flags::vendored, 0) << path;
+    }
+    EXPECT_EQ(index::path_flags("src/a.c") & index::symbol_flags::vendored, 0);
 }
 
 TEST(PageRank, ConvergesAndFavoursTheCalledNode) {

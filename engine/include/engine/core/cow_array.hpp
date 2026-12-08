@@ -69,6 +69,34 @@ public:
         return out;
     }
 
+    /// Zero-copy over segments stored apart (a cache's per-segment chunks):
+    /// every segment but the last holds exactly `segment_size` elements.
+    /// Throws InvariantError otherwise.
+    static CowArray adopt_segments(std::span<const std::span<const T>> segments,
+                                   const std::shared_ptr<const void>& keep)
+        requires std::is_trivially_copyable_v<T>
+    {
+        CowArray out;
+        for (std::size_t i = 0; i < segments.size(); ++i) {
+            const auto& s = segments[i];
+            const bool last = i + 1 == segments.size();
+            if (s.size() > segment_size || (!last && s.size() != segment_size) ||
+                (s.empty() && segments.size() > 1)) {
+                throw InvariantError("core::CowArray::adopt_segments",
+                                     "segment " + std::to_string(i) + " holds " +
+                                         std::to_string(s.size()) + " elements",
+                                     "store every segment but the last full");
+            }
+            if (s.empty()) {
+                continue;
+            }
+            out.segments_.push_back({std::shared_ptr<const T>(keep, s.data()), nullptr,
+                                     static_cast<std::uint32_t>(s.size())});
+            out.size_ += s.size();
+        }
+        return out;
+    }
+
     std::size_t size() const noexcept { return size_; }
 
     bool empty() const noexcept { return size_ == 0; }

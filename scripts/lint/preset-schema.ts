@@ -8,8 +8,8 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { type Finding, lines } from '../lib/guard.ts';
 
 const SCAN = '**/CMakePresets.json';
-/** Build trees hold preset files fetched from third parties — not ours to fix. */
-const SKIP = [/^build\//, /^node_modules\//, /^tmp\//, /^\.git\//];
+/** Build trees and a CPM cache placed under third_party/ hold upstream preset files — not ours to fix. */
+const SKIP = [/^build\//, /^node_modules\//, /^tmp\//, /^\.git\//, /^third_party\//];
 const PROJECT_CMAKE_FLOOR = '3.24';
 
 /** cmake-presets(7): the first CMake release that parses each schema version. */

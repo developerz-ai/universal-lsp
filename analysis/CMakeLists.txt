@@ -5,10 +5,11 @@
 # This is the ONLY place where LSP vocabulary and graph vocabulary are allowed to
 # meet. Every concept name that graph-lite is forbidden to know lives here.
 #
-# Links the tree-sitter runtime and every vendored grammar (cmake/Grammars.cmake).
+# Links the tree-sitter runtime and every fetched grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
     src/extract/collector.cpp
+    src/extract/roles.cpp
     src/extract/def_attributes.cpp
     src/extract/facts_cache.cpp
     src/extract/facts_dump.cpp
@@ -29,6 +30,7 @@ add_library(ulsp_analysis STATIC
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
     src/parse/locals.cpp
+    src/parse/lua_pattern.cpp
     src/parse/parser_pool.cpp
     src/parse/query_runner.cpp
     src/rank/pagerank_job.cpp
@@ -50,7 +52,20 @@ add_library(ulsp_analysis STATIC
     src/search/query_parse.cpp
     src/search/symbol_search.cpp
     src/search/trigram.cpp
-    src/support/strings.cpp)
+    src/support/strings.cpp
+    src/types/annotate.cpp
+    src/types/conflicts.cpp
+    src/types/declarations.cpp
+    src/types/expressions.cpp
+    src/types/generalize.cpp
+    src/types/generator.cpp
+    src/types/infer.cpp
+    src/types/members.cpp
+    src/types/render.cpp
+    src/types/rules.cpp
+    src/types/rules_typescript.cpp
+    src/types/solver.cpp
+    src/types/term.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)
 
 target_include_directories(ulsp_analysis PUBLIC

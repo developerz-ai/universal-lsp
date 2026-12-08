@@ -1,0 +1,53 @@
+# ulsp: the per-user shared daemon, started by ulsp.socket on the first
+# connect. Installed by `ulsp service install`, which fills in this binary's
+# path and sizes (docs/engine/daemon.md, "Running as a service").
+[Unit]
+Description=ulsp shared code-intelligence daemon
+Documentation=https://github.com/developerz-ai/universal-lsp/blob/main/docs/engine/daemon.md
+Requires=ulsp.socket
+After=ulsp.socket
+
+[Service]
+# READY=1 and STOPPING=1 are sent natively over $NOTIFY_SOCKET.
+Type=notify
+NotifyAccess=main
+ExecStart=@ULSP_EXECUTABLE@ daemon run
+# Idle exit (ULSP_DAEMON_IDLE_EXIT_MS, default 30 min after the last workspace
+# is evicted) ends the process with status 0: not a failure, so no restart.
+# The socket stays; the next connect starts the daemon again.
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+Environment=ULSP_MEMORY_BUDGET=@ULSP_MEMORY_BUDGET@
+
+# Resources: below builds and editors, never starved. Best-effort I/O, not
+# the idle class: requests wait on demand indexing done in this process.
+Nice=10
+CPUWeight=20
+IOWeight=20
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+MemoryHigh=@ULSP_MEMORY_HIGH@
+MemoryMax=@ULSP_MEMORY_MAX@
+TasksMax=1024
+
+# Sandbox: reads any repository, writes only its cache and runtime directory,
+# no network at all. No PrivateTmp: a repository under /tmp must stay visible.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+CacheDirectory=ulsp
+CacheDirectoryMode=0700
+ReadWritePaths=%t/ulsp
+RestrictAddressFamilies=AF_UNIX
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+
+[Install]
+Also=ulsp.socket

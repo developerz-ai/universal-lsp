@@ -1,4 +1,4 @@
-; From serenadeai/tree-sitter-scss (MIT, third_party/grammars/scss/LICENSE): queries/highlights.scm.
+; From serenadeai/tree-sitter-scss (MIT, grammar-scss in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Changed here: upstream writes two predicates as `(match? ...)`, which does not compile
 ; against its own grammar; they are `(#match? ...)` below.

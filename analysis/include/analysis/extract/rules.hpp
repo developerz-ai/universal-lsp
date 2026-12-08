@@ -7,9 +7,16 @@
 //                                         kind: see DefKind (to_string names);
 //                                         @qualifier: an explicit owner (Go
 //                                         receiver, Rust impl type, C++ Foo::)
+//   @definition.<kind> + @name.path       a name spelled as a path (C++17
+//                                         `namespace a::b {`): one definition
+//                                         per segment (its named leaves), each
+//                                         nested in the one before
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @import + @import.source + @import.name   one statement, its spec, bound names
+//   @import.reexport                      in place of @import: the statement
+//                                         re-exports (`export * from`); its
+//                                         names are exported, not bound
 //   @test | @test.suite [+ @name]         a test or a test group
 //   @literal.<kind>                       a string worth linking; kind: one of
 //                                         plugin::literal_kind_names

@@ -112,8 +112,9 @@ public:
     // ---- persistence (engine/cache)
 
     struct Columns {
-        std::span<const std::uint64_t> ids;
-        std::span<const NodeRef> refs;
+        /// Adopted already (a cache stores them per copy-on-write segment).
+        core::CowArray<std::uint64_t> ids;
+        core::CowArray<NodeRef> refs;
         std::span<const Adj> out;
         std::span<const Adj> in;
         /// Every out-edge, then every in-edge: block 0 and block 1.

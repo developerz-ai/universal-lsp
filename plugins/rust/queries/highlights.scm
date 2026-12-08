@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-rust (MIT, third_party/grammars/rust/LICENSE): rust/queries/highlights.scm.
+; From tree-sitter/tree-sitter-rust (MIT, grammar-rust in third_party/manifest.json): rust/queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Identifiers

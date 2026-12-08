@@ -1,4 +1,4 @@
-; From elm-tooling/tree-sitter-elm (MIT, third_party/grammars/elm/LICENSE): queries/highlights.scm.
+; From elm-tooling/tree-sitter-elm (MIT, grammar-elm in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Keywords

@@ -1,4 +1,4 @@
-; From virchau13/tree-sitter-astro (MIT, third_party/grammars/astro/LICENSE): queries/highlights.scm.
+; From virchau13/tree-sitter-astro (MIT, grammar-astro in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (tag_name) @tag

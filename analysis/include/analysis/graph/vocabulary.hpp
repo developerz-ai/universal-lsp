@@ -99,6 +99,8 @@ std::optional<EdgeKind> edge_kind_from_tag(std::uint64_t tag) noexcept;
 
 /// The node kind an extracted definition becomes.
 NodeKind node_kind(extract::DefKind kind) noexcept;
+/// The inverse of node_kind(DefKind): nullopt for a kind no definition becomes.
+std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept;
 
 /// The certain edge a reference context becomes; nullopt for `import`
 /// (imports are file → file edges, not reference edges).
@@ -109,6 +111,11 @@ std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept;
 EdgeKind candidate_of(EdgeKind certain);
 
 bool is_candidate(EdgeKind kind) noexcept;
+
+/// `calls` or `calls_candidate`: what "callers" and "callees" count. A trait
+/// implemented, a type named, a value read are relations of their own kind,
+/// never calls.
+bool is_call(EdgeKind kind) noexcept;
 
 } // namespace ulsp::analysis::graph
 

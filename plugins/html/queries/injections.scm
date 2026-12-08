@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-html (MIT, third_party/grammars/html/LICENSE): queries/injections.scm,
+; From tree-sitter/tree-sitter-html (MIT, grammar-html in third_party/manifest.json): queries/injections.scm,
 ; narrowed: upstream injects JavaScript into every <script>, whatever its type.
 ; Injected regions are analysed by the injected language's plugin.
 

@@ -34,10 +34,13 @@ struct FileRecord {
 
     std::vector<Sid> def_name;
     std::vector<Sid> def_qname;
+    std::vector<Sid> def_type;
     /// Every definition, by name: local-scope lookup.
     Index by_name;
     /// Top-level definitions, by name: the module's export table.
     Index exports;
+    /// Some import statement re-exports (`export * from`): exports is not all.
+    bool reexports = false;
     /// Binding name -> rows of facts.bindings.
     Index bindings;
 

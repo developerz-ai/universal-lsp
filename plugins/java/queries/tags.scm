@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-java (MIT, third_party/grammars/java/LICENSE): java/queries/tags.scm.
+; From tree-sitter/tree-sitter-java (MIT, grammar-java in third_party/manifest.json): java/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (class_declaration

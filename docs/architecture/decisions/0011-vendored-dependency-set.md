@@ -1,6 +1,7 @@
 # 0011 — A fixed, vendored, pinned dependency set behind a license allowlist
 
 **Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (three rows)
+and below (fetched at configure time, not committed)
 **Date:** 2026-12-07
 
 ## Context
@@ -73,3 +74,55 @@
 - **wasmtime / WASM grammars** — runtime weight for no gain over compiled C.
 - **FetchContent at configure time for everything** — network at build time; a
   floating upstream makes a red build ambiguous.
+
+## Amended 2026-12-07 — fetched at configure time, not committed
+
+Committing the sources (~1,580 files, ~425 MB, mostly generated `parser.c`) made every
+clone pay for every grammar and every bump a megabyte diff nobody reviews. The set,
+the licenses and the allowlist above are unchanged; **where the bytes live** is not.
+
+- **Fetched at CMake configure time**, never committed. `cmake/ThirdParty.cmake`
+  makes one `CPMAddPackage` call per `third_party/manifest.json` row
+  ([CPM.cmake](https://github.com/cpm-cmake/CPM.cmake), MIT, itself pinned by
+  version + sha256 in `cmake/GetCPM.cmake`). `DOWNLOAD_ONLY`: upstream build
+  systems never run; `cmake/deps/*.cmake` and `cmake/Grammars.cmake` define the
+  targets from each row's extracted archive.
+- **Pinned by sha256.** Each row carries an `archive` URL (GitHub
+  `archive/<commit>.tar.gz`, or the upstream release tarball) and the archive's
+  `sha256`; tagged rows keep `tag` + `commit` and the archive must be that commit.
+  A re-uploaded or moved archive fails the configure, naming the row.
+- **Cached, shared.** Archives land in `CPM_SOURCE_CACHE` (default
+  `$XDG_CACHE_HOME/CPM` or `~/.cache/CPM`), at `<name>/<sha256>`: every build tree,
+  worktree and CI run on a box shares one download; a re-pin is a new directory.
+  CI restores it by exact key on the manifest and saves it from `main` only — no
+  prefix fallback, so a re-pin never carries the superseded sources forward.
+- **Offline mode.** `-DULSP_DEPS_OFFLINE=ON` (or
+  `FETCHCONTENT_FULLY_DISCONNECTED=ON`) configures from the cache only and fails
+  naming the missing row. `bin/dev deps` prefetches; `bin/dev deps
+  --offline-check` proves a cache is enough. `-DCPM_<name>_SOURCE=<dir>` points one
+  row at a local checkout.
+- **Runtime is still zero-network.** Fetching is a build step, like the compiler.
+  The shipped binary is static and self-contained; nothing here changes
+  [0003](0003-no-external-language-servers.md) or spec §13.
+- **Guard** `scripts/lint/vendored-licenses.ts` now checks manifest rows only —
+  allowlisted SPDX, `sha256`, full `commit` matching the `archive`, a relative
+  `license` path inside the archive, resolvable query paths — and fails on any
+  file committed under `third_party/` other than the manifest. That the archive
+  really contains the license file is checked at configure time.
+- **Notices ship from the archive that was compiled.** The configure writes each
+  row's license text to `<build>/licenses/<name>.txt` (a `{extract, from, to}`
+  row has its comment block cut out); `scripts/release/package.ts --licenses`
+  copies them into the release tarball and refuses one with a row missing.
+- GoogleTest goes through the same fetch helper (`cmake/Dependencies.cmake`, system
+  package first) so it shares the cache and the offline mode; it stays out of the
+  manifest because the manifest lists what ships. `bin/dev deps` hides the system
+  package, so a prefetched cache always holds the pinned one.
+- **graph-lite stays offline-buildable.** Its own xxHash (one header + LICENSE
+  under `graph-lite/third_party/`, [0007](0007-graph-lite-format-v2.md)) stays
+  committed: `cmake -S graph-lite` must build with no network and no knowledge of
+  this repo.
+
+Consequence replaced: `bin/setup` on a clean box needs network on the first
+configure, or a populated `CPM_SOURCE_CACHE`. The rejected alternative "FetchContent
+at configure time for everything" is now taken in a narrower form: what it
+rejected — a floating upstream — is excluded by the sha256 pin.

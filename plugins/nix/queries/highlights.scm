@@ -1,4 +1,4 @@
-; From nix-community/tree-sitter-nix (MIT, third_party/grammars/nix/LICENSE): queries/highlights.scm.
+; From nix-community/tree-sitter-nix (MIT, grammar-nix in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (comment) @comment

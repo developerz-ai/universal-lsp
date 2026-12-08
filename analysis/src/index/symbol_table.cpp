@@ -61,8 +61,12 @@ std::uint8_t path_flags(std::string_view path) {
     if (base.starts_with("test_")) {
         out |= symbol_flags::test;
     }
+    // The trees workspace::default_excludes skips as vendored: re-included by
+    // config, they still rank below the code the user wrote.
     for (const std::string_view seg :
-         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/dist/", "/build/"}) {
+         {"/third_party/", "/vendor/", "/node_modules/", "/generated/", "/__generated__/", "/dist/",
+          "/build/", "/external/", "/extern/", "/deps/", "/.yarn/", "/bower_components/", "/Pods/",
+          "/Carthage/"}) {
         if (p.find(seg) != std::string::npos) {
             out |= symbol_flags::vendored;
         }
@@ -146,6 +150,29 @@ void SymbolTable::set_text_digest(Row r, std::string_view doc_head, std::uint64_
     doc_sid.set(r, strings_->intern(doc_head));
     body_xxh3.set(r, body);
     sig_xxh3.set(r, signature);
+}
+
+extract::SymbolKey SymbolTable::key(Row r) const {
+    const auto rows = rows_of(path(r));
+    if (rows.empty() || r < rows.front() || r > rows.back()) {
+        throw core::InvariantError("index::SymbolTable::key",
+                                   "row " + std::to_string(r) + " is not a live row of '" +
+                                       std::string(path(r)) + "'",
+                                   "ask for the key of a live row");
+    }
+    std::uint32_t ordinal = 0;
+    for (Row o = rows.front(); o < r; ++o) {
+        ordinal += qname_sid[o] == qname_sid[r] && kind[o] == kind[r] ? 1U : 0U;
+    }
+    const auto def = graph::def_kind(kind[r]);
+    if (!def) {
+        throw core::InvariantError("index::SymbolTable::key",
+                                   "row " + std::to_string(r) + " has kind '" +
+                                       std::string(graph::to_string(kind[r])) +
+                                       "', which no definition has",
+                                   "rows come from add_file or a cache of it");
+    }
+    return extract::SymbolKey::make(path(r), qualified_name(r), *def, ordinal);
 }
 
 RowRange SymbolTable::rows_of(std::string_view path) const {

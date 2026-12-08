@@ -50,7 +50,7 @@ Answer update(Session& s, Mode mode) {
         std::chrono::duration_cast<std::chrono::milliseconds>(s.env().clock.now() - start).count();
     const auto snap_ptr = index.snapshot();
     const auto& snap = *snap_ptr;
-    s.attach_index(snap, counts);
+    s.attach_index(snap, counts, counts);
     auto& d = s.doc();
     const auto& load = index.load_report();
     d.set(s.data(), "changed", d.integer(static_cast<std::int64_t>(report.changed)));
@@ -166,7 +166,7 @@ Answer verb_status(Session& s) {
 
     auto& index = s.open_for_query();
     const auto snap = index.snapshot();
-    s.attach_index(*snap);
+    s.attach_index(*snap, true, true);
     const std::size_t pending = snap->status().pending.size();
     const bool fresh = pending == 0;
     Answer a;

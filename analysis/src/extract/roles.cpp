@@ -1,0 +1,49 @@
+// The capture vocabulary (analysis/extract/rules.hpp) read as roles: what
+// each capture of a tags or facts query means to the Collector.
+#include "collector.hpp"
+
+namespace ulsp::analysis::extract::detail {
+
+std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
+                                 std::pmr::memory_resource* scratch) {
+    std::pmr::vector<Role> roles(query.capture_count(), scratch);
+    for (std::uint32_t i = 0; i < query.capture_count(); ++i) {
+        const auto name = query.capture_name(i);
+        Role& r = roles[i];
+        if (name == "name") {
+            r.kind = RoleKind::name;
+        } else if (name == "name.path") {
+            r.kind = RoleKind::name_path;
+        } else if (name == "doc") {
+            r.kind = RoleKind::doc;
+        } else if (name == "qualifier") {
+            r.kind = RoleKind::qualifier;
+        } else if (name.starts_with("definition.")) {
+            r.kind = RoleKind::def;
+            r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);
+        } else if (name == "reference.class") {
+            r.kind = RoleKind::ref_class;
+        } else if (name.starts_with("reference.")) {
+            r.kind = RoleKind::ref;
+            r.context = ref_context_from_capture(name.substr(10)).value_or(RefContext::read);
+        } else if (name == "import") {
+            r.kind = RoleKind::import;
+        } else if (name == "import.reexport") {
+            r.kind = RoleKind::import_reexport;
+        } else if (name == "import.source") {
+            r.kind = RoleKind::import_source;
+        } else if (name == "import.name") {
+            r.kind = RoleKind::import_name;
+        } else if (name == "test") {
+            r.kind = RoleKind::test;
+        } else if (name == "test.suite") {
+            r.kind = RoleKind::test_suite;
+        } else if (name.starts_with("literal.")) {
+            r.kind = RoleKind::literal;
+            r.label = name.substr(8);
+        }
+    }
+    return roles;
+}
+
+} // namespace ulsp::analysis::extract::detail

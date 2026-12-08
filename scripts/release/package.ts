@@ -12,9 +12,13 @@
  * input is checked before anything is written.
  *
  *   bun run scripts/release/package.ts --target linux-x64 \
- *     --binary out/ulsp --debug out/ulsp.debug --out dist
+ *     --binary out/ulsp --debug out/ulsp.debug --licenses out/licenses --out dist
+ *
+ * `--licenses` is the build tree's `licenses/` directory: CMake writes one
+ * `<dependency>.txt` per third_party/manifest.json row from the archive it compiled
+ * (cmake/ThirdParty.cmake), so the notices are the built code's own.
  */
-import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -36,6 +40,8 @@ export interface PackageInput {
   binary: string;
   /** The separate symbols: a file (`ulsp.debug`, `ulsp.pdb`) or a bundle directory (`ulsp.dSYM`). */
   debug: string;
+  /** The build's `licenses/` directory: `<dependency>.txt` per manifest row. */
+  licenses: string;
   /** Directory the two archives are written to. */
   out: string;
   root?: string;
@@ -76,13 +82,17 @@ export async function packageTarget(input: PackageInput): Promise<string[]> {
   chmodSync(exe, 0o755);
   cpSync(join(root, 'LICENSE'), join(stage, 'LICENSE'));
 
-  // The binary statically contains every vendored dependency; their notices ship with it.
+  // The binary statically contains every third-party dependency; their notices ship with it.
   const { dependencies } = await loadManifest(root);
   for (const dep of dependencies) {
-    const dir = join(root, dep.path);
-    const license = readdirSync(dir).find((entry) => /^licen[sc]e/i.test(entry));
-    if (!license) throw new Error(`package: ${dep.path} has no LICENSE file to ship`);
-    cpSync(join(dir, license), join(stage, 'licenses', `${dep.name}.txt`));
+    const notice = join(input.licenses, `${dep.name}.txt`);
+    if (!existsSync(notice) || statSync(notice).size === 0) {
+      throw new Error(
+        `package: no license notice for '${dep.name}' at ${notice} — pass the --licenses ` +
+          'directory of the build tree that produced the binary',
+      );
+    }
+    cpSync(notice, join(stage, 'licenses', `${dep.name}.txt`));
   }
 
   cpSync(input.debug, join(debugStage, basename(input.debug)), { recursive: true });
@@ -104,6 +114,7 @@ if (import.meta.main) {
     target: arg('--target'),
     binary: arg('--binary'),
     debug: arg('--debug'),
+    licenses: arg('--licenses'),
     out: arg('--out'),
   });
   for (const archive of archives) console.log(archive);

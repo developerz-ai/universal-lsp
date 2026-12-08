@@ -1,4 +1,4 @@
-; From bkegley/tree-sitter-graphql (MIT, third_party/grammars/graphql/LICENSE): queries/graphql/highlights.scm.
+; From bkegley/tree-sitter-graphql (MIT, grammar-graphql in third_party/manifest.json): queries/graphql/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Types

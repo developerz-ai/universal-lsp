@@ -25,13 +25,14 @@ std::string separator(std::string_view lang) {
     return language == nullptr ? "." : language->rules().qualifier;
 }
 
-// What a file's definitions look like to every other file's resolution.
-using Entry = std::tuple<Sid, Sid, extract::DefKind>;
+// What a file's definitions look like to every other file's resolution:
+// their Tier 3 type too, which a typed receiver elsewhere may have read.
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
 
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d]);
+        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
     }
     std::ranges::sort(out);
     return out;
@@ -50,11 +51,14 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
         const auto name = ws.strings.intern(r.facts().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.facts().str(defs.qualified_name[d])));
+        r.def_type.push_back(ws.strings.intern(r.facts().str(defs.type[d])));
         r.by_name[name].push_back(d);
         if (defs.parent[d] == kNone) {
             r.exports[name].push_back(d);
         }
     }
+    r.reexports =
+        std::ranges::any_of(r.facts().imports.reexport, [](std::uint8_t x) { return x != 0; });
     const auto& b = r.facts().bindings;
     for (std::uint32_t i = 0; i < b.size(); ++i) {
         r.bindings[ws.strings.intern(r.facts().str(b.name[i]))].push_back(i);
@@ -109,8 +113,14 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
         ws.records.resize(id + 1);
     }
     std::vector<Entry> before;
+    std::vector<std::string> reexports_before;
+    std::shared_ptr<const extract::FileFacts> facts_before;
+    std::string language_before;
     if (ws.records[id].live) {
         before = entries(ws.records[id]);
+        reexports_before = reexports_of(ws.records[id].facts());
+        facts_before = ws.records[id].facts_owner;
+        language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
     }
     auto next = build_record(ws, std::move(facts));
@@ -125,6 +135,18 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     FlatSet<FileId> dirty;
     for (const auto& e : changed) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+    }
+    if (reexports_of(ws.records[id].facts()) != reexports_before) {
+        // Its export surface moved: whoever looked up a name it re-exports,
+        // before or now, resolves again.
+        FlatSet<Sid> reexported;
+        if (facts_before) {
+            reexported_names(ws, path, language_before, *facts_before, reexported);
+        }
+        reexported_names(ws, path, ws.records[id].language, ws.records[id].facts(), reexported);
+        for (const auto name : reexported) {
+            ws.reverse.dependents_of_name(name, dirty);
+        }
     }
     if (!existed) {
         for (const auto stem : file_stems(path)) {
@@ -231,6 +253,13 @@ void Resolver::remove(std::string_view path) {
     for (const auto& e : entries(rec)) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
     }
+    if (rec.reexports) {
+        FlatSet<Sid> reexported;
+        reexported_names(ws, path, rec.language, rec.facts(), reexported);
+        for (const auto name : reexported) {
+            ws.reverse.dependents_of_name(name, dirty);
+        }
+    }
     for (const auto stem : file_stems(path)) {
         ws.reverse.dependents_of_stem(stem, dirty);
     }
@@ -250,6 +279,8 @@ void Resolver::mark_dirty(FileId file) {
 }
 
 void Resolver::resolve(const EdgeSink& sink) {
+    ws_->reexport_targets.clear();
+    ws_->export_walks.clear();
     if (all_dirty_) {
         all_dirty_ = false;
         for (FileId f = 0; f < file_end(); ++f) {
@@ -304,8 +335,6 @@ void Resolver::resolve_file(FileId file) {
         stems.emplace_back(paths::stem(*subject)); // the subject may appear later
     }
     index_imports(file);
-    ws.reverse.update_stems(file, rec.import_stems, stems);
-    rec.import_stems = std::move(stems);
 
     // ---- edges: structure, imports, references, synthesized
     std::vector<ResolvedEdge> edges;
@@ -328,7 +357,7 @@ void Resolver::resolve_file(FileId file) {
         }
     }
     FlatSet<Sid> consulted;
-    Lookup lookup(ws, file, consulted);
+    Lookup lookup(ws, file, consulted, stems);
     rec.parked = rec.over_cap = rec.external = 0;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         const auto kind = graph::edge_kind(facts.refs.context[r]);
@@ -368,6 +397,9 @@ void Resolver::resolve_file(FileId file) {
     edges.erase(dup.begin(), dup.end());
     ws.reverse.update(file, rec.consulted, consulted);
     rec.consulted = std::move(consulted);
+    // Stems of this file's imports and of the re-exports its lookups followed.
+    ws.reverse.update_stems(file, rec.import_stems, stems);
+    rec.import_stems = std::move(stems);
     rec.edges = std::move(edges);
 }
 
@@ -375,6 +407,7 @@ ResolveStats Resolver::stats() const {
     ResolveStats s;
     s.files_resolved = files_resolved_;
     s.candidates_examined = ws_->candidates_examined;
+    s.typed_receivers = ws_->typed_receivers;
     for (const auto& r : ws_->records) {
         if (!r.live) {
             continue;

@@ -4,6 +4,9 @@ ulsp_add_test(engine_version_test
 
 add_subdirectory(cli)
 add_subdirectory(core)
+if(NOT WIN32)
+    add_subdirectory(daemon)
+endif()
 add_subdirectory(dz_contract)
 add_subdirectory(index)
 add_subdirectory(install)
@@ -20,7 +23,7 @@ if(ULSP_BUILD_FUZZ)
     add_subdirectory(fuzz)
 endif()
 
-# Vendored runtime dependencies (cmake/Vendored.cmake) build under our flags and
+# Third-party runtime dependencies (cmake/ThirdParty.cmake) build under our flags and
 # sanitizers and each does one real thing.
 ulsp_add_test(engine_deps_smoke_test
     SOURCES deps_smoke_test.cpp

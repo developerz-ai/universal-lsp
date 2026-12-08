@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-go (MIT, third_party/grammars/go/LICENSE): go/queries/highlights.scm.
+; From tree-sitter/tree-sitter-go (MIT, grammar-go in third_party/manifest.json): go/queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Function calls

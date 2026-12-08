@@ -1,0 +1,26 @@
+src/app.ts -imports[resolved]-> src/repo.ts
+src/app.ts -imports[resolved]-> src/store.ts
+src/app.ts:main -calls[heuristic]-> src/store.ts:Store.get
+src/app.ts:main -calls[resolved]-> src/app.ts:main.viaParam
+src/app.ts:main -calls[resolved]-> src/app.ts:pick
+src/app.ts:main -calls[resolved]-> src/repo.ts:Repo.find
+src/app.ts:main -calls[resolved]-> src/repo.ts:Repo.save
+src/app.ts:main -calls[resolved]-> src/repo.ts:makeAnything
+src/app.ts:main -calls[resolved]-> src/repo.ts:makeRepo
+src/app.ts:main -calls[resolved]-> src/store.ts:Cache.put
+src/app.ts:main -calls[resolved]-> src/store.ts:Store.put
+src/app.ts:main -calls_candidate[heuristic of 1]-> src/repo.ts:Repo.save
+src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Cache.get
+src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Store.get
+src/app.ts:main -instantiates[resolved]-> src/store.ts:Cache
+src/app.ts:main -instantiates[resolved]-> src/store.ts:Store
+src/app.ts:main.viaParam -calls[resolved]-> src/store.ts:Store.get
+src/app.ts:main.viaParam -references[resolved]-> src/store.ts:Store
+src/app.ts:pick -references[resolved]-> src/store.ts:Cache
+src/repo.ts -imports[resolved]-> src/store.ts
+src/repo.ts:Repo.find -references[resolved]-> src/store.ts:Store
+src/repo.ts:Repo.store -instantiates[resolved]-> src/store.ts:Store
+src/repo.ts:Repo.store -references[resolved]-> src/store.ts:Store
+src/repo.ts:makeAnything -instantiates[resolved]-> src/repo.ts:Repo
+src/repo.ts:makeRepo -instantiates[resolved]-> src/repo.ts:Repo
+src/repo.ts:makeRepo -references[resolved]-> src/repo.ts:Repo

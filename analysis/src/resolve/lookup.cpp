@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "imports.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -85,8 +86,25 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     return false;
 }
 
-Lookup::Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted)
-    : ws_(ws), file_(file), self_(ws.records[file]), consulted_(consulted) {}
+Lookup::Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted, std::vector<std::string>& stems)
+    : ws_(ws), file_(file), self_(ws.records[file]), consulted_(consulted), stems_(stems) {}
+
+std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
+    std::vector<std::string> out;
+    const auto& im = facts.imports;
+    for (std::uint32_t i = 0; i < im.size(); ++i) {
+        if (im.reexport[i] == 0) {
+            continue;
+        }
+        std::string line(facts.str(im.spec[i]));
+        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+            line += '\x1f';
+            line += facts.str(im.bound_names[im.first_bound[i] + k]);
+        }
+        out.push_back(std::move(line));
+    }
+    return out;
+}
 
 Sid Lookup::consult(std::string_view text) {
     const auto sid = ws_.strings.intern(text);
@@ -115,8 +133,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const auto text = self_.facts().str(refs.name[ref]);
     const auto receiver = self_.facts().str(refs.receiver[ref]);
     if (!receiver.empty()) {
-        return member(receiver, refs.receiver_is_path[ref] != 0, text, context,
-                      refs.enclosing[ref]);
+        const TypeHint hint{.via = refs.receiver_via[ref],
+                            .text = self_.facts().str(refs.receiver_type[ref])};
+        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
+                      hint);
     }
     return by_name(text, context, refs.enclosing[ref]);
 }
@@ -189,7 +209,12 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
 Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
                            RefContext context) {
     const auto sid = consult(name);
+    auto usable = [&](const FileRecord& r, std::uint32_t d) {
+        ++ws_.candidates_examined;
+        return accepts(context, r.facts().defs.kind[d]) && !member_kind(r.facts().defs.kind[d]);
+    };
     std::vector<SymRef> found;
+    bool barrel = false;
     for (const auto f : files) {
         const auto& r = rec(f);
         if (!r.live) {
@@ -197,15 +222,131 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         }
         if (const auto it = r.exports.find(sid); it != r.exports.end()) {
             for (const auto d : it->second) {
-                ++ws_.candidates_examined;
-                if (accepts(context, r.facts().defs.kind[d]) &&
-                    !member_kind(r.facts().defs.kind[d])) {
+                if (usable(r, d)) {
                     found.push_back({f, d});
                 }
             }
+        } else {
+            barrel = barrel || r.reexports;
+        }
+    }
+    if (!barrel) {
+        return Outcome::of(std::move(found), Provenance::resolved);
+    }
+    // A barrel (`export * from`): the walk is shared by every lookup of this
+    // batch; the stems of what it followed are replayed into this file's.
+    auto key = std::pair{std::vector<FileId>(files.begin(), files.end()), sid};
+    auto it = ws_.export_walks.find(key);
+    if (it == ws_.export_walks.end()) {
+        Workspace::ExportWalk walk;
+        std::vector<FileId> visited;
+        walk_exports(files, sid, name, 0, visited, walk);
+        it = ws_.export_walks.emplace(std::move(key), std::move(walk)).first;
+    }
+    const auto& walk = it->second;
+    for (const auto k : walk.missing) {
+        if (stemmed_.insert(k).second) {
+            const auto& r = rec(static_cast<FileId>(k >> 32U));
+            for (auto& s : import_stems(r.facts().str(r.facts().imports.spec[k & 0xFFFFFFFFU]))) {
+                stems_.push_back(std::move(s));
+            }
+        }
+    }
+    found.clear();
+    for (const auto ref : walk.defs) {
+        if (usable(rec(ref.file), ref.def)) {
+            found.push_back(ref);
         }
     }
     return Outcome::of(std::move(found), Provenance::resolved);
+}
+
+void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_view name,
+                          std::uint32_t depth, std::vector<FileId>& visited,
+                          Workspace::ExportWalk& out) {
+    // A chain of barrels deeper than this is a cycle the visited set missed
+    // or a pathological tree: past it the name stays unresolved, never guessed.
+    constexpr std::uint32_t max_reexport_depth = 8;
+    for (const auto f : files) {
+        if (std::ranges::find(visited, f) != visited.end()) {
+            continue;
+        }
+        visited.push_back(f);
+        const auto& r = rec(f);
+        if (!r.live) {
+            continue;
+        }
+        if (const auto it = r.exports.find(sid); it != r.exports.end()) {
+            for (const auto d : it->second) {
+                out.defs.push_back({f, d});
+            }
+            continue; // its own definition shadows anything it re-exports
+        }
+        const auto& im = r.facts().imports;
+        for (std::uint32_t i = 0; i < im.size() && depth < max_reexport_depth; ++i) {
+            if (im.reexport[i] == 0) {
+                continue;
+            }
+            bool named = im.bound_count[i] == 0; // `export * from`: every name
+            for (std::uint32_t k = 0; k < im.bound_count[i] && !named; ++k) {
+                named = r.facts().str(im.bound_names[im.first_bound[i] + k]) == name;
+            }
+            if (!named) {
+                continue;
+            }
+            const auto key = (std::uint64_t{f} << 32U) | i;
+            auto it = ws_.reexport_targets.find(key);
+            if (it == ws_.reexport_targets.end()) {
+                auto res = resolve_import({.language = r.language,
+                                           .importer = ws_.files.path(f),
+                                           .spec = r.facts().str(im.spec[i]),
+                                           .bound = {}},
+                                          ws_.files, ws_.config);
+                it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
+            }
+            if (it->second.empty()) {
+                out.missing.push_back(key);
+            }
+            const std::vector<FileId> targets = it->second; // the recursion may rehash the map
+            walk_exports(targets, sid, name, depth + 1, visited, out);
+        }
+    }
+}
+
+void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
+                      const extract::FileFacts& facts, FlatSet<Sid>& out) {
+    constexpr std::uint32_t max_reexport_depth = 8;
+    std::vector<FileId> visited;
+    const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,
+                          const extract::FileFacts& f, std::uint32_t depth) -> void {
+        const auto& im = f.imports;
+        for (std::uint32_t i = 0; i < im.size(); ++i) {
+            if (im.reexport[i] == 0) {
+                continue;
+            }
+            for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
+                out.insert(ws.strings.intern(f.str(im.bound_names[im.first_bound[i] + k])));
+            }
+            if (im.bound_count[i] != 0 || depth == max_reexport_depth) {
+                continue;
+            }
+            const auto res = resolve_import(
+                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}},
+                ws.files, ws.config);
+            for (const auto t : res.targets) {
+                const auto& target = ws.records[t];
+                if (!target.live || std::ranges::find(visited, t) != visited.end()) {
+                    continue;
+                }
+                visited.push_back(t);
+                for (const auto& [name, defs] : target.exports) {
+                    out.insert(name);
+                }
+                self(self, ws.files.path(t), target.language, target.facts(), depth + 1);
+            }
+        }
+    };
+    walk(walk, importer, language, facts, 0);
 }
 
 Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {

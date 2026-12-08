@@ -49,6 +49,35 @@ TEST(EngineCowArray, AdoptAliasesUntilWritten) {
     EXPECT_EQ(array.to_vector().size(), 5000U);
 }
 
+TEST(EngineCowArray, AdoptSegmentsAliasesEachStoredSegment) {
+    constexpr auto full = CowArray<std::uint32_t>::segment_size;
+    auto first = std::make_shared<std::vector<std::uint32_t>>(full, 1);
+    auto second = std::make_shared<std::vector<std::uint32_t>>(7, 2);
+    const std::vector<std::span<const std::uint32_t>> parts{*first, *second};
+    auto keep = std::make_shared<std::pair<decltype(first), decltype(second)>>(first, second);
+    auto array = CowArray<std::uint32_t>::adopt_segments(parts, keep);
+    EXPECT_EQ(array.size(), full + 7);
+    EXPECT_EQ(&array[0], first->data());
+    EXPECT_EQ(&array[full], second->data());
+    EXPECT_EQ(array[full + 6], 2U);
+    array.push_back(3); // appends into a clone of the last segment
+    EXPECT_EQ(second->size(), 7U);
+    EXPECT_EQ(array[full + 7], 3U);
+    EXPECT_EQ(CowArray<std::uint32_t>::adopt_segments({}, keep).size(), 0U);
+}
+
+TEST(EngineCowArray, AdoptSegmentsRefusesAShortSegmentBeforeTheLast) {
+    std::vector<std::uint32_t> a(10, 1);
+    std::vector<std::uint32_t> b(10, 2);
+    const std::vector<std::span<const std::uint32_t>> parts{a, b};
+    EXPECT_THROW(static_cast<void>(CowArray<std::uint32_t>::adopt_segments(parts, nullptr)),
+                 InvariantError);
+    std::vector<std::uint32_t> big(CowArray<std::uint32_t>::segment_size + 1, 0);
+    const std::vector<std::span<const std::uint32_t>> one{big};
+    EXPECT_THROW(static_cast<void>(CowArray<std::uint32_t>::adopt_segments(one, nullptr)),
+                 InvariantError);
+}
+
 TEST(EngineStringStore, InternsOnceAndAdoptsAZeroCopyTable) {
     StringStore store;
     const auto a = store.intern("alpha");

@@ -11,3 +11,6 @@
 !plugins/
 !daemon/
 !cli/
+!packaging/minisign.pub
+!packaging/systemd/
+!packaging/launchd/

@@ -127,6 +127,19 @@ NodeKind node_kind(extract::DefKind kind) noexcept {
     return NodeKind::variable;
 }
 
+std::optional<extract::DefKind> def_kind(NodeKind kind) noexcept {
+    for (const auto d :
+         {extract::DefKind::function, extract::DefKind::method, extract::DefKind::class_,
+          extract::DefKind::interface, extract::DefKind::module, extract::DefKind::type,
+          extract::DefKind::constant, extract::DefKind::macro, extract::DefKind::variable,
+          extract::DefKind::field, extract::DefKind::section}) {
+        if (node_kind(d) == kind) {
+            return d;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept {
     switch (context) {
     case extract::RefContext::call:
@@ -176,6 +189,10 @@ EdgeKind candidate_of(EdgeKind certain) {
 
 bool is_candidate(EdgeKind kind) noexcept {
     return to_string(kind).ends_with("_candidate");
+}
+
+bool is_call(EdgeKind kind) noexcept {
+    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate;
 }
 
 } // namespace ulsp::analysis::graph

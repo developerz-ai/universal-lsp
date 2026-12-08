@@ -1,4 +1,4 @@
-; From uyha/tree-sitter-cmake (MIT, third_party/grammars/cmake/LICENSE): queries/highlights.scm.
+; From uyha/tree-sitter-cmake (MIT, grammar-cmake in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (normal_command

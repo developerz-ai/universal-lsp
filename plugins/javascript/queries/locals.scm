@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-javascript (MIT, third_party/grammars/javascript/LICENSE).
+; From tree-sitter/tree-sitter-javascript (MIT, grammar-javascript in third_party/manifest.json).
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

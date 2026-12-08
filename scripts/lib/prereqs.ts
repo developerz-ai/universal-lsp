@@ -36,7 +36,7 @@ export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
     { bin: 'cmake', why: 'build system (≥3.24)', apt: 'cmake', required: true },
     { bin: 'ninja', why: 'generator used by every preset', apt: 'ninja-build', required: true },
     { bin: 'g++', why: 'C++20 compiler', apt: 'g++', required: true },
-    { bin: 'git', why: 'dependency fetch + change detection', apt: 'git', required: true },
+    { bin: 'git', why: 'change detection', apt: 'git', required: true },
     { bin: clangFormat, why: 'the format gate', apt: PINNED_CLANG_FORMAT, required: true },
     {
       bin: PINNED_CLANG_TIDY,

@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-julia (MIT, third_party/grammars/julia/LICENSE): queries/highlights.scm.
+; From tree-sitter/tree-sitter-julia (MIT, grammar-julia in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Identifiers

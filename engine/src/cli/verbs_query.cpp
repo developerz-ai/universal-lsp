@@ -155,9 +155,9 @@ Answer verb_path(Session& s) {
     const auto& to_spec = s.args().positional[1];
     const auto a = q.snap->row_node(one_symbol(*q.snap, from_spec));
     const auto b = q.snap->row_node(one_symbol(*q.snap, to_spec));
-    const auto path = indexer::dependency_path(*q.snap, a, b);
-    return from(render::path(*q.snap, from_spec, to_spec, path, q.out),
-                path ? Exit::ok : Exit::verdict_false);
+    const auto found = indexer::dependency_path(*q.snap, a, b, s.args().has("--allow-heuristic"));
+    return from(render::path(*q.snap, from_spec, to_spec, found, q.out),
+                found.path ? Exit::ok : Exit::verdict_false);
 }
 
 Answer verb_affected(Session& s) {

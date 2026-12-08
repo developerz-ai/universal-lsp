@@ -1,4 +1,4 @@
-; From DerekStride/tree-sitter-sql (MIT, third_party/grammars/sql/LICENSE): queries/highlights.scm.
+; From DerekStride/tree-sitter-sql (MIT, grammar-sql in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (object_reference

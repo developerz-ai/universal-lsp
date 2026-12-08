@@ -1,6 +1,7 @@
 #include "cli/session.hpp"
 
 #include "engine/cache/overlay.hpp"
+#include "engine/index/index_stats.hpp"
 
 #include <ostream>
 #include <system_error>
@@ -11,6 +12,10 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::size_t max_listed_pending = 20;
+
+std::int64_t to_int(std::size_t n) {
+    return static_cast<std::int64_t>(n);
+}
 
 } // namespace
 
@@ -81,7 +86,7 @@ indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
     return *index_;
 }
 
-indexer::WorkspaceIndex& Session::open_for_query() {
+void Session::open_checkpoint() {
     std::error_code ec;
     const bool own = fs::exists(cache_dir_ / cache::index_file, ec);
     if (!own && !cache::default_base_dir(root_, env_.cache)) {
@@ -96,6 +101,17 @@ indexer::WorkspaceIndex& Session::open_for_query() {
                               (load.discarded.empty() ? "" : ": " + load.discarded),
                           "run `ulsp init " + root_.string() + "` to rebuild it");
     }
+}
+
+indexer::WorkspaceIndex& Session::open_warm() {
+    open_checkpoint();
+    index_->load_answers();
+    return *index_;
+}
+
+indexer::WorkspaceIndex& Session::open_for_query() {
+    open_checkpoint();
+    const auto& load = index_->load_report();
     index_->prefetch_answers(); // decodes while reconcile walks the disk
     index_->reconcile();
     index_->load_answers();
@@ -107,7 +123,7 @@ indexer::WorkspaceIndex& Session::open_for_query() {
     return *index_;
 }
 
-void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts) {
+void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool stats) {
     const auto& status = snap.status();
     pending_ = status.pending.size();
     const auto obj = doc_.object();
@@ -124,6 +140,32 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts) {
     if (counts) {
         doc_.set(obj, "files", doc_.integer(static_cast<std::int64_t>(snap.files().size())));
         doc_.set(obj, "symbols", doc_.integer(static_cast<std::int64_t>(snap.symbol_count())));
+    }
+    if (stats) {
+        const auto st = indexer::index_stats(snap);
+        doc_.set(obj, "edges", doc_.integer(to_int(st.edges)));
+        doc_.set(obj, "parse_errors", doc_.integer(to_int(st.parse_errors)));
+        doc_.set(obj, "unparsed", doc_.integer(to_int(st.unparsed)));
+        doc_.set(obj, "failed", doc_.integer(to_int(st.failed)));
+        const auto languages = doc_.object();
+        for (const auto& [id, l] : st.languages) {
+            const auto lang = doc_.object();
+            doc_.set(lang, "files", doc_.integer(to_int(l.files)));
+            doc_.set(lang, "symbols", doc_.integer(to_int(l.symbols)));
+            doc_.set(lang, "parse_errors", doc_.integer(to_int(l.parse_errors)));
+            doc_.set(lang, "unparsed", doc_.integer(to_int(l.unparsed)));
+            doc_.set(lang, "failed", doc_.integer(to_int(l.failed)));
+            doc_.set(languages, id, lang);
+        }
+        doc_.set(obj, "languages", languages);
+        const auto failures = doc_.array();
+        for (const auto& f : st.failures) {
+            const auto item = doc_.object();
+            doc_.set(item, "path", doc_.string(f.path));
+            doc_.set(item, "reason", doc_.string(f.reason));
+            doc_.push(failures, item);
+        }
+        doc_.set(obj, "failures", failures);
     }
     if (index_) {
         const auto ms = [](std::chrono::nanoseconds d) {

@@ -1,15 +1,17 @@
 // Indexer macro bench (docs/engine/performance.md): runs the `ulsp` CLI
-// against a corpus and prints the table the performance doc records.
+// against a corpus and reports the metrics the performance doc records.
 //
-//   bun run bench/index_bench.ts <corpus> --ulsp build/prof/ulsp \
-//       [--settle-bench build/prof/tests/engine/index/engine_settle_bench] \
-//       [--edit <file relative to the corpus>] [--query <name>] [--runs 5] [--json]
+//   bun run bench/index_bench.ts <corpus> --ulsp build/perf/ulsp \
+//       [--settle-bench build/perf/tests/engine/index/engine_settle_bench] \
+//       [--edit <file relative to the corpus>] [--query <name>] [--runs 5] \
+//       [--name <corpus name>] [--json <out.json>]
 //
 // The corpus is never written: its tracked files (or the whole tree, when it
 // is not a git checkout) are copied into a scratch directory, the cache lives
 // in a scratch XDG_CACHE_HOME, and every verb runs with --no-marker. Times are
-// wall clock; RSS is the peak resident set (`/usr/bin/time -f %M`). Macro
-// numbers are a nightly trend, never a PR gate (runner noise).
+// wall clock, spawn included; RSS is the peak resident set (`/usr/bin/time -f %M`). Macro
+// numbers are a nightly trend, never a PR gate (runner noise); the JSON is
+// what `scripts/perf/gate.ts` compares with bench/baselines/<name>.json.
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -21,17 +23,22 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 
 type Args = {
   corpus: string;
+  name: string;
   ulsp: string;
   settleBench?: string;
   edit?: string;
   query: string;
   runs: number;
-  json: boolean;
+  json?: string;
 };
+
+const USAGE =
+  'usage: index_bench.ts <corpus> --ulsp <binary> [--settle-bench <binary>] [--edit <file>] ' +
+  '[--query <name>] [--runs N] [--name <corpus name>] [--json <out.json>]';
 
 function parse(argv: string[]): Args {
   const value = (flag: string) => {
@@ -47,23 +54,21 @@ function parse(argv: string[]): Args {
   const edit = value('--edit');
   const query = value('--query') ?? 'main';
   const runs = Number(value('--runs') ?? '5');
-  const json = argv.includes('--json');
-  const positional = argv.filter((a) => a !== '--json');
-  if (positional.length !== 1 || !ulsp) {
-    throw new Error(
-      'usage: index_bench.ts <corpus> --ulsp <binary> [--settle-bench <binary>] [--edit <file>] [--query <name>] [--runs N] [--json]',
-    );
-  }
+  const name = value('--name');
+  const json = value('--json');
+  if (argv.length !== 1 || !ulsp) throw new Error(USAGE);
   if (!Number.isInteger(runs) || runs < 1)
     throw new Error(`--runs ${runs}: pass a positive integer`);
+  const corpus = resolve(argv[0]);
   return {
-    corpus: resolve(positional[0]),
+    corpus,
+    name: name ?? basename(corpus),
     ulsp: resolve(ulsp),
     settleBench: settleBench && resolve(settleBench),
     edit,
     query,
     runs,
-    json,
+    json: json && resolve(json),
   };
 }
 
@@ -82,10 +87,11 @@ function run(cmd: string[], env: Record<string, string>): Run {
   const wall = (performance.now() - start) / 1000;
   if (r.error) throw r.error;
   const line = (r.stderr ?? '').split('\n').find((l) => l.startsWith('__BENCH__'));
-  const [, secs, rss] = line ? line.split(' ') : ['', String(wall), '0'];
+  // Wall clock from here: /usr/bin/time's %e has a 10 ms resolution.
+  const rss = line ? line.split(' ')[2] : '0';
   // Exit 1 is a verdict (no match), not a failure; anything above is.
   if ((r.status ?? 4) > 1) throw new Error(`${cmd.join(' ')} exited ${r.status}: ${r.stderr}`);
-  return { seconds: Number(secs), rssKb: Number(rss), stdout: r.stdout ?? '' };
+  return { seconds: wall, rssKb: Number(rss), stdout: r.stdout ?? '' };
 }
 
 function median(xs: number[]): number {
@@ -119,73 +125,84 @@ function duBytes(dir: string): number {
   return Number((r.stdout ?? '0').split('\t')[0]);
 }
 
+/** The metric names bench/baselines/*.json pin (scripts/perf/gate.ts). */
+export type Metrics = Record<string, number>;
+
+const mb = (kb: number) => Math.round(kb / 102.4) / 10;
+const mbOfBytes = (bytes: number) => Math.round(bytes / 1e4) / 100;
+const msOf = (s: number) => Math.round(s * 1e4) / 10;
+
+/** The settle bench's `json {...}` line. */
+function settleMetrics(stdout: string): Metrics {
+  const line = stdout.split('\n').find((l) => l.startsWith('json '));
+  if (!line) throw new Error(`engine_settle_bench printed no json line:\n${stdout}`);
+  return JSON.parse(line.slice(5)) as Metrics;
+}
+
+function measure(args: Args, corpus: string, env: Record<string, string>, xdg: string) {
+  const ulsp = (...rest: string[]) => [args.ulsp, ...rest];
+  const metrics: Metrics = {};
+  const source = duBytes(corpus);
+  metrics.source_mb = mbOfBytes(source);
+
+  const init = run(ulsp('init', corpus, '--no-marker'), env);
+  metrics.cold_init_ms = msOf(init.seconds);
+  metrics.cold_init_rss_mb = mb(init.rssKb);
+  const cache = duBytes(xdg);
+  metrics.cache_mb = mbOfBytes(cache);
+  metrics.cache_ratio = Math.round((cache / source) * 1000) / 1000;
+
+  const noop = Array.from({ length: args.runs }, () =>
+    run(ulsp('sync', corpus, '--no-marker'), env),
+  );
+  metrics.noop_sync_ms = msOf(median(noop.map((r) => r.seconds)));
+
+  for (const verb of ['search', 'symbol', 'relations', 'impact']) {
+    const rs = Array.from({ length: args.runs }, () =>
+      run(ulsp(verb, args.query, '--root', corpus), env),
+    );
+    metrics[`warm_${verb}_ms`] = msOf(median(rs.map((r) => r.seconds)));
+    metrics[`warm_${verb}_rss_mb`] = mb(Math.max(...rs.map((r) => r.rssKb)));
+  }
+
+  if (args.edit) {
+    const file = join(corpus, args.edit);
+    const original = readFileSync(file, 'utf8');
+    const before = duBytes(xdg);
+    const syncs: Run[] = [];
+    for (let i = 0; i < Math.max(3, Math.min(args.runs, 5)); i++) {
+      writeFileSync(file, `${original}\n// bench edit ${i}\n`);
+      syncs.push(run(ulsp('sync', corpus, '--no-marker'), env));
+    }
+    writeFileSync(file, original);
+    run(ulsp('sync', corpus, '--no-marker'), env);
+    metrics.edit_sync_ms = msOf(median(syncs.map((r) => r.seconds)));
+    metrics.edit_sync_rss_mb = mb(Math.max(...syncs.map((r) => r.rssKb)));
+    metrics.cache_after_edits_mb = mbOfBytes(duBytes(xdg));
+    metrics.cache_growth_mb = mbOfBytes(duBytes(xdg) - before);
+    if (args.settleBench) {
+      const s = run([args.settleBench, corpus, args.edit, '40'], env);
+      Object.assign(metrics, settleMetrics(s.stdout));
+    }
+  }
+  return metrics;
+}
+
 function main() {
   const args = parse(process.argv.slice(2));
   const scratch = mkdtempSync(join(tmpdir(), 'ulsp-bench-'));
   const corpus = join(scratch, 'corpus');
-  const env = { XDG_CACHE_HOME: join(scratch, 'xdg') };
+  const xdg = join(scratch, 'xdg');
   try {
     copyCorpus(args.corpus, corpus);
-    const ulsp = (...rest: string[]) => [args.ulsp, ...rest];
-    const rows: { metric: string; value: string; target: string }[] = [];
-    const row = (metric: string, value: string, target = '') =>
-      rows.push({ metric, value, target });
-
-    const init = run(ulsp('init', corpus, '--no-marker'), env);
-    row(
-      'cold init',
-      `${init.seconds.toFixed(2)} s, ${(init.rssKb / 1024).toFixed(0)} MB RSS`,
-      '1M LOC ≤ 8 s',
-    );
-    row('cache size', `${(duBytes(join(scratch, 'xdg')) / 1e6).toFixed(0)} MB`, '≤ 0.5× source');
-
-    const noop = Array.from({ length: args.runs }, () =>
-      run(ulsp('sync', corpus, '--no-marker'), env),
-    );
-    row('no-op sync', `${(median(noop.map((r) => r.seconds)) * 1000).toFixed(0)} ms`, '≤ 200 ms');
-
-    for (const verb of ['search', 'symbol', 'relations', 'impact']) {
-      const rs = Array.from({ length: args.runs }, () =>
-        run(ulsp(verb, args.query, '--root', corpus), env),
-      );
-      row(
-        `warm CLI \`${verb}\``,
-        `${(median(rs.map((r) => r.seconds)) * 1000).toFixed(0)} ms, ${(Math.max(...rs.map((r) => r.rssKb)) / 1024).toFixed(0)} MB RSS`,
-        '≤ 250 ms',
-      );
-    }
-
-    if (args.edit) {
-      const file = join(corpus, args.edit);
-      const original = readFileSync(file, 'utf8');
-      const syncs: Run[] = [];
-      for (let i = 0; i < Math.max(3, Math.min(args.runs, 5)); i++) {
-        writeFileSync(file, `${original}\n// bench edit ${i}\n`);
-        syncs.push(run(ulsp('sync', corpus, '--no-marker'), env));
-      }
-      writeFileSync(file, original);
-      run(ulsp('sync', corpus, '--no-marker'), env);
-      row(
-        'CLI sync after a 1-file edit',
-        `${median(syncs.map((r) => r.seconds)).toFixed(2)} s, ${(Math.max(...syncs.map((r) => r.rssKb)) / 1024).toFixed(0)} MB RSS`,
-      );
-      if (args.settleBench) {
-        const s = run([args.settleBench, corpus, args.edit, '40'], env);
-        for (const line of s.stdout.trim().split('\n'))
-          row('in-process (engine_settle_bench)', line);
-      }
-    }
-
-    if (args.json) {
-      console.log(JSON.stringify({ corpus: args.corpus, rows }, null, 2));
-      return;
-    }
-    console.log(`corpus: ${args.corpus}\n`);
-    console.log('| metric | value | target |\n| --- | --- | --- |');
-    for (const r of rows) console.log(`| ${r.metric} | ${r.value} | ${r.target} |`);
+    const metrics = measure(args, corpus, { XDG_CACHE_HOME: xdg }, xdg);
+    const result = { corpus: args.name, query: args.query, edit: args.edit ?? null, metrics };
+    if (args.json) writeFileSync(args.json, `${JSON.stringify(result, null, 2)}\n`);
+    console.log(`corpus: ${args.name}\n\n| metric | value |\n| --- | --- |`);
+    for (const [k, v] of Object.entries(metrics)) console.log(`| ${k} | ${v} |`);
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
 }
 
-main();
+if (import.meta.main) main();

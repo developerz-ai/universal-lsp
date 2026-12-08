@@ -3,6 +3,8 @@
  * The script catalog. CLAUDE.md points here rather than listing every command;
  * help.test.ts fails when a bin/ command is missing from it.
  */
+import { COMMANDS as QA } from './qa/main.ts';
+
 export const CATALOG: Array<[string, string]> = [
   ['bin/setup', 'prerequisites → configure build/dev (clangd reads its compile database)'],
   [
@@ -25,6 +27,10 @@ export const CATALOG: Array<[string, string]> = [
   ],
   ['bin/dev build-times [N] --trace', 'clang -ftime-trace rebuild: which headers cost the most'],
   ['bin/dev clean [preset|--all]', 'delete build/<preset> (default dev), or all of build/'],
+  [
+    'bin/dev deps [--offline-check]',
+    'prefetch pinned deps into the CPM cache / prove it is enough',
+  ],
   ['bin/dev doctor', 'one row per thing that can drift'],
   ['bin/dev doctor --fix', 'also quarantine stale agent worktrees (clean + merged only)'],
   ['bin/dev help', 'this list'],
@@ -35,7 +41,6 @@ export const CATALOG: Array<[string, string]> = [
   ['bin/fmt', 'clang-format --write over tracked C/C++ sources'],
   ['bun run scripts/lint/index.ts', 'repo guards only'],
   ['bun test scripts/', "the guards' own tests + the change detector's"],
-  ['bun run scripts/vendor/sync.ts', 'fetch third_party/ at its pins (dev-time; --pin to bump)'],
   [
     'bun run scripts/fixtures/gitignore-golden.ts',
     'regenerate gitignore golden expectations with real git (dev-time)',
@@ -49,6 +54,8 @@ export const CATALOG: Array<[string, string]> = [
     'bun run scripts/repo-settings.ts --check',
     'diff the live GitHub repo settings against docs/engine/releasing.md (read-only)',
   ],
+  // Dev-time QA on real repositories (docs/engine/qa.md) — never part of the gate.
+  ...QA.map(([cmd, what]): [string, string] => [`bin/qa ${cmd}`, what]),
 ];
 
 if (import.meta.main) {

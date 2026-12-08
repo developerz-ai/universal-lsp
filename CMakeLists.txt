@@ -36,7 +36,7 @@ include(BuildSpeed)
 include(ReleaseStatic)
 include(CompilerWarnings)
 include(Sanitizers)
-include(Vendored)
+include(ThirdParty)
 
 add_subdirectory(graph-lite)
 add_subdirectory(engine)

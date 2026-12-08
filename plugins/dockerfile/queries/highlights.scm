@@ -1,4 +1,4 @@
-; From camdencheek/tree-sitter-dockerfile (MIT, third_party/grammars/dockerfile/LICENSE): queries/highlights.scm.
+; From camdencheek/tree-sitter-dockerfile (MIT, grammar-dockerfile in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

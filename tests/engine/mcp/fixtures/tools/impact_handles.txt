@@ -1,0 +1,22 @@
+status: ok
+summary: 1 changed → 2 dependents in 3 files, 1 tests
+index: epoch 1 · pending 0 files
+
+changed (1):
+- function open_store (pkg/store.py:6) #698d88
+
+risk: low (fan-in 1, public API no, tests 1)
+
+tests (1):
+- tests/test_service.py
+
+files (3):
+- pkg/service.py
+- pkg/store.py
+- tests/test_service.py
+
+dependents (2 certain, 0 candidate; depth ≤ 5):
+  1 calls  function serve (pkg/service.py:4) #8491ac
+  2 calls  function test_serve (tests/test_service.py:4) #3059fb
+
+next: run the tests listed above

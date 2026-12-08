@@ -1,0 +1,267 @@
+// The registry and its hosts in-process (ADR 0015): lazy creation, demand
+// indexing on a cold repo, eviction under the budget and warm reload, the
+// grace period, workspace isolation, and the single-writer election between
+// hosts of one cache directory.
+#include "../core/temp_dir.hpp"
+#include "engine/index/queries.hpp"
+#include "engine/session/cache_writer.hpp"
+#include "engine/session/workspace_registry.hpp"
+#include "engine/watch/null_watcher.hpp"
+#include "repo_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <functional>
+#include <future>
+#include <thread>
+#include <vector>
+
+namespace {
+
+using namespace ulsp;
+using namespace std::chrono_literals;
+namespace fs = std::filesystem;
+using session::HostState;
+
+constexpr auto deadline = 60s;
+
+class RegistryTest : public testing::Test {
+protected:
+    fs::path repo(const std::string& name) const { return scratch_.path() / name; }
+
+    session::RegistryOptions options() {
+        session::RegistryOptions o;
+        o.host.registry = &analysis::parse::LanguageRegistry::builtin();
+        o.host.clock = &clock_;
+        o.host.cache_env.xdg_cache_home = (scratch_.path() / "cache").string();
+        o.host.watcher = [](const fs::path&) { return std::make_unique<watch::NullWatcher>(); };
+        o.host.threads = 2;
+        o.host.tick = 5ms;
+        o.host.first_chunk = 16;
+        o.host.integrate_all_below = 8;
+        return o;
+    }
+
+    static bool finds(const indexer::IndexSnapshot& snap, const std::string& name) {
+        return !indexer::resolve_symbol(snap, name).empty();
+    }
+
+    core::FakeClock clock_;
+    test::TempDir scratch_;
+};
+
+TEST_F(RegistryTest, AColdRepoAnswersFromDemandBeforeItIsFullyIndexedThenSettles) {
+    test::make_chain_repo(repo("a"), "alpha", 400);
+    session::WorkspaceRegistry registry(options());
+    const session::Lease lease = registry.acquire(repo("a"));
+    auto& host = lease.host();
+    EXPECT_EQ(host.state(), HostState::cold); // nothing read until a request
+
+    const auto first = host.prepare({{}, "alphaFn250"}, {}, deadline);
+    ASSERT_TRUE(first.snapshot);
+    EXPECT_FALSE(first.timed_out);
+    EXPECT_TRUE(finds(*first.snapshot, "alphaFn250"));
+    EXPECT_TRUE(finds(*first.snapshot, "alphaFn249")) << "its import is integrated too";
+    EXPECT_GT(first.snapshot->status().pending.size(), 0U) << "answered before the full index";
+    EXPECT_LT(first.snapshot->files().size(), 400U);
+
+    const auto settled = host.settle({}, deadline);
+    ASSERT_FALSE(settled.timed_out);
+    EXPECT_EQ(settled.snapshot->status().pending.size(), 0U);
+    EXPECT_EQ(settled.snapshot->files().size(), 401U); // + package.json
+    EXPECT_EQ(host.state(), HostState::warm);
+    EXPECT_EQ(host.status().role, session::CacheRole::writer);
+}
+
+TEST_F(RegistryTest, WorkspacesAreKeyedByRealpathAndCreatedLazily) {
+    test::make_chain_repo(repo("a"), "alpha", 3);
+    fs::create_directory_symlink(repo("a"), repo("link"));
+    session::WorkspaceRegistry registry(options());
+    EXPECT_TRUE(registry.hosts().empty());
+    const session::Lease one = registry.acquire(repo("a"));
+    const session::Lease two = registry.acquire(repo("link"));
+    EXPECT_EQ(&one.host(), &two.host());
+    EXPECT_EQ(registry.hosts().size(), 1U);
+    EXPECT_EQ(registry.sessions(), 2U);
+    EXPECT_THROW(registry.acquire(repo("missing")), core::ConfigError);
+}
+
+TEST_F(RegistryTest, OverBudgetTheLeastRecentlyUsedEvictsAndReloadsWarmFromTheCache) {
+    test::make_chain_repo(repo("a"), "alpha", 60);
+    test::make_chain_repo(repo("b"), "beta", 60);
+    auto o = options();
+    std::uint64_t one_workspace = 0;
+    {
+        session::WorkspaceRegistry registry(o); // builds both caches
+        const session::Lease a = registry.acquire(repo("a"));
+        const session::Lease b = registry.acquire(repo("b"));
+        ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
+        ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
+        one_workspace = std::max(a.host().memory_bytes(), b.host().memory_bytes());
+        ASSERT_GT(one_workspace, 0U);
+    }
+    o.memory_budget = one_workspace + 1; // room for one
+    session::WorkspaceRegistry tight(o);
+    const session::Lease ta = tight.acquire(repo("a"));
+    const session::Lease tb = tight.acquire(repo("b"));
+    ASSERT_TRUE(ta.host().prepare({}, {}, deadline).snapshot);
+    clock_.advance(1s);
+    ASSERT_TRUE(tb.host().prepare({}, {}, deadline).snapshot);
+    EXPECT_EQ(tight.tick(true), 1U);
+    EXPECT_EQ(ta.host().state(), HostState::evicted) << "the least recently used goes";
+    EXPECT_EQ(ta.host().memory_bytes(), 0U);
+    EXPECT_TRUE(tb.host().loaded());
+
+    const auto start = std::chrono::steady_clock::now();
+    const auto reloaded = ta.host().prepare({{}, "alphaFn59"}, {}, deadline);
+    const auto took = std::chrono::steady_clock::now() - start;
+    ASSERT_TRUE(reloaded.snapshot);
+    EXPECT_TRUE(finds(*reloaded.snapshot, "alphaFn59"));
+    EXPECT_EQ(reloaded.snapshot->status().pending.size(), 0U) << "warm: nothing to re-index";
+    EXPECT_EQ(ta.host().state(), HostState::warm);
+    RecordProperty(
+        "reload_ms",
+        std::to_string(std::chrono::duration_cast<std::chrono::milliseconds>(took).count()));
+}
+
+TEST_F(RegistryTest, AWorkspaceWithNoSessionIsEvictedAfterTheGracePeriod) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    auto o = options();
+    o.grace = 10min;
+    session::WorkspaceRegistry registry(o);
+    std::shared_ptr<session::WorkspaceHost> host;
+    {
+        const session::Lease lease = registry.acquire(repo("a"));
+        ASSERT_TRUE(lease.host().settle({}, deadline).snapshot);
+        host = registry.find(repo("a"));
+    }
+    EXPECT_EQ(registry.tick(true), 0U);
+    clock_.advance(9min);
+    EXPECT_EQ(registry.tick(true), 0U);
+    EXPECT_FALSE(registry.idle());
+    clock_.advance(2min);
+    EXPECT_EQ(registry.tick(true), 1U);
+    EXPECT_EQ(host->state(), HostState::evicted);
+    EXPECT_TRUE(registry.idle());
+    EXPECT_EQ(registry.hosts().size(), 1U) << "evicted, still listed by status";
+}
+
+#if defined(__linux__)
+std::size_t live_threads() {
+    std::size_t n = 0;
+    for (const auto& entry : fs::directory_iterator("/proc/self/task")) {
+        (void)entry;
+        ++n;
+    }
+    return n;
+}
+
+TEST_F(RegistryTest, AWorkspaceHoldsThreadsOnlyWhileLoaded) {
+    test::make_chain_repo(repo("a"), "alpha", 5);
+    std::thread([] {}).join(); // a sanitizer runtime's own thread, if any, starts now
+    // The kernel lists an exiting thread a moment past its join, so `before` may
+    // still count the one just joined: "no thread added" is `<=`, never `==`.
+    const std::size_t before = live_threads();
+    session::WorkspaceRegistry registry(options());
+    {
+        const session::Lease lease = registry.acquire(repo("a"));
+        EXPECT_LE(live_threads(), before) << "cold: nothing runs until a request";
+        ASSERT_TRUE(lease.host().settle({}, deadline).snapshot);
+        EXPECT_GT(live_threads(), before) << "loaded: the host thread and its pool";
+    }
+    clock_.advance(registry.options().grace + 1s);
+    EXPECT_EQ(registry.tick(true), 1U);
+    EXPECT_TRUE(registry.idle());
+    EXPECT_TRUE(test::wait_until([&] { return live_threads() <= before; }))
+        << "evicted: host thread and pool joined; " << live_threads() << " vs " << before;
+
+    const session::Lease again = registry.acquire(repo("a"));
+    ASSERT_TRUE(again.host().settle({}, deadline).snapshot) << "a request restarts it";
+    EXPECT_GT(live_threads(), before);
+}
+#endif
+
+TEST_F(RegistryTest, OneWriterPerCacheDirectoryReadersReloadAndTakeOver) {
+    test::make_chain_repo(repo("a"), "alpha", 30);
+    auto writer_registry = std::make_unique<session::WorkspaceRegistry>(options());
+    session::WorkspaceRegistry reader_registry(options());
+    auto writer_lease = std::make_unique<session::Lease>(writer_registry->acquire(repo("a")));
+    const session::Lease reader = reader_registry.acquire(repo("a"));
+    ASSERT_TRUE(writer_lease->host().prepare({}, {}, deadline).snapshot);
+    ASSERT_TRUE(reader.host().prepare({}, {}, deadline).snapshot);
+    EXPECT_EQ(writer_lease->host().status().role, session::CacheRole::writer);
+    EXPECT_EQ(reader.host().status().role, session::CacheRole::reader);
+
+    // The writer completes and checkpoints; the reader notices and reloads.
+    ASSERT_FALSE(writer_lease->host().settle({}, deadline).timed_out);
+    ASSERT_TRUE(test::wait_until([&] { return reader.host().status().reloads > 0; }));
+    EXPECT_TRUE(test::wait_until([&] { return reader.host().status().files_pending == 0; }));
+
+    // The writer leaves; the reader takes the lock, re-walks and writes from now on.
+    test::write_file(repo("a") / "src/new.ts",
+                     "export function freshOne(): number { return 1; }\n");
+    writer_lease.reset();
+    writer_registry.reset();
+    ASSERT_TRUE(test::wait_until(
+        [&] { return reader.host().status().role == session::CacheRole::writer; }));
+    const auto settled = reader.host().settle({}, deadline);
+    EXPECT_TRUE(finds(*settled.snapshot, "freshOne"));
+}
+
+/// Debug and sanitizer builds time nothing meaningful; the release lane does.
+bool timing_meaningful() {
+#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+    return true;
+#else
+    return std::getenv("ULSP_TIMING_TESTS") != nullptr;
+#endif
+}
+
+std::chrono::nanoseconds p99(std::vector<std::chrono::nanoseconds> samples) {
+    std::ranges::sort(samples);
+    return samples[samples.size() * 99 / 100];
+}
+
+TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
+    test::make_chain_repo(repo("b"), "beta", 200);
+    test::make_chain_repo(repo("a"), "alpha", 3000);
+    std::string huge = "export const table = [\n";
+    for (int i = 0; i < 200000; ++i) {
+        huge += "  " + std::to_string(i) + ",\n";
+    }
+    test::write_file(repo("a") / "src/generated.ts", huge + "];\n");
+    auto o = options();
+    o.host.threads = 0; // every core: the pathological one takes all it can
+    session::WorkspaceRegistry registry(o);
+    const session::Lease b = registry.acquire(repo("b"));
+    ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
+    // At least 300 queries; under load, for as long as the storm lasts.
+    const auto measure = [&](const std::function<bool()>& more) {
+        std::vector<std::chrono::nanoseconds> samples;
+        for (int i = 0; i < 300 || more(); ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            const auto answer =
+                b.host().prepare({{}, "betaFn" + std::to_string(i % 200)}, {}, deadline);
+            (void)indexer::search(*answer.snapshot, "betaFn" + std::to_string(i % 200), 10);
+            samples.push_back(std::chrono::steady_clock::now() - start);
+        }
+        return p99(samples);
+    };
+    const auto baseline = measure([] { return false; });
+    const session::Lease a = registry.acquire(repo("a"));
+    auto storm = std::async(std::launch::async, [&] { return a.host().settle({}, deadline); });
+    const auto loaded = measure(
+        [&] { return storm.wait_for(std::chrono::seconds{0}) != std::future_status::ready; });
+    EXPECT_FALSE(storm.get().timed_out);
+    RecordProperty("storm_files", std::to_string(a.host().status().files_done));
+    RecordProperty("baseline_p99_us", std::to_string(baseline.count() / 1000));
+    RecordProperty("loaded_p99_us", std::to_string(loaded.count() / 1000));
+    if (timing_meaningful()) {
+        EXPECT_LE(loaded.count(), baseline.count() * 110 / 100)
+            << "baseline " << baseline.count() << "ns, under load " << loaded.count() << "ns";
+    }
+}
+
+} // namespace

@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-svelte (MIT, third_party/grammars/svelte/LICENSE):
+; From tree-sitter-grammars/tree-sitter-svelte (MIT, grammar-svelte in third_party/manifest.json):
 ; queries/injections.scm, rewritten so that one block is injected once (upstream
 ; injects JavaScript into every raw_text, TypeScript on top of it). Injected
 ; regions are analysed by the injected language's plugin; a `lang` no plugin

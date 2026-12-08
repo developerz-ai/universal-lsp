@@ -111,6 +111,12 @@ describe('preset-schema', () => {
     fx.dispose();
   });
 
+  it('skips upstream preset files fetched under third_party/', async () => {
+    const fx = await fixture({ 'third_party/cpm/mimalloc/x/CMakePresets.json': preset(6, 24) });
+    expect(await run(fx.root)).toEqual([]);
+    fx.dispose();
+  });
+
   it('flags an unknown schema version instead of guessing its CMake', async () => {
     const fx = await fixture({ 'CMakePresets.json': preset(99, 24) });
     const findings = await run(fx.root);

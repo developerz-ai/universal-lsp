@@ -5,8 +5,9 @@
 #
 # One recipe for both: the release tarballs (release.yml) and the GHCR image
 # (images.yml) ship the same bytes. musl + a fully static link, so the binary
-# runs on any distro and in `scratch`. The build reads nothing from the network
-# after the toolchain install: every dependency is vendored under third_party/.
+# runs on any distro and in `scratch`. Third-party sources are fetched at
+# configure time, pinned by sha256 in third_party/manifest.json, into the CPM cache
+# mount below; the binary itself never touches the network.
 #
 # Every COPY source below is an input to the image's build hash
 # (scripts/release/build-hash.ts reads this file), so list directories, never `.`.
@@ -31,10 +32,13 @@ COPY analysis analysis
 COPY plugins plugins
 COPY daemon daemon
 COPY cli cli
+# The release signing public key, compiled into `ulsp self-update` (engine/CMakeLists.txt).
+COPY packaging/minisign.pub packaging/minisign.pub
+# The service units `ulsp service install` writes, compiled in (engine/CMakeLists.txt).
+COPY packaging/systemd packaging/systemd
+COPY packaging/launchd packaging/launchd
 
-# CPM/FetchContent sources are cached across builds. The release configuration
-# fetches nothing today (tests are off, everything else is vendored); the mount
-# keeps it that way cheaply if a build-time dependency is ever added.
+# The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds.
 RUN --mount=type=cache,target=/root/.cache/CPM \
     CPM_SOURCE_CACHE=/root/.cache/CPM cmake --preset release-static \
  && cmake --build --preset release-static
@@ -43,6 +47,7 @@ RUN --mount=type=cache,target=/root/.cache/CPM \
 # ulsp.debug beside it. Then prove the stripped binary still runs and is static.
 RUN mkdir /out \
  && cp build/release-static/ulsp /out/ulsp \
+ && cp -r build/release-static/licenses /out/licenses \
  && objcopy --only-keep-debug /out/ulsp /out/ulsp.debug \
  && strip --strip-all /out/ulsp \
  && objcopy --add-gnu-debuglink=/out/ulsp.debug /out/ulsp \
@@ -51,9 +56,11 @@ RUN mkdir /out \
       echo "error: /out/ulsp is dynamically linked; the release binary must be static" >&2; exit 1; \
     fi
 
-# `--target artifact -o <dir>`: the binary and its symbols, for the tarballs.
+# `--target artifact -o <dir>`: the binary, its symbols and the third-party
+# license notices it must ship with, for the tarballs.
 FROM scratch AS artifact
 COPY --from=build /out/ulsp /out/ulsp.debug /
+COPY --from=build /out/licenses /licenses
 
 FROM scratch
 COPY --from=build /out/ulsp /ulsp

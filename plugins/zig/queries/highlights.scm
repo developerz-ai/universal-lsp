@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-zig (MIT, third_party/grammars/zig/LICENSE): queries/highlights.scm.
+; From tree-sitter-grammars/tree-sitter-zig (MIT, grammar-zig in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Variables

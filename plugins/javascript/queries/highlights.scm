@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-javascript (MIT, third_party/grammars/javascript/LICENSE): javascript/queries/highlights.scm, javascript/queries/highlights-jsx.scm, javascript/queries/highlights-params.scm.
+; From tree-sitter/tree-sitter-javascript (MIT, grammar-javascript in third_party/manifest.json): javascript/queries/highlights.scm, javascript/queries/highlights-jsx.scm, javascript/queries/highlights-params.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Variables

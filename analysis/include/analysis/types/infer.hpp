@@ -1,0 +1,133 @@
+// Tier 3 for one file: constraints generated from a tree by the language's
+// type rules, solved, and kept as typed sites — byte spans with a type and
+// the constraints that explain it. What hover, inlay hints and receiver
+// typing (annotate.hpp) read.
+#ifndef ULSP_ANALYSIS_TYPES_INFER_HPP
+#define ULSP_ANALYSIS_TYPES_INFER_HPP
+
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/types/rules.hpp"
+#include "analysis/types/solver.hpp"
+
+#include <tree_sitter/api.h>
+
+#include <memory>
+#include <optional>
+#include <span>
+#include <stop_token>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::types {
+
+enum class SiteKind : std::uint8_t {
+    /// A name, declared or used: its type.
+    name,
+    /// `x.m`, the span of `m`: the member's type.
+    member,
+    /// `x.m`, the span of `m`: the type of `x`.
+    receiver,
+    /// A definition's name: a function's return type, a field's or
+    /// variable's type.
+    def_type,
+    /// A name declared without an annotation: where an inlay hint goes.
+    declared,
+};
+
+struct Site {
+    extract::Span span;
+    SiteKind kind = SiteKind::name;
+    /// The site's variable or term as generated: what `explain` starts from.
+    TermId origin = 0;
+    /// The solved type.
+    TermId type = 0;
+};
+
+struct InferOptions {
+    std::uint64_t budget = kDefaultBudget;
+    std::stop_token stop;
+};
+
+/// One step of a type's explanation.
+struct Reason {
+    Provenance where;
+    /// The constraint's other side, rendered: what was equated or read.
+    std::string detail;
+};
+
+/// A hover's answer.
+struct TypeAt {
+    extract::Span span;
+    std::string type;
+    std::vector<Reason> why;
+};
+
+/// An inlay hint: `: <type>` after the name ending at `offset`.
+struct TypeHint {
+    std::uint32_t offset = 0;
+    std::string label;
+};
+
+class FileTypes {
+public:
+    FileTypes(const TypeRules& rules, std::uint64_t budget);
+    FileTypes(const FileTypes&) = delete;
+    FileTypes& operator=(const FileTypes&) = delete;
+    FileTypes(FileTypes&&) = delete;
+    FileTypes& operator=(FileTypes&&) = delete;
+    ~FileTypes() = default;
+
+    const TypeRules& rules() const noexcept { return rules_; }
+
+    /// The budget ran out (or the job was cancelled): every type is unknown.
+    bool exhausted() const noexcept { return solver_.exhausted() || cancelled_; }
+
+    /// Sites in span order (begin asc, then end desc).
+    std::span<const Site> sites() const noexcept { return sites_; }
+
+    /// Nothing is known: unknown, or a variable nothing constrained.
+    bool known(TermId type) const;
+    /// `type` spelled the way the language's hovers spell it.
+    std::string render(TermId type) const;
+    /// The nominal name a receiver of `type` has ("Store" for
+    /// `Store | undefined`), or empty.
+    std::string_view nominal_name(TermId type) const;
+    /// The callee of an external type, or empty.
+    std::string_view external_callee(TermId type) const;
+
+    /// The innermost name or member site containing `offset` with a known
+    /// type, explained.
+    std::optional<TypeAt> at(std::uint32_t offset) const;
+    /// `declared` sites with a known type, in `[begin, end)`.
+    std::vector<TypeHint> hints(std::uint32_t begin, std::uint32_t end) const;
+    /// Every site with a known type and its explanation, plus the errors:
+    /// the golden format (tests/analysis/types/fixtures).
+    std::string dump(std::string_view source) const;
+
+    std::size_t error_count() const noexcept { return solver_.errors().size(); }
+
+    std::uint64_t steps() const noexcept { return solver_.steps(); }
+
+private:
+    friend std::unique_ptr<FileTypes> infer(const TypeRules&, TSNode, std::string_view,
+                                            const InferOptions&);
+
+    std::vector<Reason> explain(TermId origin) const;
+
+    const TypeRules& rules_;
+    TypeStore store_;
+    Solver solver_;
+    std::vector<Site> sites_;
+    bool cancelled_ = false;
+};
+
+/// Generates and solves `root`'s constraints. Never throws on input: a
+/// construct the rules do not describe is unknown, a pathological file
+/// exhausts its budget.
+std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::string_view source,
+                                 const InferOptions& options = {});
+
+} // namespace ulsp::analysis::types
+
+#endif // ULSP_ANALYSIS_TYPES_INFER_HPP

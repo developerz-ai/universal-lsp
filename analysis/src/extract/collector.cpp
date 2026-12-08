@@ -17,6 +17,28 @@ std::uint64_t span_key(TSNode node) {
     return (std::uint64_t{ts_node_start_byte(node)} << 32U) | ts_node_end_byte(node);
 }
 
+bool zero_width(TSNode node) {
+    return ts_node_end_byte(node) <= ts_node_start_byte(node);
+}
+
+/// The named leaves under `node`, in document order: the segments of a path.
+std::pmr::vector<TSNode> named_leaves(TSNode node, std::pmr::memory_resource* scratch) {
+    std::pmr::vector<TSNode> out(scratch);
+    std::pmr::vector<TSNode> stack({node}, scratch);
+    while (!stack.empty()) {
+        const TSNode n = stack.back();
+        stack.pop_back();
+        const auto count = ts_node_named_child_count(n);
+        if (count == 0) {
+            out.push_back(n);
+        }
+        for (auto i = count; i-- > 0;) {
+            stack.push_back(ts_node_named_child(n, i));
+        }
+    }
+    return out;
+}
+
 Span span_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
@@ -78,29 +100,6 @@ bool is_self(std::string_view receiver) {
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
            kind == DefKind::module;
-}
-
-// The constructor-shaped initializers each language has beyond `new Foo(`.
-// Unlisted shapes bind nothing: Go's `Foo(x)` is a conversion or an exported
-// function, Rust's `Foo(x)` may be an enum variant (`Some(x)`), a C++
-// `Foo(x)` may be a function in a CamelCase codebase.
-ConstructionSyntax construction_syntax(std::string_view language) {
-    if (language == "python") {
-        return {.type_call = true};
-    }
-    if (language == "go") {
-        return {.literal = true, .any_case_literal = true};
-    }
-    if (language == "rust") {
-        return {.literal = true, .new_method = true};
-    }
-    if (language == "cpp") {
-        return {.literal = true};
-    }
-    if (language == "ruby" || language == "lua") {
-        return {.new_method = true};
-    }
-    return {};
 }
 
 // Lexical type bindings (lexical_hints.hpp) for every reference that has one.
@@ -198,44 +197,6 @@ void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
 
 } // namespace
 
-std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
-                                 std::pmr::memory_resource* scratch) {
-    std::pmr::vector<Role> roles(query.capture_count(), scratch);
-    for (std::uint32_t i = 0; i < query.capture_count(); ++i) {
-        const auto name = query.capture_name(i);
-        Role& r = roles[i];
-        if (name == "name") {
-            r.kind = RoleKind::name;
-        } else if (name == "doc") {
-            r.kind = RoleKind::doc;
-        } else if (name == "qualifier") {
-            r.kind = RoleKind::qualifier;
-        } else if (name.starts_with("definition.")) {
-            r.kind = RoleKind::def;
-            r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);
-        } else if (name == "reference.class") {
-            r.kind = RoleKind::ref_class;
-        } else if (name.starts_with("reference.")) {
-            r.kind = RoleKind::ref;
-            r.context = ref_context_from_capture(name.substr(10)).value_or(RefContext::read);
-        } else if (name == "import") {
-            r.kind = RoleKind::import;
-        } else if (name == "import.source") {
-            r.kind = RoleKind::import_source;
-        } else if (name == "import.name") {
-            r.kind = RoleKind::import_name;
-        } else if (name == "test") {
-            r.kind = RoleKind::test;
-        } else if (name == "test.suite") {
-            r.kind = RoleKind::test_suite;
-        } else if (name.starts_with("literal.")) {
-            r.kind = RoleKind::literal;
-            r.label = name.substr(8);
-        }
-    }
-    return roles;
-}
-
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
       tests_(scratch), literals_(scratch) {}
@@ -243,10 +204,12 @@ Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
     TSNode name{};
+    TSNode name_path{};
     TSNode qualifier{};
     TSNode def{};
     TSNode ref{};
     TSNode statement{};
+    bool reexport = false;
     TSNode spec{};
     TSNode test{};
     Role def_role;
@@ -258,6 +221,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         switch (role.kind) {
         case RoleKind::name:
             name = c.node;
+            break;
+        case RoleKind::name_path:
+            name_path = c.node;
             break;
         case RoleKind::qualifier:
             qualifier = c.node;
@@ -282,6 +248,10 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         case RoleKind::import:
             statement = c.node;
             break;
+        case RoleKind::import_reexport:
+            statement = c.node;
+            reexport = true;
+            break;
         case RoleKind::import_source:
             spec = c.node;
             break;
@@ -298,10 +268,24 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         }
     }
-    if (!ts_node_is_null(def) && !ts_node_is_null(name)) {
+    // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
+    // identifier as its target): an empty name is neither a definition nor a
+    // use, and a nameless definition has no key.
+    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, doc, &rules, from_rules});
     }
-    if (!ts_node_is_null(ref)) {
+    if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
+        // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
+        // one definition per segment, on the same node, each nested in the
+        // one before (finalize() orders a tie on the node by name position).
+        for (const TSNode segment : named_leaves(name_path, scratch_)) {
+            if (!zero_width(segment)) {
+                defs_.push_back(
+                    {def_role.def_kind, def, segment, TSNode{}, doc, &rules, from_rules});
+            }
+        }
+    }
+    if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name});
     }
     if (!ts_node_is_null(test)) {
@@ -309,10 +293,10 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}});
+        imports_.push_back({statement, spec, TSNode{}, reexport});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                imports_.push_back({statement, TSNode{}, c.node});
+                imports_.push_back({statement, TSNode{}, c.node, reexport});
                 refs_.push_back({RefContext::import, c.node});
             }
         }
@@ -401,6 +385,7 @@ FileFacts Collector::finalize(std::string language) && {
         defs.modifiers.push_back(head.modifiers);
         defs.parent.push_back(parent);
         defs.ordinal.push_back(ordinals[key]++);
+        defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
     }
 
     // ---- references: one per name span, most specific context; never a def's own name.
@@ -435,6 +420,8 @@ FileFacts Collector::finalize(std::string language) && {
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+        f.refs.receiver_type.emplace_back();
+        f.refs.receiver_via.push_back(TypeVia::none);
     }
     bindings_into(f, source_, intern);
 
@@ -444,10 +431,12 @@ FileFacts Collector::finalize(std::string language) && {
     for (std::size_t i = 0; i < imports_.size();) {
         const auto key = span_key(imports_[i].statement);
         std::string_view spec;
+        bool reexport = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
             const auto& p = imports_[i];
+            reexport = reexport || p.reexport;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = unquote(parse::node_text(p.source, source_));
             }
@@ -456,6 +445,7 @@ FileFacts Collector::finalize(std::string language) && {
             }
         }
         f.imports.spec.push_back(intern(spec));
+        f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.range.push_back(range_of(imports_[i - 1].statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

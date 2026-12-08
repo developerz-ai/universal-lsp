@@ -74,6 +74,21 @@ TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
 }
 
+TEST_F(CliVerbs, RelationsJsonSeparatesCallsFromOtherRelations) {
+    const auto doc = run({"relations", "src/config.ts:parseConfig", "--json"}).json();
+    const auto data = doc.root().require("data");
+    EXPECT_EQ(data.require("incoming").elements().size(), 2U);
+    EXPECT_EQ(data.require("callers").elements().size(), 2U);
+    EXPECT_EQ(data.require("outgoing").elements().size(), 2U); // calls defaults, references Config
+    const auto callees = data.require("callees").elements();
+    ASSERT_EQ(callees.size(), 1U);
+    EXPECT_EQ(callees[0].require("name").as_string(), "defaults");
+
+    const auto config = run({"relations", "src/config.ts:Config", "--json"}).json();
+    EXPECT_TRUE(config.root().require("data").require("callers").elements().empty());
+    EXPECT_FALSE(config.root().require("data").require("incoming").elements().empty());
+}
+
 TEST_F(CliVerbs, PathAndCycles) {
     const auto path = run({"path", "main", "defaults"});
     EXPECT_EQ(path.exit, Exit::ok);
@@ -95,6 +110,26 @@ TEST_F(CliVerbs, StatusStrictIsTheFreshnessVerdict) {
     EXPECT_EQ(stale.exit, Exit::verdict_false);
     EXPECT_EQ(stale.json().root().require("status").as_string(), "false");
     EXPECT_EQ(run({"status"}).exit, Exit::ok); // not strict: stale is still usable
+}
+
+TEST_F(CliVerbs, StatusJsonCountsEdgesLanguagesAndProblemFiles) {
+    spit(repo() / "pkg/broken.py", "def broken(:\n    return 1\n");
+    run({"sync"});
+    const auto doc = run({"status", "--json"}).json();
+    const auto index = doc.root().require("data").require("index");
+    EXPECT_EQ(index.require("files").as_int(), 11);
+    EXPECT_GT(index.require("symbols").as_int(), 0);
+    EXPECT_GT(index.require("edges").as_int(), 0);
+    EXPECT_EQ(index.require("parse_errors").as_int(), 1);
+    EXPECT_EQ(index.require("unparsed").as_int(), 0);
+    EXPECT_EQ(index.require("failed").as_int(), 0);
+    EXPECT_TRUE(index.require("failures").elements().empty());
+    const auto python = index.require("languages").require("python");
+    EXPECT_EQ(python.require("files").as_int(), 5);
+    EXPECT_GT(python.require("symbols").as_int(), 0);
+    EXPECT_EQ(python.require("parse_errors").as_int(), 1);
+    EXPECT_EQ(python.require("unparsed").as_int(), 0);
+    EXPECT_EQ(python.require("failed").as_int(), 0);
 }
 
 TEST_F(CliVerbs, ExitCodeTable) {

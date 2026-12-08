@@ -18,7 +18,7 @@ export interface GateStep {
    * always — whole-tree, runs even on a docs-only change. A guard whose subject
    *          is the repo must not be gated on a subset of the repo.
    * build  — only when the change touches something that compiles.
-   * full   — the slow lane: sanitizers. Skipped by `--fast`, never by CI.
+   * full   — the slow lane: sanitizers, the optimised build. Skipped by `--fast`, never by CI.
    */
   scope: Scope;
 }
@@ -86,6 +86,25 @@ export const GATE_STEPS: GateStep[] = [
     label: 'graph-lite standalone build',
     argv: ['cmake', '--build', 'build/graph-lite-standalone'],
     scope: 'build',
+  },
+  {
+    // -O2-only miscompiles in vendored grammar scanners pass every -O0 suite (#95).
+    id: 'release-configure',
+    label: 'cmake configure (release)',
+    argv: ['cmake', '--preset', 'release'],
+    scope: 'full',
+  },
+  {
+    id: 'release-build',
+    label: 'cmake build (release)',
+    argv: ['cmake', '--build', '--preset', 'release'],
+    scope: 'full',
+  },
+  {
+    id: 'release-smoke',
+    label: 'release build indexes every plugin sample',
+    argv: ['bun', 'run', 'scripts/grammar-smoke.ts'],
+    scope: 'full',
   },
   {
     id: 'asan-configure',

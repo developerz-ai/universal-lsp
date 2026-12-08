@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-c-sharp (MIT, third_party/grammars/csharp/LICENSE): queries/tags.scm.
+; From tree-sitter/tree-sitter-c-sharp (MIT, grammar-csharp in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted: base lists are @reference.inherit, the bare @module pattern is gone,
 ; qualified namespace names are captured whole; structs, enums, records,

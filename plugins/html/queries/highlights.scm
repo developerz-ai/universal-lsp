@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-html (MIT, third_party/grammars/html/LICENSE): queries/highlights.scm.
+; From tree-sitter/tree-sitter-html (MIT, grammar-html in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (tag_name) @tag

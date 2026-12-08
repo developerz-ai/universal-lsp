@@ -7,6 +7,9 @@
 #include "engine/cache/resolve_codec.hpp"
 #include "index_fixture.hpp"
 
+#include <algorithm>
+#include <cstdio>
+
 namespace ulsp::test {
 namespace {
 
@@ -92,6 +95,51 @@ TEST_F(ReadModelTest, ACheckpointWritesOnlyWhatChanged) {
 
     auto warm = open();
     warm->load_answers();
+    EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
+}
+
+TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
+    // Enough definitions that every read-model column spans several
+    // copy-on-write segments (4096 rows each).
+    std::string big = "package main\n\n";
+    for (int i = 0; i < 12000; ++i) {
+        big += "func gen" + std::to_string(i) + "() {}\n";
+    }
+    spit(repo() / "go/big.go", big);
+    auto index = open_live();
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto cold = index->last_written();
+
+    edit("go/main.go", slurp(repo() / "go/main.go") + "\n// a comment\n");
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto comment = index->last_written();
+    // The new pack holds the search index (rebuilt for the new rows) and the
+    // columns' last segments; every other chunk is named from the cold pack.
+    std::printf("measured: cold pack %llu B, comment pack %llu B, index %llu B\n",
+                static_cast<unsigned long long>(cold.pack_bytes),
+                static_cast<unsigned long long>(comment.pack_bytes),
+                static_cast<unsigned long long>(comment.index_bytes));
+    EXPECT_GT(comment.pack_bytes, 0U);
+    EXPECT_LT(comment.pack_bytes * 2, cold.pack_bytes); // measured 1.25 MB of 2.76 MB
+    ASSERT_EQ(comment.packs.packs.size(), 2U);          // the cold pack is still mostly live
+    std::size_t chunked = 0;
+    for (const auto& section : comment.packs.sections) {
+        if (section.chunks.size() < 3) {
+            continue;
+        }
+        ++chunked;
+        const auto kept = std::count_if(section.chunks.begin(), section.chunks.end(),
+                                        [](const cache::ChunkRef& c) { return c.pack == 0; });
+        EXPECT_GE(kept, 1) << "section " << section.id << " was rewritten whole";
+    }
+    EXPECT_GE(chunked, 19U); // every symbol-table and row column
+    index.reset();
+
+    auto warm = open();
+    warm->load_answers();
+    EXPECT_EQ(indexer::resolve_symbol(*warm->snapshot(), "gen11999").size(), 1U);
     EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
 }
 

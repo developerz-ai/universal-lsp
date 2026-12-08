@@ -29,7 +29,8 @@ protected:
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
     const std::string before = first_checkpoint();
-    for (const std::string step : {"facts", "graph", "write", "write-half", "fsync", "rename"}) {
+    for (const std::string step :
+         {"facts", "graph", "pack", "write", "write-half", "fsync", "rename"}) {
         SCOPED_TRACE(step);
         spit(repo() / "go/crash.go", "package main\n\nfunc crash_" + step.substr(0, 5) + "() {}\n");
         {

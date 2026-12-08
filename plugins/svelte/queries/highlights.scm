@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-svelte (MIT, third_party/grammars/svelte/LICENSE): queries/highlights.scm.
+; From tree-sitter-grammars/tree-sitter-svelte (MIT, grammar-svelte in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; inherits: html

@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-ruby (MIT, third_party/grammars/ruby/LICENSE): ruby/queries/tags.scm.
+; From tree-sitter/tree-sitter-ruby (MIT, grammar-ruby in third_party/manifest.json): ruby/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Method definitions

@@ -1,0 +1,55 @@
+status: ok
+summary: 5 symbols across 3 files; source for 5, ≈320 tokens; no exact match for 2 terms
+index: epoch 1 · pending 0 files
+
+**Exploration: how does the service open the store and what calls serve?**
+
+Found 5 symbols across 3 files.
+
+**Blast radius — what depends on these (update/verify before editing)**
+
+- `serve` (pkg/service.py:4) — 0 callers; tests: `tests/test_service.py`  #8491ac
+- `Store` (pkg/store.py:1) — 1 caller in `pkg/store.py`; tests: `tests/test_service.py`  #c23a49
+
+**Uses of `serve`** (1; 1 in tests)
+
+- tests: tests/test_service.py (line 5)
+
+**Uses of `Store`** (1)
+
+- pkg/store.py:7 in `open_store`: `return Store()`
+
+`serve` calls `open_store` pkg/store.py:6
+
+**Source Code**
+
+> Verbatim source re-read from disk on this call, line-numbered like a Read: treat each block as already read.
+
+**`pkg/store.py`** — Store(class), open_store(function), Store.get(method)
+
+```python
+1	class Store:
+2	    def get(self, key):
+3	        return key
+... (gap) ...
+6	def open_store():
+7	    return Store()
+```
+
+**`pkg/service.py`** — serve(function)
+
+```python
+4	def serve():
+5	    store = open_store()
+6	    return store.get("k")
+```
+
+**`tests/test_service.py`** — test_serve(function)
+
+```python
+4	def test_serve():
+5	    assert serve() == "k"
+```
+
+
+next: impact {"handles":["#8491ac"]}

@@ -186,21 +186,24 @@ docker build -f docker/release.Dockerfile -t ulsp . && docker/smoke.sh ulsp
 
 ## Release assets
 
-| Asset                                                               | Content                                                                        |
-| ------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `ulsp-<target>.tar.gz`                                              | `ulsp-<target>/bin/ulsp`, `LICENSE`, `licenses/` (every vendored dependency's) |
-| `ulsp-<target>-debug.tar.gz`                                        | the separate debug symbols for that exact binary                               |
-| `ulsp.cdx.json`                                                     | CycloneDX 1.5 SBOM                                                             |
-| `ulsp-windows-x64.zip`                                              | the same tree as the windows tarball, for Scoop, winget and `install.ps1`      |
-| `ulsp_<ver>_{amd64,arm64}.deb`, `ulsp-<ver>-1.{x86_64,aarch64}.rpm` | `/usr/bin/ulsp`, built by nfpm from the release binary                         |
-| `install.sh`, `install.ps1`                                         | the install scripts ([distribution.md](distribution.md))                       |
-| `SHA256SUMS`                                                        | sha256 of every asset above                                                    |
-| `SHA256SUMS.minisig`                                                | minisign signature by the key compiled into `ulsp` (`packaging/minisign.pub`)  |
-| `SHA256SUMS.sigstore.json`                                          | cosign bundle: signature, certificate, transparency-log entry                  |
-| `ulsp.rb`, `ulsp.json`, `DeveloperzAI.ulsp*.yaml`                   | Homebrew formula, Scoop and winget manifests for this release                  |
+| Asset                                                               | Content                                                                       |
+| ------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| `ulsp-<target>.tar.gz`                                              | `ulsp-<target>/bin/ulsp`, `LICENSE`, `licenses/` (every shipped dependency's) |
+| `ulsp-<target>-debug.tar.gz`                                        | the separate debug symbols for that exact binary                              |
+| `ulsp.cdx.json`                                                     | CycloneDX 1.5 SBOM                                                            |
+| `ulsp-windows-x64.zip`                                              | the same tree as the windows tarball, for Scoop, winget and `install.ps1`     |
+| `ulsp_<ver>_{amd64,arm64}.deb`, `ulsp-<ver>-1.{x86_64,aarch64}.rpm` | `/usr/bin/ulsp`, built by nfpm from the release binary                        |
+| `install.sh`, `install.ps1`                                         | the install scripts ([distribution.md](distribution.md))                      |
+| `SHA256SUMS`                                                        | sha256 of every asset above                                                   |
+| `SHA256SUMS.minisig`                                                | minisign signature by the key compiled into `ulsp` (`packaging/minisign.pub`) |
+| `SHA256SUMS.sigstore.json`                                          | cosign bundle: signature, certificate, transparency-log entry                 |
+| `ulsp.rb`, `ulsp.json`, `DeveloperzAI.ulsp*.yaml`                   | Homebrew formula, Scoop and winget manifests for this release                 |
 
 The tarball layout is a contract (`scripts/release/package.ts` and its test):
-`tar --strip-components=1` leaves `bin/ulsp`.
+`tar --strip-components=1` leaves `bin/ulsp`. `licenses/` comes from the build
+tree that produced the binary (`--licenses <build>/licenses`, one notice per
+`third_party/manifest.json` row, written at configure time from the fetched
+archives): the packager refuses a tarball missing any row's notice.
 
 ## Install and verify
 

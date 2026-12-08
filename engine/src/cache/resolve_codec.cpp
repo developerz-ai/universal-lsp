@@ -2,6 +2,7 @@
 
 #include "analysis/support/strings.hpp"
 #include "engine/cache/byte_codec.hpp"
+#include "engine/cache/column_codec.hpp"
 
 #include <utility>
 
@@ -47,59 +48,80 @@ void write_ids(ByteWriter& w, Strings& strings, const std::vector<std::string>& 
     for (const auto& n : names) {
         ids.push_back(strings.id(n));
     }
-    w.pods(ids);
+    columns::put_column(w, ids);
 }
 
 } // namespace
 
-std::string encode_resolutions(std::span<const indexer::PersistedResolution> resolutions) {
+struct ResolutionEncoder::State {
     Strings strings;
     ByteWriter body;
-    body.u32(static_cast<std::uint32_t>(resolutions.size()));
-    for (const auto& p : resolutions) {
-        const auto& r = p.resolution;
-        body.u32(static_cast<std::uint32_t>(r.imports.size()));
-        for (const auto& im : r.imports) {
-            body.pods(im.targets);
-            body.u8(static_cast<std::uint8_t>((im.external ? external_flag : 0U) |
-                                              (im.wildcard ? wildcard_flag : 0U)));
-            body.u32(strings.id(im.original));
-            body.u32(strings.id(im.implicit_binding));
-        }
-        const auto n = r.edges.size();
-        std::vector<std::uint32_t> from(n);
-        std::vector<std::uint32_t> to_file(n);
-        std::vector<std::uint32_t> to_def(n);
-        std::vector<std::uint8_t> kind(n);
-        std::vector<std::uint8_t> provenance(n);
-        std::vector<std::uint32_t> candidates(n);
-        for (std::size_t i = 0; i < n; ++i) {
-            const ResolvedEdge& e = r.edges[i];
-            from[i] = e.from_def;
-            to_file[i] = e.to.file;
-            to_def[i] = e.to.def;
-            kind[i] = static_cast<std::uint8_t>(e.kind);
-            provenance[i] = static_cast<std::uint8_t>(e.provenance);
-            candidates[i] = e.candidates;
-        }
-        body.pods(from);
-        body.pods(to_file);
-        body.pods(to_def);
-        body.pods(kind);
-        body.pods(provenance);
-        body.pods(candidates);
-        body.pods(p.edge_ids);
-        write_ids(body, strings, r.consulted);
-        write_ids(body, strings, r.import_stems);
-        body.u32(r.parked);
-        body.u32(r.over_cap);
-        body.u32(r.external);
+    std::uint32_t files = 0;
+};
+
+ResolutionEncoder::ResolutionEncoder() : state_(std::make_unique<State>()) {}
+
+ResolutionEncoder::~ResolutionEncoder() = default;
+
+void ResolutionEncoder::add(const indexer::PersistedResolution& p) {
+    auto& strings = state_->strings;
+    auto& body = state_->body;
+    ++state_->files;
+    const auto& r = p.resolution;
+    body.u32(static_cast<std::uint32_t>(r.imports.size()));
+    for (const auto& im : r.imports) {
+        columns::put_column(body, im.targets);
+        body.u8(static_cast<std::uint8_t>((im.external ? external_flag : 0U) |
+                                          (im.wildcard ? wildcard_flag : 0U)));
+        body.u32(strings.id(im.original));
+        body.u32(strings.id(im.implicit_binding));
     }
+    const auto n = r.edges.size();
+    std::vector<std::uint32_t> from(n);
+    std::vector<std::uint32_t> to_file(n);
+    std::vector<std::uint32_t> to_def(n);
+    std::vector<std::uint8_t> kind(n);
+    std::vector<std::uint8_t> provenance(n);
+    std::vector<std::uint32_t> candidates(n);
+    for (std::size_t i = 0; i < n; ++i) {
+        const ResolvedEdge& e = r.edges[i];
+        from[i] = e.from_def;
+        to_file[i] = e.to.file;
+        to_def[i] = e.to.def;
+        kind[i] = static_cast<std::uint8_t>(e.kind);
+        provenance[i] = static_cast<std::uint8_t>(e.provenance);
+        candidates[i] = e.candidates;
+    }
+    columns::put_column(body, from);
+    columns::put_column(body, to_file);
+    columns::put_column(body, to_def);
+    columns::put_column(body, kind);
+    columns::put_column(body, provenance);
+    columns::put_column(body, candidates);
+    columns::put_column(body, p.edge_ids);
+    write_ids(body, strings, r.consulted);
+    write_ids(body, strings, r.import_stems);
+    body.u32(r.parked);
+    body.u32(r.over_cap);
+    body.u32(r.external);
+}
+
+std::string ResolutionEncoder::finish() {
     ByteWriter out;
-    strings.write(out);
+    state_->strings.write(out);
+    out.u32(state_->files);
     std::string bytes = out.take();
-    bytes += body.take();
+    bytes += state_->body.take();
+    state_ = std::make_unique<State>();
     return bytes;
+}
+
+std::string encode_resolutions(std::span<const indexer::PersistedResolution> resolutions) {
+    ResolutionEncoder encoder;
+    for (const auto& p : resolutions) {
+        encoder.add(p);
+    }
+    return encoder.finish();
 }
 
 std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view bytes) {
@@ -115,7 +137,7 @@ std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view by
         return strings[id];
     };
     const auto names = [&] {
-        const auto ids = r.pods<std::uint32_t>();
+        const auto ids = columns::get_column<std::uint32_t>(r);
         std::vector<std::string> out;
         out.reserve(ids.size());
         for (const auto id : ids) {
@@ -134,7 +156,7 @@ std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view by
         auto& res = p.resolution;
         res.imports.resize(r.count(4 + 1 + 8));
         for (auto& im : res.imports) {
-            im.targets = r.pods<FileId>();
+            im.targets = columns::get_column<FileId>(r);
             for (const auto t : im.targets) {
                 check_file(t);
             }
@@ -144,13 +166,13 @@ std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view by
             im.original = std::string(string_at(r.u32()));
             im.implicit_binding = std::string(string_at(r.u32()));
         }
-        const auto from = r.pods<std::uint32_t>();
-        const auto to_file = r.pods<std::uint32_t>();
-        const auto to_def = r.pods<std::uint32_t>();
-        const auto kind = r.pods<std::uint8_t>();
-        const auto provenance = r.pods<std::uint8_t>();
-        const auto candidates = r.pods<std::uint32_t>();
-        p.edge_ids = r.pods<std::uint64_t>();
+        const auto from = columns::get_column<std::uint32_t>(r);
+        const auto to_file = columns::get_column<std::uint32_t>(r);
+        const auto to_def = columns::get_column<std::uint32_t>(r);
+        const auto kind = columns::get_column<std::uint8_t>(r);
+        const auto provenance = columns::get_column<std::uint8_t>(r);
+        const auto candidates = columns::get_column<std::uint32_t>(r);
+        p.edge_ids = columns::get_column<std::uint64_t>(r);
         const auto n = from.size();
         if (to_file.size() != n || to_def.size() != n || kind.size() != n ||
             provenance.size() != n || candidates.size() != n || p.edge_ids.size() != n) {

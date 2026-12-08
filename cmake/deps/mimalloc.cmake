@@ -5,7 +5,7 @@
 #
 # Never instrumented: an allocator under ASan hides the very bugs ASan exists to
 # find, because ASan can only see allocations made through its own interceptors.
-set(_dir "${ULSP_THIRD_PARTY}/mimalloc")
+set(_dir "${mimalloc_SOURCE_DIR}")
 
 add_library(vendor_mimalloc STATIC "${_dir}/src/static.c")
 add_library(vendor::mimalloc ALIAS vendor_mimalloc)
@@ -13,4 +13,4 @@ add_library(vendor::mimalloc ALIAS vendor_mimalloc)
 target_include_directories(vendor_mimalloc SYSTEM PUBLIC "${_dir}/include")
 target_compile_definitions(vendor_mimalloc PUBLIC MI_STATIC_LIB)
 target_link_libraries(vendor_mimalloc PUBLIC Threads::Threads)
-ulsp_vendored_target(vendor_mimalloc)
+ulsp_third_party_target(vendor_mimalloc)

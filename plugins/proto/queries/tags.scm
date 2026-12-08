@@ -1,4 +1,4 @@
-; From coder3101/tree-sitter-proto (MIT, third_party/grammars/proto/LICENSE): queries/tags.scm.
+; From coder3101/tree-sitter-proto (MIT, grammar-proto in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Changed here: an enum is a `type` (upstream's `definition.enum` is not in
 ; the vocabulary); message fields are added.

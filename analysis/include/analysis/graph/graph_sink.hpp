@@ -67,6 +67,9 @@ public:
     const graph_lite_graph* raw() const noexcept { return graph_.get(); }
 
 private:
+    /// The `provenance` property; absent means `resolved` (the default is not stored).
+    Provenance provenance(graph_lite_kind kind, GraphId id, const char* op) const;
+
     struct Destroy {
         void operator()(graph_lite_graph* g) const noexcept { graph_lite_graph_destroy(g); }
     };

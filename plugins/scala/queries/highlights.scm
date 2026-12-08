@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-scala (MIT, third_party/grammars/scala/LICENSE): queries/highlights.scm.
+; From tree-sitter/tree-sitter-scala (MIT, grammar-scala in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; CREDITS @stumash (stuart.mashaal@gmail.com)

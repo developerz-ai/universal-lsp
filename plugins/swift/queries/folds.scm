@@ -1,4 +1,4 @@
-; From alex-pinkus/tree-sitter-swift (MIT, third_party/grammars/swift/LICENSE): queries/folds.scm.
+; From alex-pinkus/tree-sitter-swift (MIT, grammar-swift in third_party/manifest.json): queries/folds.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; format-ignore

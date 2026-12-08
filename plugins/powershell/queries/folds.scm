@@ -1,5 +1,5 @@
 ; Folding ranges for PowerShell. The block-comment pattern is from
-; airbus-cert/tree-sitter-powershell (MIT, third_party/grammars/powershell/LICENSE):
+; airbus-cert/tree-sitter-powershell (MIT, grammar-powershell in third_party/manifest.json):
 ; queries/folds.scm; its `#region` marker pairs need start/end captures the
 ; engine does not fold on.
 [

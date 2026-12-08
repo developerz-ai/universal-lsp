@@ -113,17 +113,23 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
     const Counted live = count([&] { warm->prepare_live().wait(); });
     spit(repo() / "src/log.ts", slurp(repo() / "src/log.ts") + "\n// edit\n");
     const Counted save = count([&] { warm->settle(); });
+    // The checkpoint after it streams the changed chunks into a pack: no copy
+    // of the whole index, no decoded resolutions held at once.
+    const Counted checkpoint = count([&] { ASSERT_TRUE(warm->checkpoint().has_value()); });
     std::printf(
         "measured: head %llu B / %llu calls, answers %llu B / %llu, live %llu B / %llu, "
-        "save %llu B / %llu\n",
+        "save %llu B / %llu, checkpoint %llu B / %llu\n",
         static_cast<unsigned long long>(head.bytes), static_cast<unsigned long long>(head.calls),
         static_cast<unsigned long long>(answers.bytes),
         static_cast<unsigned long long>(answers.calls), static_cast<unsigned long long>(live.bytes),
         static_cast<unsigned long long>(live.calls), static_cast<unsigned long long>(save.bytes),
-        static_cast<unsigned long long>(save.calls));
-    EXPECT_LT(answers.bytes, 355'000U); // measured 306'904 (gcc 13, dev)
-    EXPECT_LT(live.bytes, 150'000U);    // measured 129'491
-    EXPECT_LT(save.bytes, 2'150'000U);  // measured 1'863'681
+        static_cast<unsigned long long>(save.calls),
+        static_cast<unsigned long long>(checkpoint.bytes),
+        static_cast<unsigned long long>(checkpoint.calls));
+    EXPECT_LT(answers.bytes, 355'000U);      // measured 315'215 (gcc 13, dev)
+    EXPECT_LT(live.bytes, 105'000U);         // measured 89'591: no second edge-owner map
+    EXPECT_LT(save.bytes, 2'150'000U);       // measured 1'867'018
+    EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
 }
 
 } // namespace

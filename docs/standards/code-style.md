@@ -82,23 +82,27 @@ them; it does not grow its own pool, arena, lock scheme or cancellation flag.
 two exist because every index in this project is integer maths on untrusted input.
 **Never add a suppression to get green.** Fix the code, or the guard was right.
 
-### Vendored code is the one exception, and it is fenced
+### Third-party code is the one exception, and it is fenced
 
-Everything under `third_party/` is someone else's code at a pin
-(`third_party/manifest.json`, fetched by `scripts/vendor/sync.ts`, checked by
-`scripts/lint/vendored-licenses.ts`). Its warnings are off by two mechanisms that
-cannot reach our code (`cmake/Vendored.cmake`):
+Third-party code is someone else's code at a pin: `third_party/manifest.json` lists
+each archive URL + sha256, `cmake/ThirdParty.cmake` fetches it at configure time
+into the shared CPM cache (never committed, never fetched at runtime — ADR 0011,
+amended), `scripts/lint/vendored-licenses.ts` checks the rows. Its warnings are off
+by two mechanisms that cannot reach our code:
 
 - its headers are `SYSTEM` include directories, so they stay quiet inside our TUs;
-- a per-target `-w` (`ulsp_vendored_target`) on targets that compile only vendored
-  sources — the `vendor_*` libraries and the `ts_grammar_<id>` grammars.
+- a per-target `-w` (`ulsp_third_party_target`) on targets that compile only
+  third-party sources — the `vendor_*` libraries and the `ts_grammar_<id>` grammars.
 
-Never call `ulsp_vendored_target` on a target that compiles a file we wrote. The
-formatter, biome, clang-tidy and `max-file-loc` skip `third_party/` (pinned by
+Never call `ulsp_third_party_target` on a target that compiles a file we wrote. The
+formatter, biome, clang-tidy and `max-file-loc` skip `third_party/` — fetched code
+lands there when `CPM_SOURCE_CACHE` points in-tree (pinned by
 `scripts/vendor/exclusions.test.ts`). Generated grammar `parser.c` is compiled
 `-O2` and uninstrumented even under the `asan` preset; hand-written `scanner.c`
-gets the sanitizers. google-benchmark is not vendored: it is bench-only and will
-be a pinned `FetchContent`, like GoogleTest, so it can never reach a shipped binary.
+gets the sanitizers. Bumping a pin: edit the row's `archive` (and `tag`/`commit`),
+set `sha256` from `curl -fsSL <archive> | sha256sum`, re-configure. google-benchmark
+is not in the manifest: it is bench-only and will be fetched like GoogleTest
+(`ulsp_fetch` in `cmake/Dependencies.cmake`), so it can never reach a shipped binary.
 
 ## Comments
 

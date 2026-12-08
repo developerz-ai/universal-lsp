@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-java (MIT, third_party/grammars/java/LICENSE): java/queries/highlights.scm.
+; From tree-sitter/tree-sitter-java (MIT, grammar-java in third_party/manifest.json): java/queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Variables

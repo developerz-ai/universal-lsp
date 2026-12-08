@@ -1,4 +1,4 @@
-; From alex-pinkus/tree-sitter-swift (MIT, third_party/grammars/swift/LICENSE): queries/tags.scm.
+; From alex-pinkus/tree-sitter-swift (MIT, grammar-swift in third_party/manifest.json): queries/tags.scm.
 ; Rewritten against the vendored grammar pin: upstream tags a member with its
 ; enclosing type's node and uses @definition.property. Here each member is its
 ; own definition, a `class_declaration` is split by its keyword, an

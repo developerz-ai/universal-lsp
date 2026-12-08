@@ -14,6 +14,7 @@
 #define ULSP_ANALYSIS_INDEX_SYMBOL_TABLE_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/symbol_key.hpp"
 #include "analysis/graph/vocabulary.hpp"
 #include "analysis/support/strings.hpp"
 #include "engine/core/cow_array.hpp"
@@ -83,6 +84,11 @@ public:
 
     /// Rows of one file, in definition order; empty for an unknown path.
     RowRange rows_of(std::string_view path) const;
+
+    /// The stable key of a live row (extract::symbol_keys of its file, from
+    /// the columns alone: the ordinal counts the file's earlier rows of the
+    /// same qualified name and kind).
+    extract::SymbolKey key(Row r) const;
 
     /// What a cache persists beside the columns, and hands back to restore().
     struct FileRows {

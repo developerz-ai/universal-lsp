@@ -61,7 +61,12 @@ struct IndexOptions {
     cache::CacheEnv cache_env;
     /// False: ignore any checkpoint and build from source (`index --rebuild`).
     bool load_cache = true;
+    /// False: load the cache but never write it — a reader of a cache another
+    /// process writes (ADR 0015: one writer per cache directory).
+    bool write_cache = true;
     cache::FaultHook checkpoint_fault;
+    /// Test seam: makes chosen files' extraction fail (see run_extract_jobs).
+    ExtractFault extract_fault;
 };
 
 struct LoadReport {
@@ -89,6 +94,8 @@ struct SettleReport {
     std::size_t changed = 0;
     std::uint64_t parsed = 0;
     std::uint64_t reused = 0;
+    /// Files whose extraction failed: indexed as file nodes with a reason.
+    std::uint64_t failed = 0;
     ApplyStats apply;
 };
 
@@ -139,6 +146,14 @@ public:
     /// Pumps watcher events; integrates when the workspace epoch moved.
     void pump(std::chrono::milliseconds max_wait);
 
+    /// Demand-driven indexing (ADR 0015): integrates the pending files among
+    /// `wanted` now; every other pending file stays pending.
+    SettleReport integrate_first(const std::set<std::string, std::less<>>& wanted);
+
+    /// Moves watcher events into the workspace without integrating them;
+    /// publishes the new pending set when the disk moved.
+    void pump_events(std::chrono::milliseconds max_wait);
+
     /// A client opened / closed `path`: in-flight background work on it is superseded.
     void set_interactive(const std::string& path, bool interactive);
 
@@ -185,7 +200,8 @@ private:
     void publish(bool rebuilt);
     std::vector<std::string> pending_paths() const;
     FactsLookup lookup() const;
-    SettleReport integrate();
+    /// `only`: integrate just these of the pending files; the rest stay pending.
+    SettleReport integrate(const std::set<std::string, std::less<>>* only = nullptr);
 
     /// Runs `fn` on the committer strand and waits for it.
     template <class F>
@@ -214,6 +230,7 @@ private:
     /// The own checkpoint's facts segments and graph file, which the next
     /// checkpoint extends or keeps.
     std::vector<cache::FactsSegment> segments_;
+    cache::PackIndex packs_;
     std::string graph_file_;
     cache::Written last_written_;
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;

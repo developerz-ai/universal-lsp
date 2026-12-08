@@ -1,0 +1,13 @@
+status: ok
+summary: 2 callees within 1 hop (2 certain, 0 uncertain)
+index: epoch 1 · pending 0 files
+
+subject: function main (src/main.ts:4) #3fd5ab
+
+src/config.ts
+  1 calls  function parseConfig (src/config.ts:2) #ca17fc
+
+src/log.ts
+  1 calls  function log (src/log.ts:3) #c014ab
+
+next: impact {"handles":["#3fd5ab"]}

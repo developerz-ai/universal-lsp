@@ -3,7 +3,7 @@
  * directory is never allowlisted, so a second spawn site cannot hide beside the
  * first.
  *
- * The one planned entry is the shim's daemon spawn (ADR 0013: it spawns this
- * same binary, never another tool). Empty until that file exists.
+ * The one entry is the shim's daemon spawn (ADR 0013): it starts this same
+ * binary as `<self> daemon run`, never another tool.
  */
-export const ALLOWLIST: string[] = [];
+export const ALLOWLIST: string[] = ['engine/src/daemon/spawn.cpp'];

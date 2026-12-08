@@ -1,4 +1,4 @@
-; From elm-tooling/tree-sitter-elm (MIT, third_party/grammars/elm/LICENSE): queries/tags.scm.
+; From elm-tooling/tree-sitter-elm (MIT, grammar-elm in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted to the engine's vocabulary: a declaration without parameters is a
 ; constant, union variants are constants, ports and record fields are

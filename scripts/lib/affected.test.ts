@@ -30,8 +30,8 @@ describe('computeAffected', () => {
     ]);
   });
 
-  it('widens to everything when vendored code changes', () => {
-    const a = computeAffected(['third_party/grammars/c/src/parser.c']);
+  it('widens to everything when a third-party pin changes', () => {
+    const a = computeAffected(['third_party/manifest.json']);
     expect(a.fullGate).toBe(true);
     expect(a.subsystems).toHaveLength(6);
   });

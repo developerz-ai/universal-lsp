@@ -17,7 +17,14 @@
   (function_definition
     declarator: (function_declarator declarator: (field_identifier) @name)) @definition.method)
 (namespace_definition name: (namespace_identifier) @name) @definition.module
+; C++17 `namespace a::b::c {`: a module per segment, each nested in the one before.
+(namespace_definition name: (nested_namespace_specifier) @name.path) @definition.module
+; `f()`, `ns::f()`, `a::b::f()`, `a::b::c::f()` (the grammar nests a path to the right).
 (call_expression function: (qualified_identifier name: (identifier) @name)) @reference.call
+(call_expression function: (qualified_identifier
+  name: (qualified_identifier name: (identifier) @name))) @reference.call
+(call_expression function: (qualified_identifier
+  name: (qualified_identifier name: (qualified_identifier name: (identifier) @name)))) @reference.call
 (new_expression type: (type_identifier) @name) @reference.instantiate
 (base_class_clause (type_identifier) @name) @reference.inherit
 (using_declaration (qualified_identifier) @import.source) @import

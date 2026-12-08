@@ -100,4 +100,23 @@ describe('image build hash', () => {
     });
     expect(admitted.sort()).toEqual(sources);
   });
+
+  it('the release image copies every source-tree path the build configure reads', async () => {
+    // engine/CMakeLists.txt reads packaging/minisign.pub at configure time; the
+    // image lacked it and every image build failed at configure. Test-only
+    // CMakeLists (tests/) are off in the release preset.
+    const sources = copySources(await Bun.file(`${REPO_ROOT}/${RELEASE}`).text());
+    const listed = await run(['git', 'ls-files', '*CMakeLists.txt', 'cmake/*.cmake'], REPO_ROOT);
+    const missing = new Set<string>();
+    for (const file of listed.stdout.split('\n').filter((f) => f && !f.startsWith('tests/'))) {
+      const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
+      for (const [, path] of text.matchAll(/\$\{(?:PROJECT|CMAKE)_SOURCE_DIR\}\/([\w./-]+)/g)) {
+        const clean = (path as string).replace(/\/$/, '');
+        if (!sources.some((s) => clean === s || clean.startsWith(`${s}/`))) {
+          missing.add(`${file}: ${clean}`);
+        }
+      }
+    }
+    expect([...missing]).toEqual([]);
+  });
 });

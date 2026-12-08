@@ -11,6 +11,9 @@
 #include <string>
 
 #if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <sys/resource.h>
@@ -58,10 +61,9 @@ void complete_cancelled(std::deque<QueuedTask>& tasks) {
 
 namespace {
 
+#if defined(__linux__)
 /// Nice steps a background thread runs below the thread that created it.
 constexpr int background_nice = 10;
-
-#if defined(__linux__)
 constexpr int max_nice = 19;
 // <linux/ioprio.h>: (class << 13) | level; class 2 is best effort, 7 its lowest.
 constexpr long ioprio_who_process = 1;

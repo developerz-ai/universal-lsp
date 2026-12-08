@@ -25,6 +25,8 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
+// POSIX only: Windows has no shared daemon yet, and its entry points below refuse.
+#if !defined(_WIN32)
 constexpr auto spawn_wait = 10s;
 constexpr auto connect_retry = 10ms;
 constexpr int max_attempts = 5;
@@ -34,11 +36,9 @@ public:
     explicit Fd(int fd) noexcept : fd_(fd) {}
 
     ~Fd() {
-#if !defined(_WIN32)
         if (fd_ >= 0) {
             ::close(fd_);
         }
-#endif
     }
 
     Fd(const Fd&) = delete;
@@ -142,6 +142,7 @@ int forward(int sock) {
         }
     }
 }
+#endif
 
 } // namespace
 

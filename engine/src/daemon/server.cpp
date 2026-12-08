@@ -9,6 +9,7 @@
 #include "engine/version.h"
 #include "transport/stream_connection.hpp"
 
+#if !defined(_WIN32)
 #include <asio/posix/stream_descriptor.hpp>
 #include <asio/post.hpp>
 #include <asio/read_until.hpp>
@@ -16,6 +17,7 @@
 #include <asio/steady_timer.hpp>
 #include <asio/streambuf.hpp>
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <csignal>
@@ -27,6 +29,15 @@
 #include <vector>
 
 namespace ulsp::daemon {
+
+#if defined(_WIN32)
+// The shared daemon is POSIX only for now; shim.cpp refuses to connect to one.
+int serve_daemon(DaemonConfig /*config*/, FileLock /*instance*/, core::Logger& /*log*/,
+                 const core::Clock& /*clock*/) {
+    throw core::ConfigError("daemon", "the shared daemon is not served on Windows yet",
+                            "run with --no-daemon (runner mode)");
+}
+#else
 namespace {
 
 using transport::NativeStream;
@@ -357,5 +368,6 @@ int serve_daemon(DaemonConfig config, FileLock instance, core::Logger& log,
     Server server(std::move(config), std::move(instance), log, clock);
     return server.run();
 }
+#endif
 
 } // namespace ulsp::daemon

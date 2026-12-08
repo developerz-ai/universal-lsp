@@ -93,9 +93,11 @@ describe('release + image workflows', () => {
   });
 
   it('runs on exactly the runners decided here', () => {
-    // macOS and Windows are the most expensive minutes there are: tag-only, in
-    // release.yml, and nowhere else. A label nothing serves leaves a job queued
-    // forever, so adding one is a decision made in this file.
+    // macOS and Windows are the most expensive minutes there are: the release,
+    // the nightly rehearsal of its native builds, and ci.yml's graph-lite
+    // portability cells (held by ci-parity.test.ts), nowhere else. A label
+    // nothing serves leaves a job queued forever, so adding one is a decision
+    // made in this file.
     expect(runnerLabels('release.yml')).toEqual([
       'macos-15',
       'macos-15-intel',
@@ -159,6 +161,24 @@ describe('release + image workflows', () => {
     expect(built.sort()).toEqual([...TARGETS].sort());
     const presence = jobs.sign?.steps.find((step) => step.run?.includes('for target in'))?.run;
     expect(presence).toContain(`for target in ${TARGETS.join(' ')};`);
+  });
+
+  it("nightly rehearses the release's native builds: same matrix, same steps", () => {
+    // A break that only shows off Linux must be a red nightly, not a failed tag.
+    // The build is one script (scripts/release/native-build.ts); both jobs must
+    // run it the same way on the same runners, up to the build itself.
+    const nightly = Bun.YAML.parse(everyWorkflow['nightly.yml'] as string) as Workflow;
+    const shipped = parsed['release.yml'].jobs.native as Job;
+    const rehearsed = nightly.jobs.native as Job;
+    expect(rehearsed.strategy).toEqual(shipped.strategy as NonNullable<Job['strategy']>);
+    expect(rehearsed['runs-on']).toBe(shipped['runs-on']);
+    const build = shipped.steps.findIndex((s) => s.name === 'Build and smoke');
+    expect(build).toBeGreaterThan(-1);
+    expect(shipped.steps[build]?.run).toContain(
+      'bun run scripts/release/native-build.ts --target "$TARGET"',
+    );
+    expect(rehearsed.steps).toEqual(shipped.steps.slice(0, build + 1));
+    expect(Object.keys(nightly.on)).toContain('workflow_dispatch');
   });
 
   const release = parsed['release.yml'].jobs;

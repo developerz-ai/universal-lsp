@@ -136,7 +136,7 @@ published, delete both `release-as` lines.
 | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
 | `verify`              | tag == version in the tree, then waits for CI's required `Aggregate CI` on the tagged commit (`scripts/release/ci-passed.ts`); a red or absent verdict stops the release | read, `checks: read`       |
 | `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                                                                     | read                       |
-| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                                                               | read                       |
+| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: `scripts/release/native-build.ts` on hosted runners ([off Linux](#off-linux))                                               | read                       |
 | `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                                                               | read                       |
 | `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                         | read                       |
 | `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                  | read                       |
@@ -152,6 +152,25 @@ Every build job runs `ulsp --version` on the binary it just built and compares i
 with the tag, byte for byte. **Five targets or none:** `sign` refuses to continue
 if any tarball is missing, so a target that fails to compile blocks the release
 rather than shipping a partial one.
+
+### Off Linux
+
+The macOS and Windows builds are one script, `scripts/release/native-build.ts`:
+configure and build `release-static`, stage the symbols (macOS: `.dSYM`, strip,
+ad-hoc re-sign), then `ulsp --version` and the grammar smoke. `nightly.yml`'s
+`native` job runs it with the release's exact matrix and steps
+(`scripts/release-parity.test.ts` holds them equal), so a break that only shows
+off Linux is a red nightly, never a failed tag. To rehearse before a tag:
+`gh workflow run nightly.yml --ref <branch>`. On a PR, ci.yml's `portability`
+job builds graph-lite standalone on `macos-15` and `windows-2025` whenever the
+diff reaches graph-lite.
+
+Windows builds with the **clang bundled in Visual Studio** (`VC\Tools\Llvm\x64\bin`,
+found by `vswhere`), never a standalone LLVM. The MSVC STL refuses any clang older
+than the one it shipped with (`STL1000: Unexpected compiler version`); the v0.1.0
+run failed exactly so, when the runner's Visual Studio outran its `C:\Program
+Files\LLVM`. The bundled clang moves with its own STL, and its directory goes
+first on `PATH` so lld and llvm-ar are the same release.
 
 `sign` and `npm` are the only jobs that hold an OIDC token. It checks out nothing, runs no
 script from the tree and restores no cache; its only inputs are the artifacts

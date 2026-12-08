@@ -38,6 +38,12 @@ if(ULSP_RELEASE_STATIC)
     endif()
     # macOS has no static libSystem: the binary links the system libraries every
     # Mac ships, and nothing else.
+    if(APPLE)
+        # LTO generates the code at link time, into temporary objects ld deletes
+        # with their debug map: dsymutil then finds no symbols and the .dSYM
+        # ships empty. Keep them, one directory per binary.
+        add_link_options("LINKER:-object_path_lto,${CMAKE_BINARY_DIR}/lto/$<TARGET_PROPERTY:NAME>")
+    endif()
 
     message(STATUS "Release static: -march=${_ulsp_march}")
 endif()

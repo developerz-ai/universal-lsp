@@ -14,7 +14,7 @@ std::string item_key(std::string_view list, std::size_t index) {
 /// Index of `name` in `names`; the schema already refused anything else.
 template <class Enum, std::size_t N>
 Enum enum_of(const std::array<std::string_view, N>& names, const std::string& name) {
-    const auto* it = std::find(names.begin(), names.end(), name);
+    const auto it = std::find(names.begin(), names.end(), name);
     return static_cast<Enum>(it - names.begin());
 }
 

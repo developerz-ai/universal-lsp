@@ -150,26 +150,101 @@ export interface Shard {
   count: number;
 }
 
-/** A full run is ~4 s of runner time per file on 4 cores; this is ~8 minutes of it. */
-const FILES_PER_SHARD = 120;
-const MAX_SHARDS = 4;
+/**
+ * Measured seconds of CI runner time per file (one clang-tidy process, four at
+ * a time on a 4-core runner), from scripts/lib/tidy-costs.json. Recorded from a
+ * full run's log by scripts/tidy-costs.ts. Costs only BALANCE the shards: every
+ * file is linted whatever its cost, and a file the table does not know costs
+ * the table's median.
+ */
+export type TidyCosts = Record<string, number>;
+
+/** The table, checked where it enters: a bad cost would silently unbalance every shard. */
+export function parseTidyCosts(json: unknown, source: string): TidyCosts {
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    throw new Error(`${source}: expected an object of file -> seconds. Fix: scripts/tidy-costs.ts`);
+  }
+  const entries = Object.entries(json);
+  const bad = entries.find(([, secs]) => typeof secs !== 'number' || !(secs > 0));
+  if (entries.length === 0 || bad !== undefined) {
+    throw new Error(
+      `${source}: ${bad ? `'${bad[0]}' costs ${JSON.stringify(bad[1])}` : 'no entries'}; ` +
+        'every cost is positive seconds. Fix: regenerate it with scripts/tidy-costs.ts',
+    );
+  }
+  return Object.fromEntries(entries) as TidyCosts;
+}
+
+const ANSI_COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
+/**
+ * The per-file costs a tidy run's output records: the `✔  <file> <secs>s` (or
+ * `✖`) line scripts/tidy.ts prints as each file finishes. Reads a CI log as
+ * well — job/step/timestamp prefixes and colour codes are ignored. A file seen
+ * in several runs costs their mean: one run's timing swings ±20% with the
+ * runner it landed on, and a table from a single run balanced shards 25% apart.
+ */
+export function parseTidyLog(log: string): TidyCosts {
+  const seen = new Map<string, number[]>();
+  for (const line of log.replace(ANSI_COLOUR, '').split('\n')) {
+    const match = /[✔✖]\s+(\S+\.(?:cpp|cc|c|h|hpp)) (\d+(?:\.\d+)?)s\s*$/.exec(line);
+    if (!match) continue;
+    const file = match[1] as string;
+    seen.set(file, [...(seen.get(file) ?? []), Math.max(0.1, Number(match[2]))]);
+  }
+  const mean = (secs: number[]) => secs.reduce((sum, s) => sum + s, 0) / secs.length;
+  return Object.fromEntries(
+    [...seen].map(([file, secs]) => [file, Math.round(mean(secs) * 10) / 10]),
+  );
+}
+
+/**
+ * Summed per-file seconds one shard is planned to hold: ~8.5 minutes of a
+ * 4-core runner's wall time (a shard runs ~0.32 s of wall per second of
+ * cost). A full run is ~9 000 s, so 6 shards — the most the CI job budget
+ * allows: every shard is a runner slot the org's other runs queue for.
+ */
+const SHARD_BUDGET_SECONDS = 1600;
+export const MAX_TIDY_SHARDS = 6;
+
+/** Each file's cost; an unmeasured file costs the median measured one. */
+function costOf(costs: TidyCosts): (file: string) => number {
+  const sorted = Object.values(costs).sort((a, b) => a - b);
+  const median = sorted[Math.floor(sorted.length / 2)] ?? 1;
+  return (file) => costs[file] ?? median;
+}
 
 /**
  * How many CI jobs a selection is split across, as the `--shard` values of the
- * job matrix. Nothing to lint is an empty matrix: no job starts.
+ * job matrix: enough that none holds more than the budget, never more jobs than
+ * files. Nothing to lint is an empty matrix: no job starts.
  */
-export function planShards(fileCount: number): string[] {
-  const count = Math.min(MAX_SHARDS, Math.ceil(fileCount / FILES_PER_SHARD));
+export function planShards(files: string[], costs: TidyCosts): string[] {
+  const cost = costOf(costs);
+  const total = files.reduce((sum, file) => sum + cost(file), 0);
+  const count = Math.min(MAX_TIDY_SHARDS, files.length, Math.ceil(total / SHARD_BUDGET_SECONDS));
   return Array.from({ length: count }, (_, i) => `${i + 1}/${count}`);
 }
 
 /**
- * The files one shard lints. Round-robin over the sorted selection, so every
- * file lands in exactly one shard and neighbours — one directory, similar
- * cost — are dealt out evenly instead of piling into one job.
+ * The files one shard lints. Heaviest first, each into the lightest shard so far
+ * (longest-processing-time first), so the slowest shard — the one the run waits
+ * for — is as light as the costs allow. Ties break by name: the plan and every
+ * shard compute the same split from the same inputs, whatever order they arrive
+ * in, so every file lands in exactly one shard.
  */
-export const shardFiles = (files: string[], { index, count }: Shard) =>
-  [...files].sort().filter((_, i) => i % count === index - 1);
+export function shardFiles(files: string[], { index, count }: Shard, costs: TidyCosts): string[] {
+  const cost = costOf(costs);
+  const order = [...files].sort((a, b) => cost(b) - cost(a) || (a < b ? -1 : a > b ? 1 : 0));
+  const loads = new Array<number>(count).fill(0);
+  const mine: string[] = [];
+  for (const file of order) {
+    const lightest = loads.indexOf(Math.min(...loads));
+    loads[lightest] = (loads[lightest] as number) + cost(file);
+    if (lightest === index - 1) mine.push(file);
+  }
+  return mine.sort();
+}
 
 /**
  * The one clang-tidy command line. `extra` goes straight to clang-tidy, after the

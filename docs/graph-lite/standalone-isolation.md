@@ -7,7 +7,7 @@ Two documented failures bound what is known about graph-lite's isolation, and ne
 - **PR #30** — closed, never merged. The change it proposed (whatever its content was) did not land, so the tree has no record of what it touched or why it failed.
 - **run_652a1efa635246ce9825262689a76e09** — not a GitHub Actions run id, so its CI log is unavailable through `actions/` or `gh`. Whatever run it named left no accessible log here.
 
-Both absences are themselves the evidence: nothing in this repo records a failed graph-lite standalone build, because the `standalone` CI job has stayed green. The guard that keeps it that way is the job itself plus `scripts/lint/graph-lite-boundary.ts`.
+Both absences are themselves the evidence: nothing in this repo records a failed graph-lite standalone build, because the standalone steps of the `release` CI job (Release build smoke) have stayed green. The guard that keeps it that way is the job itself plus `scripts/lint/graph-lite-boundary.ts`.
 
 ## What graph-lite depends on outside `graph-lite/`
 

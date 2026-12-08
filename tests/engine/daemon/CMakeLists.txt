@@ -9,10 +9,14 @@ ulsp_add_test(engine_daemon_service_test
     LINK    ulsp::daemon)
 target_compile_definitions(engine_daemon_service_test PRIVATE ULSP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
 
+# PROCESSORS 4: the pathological-workspace test sizes its pool to every core and
+# settles 3000 files against a 60 s deadline. Under ASan, beside three other
+# suites on a 4-core runner, that settle overran the deadline.
 ulsp_add_test(engine_daemon_registry_test
-    SOURCES registry_test.cpp
-    LINK    ulsp::daemon
-    LABELS  integration concurrency)
+    SOURCES    registry_test.cpp
+    LINK       ulsp::daemon
+    LABELS     integration concurrency
+    PROCESSORS 4)
 
 foreach(suite daemon_process runner_process)
     ulsp_add_test(engine_${suite}_test

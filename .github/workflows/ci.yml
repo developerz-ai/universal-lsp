@@ -119,6 +119,20 @@ jobs:
         run: bunx biome check .
       - name: Repo guards
         run: bun run scripts/lint/index.ts
+      # A pinned release, verified by checksum. The download script on the
+      # project's main branch would run whatever that branch holds today.
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" -color
       - name: Guard + detector unit tests
         env:
           # The public-tree guard's private words (scripts/public-tree.test.ts). Required on this
@@ -146,17 +160,22 @@ jobs:
       CC: ${{ matrix.compiler }}
       CXX: ${{ matrix.compiler == 'gcc' && 'g++' || 'clang++' }}
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 300M
+      CCACHE_MAXSIZE: 600M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
       # CACHES: every run restores, only a push to main saves. A PR that saved
       # would fill the repository's cache quota with entries no other branch can
       # read, and evict the main ones every branch restores from.
+      #
+      # CCACHE_MAXSIZE is 3x or more one full build of the job's tree (measured,
+      # floors held by scripts/ci-shards.test.ts). A restored archive plus a build's
+      # misses must fit: at 300M every cache evicted mid-build the very objects
+      # it had restored and was about to hit — ASan ran at 2-16% hits.
       #
       # The ccache key carries the SHA, so every push would upload a new archive.
       # The counters are zeroed after the restore and the save is skipped when
@@ -193,6 +212,10 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
+          if [ "$cleanups" != '0' ]; then
+            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
+          fi
       # One cell saves the shared entry: two saving the same key race for it.
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -205,44 +228,36 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  # graph-lite must configure and build with no knowledge of this repo. Phase 14
-  # (extract it into its own repository) is only cheap while this job is green;
-  # it is the cheapest possible proof, and it runs on every PR.
-  standalone:
-    name: graph-lite standalone
-    needs: detect
-    if: needs.detect.outputs.build_needed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Configure standalone
-        run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
-      - name: Build standalone
-        run: cmake --build build/graph-lite-standalone
-
   # ASan + UBSan from the first commit, not after the first mystery crash: the
   # hot paths are arena/pmr allocation and CSR indices, where a use-after-free
   # reads as a wrong answer rather than a crash.
+  #
+  # SHARDED: the suite is ~2300 s of test time under the sanitizers, 11 minutes
+  # on one 4-core runner after the build. Two shards, not more: each is a runner
+  # slot another run queues for (the job budget is at the tidy job). Every shard
+  # builds the whole tree from the warm ccache — no shard waits on another job,
+  # and a build break shows in all of them — then runs every Nth test: `ctest -I <shard>,,<shards>`. The
+  # matrix is 1..N and N is `strategy.job-total`, so the shards run every test
+  # exactly once (scripts/ci-shards.test.ts holds that shape).
   sanitizers:
-    name: ASan + UBSan
+    name: ASan + UBSan (${{ matrix.shard }}/${{ strategy.job-total }})
     needs: detect
     if: needs.detect.outputs.build_needed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     env:
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 300M
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
       # Restore always, save on main only — see the build job. The dependency
       # cache is the build job's entry, restored here and never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -264,13 +279,21 @@ jobs:
       - name: Test
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.
-        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset asan
+        env:
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ strategy.job-total }}
+        run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset asan -I "$SHARD,,$SHARDS"
       - name: ccache statistics
         id: ccache-stats
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
+          if [ "$cleanups" != '0' ]; then
+            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
+          fi
+      # One shard saves: they all built the same objects.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && strategy.job-index == 0 && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .cache/ccache
@@ -290,13 +313,13 @@ jobs:
       CC: gcc
       CXX: g++
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 300M
+      CCACHE_MAXSIZE: 500M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
@@ -320,11 +343,22 @@ jobs:
         run: cmake --build --preset release
       - name: Smoke every plugin sample
         run: bun run scripts/grammar-smoke.ts
+      # graph-lite must configure and build with no knowledge of this repo. Phase
+      # 14 (extract it into its own repository) is only cheap while this is
+      # green. Its own job cost a runner slot for ~25 s of work; it rides here.
+      - name: Configure graph-lite standalone
+        run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      - name: Build graph-lite standalone
+        run: cmake --build build/graph-lite-standalone
       - name: ccache statistics
         id: ccache-stats
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
+          if [ "$cleanups" != '0' ]; then
+            echo "::warning::ccache evicted objects during this build ($cleanups cleanups): the restored archive plus this build no longer fit CCACHE_MAXSIZE, so restored objects were evicted before they could hit and the saved archive is partial. Fix: raise this job's CCACHE_MAXSIZE (scripts/ci-shards.test.ts holds the floors)."
+          fi
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -337,10 +371,17 @@ jobs:
   # which widens to everything by itself on a build-config change or an unknown
   # base); main, the merge queue and a manual run lint everything.
   #
-  # A full run is ~4 s of runner time per file on 4 cores: 462 files in one job
-  # took 31-43 minutes and overran the timeout on a busy runner. `detect` plans
-  # the shards (at most 4, ~120 files each) and each one lints its slice. A
-  # change that reaches no linted source plans none, and this job is skipped.
+  # JOB BUDGET: the org's free plan runs 20 jobs at once across every PR and
+  # release, so a PR run is held to ~13 jobs (detect, guards, build, release,
+  # 2 ASan shards, at most 6 tidy shards, the aggregate) and 11 at its peak.
+  # More shards shorten one PR and queue every other.
+  #
+  # A full run is ~9 000 s of per-file clang-tidy time, ~37 minutes on one
+  # 4-core runner. `detect` plans the shards (at most 6, ~1 600 s each) and each
+  # one lints its slice, balanced by the measured per-file costs in
+  # scripts/lib/tidy-costs.json: split by file count, one shard drew the slow
+  # engine sources and ran 13 minutes while another ran 7. A change that reaches
+  # no linted source plans none, and this job is skipped.
   tidy:
     name: clang-tidy (${{ matrix.shard }})
     needs: detect
@@ -414,51 +455,6 @@ jobs:
           path: ${{ runner.temp }}/apt-tidy
           key: ${{ steps.apt.outputs.cache-primary-key }}
 
-  # The verdict over every clang-tidy shard, plus actionlint, under the one job
-  # name the rest of the repo knows. `if: always()` plus an explicit grade: a
-  # matrix that was skipped is green only when `detect` planned no shard.
-  static:
-    name: clang-tidy + actionlint
-    needs: [detect, tidy]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # A pinned release, verified by checksum. The download script on the
-      # project's main branch would run whatever that branch holds today.
-      - name: actionlint
-        env:
-          ACTIONLINT_VERSION: 1.7.12
-          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          set -euo pipefail
-          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -sSfL -o "${RUNNER_TEMP}/${tarball}" \
-            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
-          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
-          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
-          "${RUNNER_TEMP}/actionlint" -color
-      # Last, and `always()`: a red shard must not hide what actionlint found,
-      # and a red actionlint must not hide the shards' verdict.
-      - name: Grade the clang-tidy shards
-        if: always()
-        env:
-          TIDY_RESULT: ${{ needs.tidy.result }}
-          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
-        run: |
-          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
-            echo "no shard planned: the change reaches no linted source"
-            exit 0
-          fi
-          if [ "$TIDY_RESULT" != 'success' ]; then
-            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
-            exit 1
-          fi
-          echo "every shard clean: $TIDY_SHARDS"
-
   # The one required check. `if: always()` plus an explicit grade, so a SKIPPED
   # upstream job can never be read as a pass by a status-check rule that only
   # knows this job's name.
@@ -468,7 +464,7 @@ jobs:
   # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
-    needs: [detect, guards, build, standalone, sanitizers, release, tidy, static]
+    needs: [detect, guards, build, sanitizers, release, tidy]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -490,3 +486,21 @@ jobs:
             exit 1
           fi
           echo "all green"
+      # A matrix that was skipped is green only when `detect` planned no shard:
+      # the grade above reads a skipped tidy as fine. `always()`, so a red job
+      # above cannot hide the shards' verdict.
+      - name: Grade the clang-tidy shards
+        if: always()
+        env:
+          TIDY_RESULT: ${{ needs.tidy.result }}
+          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
+        run: |
+          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
+            echo "no shard planned: the change reaches no linted source"
+            exit 0
+          fi
+          if [ "$TIDY_RESULT" != 'success' ]; then
+            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
+            exit 1
+          fi
+          echo "every shard clean: $TIDY_SHARDS"

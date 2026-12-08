@@ -14,8 +14,9 @@
  *
  * `--plan` lints nothing: it prints the selection and writes `tidy_shards`, the
  * job matrix CI splits it across, to $GITHUB_OUTPUT. `--shard I/N` then lints
- * one slice in each job. Both compute the same sorted selection, so the shards
- * cover it exactly once.
+ * one slice in each job. Both compute the same selection and balance it by the
+ * measured per-file costs in scripts/lib/tidy-costs.json, so the shards cover
+ * it exactly once and finish close together.
  *
  * One clang-tidy process per file, `-j` at a time (default: every core). The
  * tool has no parallel mode of its own, and run-clang-tidy only visits files
@@ -34,6 +35,7 @@ import { runPool } from './lib/pool.ts';
 import {
   lintSources,
   parseTidyArgs,
+  parseTidyCosts,
   planShards,
   shardFiles,
   TIDY_BUILD_DIR,
@@ -82,8 +84,12 @@ if (mode === '--changed') {
   reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
 }
 
+// Plan and shards read the same table from the same checkout, so they split alike.
+const COSTS = 'scripts/lib/tidy-costs.json';
+const costs = parseTidyCosts(await Bun.file(`${REPO_ROOT}/${COSTS}`).json(), COSTS);
+
 if (plan) {
-  const shards = planShards(files.length);
+  const shards = planShards(files, costs);
   step(`clang-tidy plan: ${files.length} file(s), ${shards.length} shard(s) ${dim(reason)}`);
   // APPEND — $GITHUB_OUTPUT accumulates across every step in the job.
   if (process.env.GITHUB_OUTPUT) {
@@ -92,7 +98,7 @@ if (plan) {
   process.exit(0);
 }
 if (shard !== undefined) {
-  files = shardFiles(files, shard);
+  files = shardFiles(files, shard, costs);
   reason = `shard ${shard.index}/${shard.count} of ${reason}`;
 }
 

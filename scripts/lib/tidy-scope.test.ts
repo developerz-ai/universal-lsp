@@ -7,6 +7,8 @@ import { PINNED_CLANG_TIDY } from './prereqs.ts';
 import {
   lintSources,
   parseTidyArgs,
+  parseTidyCosts,
+  parseTidyLog,
   planShards,
   shardFiles,
   TIDY_DRIVER,
@@ -275,31 +277,95 @@ describe('tidyScope', () => {
 });
 
 describe('shards', () => {
-  it('plans no job for an empty selection and at most four for any size', () => {
-    expect(planShards(0)).toEqual([]);
-    expect(planShards(1)).toEqual(['1/1']);
-    expect(planShards(120)).toEqual(['1/1']);
-    expect(planShards(121)).toEqual(['1/2', '2/2']);
-    expect(planShards(462)).toEqual(['1/4', '2/4', '3/4', '4/4']);
-    expect(planShards(5000)).toEqual(['1/4', '2/4', '3/4', '4/4']);
+  /** `n` files of `secs` each: every one measured. */
+  const flat = (n: number, secs = 10) => {
+    const files = Array.from({ length: n }, (_, i) => `engine/src/f${i}.cpp`);
+    return { files, costs: Object.fromEntries(files.map((f) => [f, secs])) };
+  };
+  const split = (files: string[], costs: Record<string, number>) =>
+    planShards(files, costs).map((spec) => {
+      const { shard } = parseTidyArgs(['--all', '--shard', spec], 8);
+      return shardFiles(files, shard as NonNullable<typeof shard>, costs);
+    });
+
+  it('plans by measured cost: no job for nothing, one per budget, at most six', () => {
+    expect(planShards([], flat(1).costs)).toEqual([]);
+    expect(planShards(flat(1).files, flat(1).costs)).toEqual(['1/1']);
+    // 160 x 10 s is exactly one budget; one more file needs a second shard.
+    expect(planShards(flat(160).files, flat(160).costs)).toHaveLength(1);
+    expect(planShards(flat(161).files, flat(161).costs)).toEqual(['1/2', '2/2']);
+    expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(6);
+    // Never more jobs than files, however slow each one is.
+    expect(planShards(flat(3, 5000).files, flat(3, 5000).costs)).toEqual(['1/3', '2/3', '3/3']);
   });
 
-  it('deals every file into exactly one shard, evenly, whatever order they arrive in', () => {
-    const files = Array.from({ length: 462 }, (_, i) => `engine/src/f${i}.cpp`);
-    const shards = [1, 2, 3, 4].map((index) => shardFiles(files, { index, count: 4 }));
+  it('an unmeasured file costs the median measured one', () => {
+    const { costs } = flat(5, 800);
+    const fresh = Array.from({ length: 4 }, (_, i) => `engine/src/new${i}.cpp`);
+    // Four unmeasured files at the 800 s median are two budgets, not four seconds.
+    expect(planShards(fresh, costs)).toEqual(['1/2', '2/2']);
+  });
+
+  it('deals every file into exactly one shard, whatever order they arrive in', () => {
+    const { files, costs } = flat(462);
+    const shards = split(files, costs);
+    expect(shards).toHaveLength(3);
     expect(shards.flat().sort()).toEqual([...files].sort());
-    expect(shards.map((s) => s.length)).toEqual([116, 116, 115, 115]);
-    expect(shardFiles([...files].reverse(), { index: 2, count: 4 })).toEqual(shards[1] as string[]);
+    expect(shards.map((s) => s.length)).toEqual([154, 154, 154]);
+    const spec = { index: 2, count: 3 };
+    expect(shardFiles([...files].reverse(), spec, costs)).toEqual(shards[1] as string[]);
   });
 
-  it('every planned shard parses and is non-empty', () => {
+  it('balances by cost, not by file count', () => {
+    // One 450 s file and sixty 10 s ones, over two shards. Dealt by count, the
+    // heavy file's shard would carry thirty light ones too: 750 s against 300.
+    const { files, costs } = flat(60);
+    const heavy = 'engine/src/lsp/assist.cpp';
+    const all = [...files, heavy];
+    const weights: Record<string, number> = { ...costs, [heavy]: 450 };
+    const load = (shard: string[]) => shard.reduce((sum, f) => sum + (weights[f] as number), 0);
+    const two = [1, 2].map((index) => shardFiles(all, { index, count: 2 }, weights));
+    expect(two.map(load).sort()).toEqual([520, 530]);
+    expect(two.flat().sort()).toEqual([...all].sort());
+  });
+
+  it('every planned shard is non-empty, from the real cost table', async () => {
+    const costs = parseTidyCosts(
+      await Bun.file(`${REPO_ROOT}/scripts/lib/tidy-costs.json`).json(),
+      'tidy-costs.json',
+    );
     for (const count of [1, 121, 462]) {
-      const files = Array.from({ length: count }, (_, i) => `f${i}.cpp`);
-      for (const spec of planShards(count)) {
-        const { shard } = parseTidyArgs(['--all', '--shard', spec], 8);
-        expect(shardFiles(files, shard as NonNullable<typeof shard>).length).toBeGreaterThan(0);
-      }
+      const { files } = flat(count);
+      for (const shard of split(files, costs)) expect(shard.length).toBeGreaterThan(0);
     }
+    const files = Object.keys(costs);
+    const shards = split(files, costs);
+    expect(shards.flat().sort()).toEqual([...files].sort());
+  });
+});
+
+describe('the cost table', () => {
+  it('rejects anything but positive seconds, naming the file', () => {
+    expect(() => parseTidyCosts([], 'x.json')).toThrow('expected an object');
+    expect(() => parseTidyCosts({}, 'x.json')).toThrow('no entries');
+    expect(() => parseTidyCosts({ 'a.cpp': 0 }, 'x.json')).toThrow("'a.cpp' costs 0");
+    expect(() => parseTidyCosts({ 'a.cpp': '3' }, 'x.json')).toThrow('\'a.cpp\' costs "3"');
+    expect(parseTidyCosts({ 'a.cpp': 2.5 }, 'x.json')).toEqual({ 'a.cpp': 2.5 });
+  });
+
+  it('reads the per-file lines of a tidy run, CI log prefixes and colours included', () => {
+    const log = [
+      'clang-tidy (1/8)\tclang-tidy\t2026-12-08T09:25:11Z \x1b[32m✔\x1b[0m  engine/src/a.cpp \x1b[2m12.5s\x1b[0m',
+      '✖  engine/include/engine/b.hpp 3.0s',
+      '▸ clang-tidy: 2 file(s), -j4 shard 1/8 of every source (--all)',
+      '✔  clang-tidy clean: 2 file(s) 15.5s',
+    ].join('\n');
+    expect(parseTidyLog(log)).toEqual({
+      'engine/src/a.cpp': 12.5,
+      'engine/include/engine/b.hpp': 3,
+    });
+    // Two runs' logs, concatenated: each file costs the mean.
+    expect(parseTidyLog(`${log}\n✔  engine/src/a.cpp 17.5s`)['engine/src/a.cpp']).toBe(15);
   });
 });
 

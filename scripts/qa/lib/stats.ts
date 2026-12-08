@@ -31,6 +31,23 @@ export function slope(points: Array<[number, number]>): number {
   return den === 0 ? 0 : num / den;
 }
 
+/**
+ * The lowest y of each `width`-wide window of x (windows start at multiples of
+ * `width`), as [window start, min y]. A long-lived process's memory is a resting
+ * level plus transients that come and go; the floor follows the resting level, so
+ * its slope is drift, not the timing of the last spike. Points need not be sorted.
+ */
+export function floors(points: Array<[number, number]>, width: number): Array<[number, number]> {
+  if (!(width > 0)) throw new QaError(`floor window must be > 0, got ${width}`);
+  const low = new Map<number, number>();
+  for (const [x, y] of points) {
+    const w = Math.floor(x / width);
+    const seen = low.get(w);
+    if (seen === undefined || y < seen) low.set(w, y);
+  }
+  return [...low.entries()].sort(([a], [b]) => a - b).map(([w, y]) => [w * width, y]);
+}
+
 /** |A ∩ B| / |A ∪ B|; two empty sets agree perfectly. */
 export function jaccard<T>(a: Set<T>, b: Set<T>): number {
   if (a.size === 0 && b.size === 0) return 1;

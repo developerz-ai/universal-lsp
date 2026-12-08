@@ -2,8 +2,8 @@
  * `bin/qa soak [minutes] [--repo name] [--clients N]` — one runner-mode MCP process
  * under concurrent scripted clients while an edit storm rewrites a scratch copy and
  * `ulsp sync` integrates it (the out-of-editor path, docs/engine/filesystem-changes.md).
- * RSS is sampled every 5 s. Passes when RSS is flat, nothing broke the protocol,
- * and the tool-call p99 is within budget (plan 101 slice 22 §Soak).
+ * Memory is sampled every 5 s. Passes when the heap's resting level is flat, nothing
+ * broke the protocol, and the tool-call p99 is within budget (plan 101 slice 22 §Soak).
  */
 import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -12,8 +12,8 @@ import { ok, step, warn } from '../lib/log.ts';
 import { resolveTarget } from './corpus.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
-import { rssOf } from './lib/proc.ts';
-import { percentile, QaError, slope } from './lib/stats.ts';
+import { memoryOf } from './lib/proc.ts';
+import { floors, percentile, QaError, slope } from './lib/stats.ts';
 import { markdownTable, ms } from './lib/table.ts';
 import { type Ctx, ulsp } from './lib/ulsp.ts';
 import { languageOf, snapshotTree } from './lib/workspace.ts';
@@ -23,6 +23,7 @@ import {
   type Json,
   responseProblems,
   resultOf,
+  textOf,
   toolResultProblems,
   toolsOf,
 } from './mcp/shapes.ts';
@@ -30,8 +31,15 @@ import type { Check } from './smoke-checks.ts';
 
 export const SOAK_BUDGET = {
   sampleEveryMs: 5000,
-  /** Drift allowed after warm-up, MiB per minute. */
+  /** Drift of the anonymous RSS floor allowed after warm-up, MiB per minute. */
   rssSlopeMibPerMin: 1,
+  /**
+   * The floor is the lowest anonymous-RSS sample of each window this long. An edit
+   * storm keeps transients in flight (a snapshot's search index, an integration)
+   * that come and go between samples; the resting level under them is what a
+   * long-lived process keeps, and what a leak raises.
+   */
+  floorWindowMin: 0.5,
   /** The first share of samples is warm-up (caches filling), excluded from the slope. */
   warmupShare: 0.2,
   /** "`explore` end-to-end p99 ≤ 300 ms" — the slowest tool's budget bounds them all. */
@@ -53,8 +61,10 @@ export function mulberry32(seed: number): () => number {
 }
 
 export interface SoakMeasure {
-  /** [minutes since start, RSS MiB] */
+  /** [minutes since start, VmRSS MiB]: reported, not gated (it counts clean file pages). */
   rss: Array<[number, number]>;
+  /** [minutes since start, RssAnon MiB]: the heap and stacks, gated by its floor. */
+  anon: Array<[number, number]>;
   callMs: number[];
   protocolErrors: string[];
   syncProblems: string[];
@@ -64,8 +74,9 @@ export interface SoakMeasure {
 }
 
 export function soakChecks(m: SoakMeasure): Check[] {
-  const steady = m.rss.slice(Math.floor(m.rss.length * SOAK_BUDGET.warmupShare));
-  const drift = slope(steady);
+  const steady = m.anon.slice(Math.floor(m.anon.length * SOAK_BUDGET.warmupShare));
+  const floor = floors(steady, SOAK_BUDGET.floorWindowMin);
+  const drift = slope(floor);
   const p99 = m.callMs.length ? percentile(m.callMs, 99) : null;
   const add = (name: string, pass: boolean, detail: string): Check => ({
     name,
@@ -75,11 +86,12 @@ export function soakChecks(m: SoakMeasure): Check[] {
   return [
     add('server alive for the whole run', !m.exitedEarly, m.exitedEarly ? 'exited early' : 'alive'),
     add(
-      `RSS flat (slope ≤ ${SOAK_BUDGET.rssSlopeMibPerMin} MiB/min after warm-up)`,
-      steady.length >= 2 && drift <= SOAK_BUDGET.rssSlopeMibPerMin,
-      steady.length < 2
-        ? `${steady.length} samples — run longer`
-        : `${drift.toFixed(3)} MiB/min over ${steady.length} samples`,
+      `anon RSS floor flat (slope ≤ ${SOAK_BUDGET.rssSlopeMibPerMin} MiB/min after warm-up)`,
+      floor.length >= 2 && drift <= SOAK_BUDGET.rssSlopeMibPerMin,
+      floor.length < 2
+        ? `${floor.length} floor windows — run longer`
+        : `${drift.toFixed(3)} MiB/min over ${floor.length} floors of ${steady.length} samples` +
+            ` (all-samples VmRSS ${slope(m.rss.slice(Math.floor(m.rss.length * SOAK_BUDGET.warmupShare))).toFixed(3)} MiB/min)`,
     ),
     add(
       'zero protocol errors',
@@ -97,6 +109,23 @@ export function soakChecks(m: SoakMeasure): Check[] {
       m.syncProblems.slice(0, 3).join('; ') || `${m.syncs} syncs, ${m.edits} edits`,
     ),
   ];
+}
+
+/** `settle` until nothing is pending; a QaError when it never gets there. */
+async function settleAll(c: McpClient): Promise<void> {
+  const attempts = 60; // × 8 s: a cold re-integration of a large repository fits
+  for (let i = 0; i < attempts; i++) {
+    const r = await c.request(
+      'tools/call',
+      { name: 'settle', arguments: { timeout_ms: 8000 } },
+      30_000,
+    );
+    if (r.msg === null) throw new QaError('warm-up settle: no response in 30 s');
+    const result = resultOf(r.msg);
+    if (result?.isError === true) throw new QaError(`warm-up settle failed: ${textOf(result)}`);
+    if (!/^status: partial$/m.test(textOf(result))) return;
+  }
+  throw new QaError(`warm-up: still integrating after ${attempts} settles`);
 }
 
 export async function soakMain(args: string[]): Promise<number> {
@@ -121,6 +150,7 @@ export async function soakMain(args: string[]): Promise<number> {
 
   const m: SoakMeasure = {
     rss: [],
+    anon: [],
     callMs: [],
     protocolErrors: [],
     syncProblems: [],
@@ -147,6 +177,15 @@ export async function soakMain(args: string[]): Promise<number> {
   const argCtx = { symbols: symbols.slice(0, 50), files: files.slice(0, 50) };
   const sources = files.filter((f) => languageOf(f));
 
+  // Warm-up by state, not by clock: the storm's first write to a file moves it from
+  // the loaded checkpoint into live, re-extracted state — a one-time cost bounded by
+  // the index — and random edits reach the last files minutes into the run, where
+  // the gate would read that migration as drift. Write every stormed file once and
+  // settle; the run then measures the steady state.
+  step(`${target.name}: warm-up — ${sources.length} files written once, then settle`);
+  for (const f of sources) appendFileSync(join(root, f), '\n');
+  await settleAll(c);
+
   const started = performance.now();
   const deadline = started + minutes * 60_000;
   const rand = mulberry32(0x5eed);
@@ -155,9 +194,14 @@ export async function soakMain(args: string[]): Promise<number> {
   );
 
   const sampler = setInterval(() => {
-    const kib = rssOf(c.pid);
-    if (kib === null) m.exitedEarly = true;
-    else m.rss.push([(performance.now() - started) / 60_000, kib / 1024]);
+    const mem = memoryOf(c.pid);
+    if (mem === null) {
+      m.exitedEarly = true;
+      return;
+    }
+    const at = (performance.now() - started) / 60_000;
+    m.rss.push([at, mem.rssKib / 1024]);
+    m.anon.push([at, mem.anonKib / 1024]);
   }, SOAK_BUDGET.sampleEveryMs);
   const storm = setInterval(() => {
     const f = sources[Math.floor(rand() * sources.length)];

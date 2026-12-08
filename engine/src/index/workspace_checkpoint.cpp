@@ -22,6 +22,7 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     state.meta.epoch = epoch_;
     state.meta.sequence = sequence_ + 1;
     state.meta.complete = complete();
+    const bool written_complete = state.meta.complete;
     state.meta.base_dir = base_ ? base_->dir().string() : std::string();
     for (const auto& language : options_.registry->languages()) {
         state.languages.emplace_back(std::string(language->id()), language->extractor_version());
@@ -72,6 +73,7 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     sequence_ = written.sequence;
     dirty_ = false;
     last_checkpoint_ = options_.clock->now();
+    cache_complete_ = written_complete;
     if (usage_) {
         usage_->note_written(options_.clock->wall_now()); // names the root as it is now
     }
@@ -80,8 +82,13 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
 }
 
 std::optional<std::uint64_t> WorkspaceIndex::maybe_checkpoint() {
-    if (!dirty_ ||
-        (last_checkpoint_ && options_.clock->now() - *last_checkpoint_ < checkpoint_interval)) {
+    if (!dirty_) {
+        return std::nullopt;
+    }
+    const bool first_complete = complete() && !cache_complete_;
+    const bool due =
+        !last_checkpoint_ || options_.clock->now() - *last_checkpoint_ >= checkpoint_interval;
+    if (!first_complete && !due) {
         return std::nullopt;
     }
     return checkpoint();

@@ -1,5 +1,7 @@
 #include "engine/core/thread_pool.hpp"
 
+#include "engine/core/heap.hpp"
+
 #include <algorithm>
 #include <cerrno>
 #include <charconv>
@@ -184,10 +186,20 @@ std::optional<QueuedTask> Lane::pop_locked() {
 
 void Lane::work(const std::stop_token& stop, std::size_t slot) {
     current_lane = this;
+    bool worked = false;
     for (;;) {
         std::optional<QueuedTask> task;
         {
             std::unique_lock lock(mutex_);
+            if (worked && fifo_.empty() && window_.empty()) {
+                // Going idle: an idle thread runs no allocator code, so what its
+                // tasks freed would stay resident until it works again. Once per
+                // idle spell — never a timer (zero idle wake-ups).
+                worked = false;
+                lock.unlock();
+                release_thread_heap();
+                lock.lock();
+            }
             if (!ready_.wait(lock, stop, [this] { return !fifo_.empty() || !window_.empty(); })) {
                 return;
             }
@@ -198,6 +210,7 @@ void Lane::work(const std::stop_token& stop, std::size_t slot) {
             running_[slot] = task->stop;
         }
         task->run(task->stop.get_token());
+        worked = true;
         const std::scoped_lock lock(mutex_);
         running_[slot] = std::stop_source{std::nostopstate};
     }

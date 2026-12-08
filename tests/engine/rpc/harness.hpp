@@ -43,10 +43,31 @@ public:
     /// The first `count` messages, once that many arrived.
     std::vector<std::string> wait_for(std::size_t count) {
         std::unique_lock lock(mutex_);
+        EXPECT_EQ(forgotten_, 0U) << "wait_for after forget(): use message()";
         const bool arrived =
             arrived_.wait_for(lock, wait_limit, [&] { return messages_.size() >= count; });
         EXPECT_TRUE(arrived) << "waited for " << count << " messages, got " << messages_.size();
         return messages_;
+    }
+
+    /// Message number `n` (1-based, counted since the session began), once it
+    /// arrived; empty if it never did or was forgotten.
+    std::string message(std::size_t n) {
+        std::unique_lock lock(mutex_);
+        const bool arrived =
+            arrived_.wait_for(lock, wait_limit, [&] { return forgotten_ + messages_.size() >= n; });
+        EXPECT_TRUE(arrived) << "waited for message " << n << ", got "
+                             << forgotten_ + messages_.size();
+        EXPECT_GT(n, forgotten_) << "message " << n << " was forgotten";
+        return arrived && n > forgotten_ ? messages_[n - forgotten_ - 1] : std::string();
+    }
+
+    /// Drops what arrived so far (numbering continues): a long-running test
+    /// that measures memory must not hold every response it ever read.
+    void forget() {
+        const std::scoped_lock lock(mutex_);
+        forgotten_ += messages_.size();
+        messages_ = {};
     }
 
     std::vector<std::string> all() {
@@ -58,6 +79,7 @@ private:
     std::mutex mutex_;
     std::condition_variable arrived_;
     std::vector<std::string> messages_;
+    std::size_t forgotten_ = 0;
 };
 
 inline core::LogConfig quiet_log() {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 
-import { fnv1a, jaccard, median, only, percentile, QaError, slope } from './stats.ts';
+import { floors, fnv1a, jaccard, median, only, percentile, QaError, slope } from './stats.ts';
 import { cell, markdownTable, mib, ms } from './table.ts';
 
 describe('percentile', () => {
@@ -42,6 +42,42 @@ describe('slope', () => {
         [1, 9],
       ]),
     ).toBe(0);
+  });
+});
+
+describe('floors', () => {
+  it('keeps the lowest sample of each window, at the window start', () => {
+    expect(
+      floors(
+        [
+          [0, 10],
+          [0.2, 30],
+          [0.4, 8],
+          [0.5, 50],
+          [0.9, 12],
+          [1.1, 9],
+        ],
+        0.5,
+      ),
+    ).toEqual([
+      [0, 8],
+      [0.5, 12],
+      [1, 9],
+    ]);
+  });
+
+  it('ignores transient peaks a slope over raw samples would chase', () => {
+    // A flat floor with a tall spike near the end of every other window.
+    const pts = Array.from({ length: 120 }, (_, i): [number, number] => [
+      i / 12,
+      i % 12 === 11 && i > 60 ? 300 : 200,
+    ]);
+    expect(slope(pts)).toBeGreaterThan(1);
+    expect(slope(floors(pts, 0.5))).toBe(0);
+  });
+
+  it('rejects a window that is not positive', () => {
+    expect(() => floors([[0, 1]], 0)).toThrow(QaError);
   });
 });
 

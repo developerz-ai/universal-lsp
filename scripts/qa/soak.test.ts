@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 
+import { slope } from './lib/stats.ts';
 import { mulberry32, type SoakMeasure, soakChecks } from './soak.ts';
 
+const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]);
 const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
-  rss: Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]),
+  rss: flat,
+  anon: flat,
   callMs: Array.from({ length: 100 }, () => 10),
   protocolErrors: [],
   syncProblems: [],
@@ -22,15 +25,37 @@ describe('soak verdicts', () => {
   });
 
   it('fails a leak but forgives warm-up growth', () => {
-    const leak = measure({ rss: Array.from({ length: 20 }, (_, i) => [i, 50 + 5 * i]) });
-    expect(verdict(leak, 'RSS flat')).toBe('fail');
+    const leak = measure({ anon: Array.from({ length: 20 }, (_, i) => [i, 50 + 5 * i]) });
+    expect(verdict(leak, 'anon RSS floor')).toBe('fail');
     // Growth confined to the first 20% of samples is warm-up.
-    const warm = measure({ rss: Array.from({ length: 20 }, (_, i) => [i, i < 4 ? 10 * i : 40]) });
-    expect(verdict(warm, 'RSS flat')).toBe('pass');
+    const warm = measure({ anon: Array.from({ length: 20 }, (_, i) => [i, i < 4 ? 10 * i : 40]) });
+    expect(verdict(warm, 'anon RSS floor')).toBe('pass');
   });
 
-  it('needs at least two steady samples', () => {
-    expect(verdict(measure({ rss: [[0, 1]] }), 'RSS flat')).toBe('fail');
+  it('fails a slow leak under transient peaks', () => {
+    // 1.5 MiB/min of resting growth, a 60 MiB transient every 4th sample.
+    const anon = Array.from({ length: 120 }, (_, i): [number, number] => [
+      i / 12,
+      200 + (1.5 * i) / 12 + (i % 4 === 3 ? 60 : 0),
+    ]);
+    expect(verdict(measure({ anon }), 'anon RSS floor')).toBe('fail');
+  });
+
+  it('passes a flat heap whose transients land late, and ignores file-backed growth', () => {
+    // The resting level is flat; the spikes cluster in the second half (a raw
+    // least-squares slope reads them as growth), and VmRSS climbs with pages of
+    // the mapped binary and cache.
+    const anon = Array.from({ length: 120 }, (_, i): [number, number] => [
+      i / 12,
+      i > 60 && i % 3 === 0 ? 290 : 250,
+    ]);
+    const rss = anon.map(([t, a]): [number, number] => [t, a + 30 + 2 * t]);
+    expect(slope(anon.slice(24))).toBeGreaterThan(1);
+    expect(verdict(measure({ anon, rss }), 'anon RSS floor')).toBe('pass');
+  });
+
+  it('needs at least two steady floor windows', () => {
+    expect(verdict(measure({ anon: [[0, 1]] }), 'anon RSS floor')).toBe('fail');
   });
 
   it('fails on p99, protocol errors, sync problems and an early exit', () => {

@@ -33,9 +33,8 @@ Footprint parse_proc_status(std::string_view status);
 /// summed over task/*. Nullopt off Linux or when the process is gone.
 std::optional<Footprint> read_footprint(const std::filesystem::path& proc_dir);
 
-/// Hands freed heap back to the OS: mimalloc's `mi_collect(true)` when
-/// mimalloc is the allocator (the release `ulsp` binary), glibc's
-/// `malloc_trim(0)` where glibc is. Called when the daemon goes idle.
+/// Hands freed heap back to the OS (core::release_free_heap). Called when the
+/// daemon goes idle.
 void release_memory() noexcept;
 
 } // namespace ulsp::daemon

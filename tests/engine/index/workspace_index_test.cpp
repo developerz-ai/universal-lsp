@@ -190,6 +190,54 @@ TEST_F(IndexFixture, CheckpointIsSkippedWhenNothingChanged) {
     EXPECT_FALSE(index->maybe_checkpoint().has_value());
 }
 
+// An agent rewriting files streams edits; each integrated one used to write a
+// full checkpoint (compacted read model, rebuilt search, new pack), and that
+// churn grew a long-lived process's RSS by MiBs a minute (the nightly soak).
+// The cadence is docs/engine/cache.md's: the first complete index at once, then
+// at most every `checkpoint_interval` while dirty.
+TEST_F(IndexFixture, AnEditStormCheckpointsAtTheIntervalNotPerEdit) {
+    core::FakeClock clock;
+    FakeKernel kernel;
+    auto o = options();
+    o.clock = &clock;
+    o.watcher = [&kernel](const fs::path&) { return fake_watcher(kernel); };
+    auto index = open(std::move(o));
+    index->settle();
+    ASSERT_TRUE(index->maybe_checkpoint().has_value()) << "the first complete index: at once";
+    const auto sequence = index->checkpoint_sequence();
+    const std::string log = slurp(repo() / "src/log.ts");
+    for (int i = 0; i < 10; ++i) {
+        spit(repo() / "src/log.ts", log + "\n// edit " + std::to_string(i) + "\n");
+        kernel.path("src/log.ts");
+        ASSERT_EQ(index->settle().changed, 1U);
+        EXPECT_FALSE(index->maybe_checkpoint().has_value()) << "edit " << i;
+    }
+    EXPECT_EQ(index->checkpoint_sequence(), sequence);
+    EXPECT_TRUE(index->dirty());
+    clock.advance(indexer::WorkspaceIndex::checkpoint_interval);
+    EXPECT_TRUE(index->maybe_checkpoint().has_value());
+    EXPECT_FALSE(index->dirty());
+}
+
+TEST_F(IndexFixture, AWarmStartFromACompleteCheckpointWaitsForTheInterval) {
+    core::FakeClock clock;
+    auto o = options();
+    o.clock = &clock;
+    {
+        auto cold = open(o);
+        cold->settle();
+        ASSERT_TRUE(cold->checkpoint().has_value());
+    }
+    // Loaded warm, the cache is as fresh as a checkpoint just written.
+    spit(repo() / "src/log.ts", slurp(repo() / "src/log.ts") + "\n// edit\n");
+    auto warm = open(o);
+    ASSERT_EQ(warm->settle().changed, 1U);
+    EXPECT_TRUE(warm->dirty());
+    EXPECT_FALSE(warm->maybe_checkpoint().has_value());
+    clock.advance(indexer::WorkspaceIndex::checkpoint_interval);
+    EXPECT_TRUE(warm->maybe_checkpoint().has_value());
+}
+
 TEST_F(IndexFixture, ShutdownCheckpointsADirtyIndex) {
     {
         auto index = open();

@@ -173,6 +173,11 @@ void WorkspaceIndex::open_head(std::unique_ptr<cache::CheckpointReader> reader,
     sequence_ = source == LoadReport::Source::own ? meta.sequence : 0;
     dirty_ = source == LoadReport::Source::base;
     load_.source = source;
+    // Warm from our own complete checkpoint: as fresh as one just written.
+    cache_complete_ = source == LoadReport::Source::own && !needs_body_;
+    if (source == LoadReport::Source::own) {
+        last_checkpoint_ = options_.clock->now();
+    }
     body_ = std::move(reader);
 }
 
@@ -211,6 +216,8 @@ void WorkspaceIndex::load_answers() {
         // all. Files the walk already matched against its table are re-read.
         load_.source = LoadReport::Source::none;
         load_.discarded = "checkpoint inconsistent: " + e.problem();
+        cache_complete_ = false;
+        last_checkpoint_.reset();
         log(core::LogLevel::warn,
             "discarding the cached index, rebuilding from source: " + load_.discarded);
         if (ws_) {
@@ -256,6 +263,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
         }
         load_.stale_files = loaded.missing_facts.size();
         dirty_ = true;
+        cache_complete_ = false; // a reload would hit the same gap
         log(core::LogLevel::info, std::to_string(loaded.missing_facts.size()) +
                                       " files' facts are gone from the overlay base: "
                                       "re-integrating the workspace");

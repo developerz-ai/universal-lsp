@@ -183,8 +183,8 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
                     background_failed_ = false;
                     auto& index = *loaded_->index;
                     index.settle();
-                    if (loaded_->role() == CacheRole::writer && index.dirty()) {
-                        index.checkpoint(); // readers and the next reload start from here
+                    if (loaded_->role() == CacheRole::writer) {
+                        index.maybe_checkpoint(); // the cadence, not per settle
                     }
                     publish_status();
                     return index.snapshot();
@@ -438,11 +438,8 @@ bool WorkspaceHost::background_step() {
             publish_status();
             return true;
         }
-        if (index.dirty() && index.complete()) {
-            index.checkpoint(); // complete: readers and reloads start from here
+        if (index.maybe_checkpoint()) {
             publish_status();
-        } else {
-            index.maybe_checkpoint();
         }
     } catch (const std::exception& e) {
         // One workspace's failure must not end the thread every request to it waits on.

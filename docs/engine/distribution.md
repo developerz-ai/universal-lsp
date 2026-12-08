@@ -25,7 +25,7 @@ manage software; the channel decides how you update.
 | --------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------- |
 | install script  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.sh \| sh` | `ulsp self-update`                    |
 | PowerShell      | `irm https://github.com/developerz-ai/universal-lsp/releases/latest/download/install.ps1 \| iex`      | `ulsp self-update`                    |
-| npm / npx       | `npx -y @developerz-ai/ulsp serve --mcp --no-daemon` or `npm i -g @developerz-ai/ulsp`                | `npm i -g @developerz-ai/ulsp@latest` |
+| npm / npx       | `npx -y @developerz.ai/ulsp serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp`                | `npm i -g @developerz.ai/ulsp@latest` |
 | Homebrew        | `brew install developerz-ai/tap/ulsp`                                                                 | `brew upgrade ulsp`                   |
 | Scoop           | `scoop install https://github.com/developerz-ai/universal-lsp/releases/latest/download/ulsp.json`     | `scoop update ulsp`                   |
 | winget          | `winget install --manifest <dir with the three DeveloperzAI.ulsp*.yaml release assets>`               | `winget upgrade DeveloperzAI.ulsp`    |
@@ -39,8 +39,8 @@ manage software; the channel decides how you update.
   installs `~/.local/bin/ulsp` (or `--prefix DIR`). No sudo. Pin with
   `--version vX.Y.Z`. **install.ps1** does the same for `windows-x64` into
   `%LOCALAPPDATA%\Programs\ulsp\bin`.
-- **npm**: `@developerz-ai/ulsp` is a ~1 KB launcher plus one optional dependency
-  per platform (`@developerz-ai/ulsp-linux-x64`, `-linux-arm64`, `-darwin-arm64`,
+- **npm**: `@developerz.ai/ulsp` is a ~1 KB launcher plus one optional dependency
+  per platform (`@developerz.ai/ulsp-linux-x64`, `-linux-arm64`, `-darwin-arm64`,
   `-darwin-x64`, `-win32-x64`), each holding the binary; npm installs only the one
   that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
   MCP client configs.
@@ -59,7 +59,7 @@ ulsp uninstall --client claude
 
 `install` adds ulsp's MCP server (`ulsp serve --mcp --no-daemon`) to the client's
 **user** configuration and, where the client reads one, a short instructions
-block. The command is this binary's absolute path, or `npx -y @developerz-ai/ulsp`
+block. The command is this binary's absolute path, or `npx -y @developerz.ai/ulsp`
 when npm manages the binary (its path changes with every npm update).
 
 | Client     | Config written                                                           | Instructions            |

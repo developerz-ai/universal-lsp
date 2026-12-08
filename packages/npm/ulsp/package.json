@@ -1,5 +1,5 @@
 {
-  "name": "@developerz-ai/ulsp",
+  "name": "@developerz.ai/ulsp",
   "version": "0.0.0",
   "description": "Universal LSP: one language server for many languages, over LSP for editors and MCP for agents. Installs the prebuilt binary for your platform.",
   "license": "Apache-2.0",
@@ -18,10 +18,10 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "@developerz-ai/ulsp-linux-x64": "0.0.0",
-    "@developerz-ai/ulsp-linux-arm64": "0.0.0",
-    "@developerz-ai/ulsp-darwin-arm64": "0.0.0",
-    "@developerz-ai/ulsp-darwin-x64": "0.0.0",
-    "@developerz-ai/ulsp-win32-x64": "0.0.0"
+    "@developerz.ai/ulsp-linux-x64": "0.0.0",
+    "@developerz.ai/ulsp-linux-arm64": "0.0.0",
+    "@developerz.ai/ulsp-darwin-arm64": "0.0.0",
+    "@developerz.ai/ulsp-darwin-x64": "0.0.0",
+    "@developerz.ai/ulsp-win32-x64": "0.0.0"
   }
 }

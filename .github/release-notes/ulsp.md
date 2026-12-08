@@ -8,7 +8,7 @@ One static binary per platform (`linux-x64`, `linux-arm64`, `darwin-arm64`, `dar
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
 | Linux / macOS  | `curl -fsSL https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/install.sh \| sh -s -- --version {{tag}}`           |
 | Windows        | `& ([scriptblock]::Create((irm https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/install.ps1))) -Version {{tag}}` |
-| npm / npx      | `npx -y @developerz-ai/ulsp@{{version}} serve --mcp --no-daemon` or `npm i -g @developerz-ai/ulsp@{{version}}`                           |
+| npm / npx      | `npx -y @developerz.ai/ulsp@{{version}} serve --mcp --no-daemon` or `npm i -g @developerz.ai/ulsp@{{version}}`                           |
 | Homebrew       | `brew install developerz-ai/tap/ulsp`                                                                                                    |
 | Scoop          | `scoop install https://github.com/developerz-ai/universal-lsp/releases/download/{{tag}}/ulsp.json`                                       |
 | winget         | `winget install --manifest <dir holding the three DeveloperzAI.ulsp*.yaml assets below>`                                                 |

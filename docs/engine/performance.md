@@ -51,6 +51,34 @@ What runs today:
   the unit of the memory target. On main and nightly; on a PR only when it touches the
   gate itself (`bench/**`, `scripts/perf/**`, the workflow). The JSON and the table are the
   run's artifact and summary.
+- **Micro (PR gate)**: `.github/workflows/micro.yml` runs `scripts/perf/micro.ts`: each
+  kernel of `tests/engine/perf/micro_kernels.cpp` (`position`: UTF-16 ↔ byte offsets;
+  `interner`: the read model's string store; `search_build` / `search_query`: symbol
+  search over 20k symbols) in its own `engine_micro_bench` process under
+  `valgrind --tool=callgrind --toggle-collect='*micro_kernel_measured*'`, so only the
+  measured frame counts. Instructions are pinned at ±3%, heap allocations (calls and bytes,
+  counted by a replaced global allocator) at ±2%, in `bench/baselines/micro.json`. The
+  counts are exact run to run (`engine_micro_kernels_test` pins that every kernel is
+  deterministic), so a count that moves either way fails: a regression is fixed, an
+  improvement re-pinned in the PR that made it (the failing log prints the block). Counts
+  belong to a compiler: the baseline names its toolchain and another is refused, not
+  compared — run it where CI does, or `--record` for a local before/after. On a PR it runs
+  when the diff reaches a kernel's sources, and then only the kernels it reaches
+  (`KERNEL_SOURCES`); on main and nightly, all of them.
+- **Trend (nightly dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
+  run beside the last 14 successful runs on main (their `perf-<corpus>` artifacts, kept 30
+  days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%
+  from the history's median, and `<corpus>-trend.json` in the artifact. It never fails;
+  the gate does.
+- **Which target each metric reports** (`bench/index_bench.ts`): full index —
+  `cold_init_ms_per_mloc`; warm restart → first answer — `warm_search_ms`, `warm_open_ms`;
+  no-op sync — `noop_sync_ms`; single save — `settle_p50_ms` / `settle_p99_ms`; `explore`,
+  `relations` / `impact` depth 5 — `explore_p99_ms`, `relations_p99_ms`, `impact_p99_ms`
+  (`engine_mcp_bench`, through the tool handlers); symbol search at 1M —
+  `search_exact_p99_ms`, `search_fuzzy_p99_ms` (`analysis_search_bench`, ripgrep cell);
+  anon RSS — `live_anon_mb_per_mloc`; on-disk index — `cache_ratio`; binary —
+  `binary_mb` (the stripped cap is `scripts/lint/binary-size.ts`); graph-lite rows —
+  `graph-lite/bench/` ([benchmark.md](../graph-lite/benchmark.md)).
 - **Deterministic counters**: `engine_memory_test` pins heap bytes per warm-start phase and
   per checkpoint (allocation counting, polyglot fixture); `engine_read_model_test` pins
   that an edit's checkpoint rewrites the read-model columns' touched segments, not the

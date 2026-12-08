@@ -417,7 +417,7 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
             core::JobTicket ticket = ws_->generations().begin(*id);
             requests.push_back({path, table.hash(*id), table.stat(*id).size,
                                 (table.flags(*id) & workspace::file_node_only) != 0,
-                                std::string(table.language(*id)), ticket.stop});
+                                std::string(table.language(*id)), ticket.stop, live_.holds(path)});
             tickets.push_back(std::move(ticket));
         } else if (live_.holds(path)) {
             removals.push_back(path);
@@ -428,7 +428,7 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
     const auto reused_before = counters_.reused.load();
     const auto failed_before = counters_.failed.load();
     auto outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool,
-                                     counters_, options_.extract_fault);
+                                     counters_, &recent_trees_, options_.extract_fault);
     std::vector<std::shared_ptr<FileRecord>> upserts;
     for (std::size_t i = 0; i < outcomes.size(); ++i) {
         ExtractOutcome& outcome = outcomes[i];

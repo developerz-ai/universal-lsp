@@ -44,7 +44,8 @@ void call(Tool& tool, const std::string& arguments) {
     tool.errors += result.is_error ? 1 : 0;
 }
 
-void report(const std::string& name, Tool& tool) {
+/// The tool's p99, after printing its line.
+double report(const std::string& name, Tool& tool) {
     auto& t = tool.times;
     std::sort(t.begin(), t.end());
     const auto at = [&](double q) {
@@ -53,6 +54,7 @@ void report(const std::string& name, Tool& tool) {
     };
     std::printf("%-22s n=%zu p50=%.2f ms p99=%.2f ms max=%.2f ms errors=%zu\n", name.c_str(),
                 t.size(), at(0.5), at(0.99), t.back(), tool.errors);
+    return at(0.99);
 }
 
 } // namespace
@@ -85,6 +87,9 @@ int main(int argc, char** argv) {
     // Symbols that have dependents, spread evenly over the table.
     std::vector<ulsp::indexer::Row> rows;
     for (ulsp::indexer::Row r = 0; r < snap->symbol_count(); ++r) {
+        if (!snap->symbols().live(r)) {
+            continue; // tombstoned by an edit since the last compaction
+        }
         const auto node = snap->row_node(r);
         if (node != ulsp::indexer::kNoIndex && !snap->graph().in(node).empty()) {
             rows.push_back(r);
@@ -110,8 +115,13 @@ int main(int argc, char** argv) {
         const std::string other(snap->symbols().name(rows[(i + rows.size() / 2) % rows.size()]));
         call(explore, R"({"query":)" + ulsp::render::quote(name + " " + other) + "}");
     }
-    report("relations depth 5", relations);
-    report("impact depth 5", impact);
-    report("explore", explore);
+    const double relations_p99 = report("relations depth 5", relations);
+    const double impact_p99 = report("impact depth 5", impact);
+    const double explore_p99 = report("explore", explore);
+    // One machine-readable line for bench/index_bench.ts (scripts/perf/gate.ts).
+    std::printf("json {\"relations_p99_ms\":%.2f,\"impact_p99_ms\":%.2f,\"explore_p99_ms\":%.2f,"
+                "\"tool_errors\":%zu}\n",
+                relations_p99, impact_p99, explore_p99,
+                relations.errors + impact.errors + explore.errors);
     return 0;
 }

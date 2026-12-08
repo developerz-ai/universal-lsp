@@ -47,15 +47,7 @@ std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
     for (const char c : spec.substr(1)) {
         want += static_cast<char>(c >= 'A' && c <= 'F' ? c - 'A' + 'a' : c);
     }
-    const unsigned digits = std::clamp<unsigned>(static_cast<unsigned>(want.size()), 1U, 32U);
-    std::vector<Row> rows;
-    const auto& t = snap.symbols();
-    for (Row r = 0; r < t.size(); ++r) {
-        if (t.live(r) && t.key(r).handle(digits).substr(1) == want) {
-            rows.push_back(r);
-        }
-    }
-    return rows;
+    return snap.with_handle(want);
 }
 
 } // namespace

@@ -3,6 +3,8 @@
 #include "analysis/search/query_parse.hpp"
 #include "engine/core/error.hpp"
 
+#include <algorithm>
+#include <charconv>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -39,8 +41,13 @@ std::shared_ptr<const IndexSnapshot> IndexSnapshot::make(std::shared_ptr<const R
     auto body = std::make_shared<Body>();
     body->model = std::move(model);
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
-        const std::scoped_lock lock(previous->body_->names_mutex);
-        body->names = previous->body_->names; // rows only grow: still valid below `upto`
+        // Rows only grow within a lineage: both indexes stay valid below their `upto`.
+        {
+            const std::scoped_lock lock(previous->body_->names_mutex);
+            body->names = previous->body_->names;
+        }
+        const std::scoped_lock lock(previous->body_->handles_mutex);
+        body->handles = previous->body_->handles;
     }
     snap->body_ = std::move(body);
     return snap;
@@ -87,6 +94,63 @@ std::shared_ptr<const IndexSnapshot::NameIndex> IndexSnapshot::names() const {
         b.names = std::move(names);
     }
     return b.names;
+}
+
+std::shared_ptr<const IndexSnapshot::HandleIndex> IndexSnapshot::handles() const {
+    const Body& b = *body_;
+    const auto& table = b.model->table;
+    const auto rows = static_cast<analysis::index::Row>(table.size());
+    const std::scoped_lock lock(b.handles_mutex);
+    if (b.handles == nullptr || b.handles->upto > rows ||
+        rows - b.handles->upto > max_name_delta) {
+        auto handles = std::make_shared<HandleIndex>();
+        handles->entries.reserve(table.live_count());
+        for (analysis::index::Row r = 0; r < rows; ++r) {
+            if (table.live(r)) {
+                handles->entries.emplace_back(table.key(r).hash().high, r);
+            }
+        }
+        std::ranges::sort(handles->entries);
+        handles->upto = rows;
+        b.handles = std::move(handles);
+    }
+    return b.handles;
+}
+
+std::vector<analysis::index::Row> IndexSnapshot::with_handle(std::string_view hex) const {
+    constexpr std::size_t max_digits = 32;
+    constexpr std::size_t word_digits = 16;
+    const auto is_hex = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+    if (hex.empty() || hex.size() > max_digits || !std::ranges::all_of(hex, is_hex)) {
+        return {};
+    }
+    const auto& table = model().table;
+    const auto matches = [&](analysis::index::Row r) {
+        return table.key(r).handle(static_cast<unsigned>(hex.size())).substr(1) == hex;
+    };
+    // The prefix as a range of the high word: its digits, then all zeros / all ones.
+    const std::size_t high_digits = std::min(hex.size(), word_digits);
+    std::uint64_t value = 0;
+    std::from_chars(hex.data(), hex.data() + high_digits, value, 16);
+    const auto spare = static_cast<unsigned>(4 * (word_digits - high_digits));
+    const std::uint64_t lo = value << spare;
+    const std::uint64_t hi = spare == 0 ? lo : lo | ((std::uint64_t{1} << spare) - 1);
+    const auto index = handles();
+    std::vector<analysis::index::Row> out;
+    for (auto it = std::ranges::lower_bound(index->entries, lo, {},
+                                            [](const auto& e) { return e.first; });
+         it != index->entries.end() && it->first <= hi; ++it) {
+        if (table.live(it->second) && (hex.size() <= word_digits || matches(it->second))) {
+            out.push_back(it->second);
+        }
+    }
+    const auto rows = static_cast<analysis::index::Row>(table.size());
+    for (auto r = index->upto; r < rows; ++r) {
+        if (table.live(r) && matches(r)) {
+            out.push_back(r);
+        }
+    }
+    return out;
 }
 
 std::vector<analysis::index::Row> IndexSnapshot::exact(std::string_view name) const {

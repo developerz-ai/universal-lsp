@@ -72,18 +72,29 @@ ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
 
 /// Parses and extracts `bytes`. Throws whatever extraction throws; the caller
 /// is the seam that turns it into a failed file.
-core::Result<FileFacts>
-parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& language,
-                  const analysis::parse::LanguageRegistry& registry, std::string_view bytes,
-                  std::pmr::memory_resource* scratch, const ExtractFault& fault) {
+core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
+                                          const analysis::parse::Language& language,
+                                          const analysis::parse::LanguageRegistry& registry,
+                                          std::string_view bytes,
+                                          std::pmr::memory_resource* scratch, RecentTrees* trees,
+                                          ExtractCounters& counters, const ExtractFault& fault) {
     if (fault) {
         fault(req.path);
     }
-    auto facts = analysis::extract::extract_file_facts(language, bytes,
-                                                       {.registry = &registry,
-                                                        .stop = req.stop,
-                                                        .scratch = scratch,
-                                                        .skip = skip_policy_for(language)});
+    const analysis::extract::ExtractContext context{.registry = &registry,
+                                                    .stop = req.stop,
+                                                    .scratch = scratch,
+                                                    .skip = skip_policy_for(language)};
+    auto facts = [&] {
+        if (!req.edit || trees == nullptr) {
+            return analysis::extract::extract_file_facts(language, bytes, context);
+        }
+        auto extraction = trees->extract(req.path, language, bytes, context);
+        if (extraction.incremental) {
+            counters.incremental.fetch_add(1, std::memory_order_relaxed);
+        }
+        return std::move(extraction.facts);
+    }();
     if (facts) {
         // The materializer keys every definition; a fact it would refuse must
         // fail this file here, not the whole commit later.
@@ -94,7 +105,7 @@ parse_and_extract(const ExtractRequest& req, const analysis::parse::Language& la
 
 ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
                            const analysis::parse::LanguageRegistry& registry,
-                           const FactsLookup& lookup, ExtractCounters& counters,
+                           const FactsLookup& lookup, ExtractCounters& counters, RecentTrees* trees,
                            const ExtractFault& fault) {
     if (req.stop.stop_requested()) {
         return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -137,8 +148,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
         record->content = key.content;
         try {
-            auto facts =
-                parse_and_extract(req, *language, registry, bytes, scope.resource(), fault);
+            auto facts = parse_and_extract(req, *language, registry, bytes, scope.resource(), trees,
+                                           counters, fault);
             if (!facts) {
                 if (facts.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -200,7 +211,8 @@ std::vector<ExtractOutcome> run_extract_jobs(const fs::path& root,
                                              std::span<const ExtractRequest> requests,
                                              const analysis::parse::LanguageRegistry& registry,
                                              const FactsLookup& lookup, core::BackgroundPool& pool,
-                                             ExtractCounters& counters, const ExtractFault& fault) {
+                                             ExtractCounters& counters, RecentTrees* trees,
+                                             const ExtractFault& fault) {
     if (pool.runs_on_this_thread()) {
         throw core::InvariantError("indexer::run_extract_jobs", "called from a pool worker",
                                    "drive the index from its owner thread, never from the pool "
@@ -211,7 +223,7 @@ std::vector<ExtractOutcome> run_extract_jobs(const fs::path& root,
     tasks.reserve(requests.size());
     for (std::size_t i = 0; i < requests.size(); ++i) {
         tasks.push_back(pool.submit(requests[i].size, [&, i](const std::stop_token&) {
-            out[i] = extract_one(root, requests[i], registry, lookup, counters, fault);
+            out[i] = extract_one(root, requests[i], registry, lookup, counters, trees, fault);
         }));
     }
     // Every task writes into `out`: wait for all before rethrowing the first failure.

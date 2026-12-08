@@ -200,6 +200,7 @@ add_library(ulsp_index
     src/index/live_index.cpp
     src/index/queries.cpp
     src/index/read_model.cpp
+    src/index/recent_trees.cpp
     src/index/reference_sites.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp

@@ -7,11 +7,13 @@
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/null_watcher.hpp"
+#include "engine/watch/watcher.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <functional>
 #include <future>
@@ -265,6 +267,71 @@ TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
     if (timing_meaningful()) {
         EXPECT_LE(loaded.count(), baseline.count() * 110 / 100)
             << "baseline " << baseline.count() << "ns, under load " << loaded.count() << "ns";
+    }
+}
+
+// The other pathological shape (plan 101 slice 16): a watch storm — an agent
+// rewriting a whole repository on disk, round after round, with no protocol
+// edit signal. The storm is integrated through the native watcher by the
+// host's own background work (no settle asked for it), while the neighbour's
+// queries keep their p99.
+TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
+    test::make_chain_repo(repo("b"), "beta", 200);
+    test::make_chain_repo(repo("a"), "alpha", 400);
+    const core::SystemClock wall; // the watcher's debounce runs on real time
+    auto o = options();
+    o.host.clock = &wall;
+    o.host.threads = 0;
+    o.host.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+    session::WorkspaceRegistry registry(o);
+    const session::Lease b = registry.acquire(repo("b"));
+    const session::Lease a = registry.acquire(repo("a"));
+    ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
+    ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
+    const auto query = [&](int i) {
+        const auto start = std::chrono::steady_clock::now();
+        const std::string name = "betaFn" + std::to_string(i % 200);
+        const auto answer = b.host().prepare({{}, name}, {}, deadline);
+        (void)indexer::search(*answer.snapshot, name, 10);
+        return std::chrono::steady_clock::now() - start;
+    };
+    std::vector<std::chrono::nanoseconds> quiet;
+    for (int i = 0; i < 300; ++i) {
+        quiet.push_back(query(i));
+    }
+    // Every file of `a` rewritten, five rounds; the last round names a marker.
+    std::atomic<bool> written{false};
+    auto storm = std::async(std::launch::async, [&] {
+        for (int round = 0; round < 5; ++round) {
+            for (int i = 0; i < 400; ++i) {
+                const auto file = repo("a") / ("src/d" + std::to_string(i / 10)) /
+                                  ("alpha_" + std::to_string(i) + ".ts");
+                const std::string marker =
+                    round == 4 && i == 399 ? "export function stormMarker() {}\n" : "";
+                test::write_file(file, "export function alphaFn" + std::to_string(i) +
+                                           "(): number { return " + std::to_string(round) +
+                                           "; }\n" + marker);
+            }
+        }
+        written.store(true);
+    });
+    const auto caught_up = [&] {
+        const auto snap = a.host().latest();
+        return written.load() && snap && finds(*snap, "stormMarker");
+    };
+    std::vector<std::chrono::nanoseconds> stormy;
+    for (int i = 0; stormy.size() < 300 || !caught_up(); ++i) {
+        stormy.push_back(query(i));
+        ASSERT_LT(stormy.size(), 2'000'000U) << "the storm was never integrated";
+    }
+    storm.get();
+    RecordProperty("quiet_p99_us", std::to_string(p99(quiet).count() / 1000));
+    RecordProperty("storm_p99_us", std::to_string(p99(stormy).count() / 1000));
+    RecordProperty("storm_samples", std::to_string(stormy.size()));
+    if (timing_meaningful()) {
+        EXPECT_LE(p99(stormy).count(), p99(quiet).count() * 110 / 100)
+            << "quiet " << p99(quiet).count() << "ns, during the storm " << p99(stormy).count()
+            << "ns";
     }
 }
 

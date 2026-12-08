@@ -2,6 +2,7 @@
 // resolver and the materializer from the cache's RESOLVE section and
 // re-resolves only the files a change can affect. Pinned by counters, and by
 // answers equal to a fresh index of the same tree.
+#include "engine/watch/watcher.hpp"
 #include "index_fixture.hpp"
 
 namespace ulsp::test {
@@ -112,6 +113,28 @@ TEST_F(IncrementalTest, RemovingAFileAfterAWarmStartMatchesAFreshIndex) {
     const auto report = warm->settle();
     EXPECT_TRUE(report.apply.restored);
     EXPECT_EQ(report.apply.removed, 1U);
+    const auto [e, s] = fresh();
+    EXPECT_EQ(edges(*report.snapshot), e);
+    EXPECT_EQ(symbols(*report.snapshot), s);
+}
+
+// An agent saving the same file again and again, with no didChange: the first
+// save parses it in full and keeps the tree, every later one reparses against
+// it. A cold index keeps no tree.
+TEST_F(IncrementalTest, RepeatedSavesOfOneFileReparseIncrementallyAndMatchAFreshIndex) {
+    auto o = options();
+    o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+    auto index = open(std::move(o));
+    index->settle();
+    EXPECT_EQ(index->counters().incremental.load(), 0U);
+    const std::string store = slurp(repo() / "pkg/store.py");
+    spit(repo() / "pkg/store.py", store + "\ndef extra():\n    pass\n");
+    EXPECT_EQ(index->settle().changed, 1U);
+    EXPECT_EQ(index->counters().incremental.load(), 0U) << "the first save has no tree to reuse";
+    spit(repo() / "pkg/store.py", "# head\n" + store + "\ndef extra():\n    return 2\n");
+    const auto report = index->settle();
+    EXPECT_EQ(report.changed, 1U);
+    EXPECT_EQ(index->counters().incremental.load(), 1U);
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
     EXPECT_EQ(symbols(*report.snapshot), s);

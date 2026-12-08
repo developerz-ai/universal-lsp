@@ -27,6 +27,7 @@ Answer verb_path(Session& s);
 Answer verb_affected(Session& s);
 Answer verb_cycles(Session& s);
 Answer verb_check_layers(Session& s);
+Answer verb_check_docs(Session& s);
 
 Answer verb_explore(Session& s);
 Answer verb_map(Session& s);

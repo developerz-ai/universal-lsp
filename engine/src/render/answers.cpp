@@ -157,6 +157,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
         if (history != nullptr) {
             r.text += history->describe(indexer::symbol_handle(snap, row), v.path, "  ");
         }
+        r.text += indexer::describe_mentions(indexer::doc_mentions(snap, root, row, 5), "  ");
         out.doc.set(item, "incoming",
                     out.doc.integer(static_cast<std::int64_t>(rel.incoming.size())));
         out.doc.set(item, "outgoing",

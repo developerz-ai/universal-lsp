@@ -39,8 +39,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 25>& verbs() {
-    static const std::array<Verb, 25> table{{
+const std::array<Verb, 26>& verbs() {
+    static const std::array<Verb, 26> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -194,6 +194,14 @@ const std::array<Verb, 25>& verbs() {
           0,
           1},
          verb_check_layers,
+         0},
+        {{"check-docs",
+          "[path]",
+          "Markdown code spans like `Store.fetch` that name no definition; exit 1 when any",
+          {json_flag},
+          0,
+          1},
+         verb_check_docs,
          0},
         {{"doctor", "[path]", "one row per thing that can drift", {json_flag}, 0, 1},
          verb_doctor,

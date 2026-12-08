@@ -200,6 +200,27 @@ TEST_F(LspSyntax, MissingTokensAreNamed) {
     EXPECT_NE(messages.find("syntax error"), std::string::npos) << messages;
 }
 
+TEST_F(LspSyntax, DeclaredLayerViolationsAreWarnings) {
+    spit(repo() / "ulsp.toml", "[layers.app]\npaths = [\"src/main.ts\"]\nmay_use = [\"util\"]\n"
+                               "[layers.util]\npaths = [\"src/log.ts\", \"src/config.ts\"]\n");
+    settle_index();
+    const auto u = doc("src/log.ts");
+    open(u, slurp(repo() / "src/log.ts"), "typescript");
+    const auto d = diagnostics(u, 1);
+    std::vector<std::string> found;
+    for (const auto& item : d->root().require("params").require("diagnostics").elements()) {
+        EXPECT_EQ(item.require("severity").as_int(), 2);
+        EXPECT_EQ(item.require("code").as_string(), "layer");
+        found.push_back(std::to_string(item.require("range").require("start").require("line").as_int()) +
+                        " " + std::string(item.require("message").as_string()));
+    }
+    EXPECT_EQ(found, (std::vector<std::string>{
+                         "0 layer `util` may not use `app`: src/log.ts imports src/main.ts "
+                         "(src/main.ts); see ulsp.toml [layers]",
+                         "6 layer `util` may not use `app`: restart calls main (src/main.ts:4); "
+                         "see ulsp.toml [layers]"}));
+}
+
 TEST_F(LspSyntax, ClosingClearsDiagnostics) {
     const auto u = doc("pkg/broken.py");
     open(u, "def f(:\n", "python");

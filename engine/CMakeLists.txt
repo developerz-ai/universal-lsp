@@ -198,6 +198,7 @@ add_library(ulsp_index
     src/edit/structural_rewrite.cpp
     src/edit/text_edit.cpp
     src/index/architecture.cpp
+    src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
     src/index/export.cpp
     src/index/extract_job.cpp

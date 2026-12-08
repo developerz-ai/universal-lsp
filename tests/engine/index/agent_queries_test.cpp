@@ -2,6 +2,7 @@
 // trace parsing and resolution (F7), declared layer violations (F6),
 // unreferenced-code candidates (F8) and the symbol-level diff (F5).
 #include "engine/index/architecture.hpp"
+#include "engine/index/doc_mentions.hpp"
 #include "engine/index/symbol_diff.hpp"
 #include "engine/index/trace.hpp"
 #include "index_fixture.hpp"
@@ -68,10 +69,35 @@ TEST(EngineTraceParse, SkipsWhatIsNotAFrame) {
     EXPECT_TRUE(frames("12:30:01 ready\n").empty());
 }
 
+std::vector<std::string> spans(std::string_view md) {
+    std::vector<std::string> out;
+    for (const auto& s : indexer::code_spans(md)) {
+        out.push_back(std::to_string(s.line) + ":" + s.text + "@" + s.section);
+    }
+    return out;
+}
+
+TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
+    EXPECT_EQ(spans("# Title\r\nUse `a` and ``b`c`` and `` `d` ``.\r\n"),
+              (std::vector<std::string>{"2:a@# Title", "2:b`c@# Title", "2:`d`@# Title"}));
+    EXPECT_EQ(spans("```ts\n`no`\n```\n~~~~\n`no`\n```\n`still no`\n~~~~\n`yes`"),
+              std::vector<std::string>{"9:yes@"})
+        << "a fence closes only on its own marker, at least as long; no final newline";
+    EXPECT_EQ(spans("para\n\n    `code`\n    `code`\n\n## Two ##\n`x`\n"),
+              std::vector<std::string>{"7:x@## Two"});
+    // CommonMark: the first backtick pairs with the next one; a lone `` run is literal.
+    EXPECT_EQ(spans("first ` tick and `then`\n``\n`🙂`"),
+              (std::vector<std::string>{"1:tick and@", "3:🙂@"}));
+    EXPECT_TRUE(spans("").empty());
+}
+
 class AgentQueries : public IndexFixture {
 protected:
     void SetUp() override {
         spit(repo() / "lib/main.ts", "export function other(): void {}\n");
+        spit(repo() / "docs/guide.md", "# Guide\n\nCall `parseConfig()` then `Store.get`.\n\n"
+                                       "## Old\n`Store.fetch` is gone; `printf()` and `npm i`.\n\n"
+                                       "```ts\n`parseConfig` in a fence\n```\n");
         spit(repo() / "pkg/unused.py", "def helper():\n    return 1\n\n\n"
                                        "class Thing:\n"
                                        "    def __repr__(self):\n        return 't'\n");
@@ -145,6 +171,20 @@ TEST_F(AgentQueries, UnreferencedSkipsEntrypointsTestsExportsAndDunders) {
         names.push_back(name(r));
     }
     EXPECT_EQ(names, std::vector<std::string>{"restart"}) << "exported, under src/ only";
+}
+
+TEST_F(AgentQueries, DocsMentionDefinitionsAndDriftShows) {
+    const auto rows = indexer::resolve_symbol(*snap_, "parseConfig");
+    ASSERT_EQ(rows.size(), 1U);
+    const auto mentions = indexer::doc_mentions(*snap_, repo(), rows.front(), 10);
+    ASSERT_EQ(mentions.size(), 1U);
+    EXPECT_EQ(mentions[0].path, "docs/guide.md");
+    EXPECT_EQ(mentions[0].line, 3U);
+    EXPECT_EQ(mentions[0].section, "# Guide");
+    const auto drift = indexer::doc_drift(*snap_, repo());
+    ASSERT_EQ(drift.size(), 1U);
+    EXPECT_EQ(drift[0].span, "Store.fetch");
+    EXPECT_EQ(drift[0].line, 6U);
 }
 
 TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {

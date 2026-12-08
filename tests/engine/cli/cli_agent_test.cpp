@@ -165,6 +165,18 @@ TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
     EXPECT_EQ(run({"ingest-profile"}, "nothing 1\n").exit, Exit::verdict_false);
 }
 
+TEST_F(CliAgent, CheckDocsAndDocMentions) {
+    EXPECT_EQ(run({"check-docs"}).exit, Exit::ok);
+    spit(repo() / "docs/api.md", "# API\n\nSee `parseConfig()` and `Store.gone`.\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto r = run({"check-docs"});
+    EXPECT_EQ(r.exit, Exit::verdict_false);
+    EXPECT_EQ(r.out, "docs/api.md:3: `Store.gone` names no definition in the index\n"
+                     "1 stale code references in the docs\n");
+    const auto sym = run({"symbol", "parseConfig"});
+    EXPECT_NE(sym.out.find("  docs: docs/api.md:3 (# API)\n"), std::string::npos) << sym.out;
+}
+
 TEST_F(CliAgent, BenchLeavesTheUsersIndexAlone) {
     const auto before = slurp(cache_dir() / "index.ulix");
     const auto r = run({"bench", "--runs", "1", "--json"});

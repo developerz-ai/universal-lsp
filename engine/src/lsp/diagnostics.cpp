@@ -1,6 +1,7 @@
 #include "lsp/diagnostics.hpp"
 
 #include "analysis/parse/ts_handles.hpp"
+#include "engine/index/architecture.hpp"
 #include "lsp/features.hpp"
 
 #include <algorithm>
@@ -68,7 +69,8 @@ std::vector<SyntaxError> syntax_errors(const DocView& view, std::size_t limit) {
 }
 
 rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
-                               text::PositionEncoding encoding) {
+                               text::PositionEncoding encoding,
+                               const std::vector<IndexDiagnostic>& extra) {
     rpc::MutVal list = out.array();
     for (const SyntaxError& error : syntax_errors(view)) {
         rpc::MutVal diagnostic = out.object();
@@ -80,11 +82,57 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
         out.set(diagnostic, "message", out.string(error.message));
         out.push(list, diagnostic);
     }
+    for (const IndexDiagnostic& d : extra) {
+        rpc::MutVal diagnostic = out.object();
+        out.set(diagnostic, "range", range_json(out, view.locator(), d.begin, d.end, encoding));
+        out.set(diagnostic, "severity", out.integer(d.severity));
+        out.set(diagnostic, "source", out.string("ulsp"));
+        out.set(diagnostic, "code", out.string(d.code));
+        out.set(diagnostic, "message", out.string(d.message));
+        out.push(list, diagnostic);
+    }
     rpc::MutVal params = out.object();
     out.set(params, "uri", out.string(view.uri()));
     out.set(params, "version", out.integer(view.version()));
     out.set(params, "diagnostics", list);
     return params;
+}
+
+std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
+                                               const indexer::IndexSnapshot& snap,
+                                               const std::filesystem::path& root,
+                                               std::string_view relative) {
+    std::vector<IndexDiagnostic> out;
+    const auto config = workspace::Config::load(root, "");
+    if (config.layers().empty()) {
+        return out;
+    }
+    const std::string& text = view.text();
+    for (const auto& v : indexer::layer_violations(snap, config)) {
+        const auto from = indexer::view(snap, v.from);
+        if (from.path != relative) {
+            continue;
+        }
+        const auto to = indexer::view(snap, v.to);
+        std::size_t begin = 0;
+        for (std::uint32_t line = 1; line < std::max<std::uint32_t>(from.line, 1U); ++line) {
+            const auto nl = text.find('\n', begin);
+            if (nl == std::string::npos) {
+                break;
+            }
+            begin = nl + 1;
+        }
+        const std::size_t end = std::min(text.find('\n', begin), text.size());
+        out.push_back({static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end), 2,
+                       "layer",
+                       "layer `" + v.from_layer + "` may not use `" + v.to_layer + "`: " +
+                           (from.name.empty() ? from.path : from.name) + " " +
+                           std::string(analysis::graph::to_string(v.edge.kind)) + " " +
+                           (to.name.empty() ? to.path : to.name) + " (" + to.path +
+                           (to.line == 0 ? "" : ":" + std::to_string(to.line)) +
+                           "); see ulsp.toml [layers]"});
+    }
+    return out;
 }
 
 DiagnosticsPublisher::DiagnosticsPublisher(const core::Clock& clock,

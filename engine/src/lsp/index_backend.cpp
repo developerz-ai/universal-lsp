@@ -168,8 +168,15 @@ private:
         if (service_.documents().find(view.uri()) == nullptr) {
             return; // closed while it waited: its diagnostics were cleared
         }
+        std::vector<detail::IndexDiagnostic> extra;
+        if (const auto& path = view.path()) {
+            const auto hit = service_.folders().locate(*path);
+            if (const auto snap = hit ? hit->folder->snapshot() : nullptr) {
+                extra = detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
+            }
+        }
         rpc::MutDoc out;
-        rpc::MutVal params = detail::diagnostics_params(out, view, service_.encoding());
+        rpc::MutVal params = detail::diagnostics_params(out, view, service_.encoding(), extra);
         service_.server().notify("textDocument/publishDiagnostics", out, params);
     }
 

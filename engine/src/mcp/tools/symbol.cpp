@@ -1,6 +1,7 @@
 // `symbol`: one symbol — every overload of an ambiguous name — with its
 // body and the signatures of what it calls, one hop out, so reading it needs
 // no second call. With only `file`: the file's outline, signatures only.
+#include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/federation.hpp"
@@ -95,6 +96,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
             "\n";
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
+        f.body += indexer::describe_mentions(indexer::doc_mentions(snap, env.root, row, 5), "");
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
             const std::string key = v.path + ":" + std::to_string(v.line) + "-" +

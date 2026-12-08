@@ -7,6 +7,7 @@
 //   unreferenced  definitions with no static references (never "dead":
 //                 reflection and outside callers are invisible)
 #include "engine/index/architecture.hpp"
+#include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/index/repo_map.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -177,9 +178,17 @@ std::string architecture(const ToolEnv& env, std::string& summary) {
         out += "- " + v.from_layer + " → " + v.to_layer + ": " + detail::node_line(snap, v.from) +
                " → " + detail::node_line(snap, v.to) + "\n";
     }
+    const auto drift = indexer::doc_drift(snap, env.root);
+    out += "\n## docs drift: code spans naming no definition (" + std::to_string(drift.size()) +
+           ")\n";
+    for (std::size_t i = 0; i < drift.size() && i < shown; ++i) {
+        out += "- " + drift[i].path + ":" + std::to_string(drift[i].line) + " `" + drift[i].span +
+               "`\n";
+    }
     summary = std::to_string(communities.size()) + " communities, " +
               std::to_string(cycles.size()) + " import cycles, " +
-              std::to_string(violations.size() + declared.size()) + " layer violations";
+              std::to_string(violations.size() + declared.size()) + " layer violations, " +
+              std::to_string(drift.size()) + " stale doc references";
     return out;
 }
 

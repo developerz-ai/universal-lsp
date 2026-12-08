@@ -5,6 +5,7 @@
 // prints through engine/render — the same calls the MCP tools make.
 #include "cli/verbs.hpp"
 #include "engine/index/architecture.hpp"
+#include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/render/answers.hpp"
 
@@ -180,6 +181,29 @@ Answer verb_cycles(Session& s) {
     auto q = open(s);
     const auto cycles = indexer::import_cycles(*q.snap);
     return from(render::cycles(cycles, q.out), cycles.empty() ? Exit::ok : Exit::verdict_false);
+}
+
+Answer verb_check_docs(Session& s) {
+    auto q = open(s);
+    const auto drift = indexer::doc_drift(*q.snap, s.root());
+    auto& d = s.doc();
+    const auto list = d.array();
+    std::string text;
+    for (const auto& x : drift) {
+        text += x.path + ":" + std::to_string(x.line) + ": `" + x.span +
+                "` names no definition in the index\n";
+        const auto item = d.object();
+        d.set(item, "path", d.string(x.path));
+        d.set(item, "line", d.integer(x.line));
+        d.set(item, "span", d.string(x.span));
+        d.push(list, item);
+    }
+    d.set(s.data(), "drift", list);
+    Answer a;
+    a.exit = drift.empty() ? Exit::ok : Exit::verdict_false;
+    a.summary = std::to_string(drift.size()) + " stale code references in the docs";
+    a.text = text + a.summary + "\n";
+    return a;
 }
 
 Answer verb_check_layers(Session& s) {

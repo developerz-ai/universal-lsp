@@ -6,6 +6,7 @@
 #ifndef ULSP_ENGINE_RENDER_ANSWERS_HPP
 #define ULSP_ENGINE_RENDER_ANSWERS_HPP
 
+#include "engine/index/doc_mentions.hpp"
 #include "engine/index/history.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/rpc/json.hpp"

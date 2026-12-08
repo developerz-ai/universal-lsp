@@ -120,8 +120,9 @@ public:
     /// concurrently while nothing mutates this index.
     std::shared_ptr<const Extracted> find(const analysis::extract::FactsKey& key) const;
 
-    /// Every source record's resolution, path order: what a checkpoint saves.
-    std::vector<PersistedResolution> resolutions() const;
+    /// Calls `fn` with every source record's resolution, path order — one at a
+    /// time, so a checkpoint never holds them all: what a checkpoint saves.
+    void for_each_resolution(const std::function<void(const PersistedResolution&)>& fn) const;
 
 private:
     struct KeyEntry {

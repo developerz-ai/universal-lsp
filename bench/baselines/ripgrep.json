@@ -1,0 +1,66 @@
+{
+  "corpus": "ripgrep",
+  "box": "dev box (16 cores, shared, load 30+), 2026-12-07; re-pin from a CI run",
+  "metrics": {
+    "cache_mb": {
+      "value": 5.74,
+      "tolerance": 0.05,
+      "better": "lower"
+    },
+    "cache_growth_mb": {
+      "value": 0.76,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "cold_init_rss_mb": {
+      "value": 186.4,
+      "tolerance": 0.15,
+      "better": "lower"
+    },
+    "warm_search_rss_mb": {
+      "value": 74.5,
+      "tolerance": 0.15,
+      "better": "lower"
+    },
+    "answers_anon_mb": {
+      "value": 3.7,
+      "tolerance": 0.2,
+      "better": "lower"
+    },
+    "live_anon_mb": {
+      "value": 10.8,
+      "tolerance": 0.2,
+      "better": "lower"
+    },
+    "cold_init_ms": {
+      "value": 340.9,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "noop_sync_ms": {
+      "value": 10.9,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "warm_search_ms": {
+      "value": 12.9,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "warm_impact_ms": {
+      "value": 12,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "edit_sync_ms": {
+      "value": 118.4,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "settle_p50_ms": {
+      "value": 8.64,
+      "tolerance": 0.5,
+      "better": "lower"
+    }
+  }
+}

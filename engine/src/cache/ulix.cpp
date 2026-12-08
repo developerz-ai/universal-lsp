@@ -12,8 +12,6 @@
 #if !defined(_WIN32)
 #include <fcntl.h>
 #include <unistd.h>
-#else
-#include <fstream>
 #endif
 
 namespace ulsp::cache {
@@ -188,73 +186,116 @@ std::string_view UlixFile::require(std::uint32_t id, std::string_view name) cons
     return *found;
 }
 
-void write_atomic(const fs::path& path, std::string_view bytes, const FaultHook& fault) {
+AtomicWriter::AtomicWriter(fs::path path) : path_(std::move(path)), tmp_(path_.string() + ".tmp") {
+#if !defined(_WIN32)
+    fd_ = ::open(tmp_.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (fd_ < 0) {
+        fail("open");
+    }
+#else
+    file_ = std::fopen(tmp_.string().c_str(), "wb");
+    if (file_ == nullptr) {
+        fail("open");
+    }
+#endif
+}
+
+AtomicWriter::~AtomicWriter() {
+#if !defined(_WIN32)
+    if (fd_ >= 0) {
+        ::close(fd_);
+    }
+#else
+    if (file_ != nullptr) {
+        std::fclose(file_);
+    }
+#endif
+    if (!committed_) {
+        std::error_code ignored; // best effort: a leftover .tmp is swept by the next cleanup
+        fs::remove(tmp_, ignored);
+    }
+}
+
+void AtomicWriter::fail(const std::string& call) const {
+    throw core::IoError("cache::AtomicWriter",
+                        call + " '" + tmp_.string() +
+                            "' failed: " + std::system_category().message(errno),
+                        "check free space and permissions of the cache directory");
+}
+
+void AtomicWriter::write(std::string_view bytes) {
+#if !defined(_WIN32)
+    for (std::size_t written = 0; written < bytes.size();) {
+        const auto n = ::write(fd_, bytes.data() + written, bytes.size() - written);
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n < 0) {
+            fail("write");
+        }
+        written += static_cast<std::size_t>(n);
+    }
+#else
+    if (!bytes.empty() && std::fwrite(bytes.data(), 1, bytes.size(), file_) != bytes.size()) {
+        fail("write");
+    }
+#endif
+    size_ += bytes.size();
+}
+
+void AtomicWriter::commit(const FaultHook& fault) {
     const auto step = [&](std::string_view name) {
         if (fault) {
             fault(name);
         }
     };
-    const fs::path tmp = path.string() + ".tmp";
-    const auto io_fail = [&](const std::string& call) {
-        throw core::IoError("cache::write_atomic",
-                            call + " '" + tmp.string() +
-                                "' failed: " + std::system_category().message(errno),
-                            "check free space and permissions of the cache directory");
-    };
-    step("write");
+    step("fsync");
 #if !defined(_WIN32)
-    const Fd fd(::open(tmp.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600));
-    if (fd.get() < 0) {
-        io_fail("open");
+    if (::fsync(fd_) != 0) {
+        fail("fsync");
     }
-    // Two halves, so a test can crash between them and leave a torn temp file.
-    const std::size_t half = bytes.size() / 2;
-    for (const auto [from, to] : {std::pair{std::size_t{0}, half}, std::pair{half, bytes.size()}}) {
-        if (from == half) {
-            step("write-half");
-        }
-        for (std::size_t written = from; written < to;) {
-            const auto n = ::write(fd.get(), bytes.data() + written, to - written);
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            if (n < 0) {
-                io_fail("write");
-            }
-            written += static_cast<std::size_t>(n);
-        }
-    }
-    step("fsync");
-    if (::fsync(fd.get()) != 0) {
-        io_fail("fsync");
-    }
+    ::close(fd_);
+    fd_ = -1;
 #else
-    {
-        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        if (!out) {
-            io_fail("write");
-        }
+    if (std::fflush(file_) != 0) {
+        fail("flush");
     }
-    step("fsync");
+    std::fclose(file_);
+    file_ = nullptr;
 #endif
     step("rename");
     std::error_code ec;
-    fs::rename(tmp, path, ec);
+    fs::rename(tmp_, path_, ec);
     if (ec) {
-        throw core::IoError("cache::write_atomic",
-                            "rename '" + tmp.string() + "' -> '" + path.string() +
+        throw core::IoError("cache::AtomicWriter",
+                            "rename '" + tmp_.string() + "' -> '" + path_.string() +
                                 "' failed: " + ec.message(),
                             "check permissions of the cache directory");
     }
+    committed_ = true;
 #if !defined(_WIN32)
     // Makes the rename durable across power loss. A failure here leaves a
     // visible, complete file; it is not worth failing the checkpoint over.
-    const Fd dir(::open(path.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    const Fd dir(::open(path_.parent_path().c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
     if (dir.get() >= 0) {
         static_cast<void>(::fsync(dir.get()));
     }
 #endif
+}
+
+void write_atomic(const fs::path& path, std::string_view bytes, const FaultHook& fault) {
+    if (fault) {
+        fault("write");
+    }
+    AtomicWriter out(path);
+    // Two halves, so a test can crash between them and leave a torn temp file.
+    const std::size_t half = bytes.size() / 2;
+    out.write(bytes.substr(0, half));
+    if (fault) {
+        fault("write-half");
+    }
+    out.write(bytes.substr(half));
+    out.commit(fault);
 }
 
 } // namespace ulsp::cache

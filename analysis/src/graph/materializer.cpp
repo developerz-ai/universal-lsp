@@ -54,16 +54,26 @@ std::uint64_t Materializer::EdgeKeyHash::operator()(const EdgeKey& k) const noex
 
 void Materializer::drop_incident(GraphId node, FileId current) {
     for (const auto e : sink_.incident_edges(node)) {
-        const auto it = edge_owner_.find(e);
-        if (it == edge_owner_.end()) {
+        // An edge belongs to the file whose node it leaves (key_of), and its key
+        // is what the graph holds for it: neither is kept a second time here.
+        const auto ends = sink_.edge(e);
+        const EdgeKey key{.from = ends.from,
+                          .to = ends.to,
+                          .kind = ends.kind,
+                          .provenance = sink_.edge_provenance(e),
+                          .candidates = sink_.edge_candidates(e)};
+        const auto from = owner_.find(ends.from);
+        auto* edges = from == owner_.end() ? nullptr : &files_[from->second.file].edges;
+        const auto it =
+            edges == nullptr ? decltype(FileNodes::edges)::iterator{} : edges->find(key);
+        if (edges == nullptr || it == edges->end() || it->second != e) {
             throw core::InvariantError("graph::Materializer::drop_incident",
                                        "edge " + std::to_string(e) + " has no owning file",
-                                       "every edge is added through sync_edges, which records "
-                                       "its owner");
+                                       "every edge is added through sync_edges, from a node "
+                                       "of the file that owns it");
         }
-        const auto [owner, key] = it->second;
-        files_[owner].edges.erase(key);
-        edge_owner_.erase(it);
+        const FileId owner = from->second.file;
+        edges->erase(it);
         ++stats_.edges_removed;
         if (owner != current) {
             cut_.insert(owner);
@@ -183,9 +193,7 @@ void Materializer::restore_edges(FileId file, std::span<const resolve::ResolvedE
     }
     for (std::size_t i = 0; i < edges.size(); ++i) {
         const auto key = key_of(fn, edges[i]);
-        if (fn.edges.emplace(key, ids[i]).second) {
-            edge_owner_[ids[i]] = {file, key};
-        }
+        fn.edges.emplace(key, ids[i]);
     }
 }
 
@@ -222,14 +230,12 @@ void Materializer::sync_edges(FileId file, std::span<const resolve::ResolvedEdge
             fn.edges.erase(old);
         } else {
             id = sink_.add_edge(key.from, key.to, key.kind, key.provenance, key.candidates);
-            edge_owner_[id] = {file, key};
             ++stats_.edges_added;
         }
         next.emplace(key, id);
     }
     for (const auto& [key, id] : fn.edges) {
         sink_.remove_edge(id);
-        edge_owner_.erase(id);
         ++stats_.edges_removed;
     }
     fn.edges = std::move(next);

@@ -107,7 +107,6 @@ private:
     GraphSink& sink_;
     std::vector<FileNodes> files_;
     FlatMap<GraphId, resolve::SymRef> owner_;
-    FlatMap<GraphId, std::pair<resolve::FileId, EdgeKey>> edge_owner_;
     FlatSet<resolve::FileId> cut_;
     MaterializeStats stats_;
 };

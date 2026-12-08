@@ -7,6 +7,7 @@ add_library(ulsp_engine
     src/core/cancel.cpp
     src/core/error.cpp
     src/core/hash.cpp
+    src/core/heap.cpp
     src/core/handles.cpp
     src/core/log.cpp
     src/core/mapped_file.cpp
@@ -166,6 +167,7 @@ add_library(ulsp_index
     src/cache/marker.cpp
     src/cache/merkle.cpp
     src/cache/overlay.cpp
+    src/cache/pack_store.cpp
     src/cache/resolve_codec.cpp
     src/cache/snapshot_export.cpp
     src/cache/ulix.cpp

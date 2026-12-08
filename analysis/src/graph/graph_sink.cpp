@@ -67,9 +67,11 @@ void GraphSink::commit_file() {
 GraphId GraphSink::add_node(NodeKind kind, Provenance provenance) {
     graph_lite_id id = 0;
     check(graph_lite_add_node(graph_.get(), tag(kind), &id), "add_node", 0);
-    check(graph_lite_set_int(graph_.get(), GRAPH_LITE_NODE, id, kProvenanceKey,
-                             static_cast<std::int64_t>(provenance)),
-          "add_node", id);
+    if (provenance != Provenance::resolved) { // the default is not stored
+        check(graph_lite_set_int(graph_.get(), GRAPH_LITE_NODE, id, kProvenanceKey,
+                                 static_cast<std::int64_t>(provenance)),
+              "add_node", id);
+    }
     return id;
 }
 
@@ -81,9 +83,11 @@ GraphId GraphSink::add_edge(GraphId from, GraphId to, EdgeKind kind, Provenance 
                             std::uint32_t candidates) {
     graph_lite_id id = 0;
     check(graph_lite_add_edge(graph_.get(), from, to, tag(kind), &id), "add_edge", from);
-    check(graph_lite_set_int(graph_.get(), GRAPH_LITE_EDGE, id, kProvenanceKey,
-                             static_cast<std::int64_t>(provenance)),
-          "add_edge", id);
+    if (provenance != Provenance::resolved) { // the default is not stored
+        check(graph_lite_set_int(graph_.get(), GRAPH_LITE_EDGE, id, kProvenanceKey,
+                                 static_cast<std::int64_t>(provenance)),
+              "add_edge", id);
+    }
     if (candidates != 0) {
         check(graph_lite_set_int(graph_.get(), GRAPH_LITE_EDGE, id, kCandidatesKey, candidates),
               "add_edge", id);
@@ -138,16 +142,26 @@ NodeKind GraphSink::node_kind(GraphId id) const {
 }
 
 Provenance GraphSink::node_provenance(GraphId id) const {
-    std::int64_t value = 0;
-    check(graph_lite_get_int(graph_.get(), GRAPH_LITE_NODE, id, kProvenanceKey, &value),
-          "node_provenance", id);
-    return static_cast<Provenance>(value);
+    return provenance(GRAPH_LITE_NODE, id, "node_provenance");
 }
 
 Provenance GraphSink::edge_provenance(GraphId id) const {
+    return provenance(GRAPH_LITE_EDGE, id, "edge_provenance");
+}
+
+Provenance GraphSink::provenance(graph_lite_kind kind, GraphId id, const char* op) const {
     std::int64_t value = 0;
-    check(graph_lite_get_int(graph_.get(), GRAPH_LITE_EDGE, id, kProvenanceKey, &value),
-          "edge_provenance", id);
+    const auto status = graph_lite_get_int(graph_.get(), kind, id, kProvenanceKey, &value);
+    if (status == GRAPH_LITE_ERR_NOT_FOUND) {
+        // Absent is the default (`resolved`) — unless the entity itself is gone.
+        graph_lite_tag t = 0;
+        check(kind == GRAPH_LITE_NODE
+                  ? graph_lite_node_tag(graph_.get(), id, &t)
+                  : graph_lite_edge_info(graph_.get(), id, nullptr, nullptr, &t),
+              op, id);
+        return Provenance::resolved;
+    }
+    check(status, op, id);
     return static_cast<Provenance>(value);
 }
 

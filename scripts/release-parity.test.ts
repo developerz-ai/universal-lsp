@@ -277,6 +277,10 @@ describe('release + image workflows', () => {
     expect(bootstrap).toBeGreaterThan(-1);
     expect(bootstrap).toBeLessThan(publish);
     expect(steps[bootstrap]?.run).toContain('releasing.md § npm bootstrap');
+    // An existing package without its Trusted Publisher fails at publish, not at
+    // the bootstrap check: that error must name the fix too (v0.2.1 died ENEEDAUTH).
+    expect(steps[publish]?.run).toContain('ENEEDAUTH');
+    expect(steps[publish]?.run).toContain('npm bootstrap step 3');
     expect(steps[bootstrap]?.run).toContain('exit 1');
     for (const step of steps) expect(step.if).toBeUndefined();
   });

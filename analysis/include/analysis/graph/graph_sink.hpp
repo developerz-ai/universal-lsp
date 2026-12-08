@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace ulsp::analysis::graph {
@@ -24,14 +25,19 @@ struct EdgeEnds {
     GraphId from = 0;
     GraphId to = 0;
     EdgeKind kind = EdgeKind::contains;
+    Provenance provenance = Provenance::resolved;
+    /// The candidate count of a `*_candidate` edge; 0 on a certain edge.
+    std::uint32_t candidates = 0;
 };
 
 class GraphSink {
 public:
     GraphSink();
-    /// Takes ownership of a graph built elsewhere (a cache's), to keep
-    /// writing into it. Throws InvariantError for null.
-    explicit GraphSink(graph_lite_graph* adopted);
+    ~GraphSink();
+    GraphSink(const GraphSink&) = delete;
+    GraphSink& operator=(const GraphSink&) = delete;
+    GraphSink(GraphSink&&) = delete;
+    GraphSink& operator=(GraphSink&&) = delete;
 
     void begin_file();
     void commit_file();
@@ -44,7 +50,7 @@ public:
     GraphId add_node(NodeKind kind, Provenance provenance);
     /// Removes the node and, inside graph-lite, every incident edge.
     void remove_node(GraphId id);
-    /// `candidates` > 0 is recorded on the edge (ADR 0010's `+K`).
+    /// `candidates` > 0 is ADR 0010's `+K`; it and the provenance live in the edge's tag.
     GraphId add_edge(GraphId from, GraphId to, EdgeKind kind, Provenance provenance,
                      std::uint32_t candidates);
     void remove_edge(GraphId id);
@@ -54,11 +60,21 @@ public:
     /// Ids of the edges leaving `node`.
     std::vector<GraphId> out_edges(GraphId node) const;
     EdgeEnds edge(GraphId id) const;
-    NodeKind node_kind(GraphId id) const;
-    Provenance node_provenance(GraphId id) const;
-    Provenance edge_provenance(GraphId id) const;
-    /// The candidate count of a `*_candidate` edge; 0 on a certain edge.
-    std::uint32_t edge_candidates(GraphId id) const;
+    NodeTag node(GraphId id) const;
+
+    /// Warm start into this empty graph: reserves every node id below
+    /// `node_end` (one past the largest id the saved graph ever issued), so
+    /// restored nodes keep their ids and new ones never reuse a dead one.
+    void begin_restore(GraphId node_end);
+    /// Records a node (its saved id) or edges (fresh ids, one reservation)
+    /// for finish_restore.
+    void restore_node(GraphId id, NodeKind kind);
+    void restore_edges(std::span<const EdgeEnds> edges);
+    /// Applies everything recorded as one bulk build.
+    void finish_restore();
+
+    /// One past the largest node id this graph issued (what a cache saves).
+    GraphId node_end() const noexcept { return node_end_; }
 
     std::size_t node_count() const noexcept;
     std::size_t edge_count() const noexcept;
@@ -67,14 +83,14 @@ public:
     const graph_lite_graph* raw() const noexcept { return graph_.get(); }
 
 private:
-    /// The `provenance` property; absent means `resolved` (the default is not stored).
-    Provenance provenance(graph_lite_kind kind, GraphId id, const char* op) const;
-
     struct Destroy {
         void operator()(graph_lite_graph* g) const noexcept { graph_lite_graph_destroy(g); }
     };
 
     std::unique_ptr<graph_lite_graph, Destroy> graph_;
+    /// Open between begin_restore and finish_restore.
+    graph_lite_batch* restoring_ = nullptr;
+    GraphId node_end_ = 1;
     bool in_file_ = false;
 };
 

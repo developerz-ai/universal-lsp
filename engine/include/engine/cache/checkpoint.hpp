@@ -5,18 +5,21 @@
 //   pack-<seq>.ulp    the large sections — the read model (VIEW), resolutions,
 //                     search — as content-addressed chunks (engine/cache/pack_store)
 //   facts-<seq>.ulf   facts segments, append-only (engine/cache/facts_store)
-//   graph-<seq>.bin   the graph-lite graph (graph_lite_save), named by sequence
 //
-// Incremental: a checkpoint writes only facts no segment holds yet, only
+// No graph file: the committer's graph-lite graph is derived data — its nodes
+// are the records' node ids, its edges the resolutions — and is rebuilt in one
+// bulk build when a process goes live (indexer::LiveIndex). META keeps the
+// graph's node end, so the rebuilt graph never issues a node id twice.
+//
+// Incremental: a checkpoint writes only facts no segment holds yet and only
 // chunks no pack holds yet (an edit rewrites the read-model columns' touched
-// segments, not the columns), and a new graph file only when the graph changed
-// since the one it follows; index.ulix itself is rewritten, and is small.
+// segments, not the columns); index.ulix itself is rewritten, and is small.
 //
-// Order is what makes a crash harmless: new segments and graph files are
-// written under new names, then index.ulix is atomically replaced to name
-// them, then files no index names are removed. A crash at any step leaves the
-// previous index.ulix naming files that still exist. No WAL: the source tree
-// is the log — anything lost since the last checkpoint is re-read from disk.
+// Order is what makes a crash harmless: new segments and packs are written
+// under new names, then index.ulix is atomically replaced to name them, then
+// files no index names are removed. A crash at any step leaves the previous
+// index.ulix naming files that still exist. No WAL: the source tree is the
+// log — anything lost since the last checkpoint is re-read from disk.
 //
 // Overlay: given a base (another checkpoint, read-only — a main checkout's
 // cache for a worktree, a snapshot for review-at-sha), facts the base already
@@ -48,7 +51,8 @@ struct CheckpointMeta {
     std::string root;
     std::uint64_t epoch = 0;
     std::uint64_t sequence = 0;
-    std::string graph_file;
+    /// One past the largest graph node id ever issued (indexer::LiveIndex::node_end).
+    std::uint64_t node_end = 1;
     /// Every file of the workspace was integrated (nothing pending).
     bool complete = false;
     /// The overlay base's cache directory, "" for none.
@@ -86,36 +90,27 @@ struct CheckpointState {
 
 struct Written {
     std::uint64_t sequence = 0;
-    /// Everything written this time: new facts, a new graph file, index.ulix.
+    /// Everything written this time: new facts, a new pack, index.ulix.
     std::uint64_t bytes = 0;
     std::uint64_t facts_bytes = 0;
-    std::uint64_t graph_bytes = 0;
     std::uint64_t index_bytes = 0;
     /// The new pack (0 when every chunk was already stored).
     std::uint64_t pack_bytes = 0;
-    /// The graph file of the previous checkpoint was kept (no graph change).
-    bool graph_reused = false;
     std::vector<FactsSegment> segments;
-    std::string graph_file;
     PackIndex packs;
 };
 
 /// Writes a checkpoint of `state` into `dir` (which exists), under an
 /// exclusive lock on `dir/lock` (two writers serialize; readers need no
 /// lock). The sequence is one past the newest on disk, so a concurrent
-/// writer's files are never overwritten. `graph`: the graph to save; null
-/// keeps `state.meta.graph_file` (which must still exist: IoError otherwise).
-/// `base` (may be empty) answers which facts need not be stored. `fault` is
-/// called before each step: facts, graph, pack, write, write-half, fsync,
-/// rename, cleanup.
+/// writer's files are never overwritten. `base` (may be empty) answers which
+/// facts need not be stored. `fault` is called before each step: facts, pack,
+/// write, write-half, fsync, rename, cleanup.
 Written write_checkpoint(const std::filesystem::path& dir, CheckpointState state,
-                         const graph_lite_graph* graph, const indexer::FactsLookup& base,
-                         const FaultHook& fault = {});
+                         const indexer::FactsLookup& base, const FaultHook& fault = {});
 
 struct LoadedCheckpoint {
     CheckpointState state;
-    /// Loads the graph on demand (CacheRejected when it is unusable).
-    indexer::GraphLoader graph;
     MerkleTree merkle;
     /// The facts this checkpoint itself stores: what it offers as a base.
     FactsMap extracted;
@@ -131,8 +126,8 @@ struct LoadedCheckpoint {
 /// uses: the constructor maps and verifies every checksum and decodes the
 /// small sections (META, LANGS); `files()` is what a stat reconcile needs;
 /// `load()` decodes facts and records and maps the read model — which a
-/// no-op sync never touches. The graph and the resolutions load only when
-/// asked (going live). Throws CacheRejected for anything unusable.
+/// no-op sync never touches. The resolutions decode only when asked (going
+/// live). Throws CacheRejected for anything unusable.
 class CheckpointReader {
 public:
     explicit CheckpointReader(const std::filesystem::path& dir);
@@ -167,7 +162,7 @@ LoadedCheckpoint load_checkpoint(const std::filesystem::path& dir,
 /// Reads only META (cheap: for status and for following a base reference).
 CheckpointMeta read_meta(const std::filesystem::path& dir);
 
-/// The files besides index.ulix that `dir`'s checkpoint names — graph, facts
+/// The files besides index.ulix that `dir`'s checkpoint names — facts
 /// segments, packs — read from index.ulix alone (none of them need exist).
 std::vector<std::string> checkpoint_parts(const std::filesystem::path& dir);
 

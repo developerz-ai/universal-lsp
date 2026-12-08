@@ -276,7 +276,12 @@ private:
             return;
         }
         at_rest_ = true;
-        release_memory(); // pools and indexes just went: hand their heap back
+        // Pools and indexes just went, and nothing parses until a session
+        // comes: drop the compiled queries too, then hand the heap back.
+        if (const auto* languages = config_.registry.host.registry) {
+            languages->drop_queries();
+        }
+        release_memory();
         info("at rest: no session, nothing loaded");
         if (config_.idle_exit.count() == 0) {
             return;

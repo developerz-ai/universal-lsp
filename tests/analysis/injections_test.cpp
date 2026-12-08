@@ -31,7 +31,7 @@ TEST(Injections, FindsFencedCodeRegionsWithTheirLanguage) {
                               .included_ranges = {}},
                              {});
     ASSERT_TRUE(tree.has_value());
-    const auto scan = parse::find_injections(*md.injections(),
+    const auto scan = parse::find_injections(*md.queries().injections(),
                                              ts_tree_root_node(tree.value().get()), kMarkdown, {});
     ASSERT_EQ(scan.regions.size(), 2U);
     EXPECT_EQ(scan.regions[0].language_name, "python");

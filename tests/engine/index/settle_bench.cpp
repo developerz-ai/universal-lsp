@@ -10,9 +10,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <span>
 #include <sstream>
 #include <string>
@@ -42,6 +44,34 @@ long status_kb(std::string_view field = "VmRSS:") {
 
 long rss_kb() {
     return status_kb();
+}
+
+/// A line comment in `file`'s language, so an edit stays a comment-only save
+/// (a `//` in Python would time error recovery instead).
+std::string_view comment_for(const std::filesystem::path& file) {
+    const auto ext = file.extension().string();
+    for (const auto* hash : {".py", ".rb", ".sh", ".yaml", ".yml", ".toml", ".pl", ".r", ".ex"}) {
+        if (ext == hash) {
+            return "#";
+        }
+    }
+    return ext == ".lua" || ext == ".sql" || ext == ".hs" ? "--" : "//";
+}
+
+/// Lines of the source files the index parsed (not configs, not files skipped
+/// as too large, minified or binary): the "LOC" of the per-1M-LOC targets.
+std::uint64_t indexed_lines(const std::filesystem::path& root,
+                            const ulsp::indexer::IndexSnapshot& snap) {
+    std::uint64_t lines = 0;
+    for (const auto& record : snap.files()) {
+        if (record->is_config() || record->extracted->facts.unparsed) {
+            continue;
+        }
+        std::ifstream in(root / record->path, std::ios::binary);
+        lines += static_cast<std::uint64_t>(
+            std::count(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>(), '\n'));
+    }
+    return lines;
 }
 
 } // namespace
@@ -79,6 +109,8 @@ int main(int argc, char** argv) {
     const auto first = index.settle();
     const auto t_warm = Clock::now();
     const long live_anon = status_kb("RssAnon:");
+    const auto loc = indexed_lines(root, *first.snapshot);
+    const double mloc = std::max(static_cast<double>(loc) / 1e6, 1e-6);
     std::printf("warm open+load %.1f ms (anon %ld KB), committer restored %.1f ms (background), "
                 "first settle %.1f ms (changed %zu), %zu symbols, RSS %ld KB, anon %ld KB\n",
                 ms(t_loaded - t_open), answers_anon, ms(t_ready - t_loaded), ms(t_warm - t_ready),
@@ -90,7 +122,8 @@ int main(int argc, char** argv) {
     std::vector<double> samples;
     for (int i = 0; i < iterations; ++i) {
         std::ofstream(file, std::ios::binary | std::ios::trunc)
-            << original.str() << "\n// bench edit " << i << "\n";
+            << original.str() << "\n"
+            << comment_for(file) << " bench edit " << i << "\n";
         const auto start = Clock::now();
         const auto report = index.settle();
         samples.push_back(ms(Clock::now() - start));
@@ -111,9 +144,11 @@ int main(int argc, char** argv) {
     // One machine-readable line for bench/index_bench.ts (scripts/perf/gate.ts).
     std::printf("json {\"warm_open_ms\":%.1f,\"answers_anon_mb\":%.1f,\"restore_ms\":%.1f,"
                 "\"live_anon_mb\":%.1f,\"settle_p50_ms\":%.2f,\"settle_p99_ms\":%.2f,"
-                "\"after_saves_anon_mb\":%.1f}\n",
+                "\"after_saves_anon_mb\":%.1f,\"indexed_kloc\":%.1f,"
+                "\"live_anon_mb_per_mloc\":%.1f}\n",
                 ms(t_loaded - t_open), static_cast<double>(answers_anon) / 1024.0,
                 ms(t_ready - t_loaded), static_cast<double>(live_anon) / 1024.0, pct(0.5),
-                pct(0.99), static_cast<double>(status_kb("RssAnon:")) / 1024.0);
+                pct(0.99), static_cast<double>(status_kb("RssAnon:")) / 1024.0,
+                static_cast<double>(loc) / 1e3, static_cast<double>(live_anon) / 1024.0 / mloc);
     return 0;
 }

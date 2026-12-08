@@ -4,11 +4,12 @@
 // `publish` wraps the current read model in an IndexSnapshot in O(1).
 //
 // Two states. *Adopted*: a warm start's read model from the cache — answers
-// come straight from it; the graph and the resolutions are not even decoded.
-// *Live*: a CodeGraph in this process. The first `apply` of an adopted index
-// restores the CodeGraph from the cached graph and resolutions (no parsing,
-// no resolving), then integrates incrementally from there on. A commit
-// updates the read model in O(change) (ReadModel::apply).
+// come straight from it; the resolutions are not even decoded. *Live*: a
+// CodeGraph in this process. The first `apply` of an adopted index restores
+// the CodeGraph from the read model's node ids and the cached resolutions —
+// no parsing, no resolving, the graph rebuilt in one bulk build rather than
+// stored — then integrates incrementally from there on. A commit updates the
+// read model in O(change) (ReadModel::apply).
 #ifndef ULSP_ENGINE_INDEX_LIVE_INDEX_HPP
 #define ULSP_ENGINE_INDEX_LIVE_INDEX_HPP
 
@@ -26,30 +27,9 @@
 
 namespace ulsp::indexer {
 
-/// Owns a graph-lite graph loaded from disk.
-struct GraphDestroy {
-    void operator()(graph_lite_graph* g) const noexcept { graph_lite_graph_destroy(g); }
-};
-
-using OwnedGraph = std::unique_ptr<graph_lite_graph, GraphDestroy>;
-
-/// Loads the cached graph on demand: only an index that goes live pays.
-/// Throws cache::CacheRejected when the graph file is unusable.
-using GraphLoader = std::function<OwnedGraph()>;
-
-/// One source record's last resolution as the cache keeps it, so a warm
-/// start re-resolves only what changed. FileIds inside are ordinals among the
-/// checkpoint's source records (path order, configs skipped).
-struct PersistedResolution {
-    analysis::resolve::FileResolution resolution;
-    /// The graph edge of each resolved edge (Materializer::edge_ids).
-    std::vector<std::uint64_t> edge_ids;
-
-    friend bool operator==(const PersistedResolution&, const PersistedResolution&) = default;
-};
-
-/// Decodes the persisted resolutions on demand. Empty: none were saved.
-using ResolutionLoader = std::function<std::vector<PersistedResolution>()>;
+/// Decodes every source record's persisted resolution on demand, path order
+/// (FileIds inside are ordinals among the source records). Empty: none saved.
+using ResolutionLoader = std::function<std::vector<analysis::resolve::FileResolution>()>;
 
 struct ApplyStats {
     std::size_t upserted = 0;
@@ -78,10 +58,11 @@ public:
     /// paths out of compile_commands.json).
     explicit LiveIndex(std::string root);
 
-    /// Warm start: the cache's read model, and loaders for its graph and,
-    /// when saved, every source record's resolution (path order).
-    void adopt(std::shared_ptr<const ReadModel> model, GraphLoader graph,
-               ResolutionLoader resolutions);
+    /// Warm start: the cache's read model, a loader for every source
+    /// record's resolution when they were saved, and the graph's node end
+    /// when the cache was taken (node_end()).
+    void adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader resolutions,
+               std::uint64_t node_end);
 
     /// Goes live now (restore or materialize) instead of at the first apply:
     /// what a daemon runs in the background after a warm start, so the first
@@ -106,15 +87,9 @@ public:
     /// True once a CodeGraph was built in this process.
     bool live() const noexcept { return code_graph_ != nullptr; }
 
-    /// The live graph; null while adopted.
-    const graph_lite_graph* graph() const noexcept;
-
-    /// The cached graph's loader while adopted (null once live).
-    const GraphLoader& graph_loader() const noexcept { return graph_loader_; }
-
-    /// Changes to the graph since it was built, restored or last saved.
-    bool graph_dirty() const noexcept;
-    void graph_saved() noexcept;
+    /// One past the largest graph node id ever issued: what a checkpoint
+    /// saves so a restored graph never issues a node id twice.
+    std::uint64_t node_end() const noexcept;
 
     /// Facts already held for `key` by some record, else null. Safe to call
     /// concurrently while nothing mutates this index.
@@ -122,7 +97,8 @@ public:
 
     /// Calls `fn` with every source record's resolution, path order — one at a
     /// time, so a checkpoint never holds them all: what a checkpoint saves.
-    void for_each_resolution(const std::function<void(const PersistedResolution&)>& fn) const;
+    void for_each_resolution(
+        const std::function<void(const analysis::resolve::FileResolution&)>& fn) const;
 
 private:
     struct KeyEntry {
@@ -133,7 +109,7 @@ private:
     void track(const RecordPtr& record);
     void untrack(const RecordPtr& record);
     /// Builds the CodeGraph for the current records: restored from the
-    /// adopted graph and resolutions when they fit, else materialized.
+    /// adopted resolutions when they fit, else materialized.
     void go_live(ApplyStats& stats);
     bool restore(ApplyStats& stats);
     void materialize(ApplyStats& stats);
@@ -149,12 +125,10 @@ private:
     std::shared_ptr<const ReadModel> model_;
     std::unordered_map<analysis::extract::FactsKey, KeyEntry, analysis::extract::FactsKeyHash>
         by_key_;
-    GraphLoader graph_loader_;
     ResolutionLoader adopted_resolutions_;
+    std::uint64_t adopted_node_end_ = 1;
     std::unique_ptr<analysis::graph::CodeGraph> code_graph_;
     analysis::rank::PageRankJob rank_;
-    std::uint64_t saved_changes_ = 0;
-    bool graph_rebuilt_ = true;
 };
 
 } // namespace ulsp::indexer

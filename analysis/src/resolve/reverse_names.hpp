@@ -18,8 +18,9 @@ namespace ulsp::analysis::resolve {
 
 class ReverseNames {
 public:
-    /// Replaces `file`'s consulted names: `before` is what it consulted last time.
-    void update(FileId file, const FlatSet<Sid>& before, const FlatSet<Sid>& after);
+    /// Replaces `file`'s consulted names: `before` is what it consulted last
+    /// time. Both sorted.
+    void update(FileId file, std::span<const Sid> before, std::span<const Sid> after);
     void update_stems(FileId file, std::span<const std::string> before,
                       std::span<const std::string> after);
 
@@ -27,8 +28,10 @@ public:
     void dependents_of_stem(std::string_view stem, FlatSet<FileId>& out) const;
 
 private:
-    FlatMap<Sid, FlatSet<FileId>> names_;
-    StringMap<FlatSet<FileId>> stems_;
+    // Sorted file lists, not hash sets: most names are consulted by a handful
+    // of files, and a set's buckets cost more than the ids (≈ 45 MB at 4.7M LOC).
+    FlatMap<Sid, std::vector<FileId>> names_;
+    StringMap<std::vector<FileId>> stems_;
 };
 
 } // namespace ulsp::analysis::resolve

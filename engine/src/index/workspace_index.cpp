@@ -246,10 +246,9 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
     if (load_.source == LoadReport::Source::own) {
         segments_ = loaded.state.segments;
         packs_ = loaded.state.packs;
-        graph_file_ = loaded.state.meta.graph_file;
     }
     LiveIndex live(root_.string());
-    live.adopt(loaded.state.model, std::move(loaded.graph), std::move(loaded.resolutions));
+    live.adopt(loaded.state.model, std::move(loaded.resolutions), loaded.state.meta.node_end);
     forced_.insert(stale.begin(), stale.end());
     auto first = live.publish(
         {epoch_, pending_paths(), ws_ != nullptr, ws_ ? ws_->files().live_count() : 0}, nullptr);
@@ -360,7 +359,7 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
     }
     const workspace::SettleResult since = ws_->settle(integrated_);
     if (!since.changed.empty() || !since.complete || !forced_.empty()) {
-        load_answers(); // integrating needs the records and the graph
+        load_answers(); // integrating needs the records and the resolutions
     }
     const workspace::FileTable& table = ws_->files();
     std::set<std::string, std::less<>> paths = std::move(forced_);

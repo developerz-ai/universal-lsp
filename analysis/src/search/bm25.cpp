@@ -47,16 +47,14 @@ void Bm25Index::save(BytesOut& out) const {
     out.pod(static_cast<std::uint32_t>(postings_.size()));
     for (const auto& [term, list] : postings_) {
         out.str(term);
-        std::vector<std::uint32_t> rows;
-        std::vector<std::uint16_t> tfs;
-        rows.reserve(list.size());
-        tfs.reserve(list.size());
+        // Rows ascend within a term: each as its gap from the previous one.
+        out.pod(static_cast<std::uint32_t>(list.size()));
+        std::uint32_t previous = 0;
         for (const auto& p : list) {
-            rows.push_back(p.row);
-            tfs.push_back(p.tf);
+            out.varint(p.row - previous);
+            out.varint(p.tf);
+            previous = p.row;
         }
-        out.pods(rows);
-        out.pods(tfs);
     }
     out.pods(length_);
     out.pod(total_length_);
@@ -69,14 +67,19 @@ void Bm25Index::load(BytesIn& in) {
     postings_.reserve(terms);
     for (std::uint32_t t = 0; t < terms; ++t) {
         std::string term(in.str());
-        const auto rows = in.pods<std::uint32_t>();
-        const auto tfs = in.pods<std::uint16_t>();
-        if (rows.size() != tfs.size()) {
-            in.fail("BM25 postings of '" + term + "' differ in length");
-        }
-        std::vector<Posting> list(rows.size());
-        for (std::size_t i = 0; i < rows.size(); ++i) {
-            list[i] = {rows[i], tfs[i]};
+        const auto count = in.pod<std::uint32_t>();
+        std::vector<Posting> list;
+        std::uint64_t row = 0;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const auto gap = in.varint(); // a posting takes at least two bytes: count is bounded
+            const auto tf = in.varint();
+            if (gap > 0xffffffffU - row || tf > 0xffffU) {
+                in.fail("a BM25 posting of '" + term + "' does not fit (row " +
+                        std::to_string(row) + " + " + std::to_string(gap) + ", tf " +
+                        std::to_string(tf) + ")");
+            }
+            row += gap;
+            list.push_back({static_cast<std::uint32_t>(row), static_cast<std::uint16_t>(tf)});
         }
         postings_.emplace(std::move(term), std::move(list));
     }

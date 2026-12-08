@@ -7,6 +7,7 @@
 #include "graph-lite.h"
 
 #include "alloc_probe.hpp"
+#include "coordination.hpp"
 #include "model_test_support.h"
 #include "store.hpp"
 
@@ -323,6 +324,25 @@ TEST(StoreBounds, WalkWorkingSetFollowsTheWalk) {
               8192u)
         << "two-hop path";
     EXPECT_EQ(count, 3u);
+}
+
+// What is left of a reservation after a batch consumed ids from it costs its
+// ranges, never the size of the batch: a bulk build that consumed every
+// reserved id (a warm start rebuilding millions of edges) kept a buffer of
+// one range per consumed id for the graph's life.
+TEST(StoreBounds, ARemainingReservationHoldsOnlyItsRanges) {
+    graph_lite::internal::IdRanges reserved;
+    reserved.add(1, 100000);
+    std::vector<uint64_t> all(100000);
+    std::vector<uint64_t> odd;
+    for (uint64_t id = 1; id <= all.size(); ++id) {
+        all[id - 1] = id;
+        if (id % 2 == 1)
+            odd.push_back(id);
+    }
+    EXPECT_EQ(bytes_of([&] { (void)reserved.without(all); }), 0u);
+    EXPECT_EQ(bytes_of([&] { (void)reserved.without(odd); }),
+              odd.size() * sizeof(std::pair<uint64_t, uint64_t>));
 }
 
 } // namespace

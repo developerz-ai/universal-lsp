@@ -238,38 +238,47 @@ Language::Language(LanguageSpec spec) : spec_(std::move(spec)) {
     extractor_version_ = compute_extractor_version(spec_);
 }
 
-const Language::Compiled& Language::compiled() const {
-    std::call_once(once_, [this] {
+Queries Language::queries() const {
+    const std::lock_guard lock(mutex_);
+    if (compiled_ == nullptr) {
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
-        Compiled c;
-        c.tags.emplace(lang, tags_source(spec_), id + " tags.scm");
-        validate_vocabulary(*c.tags);
-        c.locals_used = c.tags->uses_locals();
+        auto c = std::make_shared<Queries::Compiled>(
+            CompiledQuery(lang, tags_source(spec_), id + " tags.scm"));
+        validate_vocabulary(c->tags);
+        c->locals_used = c->tags.uses_locals();
         if (!spec_.rules.facts_query.empty()) {
-            c.facts.emplace(lang, spec_.rules.facts_query, id + " facts query");
-            validate_vocabulary(*c.facts);
-            c.locals_used = c.locals_used || c.facts->uses_locals();
+            const auto& facts =
+                c->facts.emplace(lang, spec_.rules.facts_query, id + " facts query");
+            validate_vocabulary(facts);
+            c->locals_used = c->locals_used || facts.uses_locals();
         }
         if (!spec_.rules.locals_query.empty()) {
-            c.locals.emplace(lang, spec_.rules.locals_query, id + " locals query");
+            c->locals.emplace(lang, spec_.rules.locals_query, id + " locals query");
         }
         if (!spec_.rules.injections_query.empty()) {
-            c.injections.emplace(lang, spec_.rules.injections_query, id + " injections query");
+            c->injections.emplace(lang, spec_.rules.injections_query, id + " injections query");
         }
         compiled_ = std::move(c);
-    });
-    return compiled_;
+    }
+    return Queries(compiled_);
 }
 
-const CompiledQuery& Language::tags() const {
-    const auto& c = compiled();
-    if (!c.tags) {
-        throw core::InvariantError(
-            "parse::Language::tags", "tags query missing after compile",
-            "Language::compiled() always compiles tags.scm; this is a bug there");
+void Language::drop_queries() const noexcept {
+    std::shared_ptr<const Queries::Compiled> dropped;
+    const std::lock_guard lock(mutex_);
+    dropped.swap(compiled_); // freed after the lock, unless a handle still holds it
+}
+
+bool Language::queries_compiled() const noexcept {
+    const std::lock_guard lock(mutex_);
+    return compiled_ != nullptr;
+}
+
+void LanguageRegistry::drop_queries() const noexcept {
+    for (const auto& language : languages_) {
+        language->drop_queries();
     }
-    return *c.tags;
 }
 
 LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {

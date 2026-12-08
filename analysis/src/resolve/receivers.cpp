@@ -43,14 +43,14 @@ void prefer_file(std::vector<SymRef>& refs, FileId file) {
 } // namespace
 
 std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) const {
-    const auto it = self_.bindings.find(name);
-    if (it == self_.bindings.end()) {
+    const auto rows = self_.bindings.find(name);
+    if (rows.empty()) {
         return std::nullopt;
     }
     const auto& b = self_.facts().bindings;
     std::optional<std::uint32_t> best;
     int best_depth = -1;
-    for (const auto row : it->second) {
+    for (const auto row : rows) {
         const auto scope = b.scope[row];
         if (!visible_from(scope, enclosing)) {
             continue;
@@ -279,9 +279,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true);
     }
     const auto receiver_sid = consult(receiver);
-    if (const auto it = self_.imports_by_name.find(receiver_sid);
-        it != self_.imports_by_name.end()) {
-        for (const auto i : it->second) {
+    if (const auto rows = self_.imports_by_name.find(receiver_sid); !rows.empty()) {
+        for (const auto i : rows) {
             const auto& imp = self_.imports[i];
             if (imp.external) {
                 Outcome o;

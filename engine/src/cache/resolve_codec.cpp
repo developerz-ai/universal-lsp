@@ -63,11 +63,10 @@ ResolutionEncoder::ResolutionEncoder() : state_(std::make_unique<State>()) {}
 
 ResolutionEncoder::~ResolutionEncoder() = default;
 
-void ResolutionEncoder::add(const indexer::PersistedResolution& p) {
+void ResolutionEncoder::add(const analysis::resolve::FileResolution& r) {
     auto& strings = state_->strings;
     auto& body = state_->body;
     ++state_->files;
-    const auto& r = p.resolution;
     body.u32(static_cast<std::uint32_t>(r.imports.size()));
     for (const auto& im : r.imports) {
         columns::put_column(body, im.targets);
@@ -98,7 +97,6 @@ void ResolutionEncoder::add(const indexer::PersistedResolution& p) {
     columns::put_column(body, kind);
     columns::put_column(body, provenance);
     columns::put_column(body, candidates);
-    columns::put_column(body, p.edge_ids);
     write_ids(body, strings, r.consulted);
     write_ids(body, strings, r.import_stems);
     body.u32(r.parked);
@@ -116,7 +114,7 @@ std::string ResolutionEncoder::finish() {
     return bytes;
 }
 
-std::string encode_resolutions(std::span<const indexer::PersistedResolution> resolutions) {
+std::string encode_resolutions(std::span<const analysis::resolve::FileResolution> resolutions) {
     ResolutionEncoder encoder;
     for (const auto& p : resolutions) {
         encoder.add(p);
@@ -124,7 +122,7 @@ std::string encode_resolutions(std::span<const indexer::PersistedResolution> res
     return encoder.finish();
 }
 
-std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view bytes) {
+std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_view bytes) {
     ByteReader r(bytes, "RESOLVE");
     std::vector<std::string_view> strings(r.count(4));
     for (auto& s : strings) {
@@ -145,15 +143,14 @@ std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view by
         }
         return out;
     };
-    std::vector<indexer::PersistedResolution> out(r.count(std::size_t{4} * 12));
+    std::vector<analysis::resolve::FileResolution> out(r.count(std::size_t{4} * 11));
     const auto files = static_cast<FileId>(out.size());
     const auto check_file = [&](FileId f) {
         if (f >= files) {
             r.fail("file " + std::to_string(f) + " of " + std::to_string(files));
         }
     };
-    for (auto& p : out) {
-        auto& res = p.resolution;
+    for (auto& res : out) {
         res.imports.resize(r.count(4 + 1 + 8));
         for (auto& im : res.imports) {
             im.targets = columns::get_column<FileId>(r);
@@ -172,10 +169,9 @@ std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view by
         const auto kind = columns::get_column<std::uint8_t>(r);
         const auto provenance = columns::get_column<std::uint8_t>(r);
         const auto candidates = columns::get_column<std::uint32_t>(r);
-        p.edge_ids = columns::get_column<std::uint64_t>(r);
         const auto n = from.size();
         if (to_file.size() != n || to_def.size() != n || kind.size() != n ||
-            provenance.size() != n || candidates.size() != n || p.edge_ids.size() != n) {
+            provenance.size() != n || candidates.size() != n) {
             r.fail("edge columns differ in length");
         }
         res.edges.resize(n);

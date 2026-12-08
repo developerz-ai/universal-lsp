@@ -1,6 +1,6 @@
 // WorkspaceIndex's checkpoint: what it hands engine/cache to persist, and
-// which parts it keeps from the previous checkpoint (facts segments, an
-// unchanged graph file). See docs/engine/cache.md.
+// which parts it keeps from the previous checkpoint (facts segments, packed
+// sections that cannot have changed). See docs/engine/cache.md.
 #include "analysis/search/symbol_search.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/core/heap.hpp"
@@ -29,13 +29,11 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     state.files = ws_ ? ws_->files().stored() : seed_.stored();
     state.segments = segments_;
     state.packs = packs_;
-    state.meta.graph_file = graph_file_;
-    // The read model and the graph are taken on the committer: nothing
-    // applies while this thread writes, so the graph cannot change under the
-    // save, and a disk failure surfaces where the caller can handle it.
-    const graph_lite_graph* graph = nullptr;
-    OwnedGraph loaded_graph;
+    // The read model and the resolutions are taken on the committer: nothing
+    // applies while they are read, and a disk failure surfaces where the
+    // caller can handle it.
     on_committer([&] {
+        state.meta.node_end = live_.node_end();
         state.model = live_.model();
         if (state.model->garbage() > compact_on_save) {
             state.model = std::make_shared<const ReadModel>(state.model->compacted());
@@ -44,14 +42,9 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
         state.keep_resolutions = !live_.live() && cache::stores_resolutions(packs_);
         if (!state.keep_resolutions) {
             cache::ResolutionEncoder encoder;
-            live_.for_each_resolution([&](const PersistedResolution& p) { encoder.add(p); });
+            live_.for_each_resolution(
+                [&](const analysis::resolve::FileResolution& r) { encoder.add(r); });
             state.resolutions = encoder.finish();
-        }
-        if (live_.live()) {
-            graph = live_.graph_dirty() || graph_file_.empty() ? live_.graph() : nullptr;
-        } else if (graph_file_.empty()) {
-            loaded_graph = live_.graph_loader()(); // started from a base: copy its graph
-            graph = loaded_graph.get();
         }
     });
     // The search index persists with the view, so a warm `search` never
@@ -71,14 +64,10 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
         state.search = std::move(search);
     }
     const cache::Written written =
-        cache::write_checkpoint(*options_.cache_dir, std::move(state), graph,
+        cache::write_checkpoint(*options_.cache_dir, std::move(state),
                                 base_ ? base_->lookup() : FactsLookup{}, options_.checkpoint_fault);
-    if (graph != nullptr && live_.live()) {
-        on_committer([&] { live_.graph_saved(); });
-    }
     segments_ = written.segments;
     packs_ = written.packs;
-    graph_file_ = written.graph_file;
     last_written_ = written;
     sequence_ = written.sequence;
     dirty_ = false;

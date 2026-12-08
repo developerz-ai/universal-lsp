@@ -1,7 +1,7 @@
 // The VIEW sections: the read model (symbol table columns, strings, row and
 // node maps, the query graph's adjacency) written as flat arrays, one per
 // section, so a warm start maps them and answers without decoding or
-// rebuilding anything — and without loading the graph-lite graph, which only
+// rebuilding anything — and without building the graph-lite graph, which only
 // a process that integrates a change needs.
 #ifndef ULSP_ENGINE_CACHE_VIEW_CODEC_HPP
 #define ULSP_ENGINE_CACHE_VIEW_CODEC_HPP

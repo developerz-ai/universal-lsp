@@ -45,43 +45,25 @@ LiveIndex::LiveIndex(std::string root)
     : root_(std::move(root)), model_(std::make_shared<const ReadModel>()),
       code_graph_(std::make_unique<analysis::graph::CodeGraph>(root_)) {}
 
-void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, GraphLoader graph,
-                      ResolutionLoader resolutions) {
-    if (model == nullptr || !graph) {
-        throw core::InvariantError("indexer::LiveIndex::adopt", "no read model or no graph",
-                                   "adopt a read model with the graph its node ids name");
+void LiveIndex::adopt(std::shared_ptr<const ReadModel> model, ResolutionLoader resolutions,
+                      std::uint64_t node_end) {
+    if (model == nullptr || node_end == 0) {
+        throw core::InvariantError("indexer::LiveIndex::adopt", "no read model, or node end 0",
+                                   "adopt a read model with the node end its graph had");
     }
     model_ = std::move(model);
     by_key_.clear();
     for (const auto& record : model_->records) {
         track(record);
     }
-    graph_loader_ = std::move(graph);
     adopted_resolutions_ = std::move(resolutions);
+    adopted_node_end_ = node_end;
     code_graph_.reset();
     rank_ = analysis::rank::PageRankJob{};
-    graph_rebuilt_ = false;
 }
 
-const graph_lite_graph* LiveIndex::graph() const noexcept {
-    return code_graph_ ? code_graph_->sink().raw() : nullptr;
-}
-
-std::uint64_t LiveIndex::graph_changes() const noexcept {
-    if (!code_graph_) {
-        return 0;
-    }
-    const auto& s = code_graph_->materializer().stats();
-    return s.nodes_added + s.nodes_removed + s.edges_added + s.edges_removed;
-}
-
-bool LiveIndex::graph_dirty() const noexcept {
-    return graph_rebuilt_ || graph_changes() != saved_changes_;
-}
-
-void LiveIndex::graph_saved() noexcept {
-    graph_rebuilt_ = false;
-    saved_changes_ = graph_changes();
+std::uint64_t LiveIndex::node_end() const noexcept {
+    return code_graph_ ? code_graph_->sink().node_end() : adopted_node_end_;
 }
 
 void LiveIndex::track(const RecordPtr& record) {
@@ -160,7 +142,7 @@ std::vector<GraphEdge> LiveIndex::edges_of(FileId file) const {
 }
 
 bool LiveIndex::restore(ApplyStats& stats) {
-    if (!adopted_resolutions_ || !graph_loader_) {
+    if (!adopted_resolutions_) {
         return false;
     }
     try {
@@ -176,8 +158,8 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                            " source files",
                                        "save one resolution per source record");
         }
-        code_graph_ =
-            std::make_unique<analysis::graph::CodeGraph>(root_, graph_loader_().release());
+        code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
+        code_graph_->begin_restore(adopted_node_end_);
         for (const auto& record : model_->records) {
             if (record->is_config()) {
                 if (auto set = code_graph_->restore_config(record->path, record->config); !set) {
@@ -190,18 +172,9 @@ bool LiveIndex::restore(ApplyStats& stats) {
             if (record->is_config()) {
                 continue;
             }
-            auto& persisted = resolutions[next];
-            if (persisted.edge_ids.size() != persisted.resolution.edges.size()) {
-                throw core::InvariantError(
-                    "indexer::LiveIndex::restore",
-                    "'" + record->path + "' has " + std::to_string(persisted.edge_ids.size()) +
-                        " edge ids for " + std::to_string(persisted.resolution.edges.size()) +
-                        " edges",
-                    "persist one graph edge per resolved edge");
-            }
-            const FileId id = code_graph_->restore(record->path, facts_of(*record),
-                                                   std::move(persisted.resolution),
-                                                   record->file_node, record->def_nodes);
+            const FileId id =
+                code_graph_->restore(record->path, facts_of(*record), std::move(resolutions[next]),
+                                     record->file_node, record->def_nodes);
             if (id != next) {
                 throw core::InvariantError("indexer::LiveIndex::restore",
                                            "'" + record->path + "' restored as file id " +
@@ -210,11 +183,13 @@ bool LiveIndex::restore(ApplyStats& stats) {
             }
             ++next;
         }
+        resolutions = {};
         for (FileId f = 0; f < next; ++f) {
-            code_graph_->restore_edges(f, resolutions[f].edge_ids);
+            code_graph_->restore_edges(f);
         }
+        code_graph_->finish_restore();
     } catch (const core::Error& e) {
-        stats.problems.push_back(std::string("cached graph or resolutions unusable, "
+        stats.problems.push_back(std::string("cached resolutions unusable, "
                                              "re-resolving every file: ") +
                                  e.what());
         code_graph_.reset();
@@ -261,15 +236,12 @@ void LiveIndex::materialize(ApplyStats& stats) {
     fresh.apply(change);
     model_ = std::make_shared<const ReadModel>(std::move(fresh));
     stats.materialized = true;
-    graph_rebuilt_ = true;
 }
 
 void LiveIndex::go_live(ApplyStats& stats) {
     if (!restore(stats)) {
         materialize(stats);
     }
-    saved_changes_ = graph_changes();
-    graph_loader_ = nullptr;
     adopted_resolutions_ = nullptr;
 }
 
@@ -366,7 +338,7 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
 }
 
 void LiveIndex::for_each_resolution(
-    const std::function<void(const PersistedResolution&)>& fn) const {
+    const std::function<void(const analysis::resolve::FileResolution&)>& fn) const {
     if (!code_graph_) {
         if (adopted_resolutions_) {
             for (const auto& p : adopted_resolutions_()) {
@@ -392,11 +364,9 @@ void LiveIndex::for_each_resolution(
         ids.push_back(*id);
     }
     for (const FileId id : ids) {
-        PersistedResolution p;
-        p.resolution = resolver.resolution(id);
-        p.edge_ids = code_graph_->materializer().edge_ids(id, p.resolution.edges);
-        renumber(p.resolution, ordinal, std::string(resolver.path(id)));
-        fn(p);
+        auto resolution = resolver.resolution(id);
+        renumber(resolution, ordinal, std::string(resolver.path(id)));
+        fn(resolution);
     }
 }
 

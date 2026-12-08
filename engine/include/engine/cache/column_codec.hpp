@@ -5,13 +5,18 @@
 //   1-byte enums       raw
 //   u16 / u32          LEB128 of v + 1 (kNone = 0xffffffff wraps to 0: one byte)
 //   u64                zigzag delta from the previous value (ascending ids)
-//   StrRef             offset as a zigzag delta from the previous offset, length
+//   StrRef             length, then (non-empty only) the offset as a zigzag
+//                      delta from the previous offset; an empty one reads back
+//                      at offset 0
 //   Span               begin as a zigzag delta from the previous begin, end - begin
 //   Range              its span as above, start line as a zigzag delta from the
-//                      previous start line, start column, line count, end column
+//                      previous start line, start column, then the zigzag line
+//                      count shifted left once: bit 0 set when the end column
+//                      follows, clear when it is implied (one line, the end
+//                      column start column + span length — ASCII)
 //
 // Positions within a file mostly ascend, so deltas are small: a 24-byte Range
-// typically takes 6-8 bytes, an 8-byte StrRef 2-3.
+// typically takes 5-7 bytes, an 8-byte StrRef 1-3.
 #ifndef ULSP_ENGINE_CACHE_COLUMN_CODEC_HPP
 #define ULSP_ENGINE_CACHE_COLUMN_CODEC_HPP
 
@@ -92,15 +97,24 @@ inline void get(ByteReader& r, std::uint64_t& v, Previous& prev) {
 }
 
 inline void put(ByteWriter& w, const analysis::extract::StrRef& v, Previous& prev) {
-    w.varint(zigzag(std::int64_t{v.offset} - prev.offset));
     w.varint(v.length);
-    prev.offset = v.offset;
+    if (v.length != 0) {
+        w.varint(zigzag(std::int64_t{v.offset} - prev.offset));
+        prev.offset = v.offset;
+    }
 }
 
 inline void get(ByteReader& r, analysis::extract::StrRef& v, Previous& prev) {
-    v.offset = u32_of(r, static_cast<std::uint64_t>(prev.offset + unzigzag(r.varint())));
     v.length = u32_of(r, r.varint());
-    prev.offset = v.offset;
+    v.offset = 0;
+    if (v.length != 0) {
+        const std::int64_t offset = prev.offset + unzigzag(r.varint());
+        if (offset < 0) {
+            r.fail("string offset " + std::to_string(offset) + " before the pool");
+        }
+        v.offset = u32_of(r, static_cast<std::uint64_t>(offset));
+        prev.offset = v.offset;
+    }
 }
 
 inline void put(ByteWriter& w, const analysis::extract::Span& v, Previous& prev) {
@@ -115,12 +129,21 @@ inline void get(ByteReader& r, analysis::extract::Span& v, Previous& prev) {
     prev.offset = v.begin;
 }
 
+/// The end column a one-line range of single-byte characters has.
+inline std::int64_t implied_end_col(const analysis::extract::Range& v) noexcept {
+    return std::int64_t{v.start_col} + v.bytes.end - v.bytes.begin;
+}
+
 inline void put(ByteWriter& w, const analysis::extract::Range& v, Previous& prev) {
     put(w, v.bytes, prev);
     w.varint(zigzag(std::int64_t{v.start_line} - prev.line));
     w.varint(v.start_col);
-    w.varint(zigzag(std::int64_t{v.end_line} - v.start_line));
-    w.varint(v.end_col);
+    const bool implied =
+        v.end_line == v.start_line && std::int64_t{v.end_col} == implied_end_col(v);
+    w.varint((zigzag(std::int64_t{v.end_line} - v.start_line) << 1U) | (implied ? 0U : 1U));
+    if (!implied) {
+        w.varint(v.end_col);
+    }
     prev.line = v.start_line;
 }
 
@@ -128,9 +151,18 @@ inline void get(ByteReader& r, analysis::extract::Range& v, Previous& prev) {
     get(r, v.bytes, prev);
     v.start_line = u32_of(r, static_cast<std::uint64_t>(prev.line + unzigzag(r.varint())));
     v.start_col = u32_of(r, r.varint());
+    const auto lines = r.varint();
     v.end_line =
-        u32_of(r, static_cast<std::uint64_t>(std::int64_t{v.start_line} + unzigzag(r.varint())));
-    v.end_col = u32_of(r, r.varint());
+        u32_of(r, static_cast<std::uint64_t>(std::int64_t{v.start_line} + unzigzag(lines >> 1U)));
+    if ((lines & 1U) != 0) {
+        v.end_col = u32_of(r, r.varint());
+    } else {
+        const auto end_col = implied_end_col(v);
+        if (end_col < 0 || v.end_line != v.start_line) {
+            r.fail("an implied end column for a range that is not one forward line");
+        }
+        v.end_col = u32_of(r, static_cast<std::uint64_t>(end_col));
+    }
     prev.line = v.start_line;
 }
 

@@ -3,8 +3,8 @@
 //
 // Checkpoint files are immutable once named (a checkpoint writes new names
 // and renames), so a hardlink pins exactly one version: link index.ulix,
-// read which graph file it names, link that. A checkpoint that raced in
-// between may have removed that graph file — then the attempt starts over.
+// read which facts segments and packs it names, link those. A checkpoint that
+// raced in between may have removed one — then the attempt starts over.
 // Across filesystems, where links fail, the files are copied instead. The
 // result is verified by loading it before success is reported.
 #ifndef ULSP_ENGINE_CACHE_SNAPSHOT_EXPORT_HPP

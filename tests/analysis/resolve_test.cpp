@@ -1,0 +1,234 @@
+// Incremental resolution and materialization: stable node ids under edits,
+// re-resolution limited to dependents (counter assertions), no orphaned
+// edges, and the ADR 0010 candidate cap holding in linear work.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using graph::CodeGraph;
+using graph::GraphId;
+
+std::map<std::string, GraphId> node_ids(const CodeGraph& g, const std::string& path) {
+    std::map<std::string, GraphId> out;
+    const auto id = g.resolver().find(path);
+    const auto& f = g.resolver().facts(*id);
+    for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
+        out[std::string(f.str(f.defs.qualified_name[d]))] = g.materializer().node({*id, d});
+    }
+    return out;
+}
+
+bool has_edge(const CodeGraph& g, const std::string& line) {
+    const auto edges = g.dump_edges();
+    return std::ranges::find(edges, line) != edges.end();
+}
+
+// Every edge in the graph is one some live file owns, and vice versa.
+void expect_no_orphans(const CodeGraph& g) {
+    std::size_t owned = 0;
+    for (resolve::FileId f = 0; f < g.resolver().file_end(); ++f) {
+        if (g.resolver().live(f)) {
+            owned += g.resolver().edges(f).size();
+        }
+    }
+    EXPECT_EQ(g.sink().edge_count(), owned);
+}
+
+const std::string kA = "def f():\n    return 1\n\n\ndef g():\n    return 2\n\n\n"
+                       "class C:\n    def run(self):\n        return f()\n";
+
+class EditStability : public ::testing::Test {
+protected:
+    void SetUp() override {
+        test::load(g_, {{"a.py", kA},
+                        {"b.py", "from a import f\n\n\ndef use_f():\n    return f()\n"},
+                        {"c.py", "from a import g\n\n\ndef use_g():\n    return g()\n"},
+                        {"e.py", "def use_h():\n    return h()\n"}});
+        before_ = node_ids(g_, "a.py");
+        resolved_ = g_.resolver().stats().files_resolved;
+    }
+
+    std::uint64_t resolved_since() {
+        const auto now = g_.resolver().stats().files_resolved;
+        const auto delta = now - resolved_;
+        resolved_ = now;
+        return delta;
+    }
+
+    CodeGraph g_;
+    std::map<std::string, GraphId> before_;
+    std::uint64_t resolved_ = 0;
+};
+
+TEST_F(EditStability, MovingAFunctionFortyLinesKeepsEveryIdAndResolvesOnlyItsFile) {
+    const auto edges_before = g_.dump_edges();
+    const auto added = g_.materializer().stats().edges_added;
+    test::feed(g_, "a.py", std::string(40, '\n') + kA);
+    g_.settle();
+    EXPECT_EQ(node_ids(g_, "a.py"), before_);
+    EXPECT_EQ(resolved_since(), 1U) << "only a.py itself re-resolves";
+    EXPECT_EQ(g_.dump_edges(), edges_before);
+    EXPECT_EQ(g_.materializer().stats().edges_added, added) << "an unchanged edge keeps its id";
+}
+
+TEST_F(EditStability, RenamingASiblingKeepsTheOthersAndResolvesOnlyItsDependents) {
+    std::string renamed = kA;
+    renamed.replace(renamed.find("def g"), 5, "def g2");
+    test::feed(g_, "a.py", renamed);
+    g_.settle();
+    auto after = node_ids(g_, "a.py");
+    EXPECT_EQ(after["f"], before_["f"]);
+    EXPECT_EQ(after["C"], before_["C"]);
+    EXPECT_EQ(after["C.run"], before_["C.run"]);
+    EXPECT_FALSE(after.contains("g"));
+    EXPECT_NE(after["g2"], before_["g"]);
+    EXPECT_EQ(resolved_since(), 2U) << "a.py and c.py (it consulted `g`); b.py untouched";
+    EXPECT_FALSE(has_edge(g_, "c.py:use_g -calls[resolved]-> a.py:g"));
+    expect_no_orphans(g_);
+}
+
+TEST_F(EditStability, AddingAFileRetriesParkedReferencesOnly) {
+    EXPECT_GE(g_.resolver().stats().parked, 1U);
+    test::feed(g_, "d.py", "def h():\n    return 3\n");
+    g_.settle();
+    EXPECT_EQ(node_ids(g_, "a.py"), before_);
+    EXPECT_EQ(resolved_since(), 2U) << "d.py and e.py (parked on `h`)";
+    EXPECT_TRUE(has_edge(g_, "e.py:use_h -calls[name_unique]-> d.py:h"));
+}
+
+TEST_F(EditStability, RemovingATargetCutsItsInEdgesWithoutOrphans) {
+    test::feed(g_, "d.py", "def h():\n    return 3\n");
+    g_.settle();
+    g_.remove("d.py");
+    g_.settle();
+    EXPECT_FALSE(has_edge(g_, "e.py:use_h -calls[name_unique]-> d.py:h"));
+    expect_no_orphans(g_);
+    EXPECT_GE(g_.resolver().stats().parked, 1U) << "e.py's reference is parked again";
+}
+
+TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
+    std::map<std::string, std::string> files;
+    for (int i = 0; i < 5; ++i) {
+        files["m" + std::to_string(i) + ".py"] =
+            "class K" + std::to_string(i) + ":\n    def run(self):\n        pass\n";
+    }
+    files["main.py"] = "def go(x):\n    x.run()\n";
+    CodeGraph g;
+    test::load(g, files);
+    int candidates = 0;
+    for (const auto& line : g.dump_edges()) {
+        if (line.starts_with("main.py:go -calls_candidate[heuristic of 5]-> ")) {
+            ++candidates;
+        }
+        EXPECT_EQ(line.find("main.py:go -calls["), std::string::npos) << line;
+    }
+    EXPECT_EQ(candidates, 5);
+}
+
+// 100 classes, each with run(), each calling self.run(); a caller with 100
+// untyped `x.run()` calls. Same-name ambiguity must stay linear.
+std::uint64_t adversarial(int classes, CodeGraph& g) {
+    std::map<std::string, std::string> files;
+    std::string caller = "def go(xs):\n";
+    for (int i = 0; i < classes; ++i) {
+        files["k" + std::to_string(i) + ".py"] =
+            "class K" + std::to_string(i) + ":\n    def run(self):\n        self.run()\n";
+        caller += "    xs[" + std::to_string(i) + "].run()\n";
+    }
+    files["caller.py"] = caller;
+    test::load(g, files);
+    return g.resolver().stats().candidates_examined;
+}
+
+TEST(Resolve, HundredSameNamedMethodsStayCappedAndLinear) {
+    CodeGraph g;
+    const auto examined = adversarial(100, g);
+    const auto stats = g.resolver().stats();
+    EXPECT_EQ(stats.over_cap, 100U) << "every untyped x.run() is over the cap";
+    EXPECT_EQ(stats.candidate_edges, 0U) << "no fan-out past the cap";
+    for (int i = 0; i < 100; ++i) {
+        EXPECT_TRUE(has_edge(g, "k" + std::to_string(i) + ".py:K" + std::to_string(i) +
+                                    ".run -calls[resolved]-> k" + std::to_string(i) + ".py:K" +
+                                    std::to_string(i) + ".run"));
+    }
+    // Work per reference is bounded by 4 x cap whatever the bucket size.
+    EXPECT_LE(examined, 200U * 4 * resolve::kCandidateCap);
+
+    CodeGraph bigger;
+    const auto examined_400 = adversarial(400, bigger);
+    EXPECT_LE(examined_400, 4 * examined + 400U * 4) << "4x the classes, at most ~4x the work";
+}
+
+// `T::m()` names T's m. An external or unresolved T, or a T without an m, is
+// unknown: never a candidate for some other type's same-name method.
+TEST(Resolve, QualifiedCallsNeverFanOutToOtherTypes) {
+    CodeGraph g;
+    test::load(g, {{"main.rs", "struct User { name: String }\n"
+                               "struct Admin;\n"
+                               "impl User {\n"
+                               "    fn new() -> User { User { name: String::new() } }\n"
+                               "    fn var() -> u8 { 0 }\n"
+                               "}\n"
+                               "fn main() {\n"
+                               "    let u = User::new();\n"
+                               "    let a = Admin::new();\n"
+                               "    let p = env::var(\"PORT\");\n"
+                               "}\n"}});
+    for (const auto& line : g.dump_edges()) {
+        EXPECT_EQ(line.find("_candidate"), std::string::npos) << line;
+    }
+    EXPECT_TRUE(has_edge(g, "main.rs:main -calls[resolved]-> main.rs:User::new"));
+    EXPECT_GE(g.resolver().stats().parked, 3U) << "String::new, Admin::new, env::var";
+}
+
+TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
+    CodeGraph g;
+    const auto r = g.set_config("tsconfig.json", "{ not json");
+    ASSERT_FALSE(r.has_value());
+    EXPECT_EQ(r.error().code(), ulsp::core::ErrorCode::config);
+    EXPECT_NE(std::string(r.error().what()).find("tsconfig.json"), std::string::npos);
+}
+
+TEST(Resolve, ExternalImportsAreNotParked) {
+    CodeGraph g;
+    test::load(g, {{"a.ts", "import { readFile } from \"fs\";\nreadFile(\"x\");\n"}});
+    const auto stats = g.resolver().stats();
+    EXPECT_EQ(stats.external, 1U);
+    EXPECT_EQ(stats.parked, 0U);
+}
+
+// plugins/ruby and plugins/lua resolve through their `imports.resolvers` tables.
+TEST(Resolve, PluginResolversDoNotAppendASuffixTheSpecHas) {
+    CodeGraph g;
+    test::load(g, {{"lib/shapes.rb", "module Shapes\nend\n"},
+                   {"app.rb", "require \"shapes.rb\"\nrequire \"shapes\"\n"}});
+    EXPECT_TRUE(has_edge(g, "app.rb -imports[resolved]-> lib/shapes.rb"));
+    EXPECT_EQ(g.resolver().stats().external, 0U);
+}
+
+TEST(Resolve, PluginResolversFallBackToTheRequiringFilesDir) {
+    CodeGraph g;
+    test::load(g, {{"pkg/util.lua", "local M = {}\nfunction M.f() end\nreturn M\n"},
+                   {"pkg/main.lua", "local util = require(\"util\")\nutil.f()\n"}});
+    EXPECT_TRUE(has_edge(g, "pkg/main.lua -imports[resolved]-> pkg/util.lua"));
+}
+
+TEST(Resolve, ChangingConfigReResolvesImports) {
+    CodeGraph g;
+    test::load(g, {{"src/lib/x.ts", "export function x() {}\n"},
+                   {"src/a.ts", "import { x } from \"@lib/x\";\nx();\n"}});
+    EXPECT_FALSE(has_edge(g, "src/a.ts -calls[resolved]-> src/lib/x.ts:x"));
+    (void)g
+        .set_config("tsconfig.json", R"({"compilerOptions": {"paths": {"@lib/*": ["src/lib/*"]}}})")
+        .value();
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "src/a.ts -calls[resolved]-> src/lib/x.ts:x"));
+}
+
+} // namespace

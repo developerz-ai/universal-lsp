@@ -1,0 +1,15 @@
+geo/circle.go:Circle.Area -calls[heuristic]-> geo/circle.go:Circle.scale
+geo/circle.go:Circle.Area -references[resolved]-> geo/circle.go:Circle
+geo/circle.go:Circle.scale -references[resolved]-> geo/circle.go:Circle
+geo/circle.go:NewCircle -instantiates[resolved]-> geo/circle.go:Circle
+geo/circle.go:NewCircle -references[resolved]-> geo/circle.go:Circle
+geo/circle_test.go -tests[synthesized]-> geo/circle.go
+geo/circle_test.go:TestNewCircle -calls[resolved]-> geo/circle.go:NewCircle
+geo/circle_test.go:TestNewCircle -calls[resolved]-> geo/util.go:Double
+geo/circle_test.go:TestNewCircle -tests[synthesized]-> geo/circle.go:NewCircle
+geo/util.go:Double -calls[heuristic]-> geo/circle.go:Circle.Area
+geo/util.go:Double -references[resolved]-> geo/circle.go:Circle
+main.go -imports[resolved]-> geo/circle.go
+main.go -imports[resolved]-> geo/util.go
+main.go:main -calls[resolved]-> geo/circle.go:NewCircle
+main.go:main -calls[resolved]-> geo/util.go:Double

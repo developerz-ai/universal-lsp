@@ -1,0 +1,12 @@
+; Folding ranges for Elm.
+[
+  (value_declaration)
+  (type_declaration)
+  (type_alias_declaration)
+  (case_of_expr)
+  (let_in_expr)
+  (if_else_expr)
+  (record_expr)
+  (list_expr)
+  (exposing_list)
+] @fold

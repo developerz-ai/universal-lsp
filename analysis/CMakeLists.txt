@@ -8,14 +8,57 @@
 # Links the tree-sitter runtime and every fetched grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
-    src/grammars/registry.cpp)
+    src/extract/collector.cpp
+    src/extract/def_attributes.cpp
+    src/extract/facts_cache.cpp
+    src/extract/facts_dump.cpp
+    src/extract/file_facts.cpp
+    src/extract/lexical_hints.cpp
+    src/extract/rules_from_plugin.cpp
+    src/extract/skip_policy.cpp
+    src/extract/symbol_key.cpp
+    src/extract/vocabulary.cpp
+    src/grammars/registry.cpp
+    src/graph/code_graph.cpp
+    src/graph/graph_sink.cpp
+    src/graph/materializer.cpp
+    src/graph/vocabulary.cpp
+    src/index/interval_index.cpp
+    src/index/symbol_table.cpp
+    src/parse/injections.cpp
+    src/parse/interactive_tree.cpp
+    src/parse/language_registry.cpp
+    src/parse/locals.cpp
+    src/parse/lua_pattern.cpp
+    src/parse/parser_pool.cpp
+    src/parse/query_runner.cpp
+    src/rank/pagerank_job.cpp
+    src/rank/score.cpp
+    src/resolve/file_set.cpp
+    src/resolve/imports.cpp
+    src/resolve/imports_native.cpp
+    src/resolve/lookup.cpp
+    src/resolve/paths.cpp
+    src/resolve/project_config.cpp
+    src/resolve/qualified_names.cpp
+    src/resolve/receivers.cpp
+    src/resolve/resolver.cpp
+    src/resolve/reverse_names.cpp
+    src/resolve/synthesize.cpp
+    src/search/bm25.cpp
+    src/search/fuzzy.cpp
+    src/search/prefix.cpp
+    src/search/query_parse.cpp
+    src/search/symbol_search.cpp
+    src/search/trigram.cpp
+    src/support/strings.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)
 
 target_include_directories(ulsp_analysis PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
 target_link_libraries(ulsp_analysis
-    PUBLIC  graph-lite::graph-lite ulsp::engine vendor::tree_sitter
-    PRIVATE ulsp_warnings ulsp_sanitizers)
+    PUBLIC  graph-lite::graph-lite ulsp::engine vendor::tree_sitter vendor::unordered_dense
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::yyjson)
 
 ulsp_add_grammar_registry(ulsp_analysis)

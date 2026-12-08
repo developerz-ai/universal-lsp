@@ -1,0 +1,51 @@
+// Exact and prefix name lookup: rows sorted by normalized name (lowercase
+// alphanumerics, so `parse_config`, `parseConfig` and `ParseConfig` meet),
+// binary-searched. The names live in one buffer, not one string per row.
+//
+// Front-coding (plan slice 11) pays off past ~32 MB of names; at 1M symbols
+// the plain buffer is ~15 MB, so it is not done.
+#ifndef ULSP_ANALYSIS_SEARCH_PREFIX_HPP
+#define ULSP_ANALYSIS_SEARCH_PREFIX_HPP
+
+#include "analysis/support/bytes.hpp"
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::analysis::search {
+
+class PrefixIndex {
+public:
+    /// Rows in any order; finish() sorts.
+    void add(std::uint32_t row, std::string_view name);
+    void finish();
+
+    /// Rows whose normalized name equals normalize(name).
+    std::vector<std::uint32_t> exact(std::string_view name) const;
+    /// Rows whose normalized name starts with normalize(prefix), shortest names first.
+    std::vector<std::uint32_t> prefix(std::string_view prefix, std::size_t limit) const;
+
+    /// A finished index as bytes, and back (what a cache persists).
+    void save(BytesOut& out) const;
+    void load(BytesIn& in);
+
+private:
+    struct Entry {
+        std::uint32_t offset = 0;
+        std::uint32_t length = 0;
+        std::uint32_t row = 0;
+    };
+
+    std::string_view key(const Entry& e) const {
+        return std::string_view(buffer_).substr(e.offset, e.length);
+    }
+
+    std::string buffer_;
+    std::vector<Entry> entries_;
+};
+
+} // namespace ulsp::analysis::search
+
+#endif // ULSP_ANALYSIS_SEARCH_PREFIX_HPP

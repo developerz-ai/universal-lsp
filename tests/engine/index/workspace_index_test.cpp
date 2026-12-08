@@ -1,0 +1,212 @@
+// The integration core end to end on a real multi-language workspace:
+// cold index, incremental edits, warm start from the cache, and the
+// supersession rule for files that change mid-flight.
+#include "../workspace/fake_watcher.hpp"
+#include "index_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+using indexer::LoadReport;
+
+TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {
+    auto index = open();
+    const auto report = index->settle();
+    const auto& snap = *report.snapshot;
+    EXPECT_EQ(report.changed, 10U); // 9 sources + README (markdown)
+    EXPECT_GT(report.parsed, 0U);
+    EXPECT_TRUE(snap.status().reconciled);
+    EXPECT_TRUE(snap.status().pending.empty());
+    const std::string e = edges(snap);
+    EXPECT_NE(e.find("src/main.ts:main -calls-> src/config.ts:parseConfig"), std::string::npos)
+        << e;
+    EXPECT_NE(e.find("pkg/service.py:serve -calls-> pkg/store.py:open_store"), std::string::npos)
+        << e;
+    EXPECT_NE(e.find("go/main.go:main -calls-> go/main.go:greet"), std::string::npos) << e;
+    EXPECT_TRUE(index->complete());
+}
+
+TEST_F(IndexFixture, AnEditIntegratesOnlyThatFile) {
+    auto index = open();
+    index->settle();
+    spit(repo() / "src/config.ts",
+         slurp(repo() / "src/config.ts") + "\nexport function reload(): void {}\n");
+    // A batch verb reconciles by walking; a fresh index over the same cache does that.
+    index.reset();
+    index = open();
+    const auto report = index->settle();
+    EXPECT_EQ(report.changed, 1U);
+    EXPECT_EQ(report.parsed, 1U);
+    EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "reload").size(), 1U);
+}
+
+TEST_F(IndexFixture, WarmStartAnswersWithoutParsingAndEqualsTheColdIndex) {
+    std::string cold_edges;
+    std::string cold_symbols;
+    {
+        auto index = open();
+        const auto report = index->settle();
+        cold_edges = edges(*report.snapshot);
+        cold_symbols = symbols(*report.snapshot);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    auto warm = open();
+    EXPECT_EQ(warm->load_report().source, LoadReport::Source::own);
+    EXPECT_EQ(warm->snapshot()->symbol_count(), 0U); // nothing decoded yet
+    warm->load_answers();
+    // Answers flow before any walk: the published snapshot is the checkpoint.
+    EXPECT_FALSE(warm->snapshot()->status().reconciled);
+    EXPECT_EQ(edges(*warm->snapshot()), cold_edges);
+    EXPECT_EQ(symbols(*warm->snapshot()), cold_symbols);
+    const auto report = warm->settle();
+    EXPECT_EQ(report.changed, 0U);
+    EXPECT_EQ(warm->counters().parsed.load(), 0U);
+    EXPECT_TRUE(report.snapshot->status().reconciled);
+    EXPECT_FALSE(warm->dirty());
+}
+
+TEST_F(IndexFixture, WarmStartReportsPendingFilesUntilSettled) {
+    {
+        auto index = open();
+        index->settle();
+        index->checkpoint();
+    }
+    spit(repo() / "pkg/extra.py", "def extra():\n    return 2\n");
+    auto warm = open();
+    warm->reconcile();
+    EXPECT_EQ(warm->snapshot()->status().pending, std::vector<std::string>{"pkg/extra.py"});
+    EXPECT_TRUE(indexer::resolve_symbol(*warm->snapshot(), "extra").empty());
+    const auto report = warm->settle();
+    EXPECT_EQ(report.changed, 1U);
+    EXPECT_TRUE(report.snapshot->status().pending.empty());
+    EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "extra").size(), 1U);
+}
+
+TEST_F(IndexFixture, AnEditAfterAWarmStartMatchesAFreshIndex) {
+    {
+        auto index = open();
+        index->settle();
+        index->checkpoint();
+    }
+    spit(repo() / "src/main.ts", "import { defaults } from \"./config\";\n\n"
+                                 "export function main(): void {\n  defaults();\n}\n");
+    auto warm = open();
+    const auto incremental = warm->settle();
+    EXPECT_EQ(incremental.changed, 1U);
+    warm.reset();
+
+    auto fresh_options = options(scratch_.path() / "fresh-cache");
+    auto fresh = open(std::move(fresh_options));
+    const auto full = fresh->settle();
+    EXPECT_EQ(edges(*incremental.snapshot), edges(*full.snapshot));
+    EXPECT_EQ(symbols(*incremental.snapshot), symbols(*full.snapshot));
+}
+
+TEST_F(IndexFixture, RemovingAFileDropsItsSymbolsAndEdges) {
+    auto index = open();
+    index->settle();
+    index->checkpoint();
+    index.reset();
+    fs::remove(repo() / "src/log.ts");
+    index = open();
+    const auto report = index->settle();
+    EXPECT_EQ(report.changed, 1U);
+    EXPECT_TRUE(indexer::resolve_symbol(*report.snapshot, "restart").empty());
+    EXPECT_EQ(edges(*report.snapshot).find("src/log.ts"), std::string::npos);
+}
+
+TEST_F(IndexFixture, WatcherEventsIntegrateOnPump) {
+    FakeKernel kernel;
+    auto o = options();
+    o.watcher = [&kernel](const fs::path&) { return fake_watcher(kernel); };
+    auto index = open(std::move(o));
+    index->settle();
+    const auto before = index->epoch();
+    spit(repo() / "go/extra.go", "package main\n\nfunc extra() {}\n");
+    kernel.path("go/extra.go");
+    index->settle(); // settle flushes queued events without the debounce wait
+    EXPECT_EQ(index->epoch(), before + 1);
+    EXPECT_EQ(indexer::resolve_symbol(*index->snapshot(), "extra").size(), 1U);
+}
+
+TEST_F(IndexFixture, LargeJsonIsAFileNodeNotASymbolPerKey) {
+    std::string big = "{";
+    for (int i = 0; i < 5000; ++i) {
+        big += "\"key" + std::to_string(i) + "\": " + std::to_string(i) + ",\n";
+    }
+    big += "\"last\": 0}\n";
+    ASSERT_GT(big.size(), std::size_t{64} << 10);
+    spit(repo() / "data/snapshot.json", big);
+    spit(repo() / "data/small.json", "{\"name\": 1}\n");
+    auto index = open();
+    const auto report = index->settle();
+    const auto& snap = *report.snapshot;
+    const std::uint32_t big_file =
+        snap.file_index("data/snapshot.json").value_or(indexer::kNoIndex);
+    ASSERT_NE(big_file, indexer::kNoIndex);
+    EXPECT_TRUE(snap.files()[big_file]->extracted->facts.unparsed);
+    EXPECT_TRUE(snap.rows_of_file(big_file).empty());
+    EXPECT_NE(snap.file_node(big_file), indexer::kNoIndex);      // still a file node
+    EXPECT_EQ(indexer::resolve_symbol(snap, "name").size(), 1U); // small JSON keeps its keys
+}
+
+TEST_F(IndexFixture, OneFailingFileIsMarkedFailedAndTheRestIndexes) {
+    auto o = options();
+    o.extract_fault = [](const std::string& path) {
+        if (path == "pkg/store.py") {
+            throw core::InvariantError("test", "boom in " + path, "none");
+        }
+    };
+    {
+        auto index = open(std::move(o));
+        const auto report = index->settle();
+        EXPECT_EQ(report.changed, 10U);
+        EXPECT_EQ(report.failed, 1U);
+        EXPECT_TRUE(index->complete());
+        const auto& snap = *report.snapshot;
+        const auto file = snap.file_index("pkg/store.py");
+        ASSERT_TRUE(file.has_value());
+        const auto& failed = *snap.files()[*file]->extracted;
+        EXPECT_NE(failed.failure.find("boom in pkg/store.py"), std::string::npos) << failed.failure;
+        EXPECT_TRUE(snap.rows_of_file(*file).empty());
+        EXPECT_NE(snap.file_node(*file), indexer::kNoIndex);          // still a file node
+        EXPECT_EQ(indexer::resolve_symbol(snap, "serve").size(), 1U); // the rest indexed
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    // The failure and its reason survive a warm start.
+    auto warm = open();
+    warm->load_answers();
+    const auto snap = warm->snapshot();
+    const auto file = snap->file_index("pkg/store.py");
+    ASSERT_TRUE(file.has_value());
+    EXPECT_NE(snap->files()[*file]->extracted->failure.find("boom"), std::string::npos);
+}
+
+TEST_F(IndexFixture, CheckpointIsSkippedWhenNothingChanged) {
+    auto index = open();
+    index->settle();
+    EXPECT_TRUE(index->checkpoint().has_value());
+    EXPECT_FALSE(index->checkpoint().has_value());
+    EXPECT_FALSE(index->maybe_checkpoint().has_value());
+}
+
+TEST_F(IndexFixture, ShutdownCheckpointsADirtyIndex) {
+    {
+        auto index = open();
+        index->settle();
+    } // destructor checkpoints
+    auto warm = open();
+    EXPECT_EQ(warm->load_report().source, LoadReport::Source::own);
+}
+
+TEST_F(IndexFixture, MemoryOnlyIndexWritesNothing) {
+    auto o = options();
+    o.cache_dir.reset();
+    auto index = open(std::move(o));
+    index->settle();
+    EXPECT_FALSE(index->checkpoint().has_value());
+    EXPECT_TRUE(fs::is_empty(cache()));
+}
+
+} // namespace
+} // namespace ulsp::test

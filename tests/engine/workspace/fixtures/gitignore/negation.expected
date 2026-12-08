@@ -1,0 +1,9 @@
+ignored out/keep.txt
+ignored out/other.txt
+kept README.md
+ignored LICENSE
+kept src/a.c
+ignored src/x.tmp
+kept src/keep.tmp
+ignored dir2/keep
+ignored dir2/drop

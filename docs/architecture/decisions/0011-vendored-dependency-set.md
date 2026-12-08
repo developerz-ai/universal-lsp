@@ -1,6 +1,7 @@
 # 0011 — A fixed, vendored, pinned dependency set behind a license allowlist
 
-**Status:** Accepted
+**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (three rows)
+and below (fetched at configure time, not committed)
 **Date:** 2026-12-07
 
 ## Context
@@ -27,6 +28,9 @@
 | Lua 5.4 (PUC)                                       | MIT                    | engine                                                              |
 | Asio standalone (not Boost)                         | BSL-1.0                | engine, daemon                                                      |
 | mimalloc                                            | MIT                    | daemon and cli binaries only                                        |
+| mbedTLS 3.6 LTS (0016)                              | Apache-2.0             | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
+| Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0 | `ulsp_update` only                                                  |
+| tinf (0016)                                         | Zlib                   | `ulsp_update` only                                                  |
 | google-benchmark                                    | Apache-2.0             | bench targets only                                                  |
 | GoogleTest (existing)                               | BSD-3                  | tests only                                                          |
 
@@ -48,8 +52,11 @@
 - `bin/setup` on a clean, offline box builds everything from the checkout.
 - Adding a dependency is a manifest row plus a guard pass — and an ADR amendment
   if it is not in this table.
-- Binary size grows with grammars; a release-lane guard caps it (start 60 MB,
-  ratchet down only).
+- Binary size grows with grammars; a release-lane guard caps it (start 100 MB,
+  ratchet down only). Amended from 60 MB when the breadth languages (#77) landed:
+  the grammar parse tables alone are ~68 MB. They are read-only `.rodata`, so the
+  kernel demand-pages only the tables of languages a session actually parses;
+  resident memory does not grow with the grammar count, only the download does.
 - graph-lite keeps exactly one vendored file set (xxHash) inside its own tree, so
   the standalone build and the boundary guard still hold.
 
@@ -70,7 +77,7 @@
 
 ## Amended 2026-12-07 — fetched at configure time, not committed
 
-Committing the sources (~950 files, ~94 MB, mostly generated `parser.c`) made every
+Committing the sources (~1,580 files, ~425 MB, mostly generated `parser.c`) made every
 clone pay for every grammar and every bump a megabyte diff nobody reviews. The set,
 the licenses and the allowlist above are unchanged; **where the bytes live** is not.
 
@@ -102,14 +109,18 @@ the licenses and the allowlist above are unchanged; **where the bytes live** is 
   `license` path inside the archive, resolvable query paths — and fails on any
   file committed under `third_party/` other than the manifest. That the archive
   really contains the license file is checked at configure time.
+- **Notices ship from the archive that was compiled.** The configure writes each
+  row's license text to `<build>/licenses/<name>.txt` (a `{extract, from, to}`
+  row has its comment block cut out); `scripts/release/package.ts --licenses`
+  copies them into the release tarball and refuses one with a row missing.
 - GoogleTest goes through the same fetch helper (`cmake/Dependencies.cmake`, system
   package first) so it shares the cache and the offline mode; it stays out of the
   manifest because the manifest lists what ships. `bin/dev deps` hides the system
   package, so a prefetched cache always holds the pinned one.
-- **graph-lite stays offline-buildable.** If graph-lite carries its own xxHash
-  (one header + LICENSE under `graph-lite/third_party/`, [0007](0007-graph-lite-format-v2.md)),
-  that copy stays committed: `cmake -S graph-lite` must build with no network and
-  no knowledge of this repo.
+- **graph-lite stays offline-buildable.** Its own xxHash (one header + LICENSE
+  under `graph-lite/third_party/`, [0007](0007-graph-lite-format-v2.md)) stays
+  committed: `cmake -S graph-lite` must build with no network and no knowledge of
+  this repo.
 
 Consequence replaced: `bin/setup` on a clean box needs network on the first
 configure, or a populated `CPM_SOURCE_CACHE`. The rejected alternative "FetchContent

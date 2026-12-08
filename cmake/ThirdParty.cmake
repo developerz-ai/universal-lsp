@@ -84,7 +84,10 @@ macro(ulsp_fetch _name _archive _sha256 _marker)
     ulsp_require_license(${_name} "${${_name}_SOURCE_DIR}" "${_marker}")
 endmacro()
 
-# Every manifest row is DOWNLOAD_ONLY: its build system never runs.
+# Every manifest row is DOWNLOAD_ONLY: its build system never runs. Its license
+# text lands in ${ULSP_LICENSES_DIR}/<name>.txt: the binary statically contains
+# every row, so the release archive ships every notice.
+set(ULSP_LICENSES_DIR "${PROJECT_BINARY_DIR}/licenses")
 string(JSON _deps_n LENGTH "${ULSP_MANIFEST_JSON}" dependencies)
 math(EXPR _deps_last "${_deps_n} - 1")
 foreach(_i RANGE ${_deps_last})
@@ -99,6 +102,17 @@ foreach(_i RANGE ${_deps_last})
         string(JSON _row_license GET "${_row}" license)
     endif()
     ulsp_fetch(${_row_name} ${_row_archive} ${_row_sha256} ${_row_license} DOWNLOAD_ONLY YES)
+
+    # The notice that ships beside the binary (scripts/release/package.ts --licenses).
+    set(_row_notice "${ULSP_LICENSES_DIR}/${_row_name}.txt")
+    if(_row_license_type STREQUAL "OBJECT")
+        string(JSON _row_from GET "${_row}" license from)
+        string(JSON _row_to GET "${_row}" license to)
+        ulsp_extract_license(${_row_name} "${${_row_name}_SOURCE_DIR}/${_row_license}"
+            "${_row_from}" "${_row_to}" "${_row_notice}")
+    else()
+        configure_file("${${_row_name}_SOURCE_DIR}/${_row_license}" "${_row_notice}" COPYONLY)
+    endif()
 endforeach()
 
 find_package(Threads REQUIRED)
@@ -110,4 +124,7 @@ include(deps/unordered-dense)
 include(deps/lua)
 include(deps/asio)
 include(deps/mimalloc)
+include(deps/mbedtls)
+include(deps/monocypher)
+include(deps/tinf)
 include(Grammars)

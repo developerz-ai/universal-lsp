@@ -1,0 +1,273 @@
+// P1.5 receiver typing: resolve `x.m()` without Tier 3, from what the text
+// says about `x`:
+//   self / this / @ / Self  -> the enclosing class (or the qualified owner of
+//                              an `impl` / Go receiver method);
+//   a lexical binding       -> `x = new Foo()`, `x: Foo`, `Foo x` (extract's
+//                              Bindings), provenance `heuristic`;
+//   an import binding       -> the module's export table;
+//   a qualified path        -> `Mod::m`, `M.add` in the qualified-name table;
+//   a type name             -> static access, `Foo.create()`.
+// Anything else is an untyped receiver: candidate edges only, never certain —
+// unless it names a type or is spelled as a path (`T::m`), when a miss is
+// parked: unknown, never a candidate on another type.
+#include "lookup.hpp"
+
+#include <algorithm>
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+using extract::DefKind;
+using extract::RefContext;
+using graph::Provenance;
+
+bool class_like(DefKind kind) {
+    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
+           kind == DefKind::module;
+}
+
+bool is_self(std::string_view r) {
+    return r == "self" || r == "this" || r == "@" || r == "Self" || r == "super";
+}
+
+// The entries of one file, when any are there: a qualified name is first
+// looked for where its owner lives.
+void prefer_file(std::vector<SymRef>& refs, FileId file) {
+    if (std::ranges::any_of(refs, [file](SymRef r) { return r.file == file; })) {
+        std::erase_if(refs, [file](SymRef r) { return r.file != file; });
+    }
+}
+
+} // namespace
+
+std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) const {
+    const auto it = self_.bindings.find(name);
+    if (it == self_.bindings.end()) {
+        return std::nullopt;
+    }
+    const auto& b = self_.facts().bindings;
+    std::optional<std::uint32_t> best;
+    int best_depth = -1;
+    for (const auto row : it->second) {
+        const auto scope = b.scope[row];
+        if (!visible_from(scope, enclosing)) {
+            continue;
+        }
+        int depth = 0;
+        for (auto p = scope; p != extract::kNone; p = self_.facts().defs.parent[p]) {
+            ++depth;
+        }
+        if (depth > best_depth) {
+            best = row;
+            best_depth = depth;
+        }
+    }
+    return best;
+}
+
+std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
+    const auto& defs = self_.facts().defs;
+    for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
+        if (class_like(defs.kind[p])) {
+            return SymRef{file_, p};
+        }
+        if (defs.kind[p] != DefKind::method) {
+            continue;
+        }
+        // An explicit qualifier names the owner when the nesting does not:
+        // its prefix differs from the parent's qualified name.
+        const auto q = self_.facts().str(defs.qualified_name[p]);
+        const auto cut = q.rfind(self_.sep);
+        const auto parent = defs.parent[p];
+        const auto parent_q = parent == extract::kNone
+                                  ? std::string_view{}
+                                  : self_.facts().str(defs.qualified_name[parent]);
+        if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
+            continue;
+        }
+        const auto qsid = ws_.strings.find(q.substr(0, cut));
+        if (!qsid) {
+            continue;
+        }
+        std::vector<SymRef> owners;
+        for (const auto& e : ws_.names.by_qname(*qsid)) {
+            if (e.family == self_.family && class_like(e.kind)) {
+                owners.push_back(e.ref);
+            }
+        }
+        prefer_file(owners, file_);
+        if (owners.size() == 1) {
+            return owners.front();
+        }
+    }
+    return std::nullopt;
+}
+
+std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
+                                      int depth) {
+    // Inheritance chains deeper than this are rare, and a cycle in broken
+    // code must not recurse forever.
+    constexpr int kMaxDepth = 4;
+    if (depth > kMaxDepth) {
+        return {};
+    }
+    const auto& o = rec(owner.file);
+    std::string q(o.facts().str(o.facts().defs.qualified_name[owner.def]));
+    q += o.sep;
+    q += name;
+    std::vector<SymRef> found;
+    if (const auto qsid = ws_.strings.find(q)) {
+        for (const auto& e : ws_.names.by_qname(*qsid)) {
+            ++ws_.candidates_examined;
+            if (e.family == o.family && accepts(context, e.kind)) {
+                found.push_back(e.ref);
+            }
+        }
+    }
+    prefer_file(found, owner.file);
+    if (!found.empty()) {
+        return found;
+    }
+    // Not declared here: the bases, resolved from the owner's own file.
+    Lookup there(ws_, owner.file, consulted_);
+    const auto& refs = o.facts().refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
+            continue;
+        }
+        Provenance ignored = Provenance::resolved;
+        if (const auto base = there.type_named(o.facts().str(refs.name[r]), owner.def, ignored)) {
+            if (*base == owner) {
+                continue;
+            }
+            auto inherited = member_of(*base, name, context, depth + 1);
+            if (!inherited.empty()) {
+                return inherited;
+            }
+        }
+    }
+    return {};
+}
+
+std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
+                                         Provenance& provenance) {
+    auto o = by_name(name, RefContext::type, enclosing);
+    if (!o.certain()) {
+        return std::nullopt;
+    }
+    provenance = o.provenance;
+    return o.targets.front();
+}
+
+Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context) {
+    std::string q(receiver);
+    q += self_.sep;
+    q += name;
+    const auto qsid = ws_.strings.find(q);
+    if (!qsid) {
+        return {};
+    }
+    std::vector<SymRef> found;
+    for (const auto& e : ws_.names.by_qname(*qsid)) {
+        ++ws_.candidates_examined;
+        if (e.family == self_.family && e.global && accepts(context, e.kind)) {
+            found.push_back(e.ref);
+        }
+    }
+    prefer_file(found, file_);
+    return Outcome::of(std::move(found), Provenance::resolved);
+}
+
+Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
+                       RefContext context, std::uint32_t enclosing) {
+    const auto name_sid = consult(name);
+    if (receiver == "?") {
+        return global(name_sid, context, true);
+    }
+    auto with = [](std::vector<SymRef> targets, Provenance certain) {
+        return Outcome::of(std::move(targets), certain);
+    };
+    if (is_self(receiver)) {
+        if (const auto owner = owner_of(enclosing)) {
+            std::vector<SymRef> found;
+            if (receiver != "super") {
+                found = member_of(*owner, name, context, 0);
+            } else {
+                Lookup there(ws_, owner->file, consulted_);
+                const auto& o = rec(owner->file);
+                for (std::uint32_t r = 0; r < o.facts().refs.size() && found.empty(); ++r) {
+                    if (o.facts().refs.context[r] == RefContext::inherit &&
+                        o.facts().refs.enclosing[r] == owner->def) {
+                        Provenance p = Provenance::resolved;
+                        if (const auto base = there.type_named(
+                                o.facts().str(o.facts().refs.name[r]), owner->def, p)) {
+                            found = member_of(*base, name, context, 1);
+                        }
+                    }
+                }
+            }
+            if (!found.empty()) {
+                return with(std::move(found), Provenance::resolved);
+            }
+        }
+        return global(name_sid, context, true);
+    }
+    const auto receiver_sid = consult(receiver);
+    if (const auto it = self_.imports_by_name.find(receiver_sid);
+        it != self_.imports_by_name.end()) {
+        for (const auto i : it->second) {
+            const auto& imp = self_.imports[i];
+            if (imp.external) {
+                Outcome o;
+                o.kind = Outcome::Kind::external;
+                return o;
+            }
+            if (auto o = in_exports(imp.targets, name, context); o.found()) {
+                return o;
+            }
+        }
+    }
+    if (const auto b = binding(receiver_sid, enclosing)) {
+        Provenance p = Provenance::resolved;
+        const auto type = self_.facts().str(self_.facts().bindings.type[*b]);
+        if (const auto cls = type_named(type, enclosing, p)) {
+            if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
+                return with(std::move(found), Provenance::heuristic);
+            }
+            return global(name_sid, context, true); // typed, but no such member
+        }
+    }
+    if (self_.language == "rust") {
+        // `util::double()` after `mod util;`: the receiver is a child module file.
+        const auto spec = "self::" + std::string(receiver);
+        const auto mod = resolve_import(
+            {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
+            ws_.files, ws_.config);
+        if (!mod.targets.empty() && mod.targets.front() != file_) {
+            if (auto o = in_exports(mod.targets, name, context); o.found()) {
+                return o;
+            }
+        }
+    }
+    if (auto o = qualified(receiver, name, context); o.kind != Outcome::Kind::none) {
+        return o;
+    }
+    // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says
+    // where `m` lives. Not found there — an external or unresolved T, or a T
+    // without an m — is unknown: never a candidate on some other type.
+    Provenance p = Provenance::resolved;
+    const auto cls = type_named(receiver, enclosing, p);
+    if (cls) {
+        if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
+            return with(std::move(found), p);
+        }
+    }
+    if (cls || path) {
+        Outcome o;
+        o.kind = Outcome::Kind::parked;
+        return o;
+    }
+    return global(name_sid, context, true);
+}
+
+} // namespace ulsp::analysis::resolve

@@ -54,3 +54,28 @@ function(ulsp_require_license name source_dir license)
             "text would not ship with the code. ${_fix}")
     endif()
 endfunction()
+
+# ulsp_extract_license(<name> <file> <from> <to> <out>)
+#
+# A row whose license is a comment block inside a source (`{extract, from, to}`):
+# writes the text from the first <from> through the next <to>, with each line's
+# leading ` * ` comment decoration removed, to <out>.
+function(ulsp_extract_license name file from to out)
+    file(READ "${file}" _text)
+    string(FIND "${_text}" "${from}" _start)
+    if(_start EQUAL -1)
+        message(FATAL_ERROR "Dependency '${name}': license start marker '${from}' not found "
+            "in ${file}. The pin moved the notice: fix the row's license.from.")
+    endif()
+    string(SUBSTRING "${_text}" ${_start} -1 _text)
+    string(FIND "${_text}" "${to}" _end)
+    if(_end EQUAL -1)
+        message(FATAL_ERROR "Dependency '${name}': license end marker '${to}' not found "
+            "after '${from}' in ${file}. Fix the row's license.to.")
+    endif()
+    string(LENGTH "${to}" _to_len)
+    math(EXPR _len "${_end} + ${_to_len}")
+    string(SUBSTRING "${_text}" 0 ${_len} _text)
+    string(REGEX REPLACE "(^|\n)[ \t]*\\*[ ]?" "\\1" _text "${_text}")
+    file(WRITE "${out}" "${_text}\n")
+endfunction()

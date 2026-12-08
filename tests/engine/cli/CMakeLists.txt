@@ -1,0 +1,30 @@
+# The built `ulsp` binary, end to end. Not gtest suites — the subject is the
+# process: its stdout, its exit code, and that it exits by itself on EOF.
+add_test(NAME engine_cli_smoke.version COMMAND ulsp --version)
+set_tests_properties(engine_cli_smoke.version PROPERTIES
+    PASS_REGULAR_EXPRESSION "^${PROJECT_VERSION}\n$"
+    LABELS "unit")
+
+# `ulsp serve` end to end: a C++ driver spawns the built binary — nothing
+# else — so the test runs without a toolchain (`bin/qa sandbox`).
+if(NOT WIN32)
+    ulsp_add_test(engine_cli_smoke
+        SOURCES serve_smoke_test.cpp
+        LINK    ulsp::index)
+    target_compile_definitions(engine_cli_smoke PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
+    add_dependencies(engine_cli_smoke ulsp)
+endif()
+
+# The batch verbs in-process (plan 101 slice 14): goldens, envelopes, exit codes.
+ulsp_add_test(engine_cli_verbs_test
+    SOURCES cli_verbs_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_verbs_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# The argument parser is engine-private (engine/src/cli/); its test reaches in.
+ulsp_add_test(engine_cli_args_test
+    SOURCES args_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_cli_args_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

@@ -1,0 +1,162 @@
+// Lookup-shaped queries: handles, symbol specs, search, relations, views.
+// The walk-shaped ones (impact, paths, cycles) are in impact.cpp.
+#include "engine/index/queries.hpp"
+
+#include "analysis/extract/symbol_key.hpp"
+#include "analysis/search/query_parse.hpp"
+
+#include <algorithm>
+#include <tuple>
+
+namespace ulsp::indexer {
+namespace {
+
+using analysis::graph::EdgeKind;
+
+std::string dotted(std::string_view spec) {
+    std::string out;
+    for (std::size_t i = 0; i < spec.size(); ++i) {
+        if (spec.substr(i, 2) == "::") {
+            out += '.';
+            ++i;
+        } else if (spec[i] == '#' && i != 0) {
+            out += '.'; // Ruby / Java docs: Class#method
+        } else {
+            out += spec[i];
+        }
+    }
+    return out;
+}
+
+std::string last_segment(std::string_view qualified) {
+    const auto dot = qualified.rfind('.');
+    return std::string(dot == std::string_view::npos ? qualified : qualified.substr(dot + 1));
+}
+
+/// Best first: higher PageRank, then path, then line.
+void rank_rows(const IndexSnapshot& snap, std::vector<Row>& rows) {
+    const auto& t = snap.symbols();
+    std::sort(rows.begin(), rows.end(), [&](Row a, Row b) {
+        return std::make_tuple(-t.pr_score[a], t.path(a), t.start_line[a]) <
+               std::make_tuple(-t.pr_score[b], t.path(b), t.start_line[b]);
+    });
+    rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
+}
+
+analysis::extract::SymbolKey key_of(const IndexSnapshot& snap, Row row) {
+    const FileRecord& rec = *snap.files()[snap.row_file(row)];
+    const auto& f = rec.extracted->facts;
+    const auto d = snap.row_def(row);
+    return analysis::extract::SymbolKey::make(rec.path, f.str(f.defs.qualified_name[d]),
+                                              f.defs.kind[d], f.defs.ordinal[d]);
+}
+
+std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
+    std::string want;
+    for (const char c : spec.substr(1)) {
+        want += static_cast<char>(c >= 'A' && c <= 'F' ? c - 'A' + 'a' : c);
+    }
+    const unsigned digits = std::clamp<unsigned>(static_cast<unsigned>(want.size()), 1U, 32U);
+    std::vector<Row> rows;
+    const auto& t = snap.symbols();
+    for (Row r = 0; r < t.size(); ++r) {
+        if (t.live(r) && key_of(snap, r).handle(digits).substr(1) == want) {
+            rows.push_back(r);
+        }
+    }
+    return rows;
+}
+
+} // namespace
+
+std::string symbol_handle(const IndexSnapshot& snap, Row row) {
+    return key_of(snap, row).handle();
+}
+
+std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec) {
+    const auto& t = snap.symbols();
+    std::vector<Row> rows;
+    if (spec.starts_with('#')) {
+        rows = by_handle(snap, spec);
+        rank_rows(snap, rows);
+        return rows;
+    }
+    std::string qualified = dotted(spec);
+    std::string file;
+    if (const auto colon = spec.rfind(':'); colon != std::string_view::npos && colon > 0 &&
+                                            spec[colon - 1] != ':' &&
+                                            snap.file_index(spec.substr(0, colon))) {
+        file = std::string(spec.substr(0, colon));
+        qualified = dotted(spec.substr(colon + 1));
+    }
+    const std::string name = last_segment(qualified);
+    const bool is_qualified = qualified != name;
+    std::vector<Row> loose;
+    for (const Row r : snap.exact(name)) {
+        if (!file.empty() && t.path(r) != file) {
+            continue;
+        }
+        const bool same = is_qualified ? t.qualified_name(r) == qualified
+                                       : t.name(r) == name || t.qualified_name(r) == name;
+        if (same) {
+            rows.push_back(r);
+        } else if (!is_qualified &&
+                   analysis::search::normalize(t.name(r)) == analysis::search::normalize(name)) {
+            loose.push_back(r);
+        }
+    }
+    if (rows.empty()) {
+        rows = std::move(loose);
+    }
+    rank_rows(snap, rows);
+    return rows;
+}
+
+std::vector<SearchHit> search(const IndexSnapshot& snap, std::string_view query,
+                              std::size_t limit) {
+    std::vector<SearchHit> out;
+    for (const auto& hit : snap.search().search(query, {.limit = limit, .focus_path = {}})) {
+        out.push_back({hit.row, hit.score});
+    }
+    return out;
+}
+
+NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
+    const NodeRef& ref = snap.graph().ref(node);
+    NodeView v;
+    v.path = snap.files()[ref.file]->path;
+    if (ref.row == kNoIndex) {
+        v.kind = "file";
+        return v;
+    }
+    const auto& t = snap.symbols();
+    v.row = ref.row;
+    v.name = std::string(t.qualified_name(ref.row));
+    v.kind = std::string(analysis::graph::to_string(t.kind[ref.row]));
+    v.line = t.start_line[ref.row] + 1;
+    v.end_line = t.end_line[ref.row] + 1;
+    return v;
+}
+
+Relations relations(const IndexSnapshot& snap, std::uint32_t node) {
+    Relations out;
+    out.subject = node;
+    const auto collect = [&](std::span<const QueryEdge> edges, std::vector<Related>& into) {
+        for (const QueryEdge& e : edges) {
+            if (e.kind != EdgeKind::contains) {
+                into.push_back({e.node, e});
+            }
+        }
+        std::sort(into.begin(), into.end(), [&](const Related& a, const Related& b) {
+            const NodeView va = view(snap, a.node);
+            const NodeView vb = view(snap, b.node);
+            return std::make_tuple(static_cast<int>(a.edge.kind), va.path, va.line, va.name) <
+                   std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
+        });
+    };
+    collect(snap.graph().in(node), out.incoming);
+    collect(snap.graph().out(node), out.outgoing);
+    return out;
+}
+
+} // namespace ulsp::indexer

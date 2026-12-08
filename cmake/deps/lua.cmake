@@ -18,6 +18,3 @@ if(UNIX)
 endif()
 target_link_libraries(vendor_lua PRIVATE ulsp_sanitizers)
 ulsp_third_party_target(vendor_lua)
-# Unity build: ~30 small TUs re-parsing the same headers; one TU measured ~30% less
-# compile CPU. The only multi-TU third-party library — the others are one TU each.
-set_target_properties(vendor_lua PROPERTIES UNITY_BUILD ON)

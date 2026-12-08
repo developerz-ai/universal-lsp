@@ -1,0 +1,116 @@
+#include "engine/workspace/defaults.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+
+namespace ulsp::workspace {
+namespace {
+
+// Dependency trees, vendored and generated code, build output and tool state:
+// never source the user wrote, and recursively watching them is what exhausts
+// inotify limits. Vendored code also drowns the user's own in every ranking
+// (QA round 1: this repo's top-PageRank symbols were third_party/asio).
+// `[index] exclude = ["!third_party/"]` brings one back, ranked low
+// (analysis::index::path_flags marks it vendored).
+constexpr std::array<std::string_view, 24> excludes = {
+    ".git",              // a directory, or a worktree's `.git` file
+    ".ulsp/",            // our own marker (ADR 0014)
+    ".codegraph/",       // codegraph's index, during shadow rollout
+    "node_modules/",     //
+    "vendor/",           //
+    "third_party/",      //
+    "external/",         // Bazel, CMake FetContent-style checkouts
+    "extern/",           //
+    "deps/",             // Mix, vendored C deps
+    ".yarn/",            // Yarn Berry cache and PnP
+    "bower_components/", //
+    "Pods/",             // CocoaPods
+    "Carthage/",         //
+    "generated/",        //
+    "__generated__/",    // Relay, GraphQL codegen
+    "dist/",             //
+    "build/",            //
+    "target/",           //
+    ".venv/",            //
+    ".next/",            //
+    "__pycache__/",      //
+    ".hg/",              //
+    ".svn/",             //
+    ".jj/",              //
+};
+
+constexpr std::size_t generated_banner_window = 1024;
+constexpr std::size_t minified_mean_line = 300;
+
+} // namespace
+
+std::span<const std::string_view> default_excludes() noexcept {
+    return excludes;
+}
+
+std::vector<std::string> gitattributes_excludes(std::string_view text) {
+    std::vector<std::string> out;
+    while (!text.empty()) {
+        const auto eol = text.find('\n');
+        std::string_view line = text.substr(0, eol);
+        text = eol == std::string_view::npos ? std::string_view{} : text.substr(eol + 1);
+        const auto words = [&line]() {
+            std::vector<std::string_view> w;
+            std::size_t i = 0;
+            while (i < line.size()) {
+                while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) {
+                    ++i;
+                }
+                const auto start = i;
+                while (i < line.size() && line[i] != ' ' && line[i] != '\t' && line[i] != '\r') {
+                    ++i;
+                }
+                if (i > start) {
+                    w.push_back(line.substr(start, i - start));
+                }
+            }
+            return w;
+        }();
+        // A comment, a blank line, a quoted pattern (rare; skipped) or a macro.
+        if (words.size() < 2 || words[0].starts_with('#') || words[0].starts_with('"') ||
+            words[0].starts_with('[')) {
+            continue;
+        }
+        // "": excluded, "!": re-included, null: the line says nothing about it.
+        const char* verdict = nullptr;
+        for (std::size_t i = 1; i < words.size(); ++i) {
+            for (const std::string_view attr : {"linguist-vendored", "linguist-generated"}) {
+                const auto w = words[i];
+                if (w == attr || (w.starts_with(attr) && w.substr(attr.size()) == "=true")) {
+                    verdict = "";
+                } else if ((w.starts_with('-') && w.substr(1) == attr) ||
+                           (w.starts_with(attr) && w.substr(attr.size()) == "=false")) {
+                    verdict = "!";
+                }
+            }
+        }
+        if (verdict != nullptr) {
+            out.push_back(verdict + std::string(words[0]));
+        }
+    }
+    return out;
+}
+
+IndexDepth depth_for_size(std::uint64_t size) noexcept {
+    if (size <= max_parse_bytes) {
+        return IndexDepth::parse;
+    }
+    return size <= max_index_bytes ? IndexDepth::file_only : IndexDepth::skip;
+}
+
+bool looks_generated(std::string_view contents) noexcept {
+    if (contents.substr(0, generated_banner_window).find("@generated") != std::string_view::npos) {
+        return true;
+    }
+    const auto newlines =
+        static_cast<std::size_t>(std::count(contents.begin(), contents.end(), '\n'));
+    return contents.size() / (newlines + 1) > minified_mean_line;
+}
+
+} // namespace ulsp::workspace

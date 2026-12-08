@@ -1,0 +1,22 @@
+; Extraction facts for Haskell, run after tags.scm (capture vocabulary:
+; analysis/include/analysis/extract/rules.hpp).
+
+(import
+  module: (module) @import.source) @import
+(import
+  names: (import_list
+    name: (import_name
+      variable: (variable) @import.name))) @import
+
+; Hspec: describe "..." $ do / it "..." $ ...
+(apply
+  function: (variable) @_f (#any-of? @_f "describe" "context")
+  argument: (literal (string) @name)) @test.suite
+(apply
+  function: (variable) @_f (#any-of? @_f "it" "specify")
+  argument: (literal (string) @name)) @test
+
+; Environment variables: getEnv "X", lookupEnv "X" (System.Environment).
+(apply
+  function: (variable) @_f (#any-of? @_f "getEnv" "lookupEnv")
+  argument: (literal (string) @literal.env_var))

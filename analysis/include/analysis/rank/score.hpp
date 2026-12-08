@@ -1,0 +1,40 @@
+// The ranking formula (plan slice 11), one place:
+//
+//   score = name × kind prior × (1 + log(1 + PR·N)) × proximity × (1 + BM25)
+//           × provenance × path penalty
+//
+// name      fuzzy/exact name match in [0, 1] (a floor when only BM25 matched);
+// PR·N      PageRank scaled so the average symbol is 1;
+// proximity 1.5 same file as the focus, 1.25 same directory, else 1;
+// BM25      normalized to [0, 1] over the candidate set;
+// penalty   tests and vendored/generated code × 0.6 unless the query asks
+//           for tests.
+#ifndef ULSP_ANALYSIS_RANK_SCORE_HPP
+#define ULSP_ANALYSIS_RANK_SCORE_HPP
+
+#include "analysis/graph/vocabulary.hpp"
+
+#include <cstdint>
+#include <string_view>
+
+namespace ulsp::analysis::rank {
+
+struct Features {
+    float name = 0;
+    float bm25 = 0;
+    /// Raw PageRank (sums to 1 over the graph); 0 when not computed.
+    float pagerank = 0;
+    std::uint32_t symbol_count = 1;
+    float proximity = 1;
+    graph::NodeKind kind = graph::NodeKind::function;
+    graph::Provenance provenance = graph::Provenance::resolved;
+    bool deprioritized = false;
+};
+
+float kind_prior(graph::NodeKind kind) noexcept;
+float proximity(std::string_view focus, std::string_view path) noexcept;
+float score(const Features& f) noexcept;
+
+} // namespace ulsp::analysis::rank
+
+#endif // ULSP_ANALYSIS_RANK_SCORE_HPP

@@ -1,0 +1,12 @@
+# A trailing slash matches directories only, never a file of that name.
+=== file .gitignore
+output/
+cache/
+=== query
+output/
+output/a.txt
+nested/output/
+nested/output/b.txt
+cache
+nested/cache
+src/output.c

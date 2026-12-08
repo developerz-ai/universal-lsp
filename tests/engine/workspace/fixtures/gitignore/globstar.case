@@ -1,0 +1,23 @@
+# Leading **/, trailing /**, middle /**/, and ** elsewhere as a plain *.
+=== file .gitignore
+**/foo
+abc/**
+a/**/b
+**/x/**
+m**n.txt
+=== query
+foo
+d/foo
+d/e/foo
+abc/one
+abc/two/three
+abc/
+a/b
+a/x1/b
+a/x1/x2/b
+a/bb
+y/x/z.c
+x/z.c
+mn.txt
+mxyzn.txt
+m/n.txt

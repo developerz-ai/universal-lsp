@@ -166,6 +166,53 @@ describe('ulsp_require_license', () => {
   });
 });
 
+describe('ulsp_extract_license', () => {
+  // The shape of lua.h: the notice is a comment block inside a source file.
+  const HEADER = `/* lua.h */
+#define LUA_VERSION "5.4"
+
+/******************************************************************************
+* Copyright (C) 1994-2025 Lua.org, PUC-Rio.
+*
+* Permission is hereby granted, free of charge,
+* ...
+* THE SOFTWARE.
+******************************************************************************/
+`;
+  const EXTRACT = `${INTEGRITY}ulsp_extract_license(lua "\${FILE}" "\${FROM}" "\${TO}" "\${OUT}")\n`;
+
+  async function extract(from: string, to: string): Promise<{ exit: Exit; text: string | null }> {
+    const fx = await fixture({ 'src/lua.h': HEADER, 'extract.cmake': EXTRACT });
+    try {
+      const out = join(fx.root, 'licenses/lua.txt');
+      const exit = await cmakeScript(join(fx.root, 'extract.cmake'), {
+        FILE: join(fx.root, 'src/lua.h'),
+        FROM: from,
+        TO: to,
+        OUT: out,
+      });
+      return { exit, text: existsSync(out) ? readFileSync(out, 'utf8') : null };
+    } finally {
+      fx.dispose();
+    }
+  }
+
+  it('cuts the notice out from the first marker through the second, undecorated', async () => {
+    const { exit, text } = await extract('* Copyright (C) 1994', 'SOFTWARE.');
+    expect(exit).toEqual({ code: 0, stderr: '' });
+    expect(text).toBe(
+      'Copyright (C) 1994-2025 Lua.org, PUC-Rio.\n\nPermission is hereby granted, free of charge,\n...\nTHE SOFTWARE.\n',
+    );
+  });
+
+  it('fails naming the dependency and the marker when the pin moved the notice', async () => {
+    const { exit, text } = await extract('* Copyright (C) 2099', 'SOFTWARE.');
+    expect(exit.code).not.toBe(0);
+    expect(exit.stderr).toContain("Dependency 'lua': license start marker '* Copyright (C) 2099'");
+    expect(text).toBeNull();
+  });
+});
+
 describe('bin/dev deps', () => {
   /** Runs `bin/dev deps <args>` with a stub cmake first on PATH; returns each cmake argv. */
   async function cmakeCalls(args: string[]): Promise<{ code: number; calls: string[][] }> {

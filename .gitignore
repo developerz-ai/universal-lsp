@@ -18,6 +18,8 @@ compile_commands.json
 /tmp/
 /node_modules/
 /.cache/
+# Stale worktrees `bin/dev doctor --fix` moved aside instead of deleting
+/.claude/worktrees-quarantine/
 
 # Local overrides (see .env.example)
 .env

@@ -1,0 +1,31 @@
+## outline
+L4 :root
+L9 #total
+L13 .order-row,
+.order-row--paid
+L18 .order-list > li.order-row:hover
+L22 @media (max-width: 600px)
+L23 .order-row
+L28 @keyframes fade-in
+L33 .toast
+
+## facts
+language css
+def variable --accent @5:3-5:18 name@5:3-5:11 sig="--accent: #0a7;"
+def variable --gap @6:3-6:14 name@6:3-6:8 sig="--gap: 8px;"
+def constant total @9:2-9:7 name@9:2-9:7 sig="total"
+def class order-row @13:2-13:11 name@13:2-13:11 sig="order-row"
+def class order-row--paid @14:2-14:17 name@14:2-14:17 sig="order-row--paid"
+def class order-list @18:2-18:12 name@18:2-18:12 sig="order-list"
+def class order-row#1 @18:18-18:27 name@18:18-18:27 sig="order-row"
+def class order-row#2 @23:4-23:13 name@23:4-23:13 sig="order-row"
+def constant fade-in @28:1-31:2 name@28:12-28:19 sig="@keyframes fade-in {"
+def class toast @33:2-33:7 name@33:2-33:7 sig="toast"
+ref read --gap @15:16-15:21
+ref read --accent @19:14-19:22
+import "reset.css" @1:1-1:21
+import "theme/colors.css" @2:1-2:33
+
+## edges
+site.css -reads[resolved]-> site.css:--accent
+site.css -reads[resolved]-> site.css:--gap

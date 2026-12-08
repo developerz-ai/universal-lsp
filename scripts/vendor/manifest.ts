@@ -75,7 +75,7 @@ export function pinProblem(dep: Dependency): string | null {
   if (!/^[0-9a-f]{40}$/.test(dep.commit ?? '')) {
     return 'tagged row needs a 40-hex `commit` — tags move';
   }
-  return dep.archive.includes(dep.commit as string)
+  return dep.archive.endsWith(`/archive/${dep.commit}.tar.gz`)
     ? null
     : `\`archive\` must be the snapshot of commit ${dep.commit} (…/archive/<commit>.tar.gz)`;
 }

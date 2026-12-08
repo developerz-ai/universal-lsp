@@ -1,0 +1,7 @@
+# With core.excludesFile unset, git reads $XDG_CONFIG_HOME/git/ignore,
+# defaulting to ~/.config/git/ignore.
+=== file HOME/.config/git/ignore
+*.orig
+=== query
+a.orig
+a.c

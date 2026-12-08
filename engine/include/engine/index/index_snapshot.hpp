@@ -1,0 +1,128 @@
+// One published version of a workspace's index: what every answer reads.
+// Immutable: the committer derives a new ReadModel (sharing everything a
+// change did not touch) and publishes it (core::Published); a request
+// acquires once and keeps it, so it never sees two versions.
+//
+// Row and dense node spaces contain tombstones between compactions: a
+// definition that changed has a new row, the old one is `!symbols().live(r)`
+// and a removed graph node is `!graph().live(n)`. Lookups and walks return
+// live entries only; code that iterates every row or node checks liveness.
+//
+// The name index behind `exact()` is shared across versions: a new version
+// reuses the previous one's and scans only the rows appended since. The full
+// search index is built on first use — a commit nobody searches pays nothing.
+#ifndef ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
+#define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
+
+#include "analysis/search/symbol_search.hpp"
+#include "engine/index/read_model.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::indexer {
+
+/// Carried by every answer: how far the snapshot is from the disk.
+struct IndexStatus {
+    std::uint64_t epoch = 0;
+    /// Files known changed on disk and not integrated yet.
+    std::vector<std::string> pending;
+    /// The disk was walked and compared with this snapshot. False right after
+    /// a warm start, until the stat reconcile finished.
+    bool reconciled = false;
+    /// Live files in the workspace table, indexed or not.
+    std::size_t workspace_files = 0;
+};
+
+class IndexSnapshot {
+public:
+    /// A version over `model`. `previous` (may be null): the version it
+    /// follows, whose name index it extends instead of rebuilding.
+    static std::shared_ptr<const IndexSnapshot> make(std::shared_ptr<const ReadModel> model,
+                                                     IndexStatus status,
+                                                     const IndexSnapshot* previous = nullptr);
+
+    /// The same index under a new status: shares everything else, so a
+    /// commit that changed no file republishes in O(1).
+    static std::shared_ptr<const IndexSnapshot> restatus(const IndexSnapshot& from,
+                                                         IndexStatus status);
+
+    IndexSnapshot() = default;
+    ~IndexSnapshot() = default;
+    IndexSnapshot(const IndexSnapshot&) = delete;
+    IndexSnapshot& operator=(const IndexSnapshot&) = delete;
+    IndexSnapshot(IndexSnapshot&&) = delete;
+    IndexSnapshot& operator=(IndexSnapshot&&) = delete;
+
+    const IndexStatus& status() const noexcept { return status_; }
+
+    const ReadModel& model() const noexcept { return *body_->model; }
+
+    const std::shared_ptr<const ReadModel>& shared_model() const noexcept { return body_->model; }
+
+    std::span<const RecordPtr> files() const noexcept { return model().records; }
+
+    std::optional<std::uint32_t> file_index(std::string_view path) const {
+        return model().file_index(path);
+    }
+
+    const analysis::index::SymbolTable& symbols() const noexcept { return model().table; }
+
+    /// The file (index into files()) and definition index of a live symbol row.
+    std::uint32_t row_file(analysis::index::Row row) const { return model().row_file.at(row); }
+
+    std::uint32_t row_def(analysis::index::Row row) const { return model().row_def.at(row); }
+
+    /// Symbol rows of one file, in definition order.
+    analysis::index::RowRange rows_of_file(std::uint32_t file) const;
+
+    const QueryGraph& graph() const noexcept { return model().graph; }
+
+    /// Dense graph node of a row / a file; kNoIndex when it has none.
+    std::uint32_t row_node(analysis::index::Row row) const { return model().row_node.at(row); }
+
+    std::uint32_t file_node(std::uint32_t file) const { return model().file_node.at(file); }
+
+    /// The full search index (trigrams, BM25, prefix), built on first use.
+    const analysis::search::SymbolSearch& search() const;
+
+    /// Live rows whose normalized name equals normalize(name). Backed by a
+    /// name index alone, so lookups never pay for building `search()`.
+    std::vector<analysis::index::Row> exact(std::string_view name) const;
+
+    /// Live symbols.
+    std::size_t symbol_count() const noexcept { return model().table.live_count(); }
+
+private:
+    /// Names of rows [0, upto), sorted for exact lookup.
+    struct NameIndex {
+        analysis::search::PrefixIndex index;
+        analysis::index::Row upto = 0;
+    };
+
+    /// Everything but the status: immutable, shared by restatus'd snapshots.
+    struct Body {
+        std::shared_ptr<const ReadModel> model;
+        mutable std::once_flag search_once;
+        mutable std::unique_ptr<analysis::search::SymbolSearch> search;
+        mutable std::mutex names_mutex;
+        mutable std::shared_ptr<const NameIndex> names;
+    };
+
+    std::shared_ptr<const NameIndex> names() const;
+
+    IndexStatus status_;
+    std::shared_ptr<const Body> body_;
+};
+
+using SnapshotPtr = std::shared_ptr<const IndexSnapshot>;
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP

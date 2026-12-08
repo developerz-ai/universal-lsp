@@ -55,6 +55,16 @@ watcher ──▶ debounce ──▶ coalesce ──▶ content-hash diff ──
   exactly this deprioritization after naive immediate reindexing on agent-driven
   changes made inlay hints visibly jump and go stale.
 
+### Where it lives
+
+`engine/src/watch/` (inotify · FSEvents · ReadDirectoryChangesW behind one
+`Watcher`, plus the two-parameter `Debouncer`) and `engine/src/workspace/`
+(the walk, native gitignore, the `FileTable` with git's racy-clean rule, the
+epoch log). `workspace::Workspace` wires them. Lost events (queue overflow,
+`MustScanSubDirs`, `ERROR_NOTIFY_ENUM_DIR`) and an exhausted watch limit
+rescan and set `status.watch = degraded` — never silently. What is indexed is
+configured in [config.md](config.md).
+
 ## The settle request
 
 The engine exposes an explicit **"wait for idle"** request — a custom LSP

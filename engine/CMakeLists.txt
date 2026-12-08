@@ -3,12 +3,233 @@
 #
 # Depends on graph-lite. graph-lite never depends back.
 add_library(ulsp_engine
-    src/version.cpp)
+    src/core/arena.cpp
+    src/core/cancel.cpp
+    src/core/error.cpp
+    src/core/hash.cpp
+    src/core/handles.cpp
+    src/core/log.cpp
+    src/core/mapped_file.cpp
+    src/core/metrics.cpp
+    src/core/strand.cpp
+    src/core/string_store.cpp
+    src/core/thread_pool.cpp
+    src/lsp/document_store.cpp
+    src/lsp/server.cpp
+    src/lsp/uri.cpp
+    src/mcp/server.cpp
+    src/mcp/tools/status.cpp
+    src/plugin/budget.cpp
+    src/plugin/compile_rules.cpp
+    src/plugin/lockfile.cpp
+    src/plugin/lua_state.cpp
+    src/plugin/manifest.cpp
+    src/plugin/registry.cpp
+    src/plugin/sandbox.cpp
+    src/plugin/schema.cpp
+    src/plugin/table_readers.cpp
+    src/rpc/dispatcher.cpp
+    src/rpc/envelope.cpp
+    src/rpc/json.cpp
+    src/rpc/message.cpp
+    src/rpc/request_context.cpp
+    src/rpc/session.cpp
+    src/runner/command_line.cpp
+    src/runner/parent_watch.cpp
+    src/runner/runner.cpp
+    src/text/line_index.cpp
+    src/text/position.cpp
+    src/transport/framing.cpp
+    src/transport/stream_connection.cpp
+    src/version.cpp
+    src/watch/debounce.cpp
+    src/workspace/config.cpp
+    src/workspace/defaults.cpp
+    src/workspace/file_table.cpp
+    src/workspace/gitignore.cpp
+    src/workspace/settle.cpp
+    src/workspace/toml_lite.cpp
+    src/workspace/walker.cpp
+    src/workspace/workspace.cpp
+    src/workspace/worktree.cpp)
 add_library(ulsp::engine ALIAS ulsp_engine)
 
-target_include_directories(ulsp_engine PUBLIC
-    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+# One watcher backend and one directory lister per platform (engine/include/engine/watch/watcher.hpp).
+if(WIN32)
+    target_sources(ulsp_engine PRIVATE src/watch/rdcw.cpp src/workspace/dir_reader_win.cpp)
+elseif(APPLE)
+    target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
+    target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
+else()
+    target_sources(ulsp_engine PRIVATE src/watch/inotify.cpp src/workspace/dir_reader_posix.cpp)
+endif()
 
+target_include_directories(ulsp_engine
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+find_package(Threads REQUIRED)
+
+# yyjson is PUBLIC: rpc/json.hpp hands its value types to handlers. Asio stays
+# PRIVATE: no public header names an Asio type.
 target_link_libraries(ulsp_engine
-    PUBLIC  graph-lite::graph-lite
+    PUBLIC  graph-lite::graph-lite Threads::Threads vendor::yyjson vendor::unordered_dense
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::xxhash vendor::lua vendor::asio)
+
+# Official plugins (plugins/<dir>/) compiled in: the binary reads no plugin file at
+# runtime and has no install step. registry.cpp includes the generated table.
+#
+# Generated at configure time, not build time, so a configure-only consumer
+# (CI's clang-tidy job) sees the include. Every plugin file is a configure
+# dependency: editing one re-runs this, and the table is rewritten only when its
+# content changed.
+file(GLOB_RECURSE _official_plugin_files CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/plugins/*")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+    ${_official_plugin_files} "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake")
+set(_plugin_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
+execute_process(
+    COMMAND "${CMAKE_COMMAND}" -DPLUGINS_DIR=${PROJECT_SOURCE_DIR}/plugins
+            -DOUT=${_plugin_gen}/official_plugins.inc
+            -P "${PROJECT_SOURCE_DIR}/cmake/EmbedPlugins.cmake"
+    COMMAND_ERROR_IS_FATAL ANY)
+target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
+
+# `ulsp self-update` (ADR 0016): the only code in the product that touches the
+# network. Its own library, linked into the `ulsp` executable's command dispatch
+# and never into ulsp_engine — every serving path runs from ulsp_engine, so a
+# serving process cannot reach TLS even by accident. scripts/lint/no-network.ts
+# keeps socket and TLS calls inside src/update/.
+add_library(ulsp_update
+    src/update/archive.cpp
+    src/update/command.cpp
+    src/update/http.cpp
+    src/update/http_wire.cpp
+    src/update/install_location.cpp
+    src/update/notice.cpp
+    src/update/release.cpp
+    src/update/replace.cpp
+    src/update/self_update.cpp
+    src/update/socket.cpp
+    src/update/stream.cpp
+    src/update/trust_store.cpp
+    src/update/verify.cpp)
+add_library(ulsp::update ALIAS ulsp_update)
+target_include_directories(ulsp_update
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_update
+    PUBLIC  ulsp::engine
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::mbedtls vendor::monocypher vendor::tinf)
+if(WIN32)
+    # The ROOT certificate store; Winsock.
+    target_link_libraries(ulsp_update PRIVATE crypt32 ws2_32)
+endif()
+
+# The release signing public key, compiled in. The release workflow signs
+# SHA256SUMS with its secret half (ULSP_MINISIGN_KEY) and verifies with this file.
+set(_release_key "${PROJECT_SOURCE_DIR}/packaging/minisign.pub")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_release_key}")
+file(READ "${_release_key}" _release_key_text)
+file(CONFIGURE OUTPUT "${_plugin_gen}/release_key.inc"
+    CONTENT "R\"ulsp(${_release_key_text})ulsp\"\n" @ONLY)
+target_include_directories(ulsp_update PRIVATE "${_plugin_gen}")
+
+# `ulsp install --client` / `uninstall`: MCP client configuration. No network.
+add_library(ulsp_install
+    src/install/clients.cpp
+    src/install/command.cpp
+    src/install/diff.cpp
+    src/install/installer.cpp
+    src/install/json_edit.cpp
+    src/install/text_block.cpp)
+add_library(ulsp::install ALIAS ulsp_install)
+target_include_directories(ulsp_install
+    PUBLIC  $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_install
+    PUBLIC  ulsp::engine
+    PRIVATE ulsp_warnings ulsp_sanitizers ulsp::update)
+
+# ulsp_index — the integration core over engine + analysis: the per-workspace
+# indexer (index/), its persistent cache (cache/), the answer renderers MCP
+# and the CLI share (render/), the batch CLI verbs (cli/), the LSP backend
+# (lsp/ past lifecycle and text sync), the MCP code tools
+# (mcp/ beyond server + status) and the write tools' edit layer (edit/). A library of its
+# own because analysis already depends on ulsp_engine: this is where the two
+# meet, and the `ulsp` binary links it.
+add_library(ulsp_index
+    src/cache/checkpoint.cpp
+    src/cache/facts_codec.cpp
+    src/cache/facts_store.cpp
+    src/cache/location.cpp
+    src/cache/marker.cpp
+    src/cache/merkle.cpp
+    src/cache/overlay.cpp
+    src/cache/resolve_codec.cpp
+    src/cache/snapshot_export.cpp
+    src/cache/ulix.cpp
+    src/cache/view_codec.cpp
+    src/cli/args.cpp
+    src/cli/cli.cpp
+    src/cli/session.cpp
+    src/cli/verbs_doctor.cpp
+    src/cli/verbs_index.cpp
+    src/cli/verbs_mcp.cpp
+    src/cli/verbs_query.cpp
+    src/edit/text_edit.cpp
+    src/index/explore_rank.cpp
+    src/index/extract_job.cpp
+    src/index/impact.cpp
+    src/index/index_snapshot.cpp
+    src/index/index_stats.cpp
+    src/index/live_index.cpp
+    src/index/queries.cpp
+    src/index/read_model.cpp
+    src/index/reference_sites.cpp
+    src/index/query_graph.cpp
+    src/index/repo_map.cpp
+    src/index/structural.cpp
+    src/index/workspace_checkpoint.cpp
+    src/index/workspace_index.cpp
+    src/lsp/assist.cpp
+    src/lsp/diagnostics.cpp
+    src/lsp/documents.cpp
+    src/lsp/extensions.cpp
+    src/lsp/folders.cpp
+    src/lsp/hierarchy.cpp
+    src/lsp/index_backend.cpp
+    src/lsp/links.cpp
+    src/lsp/navigation.cpp
+    src/lsp/navigation_methods.cpp
+    src/lsp/references.cpp
+    src/lsp/rename.cpp
+    src/lsp/semantic_tokens.cpp
+    src/lsp/service.cpp
+    src/lsp/syntax.cpp
+    src/lsp/wire.cpp
+    src/mcp/code_tools.cpp
+    src/mcp/index_host.cpp
+    src/mcp/tool_args.cpp
+    src/mcp/tool_env.cpp
+    src/mcp/tools/common.cpp
+    src/mcp/tools/edit_symbol.cpp
+    src/mcp/tools/explore.cpp
+    src/mcp/tools/impact.cpp
+    src/mcp/tools/map.cpp
+    src/mcp/tools/path.cpp
+    src/mcp/tools/relations.cpp
+    src/mcp/tools/rename.cpp
+    src/mcp/tools/search.cpp
+    src/mcp/tools/settle.cpp
+    src/mcp/tools/structural_search.cpp
+    src/mcp/tools/symbol.cpp
+    src/mcp/tools/write_plan.cpp
+    src/render/answers.cpp
+    src/render/budget.cpp
+    src/render/source_block.cpp
+    src/render/text_frame.cpp)
+add_library(ulsp::index ALIAS ulsp_index)
+target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_index
+    PUBLIC  ulsp::engine ulsp::analysis
     PRIVATE ulsp_warnings ulsp_sanitizers)

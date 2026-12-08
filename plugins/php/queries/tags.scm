@@ -1,0 +1,57 @@
+; From tree-sitter/tree-sitter-php (MIT, grammar-php in third_party/manifest.json): queries/tags.scm.
+; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Adapted: methods are @definition.method; plain `f()` and `new C` (a bare
+; name) are matched; calls through a variable (`$f()`, `new $c`) are left out,
+; a variable is not the callee's name; enums and constants are added.
+
+(namespace_definition
+  name: (namespace_name) @name) @definition.module
+
+(interface_declaration
+  name: (name) @name) @definition.interface
+
+(trait_declaration
+  name: (name) @name) @definition.interface
+
+(class_declaration
+  name: (name) @name) @definition.class
+
+(enum_declaration
+  name: (name) @name) @definition.type
+
+(enum_case
+  name: (name) @name) @definition.constant
+
+(const_declaration
+  (const_element . (name) @name)) @definition.constant
+
+(class_interface_clause [(name) (qualified_name)] @name) @reference.implementation
+
+(base_clause [(name) (qualified_name)] @name) @reference.inherit
+
+(property_declaration
+  (property_element (variable_name (name) @name))) @definition.field
+
+(function_definition
+  name: (name) @name) @definition.function
+
+(method_declaration
+  name: (name) @name) @definition.method
+
+(object_creation_expression
+  [
+    (name) @name
+    (qualified_name (name) @name)
+  ]) @reference.instantiate
+
+(function_call_expression
+  function: [
+    (name) @name
+    (qualified_name (name) @name)
+  ]) @reference.call
+
+(scoped_call_expression
+  name: (name) @name) @reference.call
+
+(member_call_expression
+  name: (name) @name) @reference.call

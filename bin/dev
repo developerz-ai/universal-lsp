@@ -5,6 +5,10 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
 cmd="${1:-build}"; shift || true
 
+# One ctest worker per core. The presets leave `jobs` unset on purpose: CMake
+# >= 3.29 reads `jobs: 0` as "start every test at once" (scripts/lib/presets.test.ts).
+export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
+
 case "$cmd" in
   build)
     preset="${1:-dev}"
@@ -13,6 +17,8 @@ case "$cmd" in
     ;;
   test)
     # One test file, from a cold shell, no ceremony: bin/dev test <regex>
+    # --update-golden: golden suites rewrite their expected files (review the diff).
+    if [ "${1:-}" = "--update-golden" ]; then export ULSP_UPDATE_GOLDEN=1; shift; fi
     cmake --build --preset dev
     if [ $# -gt 0 ]; then exec ctest --preset dev -R "$1"; fi
     exec ctest --preset dev
@@ -22,10 +28,38 @@ case "$cmd" in
     cmake --build --preset asan
     exec ctest --preset asan
     ;;
+  golden)
+    # Regenerate every golden file (analysis FileFacts dumps); review the diff.
+    exec "$0" test --update-golden "${1:-golden}"
+    ;;
+  tsan)
+    cmake --preset tsan >/dev/null
+    cmake --build --preset tsan
+    if [ $# -gt 0 ]; then exec ctest --preset tsan -R "$1"; fi
+    exec ctest --preset tsan
+    ;;
+  bench)
+    # The bench preset builds graph_lite_bench only; arguments go to the binary.
+    cmake --preset bench >/dev/null
+    cmake --build --preset bench
+    exec ./build/bench/graph-lite/graph_lite_bench "$@"
+    ;;
   run)
     target="${1:?usage: bin/dev run <target>}"
     cmake --build --preset dev --target "$target"
     exec "./build/dev/$target"
+    ;;
+  tidy)
+    # clang-tidy, in parallel: what the change reaches (the default) or --all.
+    cmake --preset dev >/dev/null
+    cmake --build build/dev --target ulsp_generated >/dev/null
+    exec bun run scripts/tidy.ts "$@"
+    ;;
+  build-times)
+    exec bun run scripts/build-times.ts "$@"
+    ;;
+  clean)
+    exec bun run scripts/clean.ts "$@"
     ;;
   deps)
     # Prefetch every pinned dependency into the shared CPM cache, or with
@@ -46,13 +80,13 @@ case "$cmd" in
     echo "dependency cache: $(cmake -N -L "$dir" 2>/dev/null | sed -n 's/^CPM_SOURCE_CACHE:PATH=//p')"
     ;;
   doctor)
-    exec bun run scripts/doctor.ts
+    exec bun run scripts/doctor.ts "$@"
     ;;
   help|-h|--help)
     exec bun run scripts/help.ts
     ;;
   *)
-    echo "usage: bin/dev [build|test|asan|run|deps|doctor|help]" >&2
+    echo "usage: bin/dev [build|test|asan|tsan|bench|golden|run|tidy|build-times|clean|deps|doctor|help]" >&2
     exit 2
     ;;
 esac

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { Glob } from 'bun';
 
 import { REPO_ROOT } from '../lib/git.ts';
+import { lintSources } from '../lib/tidy-scope.ts';
 
 /**
  * Third-party code is checked by vendored-licenses.ts and nothing else: our
@@ -32,9 +33,9 @@ describe('third_party/ exclusions', () => {
     expect(biome.files.includes).toContain('!**/third_party');
   });
 
-  it('CI clang-tidy drops third_party/ from its file list', async () => {
-    const ci = await text('.github/workflows/ci.yml');
-    const listing = ci.split('\n').find((l) => l.includes("git ls-files '*.cpp'"));
-    expect(listing).toContain("-e 'third_party/'");
+  it('clang-tidy (scripts/lib/tidy-scope.ts) never lints a vendored file', () => {
+    expect(lintSources(['engine/src/version.cpp', ...VENDORED_SAMPLES])).toEqual([
+      'engine/src/version.cpp',
+    ]);
   });
 });

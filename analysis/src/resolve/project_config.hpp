@@ -1,0 +1,83 @@
+// Build-system files that steer import resolution, read as data: tsconfig.json
+// (`baseUrl`, `paths`, `extends`), package.json (`name`, `exports`, `main`),
+// go.mod (`module`) and compile_commands.json (include directories). Never a
+// compiler or a package manager invocation — the doctrine is no external
+// processes (docs/spec.md).
+//
+// All stored paths are workspace-relative. A document that does not parse is
+// reported to the caller and ignored; it is the user's project, not our config.
+#ifndef ULSP_ANALYSIS_SRC_RESOLVE_PROJECT_CONFIG_HPP
+#define ULSP_ANALYSIS_SRC_RESOLVE_PROJECT_CONFIG_HPP
+
+#include "engine/core/error.hpp"
+
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::analysis::resolve {
+
+struct TsConfig {
+    /// `baseUrl`, workspace-relative; empty when unset (then `paths` are
+    /// relative to the tsconfig's directory).
+    std::string base_url;
+    bool has_base_url = false;
+    /// `"@app/*": ["src/app/*"]`, targets already workspace-relative.
+    std::vector<std::pair<std::string, std::vector<std::string>>> paths;
+    /// `extends`, workspace-relative; empty when none or outside the workspace.
+    std::string extends;
+};
+
+struct PackageJson {
+    std::string dir;
+    std::string name;
+    /// `exports` subpath ("." or "./sub") -> target, workspace-relative.
+    std::vector<std::pair<std::string, std::string>> exports;
+    /// `main` / `module` / `types`, first present, workspace-relative.
+    std::string main;
+};
+
+struct CompileEntry {
+    std::string file;
+    std::vector<std::string> include_dirs;
+};
+
+class ProjectConfig {
+public:
+    /// `root` is the workspace's absolute path, used to relativize the
+    /// absolute paths compile_commands.json is full of.
+    explicit ProjectConfig(std::string root) : root_(std::move(root)) {}
+
+    /// True for the base names this class reads.
+    static bool is_config(std::string_view path) noexcept;
+
+    /// Replaces the document at `path`. Fails with a ConfigError naming the
+    /// file when it does not parse; the previous version is dropped either way.
+    core::Result<bool> set(std::string_view path, std::string_view content);
+    void remove(std::string_view path);
+
+    /// The tsconfig governing `file`: the nearest one in an ancestor directory,
+    /// with `extends` applied.
+    TsConfig tsconfig_for(std::string_view file) const;
+    const PackageJson* package_named(std::string_view name) const;
+    /// (module path, go.mod directory) of the module containing `file`.
+    std::pair<std::string_view, std::string_view> go_module_for(std::string_view file) const;
+    /// Include directories for `file`: its own compile entry, else every
+    /// entry's (a header has no entry of its own).
+    std::vector<std::string> include_dirs_for(std::string_view file) const;
+
+private:
+    std::string relativize(std::string_view dir, std::string_view path) const;
+
+    std::string root_;
+    std::map<std::string, TsConfig, std::less<>> tsconfigs_;
+    std::map<std::string, PackageJson, std::less<>> packages_;
+    std::map<std::string, std::string, std::less<>> go_modules_;
+    std::map<std::string, std::vector<CompileEntry>, std::less<>> compile_dbs_;
+};
+
+} // namespace ulsp::analysis::resolve
+
+#endif // ULSP_ANALYSIS_SRC_RESOLVE_PROJECT_CONFIG_HPP

@@ -61,3 +61,28 @@
   embedders must own their threads.
 - **Many public headers embedders include individually.** Breaks spec §5.1
   single-header ergonomics and every binding's include line.
+
+## Implementation notes (0.2.0)
+
+Where the shipped code refines the sketch above:
+
+- **Snapshot sharing.** The read-only handle IS the frozen state (its own store
+  and property copy, sharing the immutable base by `shared_ptr`), reference-counted
+  in the handle so persistence and every read entry point work on it unchanged.
+  Snapshots are made under the graph's internal writer mutex, and calls with no
+  write in between return the same handle; readers on a snapshot take nothing at
+  all, which is stronger than "acquired once per call".
+- **Compaction hand-over.** `graph_lite_compact` builds off-lock and deposits the
+  result; the writer's next write installs it, rebasing what was written since.
+  Installing on the compactor's thread would race the writer's own lock-free reads
+  of the writable handle.
+- **Reservation** advances a counter under the same mutex rather than a bare
+  `fetch_add`: the store's own counter is the writer's, and the mutex is already
+  the one seam other threads synchronize on.
+- **Late ids.** Batches built in parallel apply in any order, so an id reserved
+  earlier may be slotted after higher ones. The rank bitmap stays append-only; late
+  ids go to a side map and ascending listings sort until the next compaction
+  ([0006](0006-graph-lite-csr-base-delta-overlay.md) storage stays otherwise as
+  decided).
+- `graph_lite_batch_apply` takes an optional `error_op` out-parameter naming the
+  refused operation, and `graph_lite_batch_size` reports a batch's length.

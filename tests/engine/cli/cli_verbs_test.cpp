@@ -1,0 +1,201 @@
+// The batch verbs end to end, in-process: goldens for the answers, the
+// --json envelope's shape, and the exit-code table (0 ok, 1 verdict false,
+// 2 usage, 3 index unusable, 4 internal).
+#include "cli_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+using cli::Exit;
+
+class CliVerbs : public CliFixture {
+protected:
+    void SetUp() override { ASSERT_EQ(run({"init"}).exit, Exit::ok); }
+};
+
+TEST_F(CliVerbs, InitIndexesAndPrintsASummary) {
+    const auto r = run({"init", "--json"});
+    EXPECT_EQ(r.exit, Exit::ok);
+    const auto doc = r.json();
+    const auto root = doc.root();
+    EXPECT_EQ(root.require("status").as_string(), "ok");
+    EXPECT_NE(root.require("summary").as_string().find("indexed 10 files"), std::string::npos);
+    EXPECT_EQ(root.require("data").require("changed").as_int(), 0); // init over a fresh index
+    EXPECT_EQ(root.require("data").require("index").require("pending_files").as_int(), 0);
+    EXPECT_TRUE(root.require("next").is_array());
+}
+
+TEST_F(CliVerbs, SearchSymbolRelationsImpactGoldens) {
+    const auto search = run({"search", "parse", "config"});
+    EXPECT_EQ(search.exit, Exit::ok);
+    expect_golden("search.txt", search.out);
+
+    const auto symbol = run({"symbol", "parseConfig"});
+    EXPECT_EQ(symbol.exit, Exit::ok);
+    expect_golden("symbol.txt", symbol.out);
+
+    const auto relations = run({"relations", "src/config.ts:parseConfig"});
+    EXPECT_EQ(relations.exit, Exit::ok);
+    expect_golden("relations.txt", relations.out);
+
+    const auto impact = run({"impact", "open_store"});
+    EXPECT_EQ(impact.exit, Exit::ok);
+    expect_golden("impact.txt", impact.out);
+}
+
+TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
+    const std::string diff = "diff --git a/src/config.ts b/src/config.ts\n"
+                             "--- a/src/config.ts\n+++ b/src/config.ts\n"
+                             "@@ -2,1 +2,1 @@\n-x\n+y\n";
+    const auto impact = run({"impact", "--diff", "-"}, diff);
+    EXPECT_EQ(impact.exit, Exit::ok);
+    expect_golden("impact_diff.txt", impact.out);
+
+    const auto affected = run({"affected", "--diff", "-"}, diff);
+    EXPECT_EQ(affected.exit, Exit::ok);
+    EXPECT_EQ(affected.out, "test/config.test.ts\n");
+
+    const auto by_file = run({"affected", "pkg/store.py"});
+    EXPECT_EQ(by_file.out, "tests/test_service.py\n");
+    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\n");
+    EXPECT_EQ(by_stdin.out, "tests/test_service.py\n");
+}
+
+TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
+    EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
+    spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef close_store():\n"
+                                                                   "    return None\n");
+    spit(repo() / "go/more.go", "package main\n\nfunc more() {}\n");
+    const auto pending = run({"symbol", "close_store"});
+    EXPECT_EQ(pending.exit, Exit::verdict_false); // not integrated yet...
+    EXPECT_NE(pending.out.find("2 files changed on disk"), std::string::npos); // ...and says so
+    EXPECT_EQ(run({"sync"}).out, "changed 2 files\n");
+    EXPECT_EQ(run({"symbol", "close_store"}).exit, Exit::ok);
+    EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
+}
+
+TEST_F(CliVerbs, RelationsJsonSeparatesCallsFromOtherRelations) {
+    const auto doc = run({"relations", "src/config.ts:parseConfig", "--json"}).json();
+    const auto data = doc.root().require("data");
+    EXPECT_EQ(data.require("incoming").elements().size(), 2U);
+    EXPECT_EQ(data.require("callers").elements().size(), 2U);
+    EXPECT_EQ(data.require("outgoing").elements().size(), 2U); // calls defaults, references Config
+    const auto callees = data.require("callees").elements();
+    ASSERT_EQ(callees.size(), 1U);
+    EXPECT_EQ(callees[0].require("name").as_string(), "defaults");
+
+    const auto config = run({"relations", "src/config.ts:Config", "--json"}).json();
+    EXPECT_TRUE(config.root().require("data").require("callers").elements().empty());
+    EXPECT_FALSE(config.root().require("data").require("incoming").elements().empty());
+}
+
+TEST_F(CliVerbs, PathAndCycles) {
+    const auto path = run({"path", "main", "defaults"});
+    EXPECT_EQ(path.exit, Exit::ok);
+    expect_golden("path.txt", path.out);
+    EXPECT_EQ(run({"path", "defaults", "main"}).exit, Exit::verdict_false);
+
+    const auto cycles = run({"cycles"});
+    EXPECT_EQ(cycles.exit, Exit::verdict_false); // src/main.ts <-> src/log.ts
+    EXPECT_EQ(cycles.out, "1 import cycles\n  cycle: src/log.ts src/main.ts\n");
+    spit(repo() / "src/log.ts", "export function log(message: string): void {}\n");
+    run({"sync"});
+    EXPECT_EQ(run({"cycles"}).exit, Exit::ok);
+}
+
+TEST_F(CliVerbs, StatusStrictIsTheFreshnessVerdict) {
+    EXPECT_EQ(run({"status", "--strict"}).exit, Exit::ok);
+    spit(repo() / "go/more.go", "package main\n");
+    const auto stale = run({"status", "--strict", "--json"});
+    EXPECT_EQ(stale.exit, Exit::verdict_false);
+    EXPECT_EQ(stale.json().root().require("status").as_string(), "false");
+    EXPECT_EQ(run({"status"}).exit, Exit::ok); // not strict: stale is still usable
+}
+
+TEST_F(CliVerbs, StatusJsonCountsEdgesLanguagesAndProblemFiles) {
+    spit(repo() / "pkg/broken.py", "def broken(:\n    return 1\n");
+    run({"sync"});
+    const auto doc = run({"status", "--json"}).json();
+    const auto index = doc.root().require("data").require("index");
+    EXPECT_EQ(index.require("files").as_int(), 11);
+    EXPECT_GT(index.require("symbols").as_int(), 0);
+    EXPECT_GT(index.require("edges").as_int(), 0);
+    EXPECT_EQ(index.require("parse_errors").as_int(), 1);
+    EXPECT_EQ(index.require("unparsed").as_int(), 0);
+    EXPECT_EQ(index.require("failed").as_int(), 0);
+    EXPECT_TRUE(index.require("failures").elements().empty());
+    const auto python = index.require("languages").require("python");
+    EXPECT_EQ(python.require("files").as_int(), 5);
+    EXPECT_GT(python.require("symbols").as_int(), 0);
+    EXPECT_EQ(python.require("parse_errors").as_int(), 1);
+    EXPECT_EQ(python.require("unparsed").as_int(), 0);
+    EXPECT_EQ(python.require("failed").as_int(), 0);
+}
+
+TEST_F(CliVerbs, ExitCodeTable) {
+    struct Case {
+        std::vector<std::string_view> args;
+        Exit exit;
+    };
+
+    const std::vector<Case> cases{
+        {{"status"}, Exit::ok},
+        {{"symbol", "parseConfig"}, Exit::ok},
+        {{"symbol", "noSuchThing"}, Exit::verdict_false},
+        {{"cycles"}, Exit::verdict_false},
+        {{"frobnicate"}, Exit::usage},
+        {{"symbol"}, Exit::usage},
+        {{"search", "x", "--limit", "zero"}, Exit::usage},
+        {{"search", "x", "--bogus"}, Exit::usage},
+        {{"index"}, Exit::usage},
+        {{"impact"}, Exit::usage},
+        {{"init", "/definitely/not/a/dir"}, Exit::usage},
+        {{"index", "--rebuild"}, Exit::ok},
+    };
+    for (const auto& c : cases) {
+        const auto r = run(c.args);
+        EXPECT_EQ(r.exit, c.exit) << c.args.front() << ": " << r.out << r.err;
+    }
+    const fs::path empty = scratch_.path() / "empty";
+    fs::create_directories(empty);
+    EXPECT_EQ(run({"status"}, {}, empty).exit, Exit::unusable);
+    EXPECT_EQ(run({"search", "x"}, {}, empty).exit, Exit::unusable);
+}
+
+TEST_F(CliVerbs, JsonEnvelopeOnEveryOutcome) {
+    for (const auto& args :
+         std::vector<std::vector<std::string_view>>{{"search", "serve", "--json"},
+                                                    {"symbol", "nope", "--json"},
+                                                    {"frobnicate", "--json"},
+                                                    {"relations", "serve", "--json"},
+                                                    {"doctor", "--json"}}) {
+        const auto r = run(args);
+        const auto doc = r.json();
+        const auto root = doc.root();
+        EXPECT_TRUE(root.require("status").is_string()) << r.out;
+        EXPECT_TRUE(root.require("summary").is_string());
+        EXPECT_TRUE(root.require("data").is_object());
+        EXPECT_TRUE(root.require("next").is_array());
+    }
+}
+
+TEST_F(CliVerbs, HandlesNameOneSymbol) {
+    const auto doc = run({"search", "open_store", "--json"}).json();
+    const auto hits = doc.root().require("data").require("hits").elements();
+    ASSERT_FALSE(hits.empty());
+    const std::string handle(hits.front().require("handle").as_string());
+    const auto by_handle = run({"symbol", handle, "--json"}).json();
+    const auto symbols = by_handle.root().require("data").require("symbols").elements();
+    ASSERT_EQ(symbols.size(), 1U);
+    EXPECT_EQ(symbols.front().require("name").as_string(), "open_store");
+}
+
+TEST_F(CliVerbs, DoctorReportsOneRowPerCheck) {
+    const auto r = run({"doctor"});
+    EXPECT_NE(r.out.find("ok    engine: ulsp "), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("cache dir: " + cache_dir().string()), std::string::npos);
+    EXPECT_NE(r.out.find("language python: grammar ABI"), std::string::npos);
+}
+
+} // namespace
+} // namespace ulsp::test

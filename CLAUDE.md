@@ -95,15 +95,15 @@ Two products, one repo, one direction of dependency.
 
 ## Stack
 
-| Layer    | Choice                             | The non-obvious constraint                                                                                                        |
-| -------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Language | C++20                              | No Boost; Asio standalone (ADR 0011). Everything else: stdlib + the pinned set in ADR 0011, fetched at configure time.            |
-| Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `asan` · `release`. Never hand-roll a `cmake` invocation that a preset covers.                                            |
-| Tests    | GoogleTest + CTest                 | System GTest if present, pinned fetch otherwise.                                                                                  |
-| Memory   | arena / `std::pmr` on hot paths    | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash.                                             |
-| Parsing  | tree-sitter (C)                    | Grammars are authored in JS and compiled to C — a plugin-author build step, not a runtime dependency.                             |
-| Plugins  | Lua                                | Declarative rule tables + small pure callbacks. Callbacks get an instruction/time budget; a runaway one must not hang the daemon. |
-| Tooling  | Bun + TypeScript under `scripts/`  | Repo automation only. Ships in no binary.                                                                                         |
+| Layer    | Choice                             | The non-obvious constraint                                                                                                                |
+| -------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Language | C++20                              | No Boost; Asio standalone (ADR 0011). Everything else: stdlib + the pinned set in ADR 0011, fetched at configure time.                    |
+| Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `dev-lite` · `asan` · `tsan` · `fuzz` · `trace` · `bench` · `release`. Never hand-roll a `cmake` invocation that a preset covers. |
+| Tests    | GoogleTest + CTest                 | System GTest if present, pinned fetch otherwise.                                                                                          |
+| Memory   | arena / `std::pmr` on hot paths    | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash.                                                     |
+| Parsing  | tree-sitter (C)                    | Grammars are authored in JS and compiled to C — a plugin-author build step, not a runtime dependency.                                     |
+| Plugins  | Lua                                | Declarative rule tables + small pure callbacks. Callbacks get an instruction/time budget; a runaway one must not hang the daemon.         |
+| Tooling  | Bun + TypeScript under `scripts/`  | Repo automation only. Ships in no binary.                                                                                                 |
 
 ## The loop
 
@@ -128,13 +128,18 @@ the full gate runs before push.
 ## Commands
 
 ```bash
-bin/setup                       # prerequisites → configure build/dev → link compile_commands.json
+bin/setup                       # prerequisites → configure build/dev (.clangd reads its compile db)
 bin/dev build [preset]          # build (dev | asan | release)
 bin/dev test [regex]            # build + run the suite, or just matching tests
 bin/dev asan                    # configure + build + test under ASan/UBSan
+bin/dev tsan [regex]            # ThreadSanitizer build + test
+bin/dev bench                   # bench preset build + run
+bin/stop                        # stop dev daemon, clear runtime sockets
 bin/dev run <target>            # build + run one binary
+bin/dev build-times [N]         # N slowest compiles in build/dev (--trace: costliest headers)
+bin/dev clean [preset|--all]    # delete build/<preset>, or all of build/
 bin/dev deps [--offline-check]  # prefetch pinned third-party archives into the CPM cache
-bin/dev doctor                  # one row per thing that can drift
+bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
 bin/check [--files … | --changed | --fast]
 bin/fmt                         # clang-format --write over tracked C/C++
 bun run scripts/lint/index.ts   # repo guards only

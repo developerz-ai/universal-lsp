@@ -1,0 +1,8 @@
+status: ok
+summary: 2 matches for "config"; showing 1-2
+index: epoch 1 · pending 0 files
+
+#6439e3 interface Config src/config.ts:10  interface Config
+#ca17fc function parseConfig src/config.ts:2  function parseConfig(path: string): Config
+
+next: symbol {"handle":"#6439e3"}

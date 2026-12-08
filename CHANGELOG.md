@@ -11,6 +11,11 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Release pipeline: a `release-static` preset (LTO, per-architecture baseline,
+  musl-static on Linux), tarballs for five targets with separate debug symbols,
+  `SHA256SUMS`, a CycloneDX SBOM, cosign keyless signing and build-provenance
+  attestations; multi-arch `ulsp` and `ulsp-ci` images on GHCR with `latest`
+  promoted only to a green `main` ([releasing.md](docs/engine/releasing.md)).
 - Repository foundation: CMake + presets (`dev`, `asan`, `release`), GoogleTest +
   CTest wiring, a three-tier gate (`bin/check --files` / `--changed` / full),
   and CI with a matrix build, a standalone graph-lite build, and a sanitizer job.
@@ -29,6 +34,12 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   storage, format v2 and thread contract, symbol keys, candidate edges, vendored
   dependencies, the MCP tool surface, process modes, cache location; numeric
   targets in [performance.md](docs/engine/performance.md).
+- Engine runtime core (`engine/include/engine/{core,text}/`): error hierarchy and
+  `Result<T>`, strong ids, per-job arena with ASan poisoning, interactive (sticky)
+  and background (LPT) worker pools, per-file cancellation generations, strand,
+  published snapshots, mapped files, injected clock, rotating JSON-lines log,
+  striped metrics, C-handle owners; UTF-8/16/32 position conversion and the line
+  index. `ulsp_add_test` gains `LABELS` (`concurrency` marks the TSan lane's suites).
 
 ### Fixed
 

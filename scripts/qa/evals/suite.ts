@@ -1,0 +1,154 @@
+/**
+ * Eval suites as data (evals/suites/*.json; plan 101 slice 22 §Agent evals). A suite
+ * names a corpus repo at its pinned commit, so a question always means the same
+ * code; repos are not re-declared here — tests/corpus/manifest.json is the one pin.
+ *
+ * Pure: validation, exact checks and transcript parsing. The runner shells out.
+ */
+import type { CorpusRepo } from '../corpus-manifest.ts';
+
+export const ARMS = ['grep-baseline', 'codegraph', 'ulsp'] as const;
+export type Arm = (typeof ARMS)[number];
+
+/** A deterministic check on the final answer; the rubric is for the judge, these are not. */
+export type ExactCheck = { contains: string } | { matches: string } | { notContains: string };
+
+export interface EvalCase {
+  id: string;
+  question: string;
+  /** Path under evals/, read by the judge. */
+  rubric: string;
+  exact: ExactCheck[];
+}
+
+export interface Suite {
+  name: string;
+  /** `<corpus name>@<first 12 of the pinned commit>`, or `<name>@self` for this repo. */
+  repo: string;
+  cases: EvalCase[];
+}
+
+const ID = /^[a-z0-9][a-z0-9-]*$/;
+
+export function validateSuite(
+  s: Suite,
+  corpus: CorpusRepo[],
+  rubricExists: (p: string) => boolean,
+): string[] {
+  const out: string[] = [];
+  const at = `suite ${s.name ?? '?'}`;
+  if (!ID.test(s.name ?? '')) out.push(`${at}: name must match ${ID}`);
+  const [name, pin] = (s.repo ?? '').split('@');
+  const row = corpus.find((r) => r.name === name);
+  if (!row) out.push(`${at}: repo "${name}" is not in tests/corpus/manifest.json`);
+  else if (row.self ? pin !== 'self' : !row.commit || pin !== row.commit.slice(0, 12)) {
+    out.push(
+      `${at}: repo pin "${pin}" does not match the corpus (${row.self ? 'self' : row.commit?.slice(0, 12)})`,
+    );
+  }
+  if (!Array.isArray(s.cases) || s.cases.length === 0) out.push(`${at}: no cases`);
+  const seen = new Set<string>();
+  for (const c of s.cases ?? []) {
+    const where = `${at} case ${c.id ?? '?'}`;
+    if (!ID.test(c.id ?? '')) out.push(`${where}: id must match ${ID}`);
+    if (seen.has(c.id)) out.push(`${where}: duplicate id`);
+    seen.add(c.id);
+    if (!c.question?.trim()) out.push(`${where}: empty question`);
+    if (!c.rubric || !rubricExists(c.rubric))
+      out.push(`${where}: rubric ${c.rubric} not found under evals/`);
+    if (!Array.isArray(c.exact) || c.exact.length === 0)
+      out.push(`${where}: needs at least one exact check`);
+    for (const e of c.exact ?? []) {
+      if ('matches' in e) {
+        try {
+          new RegExp(e.matches);
+        } catch {
+          out.push(`${where}: bad regex ${e.matches}`);
+        }
+      } else if (!('contains' in e) && !('notContains' in e)) {
+        out.push(`${where}: exact check must be contains / matches / notContains`);
+      }
+    }
+  }
+  return out;
+}
+
+export function exactFailures(answer: string, checks: ExactCheck[]): string[] {
+  const out: string[] = [];
+  for (const c of checks) {
+    if ('contains' in c && !answer.includes(c.contains)) out.push(`missing "${c.contains}"`);
+    if ('notContains' in c && answer.includes(c.notContains))
+      out.push(`contains "${c.notContains}"`);
+    if ('matches' in c && !new RegExp(c.matches).test(answer))
+      out.push(`no match for /${c.matches}/`);
+  }
+  return out;
+}
+
+export interface RunRecord {
+  answer: string;
+  toolCalls: Record<string, number>;
+  /** Share of tool calls that went to the arm's MCP server (adoption rate). */
+  mcpShare: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  costUsd: number | null;
+  wallMs: number;
+  turns: number | null;
+  isError: boolean;
+}
+
+/** Parses `claude -p --output-format stream-json --verbose` lines into one record. */
+export function parseTranscript(
+  stdout: string,
+  wallMs: number,
+  mcpPrefix: string | null,
+): RunRecord {
+  const rec: RunRecord = {
+    answer: '',
+    toolCalls: {},
+    mcpShare: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    costUsd: null,
+    wallMs,
+    turns: null,
+    isError: true,
+  };
+  for (const line of stdout.split('\n')) {
+    if (!line.trim().startsWith('{')) continue;
+    let ev: Record<string, unknown>;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev.type === 'assistant') {
+      const content = (ev.message as { content?: unknown[] })?.content ?? [];
+      for (const block of content as Array<{ type?: string; name?: string }>) {
+        if (block.type === 'tool_use' && block.name) {
+          rec.toolCalls[block.name] = (rec.toolCalls[block.name] ?? 0) + 1;
+        }
+      }
+    } else if (ev.type === 'result') {
+      rec.answer = String(ev.result ?? '');
+      rec.isError = ev.is_error === true || ev.subtype !== 'success';
+      rec.turns = typeof ev.num_turns === 'number' ? ev.num_turns : null;
+      rec.costUsd = typeof ev.total_cost_usd === 'number' ? ev.total_cost_usd : null;
+      const u = (ev.usage ?? {}) as Record<string, number>;
+      rec.inputTokens = (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0);
+      rec.cacheReadTokens = u.cache_read_input_tokens ?? 0;
+      rec.outputTokens = u.output_tokens ?? 0;
+    }
+  }
+  const total = Object.values(rec.toolCalls).reduce((a, b) => a + b, 0);
+  const mcp = mcpPrefix
+    ? Object.entries(rec.toolCalls)
+        .filter(([n]) => n.startsWith(mcpPrefix))
+        .reduce((a, [, v]) => a + v, 0)
+    : 0;
+  rec.mcpShare = total ? mcp / total : 0;
+  return rec;
+}

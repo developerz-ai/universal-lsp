@@ -26,31 +26,62 @@ slices:
       evidence: "feat/vendored-deps: 7 deps + 14 grammars vendored; release .text+.data grammars 13.4 MB, vendor libs 0.87 MB (no shipped binary links them yet). Open: scripts/lint/binary-size.ts, gtest into cmake/deps/",
     }
   - { file: 07-runtime-core.md, status: not_started, percent: 0 }
-  - { file: 08-workspace-walk-watch.md, status: not_started, percent: 0 }
+  - {
+      file: 08-workspace-walk-watch.md,
+      status: in_progress,
+      percent: 90,
+      evidence: "feat/workspace-watch: walk+gitignore(golden vs git check-ignore)+config+file table+inotify/debounce/settle; 100k walk+hash warm 144-252 ms on 4 cores (RelWithDebInfo). Open: fsevents/rdcw compiled on no CI lane yet; worktree cache overlay is slice 12",
+    }
   - { file: 09-parsing-extraction.md, status: not_started, percent: 0 }
-  - { file: 10-resolution-graph.md, status: not_started, percent: 0 }
-  - { file: 11-symbol-index-search.md, status: not_started, percent: 0 }
-  - { file: 12-engine-cache.md, status: not_started, percent: 0 }
+  - {
+      file: 10-resolution-graph.md,
+      status: in_progress,
+      percent: 75,
+      evidence: "feat/resolution-search: vocabulary + provenance, key-diffing materializer behind a GraphSink seam (per-op C ABI until #62 batches), P1 imports for ts/js/py/rust/go/java/ruby/c/cpp/lua, lookup order + 32-candidate cap, reverse-name re-resolution (counter-tested), P1.5 receivers, test->subject synthesis; goldens in tests/analysis/fixtures/<lang>/resolve. Open: SCIP accuracy harness, P2 partial paths, route/event synthesis (slice 17)",
+    }
+  - {
+      file: 11-symbol-index-search.md,
+      status: in_progress,
+      percent: 80,
+      evidence: "feat/resolution-search: SoA symbol table, interval index, trigram+segment-head, prefix, fuzzy DP + typo, query parser, BM25, scoring, PageRank job (own CSR until graph_lite_pagerank). queries.tsv 42/42 top-3. 1M synthetic symbols, RelWithDebInfo, 16 cores under load: exact ranked p99 0.26 ms, fragment p99 4.6 ms, typo p99 3.7 ms. Open: text_scan, front-coding",
+    }
+  - {
+      file: 12-engine-cache.md,
+      status: in_progress,
+      percent: 70,
+      evidence: "feat/indexer-cache-cli: WorkspaceIndex (engine/src/index) + ulix container, Merkle, atomic checkpoint (crash at every step tested), lazy warm start, per-language invalidation, snapshot export, worktree/snapshot overlay. dz corpus (developerz.ai, 22.6k files, 365k symbols, clang -O2, 16 cores under load): cold init 9.7 s, no-op sync 0.05-0.18 s, warm first answer 2.3-2.7 s (graph_lite_load v1 = 1.6 s of it), cache 377 MB. Open: postings/search not persisted, single save p50 537 ms (snapshot rebuilt O(N)), edit-sync re-resolves everything (12 s), RSS 2-3 GB",
+    }
   - { file: 13-mcp-server.md, status: not_started, percent: 0 }
-  - { file: 14-cli.md, status: not_started, percent: 0 }
+  - {
+      file: 14-cli.md,
+      status: in_progress,
+      percent: 75,
+      evidence: "feat/indexer-cache-cli: init, sync, index --rebuild, index snapshot, status --strict, settle, search, symbol, relations, impact (--diff), path, affected (--stdin/--diff), cycles, doctor; exit-code table + --json envelope tested; dz contract 4-8 in tests/engine/dz_contract. Open: explore/map/sg/check-layers/install/bench, --git-range (needs a git spawn: pipe git diff instead), doc-example replay in CI",
+    }
   - { file: 15-lsp-surface.md, status: not_started, percent: 0 }
   - { file: 16-daemon-shim.md, status: not_started, percent: 0 }
-  - { file: 17-plugin-system.md, status: not_started, percent: 0 }
+  - {
+      file: 17-plugin-system.md,
+      status: in_progress,
+      percent: 85,
+      evidence: "feat/plugin-system: Lua 5.4 state per worker thread, 1e5-instruction hook + 64 MiB lua_Alloc cap, sandbox, single-source schema -> validation + generated docs/plugins/schema.md, compiled rule structs, registry (scoping, callbacks, counters), ulsp.lock parser, plugins/lua embedded and its queries compiled vs the vendored grammar. Open: analysis consuming plugin queries/rules (09/10), CLI wiring of plugin check (14), git install (21), community grammar dlopen",
+    }
   - file: 18-languages-deep.md
-    status: not_started
-    percent: 0
+    status: in_progress
+    percent: 35
+    evidence: "feat/plugins-deep-d1-d2: plugins for c, cpp, go, java, javascript, typescript, tsx, python, ruby, rust (+ markdown); plugin tables drive extraction (rules_from_plugin, builtin_rules*.cpp deleted, analysis goldens byte-identical); test/route/env/SQL facts; tests/plugins/<lang> goldens (outline, FileFacts, edges). Open per language: corpus smoke (23), SCIP precision (10), receiver rules"
     languages:
       {
-        lua: not_started,
-        c: not_started,
-        typescript: not_started,
-        javascript: not_started,
-        python: not_started,
-        ruby: not_started,
-        rust: not_started,
-        cpp: not_started,
-        go: not_started,
-        java: not_started,
+        lua: t2_goldens,
+        c: t2_goldens,
+        typescript: t2_goldens,
+        javascript: t2_goldens,
+        python: t2_goldens,
+        ruby: t2_goldens,
+        rust: t2_goldens,
+        cpp: t2_goldens,
+        go: t2_goldens,
+        java: t2_goldens,
         kotlin: not_started,
         swift: not_started,
         elixir: not_started,
@@ -59,10 +90,11 @@ slices:
       }
   - {
       file: 19-languages-breadth.md,
-      status: not_started,
-      percent: 0,
-      languages_done: 0,
+      status: in_progress,
+      percent: 90,
+      languages_done: 52,
       languages_target: 45,
+      evidence: "feat/languages-breadth: 38 grammars + 40 plugins, 52 languages at T1+tags or T2 (docs/plugins/languages.md). Grammar .text+.data 12.8 -> 68.2 MB (dev, -O2): over the 60 MB cap of ADR 0011, sql alone 12.8 MB. Open: mentions graph edges, nightly corpus, `ulsp status` level column, EJS (two languages on one grammar)",
     }
   - { file: 20-tier3-types.md, status: not_started, percent: 0 }
   - file: 21-agent-power-features.md
@@ -86,7 +118,12 @@ slices:
         F14: not_started,
         F15: not_started,
       }
-  - { file: 22-qa-strategy.md, status: not_started, percent: 0 }
+  - {
+      file: 22-qa-strategy.md,
+      status: in_progress,
+      percent: 40,
+      evidence: "feat/qa-harness: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals/all (scripts/qa, pure logic unit-tested), tests/corpus/manifest.json (8 pinned tarballs + local siblings), tests/qa/sandbox/Dockerfile, evals/ skeleton, nightly.yml (smoke fastapi+ripgrep, fuzz 10 min/target, soak 10 min) guarded by ci-parity. Open: SCIP ground truth, crash-consistency shim, TSan lane, LLM judge, differential triage records, 7 green nightlies",
+    }
   - { file: 23-perf-benchmarks.md, status: not_started, percent: 0 }
   - { file: 24-ci-release-packaging.md, status: not_started, percent: 0 }
   - { file: 25-devex-agent-config.md, status: in_progress, percent: 5 }

@@ -1,0 +1,183 @@
+// The engine cache's failure modes: a crash at every checkpoint step, a
+// corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
+// under test: never a wrong answer — the previous checkpoint, or a rebuild.
+#include "engine/cache/location.hpp"
+#include "engine/cache/ulix.hpp"
+#include "index_fixture.hpp"
+
+#include <stdexcept>
+
+namespace ulsp::test {
+namespace {
+
+using indexer::LoadReport;
+
+struct SimulatedCrash : std::runtime_error {
+    using std::runtime_error::runtime_error;
+};
+
+class CacheTest : public IndexFixture {
+protected:
+    /// Builds and checkpoints the fixture; returns its symbols listing.
+    std::string first_checkpoint() {
+        auto index = open();
+        const auto report = index->settle();
+        EXPECT_TRUE(index->checkpoint().has_value());
+        return symbols(*report.snapshot);
+    }
+};
+
+TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
+    const std::string before = first_checkpoint();
+    for (const std::string step : {"facts", "graph", "write", "write-half", "fsync", "rename"}) {
+        SCOPED_TRACE(step);
+        spit(repo() / "go/crash.go", "package main\n\nfunc crash_" + step.substr(0, 5) + "() {}\n");
+        {
+            auto o = options();
+            o.checkpoint_fault = [&](std::string_view at) {
+                if (at == step) {
+                    throw SimulatedCrash(step);
+                }
+            };
+            auto index = open(std::move(o));
+            index->settle();
+            EXPECT_THROW(index->checkpoint(), SimulatedCrash);
+            // The destructor retries the shutdown checkpoint, which crashes the
+            // same way (logged, not thrown): the disk still holds the old one.
+        }
+        fs::remove(repo() / "go/crash.go");
+        auto reopened = open();
+        reopened->load_answers();
+        EXPECT_EQ(reopened->load_report().source, LoadReport::Source::own);
+        EXPECT_TRUE(reopened->load_report().discarded.empty());
+        EXPECT_EQ(symbols(*reopened->snapshot()), before);
+        reopened->settle(); // the vanished crash.go is not in the old checkpoint either
+    }
+}
+
+TEST_F(CacheTest, ACrashAfterRenameKeepsTheNewCheckpoint) {
+    first_checkpoint();
+    spit(repo() / "go/kept.go", "package main\n\nfunc kept() {}\n");
+    {
+        auto o = options();
+        o.checkpoint_fault = [](std::string_view at) {
+            if (at == "cleanup") {
+                throw SimulatedCrash("cleanup");
+            }
+        };
+        auto index = open(std::move(o));
+        index->settle();
+        EXPECT_THROW(index->checkpoint(), SimulatedCrash);
+    }
+    auto reopened = open();
+    reopened->load_answers();
+    EXPECT_EQ(indexer::resolve_symbol(*reopened->snapshot(), "kept").size(), 1U);
+}
+
+TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
+    const std::string before = first_checkpoint();
+    auto bytes = slurp(cache() / cache::index_file);
+    bytes[bytes.size() / 2] = static_cast<char>(bytes[bytes.size() / 2] ^ 0x5a);
+    spit(cache() / cache::index_file, bytes);
+
+    auto index = open();
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::none);
+    EXPECT_NE(index->load_report().discarded.find("checksum"), std::string::npos)
+        << index->load_report().discarded;
+    EXPECT_EQ(index->snapshot()->symbol_count(), 0U); // never the corrupt answer
+    const auto report = index->settle();
+    EXPECT_EQ(symbols(*report.snapshot), before);
+}
+
+TEST_F(CacheTest, ATruncatedGraphFileIsRebuiltWhenGoingLive) {
+    const std::string before = first_checkpoint();
+    for (const auto& entry : fs::directory_iterator(cache())) {
+        if (entry.path().filename().string().starts_with("graph-")) {
+            spit(entry.path(), "truncated");
+        }
+    }
+    // Answers come from the checksummed read model: the graph is not read.
+    auto index = open();
+    index->load_answers();
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
+    EXPECT_EQ(symbols(*index->snapshot()), before);
+    // Integrating a change needs the graph: it is rejected and rebuilt from
+    // the records, never trusted.
+    spit(repo() / "go/later.go", "package main\n\nfunc later() {}\n");
+    const auto report = index->settle();
+    EXPECT_FALSE(report.apply.restored);
+    EXPECT_TRUE(report.apply.materialized);
+    ASSERT_FALSE(report.apply.problems.empty());
+    EXPECT_NE(report.apply.problems.front().find("graph"), std::string::npos);
+    EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "later").size(), 1U);
+    auto fresh = open(options(scratch_.path() / "fresh"));
+    EXPECT_EQ(edges(*report.snapshot), edges(*fresh->settle().snapshot));
+}
+
+TEST_F(CacheTest, ACheckpointOfAnotherRootIsNotUsed) {
+    first_checkpoint();
+    const fs::path other = scratch_.path() / "other";
+    copy_tree(repo(), other);
+    auto o = options();
+    indexer::WorkspaceIndex index(other, std::move(o));
+    EXPECT_EQ(index.load_report().source, LoadReport::Source::none);
+    EXPECT_NE(index.load_report().discarded.find("not of"), std::string::npos);
+}
+
+TEST_F(CacheTest, APluginVersionBumpReExtractsOnlyThatLanguage) {
+    first_checkpoint();
+    // The same languages, with Python's rules changed: its extractor version moves.
+    std::vector<analysis::parse::LanguageSpec> specs;
+    for (const auto& language : registry_->languages()) {
+        auto spec = language->spec();
+        if (language->id() == "python") {
+            spec.rules.facts_query += "\n; plugin 1.0.1\n"; // same meaning, new version
+        }
+        specs.push_back(std::move(spec));
+    }
+    const analysis::parse::LanguageRegistry bumped(std::move(specs));
+    auto o = options();
+    o.registry = &bumped;
+    auto index = open(std::move(o));
+    index->load_answers();
+    EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
+    EXPECT_EQ(index->load_report().invalidated_languages, std::vector<std::string>{"python"});
+    EXPECT_EQ(index->load_report().stale_files, 4U); // pkg/{__init__,store,service}, tests/
+    const auto report = index->settle();
+    EXPECT_EQ(report.parsed, 4U);
+    EXPECT_EQ(report.changed, 4U);
+    EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "open_store").size(), 1U);
+}
+
+TEST_F(CacheTest, TheCacheDirectoryIsPrivate) {
+    first_checkpoint();
+#if !defined(_WIN32)
+    const auto perms = fs::status(cache()).permissions();
+    EXPECT_EQ(perms & (fs::perms::group_all | fs::perms::others_all), fs::perms::none);
+#endif
+    EXPECT_TRUE(fs::exists(cache() / cache::index_file));
+    std::size_t graphs = 0;
+    for (const auto& entry : fs::directory_iterator(cache())) {
+        graphs += entry.path().filename().string().starts_with("graph-") ? 1U : 0U;
+    }
+    EXPECT_EQ(graphs, 1U); // older graph files are cleaned up
+}
+
+TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {
+    const TempDir dir;
+    const fs::path root = dir.path() / "ws";
+    fs::create_directories(root);
+    fs::create_directory_symlink(root, dir.path() / "link");
+    const cache::CacheEnv env{(dir.path() / "xdg").string(), "/home/someone", std::nullopt};
+    const auto a = cache::cache_dir_for(root, env);
+    EXPECT_EQ(a, cache::cache_dir_for(dir.path() / "link", env)); // one realpath, one cache
+    EXPECT_EQ(a.parent_path(), dir.path() / "xdg" / "ulsp");
+    EXPECT_EQ(a.filename().string().size(), 16U);
+    const cache::CacheEnv home_only{std::nullopt, "/home/someone", std::nullopt};
+    EXPECT_EQ(cache::cache_dir_for(root, home_only).parent_path(),
+              fs::path("/home/someone/.cache/ulsp"));
+    EXPECT_THROW(cache::cache_base({}), core::ConfigError);
+}
+
+} // namespace
+} // namespace ulsp::test

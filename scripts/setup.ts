@@ -6,11 +6,21 @@
 import { has, run, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
-import { clangFormatMismatch, installMissing, missingRequired, prereqs } from './lib/prereqs.ts';
+import {
+  clangFormatMismatch,
+  installMissing,
+  missingRequired,
+  PINNED_CLANG_FORMAT,
+  PINNED_CLANG_TIDY,
+  prereqs,
+  resolveClangFormat,
+} from './lib/prereqs.ts';
 
-const CLANG_FORMAT = process.env.CLANG_FORMAT || 'clang-format';
-const PREREQS = prereqs(CLANG_FORMAT);
 const shell = { has, run, runOrThrow };
+// The binary the format gate will run; when the box has none, the pinned one is missing.
+const CLANG_FORMAT =
+  (await resolveClangFormat(process.env.CLANG_FORMAT, shell)).bin ?? PINNED_CLANG_FORMAT;
+const PREREQS = prereqs(CLANG_FORMAT);
 
 const installed = await installMissing(await missingRequired(PREREQS, shell), shell);
 if (installed.length > 0) ok(`installed (apt, passwordless sudo): ${installed.join(' ')}`);
@@ -44,8 +54,9 @@ if (blocked) process.exit(1);
 step('Configuring the dev build tree (first run fetches pinned deps into the CPM cache)');
 await runOrThrow(['cmake', '--preset', 'dev'], REPO_ROOT);
 
-step('Linking compile_commands.json for clangd');
-await run(['ln', '-sf', 'build/dev/compile_commands.json', 'compile_commands.json'], REPO_ROOT);
-ok('compile_commands.json → build/dev/');
+ok(
+  'build/dev/compile_commands.json written — .clangd points clangd at it; ' +
+    `other tools take the directory: ${PINNED_CLANG_TIDY} -p build/dev <file>`,
+);
 
 ok('Setup complete. Next: bin/check   (full gate)   ·   bin/dev doctor   (environment)');

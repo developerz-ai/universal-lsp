@@ -1,0 +1,13 @@
+# Deny by default: the build context is only what docker/release.Dockerfile COPYs.
+# A new COPY source needs a line here, or the build fails on a missing path.
+*
+!CMakeLists.txt
+!CMakePresets.json
+!cmake/
+!third_party/
+!graph-lite/
+!engine/
+!analysis/
+!plugins/
+!daemon/
+!cli/

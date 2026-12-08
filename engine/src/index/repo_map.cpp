@@ -1,0 +1,143 @@
+// Personalised PageRank and file communities (slice 13 `map`).
+#include "engine/index/repo_map.hpp"
+
+#include <algorithm>
+#include <map>
+#include <numeric>
+
+namespace ulsp::indexer {
+namespace {
+
+using analysis::graph::EdgeKind;
+
+bool dependency(EdgeKind kind) noexcept {
+    return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
+}
+
+} // namespace
+
+std::vector<double> personalized_pagerank(const IndexSnapshot& snap,
+                                          const std::vector<std::uint32_t>& focus, int iterations) {
+    constexpr double damping = 0.85;
+    const QueryGraph& g = snap.graph();
+    const std::size_t n = g.size();
+    std::vector<double> restart(n, 0.0);
+    if (focus.empty()) {
+        std::fill(restart.begin(), restart.end(), n == 0 ? 0.0 : 1.0 / static_cast<double>(n));
+    } else {
+        for (const auto f : focus) {
+            restart[f] += 1.0 / static_cast<double>(focus.size());
+        }
+    }
+    std::vector<std::uint32_t> degree(n, 0);
+    for (std::uint32_t v = 0; v < n; ++v) {
+        for (const auto& e : g.out(v)) {
+            degree[v] += dependency(e.kind) ? 1U : 0U;
+        }
+    }
+    std::vector<double> rank = restart;
+    std::vector<double> next(n, 0.0);
+    for (int it = 0; it < iterations; ++it) {
+        double dangling = 0;
+        for (std::uint32_t v = 0; v < n; ++v) {
+            if (degree[v] == 0) {
+                dangling += rank[v];
+            }
+        }
+        for (std::uint32_t v = 0; v < n; ++v) {
+            next[v] = (1.0 - damping + damping * dangling) * restart[v];
+        }
+        for (std::uint32_t v = 0; v < n; ++v) {
+            if (degree[v] == 0) {
+                continue;
+            }
+            const double share = damping * rank[v] / static_cast<double>(degree[v]);
+            for (const auto& e : g.out(v)) {
+                if (dependency(e.kind)) {
+                    next[e.node] += share;
+                }
+            }
+        }
+        rank.swap(next);
+    }
+    return rank;
+}
+
+std::vector<std::uint32_t> fan_in(const IndexSnapshot& snap) {
+    const QueryGraph& g = snap.graph();
+    std::vector<std::uint32_t> out(g.size(), 0);
+    for (std::uint32_t v = 0; v < g.size(); ++v) {
+        for (const auto& e : g.in(v)) {
+            out[v] += dependency(e.kind) && e.node != v ? 1U : 0U;
+        }
+    }
+    return out;
+}
+
+std::vector<Community> file_communities(const IndexSnapshot& snap) {
+    const QueryGraph& g = snap.graph();
+    const std::size_t files = snap.files().size();
+    // File-to-file weights from every dependency edge between their nodes.
+    std::vector<std::map<std::uint32_t, std::uint32_t>> weight(files);
+    for (std::uint32_t v = 0; v < g.size(); ++v) {
+        const auto a = g.ref(v).file;
+        for (const auto& e : g.out(v)) {
+            const auto b = g.ref(e.node).file;
+            if (dependency(e.kind) && a != b) {
+                ++weight[a][b];
+                ++weight[b][a];
+            }
+        }
+    }
+    std::vector<std::uint32_t> label(files);
+    std::iota(label.begin(), label.end(), 0U);
+    constexpr int rounds = 10;
+    for (int round = 0; round < rounds; ++round) {
+        bool moved = false;
+        for (std::uint32_t f = 0; f < files; ++f) {
+            std::map<std::uint32_t, std::uint32_t> votes;
+            for (const auto& [other, w] : weight[f]) {
+                votes[label[other]] += w;
+            }
+            std::uint32_t best = label[f];
+            std::uint32_t best_votes = 0;
+            for (const auto& [l, v] : votes) { // map order: ties go to the smaller label
+                if (v > best_votes) {
+                    best = l;
+                    best_votes = v;
+                }
+            }
+            if (best != label[f]) {
+                label[f] = best;
+                moved = true;
+            }
+        }
+        if (!moved) {
+            break;
+        }
+    }
+    std::map<std::uint32_t, Community> by_label;
+    for (std::uint32_t f = 0; f < files; ++f) {
+        by_label[label[f]].files.push_back(f);
+    }
+    for (std::uint32_t f = 0; f < files; ++f) {
+        for (const auto& [other, w] : weight[f]) {
+            auto& c = by_label[label[f]];
+            (label[other] == label[f] ? c.internal_edges : c.external_edges) += w;
+        }
+    }
+    std::vector<Community> out;
+    for (auto& [l, c] : by_label) {
+        c.internal_edges /= 2;
+        std::sort(c.files.begin(), c.files.end(), [&](std::uint32_t a, std::uint32_t b) {
+            return snap.files()[a]->path < snap.files()[b]->path;
+        });
+        out.push_back(std::move(c));
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Community& a, const Community& b) {
+        return a.files.size() > b.files.size();
+    });
+    return out;
+}
+
+} // namespace ulsp::indexer

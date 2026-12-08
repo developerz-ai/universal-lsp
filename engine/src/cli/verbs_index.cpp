@@ -1,0 +1,193 @@
+// Index lifecycle verbs: init, sync, index --rebuild, index snapshot, settle,
+// status. Only init and sync write the in-repo marker (ADR 0014).
+#include "cli/verbs.hpp"
+#include "engine/cache/marker.hpp"
+#include "engine/cache/snapshot_export.hpp"
+#include "engine/version.h"
+
+#include <chrono>
+#include <system_error>
+
+namespace ulsp::cli {
+namespace {
+
+namespace fs = std::filesystem;
+using indexer::LoadReport;
+
+enum class Mode : std::uint8_t { init, sync, rebuild, settle };
+
+std::string_view source_name(LoadReport::Source source) {
+    switch (source) {
+    case LoadReport::Source::none:
+        return "none";
+    case LoadReport::Source::own:
+        return "own";
+    case LoadReport::Source::base:
+        return "base";
+    }
+    return "none";
+}
+
+Answer update(Session& s, Mode mode) {
+    const auto start = s.env().clock.now();
+    auto& index = s.open_for_update(mode == Mode::rebuild);
+    const auto report = index.settle();
+    const auto written = index.checkpoint();
+    const bool complete = index.complete();
+    const bool marker = (mode == Mode::init || mode == Mode::sync || mode == Mode::rebuild) &&
+                        !s.args().has("--no-marker");
+    if (marker) {
+        cache::write_marker(s.root(), {cache::marker_format, std::string(version_string()),
+                                       s.cache_dir().string(), index.epoch(), complete});
+    }
+    // init and rebuild report what the index holds, which needs its body; a
+    // no-op sync must stay cheap and never decodes it.
+    const bool counts = mode == Mode::init || mode == Mode::rebuild;
+    if (counts) {
+        index.load_answers();
+    }
+    const auto ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(s.env().clock.now() - start).count();
+    const auto snap_ptr = index.snapshot();
+    const auto& snap = *snap_ptr;
+    s.attach_index(snap, counts, counts);
+    auto& d = s.doc();
+    const auto& load = index.load_report();
+    d.set(s.data(), "changed", d.integer(static_cast<std::int64_t>(report.changed)));
+    d.set(s.data(), "parsed", d.integer(static_cast<std::int64_t>(report.parsed)));
+    d.set(s.data(), "reused", d.integer(static_cast<std::int64_t>(report.reused)));
+    d.set(s.data(), "loaded_from", d.string(source_name(load.source)));
+    d.set(s.data(), "discarded", d.string(load.discarded));
+    d.set(s.data(), "checkpoint_bytes", d.integer(static_cast<std::int64_t>(written.value_or(0))));
+    d.set(s.data(), "elapsed_ms", d.integer(ms));
+    d.set(s.data(), "complete", d.boolean(complete));
+    d.set(s.data(), "marker", d.boolean(marker));
+
+    Answer a;
+    a.exit = complete ? Exit::ok : Exit::verdict_false;
+    const std::string changed = "changed " + std::to_string(report.changed) + " files";
+    switch (mode) {
+    case Mode::sync:
+        a.summary = changed;
+        break;
+    case Mode::settle:
+        a.summary = "settled at epoch " + std::to_string(index.epoch()) + " (" + changed + ")";
+        break;
+    case Mode::init:
+    case Mode::rebuild:
+        a.summary = "indexed " + std::to_string(snap.files().size()) + " files, " +
+                    std::to_string(snap.symbol_count()) + " symbols in " + std::to_string(ms) +
+                    " ms (" + changed + ")";
+        break;
+    }
+    if (!complete) {
+        a.summary += "; incomplete: some files were superseded mid-index";
+        a.next.emplace_back("ulsp sync " + s.root().string());
+    }
+    return a;
+}
+
+Answer snapshot(Session& s) {
+    if (s.args().positional.size() != 2) {
+        throw VerbFailure(Exit::usage, "`index snapshot` takes one directory",
+                          "run `ulsp index snapshot <dir>`");
+    }
+    fs::path to = s.args().positional[1];
+    if (to.is_relative()) {
+        to = s.env().cwd / to;
+    }
+    std::error_code ec;
+    if (!fs::exists(s.cache_dir() / cache::index_file, ec)) {
+        throw VerbFailure(Exit::unusable, "no index for " + s.root().string(),
+                          "run `ulsp init " + s.root().string() + "`");
+    }
+    std::unique_ptr<cache::OverlayBase> base;
+    indexer::FactsLookup lookup;
+    try {
+        if (const auto meta = cache::read_meta(s.cache_dir()); !meta.base_dir.empty()) {
+            base = cache::OverlayBase::open(meta.base_dir);
+            lookup = base->lookup();
+        }
+        const auto result = cache::export_snapshot(s.cache_dir(), to, lookup);
+        auto& d = s.doc();
+        d.set(s.data(), "dir", d.string(to.string()));
+        d.set(s.data(), "epoch", d.integer(static_cast<std::int64_t>(result.meta.epoch)));
+        d.set(s.data(), "sequence", d.integer(static_cast<std::int64_t>(result.meta.sequence)));
+        d.set(s.data(), "linked", d.boolean(result.linked));
+        Answer a;
+        a.summary = "snapshot of epoch " + std::to_string(result.meta.epoch) + " at " +
+                    to.string() + (result.linked ? " (hardlinked)" : " (copied)");
+        a.next.push_back("ulsp sync <checkout> --base " + to.string());
+        return a;
+    } catch (const cache::CacheRejected& e) {
+        throw VerbFailure(Exit::unusable, e.problem(), "run `ulsp init " + s.root().string() + "`");
+    }
+}
+
+} // namespace
+
+Answer verb_init(Session& s) {
+    return update(s, Mode::init);
+}
+
+Answer verb_sync(Session& s) {
+    return update(s, Mode::sync);
+}
+
+Answer verb_settle(Session& s) {
+    return update(s, Mode::settle);
+}
+
+Answer verb_index(Session& s) {
+    if (!s.args().positional.empty() && s.args().positional[0] == "snapshot") {
+        return snapshot(s);
+    }
+    if (!s.args().has("--rebuild")) {
+        throw VerbFailure(Exit::usage, "`index` needs --rebuild or `snapshot <dir>`",
+                          "run `ulsp index --rebuild` (a full rebuild is never implied)");
+    }
+    return update(s, Mode::rebuild);
+}
+
+Answer verb_status(Session& s) {
+    const auto marker = cache::read_marker(s.root());
+    auto& d = s.doc();
+    const auto m = d.object();
+    d.set(m, "path", d.string(cache::marker_path(s.root()).string()));
+    d.set(m, "present", d.boolean(marker.marker.has_value()));
+    d.set(m, "complete", d.boolean(cache::usable(marker)));
+    if (marker.marker) {
+        d.set(m, "engine_version", d.string(marker.marker->engine_version));
+        d.set(m, "epoch", d.integer(static_cast<std::int64_t>(marker.marker->epoch)));
+    } else {
+        d.set(m, "problem", d.string(marker.problem));
+    }
+    d.set(s.data(), "marker", m);
+
+    auto& index = s.open_for_query();
+    const auto snap = index.snapshot();
+    s.attach_index(*snap, true, true);
+    const std::size_t pending = snap->status().pending.size();
+    const bool fresh = pending == 0;
+    Answer a;
+    a.summary = std::string("index ") + (fresh ? "fresh" : "stale") + ": " +
+                std::to_string(snap->files().size()) + " files, " +
+                std::to_string(snap->symbol_count()) + " symbols, epoch " +
+                std::to_string(snap->status().epoch) + ", " + std::to_string(pending) + " pending";
+    a.text = a.summary + "\ncache:  " + s.cache_dir().string() + "\nmarker: " +
+             (marker.marker ? cache::marker_path(s.root()).string() +
+                                  (cache::usable(marker) ? " (complete)" : " (incomplete)")
+                            : marker.problem) +
+             "\n";
+    if (!fresh) {
+        a.next.push_back("ulsp sync " + s.root().string());
+    }
+    if (!cache::usable(marker)) {
+        a.next.push_back("ulsp init " + s.root().string());
+    }
+    const bool strict = s.args().has("--strict");
+    a.exit = strict && (!fresh || !cache::usable(marker)) ? Exit::verdict_false : Exit::ok;
+    return a;
+}
+
+} // namespace ulsp::cli

@@ -1,0 +1,205 @@
+// CLI smoke: runs the built `ulsp serve --<protocol> --no-daemon` with a
+// scripted stdin, then checks the answers and that the process ended by itself
+// (stdin EOF for MCP, `exit` for LSP) with exit code 0. The test launches our
+// own binary and nothing else — no cmake, no shell — so it runs in the
+// toolchain-free sandbox (`bin/qa sandbox`).
+#include "../core/temp_dir.hpp"
+
+#include <fcntl.h>
+#include <gtest/gtest.h>
+#include <poll.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <chrono>
+#include <csignal>
+#include <cstring>
+#include <filesystem>
+#include <string>
+#include <system_error>
+#include <vector>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+struct Outcome {
+    std::string out;
+    std::string err;
+    int exit_code = -1;
+    bool timed_out = false;
+};
+
+/// Owns both ends of a pipe; closes what is still open.
+struct Pipe {
+    int fd[2]{-1, -1};
+
+    Pipe() {
+        if (::pipe2(fd, O_CLOEXEC) != 0) {
+            throw std::system_error(errno, std::system_category(), "pipe2");
+        }
+    }
+
+    ~Pipe() {
+        close_end(0);
+        close_end(1);
+    }
+
+    Pipe(const Pipe&) = delete;
+    Pipe& operator=(const Pipe&) = delete;
+    Pipe(Pipe&&) = delete;
+    Pipe& operator=(Pipe&&) = delete;
+
+    void close_end(int end) {
+        if (fd[end] >= 0) {
+            ::close(fd[end]);
+            fd[end] = -1;
+        }
+    }
+};
+
+/// Runs `argv` in `cwd` with `env_extra` added, feeding `input`; kills it
+/// after `timeout`. Only async-signal-safe calls between fork and exec.
+Outcome spawn(const std::vector<std::string>& argv, const fs::path& cwd,
+              const std::vector<std::string>& env_extra, const std::string& input,
+              std::chrono::seconds timeout) {
+    std::vector<std::string> env_strings(env_extra);
+    for (char** e = environ; *e != nullptr; ++e) {
+        env_strings.emplace_back(*e);
+    }
+    std::vector<char*> envp;
+    for (auto& s : env_strings) {
+        envp.push_back(s.data());
+    }
+    envp.push_back(nullptr);
+    std::vector<std::string> args(argv);
+    std::vector<char*> argp;
+    for (auto& s : args) {
+        argp.push_back(s.data());
+    }
+    argp.push_back(nullptr);
+    const std::string dir = cwd.string();
+
+    Pipe in;
+    Pipe out;
+    Pipe err;
+    const pid_t pid = ::fork();
+    if (pid < 0) {
+        throw std::system_error(errno, std::system_category(), "fork");
+    }
+    if (pid == 0) {
+        if (::chdir(dir.c_str()) != 0 || ::dup2(in.fd[0], STDIN_FILENO) < 0 ||
+            ::dup2(out.fd[1], STDOUT_FILENO) < 0 || ::dup2(err.fd[1], STDERR_FILENO) < 0) {
+            ::_exit(127);
+        }
+        ::execve(argp[0], argp.data(), envp.data());
+        ::_exit(127);
+    }
+    in.close_end(0);
+    out.close_end(1);
+    err.close_end(1);
+    // The scripts are a few hundred bytes: far below the pipe buffer, so the
+    // write cannot block on a child that is not reading yet.
+    EXPECT_EQ(::write(in.fd[1], input.data(), input.size()), static_cast<ssize_t>(input.size()));
+    in.close_end(1); // EOF
+
+    Outcome result;
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    std::vector<char> buffer(4096);
+    while (out.fd[0] >= 0 || err.fd[0] >= 0) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        if (left.count() <= 0) {
+            result.timed_out = true;
+            ::kill(pid, SIGKILL);
+            break;
+        }
+        pollfd fds[2]{{out.fd[0], POLLIN, 0}, {err.fd[0], POLLIN, 0}};
+        if (::poll(fds, 2, static_cast<int>(left.count())) < 0 && errno != EINTR) {
+            throw std::system_error(errno, std::system_category(), "poll");
+        }
+        for (int i = 0; i < 2; ++i) {
+            if ((fds[i].revents & (POLLIN | POLLHUP | POLLERR)) == 0) {
+                continue;
+            }
+            Pipe& pipe = i == 0 ? out : err;
+            const ssize_t n = ::read(pipe.fd[0], buffer.data(), buffer.size());
+            if (n <= 0) {
+                pipe.close_end(0);
+            } else {
+                (i == 0 ? result.out : result.err)
+                    .append(buffer.data(), static_cast<std::size_t>(n));
+            }
+        }
+    }
+    int status = 0;
+    while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    result.exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
+    return result;
+}
+
+std::string lsp_frame(const std::string& body) {
+    return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+}
+
+/// `ulsp serve --<protocol> --no-daemon` in a scratch directory; the MCP
+/// server looks for an index (and writes its log) under the cache home,
+/// never the user's.
+Outcome serve(const std::string& protocol, const std::string& input) {
+    const ulsp::test::TempDir dir;
+    fs::create_directory(dir.path() / "cwd");
+    return spawn({ULSP_BINARY, "serve", "--" + protocol, "--no-daemon"}, dir.path() / "cwd",
+                 {"XDG_CACHE_HOME=" + (dir.path() / "xdg").string()}, input,
+                 std::chrono::seconds(30));
+}
+
+void expect_contains(const Outcome& r, const std::string& needle) {
+    EXPECT_NE(r.out.find(needle), std::string::npos)
+        << "stdout lacks " << needle << "\n--- stdout\n"
+        << r.out << "\n--- stderr\n"
+        << r.err;
+}
+
+TEST(ServeSmoke, McpAnswersAndExitsOnEof) {
+    const Outcome r = serve(
+        "mcp",
+        R"j({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}})j"
+        "\n"
+        R"j({"jsonrpc":"2.0","method":"notifications/initialized"})j"
+        "\n"
+        R"j({"jsonrpc":"2.0","id":2,"method":"tools/list"})j"
+        "\n"
+        R"j({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"status","arguments":{}}})j"
+        "\n");
+    ASSERT_FALSE(r.timed_out) << r.err;
+    ASSERT_EQ(r.exit_code, 0) << r.out << "\n--- stderr\n" << r.err;
+    expect_contains(r, R"j({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18")j");
+    expect_contains(r, R"j("serverInfo":{"name":"ulsp")j");
+    expect_contains(r, R"j("id":2,"result":{"tools":[{"name":"explore")j");
+    expect_contains(r, R"j({"name":"status",)j");
+    // No index in this directory: status names the fix (dz contract #3).
+    expect_contains(
+        r,
+        R"j("id":3,"result":{"content":[{"type":"text","text":"config error at ulsp index: no index for)j");
+    expect_contains(r, "ulsp init");
+    EXPECT_EQ(std::ranges::count(r.out, '\n'), 3) << r.out;
+}
+
+TEST(ServeSmoke, LspNegotiatesAndExitsOnExit) {
+    const Outcome r = serve(
+        "lsp",
+        lsp_frame(
+            R"j({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"capabilities":{"general":{"positionEncodings":["utf-16","utf-8"]}}}})j") +
+            lsp_frame(R"j({"jsonrpc":"2.0","method":"initialized","params":{}})j") +
+            lsp_frame(R"j({"jsonrpc":"2.0","id":2,"method":"shutdown"})j") +
+            lsp_frame(R"j({"jsonrpc":"2.0","method":"exit"})j"));
+    ASSERT_FALSE(r.timed_out) << r.err;
+    ASSERT_EQ(r.exit_code, 0) << r.out << "\n--- stderr\n" << r.err;
+    expect_contains(r, R"j("positionEncoding":"utf-8")j");
+    expect_contains(r, R"j({"jsonrpc":"2.0","id":2,"result":null})j");
+}
+
+} // namespace

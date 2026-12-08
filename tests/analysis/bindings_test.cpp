@@ -1,0 +1,138 @@
+// Lexical type bindings and head modifiers must degrade to unknown, never to a
+// wrong answer (spec §6.1, ADR 0010): a call's name, a constant, a keyword or
+// the tail of a member chain is not a type, and a keyword inside a body is not
+// a modifier of the declaration around it.
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+namespace {
+
+using namespace ulsp::analysis;
+using test::extract;
+using test::find_def;
+
+/// Every binding of `text` as "name: type", in extraction order.
+std::vector<std::string> binds(std::string_view language, std::string_view text) {
+    const auto f = extract(language, text);
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < f.bindings.size(); ++i) {
+        out.push_back(std::string(f.str(f.bindings.name[i])) + ": " +
+                      std::string(f.str(f.bindings.type[i])));
+    }
+    return out;
+}
+
+bool has(const std::vector<std::string>& v, std::string_view line) {
+    return std::ranges::find(v, line) != v.end();
+}
+
+using Lines = std::vector<std::string>;
+
+TEST(Bindings, GoCallsOnPackagesAreNotTypes) {
+    EXPECT_EQ(binds("go", "package p\nfunc port() string {\n\tp := os.Getenv(\"PORT\")\n"
+                          "\tname := strings.ToUpper(p)\n\tr := gin.Default()\n"
+                          "\t_ = port()\n\treturn name\n}\n"),
+              Lines{});
+}
+
+TEST(Bindings, GoCompositeLiteralsAreConstructions) {
+    const auto b = binds("go", "package p\ntype server struct{}\ntype Circle struct{}\n"
+                               "func f() {\n\tc := &Circle{}\n\ts := server{}\n}\n");
+    EXPECT_TRUE(has(b, "c: Circle"));
+    EXPECT_TRUE(has(b, "s: server"));
+    EXPECT_EQ(b.size(), 2U) << ::testing::PrintToString(b);
+}
+
+TEST(Bindings, PythonOnlyBindsCapitalizedConstructorCalls) {
+    EXPECT_EQ(binds("python", "def load(path):\n    data = os.path.join(path)\n"
+                              "    shapes = load(data)\n    MAX = LIMIT()\n"
+                              "    region = os.environ.Get()\n    return shapes\n"),
+              Lines{});
+    EXPECT_EQ(binds("python", "router = APIRouter()\n"), Lines{"router: APIRouter"});
+}
+
+TEST(Bindings, AnAnnotationIsNotTheAssignedName) {
+    const auto b = binds("python", "def f():\n    x: Base = Derived()\n");
+    EXPECT_FALSE(has(b, "Base: Derived")) << ::testing::PrintToString(b);
+    EXPECT_TRUE(has(b, "x: Base"));
+}
+
+TEST(Bindings, RubyConstantsAndMethodCallsAreNotTypes) {
+    EXPECT_EQ(binds("ruby", "def f\n  api_key = ENV[\"API_KEY\"]\n"
+                            "  region = ENV.fetch(\"REGION\", \"us\")\n  name = full_name\nend\n"),
+              Lines{});
+    EXPECT_TRUE(has(binds("ruby", "def f\n  u = User.new\n  u.save\nend\n"), "u: User"));
+    EXPECT_TRUE(has(binds("ruby", "def f\n  c = Shapes::Circle.new\nend\n"), "c: Circle"));
+}
+
+TEST(Bindings, JavaScriptBindsNewOnly) {
+    EXPECT_EQ(binds("javascript", "let total = helper(1);\nconst app = express();\n"), Lines{});
+    EXPECT_TRUE(has(binds("javascript", "const s = new Store();\n"), "s: Store"));
+}
+
+TEST(Bindings, TypeScriptMemberChainsAreNotTypes) {
+    EXPECT_EQ(binds("typescript", "async function f() {\n"
+                                  "  const rows = await db.select().from(users);\n"
+                                  "  const xs = Array.from(rows);\n}\n"),
+              Lines{});
+    EXPECT_TRUE(has(binds("typescript", "const c = new Circle(1);\n"), "c: Circle"));
+}
+
+TEST(Bindings, RustPathsMacrosVariantsAndKeywordsAreNotTypes) {
+    EXPECT_EQ(binds("rust", "fn main() {\n    let port = env::var(\"PORT\");\n"
+                            "    let build = env!(\"BUILD\");\n    let _ = router();\n"
+                            "    let o = Some(1);\n    let total = map.values().sum();\n"
+                            "    let x = match o { _ => 1 };\n"
+                            "    let h = std::collections::HashMap::new();\n}\n"),
+              Lines{});
+    const auto b = binds("rust", "fn main() {\n    let mut m = HashMap::new();\n"
+                                 "    let p = Point { x: 1 };\n}\n");
+    EXPECT_TRUE(has(b, "m: HashMap"));
+    EXPECT_TRUE(has(b, "p: Point"));
+}
+
+TEST(Bindings, LuaRequireIsNotAType) {
+    EXPECT_EQ(binds("lua", "local json = require(\"json\")\nlocal n = helper()\n"), Lines{});
+    EXPECT_TRUE(has(binds("lua", "local s = Store.new()\n"), "s: Store"));
+}
+
+TEST(Bindings, CFunctionResultsAreNotTypes) {
+    const auto b = binds("c", "typedef struct config { const char* host; } config;\n"
+                              "config load(void) {\n    config c;\n"
+                              "    c.host = getenv(\"HOST\");\n    return c;\n}\n"
+                              "int main(void) {\n    config c = load();\n    return 0;\n}\n");
+    EXPECT_FALSE(has(b, "host: getenv")) << ::testing::PrintToString(b);
+    EXPECT_FALSE(has(b, "c: load")) << ::testing::PrintToString(b);
+    EXPECT_TRUE(has(b, "c: config"));
+}
+
+TEST(Bindings, JavaCallsOnClassesAreNotTypes) {
+    const auto b = binds("java", "class A {\n  void f() {\n"
+                                 "    String region = System.getenv(\"R\");\n"
+                                 "    Foo foo = new Foo();\n  }\n}\n");
+    EXPECT_FALSE(has(b, "region: getenv")) << ::testing::PrintToString(b);
+    EXPECT_TRUE(has(b, "region: String"));
+    EXPECT_TRUE(has(b, "foo: Foo"));
+}
+
+TEST(HeadModifiers, KeywordsInsideABodyDoNotModifyTheDeclaration) {
+    const auto f = extract("c", "typedef struct { const char* host; static int n; } config;\n"
+                                "static const int limit = 3;\n");
+    const auto config = find_def(f, "config");
+    ASSERT_NE(config, extract::kNone);
+    EXPECT_EQ(f.defs.modifiers[config], 0U);
+}
+
+TEST(HeadModifiers, TheDeclarationsOwnSpecifiersStillCount) {
+    const auto f = extract("c", "static int add(const int a) { return a; }\n");
+    const auto add = find_def(f, "add");
+    ASSERT_NE(add, extract::kNone);
+    EXPECT_EQ(f.defs.modifiers[add], extract::modifier::static_);
+}
+
+} // namespace

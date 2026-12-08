@@ -1,0 +1,11 @@
+ignored a.log
+ignored deep/er/b.log
+kept important.log
+kept deep/important.log
+ignored #hash.txt
+ignored !bang.txt
+ignored secret
+ignored nested/secret/
+ignored nested/secret/inner.c
+kept secretive
+kept src/main.c

@@ -1,0 +1,61 @@
+## outline
+L5 router
+L6 DATABASE_URL
+L7 DEBUG
+L10 class User
+L15 def display
+L20 async def show_user
+L24 def load
+L28 def _private_helper
+L32 urlpatterns
+L35 class TestViews
+L36 def test_show_user
+
+## facts
+language python
+def constant router @5:1-5:21 name@5:1-5:7 sig="router = APIRouter()"
+def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 sig="DATABASE_URL = os.environ[\"DATABASE_URL\"]"
+def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\", \"0\") == \"1\""
+def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
+  def method User.display @15:5-16:25 name@15:9-15:16 sig="def display(self):"
+def function show_user @20:1-21:25 name@20:11-20:20 mods=async sig="async def show_user(user_id: int) -> User:"
+def function load @24:1-25:18 name@24:5-24:9 sig="def load(user_id):"
+def function _private_helper @28:1-29:29 name@28:5-28:20 vis=private sig="def _private_helper():"
+def constant urlpatterns @32:1-32:51 name@32:1-32:12 sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
+def class TestViews @35:1-37:28 name@35:7-35:16 sig="class TestViews:"
+  def method TestViews.test_show_user @36:5-37:28 name@36:9-36:23 sig="def test_show_user(self):"
+ref import os @1:8-1:10
+ref import APIRouter @2:21-2:30
+ref import ModelBase @3:29-3:38
+ref call APIRouter @5:10-5:19 in=router
+ref call get @7:20-7:23 in=DEBUG recv=environ
+ref inherit ModelBase @10:12-10:21 in=User
+ref write __tablename__ @13:5-13:18 in=User
+ref decorate get @19:9-19:12 recv=@router
+ref type int @20:30-20:33 in=show_user
+ref type User @20:38-20:42 in=show_user
+ref call load @21:12-21:16 in=show_user
+ref call User @25:12-25:16 in=load
+ref call getenv @29:15-29:21 in=_private_helper recv=os
+ref call path @32:16-32:20 in=urlpatterns
+ref call show_user @37:16-37:25 in=TestViews.test_show_user
+bind router: APIRouter
+bind user_id: int in=show_user
+import "os" @1:1-1:10 names=os
+import "fastapi" @2:1-2:30 names=APIRouter
+import ".models" @3:1-3:38 names=ModelBase
+test suite "TestViews" @35:1-37:28 def=TestViews
+test test "test_show_user" @36:5-37:28 def=TestViews.test_show_user
+literal env_var "DATABASE_URL" @6:27-6:41
+literal env_var "DEBUG" @7:24-7:31
+literal sql_table "users" @13:21-13:28
+literal route "/users/{user_id}" @19:13-19:31
+literal env_var "HOME" @29:22-29:28
+literal route "users/<int:id>/" @32:21-32:38
+
+## edges
+views.py:TestViews.test_show_user -calls[resolved]-> views.py:show_user
+views.py:TestViews.test_show_user -tests[synthesized]-> views.py:show_user
+views.py:load -calls[resolved]-> views.py:User
+views.py:show_user -calls[resolved]-> views.py:load
+views.py:show_user -references[resolved]-> views.py:User

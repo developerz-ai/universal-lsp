@@ -1,0 +1,9 @@
+ignored a.tmp
+kept lib/a.tmp
+ignored lib/deep/a.tmp
+ignored lib/deep/deeper/a.tmp
+kept x.gen
+ignored data/
+kept app/data/
+kept app/data/file.c
+ignored lib/data/

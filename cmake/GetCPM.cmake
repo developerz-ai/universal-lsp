@@ -25,7 +25,19 @@ if(NOT CPM_SOURCE_CACHE)
             "(environment or -DCPM_SOURCE_CACHE=<dir>) to a writable directory.")
     endif()
     file(TO_CMAKE_PATH "${_cache}" _cache)
-    # Absolute, with a leading ~ expanded: CI sets CPM_SOURCE_CACHE=~/.cache/CPM.
+    # A leading ~ expanded explicitly: CI sets CPM_SOURCE_CACHE=~/.cache/CPM, and a
+    # Windows cmd shell has no HOME. Same home directory actions/cache expands to.
+    if(_cache MATCHES "^~(/|$)")
+        if(WIN32 AND DEFINED ENV{USERPROFILE})
+            file(TO_CMAKE_PATH "$ENV{USERPROFILE}" _home)
+        elseif(DEFINED ENV{HOME})
+            set(_home "$ENV{HOME}")
+        else()
+            message(FATAL_ERROR "CPM_SOURCE_CACHE=${_cache} starts with ~ but no home "
+                "directory is set: give an absolute path.")
+        endif()
+        string(REGEX REPLACE "^~" "${_home}" _cache "${_cache}")
+    endif()
     get_filename_component(_cache "${_cache}" ABSOLUTE)
     set(CPM_SOURCE_CACHE "${_cache}" CACHE PATH "Shared download cache for third-party archives")
 endif()

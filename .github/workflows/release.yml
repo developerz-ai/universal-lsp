@@ -5,21 +5,31 @@ on:
     tags:
       # Engine releases: v0.1.0. graph-lite is versioned independently and tagged
       # graph-lite-v0.1.0, so an embedder tracking the library is never forced to
-      # reason about engine version numbers.
+      # reason about engine version numbers. Each tag kind releases only its own
+      # product.
       - 'v*'
       - 'graph-lite-v*'
 
+# Nothing is granted here. Each job below asks for exactly what it does:
+# `id-token` only where something is signed, `contents: write` only where the
+# release is created. scripts/release-parity.test.ts pins that shape.
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 env:
-  # Same dependency cache as ci.yml (read-only here): third-party archives are
-  # fetched at configure time, pinned by sha256 in third_party/manifest.json.
+  # Same dependency cache as ci.yml, restored and never saved here: third-party
+  # archives are fetched at configure time, pinned by sha256 in
+  # third_party/manifest.json (cmake/ThirdParty.cmake).
   CPM_SOURCE_CACHE: ~/.cache/CPM
+
+# RUNNERS: ubuntu-latest for everything except the builds that need the target's
+# own OS or CPU. A release runs on a tag only, so the macOS and Windows minutes
+# are paid per release, never per PR. The label set is pinned by
+# scripts/release-parity.test.ts; docs/engine/releasing.md is the runbook.
 
 jobs:
   verify:
@@ -30,12 +40,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: .bun-version
       - run: bun install --frozen-lockfile
+      # First, because it is the cheapest way to be wrong: a tag that does not
+      # name the version in the tree can never become a correct release.
+      - name: Tag matches the engine version
+        if: startsWith(github.ref_name, 'v')
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
+      # clang-format-18, by name: the major scripts/format.ts pins and probes for
+      # first. The bare `clang-format` package is whatever the runner image ships.
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format
+        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-format-18
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
@@ -43,78 +62,442 @@ jobs:
       # A tag is not exempt from the gate. Releasing an untested tree is how a
       # broken release becomes permanent — the tag is immutable, the mistake is not.
       - name: Full gate
+        env:
+          CLANG_FORMAT: clang-format-18
         run: bin/check
 
-  package:
-    name: Package ${{ matrix.artifact }}
+  # linux-x64 and linux-arm64: musl, fully static, built by the same Dockerfile
+  # that produces the GHCR image — the tarball and the image carry the same build.
+  # Each architecture builds on its own CPU; emulating the compiler is ~10x slower.
+  linux:
+    name: Build ${{ matrix.target }}
     needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         include:
-          - artifact: universal-lsp
-            preset: release
-          - artifact: graph-lite
-            preset: standalone
+          - target: linux-x64
+            runner: ubuntu-latest
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the static binary
+        run: docker buildx build -f docker/release.Dockerfile --target artifact --output type=local,dest=out .
+      - name: Binary matches the tag
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/version-check.ts --tag "$REF_NAME" --binary out/ulsp
+      - name: Package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bun run scripts/release/package.ts --target "$TARGET" --binary out/ulsp --debug out/ulsp.debug --licenses out/licenses --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # macOS and Windows build with the same `release-static` preset on hosted
+  # runners. A target that does not compile fails its own cell (fail-fast is
+  # off, so every target reports) and the release is not published: five targets
+  # or none.
+  native:
+    name: Build ${{ matrix.target }}
+    needs: verify
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-x64
+            runner: macos-15-intel
+          - target: windows-x64
+            runner: windows-2025
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          command -v ninja >/dev/null || brew install ninja
+          cmake --preset release-static
+          cmake --build --preset release-static
+          # Symbols into a .dSYM bundle, then strip. Stripping invalidates the
+          # linker's ad-hoc signature, and arm64 macOS refuses an unsigned binary.
+          mkdir out
+          cp build/release-static/ulsp out/ulsp
+          dsymutil build/release-static/ulsp -o out/ulsp.dSYM
+          strip out/ulsp
+          codesign --force --sign - out/ulsp
+          echo "BINARY=out/ulsp" >> "$GITHUB_ENV"
+          echo "DEBUG=out/ulsp.dSYM" >> "$GITHUB_ENV"
+
+      # clang, not cl: the build's warning and optimisation flags are GCC-style.
+      # vcvars64 puts the Windows SDK and the MSVC runtime libraries on the path.
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: cmd
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do set "VSROOT=%%i"
+          if not defined VSROOT (echo error: vswhere found no Visual Studio installation& exit /b 1)
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          cmake --preset release-static || exit /b 1
+          cmake --build --preset release-static || exit /b 1
+          echo BINARY=build/release-static/ulsp.exe>> "%GITHUB_ENV%"
+          echo DEBUG=build/release-static/ulsp.pdb>> "%GITHUB_ENV%"
+
+      - name: Binary matches the tag
+        shell: bash
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/version-check.ts --tag "$REF_NAME" --binary "$BINARY"
+      - name: Package
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: bun run scripts/release/package.ts --target "$TARGET" --binary "$BINARY" --debug "$DEBUG" --licenses build/release-static/licenses --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  # The library ships as sources plus its header, not as a binary: embedders
+  # compile it into their own build with their own flags. A prebuilt .a would
+  # be an ABI promise we are not making before 1.0.
+  graph-lite:
+    name: Package graph-lite
+    needs: verify
+    if: startsWith(github.ref_name, 'graph-lite-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - if: matrix.preset == 'release'
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ env.CPM_SOURCE_CACHE }}
-          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
-      - name: Build (release)
-        if: matrix.preset == 'release'
-        run: |
-          cmake --preset release
-          cmake --build --preset release
-      # The library ships as sources plus its header, not as a binary: embedders
-      # compile it into their own build with their own flags. A prebuilt .a would
-      # be an ABI promise we are not making before 1.0.
       - name: Build (graph-lite standalone)
-        if: matrix.preset == 'standalone'
         run: |
           cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release
           cmake --build build/graph-lite-standalone
       - name: Package
         env:
-          ARTIFACT: ${{ matrix.artifact }}
           REF_NAME: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          out="${ARTIFACT}-${REF_NAME}"
+          out="graph-lite-${REF_NAME#graph-lite-}"
           mkdir -p "dist/${out}"
-          if [ "$ARTIFACT" = "graph-lite" ]; then
-            cp -r graph-lite/include graph-lite/src graph-lite/CMakeLists.txt \
-                  graph-lite/CMakePresets.json graph-lite/LICENSE graph-lite/README.md \
-                  "dist/${out}/"
-          else
-            cp LICENSE README.md "dist/${out}/"
-            find build/release -maxdepth 1 -type f -executable -exec cp {} "dist/${out}/" \; || true
-          fi
+          cp -r graph-lite/include graph-lite/src graph-lite/CMakeLists.txt \
+                graph-lite/CMakePresets.json graph-lite/LICENSE graph-lite/README.md \
+                "dist/${out}/"
           tar -C dist -czf "dist/${out}.tar.gz" "${out}"
-          sha256sum "dist/${out}.tar.gz" > "dist/${out}.tar.gz.sha256"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.artifact }}
-          path: dist/*.tar.gz*
+          name: dist-graph-lite
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  sbom:
+    name: SBOM (CycloneDX)
+    needs: verify
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Generate from third_party/manifest.json
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/sbom.ts --version "${REF_NAME#v}" --out dist/ulsp.cdx.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-sbom
+          path: dist/ulsp.cdx.json
+          if-no-files-found: error
+
+  # winget's archive installer reads zip, never .tar.gz, and Scoop and PowerShell's
+  # Expand-Archive read zip with nothing extra installed. So Windows also ships
+  # ulsp-windows-x64.zip: the tarball's own tree repacked, the same binary bytes,
+  # made before `sign` so its line is in the signed SHA256SUMS like every asset.
+  windows-zip:
+    name: Zip windows-x64
+    needs: native
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-windows-x64
+          path: in
+      - name: Repack the tarball as a zip
+        run: |
+          set -euo pipefail
+          mkdir stage dist
+          tar -xzf in/ulsp-windows-x64.tar.gz -C stage
+          [ -s stage/ulsp-windows-x64/bin/ulsp.exe ] || { echo "::error::ulsp-windows-x64.tar.gz holds no bin/ulsp.exe"; exit 1; }
+          (cd stage && zip -r -X ../dist/ulsp-windows-x64.zip ulsp-windows-x64)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-windows-x64-zip
+          path: dist/ulsp-windows-x64.zip
+          if-no-files-found: error
+
+  # deb and rpm of the release binaries, made before `sign` so they are in
+  # SHA256SUMS. nfpm is a CI-side tool: a pinned release, its checksum checked
+  # here before it runs. packaging/nfpm/nfpm.yaml is the package definition.
+  linux-packages:
+    name: deb + rpm
+    needs: linux
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      NFPM_VERSION: 2.49.0
+      NFPM_SHA256: 2afaa5ffb5e3493402e31e7c67a5a1fb42133e3f66fc315ca0051934125561c7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: in
+          pattern: dist-linux-*
+          merge-multiple: true
+      - name: Install nfpm (pinned, checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSLo "$RUNNER_TEMP/nfpm.tar.gz" \
+            "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VERSION}/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "${NFPM_SHA256}  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/nfpm.tar.gz" -C "$RUNNER_TEMP" nfpm
+      - name: Package
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          export ULSP_VERSION="${REF_NAME#v}"
+          mkdir -p dist
+          for cell in x64:amd64:x86_64 arm64:arm64:aarch64; do
+            IFS=: read -r cpu deb_arch rpm_arch <<< "$cell"
+            target="linux-${cpu}"
+            stage="$RUNNER_TEMP/${target}"
+            mkdir -p "$stage"
+            tar -xzf "in/ulsp-${target}.tar.gz" -C "$stage" --strip-components=2 "ulsp-${target}/bin/ulsp"
+            for packager in deb rpm; do
+              case "$packager" in
+                deb) file="ulsp_${ULSP_VERSION}_${deb_arch}.deb" ;;
+                rpm) file="ulsp-${ULSP_VERSION}-1.${rpm_arch}.rpm" ;;
+              esac
+              (cd "$stage" && ULSP_ARCH="$deb_arch" "$RUNNER_TEMP/nfpm" package \
+                --config "$GITHUB_WORKSPACE/packaging/nfpm/nfpm.yaml" \
+                --packager "$packager" --target "$GITHUB_WORKSPACE/dist/$file")
+            done
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-linux-packages
+          path: |
+            dist/*.deb
+            dist/*.rpm
+          if-no-files-found: error
+
+  # The install scripts are release assets (`releases/latest/download/install.sh`),
+  # so they go through `sign` like the binaries: a user can check the script
+  # they pipe into a shell against the signed SHA256SUMS.
+  installers:
+    name: Install scripts
+    needs: verify
+    if: startsWith(github.ref_name, 'v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-installers
+          path: |
+            scripts/install/install.sh
+            scripts/install/install.ps1
+          if-no-files-found: error
+
+  # Holds an OIDC token, so it checks out no code, runs no script from the tree
+  # and restores no cache: its inputs are the artifacts the jobs above uploaded in
+  # this run, and nothing else can reach the signing identity. The minisign key
+  # (ULSP_MINISIGN_KEY) signs SHA256SUMS for `ulsp self-update` (ADR 0016); a
+  # release without that signature is not made.
+  sign:
+    name: Checksums, signature, provenance
+    needs: [verify, linux, native, graph-lite, sbom, windows-zip, linux-packages, installers]
+    # Skipped needs are expected (each tag kind skips the other's jobs); a failed
+    # or cancelled one stops the release, and the gate must have passed itself.
+    if: ${{ !failure() && !cancelled() && needs.verify.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - name: Every target is present
+        if: startsWith(github.ref_name, 'v')
+        working-directory: dist
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          for target in linux-x64 linux-arm64 darwin-arm64 darwin-x64 windows-x64; do
+            for file in "ulsp-${target}.tar.gz" "ulsp-${target}-debug.tar.gz"; do
+              [ -s "$file" ] || { echo "::error::$file is missing: a release ships every target or none"; exit 1; }
+            done
+          done
+          version="${REF_NAME#v}"
+          for file in ulsp.cdx.json ulsp-windows-x64.zip install.sh install.ps1 \
+                      "ulsp_${version}_amd64.deb" "ulsp_${version}_arm64.deb" \
+                      "ulsp-${version}-1.x86_64.rpm" "ulsp-${version}-1.aarch64.rpm"; do
+            [ -s "$file" ] || { echo "::error::$file is missing: a release ships every channel's asset or none"; exit 1; }
+          done
+      - name: SHA256SUMS
+        working-directory: dist
+        run: |
+          set -euo pipefail
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS SHA256SUMS
+          cat SHA256SUMS
+      - name: Install minisign
+        run: sudo apt-get update && sudo apt-get install -y minisign
+      # The key `ulsp self-update` trusts (packaging/minisign.pub, compiled into the
+      # binary). The secret is the unencrypted secret-key file `minisign -G -W`
+      # writes; it lives on disk 0600 for one command. Verifying with the public
+      # key afterwards proves the secret and the shipped key are one pair: a
+      # mismatch here would ship a release no installed binary can update to.
+      - name: Sign SHA256SUMS with the release key (minisign)
+        working-directory: dist
+        env:
+          ULSP_MINISIGN_KEY: ${{ secrets.ULSP_MINISIGN_KEY }}
+          MINISIGN_PUBKEY: RWTT4h6T+2/P1umIsP0FYzdNHNibCOjOfTdOhGl4h0Kx9SFWLoQavYdB
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ULSP_MINISIGN_KEY" ]; then
+            echo "::error::the ULSP_MINISIGN_KEY secret is not set: add the contents of the release minisign secret key (minisign -G -W) as a repository secret. A release is never published unsigned."
+            exit 1
+          fi
+          key="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$ULSP_MINISIGN_KEY" > "$key")
+          minisign -S -s "$key" -m SHA256SUMS -x SHA256SUMS.minisig -t "ulsp ${REF_NAME} SHA256SUMS" < /dev/null
+          minisign -V -P "$MINISIGN_PUBKEY" -m SHA256SUMS -x SHA256SUMS.minisig
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # Keyless: the certificate names this workflow at this tag, and the signature
+      # is logged publicly. There is no key to store, rotate or leak.
+      - name: Sign SHA256SUMS
+        working-directory: dist
+        run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: dist/SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-signed
+          path: |
+            dist/SHA256SUMS
+            dist/SHA256SUMS.minisig
+            dist/SHA256SUMS.sigstore.json
+          if-no-files-found: error
+
+  # Homebrew, Scoop and winget manifests, rendered from the signed SHA256SUMS
+  # (scripts/release/manifests.ts over packaging/*/ templates) and attached to the
+  # release by `publish`. The homebrew job below pushes the formula to the tap.
+  manifests:
+    name: Package-manager manifests
+    needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref_name, 'v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-signed
+          path: signed
+      - name: Render
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/manifests.ts --version "${REF_NAME#v}" --sums signed/SHA256SUMS --out manifests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-manifests
+          path: manifests/
           if-no-files-found: error
 
   publish:
     name: Publish the release
-    needs: package
+    needs: [sign, manifests]
+    # graph-lite tags skip `manifests`; an engine release without them is not made.
+    if: ${{ !cancelled() && needs.sign.result == 'success' && (needs.manifests.result == 'success' || startsWith(github.ref_name, 'graph-lite-v')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
+          pattern: dist-*
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: startsWith(github.ref_name, 'v')
+        with:
+          name: release-manifests
+          path: manifests
+      - name: The signed checksums still describe the assets
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      # `gh release create` refuses a tag that already has a release: a published
+      # version is never overwritten. --verify-tag refuses to invent the tag.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -122,14 +505,156 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # A graph-lite tag releases the library alone; an engine tag releases both.
+          # `releases/latest/download/…` (install.sh, install.ps1) must always mean
+          # the newest stable engine release: a graph-lite release or a prerelease
+          # (vX.Y.Z-beta.N, the `--channel beta` of `ulsp self-update`) never
+          # takes the "latest" marker.
           case "$REF_NAME" in
-            graph-lite-v*) title="graph-lite ${REF_NAME#graph-lite-}" ;;
-            *)             title="Universal LSP ${REF_NAME}" ;;
+            graph-lite-v*) title="graph-lite ${REF_NAME#graph-lite-}"; kind=(--latest=false) ;;
+            v*-*)          title="Universal LSP ${REF_NAME}"; kind=(--prerelease --latest=false) ;;
+            *)             title="Universal LSP ${REF_NAME}"; kind=(--latest) ;;
           esac
+          assets=(dist/*)
+          if [ -d manifests ]; then assets+=(manifests/*/*); fi
           gh release create "$REF_NAME" \
             --repo "$REPO" \
             --title "$title" \
             --generate-notes \
             --verify-tag \
-            dist/*.tar.gz dist/*.sha256
+            "${kind[@]}" \
+            "${assets[@]}"
+
+  # Builds the npm packages from the signed tarballs (scripts/release/npm.ts) and
+  # packs them. Publishing is a separate job because it holds an OIDC token (npm
+  # provenance), and a job holding one runs no code from the tree.
+  npm-packages:
+    name: Build npm packages
+    needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' && startsWith(github.ref_name, 'v') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          pattern: dist-*
+          merge-multiple: true
+      - name: The tarballs are the signed ones
+        working-directory: dist
+        run: sha256sum --check --strict SHA256SUMS
+      - name: Build and pack
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          bun run scripts/release/npm.ts --version "${REF_NAME#v}" --dist dist --out npm
+          mkdir packed
+          for dir in npm/*/; do npm pack --ignore-scripts --pack-destination packed "./$dir"; done
+          ls -l packed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-packages
+          path: packed/*.tgz
+          if-no-files-found: error
+
+  # Optional channel: without the NPM_TOKEN secret it says so and succeeds. The
+  # platform packages go first, so the meta package never names a version that
+  # does not exist yet. --provenance ties each package to this workflow run.
+  npm:
+    name: Publish to npm
+    needs: [publish, npm-packages]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.npm-packages.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: NPM_TOKEN is set
+        id: token
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::notice::NPM_TOKEN is not set: skipping the npm channel. Add an npm automation token with publish rights on the @developerz-ai scope as the NPM_TOKEN repository secret."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.token.outputs.present == 'true'
+        with:
+          name: npm-packages
+          path: packed
+      - name: Publish the platform packages, then the meta package
+        if: steps.token.outputs.present == 'true'
+        working-directory: packed
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          set -euo pipefail
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
+          (umask 077 && printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG")
+          platforms=(developerz-ai-ulsp-[a-z]*.tgz)
+          meta=(developerz-ai-ulsp-[0-9]*.tgz)
+          if [ "${#platforms[@]}" -ne 5 ] || [ "${#meta[@]}" -ne 1 ]; then
+            echo "::error::expected 5 platform tarballs and 1 meta tarball, found: $(ls)"
+            exit 1
+          fi
+          for tgz in "${platforms[@]}" "${meta[@]}"; do
+            npm publish "./$tgz" --provenance --access public --ignore-scripts
+          done
+
+  # Optional channel: without the HOMEBREW_TAP_TOKEN secret it says so and
+  # succeeds. The token needs contents:write on the tap repository only.
+  homebrew:
+    name: Update the Homebrew tap
+    needs: [publish, manifests]
+    if: ${{ !cancelled() && needs.publish.result == 'success' && needs.manifests.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: HOMEBREW_TAP_TOKEN is set
+        id: token
+        env:
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [ -z "$HOMEBREW_TAP_TOKEN" ]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is not set: skipping the Homebrew tap. Add a token with contents:write on the homebrew-tap repository as the HOMEBREW_TAP_TOKEN repository secret."
+            echo "present=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.token.outputs.present == 'true'
+        with:
+          name: release-manifests
+          path: manifests
+      - name: Push Formula/ulsp.rb
+        if: steps.token.outputs.present == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          TAP: ${{ github.repository_owner }}/homebrew-tap
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          git clone --depth 1 "https://github.com/${TAP}.git" "$RUNNER_TEMP/tap"
+          mkdir -p "$RUNNER_TEMP/tap/Formula"
+          cp manifests/homebrew/ulsp.rb "$RUNNER_TEMP/tap/Formula/ulsp.rb"
+          cd "$RUNNER_TEMP/tap"
+          git add Formula/ulsp.rb
+          if git diff --cached --quiet; then
+            echo "::notice::Formula/ulsp.rb already describes ${REF_NAME}"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "ulsp ${REF_NAME#v}"
+          git push origin HEAD

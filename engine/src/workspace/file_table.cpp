@@ -1,0 +1,231 @@
+#include "engine/workspace/file_table.hpp"
+
+#include "engine/core/error.hpp"
+#include "engine/core/mapped_file.hpp"
+#include "engine/workspace/defaults.hpp"
+
+#include <algorithm>
+#include <exception>
+#include <limits>
+#include <map>
+#include <utility>
+
+namespace ulsp::workspace {
+namespace {
+
+/// Files per hashing task: enough to amortise the submit, few enough that
+/// four workers share a 100-file batch.
+constexpr std::size_t files_per_task = 32;
+
+ContentRead read_one(const std::filesystem::path& file) {
+    auto mapped = core::MappedFile::open(file);
+    if (!mapped) {
+        return {std::nullopt, mapped.error().problem()};
+    }
+    const std::string_view bytes = mapped.value().view();
+    return {Content{core::hash128(bytes), looks_generated(bytes)}, {}};
+}
+
+bool hash_less(core::Hash128 a, core::Hash128 b) {
+    return a.high != b.high ? a.high < b.high : a.low < b.low;
+}
+
+} // namespace
+
+std::vector<ContentRead> read_contents(const std::filesystem::path& root,
+                                       std::span<const std::string> paths,
+                                       std::span<const std::uint64_t> size_hints,
+                                       core::BackgroundPool& pool) {
+    if (size_hints.size() != paths.size()) {
+        throw core::InvariantError("workspace::read_contents",
+                                   "size_hints has " + std::to_string(size_hints.size()) +
+                                       " entries for " + std::to_string(paths.size()) + " paths",
+                                   "pass one size per path (0 when unknown)");
+    }
+    std::vector<ContentRead> out(paths.size());
+    std::vector<core::TaskHandle> tasks;
+    for (std::size_t begin = 0; begin < paths.size(); begin += files_per_task) {
+        const std::size_t end = std::min(paths.size(), begin + files_per_task);
+        std::uint64_t cost = 0;
+        for (std::size_t i = begin; i < end; ++i) {
+            cost += size_hints[i];
+        }
+        tasks.push_back(pool.submit(cost, [&, begin, end](const std::stop_token&) {
+            for (std::size_t i = begin; i < end; ++i) {
+                out[i] = read_one(root / paths[i]);
+            }
+        }));
+    }
+    // Wait for every task before rethrowing: each one writes into `out`.
+    std::exception_ptr failure;
+    for (const core::TaskHandle& task : tasks) {
+        try {
+            task.wait();
+        } catch (...) {
+            failure = failure ? failure : std::current_exception();
+        }
+    }
+    if (failure) {
+        std::rethrow_exception(failure);
+    }
+    return out;
+}
+
+FileTable FileTable::restore(std::vector<StoredFile> rows) {
+    FileTable table;
+    for (StoredFile& row : rows) {
+        if ((row.flags & file_deleted) != 0 || table.index_.contains(row.path)) {
+            throw core::InvariantError("workspace::FileTable::restore",
+                                       "row '" + row.path + "' is a tombstone or a duplicate",
+                                       "persist FileTable::stored(), which holds live rows once");
+        }
+        const core::FileId id(static_cast<std::uint32_t>(table.paths_.size()));
+        table.paths_.emplace_back();
+        table.stats_.emplace_back();
+        table.hashes_.emplace_back();
+        table.verified_ns_.emplace_back();
+        table.language_.emplace_back();
+        table.flags_.emplace_back();
+        table.index_.emplace(row.path, id);
+        table.store(id,
+                    ObservedFile{std::move(row.path), row.stat, Content{row.hash, false}, row.flags,
+                                 row.language},
+                    row.verified_ns);
+    }
+    return table;
+}
+
+std::vector<StoredFile> FileTable::stored() const {
+    std::vector<StoredFile> out;
+    out.reserve(index_.size());
+    for (const auto& [path, id] : index_) {
+        const std::size_t row = id.value();
+        out.push_back({path, stats_[row], hashes_[row], verified_ns_[row], flags_[row],
+                       languages_[language_[row]]});
+    }
+    std::sort(out.begin(), out.end(),
+              [](const StoredFile& a, const StoredFile& b) { return a.path < b.path; });
+    return out;
+}
+
+std::optional<core::FileId> FileTable::find(std::string_view path) const {
+    const auto it = index_.find(path);
+    return it == index_.end() ? std::nullopt : std::optional<core::FileId>(it->second);
+}
+
+bool FileTable::unchanged(core::FileId file, const FileStat& stat) const {
+    const std::size_t row = file.value();
+    return live(file) && stats_.at(row) == stat &&
+           stats_[row].mtime_ns + racy_window_ns < verified_ns_[row];
+}
+
+std::uint16_t FileTable::language_index(std::string_view language) {
+    const auto it = std::find(languages_.begin(), languages_.end(), language);
+    if (it != languages_.end()) {
+        return static_cast<std::uint16_t>(it - languages_.begin());
+    }
+    if (languages_.size() > std::numeric_limits<std::uint16_t>::max()) {
+        throw core::InvariantError("workspace::FileTable", "over 65535 distinct languages",
+                                   "language overrides name plugin ids; there are dozens");
+    }
+    languages_.emplace_back(language);
+    return static_cast<std::uint16_t>(languages_.size() - 1);
+}
+
+void FileTable::store(core::FileId f, ObservedFile&& file, std::int64_t verified_ns) {
+    const std::size_t row = f.value();
+    stats_[row] = file.stat;
+    hashes_[row] = file.content.hash;
+    verified_ns_[row] = verified_ns;
+    language_[row] = language_index(file.language);
+    flags_[row] = file.flags;
+    paths_[row] = std::move(file.path);
+}
+
+TableDelta FileTable::apply(std::vector<ObservedFile> present, std::span<const std::string> gone,
+                            std::int64_t verified_ns) {
+    TableDelta delta;
+    std::vector<ObservedFile> fresh;
+    for (ObservedFile& file : present) {
+        const auto id = find(file.path);
+        if (!id) {
+            fresh.push_back(std::move(file));
+            continue;
+        }
+        const bool same = hashes_[id->value()] == file.content.hash;
+        if (same && stats_[id->value()] != file.stat) {
+            ++delta.touched;
+        }
+        if (!same) {
+            delta.modified.push_back(*id);
+        }
+        store(*id, std::move(file), verified_ns);
+    }
+
+    // Candidates for a rename source, by content, in path order (deterministic pairing).
+    std::vector<core::FileId> vanished;
+    for (const std::string& path : gone) {
+        if (const auto id = find(path)) {
+            vanished.push_back(*id);
+        }
+    }
+    std::sort(vanished.begin(), vanished.end(), [&](core::FileId a, core::FileId b) {
+        return paths_[a.value()] < paths_[b.value()];
+    });
+    vanished.erase(std::unique(vanished.begin(), vanished.end()), vanished.end());
+    std::multimap<core::Hash128, core::FileId, decltype(&hash_less)> by_hash(&hash_less);
+    for (const core::FileId id : vanished) {
+        by_hash.emplace(hashes_[id.value()], id);
+    }
+    std::sort(fresh.begin(), fresh.end(),
+              [](const ObservedFile& a, const ObservedFile& b) { return a.path < b.path; });
+
+    for (ObservedFile& file : fresh) {
+        const auto match = by_hash.find(file.content.hash);
+        if (match != by_hash.end()) {
+            const core::FileId id = match->second;
+            by_hash.erase(match);
+            std::string from = paths_[id.value()];
+            index_.erase(from);
+            index_.emplace(file.path, id);
+            store(id, std::move(file), verified_ns);
+            delta.renamed.push_back({id, std::move(from)});
+            continue;
+        }
+        if (paths_.size() >= std::numeric_limits<std::uint32_t>::max()) {
+            throw core::InvariantError("workspace::FileTable", "FileId space exhausted",
+                                       "a workspace holds far fewer than 2^32 files; rebuild it");
+        }
+        const core::FileId id(static_cast<std::uint32_t>(paths_.size()));
+        paths_.emplace_back();
+        stats_.emplace_back();
+        hashes_.emplace_back();
+        verified_ns_.emplace_back();
+        language_.emplace_back();
+        flags_.emplace_back();
+        index_.emplace(file.path, id);
+        store(id, std::move(file), verified_ns);
+        delta.added.push_back(id);
+    }
+
+    for (const auto& [hash, id] : by_hash) {
+        index_.erase(paths_[id.value()]);
+        flags_[id.value()] = file_deleted;
+        delta.removed.push_back(id);
+    }
+    std::sort(delta.removed.begin(), delta.removed.end());
+    return delta;
+}
+
+std::vector<core::FileId> FileTable::live_under(std::string_view dir) const {
+    std::vector<core::FileId> out;
+    for (const auto& [path, id] : index_) {
+        if (path.starts_with(dir)) {
+            out.push_back(id);
+        }
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+} // namespace ulsp::workspace

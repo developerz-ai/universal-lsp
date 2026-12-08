@@ -1,0 +1,39 @@
+; From tree-sitter/tree-sitter-c-sharp (MIT, grammar-csharp in third_party/manifest.json): queries/tags.scm.
+; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Adapted: base lists are @reference.inherit, the bare @module pattern is gone,
+; qualified namespace names are captured whole; structs, enums, records,
+; properties, constructors, fields and plain calls are added.
+
+(namespace_declaration name: (_) @name) @definition.module
+(file_scoped_namespace_declaration name: (_) @name) @definition.module
+
+(class_declaration name: (identifier) @name) @definition.class
+(record_declaration name: (identifier) @name) @definition.class
+(struct_declaration name: (identifier) @name) @definition.type
+(enum_declaration name: (identifier) @name) @definition.type
+(enum_member_declaration name: (identifier) @name) @definition.constant
+(interface_declaration name: (identifier) @name) @definition.interface
+(delegate_declaration name: (identifier) @name) @definition.type
+
+(method_declaration name: (identifier) @name) @definition.method
+(constructor_declaration name: (identifier) @name) @definition.method
+(property_declaration name: (identifier) @name) @definition.field
+(field_declaration
+  (variable_declaration
+    (variable_declarator name: (identifier) @name))) @definition.field
+
+(class_declaration (base_list (identifier) @name)) @reference.inherit
+(struct_declaration (base_list (identifier) @name)) @reference.inherit
+(record_declaration (base_list (identifier) @name)) @reference.inherit
+(interface_declaration (base_list (identifier) @name)) @reference.inherit
+
+(object_creation_expression type: (identifier) @name) @reference.instantiate
+
+(type_parameter_constraints_clause (identifier) @name) @reference.type
+
+(type_parameter_constraint (type type: (identifier) @name)) @reference.type
+
+(variable_declaration type: (identifier) @name) @reference.type
+
+(invocation_expression function: (member_access_expression name: (identifier) @name)) @reference.call
+(invocation_expression function: (identifier) @name) @reference.call

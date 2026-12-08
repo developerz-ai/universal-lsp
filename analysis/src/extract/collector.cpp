@@ -84,29 +84,6 @@ bool class_like(DefKind kind) {
            kind == DefKind::module;
 }
 
-// The constructor-shaped initializers each language has beyond `new Foo(`.
-// Unlisted shapes bind nothing: Go's `Foo(x)` is a conversion or an exported
-// function, Rust's `Foo(x)` may be an enum variant (`Some(x)`), a C++
-// `Foo(x)` may be a function in a CamelCase codebase.
-ConstructionSyntax construction_syntax(std::string_view language) {
-    if (language == "python") {
-        return {.type_call = true};
-    }
-    if (language == "go") {
-        return {.literal = true, .any_case_literal = true};
-    }
-    if (language == "rust") {
-        return {.literal = true, .new_method = true};
-    }
-    if (language == "cpp") {
-        return {.literal = true};
-    }
-    if (language == "ruby" || language == "lua") {
-        return {.new_method = true};
-    }
-    return {};
-}
-
 // Lexical type bindings (lexical_hints.hpp) for every reference that has one.
 template <class Intern>
 void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {

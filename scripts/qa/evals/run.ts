@@ -7,7 +7,7 @@
  * `--dry-run` validates the suites and stops: no model call, no copy.
  *
  * DEV-ONLY and never in the gate (plan 101 slice 22): model calls cost money and
- * are not reproducible. Judging answers against the rubric is a separate step over
+ * are not reproducible. Judging answers against the rubric is `bin/qa judge` over
  * the JSON this writes; the exact checks run here.
  */
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';

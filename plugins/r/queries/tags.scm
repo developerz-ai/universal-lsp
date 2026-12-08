@@ -1,4 +1,4 @@
-; From r-lib/tree-sitter-r (MIT, third_party/grammars/r/LICENSE): queries/tags.scm.
+; From r-lib/tree-sitter-r (MIT, grammar-r in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted: top-level literal assignments added as variables; the quoted-name
 ; forms ("f" <- function) dropped, since the name would carry its quotes.

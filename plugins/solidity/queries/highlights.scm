@@ -1,4 +1,4 @@
-; From JoranHonig/tree-sitter-solidity (MIT, third_party/grammars/solidity/LICENSE): queries/highlights.scm.
+; From JoranHonig/tree-sitter-solidity (MIT, grammar-solidity in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; identifiers

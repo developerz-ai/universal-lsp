@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-python (MIT, third_party/grammars/python/LICENSE): python/queries/highlights.scm.
+; From tree-sitter/tree-sitter-python (MIT, grammar-python in third_party/manifest.json): python/queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Identifier naming conventions

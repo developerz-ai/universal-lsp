@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-yaml (MIT, third_party/grammars/yaml/LICENSE): queries/highlights.scm.
+; From tree-sitter-grammars/tree-sitter-yaml (MIT, grammar-yaml in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (boolean_scalar) @boolean

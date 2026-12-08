@@ -1,4 +1,4 @@
-// Content hashing: XXH3 (third_party/xxhash, ADR 0011). One hash family for
+// Content hashing: XXH3 (vendor::xxhash, ADR 0011). One hash family for
 // every "did these bytes change" question — file contents, cache keys — so a
 // value computed in one place compares equal to one computed in another.
 #ifndef ULSP_ENGINE_CORE_HASH_HPP

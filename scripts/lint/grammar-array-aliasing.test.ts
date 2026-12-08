@@ -1,12 +1,29 @@
 import { describe, expect, it } from 'bun:test';
+import { join } from 'node:path';
 
 import { fixture } from '../lib/fixture.ts';
 import { REPO_ROOT } from '../lib/git.ts';
-import { run } from './grammar-array-aliasing.ts';
+import { cpmCaches, run } from './grammar-array-aliasing.ts';
 
 const OLD = '#define array_push(self, el) _array__grow((Array *)(self), 1, sizeof(el))\n';
 const FIXED = '#define array_push(self, el) _array__grow((void **)&(self)->contents, 1)\n';
 const GENEX = '$<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>';
+const SHA = 'a'.repeat(64);
+/** Where cmake/ThirdParty.cmake extracts the row below: <cache>/<lower name>/<sha256>. */
+const ARCHIVE = `cache/grammar-demo/${SHA}`;
+
+const MANIFEST = JSON.stringify({
+  dependencies: [
+    { name: 'tree-sitter', archive: 'https://x/ts.tar.gz', sha256: 'b'.repeat(64), license: 'L' },
+    {
+      name: 'grammar-demo',
+      archive: 'https://x/demo.tar.gz',
+      sha256: SHA,
+      license: 'LICENSE',
+      languages: [{ id: 'demo', symbol: 'tree_sitter_demo', src: 'src', tags: [], highlights: [] }],
+    },
+  ],
+});
 
 function cmake(parser: string, scanner: string): string {
   return [
@@ -17,14 +34,18 @@ function cmake(parser: string, scanner: string): string {
   ].join('\n');
 }
 
-async function check(arrayH: string | null, cmakeText: string) {
+/** `arrayH`: the fetched header (null: none); `fetchedArchive`: false leaves the cache empty. */
+async function check(arrayH: string | null, cmakeText: string, fetchedArchive = true) {
   const fx = await fixture({
     'cmake/Grammars.cmake': cmakeText,
-    'third_party/grammars/demo/src/parser.c': '',
-    ...(arrayH === null ? {} : { 'third_party/grammars/demo/src/tree_sitter/array.h': arrayH }),
+    'third_party/manifest.json': MANIFEST,
+    ...(fetchedArchive ? { [`${ARCHIVE}/LICENSE`]: 'MIT', [`${ARCHIVE}/src/parser.c`]: '' } : {}),
+    ...(fetchedArchive && arrayH !== null
+      ? { [`${ARCHIVE}/src/tree_sitter/array.h`]: arrayH }
+      : {}),
   });
   try {
-    return await run(fx.root);
+    return await run(fx.root, { HOME: fx.root, CPM_SOURCE_CACHE: join(fx.root, 'cache') });
   } finally {
     fx.dispose();
   }
@@ -40,7 +61,7 @@ describe('grammar-array-aliasing', () => {
     expect(findings).toHaveLength(1);
     expect(findings[0]?.file).toBe('cmake/Grammars.cmake');
     expect(findings[0]?.message).toContain('ts_grammar_${id}_scanner');
-    expect(findings[0]?.message).toContain('third_party/grammars/demo/src/tree_sitter/array.h');
+    expect(findings[0]?.message).toContain('@grammar-demo/src/tree_sitter/array.h');
   });
 
   it('flags the parser target when only the scanner carries the flag', async () => {
@@ -56,6 +77,33 @@ describe('grammar-array-aliasing', () => {
   it('needs no flag once every array.h is the fixed one', async () => {
     expect(await check(FIXED, cmake('', ''))).toEqual([]);
     expect(await check(null, cmake('', ''))).toEqual([]);
+  });
+
+  it('fails closed when a grammar archive is not fetched, even with the flag present', async () => {
+    const findings = await check(OLD, cmake(GENEX, GENEX), false);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.file).toBe('third_party/manifest.json');
+    expect(findings[0]?.message).toContain("grammar row 'grammar-demo'");
+    expect(findings[0]?.message).toContain('bin/dev deps');
+  });
+
+  it('reads the cache a configured build tree recorded, before the default', async () => {
+    const fx = await fixture({
+      'build/dev/CMakeCache.txt': 'X:BOOL=ON\nCPM_SOURCE_CACHE:PATH=/elsewhere/CPM\n',
+    });
+    try {
+      expect(cpmCaches(fx.root, { HOME: '/h' })).toEqual(['/elsewhere/CPM', '/h/.cache/CPM']);
+      expect(cpmCaches(fx.root, { HOME: '/h', CPM_SOURCE_CACHE: '~/c' })).toEqual([
+        '/elsewhere/CPM',
+        '/h/c',
+      ]);
+      expect(cpmCaches(fx.root, { HOME: '/h', XDG_CACHE_HOME: '/x' })).toEqual([
+        '/elsewhere/CPM',
+        '/x/CPM',
+      ]);
+    } finally {
+      fx.dispose();
+    }
   });
 
   it('passes on this repository', async () => {

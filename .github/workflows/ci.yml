@@ -13,6 +13,13 @@ on:
 permissions:
   contents: read
 
+env:
+  # Third-party archives are fetched at CMake configure time into this cache
+  # (cmake/ThirdParty.cmake; cmake/GetCPM.cmake expands the ~), pinned by sha256
+  # in third_party/manifest.json. Outside the checkout, so no formatter or guard
+  # scans it.
+  CPM_SOURCE_CACHE: ~/.cache/CPM
+
 concurrency:
   # Superseded PR pushes cancel; a `main` run always finishes, one group per SHA.
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -95,7 +102,15 @@ jobs:
       # unpinned formatter means CI and a developer disagree about what
       # "formatted" is. scripts/format.ts refuses any other major.
       - name: Install clang-format
-        run: sudo apt-get update && sudo apt-get install -y clang-format-18
+        run: sudo apt-get update && sudo apt-get install -y clang-format-18 ninja-build
+      # scripts/lint/grammar-array-aliasing.ts reads the fetched grammar archives
+      # and fails closed without them. The build job's entry, restored, never saved.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - name: Fetch pinned dependencies
+        run: bin/dev deps
       - name: C/C++ formatting
         env:
           CLANG_FORMAT: clang-format-18
@@ -147,15 +162,16 @@ jobs:
       # The counters are zeroed after the restore and the save is skipped when
       # the build then missed nothing: the restored archive already holds it all.
       #
-      # GoogleTest is fetched by CMake on first configure; cache the populated
-      # source so a green PR does not re-clone it. A cache miss must rebuild,
-      # never pass — the key is the file that pins the version.
+      # The pinned third-party archives (and GoogleTest) are fetched at configure
+      # time into CPM_SOURCE_CACHE. One entry for every job, by exact key only: the
+      # sha256 pins decide what is fetched, never the cache, and no restore-keys —
+      # a re-pin would restore the superseded sources and save them again, so the
+      # entry would only ever grow. A miss just downloads.
       - id: deps
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/dev/_deps
-          key: deps-${{ runner.os }}-${{ matrix.compiler }}-${{ hashFiles('cmake/Dependencies.cmake') }}
-          restore-keys: deps-${{ runner.os }}-${{ matrix.compiler }}-
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -177,10 +193,11 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
+      # One cell saves the shared entry: two saving the same key race for it.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.compiler == 'gcc' && steps.deps.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/dev/_deps
+          path: ${{ env.CPM_SOURCE_CACHE }}
           key: ${{ steps.deps.outputs.cache-primary-key }}
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -226,13 +243,12 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
-      # Restore always, save on main only — see the build job.
-      - id: deps
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # Restore always, save on main only — see the build job. The dependency
+      # cache is the build job's entry, restored here and never saved.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: build/asan/_deps
-          key: deps-${{ runner.os }}-asan-${{ hashFiles('cmake/Dependencies.cmake') }}
-          restore-keys: deps-${{ runner.os }}-asan-
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - id: ccache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -254,11 +270,6 @@ jobs:
         run: |
           ccache --show-stats
           echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
-      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: build/asan/_deps
-          key: ${{ steps.deps.outputs.cache-primary-key }}
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -298,6 +309,11 @@ jobs:
           restore-keys: ccache-${{ runner.os }}-release-
       - name: Zero ccache statistics
         run: ccache --zero-stats
+      # The dependency cache is the build job's entry, restored and never saved.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - name: Configure
         run: cmake --preset release
       - name: Build
@@ -378,6 +394,11 @@ jobs:
           sudo apt-get install -y --fix-broken -o Dir::Cache::archives="$debs" -o APT::Keep-Downloaded-Packages=true ninja-build clang-tidy-18
           sudo rm -rf "$debs/partial" "$debs/lock"
           sudo chown -R "$(id -u)" "$debs"
+      # The build job's dependency cache, restored and never saved.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy

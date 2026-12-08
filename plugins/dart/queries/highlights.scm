@@ -1,4 +1,4 @@
-; From UserNobody14/tree-sitter-dart (MIT, third_party/grammars/dart/LICENSE): queries/highlights.scm.
+; From UserNobody14/tree-sitter-dart (MIT, grammar-dart in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Variable

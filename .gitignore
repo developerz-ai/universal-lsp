@@ -9,6 +9,11 @@
 *.dylib
 compile_commands.json
 
+# Third-party code is fetched at configure time (cmake/ThirdParty.cmake), never
+# committed; only its pin list is tracked.
+/third_party/*
+!/third_party/manifest.json
+
 # Agent + tooling scratch — disposable by definition, never commit
 /tmp/
 /node_modules/

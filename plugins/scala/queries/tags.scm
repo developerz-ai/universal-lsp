@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-scala (MIT, third_party/grammars/scala/LICENSE): queries/tags.scm.
+; From tree-sitter/tree-sitter-scala (MIT, grammar-scala in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted to the engine's vocabulary: enum -> type, enum case -> constant,
 ; object -> module, class parameter -> field. Members of a template body are

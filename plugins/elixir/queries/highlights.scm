@@ -1,4 +1,4 @@
-; From elixir-lang/tree-sitter-elixir (Apache-2.0, third_party/grammars/elixir/LICENSE): queries/highlights.scm.
+; From elixir-lang/tree-sitter-elixir (Apache-2.0, grammar-elixir in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Punctuation

@@ -32,6 +32,7 @@ interface Job {
   strategy?: { matrix: Record<string, unknown> };
 }
 interface Workflow {
+  env?: Record<string, string>;
   jobs: Record<string, Job>;
 }
 const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as Workflow).jobs;

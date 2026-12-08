@@ -1,4 +1,4 @@
-; From fwcd/tree-sitter-kotlin (MIT, third_party/grammars/kotlin/LICENSE): queries/highlights.scm.
+; From fwcd/tree-sitter-kotlin (MIT, grammar-kotlin in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ;; Based on the nvim-treesitter highlighting, which is under the Apache license.

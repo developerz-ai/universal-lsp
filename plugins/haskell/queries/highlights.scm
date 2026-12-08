@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-haskell (MIT, third_party/grammars/haskell/LICENSE): queries/highlights.scm.
+; From tree-sitter/tree-sitter-haskell (MIT, grammar-haskell in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; ----------------------------------------------------------------------------

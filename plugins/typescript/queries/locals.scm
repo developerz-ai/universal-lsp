@@ -1,5 +1,5 @@
 ; From tree-sitter/tree-sitter-javascript and tree-sitter/tree-sitter-typescript
-; (MIT, third_party/grammars/{javascript,typescript}/LICENSE): JavaScript's
+; (MIT, grammar-{javascript,typescript} in third_party/manifest.json): JavaScript's
 ; locals plus TypeScript's parameters. Copied so the plugin is self-contained;
 ; keep in step with the vendored grammar pins. Shared with plugins/tsx.
 

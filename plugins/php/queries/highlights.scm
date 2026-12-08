@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-php (MIT, third_party/grammars/php/LICENSE): queries/highlights.scm.
+; From tree-sitter/tree-sitter-php (MIT, grammar-php in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

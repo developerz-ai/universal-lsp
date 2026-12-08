@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-cpp (MIT, third_party/grammars/cpp/LICENSE).
+; From tree-sitter/tree-sitter-cpp (MIT, grammar-cpp in third_party/manifest.json).
 ; A raw string's delimiter names its language: R"sql(...)sql", R"lua(...)lua".
 ; A name no plugin serves is skipped.
 (raw_string_literal

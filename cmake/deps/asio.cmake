@@ -8,15 +8,15 @@
 # scheduler::compensating_work_started, inlined into epoll_reactor::perform_io)
 # fired inside our TUs at -O2 despite the SYSTEM include: the release build
 # failed under -Werror. The generated source includes Asio's implementation and
-# nothing of ours, so `ulsp_vendored_target` is honest for it.
+# nothing of ours, so `ulsp_third_party_target` is honest for it.
 set(_asio_src "${CMAKE_BINARY_DIR}/vendor/asio_src.cpp")
 file(GENERATE OUTPUT "${_asio_src}" CONTENT "#include <asio/impl/src.hpp>\n")
 
 add_library(vendor_asio STATIC "${_asio_src}")
 add_library(vendor::asio ALIAS vendor_asio)
 
-target_include_directories(vendor_asio SYSTEM PUBLIC "${ULSP_THIRD_PARTY}/asio/include")
+target_include_directories(vendor_asio SYSTEM PUBLIC "${asio_SOURCE_DIR}/include")
 target_compile_definitions(vendor_asio PUBLIC ASIO_STANDALONE ASIO_NO_DEPRECATED
                                               ASIO_SEPARATE_COMPILATION)
 target_link_libraries(vendor_asio PUBLIC Threads::Threads PRIVATE ulsp_sanitizers)
-ulsp_vendored_target(vendor_asio)
+ulsp_third_party_target(vendor_asio)

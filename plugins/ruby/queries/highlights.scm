@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-ruby (MIT, third_party/grammars/ruby/LICENSE): ruby/queries/highlights.scm.
+; From tree-sitter/tree-sitter-ruby (MIT, grammar-ruby in third_party/manifest.json): ruby/queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (identifier) @variable

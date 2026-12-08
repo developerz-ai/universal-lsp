@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-c-sharp (MIT, third_party/grammars/csharp/LICENSE): queries/highlights.scm.
+; From tree-sitter/tree-sitter-c-sharp (MIT, grammar-csharp in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (identifier) @variable

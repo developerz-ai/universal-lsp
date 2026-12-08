@@ -5,9 +5,10 @@ import { REPO_ROOT } from '../lib/git.ts';
 import { lintSources } from '../lib/tidy-scope.ts';
 
 /**
- * Vendored code is checked by vendored-licenses.ts and nothing else: our
- * formatter, linters and analyzers must never scan it. One of them picking up
- * third_party/ means a 10 MB generated parser.c "fails formatting", or clang-tidy
+ * Third-party code is checked by vendored-licenses.ts and nothing else: our
+ * formatter, linters and analyzers must never scan it. It is fetched, not
+ * committed, but lands in-tree whenever CPM_SOURCE_CACHE points under
+ * third_party/. One of them picking up third_party/ means a 10 MB generated parser.c "fails formatting", or clang-tidy
  * reports a thousand Asio headers, and someone reaches for a suppression. Each
  * exclusion lives in another tool's config, so pin them all here.
  */

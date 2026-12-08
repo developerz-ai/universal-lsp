@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-vue (MIT, third_party/grammars/vue/LICENSE): queries/html_tags/highlights.scm, then queries/vue/highlights.scm.
+; From tree-sitter-grammars/tree-sitter-vue (MIT, grammar-vue in third_party/manifest.json): queries/html_tags/highlights.scm, then queries/vue/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (tag_name) @tag @nospell

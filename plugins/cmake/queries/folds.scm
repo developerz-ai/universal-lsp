@@ -1,4 +1,4 @@
-; From uyha/tree-sitter-cmake (MIT, third_party/grammars/cmake/LICENSE): queries/folds.scm.
+; From uyha/tree-sitter-cmake (MIT, grammar-cmake in third_party/manifest.json): queries/folds.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

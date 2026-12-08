@@ -1,4 +1,4 @@
-; From nix-community/tree-sitter-nix (MIT, third_party/grammars/nix/LICENSE): queries/tags.scm.
+; From nix-community/tree-sitter-nix (MIT, grammar-nix in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Changed here: the definition is the binding (upstream captured its value),
 ; a binding to anything but a function is a field, and a call is its

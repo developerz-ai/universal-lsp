@@ -11,7 +11,7 @@
  *   bun run scripts/release/sbom.ts --version 0.1.0 --out dist/ulsp-0.1.0.cdx.json
  */
 import { REPO_ROOT } from '../lib/git.ts';
-import { type Dependency, isTarball, loadManifest, pinProblem } from '../vendor/manifest.ts';
+import { type Dependency, loadManifest, pinProblem } from '../vendor/manifest.ts';
 
 export interface SbomComponent {
   type: 'library';
@@ -20,7 +20,7 @@ export interface SbomComponent {
   version: string;
   purl: string;
   licenses: Array<{ license: { id: string } }>;
-  hashes?: Array<{ alg: 'SHA-256'; content: string }>;
+  hashes: Array<{ alg: 'SHA-256'; content: string }>;
   externalReferences: Array<{ type: 'vcs' | 'distribution'; url: string }>;
 }
 
@@ -41,26 +41,30 @@ export interface Sbom {
   dependencies: Array<{ ref: string; dependsOn: string[] }>;
 }
 
-/** Package URL: the commit for a git row (tags move), the release version for a tarball. */
+/** Package URL: the commit for a tagged row (tags move), the release version for a tarball. */
 export function purl(dep: Dependency): string {
   const github = dep.url.match(/^https:\/\/github\.com\/([^/]+)\/([^/]+?)(?:\.git)?$/);
   if (github && dep.commit) return `pkg:github/${github[1]}/${github[2]}@${dep.commit}`;
-  return `pkg:generic/${dep.name}@${dep.version ?? dep.tag}?download_url=${encodeURIComponent(dep.url)}`;
+  return `pkg:generic/${dep.name}@${dep.version ?? dep.tag}?download_url=${encodeURIComponent(dep.archive)}`;
 }
 
+/** Every row carries the sha256 of the archive the build compiled: the SBOM's hash. */
 function component(dep: Dependency): SbomComponent {
   const problem = pinProblem(dep);
   if (problem) throw new Error(`third_party/manifest.json: ${dep.name}: ${problem}`);
-  const tarball = isTarball(dep);
+  const tagged = dep.tag !== undefined;
   return {
     type: 'library',
     'bom-ref': purl(dep),
     name: dep.name,
-    version: (tarball ? dep.version : dep.tag) as string,
+    version: (tagged ? dep.tag : dep.version) as string,
     purl: purl(dep),
     licenses: [{ license: { id: dep.spdx } }],
-    ...(tarball ? { hashes: [{ alg: 'SHA-256', content: dep.sha256 as string }] } : {}),
-    externalReferences: [{ type: tarball ? 'distribution' : 'vcs', url: dep.url }],
+    hashes: [{ alg: 'SHA-256', content: dep.sha256 }],
+    externalReferences: [
+      ...(tagged ? [{ type: 'vcs' as const, url: dep.url }] : []),
+      { type: 'distribution', url: dep.archive },
+    ],
   };
 }
 

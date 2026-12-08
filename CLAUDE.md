@@ -97,7 +97,7 @@ Two products, one repo, one direction of dependency.
 
 | Layer    | Choice                             | The non-obvious constraint                                                                                                                |
 | -------- | ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Language | C++20                              | No Boost; Asio vendored standalone (ADR 0011). Everything else: stdlib + vendored set in ADR 0011.                                        |
+| Language | C++20                              | No Boost; Asio standalone (ADR 0011). Everything else: stdlib + the pinned set in ADR 0011, fetched at configure time.                    |
 | Build    | CMake ≥ 3.24 + Ninja, presets only | `dev` · `dev-lite` · `asan` · `tsan` · `fuzz` · `trace` · `bench` · `release`. Never hand-roll a `cmake` invocation that a preset covers. |
 | Tests    | GoogleTest + CTest                 | System GTest if present, pinned fetch otherwise.                                                                                          |
 | Memory   | arena / `std::pmr` on hot paths    | Which is exactly why ASan + UBSan run on every PR, not after the first mystery crash.                                                     |
@@ -138,6 +138,7 @@ bin/stop                        # stop dev daemon, clear runtime sockets
 bin/dev run <target>            # build + run one binary
 bin/dev build-times [N]         # N slowest compiles in build/dev (--trace: costliest headers)
 bin/dev clean [preset|--all]    # delete build/<preset>, or all of build/
+bin/dev deps [--offline-check]  # prefetch pinned third-party archives into the CPM cache
 bin/dev doctor [--fix]          # one row per thing that can drift; --fix quarantines stale worktrees
 bin/check [--files … | --changed | --fast]
 bin/fmt                         # clang-format --write over tracked C/C++

@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-luau (MIT, third_party/grammars/luau/LICENSE): queries/highlights.scm.
+; From tree-sitter-grammars/tree-sitter-luau (MIT, grammar-luau in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Preproc

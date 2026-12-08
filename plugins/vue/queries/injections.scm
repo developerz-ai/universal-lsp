@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-vue (MIT, third_party/grammars/vue/LICENSE):
+; From tree-sitter-grammars/tree-sitter-vue (MIT, grammar-vue in third_party/manifest.json):
 ; queries/vue/injections.scm and queries/html_tags/injections.scm, rewritten
 ; for the predicates the engine implements and so that one block is injected
 ; once. Injected regions are analysed by the injected language's plugin; a

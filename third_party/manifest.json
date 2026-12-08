@@ -1,130 +1,98 @@
 {
-  "comment": "Single source of truth for vendored code. Fetched by scripts/vendor/sync.ts (dev-time only), checked by scripts/lint/vendored-licenses.ts, read by cmake/Grammars.cmake. Paths in `keep`/`drop`/`src` are relative to the upstream root; query paths are relative to the repo root.",
+  "comment": "Single source of truth for third-party code. Nothing listed here is committed: cmake/ThirdParty.cmake fetches each archive at configure time into CPM_SOURCE_CACHE and verifies its sha256. Checked by scripts/lint/vendored-licenses.ts, read by cmake/Grammars.cmake and scripts/release/sbom.ts. license and src are relative to the archive root; a query path @<row>/<path> lies inside that row's archive, any other is repo-relative.",
   "dependencies": [
     {
       "name": "tree-sitter",
       "url": "https://github.com/tree-sitter/tree-sitter",
       "tag": "v0.25.10",
       "commit": "da6fe9beb4f7f67beb75914ca8e0d48ae48d6406",
+      "archive": "https://github.com/tree-sitter/tree-sitter/archive/da6fe9beb4f7f67beb75914ca8e0d48ae48d6406.tar.gz",
+      "sha256": "d7ccf512347cac69a151ff174140ae6563ea01c6424b62dd963c977cfa8a0992",
       "spdx": "MIT",
-      "path": "third_party/tree-sitter",
-      "license": "LICENSE",
-      "keep": [
-        "lib/src",
-        "lib/include"
-      ],
-      "drop": [
-        "lib/src/wasm"
-      ]
+      "license": "LICENSE"
     },
     {
       "name": "xxhash",
       "url": "https://github.com/Cyan4973/xxHash",
       "tag": "v0.8.4",
       "commit": "c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0",
+      "archive": "https://github.com/Cyan4973/xxHash/archive/c87183a77d67f7d37e3d2d1b7eaac5e7c695e4f0.tar.gz",
+      "sha256": "ed9fa05b338a5b308eca0c25e93fe4ba8e3adfaa6f94bedf1f39b0a0d1010751",
       "spdx": "BSD-2-Clause",
-      "path": "third_party/xxhash",
-      "license": "LICENSE",
-      "keep": [
-        "xxhash.h"
-      ]
+      "license": "LICENSE"
     },
     {
       "name": "yyjson",
       "url": "https://github.com/ibireme/yyjson",
       "tag": "0.13.0",
       "commit": "6447536015f3d600f3d65323b10976103b337ca7",
+      "archive": "https://github.com/ibireme/yyjson/archive/6447536015f3d600f3d65323b10976103b337ca7.tar.gz",
+      "sha256": "13d53411c9d818836a2dc0b3f4be40c34ee4e0fcd21ff903e0aebbfd52e9e08d",
       "spdx": "MIT",
-      "path": "third_party/yyjson",
-      "license": "LICENSE",
-      "keep": [
-        "src/yyjson.c",
-        "src/yyjson.h"
-      ]
+      "license": "LICENSE"
     },
     {
       "name": "unordered-dense",
       "url": "https://github.com/martinus/unordered_dense",
       "tag": "v5.4.0",
       "commit": "6d8ee70d02c1aed774c0070129ced6e71dfaccbd",
+      "archive": "https://github.com/martinus/unordered_dense/archive/6d8ee70d02c1aed774c0070129ced6e71dfaccbd.tar.gz",
+      "sha256": "b053655fbed871bb466b08dbfea1a73fd660406b7dbccceab4a9de361a1ff659",
       "spdx": "MIT",
-      "path": "third_party/unordered-dense",
-      "license": "LICENSE",
-      "keep": [
-        "include/ankerl/unordered_dense.h",
-        "include/ankerl/stl.h"
-      ]
+      "license": "LICENSE"
     },
     {
       "name": "lua",
-      "url": "https://www.lua.org/ftp/lua-5.4.9.tar.gz",
+      "url": "https://www.lua.org",
       "version": "5.4.9",
+      "archive": "https://www.lua.org/ftp/lua-5.4.9.tar.gz",
       "sha256": "2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6",
       "spdx": "MIT",
-      "path": "third_party/lua",
       "license": {
         "extract": "src/lua.h",
         "from": "* Copyright (C) 1994",
         "to": "SOFTWARE."
-      },
-      "keep": [
-        "src"
-      ],
-      "drop": [
-        "src/lua.c",
-        "src/luac.c",
-        "src/Makefile"
-      ]
+      }
     },
     {
       "name": "asio",
       "url": "https://github.com/chriskohlhoff/asio",
       "tag": "asio-1-39-0",
       "commit": "190a8d8daf1cc62909b4e0c72ff491ba264ca98e",
+      "archive": "https://github.com/chriskohlhoff/asio/archive/190a8d8daf1cc62909b4e0c72ff491ba264ca98e.tar.gz",
+      "sha256": "4360b3334e8aace1f07b0bec09704ccd44f854a09caaebcadc3ecc8dfb674447",
       "spdx": "BSL-1.0",
-      "path": "third_party/asio",
-      "license": "LICENSE_1_0.txt",
-      "keep": [
-        "include/asio.hpp",
-        "include/asio"
-      ]
+      "license": "LICENSE_1_0.txt"
     },
     {
       "name": "mimalloc",
       "url": "https://github.com/microsoft/mimalloc",
       "tag": "v2.5.5",
       "commit": "20b6189728baa066d555ab39982275c861b27994",
+      "archive": "https://github.com/microsoft/mimalloc/archive/20b6189728baa066d555ab39982275c861b27994.tar.gz",
+      "sha256": "451ef10e3ef7d09f93a8529975c869593c5420824dfc633d23263edb7e334532",
       "spdx": "MIT",
-      "path": "third_party/mimalloc",
-      "license": "LICENSE",
-      "keep": [
-        "include",
-        "src"
-      ]
+      "license": "LICENSE"
     },
     {
       "name": "grammar-c",
       "url": "https://github.com/tree-sitter/tree-sitter-c",
       "tag": "v0.24.2",
       "commit": "b780e47fc780ddc8da13afa35a3f4ed5c157823d",
+      "archive": "https://github.com/tree-sitter/tree-sitter-c/archive/b780e47fc780ddc8da13afa35a3f4ed5c157823d.tar.gz",
+      "sha256": "dc3979e40fce678c27273ba8ab93b48b5acd6b91d1dfde6a4451222d366d689f",
       "spdx": "MIT",
-      "path": "third_party/grammars/c",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "c",
           "symbol": "tree_sitter_c",
           "src": "src",
           "tags": [
-            "third_party/grammars/c/queries/tags.scm"
+            "@grammar-c/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/c/queries/highlights.scm"
+            "@grammar-c/queries/highlights.scm"
           ]
         }
       ]
@@ -134,26 +102,21 @@
       "url": "https://github.com/tree-sitter/tree-sitter-cpp",
       "tag": "v0.23.4",
       "commit": "f41e1a044c8a84ea9fa8577fdd2eab92ec96de02",
+      "archive": "https://github.com/tree-sitter/tree-sitter-cpp/archive/f41e1a044c8a84ea9fa8577fdd2eab92ec96de02.tar.gz",
+      "sha256": "ad4b9b56602e9b14082637988f0042521006819960ed8c308bc24ded9ceb9331",
       "spdx": "MIT",
-      "path": "third_party/grammars/cpp",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "cpp",
           "symbol": "tree_sitter_cpp",
           "src": "src",
           "tags": [
-            "third_party/grammars/cpp/queries/tags.scm"
+            "@grammar-cpp/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/c/queries/highlights.scm",
-            "third_party/grammars/cpp/queries/highlights.scm"
+            "@grammar-c/queries/highlights.scm",
+            "@grammar-cpp/queries/highlights.scm"
           ]
         }
       ]
@@ -163,27 +126,22 @@
       "url": "https://github.com/tree-sitter/tree-sitter-javascript",
       "tag": "v0.25.0",
       "commit": "44c892e0be055ac465d5eeddae6d3e194424e7de",
+      "archive": "https://github.com/tree-sitter/tree-sitter-javascript/archive/44c892e0be055ac465d5eeddae6d3e194424e7de.tar.gz",
+      "sha256": "a13fa28148e41bb939b2c2b8cd73c4b4295273b70cbac55a7a589020f52b9611",
       "spdx": "MIT",
-      "path": "third_party/grammars/javascript",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "javascript",
           "symbol": "tree_sitter_javascript",
           "src": "src",
           "tags": [
-            "third_party/grammars/javascript/queries/tags.scm"
+            "@grammar-javascript/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/javascript/queries/highlights.scm",
-            "third_party/grammars/javascript/queries/highlights-jsx.scm",
-            "third_party/grammars/javascript/queries/highlights-params.scm"
+            "@grammar-javascript/queries/highlights.scm",
+            "@grammar-javascript/queries/highlights-jsx.scm",
+            "@grammar-javascript/queries/highlights-params.scm"
           ]
         }
       ]
@@ -193,31 +151,22 @@
       "url": "https://github.com/tree-sitter/tree-sitter-typescript",
       "tag": "v0.23.2",
       "commit": "f975a621f4e7f532fe322e13c4f79495e0a7b2e7",
+      "archive": "https://github.com/tree-sitter/tree-sitter-typescript/archive/f975a621f4e7f532fe322e13c4f79495e0a7b2e7.tar.gz",
+      "sha256": "4de2e82e557810eecb93cb3b31fbb3bd28ba4c91ba9a6c6164bcaa074125b7b5",
       "spdx": "MIT",
-      "path": "third_party/grammars/typescript",
       "license": "LICENSE",
-      "keep": [
-        "typescript/src/parser.c",
-        "typescript/src/tree_sitter",
-        "typescript/src/scanner.c",
-        "tsx/src/parser.c",
-        "tsx/src/tree_sitter",
-        "tsx/src/scanner.c",
-        "common/scanner.h",
-        "queries"
-      ],
       "languages": [
         {
           "id": "typescript",
           "symbol": "tree_sitter_typescript",
           "src": "typescript/src",
           "tags": [
-            "third_party/grammars/typescript/queries/tags.scm",
-            "third_party/grammars/javascript/queries/tags.scm"
+            "@grammar-typescript/queries/tags.scm",
+            "@grammar-javascript/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/typescript/queries/highlights.scm",
-            "third_party/grammars/javascript/queries/highlights.scm"
+            "@grammar-typescript/queries/highlights.scm",
+            "@grammar-javascript/queries/highlights.scm"
           ]
         },
         {
@@ -225,13 +174,13 @@
           "symbol": "tree_sitter_tsx",
           "src": "tsx/src",
           "tags": [
-            "third_party/grammars/typescript/queries/tags.scm",
-            "third_party/grammars/javascript/queries/tags.scm"
+            "@grammar-typescript/queries/tags.scm",
+            "@grammar-javascript/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/typescript/queries/highlights.scm",
-            "third_party/grammars/javascript/queries/highlights-jsx.scm",
-            "third_party/grammars/javascript/queries/highlights.scm"
+            "@grammar-typescript/queries/highlights.scm",
+            "@grammar-javascript/queries/highlights-jsx.scm",
+            "@grammar-javascript/queries/highlights.scm"
           ]
         }
       ]
@@ -241,25 +190,20 @@
       "url": "https://github.com/tree-sitter/tree-sitter-python",
       "tag": "v0.25.0",
       "commit": "293fdc02038ee2bf0e2e206711b69c90ac0d413f",
+      "archive": "https://github.com/tree-sitter/tree-sitter-python/archive/293fdc02038ee2bf0e2e206711b69c90ac0d413f.tar.gz",
+      "sha256": "b74d8ba6730535354175436208fe1452fd464f235263959ca40b8bf32cb23dc6",
       "spdx": "MIT",
-      "path": "third_party/grammars/python",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "python",
           "symbol": "tree_sitter_python",
           "src": "src",
           "tags": [
-            "third_party/grammars/python/queries/tags.scm"
+            "@grammar-python/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/python/queries/highlights.scm"
+            "@grammar-python/queries/highlights.scm"
           ]
         }
       ]
@@ -269,25 +213,20 @@
       "url": "https://github.com/tree-sitter-grammars/tree-sitter-lua",
       "tag": "v0.5.0",
       "commit": "10fe0054734eec83049514ea2e718b2a56acd0c9",
+      "archive": "https://github.com/tree-sitter-grammars/tree-sitter-lua/archive/10fe0054734eec83049514ea2e718b2a56acd0c9.tar.gz",
+      "sha256": "82c3ca5808de02addd9c7fb5275d89260c6557019aa6e40ca52c0595bf1d33cd",
       "spdx": "MIT",
-      "path": "third_party/grammars/lua",
       "license": "LICENSE.md",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "lua",
           "symbol": "tree_sitter_lua",
           "src": "src",
           "tags": [
-            "third_party/grammars/lua/queries/tags.scm"
+            "@grammar-lua/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/lua/queries/highlights.scm"
+            "@grammar-lua/queries/highlights.scm"
           ]
         }
       ]
@@ -297,25 +236,20 @@
       "url": "https://github.com/tree-sitter/tree-sitter-ruby",
       "tag": "v0.23.1",
       "commit": "71bd32fb7607035768799732addba884a37a6210",
+      "archive": "https://github.com/tree-sitter/tree-sitter-ruby/archive/71bd32fb7607035768799732addba884a37a6210.tar.gz",
+      "sha256": "e520d4cda2805db82b5a44ec84ba048e30d91770851b4a173490e0d45e4cb555",
       "spdx": "MIT",
-      "path": "third_party/grammars/ruby",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "ruby",
           "symbol": "tree_sitter_ruby",
           "src": "src",
           "tags": [
-            "third_party/grammars/ruby/queries/tags.scm"
+            "@grammar-ruby/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/ruby/queries/highlights.scm"
+            "@grammar-ruby/queries/highlights.scm"
           ]
         }
       ]
@@ -325,25 +259,20 @@
       "url": "https://github.com/tree-sitter/tree-sitter-rust",
       "tag": "v0.24.2",
       "commit": "77a3747266f4d621d0757825e6b11edcbf991ca5",
+      "archive": "https://github.com/tree-sitter/tree-sitter-rust/archive/77a3747266f4d621d0757825e6b11edcbf991ca5.tar.gz",
+      "sha256": "dee82ddfd01bfc3a8ed201cc03b56448107d3217a4b3a7a8fc7fa6bc32b2405b",
       "spdx": "MIT",
-      "path": "third_party/grammars/rust",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "rust",
           "symbol": "tree_sitter_rust",
           "src": "src",
           "tags": [
-            "third_party/grammars/rust/queries/tags.scm"
+            "@grammar-rust/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/rust/queries/highlights.scm"
+            "@grammar-rust/queries/highlights.scm"
           ]
         }
       ]
@@ -353,24 +282,20 @@
       "url": "https://github.com/tree-sitter/tree-sitter-go",
       "tag": "v0.25.0",
       "commit": "1547678a9da59885853f5f5cc8a99cc203fa2e2c",
+      "archive": "https://github.com/tree-sitter/tree-sitter-go/archive/1547678a9da59885853f5f5cc8a99cc203fa2e2c.tar.gz",
+      "sha256": "a71543d63f82b917457f47a3f6dbecd8087592fabc49a757da82c3e00c0e93de",
       "spdx": "MIT",
-      "path": "third_party/grammars/go",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "go",
           "symbol": "tree_sitter_go",
           "src": "src",
           "tags": [
-            "third_party/grammars/go/queries/tags.scm"
+            "@grammar-go/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/go/queries/highlights.scm"
+            "@grammar-go/queries/highlights.scm"
           ]
         }
       ]
@@ -380,24 +305,20 @@
       "url": "https://github.com/tree-sitter/tree-sitter-java",
       "tag": "v0.23.5",
       "commit": "94703d5a6bed02b98e438d7cad1136c01a60ba2c",
+      "archive": "https://github.com/tree-sitter/tree-sitter-java/archive/94703d5a6bed02b98e438d7cad1136c01a60ba2c.tar.gz",
+      "sha256": "39dea56cc3bb5fb1658f79b195a92b6f08885886bca636adf2dc6243af641c47",
       "spdx": "MIT",
-      "path": "third_party/grammars/java",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "java",
           "symbol": "tree_sitter_java",
           "src": "src",
           "tags": [
-            "third_party/grammars/java/queries/tags.scm"
+            "@grammar-java/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/java/queries/highlights.scm"
+            "@grammar-java/queries/highlights.scm"
           ]
         }
       ]
@@ -407,14 +328,10 @@
       "url": "https://github.com/tree-sitter/tree-sitter-json",
       "tag": "v0.24.8",
       "commit": "ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24",
+      "archive": "https://github.com/tree-sitter/tree-sitter-json/archive/ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24.tar.gz",
+      "sha256": "9e4a7391cc3a9f4b87b382956dd01bc1f99fb1afcdc86b2c152c8a1bd14444d5",
       "spdx": "MIT",
-      "path": "third_party/grammars/json",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "json",
@@ -424,7 +341,7 @@
             "plugins/json/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/json/queries/highlights.scm"
+            "@grammar-json/queries/highlights.scm"
           ]
         }
       ]
@@ -434,15 +351,10 @@
       "url": "https://github.com/tree-sitter/tree-sitter-bash",
       "tag": "v0.25.1",
       "commit": "a06c2e4415e9bc0346c6b86d401879ffb44058f7",
+      "archive": "https://github.com/tree-sitter/tree-sitter-bash/archive/a06c2e4415e9bc0346c6b86d401879ffb44058f7.tar.gz",
+      "sha256": "879e8951ea2cc82455407e3eda0293319657ec53e83191e0fb5a67430d10d804",
       "spdx": "MIT",
-      "path": "third_party/grammars/bash",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "src/scanner.c",
-        "queries"
-      ],
       "languages": [
         {
           "id": "bash",
@@ -452,7 +364,7 @@
             "plugins/bash/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/bash/queries/highlights.scm"
+            "@grammar-bash/queries/highlights.scm"
           ]
         }
       ]
@@ -462,15 +374,10 @@
       "url": "https://github.com/tree-sitter-grammars/tree-sitter-markdown",
       "tag": "v0.5.4",
       "commit": "41ff24a6c775492c543b09228aeb98d1cd2b3a0f",
+      "archive": "https://github.com/tree-sitter-grammars/tree-sitter-markdown/archive/41ff24a6c775492c543b09228aeb98d1cd2b3a0f.tar.gz",
+      "sha256": "9c668799d2969350ff957fa2ed5d2dc557432863193b166c8808a87615ec5596",
       "spdx": "MIT",
-      "path": "third_party/grammars/markdown",
       "license": "LICENSE",
-      "keep": [
-        "tree-sitter-markdown/src/parser.c",
-        "tree-sitter-markdown/src/tree_sitter",
-        "tree-sitter-markdown/src/scanner.c",
-        "tree-sitter-markdown/queries"
-      ],
       "languages": [
         {
           "id": "markdown",
@@ -480,7 +387,7 @@
             "analysis/queries/markdown/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/markdown/tree-sitter-markdown/queries/highlights.scm"
+            "@grammar-markdown/tree-sitter-markdown/queries/highlights.scm"
           ]
         }
       ]
@@ -493,24 +400,17 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-c-sharp/archive/cac6d5fb595f5811a076336682d5d595ac1c9e85.tar.gz",
       "sha256": "e4cd8a1c118a1e176931e9e0a635fc55e3d0f69e1649e40b74d72bda918e948d",
       "spdx": "MIT",
-      "path": "third_party/grammars/csharp",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "csharp",
           "symbol": "tree_sitter_c_sharp",
           "src": "src",
           "tags": [
-            "third_party/grammars/csharp/queries/tags.scm"
+            "@grammar-csharp/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/csharp/queries/highlights.scm"
+            "@grammar-csharp/queries/highlights.scm"
           ]
         }
       ]
@@ -523,25 +423,17 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-php/archive/c1e13490bd656b8869cd47e6f74997ed46750a08.tar.gz",
       "sha256": "86ac20308ba775d977494b9546a74f991a1821f10946643efc820702bb2313d3",
       "spdx": "MIT",
-      "path": "third_party/grammars/php",
       "license": "LICENSE",
-      "keep": [
-        "php/src/parser.c",
-        "php/src/scanner.c",
-        "php/src/tree_sitter",
-        "common/scanner.h",
-        "queries"
-      ],
       "languages": [
         {
           "id": "php",
           "symbol": "tree_sitter_php",
           "src": "php/src",
           "tags": [
-            "third_party/grammars/php/queries/tags.scm"
+            "@grammar-php/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/php/queries/highlights.scm"
+            "@grammar-php/queries/highlights.scm"
           ]
         }
       ]
@@ -554,14 +446,7 @@
       "archive": "https://github.com/fwcd/tree-sitter-kotlin/archive/d6af96d2e23ef0a8ff5ab512864378cf08fba311.tar.gz",
       "sha256": "8be2036317c39784f3a93a62c79be76f21b9f5222deeb1a498896d2a75702939",
       "spdx": "MIT",
-      "path": "third_party/grammars/kotlin",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "kotlin",
@@ -571,7 +456,7 @@
             "plugins/kotlin/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/kotlin/queries/highlights.scm"
+            "@grammar-kotlin/queries/highlights.scm"
           ]
         }
       ]
@@ -584,24 +469,17 @@
       "archive": "https://github.com/alex-pinkus/tree-sitter-swift/archive/82bb3a533e0801fd2bbaa11dc49676e10bf41948.tar.gz",
       "sha256": "1cec20e92ddee958bbc1b19ff4251bff2b4618e9e55c33a45a0c56ceaa889a5c",
       "spdx": "MIT",
-      "path": "third_party/grammars/swift",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "swift",
           "symbol": "tree_sitter_swift",
           "src": "src",
           "tags": [
-            "third_party/grammars/swift/queries/tags.scm"
+            "@grammar-swift/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/swift/queries/highlights.scm"
+            "@grammar-swift/queries/highlights.scm"
           ]
         }
       ]
@@ -614,24 +492,17 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-scala/archive/c79c32802938e735c11877af1cff14a3ef88488e.tar.gz",
       "sha256": "7bfb110629a6d2768f0fbe1fbf95c76383e909c703e0b23c5c958e3124e5acc7",
       "spdx": "MIT",
-      "path": "third_party/grammars/scala",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "scala",
           "symbol": "tree_sitter_scala",
           "src": "src",
           "tags": [
-            "third_party/grammars/scala/queries/tags.scm"
+            "@grammar-scala/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/scala/queries/highlights.scm"
+            "@grammar-scala/queries/highlights.scm"
           ]
         }
       ]
@@ -644,24 +515,17 @@
       "archive": "https://github.com/UserNobody14/tree-sitter-dart/archive/0038280b774b65c1b89ba7fec50624d8baed9fe1.tar.gz",
       "sha256": "7d9f51b4ff20756a21935ce69a2386e6db1e2fda325835d41790e745270e0db8",
       "spdx": "MIT",
-      "path": "third_party/grammars/dart",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "dart",
           "symbol": "tree_sitter_dart",
           "src": "src",
           "tags": [
-            "third_party/grammars/dart/queries/tags.scm"
+            "@grammar-dart/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/dart/queries/highlights.scm"
+            "@grammar-dart/queries/highlights.scm"
           ]
         }
       ]
@@ -674,25 +538,17 @@
       "archive": "https://github.com/elixir-lang/tree-sitter-elixir/archive/e2d9e6e0e76b0c436fa48a0b8c32a031d0cbdf49.tar.gz",
       "sha256": "52dff618dfaea912e4b5757035ad723a18cc361cdcb92349d63fa94517f118c5",
       "spdx": "Apache-2.0",
-      "path": "third_party/grammars/elixir",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries",
-        "NOTICE"
-      ],
       "languages": [
         {
           "id": "elixir",
           "symbol": "tree_sitter_elixir",
           "src": "src",
           "tags": [
-            "third_party/grammars/elixir/queries/tags.scm"
+            "@grammar-elixir/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/elixir/queries/highlights.scm"
+            "@grammar-elixir/queries/highlights.scm"
           ]
         }
       ]
@@ -705,14 +561,7 @@
       "archive": "https://github.com/WhatsApp/tree-sitter-erlang/archive/050f27b277519c217b370b25e1977f1fa5da3027.tar.gz",
       "sha256": "5eee0d4f98256a460f8fe26d09b24a951f12fc3b0f23eef67fa7a22180f1477b",
       "spdx": "Apache-2.0",
-      "path": "third_party/grammars/erlang",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "erlang",
@@ -722,7 +571,7 @@
             "plugins/erlang/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/erlang/queries/highlights.scm"
+            "@grammar-erlang/queries/highlights.scm"
           ]
         }
       ]
@@ -735,15 +584,7 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-haskell/archive/97288e585b0bd44199720280d067fa35bacd81ff.tar.gz",
       "sha256": "303499ad970426c0f7a90652ec76d6fe4f43e37318c1774d4a9a5e4bb59af968",
       "spdx": "MIT",
-      "path": "third_party/grammars/haskell",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "src/unicode.h",
-        "queries"
-      ],
       "languages": [
         {
           "id": "haskell",
@@ -753,7 +594,7 @@
             "plugins/haskell/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/haskell/queries/highlights.scm"
+            "@grammar-haskell/queries/highlights.scm"
           ]
         }
       ]
@@ -766,25 +607,17 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-ocaml/archive/055df472c885c99e613c8ff7392dd815700eba92.tar.gz",
       "sha256": "9e18e762d99124295cb244b90ddba6ea937ac0f9f024f5eb7881bb482ced3e23",
       "spdx": "MIT",
-      "path": "third_party/grammars/ocaml",
       "license": "LICENSE",
-      "keep": [
-        "grammars/ocaml/src/parser.c",
-        "grammars/ocaml/src/scanner.c",
-        "grammars/ocaml/src/tree_sitter",
-        "common/scanner.h",
-        "queries"
-      ],
       "languages": [
         {
           "id": "ocaml",
           "symbol": "tree_sitter_ocaml",
           "src": "grammars/ocaml/src",
           "tags": [
-            "third_party/grammars/ocaml/queries/tags.scm"
+            "@grammar-ocaml/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/ocaml/queries/highlights.scm"
+            "@grammar-ocaml/queries/highlights.scm"
           ]
         }
       ]
@@ -797,24 +630,17 @@
       "archive": "https://github.com/elm-tooling/tree-sitter-elm/archive/34815684e37cf299477e86a7d1e10d3ecb5486f9.tar.gz",
       "sha256": "7f40be07d6e0f39fd2bffcdec03cc4380f18fef9fbf8b67a1bbb45f71c3d618d",
       "spdx": "MIT",
-      "path": "third_party/grammars/elm",
       "license": "LICENSE.md",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "elm",
           "symbol": "tree_sitter_elm",
           "src": "src",
           "tags": [
-            "third_party/grammars/elm/queries/tags.scm"
+            "@grammar-elm/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/elm/queries/highlights.scm"
+            "@grammar-elm/queries/highlights.scm"
           ]
         }
       ]
@@ -827,13 +653,7 @@
       "archive": "https://github.com/sogaiu/tree-sitter-clojure/archive/3a1ace906c151dd631cf6f149b5083f2b60e6a9e.tar.gz",
       "sha256": "888497df9981115761b03b5be2cf4a515b6e38f0538648927b1b981315814779",
       "spdx": "CC0-1.0",
-      "path": "third_party/grammars/clojure",
       "license": "COPYING.txt",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "clojure",
@@ -843,7 +663,7 @@
             "plugins/clojure/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/clojure/queries/highlights.scm"
+            "@grammar-clojure/queries/highlights.scm"
           ]
         }
       ]
@@ -856,13 +676,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-zig/archive/b670c8df85a1568f498aa5c8cae42f51a90473c0.tar.gz",
       "sha256": "c7af5b1a992fcaffdf50a11a9974fbf8f09d20c4d9ef42245ac90c152dd3a85a",
       "spdx": "MIT",
-      "path": "third_party/grammars/zig",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "zig",
@@ -872,7 +686,7 @@
             "plugins/zig/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/zig/queries/highlights.scm"
+            "@grammar-zig/queries/highlights.scm"
           ]
         }
       ]
@@ -885,13 +699,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-objc/archive/18802acf31d0b5c1c1d50bdbc9eb0e1636cab9ed.tar.gz",
       "sha256": "c96a6b1fdebccd56419f552c416a044e94401990dcf5ccfb633f5d2b395f5578",
       "spdx": "MIT",
-      "path": "third_party/grammars/objc",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "objc",
@@ -901,8 +709,8 @@
             "plugins/objc/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/c/queries/highlights.scm",
-            "third_party/grammars/objc/queries/highlights.scm"
+            "@grammar-c/queries/highlights.scm",
+            "@grammar-objc/queries/highlights.scm"
           ]
         }
       ]
@@ -915,14 +723,7 @@
       "archive": "https://github.com/airbus-cert/tree-sitter-powershell/archive/65ea6919e816a7ac142acec7ee72757f89db8439.tar.gz",
       "sha256": "ce077de1a8537476750152afa984346a65519b7b795348cc8fb7f1e0e28e4a4a",
       "spdx": "MIT",
-      "path": "third_party/grammars/powershell",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "powershell",
@@ -932,7 +733,7 @@
             "plugins/powershell/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/powershell/queries/highlights.scm"
+            "@grammar-powershell/queries/highlights.scm"
           ]
         }
       ]
@@ -945,21 +746,7 @@
       "archive": "https://github.com/tree-sitter-perl/tree-sitter-perl/archive/42f05ca7d82fddc9ef3fb58b4d287bda46bebc96.tar.gz",
       "sha256": "6204a42e42cb7ff4e6fcb738d99341fb381c24f8e0919df9fad457781e208954",
       "spdx": "MIT",
-      "path": "third_party/grammars/perl",
       "license": "LICENSE",
-      "keep": [
-        "src/bsearch.h",
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "src/tsp_intuit_keywords.h",
-        "src/tsp_intuit_more.h",
-        "src/tsp_intuit_readline.h",
-        "src/tsp_keywords.h",
-        "src/tsp_quote_closer.h",
-        "src/tsp_unicode.h",
-        "queries"
-      ],
       "languages": [
         {
           "id": "perl",
@@ -969,7 +756,7 @@
             "plugins/perl/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/perl/queries/highlights.scm"
+            "@grammar-perl/queries/highlights.scm"
           ]
         }
       ]
@@ -982,24 +769,17 @@
       "archive": "https://github.com/r-lib/tree-sitter-r/archive/346d3707b8c9301f1051e8f6e32666e67529f7d2.tar.gz",
       "sha256": "52d7a2d3cc5ef8a1db82da1cbc3a500bbf63518dbc578b92b30a5bc962f6bb29",
       "spdx": "MIT",
-      "path": "third_party/grammars/r",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "r",
           "symbol": "tree_sitter_r",
           "src": "src",
           "tags": [
-            "third_party/grammars/r/queries/tags.scm"
+            "@grammar-r/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/r/queries/highlights.scm"
+            "@grammar-r/queries/highlights.scm"
           ]
         }
       ]
@@ -1012,14 +792,7 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-julia/archive/e0f9dcd180fdcfcfa8d79a3531e11d99e79321d3.tar.gz",
       "sha256": "13e604be147d4d42e3640857752acf57b99ab5df84f73a026a43558da7bc4e40",
       "spdx": "MIT",
-      "path": "third_party/grammars/julia",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "julia",
@@ -1029,7 +802,7 @@
             "plugins/julia/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/julia/queries/highlights.scm"
+            "@grammar-julia/queries/highlights.scm"
           ]
         }
       ]
@@ -1042,13 +815,7 @@
       "archive": "https://github.com/PrestonKnopp/tree-sitter-gdscript/archive/d2a0ee914d297b873a40dd4596bd1f7157ebc52b.tar.gz",
       "sha256": "16530c8b14f433f1028b9e23801cec7e98de28de44b86d24ad7804a3d1ecc87b",
       "spdx": "MIT",
-      "path": "third_party/grammars/gdscript",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter"
-      ],
       "languages": [
         {
           "id": "gdscript",
@@ -1071,14 +838,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-luau/archive/a8914d6c1fc5131f8e1c13f769fa704c9f5eb02f.tar.gz",
       "sha256": "e60c16f73ee29f2e04f78e6c807a82c0b1de1794db01e2c92e6e59701c897eb0",
       "spdx": "MIT",
-      "path": "third_party/grammars/luau",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "luau",
@@ -1088,7 +848,7 @@
             "plugins/luau/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/luau/queries/highlights.scm"
+            "@grammar-luau/queries/highlights.scm"
           ]
         }
       ]
@@ -1101,24 +861,17 @@
       "archive": "https://github.com/nix-community/tree-sitter-nix/archive/ea1d87f7996be1329ef6555dcacfa63a69bd55c6.tar.gz",
       "sha256": "52cbf49d3e080b45dd8147adb37d7bc2aa709fa100e040f48fb482a2b3754852",
       "spdx": "MIT",
-      "path": "third_party/grammars/nix",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "nix",
           "symbol": "tree_sitter_nix",
           "src": "src",
           "tags": [
-            "third_party/grammars/nix/queries/tags.scm"
+            "@grammar-nix/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/nix/queries/highlights.scm"
+            "@grammar-nix/queries/highlights.scm"
           ]
         }
       ]
@@ -1131,13 +884,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-hcl/archive/fad991865fee927dd1de5e172fb3f08ac674d914.tar.gz",
       "sha256": "f52f12e6a4fe991a2aa75de00f768df1aab026f6ca92eee10ca2da9ef1058ecb",
       "spdx": "Apache-2.0",
-      "path": "third_party/grammars/hcl",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter"
-      ],
       "languages": [
         {
           "id": "hcl",
@@ -1160,14 +907,7 @@
       "archive": "https://github.com/DerekStride/tree-sitter-sql/archive/2d088525f3f986108d969dab526a0d7129281e24.tar.gz",
       "sha256": "83eda1513d7568d6ea301af98150646b80eca47f79811cef6c4b909c80ddec66",
       "spdx": "MIT",
-      "path": "third_party/grammars/sql",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "sql",
@@ -1177,7 +917,7 @@
             "plugins/sql/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/sql/queries/highlights.scm"
+            "@grammar-sql/queries/highlights.scm"
           ]
         }
       ]
@@ -1190,23 +930,17 @@
       "archive": "https://github.com/coder3101/tree-sitter-proto/archive/68a898a1715f1b0fce0d21ae6d1f4e24c60fcb2c.tar.gz",
       "sha256": "75aa3942dcb27b17a5eeba0e580a39f5057bcc803e9d6f51ff304d48d6e9e6c8",
       "spdx": "MIT",
-      "path": "third_party/grammars/proto",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "proto",
           "symbol": "tree_sitter_proto",
           "src": "src",
           "tags": [
-            "third_party/grammars/proto/queries/tags.scm"
+            "@grammar-proto/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/proto/queries/highlights.scm"
+            "@grammar-proto/queries/highlights.scm"
           ]
         }
       ]
@@ -1219,13 +953,7 @@
       "archive": "https://github.com/bkegley/tree-sitter-graphql/archive/5e66e961eee421786bdda8495ed1db045e06b5fe.tar.gz",
       "sha256": "ff542fddb51b1f1c110bb36fa16703d2212eeae0c0d12a2e1bf813c5f5db9507",
       "spdx": "MIT",
-      "path": "third_party/grammars/graphql",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries/graphql"
-      ],
       "languages": [
         {
           "id": "graphql",
@@ -1235,7 +963,7 @@
             "plugins/graphql/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/graphql/queries/graphql/highlights.scm"
+            "@grammar-graphql/queries/graphql/highlights.scm"
           ]
         }
       ]
@@ -1248,14 +976,7 @@
       "archive": "https://github.com/camdencheek/tree-sitter-dockerfile/archive/868e44ce378deb68aac902a9db68ff82d2299dd0.tar.gz",
       "sha256": "57edd2a3973e3f9534a9512f0608b7ac4820fc77839a6105f03ff25507292c7c",
       "spdx": "MIT",
-      "path": "third_party/grammars/dockerfile",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "dockerfile",
@@ -1265,7 +986,7 @@
             "plugins/dockerfile/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/dockerfile/queries/highlights.scm"
+            "@grammar-dockerfile/queries/highlights.scm"
           ]
         }
       ]
@@ -1278,13 +999,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-make/archive/5e9e8f8ff3387b0edcaa90f46ddf3629f4cfeb1d.tar.gz",
       "sha256": "4fbeedc40982964d357f79eb27de65065b561904de16d07b15ee155c67bfc85c",
       "spdx": "MIT",
-      "path": "third_party/grammars/make",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "make",
@@ -1294,7 +1009,7 @@
             "plugins/make/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/make/queries/highlights.scm"
+            "@grammar-make/queries/highlights.scm"
           ]
         }
       ]
@@ -1307,14 +1022,7 @@
       "archive": "https://github.com/uyha/tree-sitter-cmake/archive/a3ec2b2144daf7132e7ee824d8cab9610523d10f.tar.gz",
       "sha256": "06abc122b27af1a04fc4269705ec9c296c0457a796ecd7177f66deff5574432e",
       "spdx": "MIT",
-      "path": "third_party/grammars/cmake",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "cmake",
@@ -1324,7 +1032,7 @@
             "plugins/cmake/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/cmake/queries/highlights.scm"
+            "@grammar-cmake/queries/highlights.scm"
           ]
         }
       ]
@@ -1337,17 +1045,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-yaml/archive/7708026449bed86239b1cd5bce6e3c34dbca6415.tar.gz",
       "sha256": "6e8cb69a4f7a05478b1143d38bd10df2163170a6678df1848f3be89c8b7c5f3b",
       "spdx": "MIT",
-      "path": "third_party/grammars/yaml",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/schema.core.c",
-        "src/schema.json.c",
-        "src/schema.legacy.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "yaml",
@@ -1357,7 +1055,7 @@
             "plugins/yaml/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/yaml/queries/highlights.scm"
+            "@grammar-yaml/queries/highlights.scm"
           ]
         }
       ]
@@ -1370,14 +1068,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-toml/archive/64b56832c2cffe41758f28e05c756a3a98d16f41.tar.gz",
       "sha256": "feeb2e1cf531588cdcfb9c57292620151a08597f18a98dad26cc17fd4b544dcb",
       "spdx": "MIT",
-      "path": "third_party/grammars/toml",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "toml",
@@ -1387,7 +1078,7 @@
             "plugins/toml/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/toml/queries/highlights.scm"
+            "@grammar-toml/queries/highlights.scm"
           ]
         }
       ]
@@ -1400,15 +1091,7 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-html/archive/5a5ca8551a179998360b4a4ca2c0f366a35acc03.tar.gz",
       "sha256": "5a198c1bb13ad848ccf2b91dca3d8ac39af63f4da98ad4814b8e27107889eb94",
       "spdx": "MIT",
-      "path": "third_party/grammars/html",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tag.h",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "html",
@@ -1418,7 +1101,7 @@
             "plugins/html/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/html/queries/highlights.scm"
+            "@grammar-html/queries/highlights.scm"
           ]
         }
       ]
@@ -1431,14 +1114,7 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-css/archive/dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f.tar.gz",
       "sha256": "c47392e483feb9137d8f0acf9ca6e916b820122c260324454a9980c75c98c3c5",
       "spdx": "MIT",
-      "path": "third_party/grammars/css",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "css",
@@ -1448,7 +1124,7 @@
             "plugins/css/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/css/queries/highlights.scm"
+            "@grammar-css/queries/highlights.scm"
           ]
         }
       ]
@@ -1461,14 +1137,7 @@
       "archive": "https://github.com/serenadeai/tree-sitter-scss/archive/c478c6868648eff49eb04a4df90d703dc45b312a.tar.gz",
       "sha256": "d2178b5ba07e1fea9be0dd2d2c4c083805cc19678362e619144505e14f61dfa2",
       "spdx": "MIT",
-      "path": "third_party/grammars/scss",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "scss",
@@ -1491,15 +1160,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-vue/archive/ce8011a414fdf8091f4e4071752efc376f4afb08.tar.gz",
       "sha256": "e62913c5709ed1e68616bb85aedb2641a0c35c6b6709986ab71487d54b16ad0d",
       "spdx": "MIT",
-      "path": "third_party/grammars/vue",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tag.h",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "vue",
@@ -1509,8 +1170,8 @@
             "plugins/vue/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/vue/queries/html_tags/highlights.scm",
-            "third_party/grammars/vue/queries/vue/highlights.scm"
+            "@grammar-vue/queries/html_tags/highlights.scm",
+            "@grammar-vue/queries/vue/highlights.scm"
           ]
         }
       ]
@@ -1523,15 +1184,7 @@
       "archive": "https://github.com/tree-sitter-grammars/tree-sitter-svelte/archive/774a65aea563accc35f5d45fafa4d96ec5761f57.tar.gz",
       "sha256": "1d0976d8fcf7fa421574086dfe4eb0293080e75cdb9794cf6dacdd9c0769fb1c",
       "spdx": "MIT",
-      "path": "third_party/grammars/svelte",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tag.h",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "svelte",
@@ -1541,7 +1194,7 @@
             "plugins/svelte/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/svelte/queries/highlights.scm"
+            "@grammar-svelte/queries/highlights.scm"
           ]
         }
       ]
@@ -1554,15 +1207,7 @@
       "archive": "https://github.com/virchau13/tree-sitter-astro/archive/213f6e6973d9b456c6e50e86f19f66877e7ef0ee.tar.gz",
       "sha256": "0876aab720967ec051622593f558030ccc64ecc3c862707a41f89c8f197d9357",
       "spdx": "MIT",
-      "path": "third_party/grammars/astro",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/scanner.c",
-        "src/tag.h",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "astro",
@@ -1572,7 +1217,7 @@
             "plugins/astro/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/astro/queries/highlights.scm"
+            "@grammar-astro/queries/highlights.scm"
           ]
         }
       ]
@@ -1585,13 +1230,7 @@
       "archive": "https://github.com/tree-sitter/tree-sitter-embedded-template/archive/c70c1de07dedd532089c0c90835c8ed9fa694f5c.tar.gz",
       "sha256": "a7c6b574056a79de046eb73ed1cf7aac5ca1fb281c510a89787f675b484d81b1",
       "spdx": "MIT",
-      "path": "third_party/grammars/erb",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "erb",
@@ -1601,7 +1240,7 @@
             "plugins/erb/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/erb/queries/highlights.scm"
+            "@grammar-erb/queries/highlights.scm"
           ]
         }
       ]
@@ -1614,74 +1253,49 @@
       "archive": "https://github.com/JoranHonig/tree-sitter-solidity/archive/4e938a46c7030dd001bc99e1ac0f0c750ac98254.tar.gz",
       "sha256": "8e8b5c17594847dd540c413f66eebf42194a124253e7657dd04e6a35a1848b4a",
       "spdx": "MIT",
-      "path": "third_party/grammars/solidity",
       "license": "LICENSE",
-      "keep": [
-        "src/parser.c",
-        "src/tree_sitter",
-        "queries"
-      ],
       "languages": [
         {
           "id": "solidity",
           "symbol": "tree_sitter_solidity",
           "src": "src",
           "tags": [
-            "third_party/grammars/solidity/queries/tags.scm"
+            "@grammar-solidity/queries/tags.scm"
           ],
           "highlights": [
-            "third_party/grammars/solidity/queries/highlights.scm"
+            "@grammar-solidity/queries/highlights.scm"
           ]
         }
       ]
     },
     {
       "name": "mbedtls",
-      "url": "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
+      "url": "https://github.com/Mbed-TLS/mbedtls",
       "version": "3.6.8",
+      "archive": "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
       "sha256": "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b",
       "spdx": "Apache-2.0",
-      "path": "third_party/mbedtls",
-      "license": "LICENSE",
-      "keep": [
-        "include",
-        "library"
-      ],
-      "drop": [
-        "include/CMakeLists.txt",
-        "library/CMakeLists.txt",
-        "library/Makefile"
-      ]
+      "license": "LICENSE"
     },
     {
       "name": "monocypher",
       "url": "https://github.com/LoupVaillant/Monocypher",
       "tag": "4.0.2",
       "commit": "0d85f98c9d9b0227e42cf795cb527dff372b40a4",
+      "archive": "https://github.com/LoupVaillant/Monocypher/archive/0d85f98c9d9b0227e42cf795cb527dff372b40a4.tar.gz",
+      "sha256": "7339f8a4729d5339ad6df61ba11937f8d5d163ba5a49edf5fdf3d8717b73d1a9",
       "spdx": "BSD-2-Clause",
-      "path": "third_party/monocypher",
-      "license": "LICENCE.md",
-      "keep": [
-        "src/monocypher.c",
-        "src/monocypher.h",
-        "src/optional/monocypher-ed25519.c",
-        "src/optional/monocypher-ed25519.h"
-      ]
+      "license": "LICENCE.md"
     },
     {
       "name": "tinf",
       "url": "https://github.com/jibsen/tinf",
       "tag": "v1.2.1",
       "commit": "9929246b87f0946b124cfa2a89894b8943b0b072",
+      "archive": "https://github.com/jibsen/tinf/archive/9929246b87f0946b124cfa2a89894b8943b0b072.tar.gz",
+      "sha256": "7bd54db053e9cd9290cd28a6a4250ea8d4cc3f2e2598da29387e4ea2b956f2e3",
       "spdx": "Zlib",
-      "path": "third_party/tinf",
-      "license": "LICENSE",
-      "keep": [
-        "src/tinf.h",
-        "src/tinflate.c",
-        "src/tinfgzip.c",
-        "src/crc32.c"
-      ]
+      "license": "LICENSE"
     }
   ]
 }

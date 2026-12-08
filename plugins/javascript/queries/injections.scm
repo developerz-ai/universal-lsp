@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-javascript (MIT, third_party/grammars/javascript/LICENSE).
+; From tree-sitter/tree-sitter-javascript (MIT, grammar-javascript in third_party/manifest.json).
 ; A tagged template is analysed as the language its tag names (sql`...`,
 ; css`...`, md`...`); a name no plugin serves is skipped. Shared with
 ; plugins/typescript and plugins/tsx.

@@ -9,20 +9,20 @@ const git: Dependency = {
   url: 'https://github.com/ibireme/yyjson',
   tag: '0.13.0',
   commit: '6447536015f3d600f3d65323b10976103b337ca7',
+  archive:
+    'https://github.com/ibireme/yyjson/archive/6447536015f3d600f3d65323b10976103b337ca7.tar.gz',
+  sha256: '13d53411c9d818836a2dc0b3f4be40c34ee4e0fcd21ff903e0aebbfd52e9e08d',
   spdx: 'MIT',
-  path: 'third_party/yyjson',
   license: 'LICENSE',
-  keep: [],
 };
 const tarball: Dependency = {
   name: 'lua',
-  url: 'https://www.lua.org/ftp/lua-5.4.9.tar.gz',
+  url: 'https://www.lua.org',
   version: '5.4.9',
+  archive: 'https://www.lua.org/ftp/lua-5.4.9.tar.gz',
   sha256: '2335b6c582a52654f94612bf10d2f4672805d05329aa6568b1d8cd9e5c6fb8e6',
   spdx: 'MIT',
-  path: 'third_party/lua',
   license: 'LICENSE',
-  keep: [],
 };
 
 describe('release SBOM', () => {
@@ -31,8 +31,11 @@ describe('release SBOM', () => {
     const [component] = buildSbom([git], '1.2.3').components;
     expect(component?.version).toBe('0.13.0');
     expect(component?.licenses).toEqual([{ license: { id: 'MIT' } }]);
-    expect(component?.externalReferences).toEqual([{ type: 'vcs', url: git.url }]);
-    expect(component?.hashes).toBeUndefined();
+    expect(component?.externalReferences).toEqual([
+      { type: 'vcs', url: git.url },
+      { type: 'distribution', url: git.archive },
+    ]);
+    expect(component?.hashes).toEqual([{ alg: 'SHA-256', content: git.sha256 }]);
   });
 
   it('carries the archive checksum for a tarball dependency', () => {
@@ -40,7 +43,9 @@ describe('release SBOM', () => {
     expect(component?.purl).toBe(
       'pkg:generic/lua@5.4.9?download_url=https%3A%2F%2Fwww.lua.org%2Fftp%2Flua-5.4.9.tar.gz',
     );
-    expect(component?.hashes).toEqual([{ alg: 'SHA-256', content: tarball.sha256 as string }]);
+    expect(component?.version).toBe('5.4.9');
+    expect(component?.hashes).toEqual([{ alg: 'SHA-256', content: tarball.sha256 }]);
+    expect(component?.externalReferences).toEqual([{ type: 'distribution', url: tarball.archive }]);
   });
 
   it('describes ulsp at the released version and links every component to it', () => {

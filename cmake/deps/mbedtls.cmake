@@ -4,8 +4,8 @@
 # Upstream's default configuration (include/mbedtls/mbedtls_config.h), unchanged:
 # a trimmed config is a second thing to keep consistent with check_config.h, and
 # the linker drops what the one GET client does not call.
-set(_dir "${ULSP_THIRD_PARTY}/mbedtls")
-file(GLOB _mbedtls_sources CONFIGURE_DEPENDS "${_dir}/library/*.c")
+set(_dir "${mbedtls_SOURCE_DIR}")
+file(GLOB _mbedtls_sources "${_dir}/library/*.c")
 
 add_library(vendor_mbedtls STATIC ${_mbedtls_sources})
 add_library(vendor::mbedtls ALIAS vendor_mbedtls)
@@ -17,4 +17,4 @@ if(WIN32)
     target_link_libraries(vendor_mbedtls PUBLIC bcrypt)
 endif()
 target_link_libraries(vendor_mbedtls PRIVATE ulsp_sanitizers)
-ulsp_vendored_target(vendor_mbedtls)
+ulsp_third_party_target(vendor_mbedtls)

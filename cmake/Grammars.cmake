@@ -1,7 +1,8 @@
 # Tree-sitter grammars, one static library `ts_grammar_<id>` per language, built
-# from the generated parser.c (+ hand-written scanner.c) committed under
-# third_party/grammars/. The language list is read from third_party/manifest.json
-# — the manifest is the single source of truth; nothing here names a language.
+# from the generated parser.c (+ hand-written scanner.c) inside each grammar row's
+# fetched archive (cmake/ThirdParty.cmake). The language list is read from
+# third_party/manifest.json — the manifest is the single source of truth; nothing
+# here names a language.
 #
 # parser.c is a giant table of parse states: compiled -O2 and UNINSTRUMENTED even
 # under the asan preset (instrumenting table reads costs minutes and finds
@@ -16,24 +17,20 @@
 # MSVC is excluded: it has no type-based alias analysis to turn off.
 # Guard: scripts/lint/grammar-array-aliasing.ts.
 
-set(_manifest_file "${ULSP_THIRD_PARTY}/manifest.json")
-set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-    "${_manifest_file}")
-file(READ "${_manifest_file}" _manifest)
-
 # Ids in manifest order; per id: ULSP_GRAMMAR_<id>_SYMBOL / _TAGS / _HIGHLIGHTS.
 set(ULSP_GRAMMAR_IDS "")
 
 function(_ulsp_add_grammar id src_dir)
     if(NOT EXISTS "${src_dir}/parser.c")
         message(FATAL_ERROR "Grammar '${id}': ${src_dir}/parser.c missing. The manifest "
-            "row's `src` is wrong, or third_party/ is stale: bun run scripts/vendor/sync.ts")
+            "row's `src` is wrong, or its pinned commit ships no generated parser.c — "
+            "pin a release tag that does.")
     endif()
     add_library(ts_grammar_${id} STATIC "${src_dir}/parser.c")
     target_include_directories(ts_grammar_${id} PRIVATE "${src_dir}")
     target_compile_options(ts_grammar_${id} PRIVATE -O2
         $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>)
-    ulsp_vendored_target(ts_grammar_${id})
+    ulsp_third_party_target(ts_grammar_${id})
 
     if(EXISTS "${src_dir}/scanner.c")
         add_library(ts_grammar_${id}_scanner OBJECT "${src_dir}/scanner.c")
@@ -41,12 +38,14 @@ function(_ulsp_add_grammar id src_dir)
         target_compile_options(ts_grammar_${id}_scanner PRIVATE
             $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>)
         target_link_libraries(ts_grammar_${id}_scanner PRIVATE ulsp_sanitizers)
-        ulsp_vendored_target(ts_grammar_${id}_scanner)
+        ulsp_third_party_target(ts_grammar_${id}_scanner)
         target_sources(ts_grammar_${id} PRIVATE $<TARGET_OBJECTS:ts_grammar_${id}_scanner>)
     endif()
 endfunction()
 
-# Reads a JSON array of repo-relative paths into an absolute-path CMake list.
+# Reads a JSON array of query paths into an absolute-path CMake list.
+# `@<row>/<path>` lies inside that row's fetched archive; anything else is
+# repo-relative (queries we author live under analysis/queries/).
 function(_ulsp_json_paths out json)
     set(_paths "")
     string(JSON _n LENGTH "${json}")
@@ -54,24 +53,33 @@ function(_ulsp_json_paths out json)
         math(EXPR _last "${_n} - 1")
         foreach(_k RANGE ${_last})
             string(JSON _p GET "${json}" ${_k})
-            if(NOT EXISTS "${PROJECT_SOURCE_DIR}/${_p}")
-                message(FATAL_ERROR "manifest query file ${_p} does not exist")
+            if(_p MATCHES "^@([^/]+)/(.+)$")
+                if(NOT DEFINED ${CMAKE_MATCH_1}_SOURCE_DIR)
+                    message(FATAL_ERROR "manifest query ${_p} names row '${CMAKE_MATCH_1}', "
+                        "which third_party/manifest.json does not define")
+                endif()
+                set(_abs "${${CMAKE_MATCH_1}_SOURCE_DIR}/${CMAKE_MATCH_2}")
+            else()
+                set(_abs "${PROJECT_SOURCE_DIR}/${_p}")
             endif()
-            list(APPEND _paths "${PROJECT_SOURCE_DIR}/${_p}")
+            if(NOT EXISTS "${_abs}")
+                message(FATAL_ERROR "manifest query file ${_p} does not exist (${_abs})")
+            endif()
+            list(APPEND _paths "${_abs}")
         endforeach()
     endif()
     set(${out} "${_paths}" PARENT_SCOPE)
 endfunction()
 
-string(JSON _deps_n LENGTH "${_manifest}" dependencies)
+string(JSON _deps_n LENGTH "${ULSP_MANIFEST_JSON}" dependencies)
 math(EXPR _deps_last "${_deps_n} - 1")
 foreach(_i RANGE ${_deps_last})
-    string(JSON _row GET "${_manifest}" dependencies ${_i})
+    string(JSON _row GET "${ULSP_MANIFEST_JSON}" dependencies ${_i})
     string(JSON _langs ERROR_VARIABLE _no_langs GET "${_row}" languages)
     if(_no_langs)
         continue()
     endif()
-    string(JSON _path GET "${_row}" path)
+    string(JSON _name GET "${_row}" name)
     string(JSON _langs_n LENGTH "${_langs}")
     math(EXPR _langs_last "${_langs_n} - 1")
     foreach(_j RANGE ${_langs_last})
@@ -82,7 +90,7 @@ foreach(_i RANGE ${_deps_last})
         string(JSON _tags GET "${_lang}" tags)
         string(JSON _highlights GET "${_lang}" highlights)
 
-        _ulsp_add_grammar(${_id} "${PROJECT_SOURCE_DIR}/${_path}/${_src}")
+        _ulsp_add_grammar(${_id} "${${_name}_SOURCE_DIR}/${_src}")
         _ulsp_json_paths(ULSP_GRAMMAR_${_id}_TAGS "${_tags}")
         _ulsp_json_paths(ULSP_GRAMMAR_${_id}_HIGHLIGHTS "${_highlights}")
         set(ULSP_GRAMMAR_${_id}_SYMBOL "${_symbol}")

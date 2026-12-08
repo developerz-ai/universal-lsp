@@ -1,4 +1,4 @@
-; From tree-sitter-perl/tree-sitter-perl (MIT, third_party/grammars/perl/LICENSE): queries/folds.scm.
+; From tree-sitter-perl/tree-sitter-perl (MIT, grammar-perl in third_party/manifest.json): queries/folds.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (comment)+ @fold

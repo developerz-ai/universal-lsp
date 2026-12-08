@@ -1,72 +1,82 @@
 /**
- * Every vendored directory is accounted for: a manifest row, a pin, a LICENSE file
- * beside the code, and a license we may ship inside a static binary.
+ * Every third-party row in third_party/manifest.json is shippable: pinned by
+ * content, under a license we may ship inside a static binary, with its license
+ * file named inside the archive — and no third-party code is committed.
  *
- * WHY THIS IS MECHANICAL: vendoring is copy-paste of someone else's code into a
- * binary we distribute. A directory with no row has no known origin and cannot be
- * re-synced; a row with no pin silently changes code on the next sync; a missing
- * LICENSE file or a copyleft SPDX id is a distribution problem found by a lawyer,
- * not a test. scripts/vendor/sync.ts writes all of this — the guard proves it was run.
+ * WHY THIS IS MECHANICAL: the build compiles someone else's code into a binary we
+ * distribute. A row with no sha256 silently changes code when upstream re-uploads;
+ * a copyleft SPDX id is a distribution problem found by a lawyer, not a test; a
+ * file committed under third_party/ is code with no pin at all.
  *
- * Scanned: third_party/manifest.json and the directories under third_party/.
- * `third_party/grammars/` is a grouping directory: its CHILDREN are the rows.
+ * Offline by design: it reads the manifest, never the network. That the archive
+ * really holds the license file is checked where the archive exists — at
+ * configure time (cmake/ThirdParty.cmake fails naming the row).
  */
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { REPO_ROOT } from '../lib/git.ts';
+import { REPO_ROOT, trackedFiles } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
-import { loadManifest, MANIFEST, pinProblem, SPDX_ALLOWLIST } from '../vendor/manifest.ts';
+import {
+  type Dependency,
+  licensePath,
+  loadManifest,
+  MANIFEST,
+  pinProblem,
+  SPDX_ALLOWLIST,
+} from '../vendor/manifest.ts';
 
 export const name = 'vendored-licenses';
 export const describe =
-  'every third_party/ dir has a pinned manifest row, a LICENSE, an allowed SPDX';
+  'every third_party/manifest.json row is sha256-pinned, allowlisted, license-located; nothing vendored is committed';
 
-const THIRD_PARTY = 'third_party';
-/** Directories whose children, not themselves, are vendored dependencies. */
-export const GROUP_DIRS = ['third_party/grammars'];
+const GUARD = 'Guard: scripts/lint/vendored-licenses.ts';
 
-function subdirs(root: string, rel: string): string[] {
-  const abs = join(root, rel);
-  if (!existsSync(abs)) return [];
-  return readdirSync(abs)
-    .filter((entry) => statSync(join(abs, entry)).isDirectory())
-    .map((entry) => `${rel}/${entry}`);
-}
-
-/** Every directory that must correspond to exactly one manifest row. */
-function vendoredDirs(root: string): string[] {
-  const dirs: string[] = [];
-  for (const dir of subdirs(root, THIRD_PARTY)) {
-    if (GROUP_DIRS.includes(dir)) dirs.push(...subdirs(root, dir));
-    else dirs.push(dir);
+/** Problems with a row's query paths: unknown `@row` references, missing repo files. */
+function queryProblems(root: string, dep: Dependency, rows: Set<string>): string[] {
+  const problems: string[] = [];
+  for (const lang of dep.languages ?? []) {
+    for (const query of [...lang.tags, ...lang.highlights]) {
+      const ref = query.match(/^@([^/]+)\//);
+      if (ref) {
+        if (!rows.has(ref[1] as string)) {
+          problems.push(`query ${query} names row "${ref[1]}", which the manifest does not define`);
+        }
+      } else if (!existsSync(join(root, query))) {
+        problems.push(`query ${query} is repo-relative but does not exist`);
+      }
+    }
   }
-  return dirs.sort();
+  return problems;
 }
 
-export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
-  if (!existsSync(join(root, THIRD_PARTY))) return [];
+/**
+ * `tracked`: files git tracks under third_party/. Defaults to the real repo's;
+ * tests pass their own because a fixture tree is not a repository.
+ */
+export async function run(root: string = REPO_ROOT, tracked?: string[]): Promise<Finding[]> {
   const at = (message: string): Finding => ({
     file: MANIFEST,
     line: 1,
-    message: `${message} Guard: scripts/lint/vendored-licenses.ts`,
+    message: `${message} ${GUARD}`,
   });
 
   let manifest: Awaited<ReturnType<typeof loadManifest>>;
   try {
     manifest = await loadManifest(root);
   } catch (e) {
-    return [at(`${(e as Error).message}. Every vendored dir needs a row there.`)];
+    return [at(`${(e as Error).message}. Every third-party dependency needs a row there.`)];
   }
 
   const findings: Finding[] = [];
+  const rows = new Set(manifest.dependencies.map((d) => d.name));
   const seen = new Set<string>();
   const allowed: readonly string[] = SPDX_ALLOWLIST;
 
   for (const dep of manifest.dependencies) {
-    const label = `row "${dep.name}" (${dep.path})`;
-    if (seen.has(dep.path)) findings.push(at(`${label}: path listed twice.`));
-    seen.add(dep.path);
+    const label = `row "${dep.name}"`;
+    if (seen.has(dep.name)) findings.push(at(`${label}: name listed twice.`));
+    seen.add(dep.name);
 
     if (!allowed.includes(dep.spdx)) {
       findings.push(
@@ -79,33 +89,28 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
     const pin = pinProblem(dep);
     if (pin) findings.push(at(`${label}: unpinned — ${pin}.`));
 
-    if (!existsSync(join(root, dep.path))) {
+    if (licensePath(dep) === null) {
       findings.push(
-        at(`${label}: directory missing. Run: bun run scripts/vendor/sync.ts ${dep.name}`),
+        at(
+          `${label}: \`license\` must name a file inside the archive by a relative path ` +
+            '(or `{extract, from, to}` with a relative `extract`).',
+        ),
       );
-      continue;
     }
-    const license = join(root, dep.path, 'LICENSE');
-    if (!existsSync(license) || statSync(license).size === 0) {
-      findings.push({
-        file: `${dep.path}/LICENSE`,
-        line: 1,
-        message:
-          `missing or empty — upstream's license must ship beside its code. ` +
-          `Run: bun run scripts/vendor/sync.ts ${dep.name}. Guard: scripts/lint/vendored-licenses.ts`,
-      });
-    }
+    for (const problem of queryProblems(root, dep, rows))
+      findings.push(at(`${label}: ${problem}.`));
   }
 
-  for (const dir of vendoredDirs(root)) {
-    if (seen.has(dir)) continue;
+  const committed = (tracked ?? (await trackedFiles(['third_party/']))).filter(
+    (file) => file !== MANIFEST,
+  );
+  for (const file of committed) {
     findings.push({
-      file: dir,
+      file,
       line: 1,
       message:
-        `vendored directory with no row in ${MANIFEST} — origin, pin and license unknown. ` +
-        'Add a row and run scripts/vendor/sync.ts, or delete the directory. ' +
-        'Guard: scripts/lint/vendored-licenses.ts',
+        'third-party code is fetched at configure time, never committed. Add or update a row ' +
+        `in ${MANIFEST} (archive + sha256) and git rm this file. ${GUARD}`,
     });
   }
 

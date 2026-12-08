@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-embedded-template (MIT, third_party/grammars/erb/LICENSE): queries/injections-erb.scm.
+; From tree-sitter/tree-sitter-embedded-template (MIT, grammar-erb in third_party/manifest.json): queries/injections-erb.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ;
 ; Combined: the directives of one file are one Ruby program (`<% if x %>` ...

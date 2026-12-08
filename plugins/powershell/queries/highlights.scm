@@ -1,4 +1,4 @@
-; From airbus-cert/tree-sitter-powershell (MIT, third_party/grammars/powershell/LICENSE): queries/highlights.scm.
+; From airbus-cert/tree-sitter-powershell (MIT, grammar-powershell in third_party/manifest.json): queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 "param" @keyword

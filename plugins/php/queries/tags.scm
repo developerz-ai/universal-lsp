@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-php (MIT, third_party/grammars/php/LICENSE): queries/tags.scm.
+; From tree-sitter/tree-sitter-php (MIT, grammar-php in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted: methods are @definition.method; plain `f()` and `new C` (a bare
 ; name) are matched; calls through a variable (`$f()`, `new $c`) are left out,

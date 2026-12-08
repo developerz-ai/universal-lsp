@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-cpp (MIT, third_party/grammars/cpp/LICENSE): c/queries/highlights.scm, cpp/queries/highlights.scm.
+; From tree-sitter/tree-sitter-cpp (MIT, grammar-cpp in third_party/manifest.json): c/queries/highlights.scm, cpp/queries/highlights.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (identifier) @variable

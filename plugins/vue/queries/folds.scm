@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-vue (MIT, third_party/grammars/vue/LICENSE): queries/vue/folds.scm.
+; From tree-sitter-grammars/tree-sitter-vue (MIT, grammar-vue in third_party/manifest.json): queries/vue/folds.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

@@ -1,4 +1,4 @@
-; From JoranHonig/tree-sitter-solidity (MIT, third_party/grammars/solidity/LICENSE): queries/tags.scm.
+; From JoranHonig/tree-sitter-solidity (MIT, grammar-solidity in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted to the engine's vocabulary: library -> module; struct, enum, event
 ; and error -> type; base contracts are @reference.inherit; a call's @name is

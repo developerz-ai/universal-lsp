@@ -40,7 +40,7 @@ const FULL_GATE_PATHS = [
   '.clang-format',
   '.clang-tidy',
   '.github/workflows/',
-  // Vendored code is compiled into several subsystems (cmake/Vendored.cmake); a pin
+  // Third-party code is compiled into several subsystems (cmake/ThirdParty.cmake); a pin
   // bump is a build change of unknown reach.
   'third_party/',
 ];

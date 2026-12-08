@@ -1,4 +1,4 @@
-; From tree-sitter-grammars/tree-sitter-luau (MIT, third_party/grammars/luau/LICENSE): queries/folds.scm.
+; From tree-sitter-grammars/tree-sitter-luau (MIT, grammar-luau in third_party/manifest.json): queries/folds.scm.
 ; Upstream is `(object_type) @fold` on top of an inherited Lua query; the Lua
 ; part (plugins/lua/queries/folds.scm) is written out here.
 [

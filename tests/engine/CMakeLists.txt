@@ -23,7 +23,7 @@ if(ULSP_BUILD_FUZZ)
     add_subdirectory(fuzz)
 endif()
 
-# Vendored runtime dependencies (cmake/Vendored.cmake) build under our flags and
+# Third-party runtime dependencies (cmake/ThirdParty.cmake) build under our flags and
 # sanitizers and each does one real thing.
 ulsp_add_test(engine_deps_smoke_test
     SOURCES deps_smoke_test.cpp

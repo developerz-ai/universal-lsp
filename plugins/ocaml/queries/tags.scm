@@ -1,4 +1,4 @@
-; From tree-sitter/tree-sitter-ocaml (MIT, third_party/grammars/ocaml/LICENSE): queries/tags.scm.
+; From tree-sitter/tree-sitter-ocaml (MIT, grammar-ocaml in third_party/manifest.json): queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Adapted to the engine's vocabulary: variant constructors are constants,
 ; exceptions are types, operator definitions are functions, module-level values

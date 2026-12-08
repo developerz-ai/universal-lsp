@@ -11,10 +11,10 @@ set_target_properties(ulsp PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY
 # objects so the definitions win over libc's. Not under a sanitizer: ASan and
 # TSan must own the allocator to see the bugs they exist for (cmake/deps/mimalloc.cmake).
 if(ULSP_SANITIZE STREQUAL "OFF")
-    add_library(ulsp_mimalloc_override OBJECT "${ULSP_THIRD_PARTY}/mimalloc/src/static.c")
+    add_library(ulsp_mimalloc_override OBJECT "${mimalloc_SOURCE_DIR}/src/static.c")
     target_include_directories(ulsp_mimalloc_override SYSTEM PRIVATE
-        "${ULSP_THIRD_PARTY}/mimalloc/include")
+        "${mimalloc_SOURCE_DIR}/include")
     target_compile_definitions(ulsp_mimalloc_override PRIVATE MI_MALLOC_OVERRIDE MI_STATIC_LIB)
-    ulsp_vendored_target(ulsp_mimalloc_override)
+    ulsp_third_party_target(ulsp_mimalloc_override)
     target_link_libraries(ulsp PRIVATE ulsp_mimalloc_override Threads::Threads)
 endif()

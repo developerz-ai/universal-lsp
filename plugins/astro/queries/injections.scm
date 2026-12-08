@@ -1,4 +1,4 @@
-; From virchau13/tree-sitter-astro (MIT, third_party/grammars/astro/LICENSE):
+; From virchau13/tree-sitter-astro (MIT, grammar-astro in third_party/manifest.json):
 ; queries/injections.scm, narrowed. Injected regions are analysed by the
 ; injected language's plugin.
 

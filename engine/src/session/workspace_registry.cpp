@@ -79,6 +79,9 @@ std::vector<std::shared_ptr<WorkspaceHost>> WorkspaceRegistry::hosts() const {
 
 std::size_t WorkspaceRegistry::tick(bool wait) {
     const auto all = hosts();
+    for (const auto& host : all) {
+        host->reap(false);
+    }
     const auto now = options_.host.clock->now();
     std::vector<std::size_t> victims;
     std::vector<EvictionCandidate> loaded;
@@ -106,6 +109,9 @@ std::size_t WorkspaceRegistry::tick(bool wait) {
         for (auto& d : done) {
             d.get();
         }
+        for (const std::size_t i : victims) {
+            all[i]->reap(true);
+        }
     }
     return victims.size();
 }
@@ -119,8 +125,9 @@ std::size_t WorkspaceRegistry::sessions() const {
 }
 
 bool WorkspaceRegistry::idle() const {
-    return std::ranges::none_of(
-        hosts(), [](const auto& host) { return host->sessions() != 0 || host->loaded(); });
+    return std::ranges::none_of(hosts(), [](const auto& host) {
+        return host->sessions() != 0 || host->loaded() || host->has_thread();
+    });
 }
 
 RegistryJanitor::RegistryJanitor(WorkspaceRegistry& registry, std::chrono::milliseconds every)

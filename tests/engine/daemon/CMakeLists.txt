@@ -4,6 +4,11 @@ ulsp_add_test(engine_daemon_units_test
     SOURCES units_test.cpp
     LINK    ulsp::daemon)
 
+ulsp_add_test(engine_daemon_service_test
+    SOURCES service_test.cpp
+    LINK    ulsp::daemon)
+target_compile_definitions(engine_daemon_service_test PRIVATE ULSP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+
 ulsp_add_test(engine_daemon_registry_test
     SOURCES registry_test.cpp
     LINK    ulsp::daemon
@@ -17,3 +22,19 @@ foreach(suite daemon_process runner_process)
     target_compile_definitions(engine_${suite}_test PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
     add_dependencies(engine_${suite}_test ulsp)
 endforeach()
+
+# The idle budget (docs/engine/daemon.md, "Resource footprint"): reads the
+# daemon's /proc over real quiet windows, so ~25 s. Its RSS bound is skipped
+# under a sanitizer, whose shadow memory is anonymous RSS of its own.
+ulsp_add_test(engine_daemon_idle_test
+    SOURCES idle_test.cpp
+    LINK    ulsp::daemon
+    LABELS  integration concurrency)
+if(ULSP_SANITIZE STREQUAL "OFF")
+    set(_idle_sanitized 0)
+else()
+    set(_idle_sanitized 1)
+endif()
+target_compile_definitions(engine_daemon_idle_test PRIVATE
+    ULSP_BINARY="$<TARGET_FILE:ulsp>" ULSP_TEST_SANITIZED=${_idle_sanitized})
+add_dependencies(engine_daemon_idle_test ulsp)

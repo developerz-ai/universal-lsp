@@ -1,5 +1,8 @@
 // One workspace inside a process that may host many (ADR 0015): its own
-// thread, its own background pool, its own index. Nothing here is shared with
+// thread, its own background pool, its own index — all three only while it
+// is loaded. A cold or evicted host holds no thread: the first posted task
+// starts one, and it exits once the workspace is unloaded and nothing is
+// queued (docs/engine/daemon.md, "Resource footprint"). Nothing here is shared with
 // another workspace, so a pathological repo cannot hold a lock another one
 // needs.
 //
@@ -102,7 +105,7 @@ struct Answerable {
 
 class WorkspaceHost {
 public:
-    /// `root` must be canonical (the registry's key). Starts the host thread;
+    /// `root` must be canonical (the registry's key). Starts nothing and
     /// reads nothing yet.
     WorkspaceHost(std::filesystem::path root, HostOptions options);
     /// Stops the thread; the index checkpoints (if this host writes) and is dropped.
@@ -153,6 +156,13 @@ public:
     void detach() noexcept;
 
     std::size_t sessions() const noexcept { return sessions_.load(); }
+
+    /// A host thread exists (running, or exited and not yet joined by `reap`).
+    bool has_thread() const;
+
+    /// Joins the host thread if it exited by itself. `wait`: first waits for
+    /// it to exit, unless the workspace is loaded again meanwhile.
+    void reap(bool wait);
 
     /// When the last session left (meaningful while `sessions() == 0`).
     std::chrono::steady_clock::time_point detached_at() const noexcept;
@@ -206,9 +216,11 @@ private:
     HostStatus status_;
     indexer::SnapshotPtr latest_;
 
-    std::mutex queue_mutex_;
+    mutable std::mutex queue_mutex_;
     std::condition_variable_any queue_cv_;
     std::deque<Task> queue_;
+    /// The host thread is running `run` (guarded by queue_mutex_).
+    bool running_ = false;
 
     // Host-thread state.
     std::unique_ptr<Loaded> loaded_;
@@ -216,7 +228,8 @@ private:
     std::size_t chunk_ = 0;
     bool background_failed_ = false;
 
-    std::jthread thread_; // last: stopped and joined before the state above dies
+    std::jthread
+        thread_; // last: stopped and joined before the state above dies; guarded by queue_mutex_
 };
 
 } // namespace ulsp::session

@@ -178,7 +178,10 @@ std::string usage() {
            "      MCP or LSP over stdio: through the shared per-user daemon, or with\n"
            "      --no-daemon in this process (runner mode)\n"
            "  ulsp daemon status|stop\n"
-           "      every workspace the daemon serves; ask it to drain and exit\n" +
+           "      every workspace the daemon serves; ask it to drain and exit\n"
+           "  ulsp hook pre-tool-use\n"
+           "      Claude Code PreToolUse hook on Grep/Glob: names the indexed definitions;\n"
+           "      never blocks (packaging/agents/claude-code)\n" +
            usage_text(specs()).substr(
                std::string_view("usage: ulsp <command> [options]\n\n").size());
 }
@@ -212,6 +215,9 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
         (args.front() == "--help" || args.front() == "-h" || args.front() == "help")) {
         env.out << "usage: ulsp <command> [options]\n\n" << usage();
         return Exit::ok;
+    }
+    if (!args.empty() && args.front() == "hook") {
+        return run_hook(args.subspan(1), env);
     }
     const auto table = specs();
     auto parsed = parse_args(args, table);

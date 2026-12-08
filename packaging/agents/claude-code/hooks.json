@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "ulsp hook pre-tool-use",
+            "timeout": 2
+          }
+        ]
+      }
+    ]
+  }
+}

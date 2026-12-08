@@ -1,6 +1,6 @@
 # 0013 — Two process modes: a shared per-user daemon, and `--no-daemon` runner mode
 
-**Status:** Accepted
+**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (networking)
 **Date:** 2026-12-07
 
 ## Context
@@ -25,7 +25,8 @@
 - **The shim's daemon spawn is the only process spawn in the product**, and the
   only allowlisted one in the no-subprocess guard. It spawns this same binary,
   never another tool ([0003](0003-no-external-language-servers.md)).
-- **No networking code in the binary.** Local socket / named pipe only; a guard
+- **No networking code in the binary** — amended by 0016: none outside the explicit
+  `ulsp self-update` command, which no serving path links. Local socket / named pipe only; a guard
   flags socket APIs outside `engine/src/daemon/socket`.
 - **No telemetry.** Nothing to opt out of.
 - Same engine, same answers in both modes; mode changes lifecycle and transport only.

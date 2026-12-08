@@ -164,6 +164,9 @@ public:
 
     void request_exit() const;
 
+    /// Sends a server-initiated notification (`params` built in `doc`). Any thread.
+    void notify(std::string_view method, MutDoc& doc, MutVal params) const;
+
     std::size_t pending() const;
 
 private:

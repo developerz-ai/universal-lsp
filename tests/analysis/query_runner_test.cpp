@@ -69,6 +69,40 @@ TEST_F(QueryRunner, TextPredicatesFilterMatches) {
         (V{"alpha", "gamma"}));
 }
 
+TEST_F(QueryRunner, NeovimPredicatesTheBreadthGrammarsShip) {
+    // Upstream highlights.scm files carry Neovim's #lua-match? (a Lua pattern)
+    // and #has-ancestor?; semantic tokens compile every grammar's highlights.
+    using V = std::vector<std::string>;
+    constexpr std::string_view kMixed =
+        "def ALPHA_1(): pass\ndef beta(): pass\nclass K:\n    def gamma(self): pass\n";
+    EXPECT_EQ(names(R"((function_definition name: (identifier) @name)"
+                    R"( (#lua-match? @name "^[%u][%u%d_]+$")))",
+                    kMixed),
+              V{"ALPHA_1"});
+    EXPECT_EQ(names(R"((function_definition name: (identifier) @name (#lua-match? @name "^%l")))",
+                    kMixed),
+              (V{"beta", "gamma"}));
+    EXPECT_EQ(names(R"((function_definition name: (identifier) @name)"
+                    R"( (#has-ancestor? @name class_definition)))",
+                    kMixed),
+              V{"gamma"});
+    EXPECT_EQ(names(R"((function_definition name: (identifier) @name)"
+                    R"( (#not-has-ancestor? @name class_definition decorated_definition)))",
+                    kMixed),
+              (V{"ALPHA_1", "beta"}));
+}
+
+TEST(LuaPattern, TranslatesToAnEquivalentRegex) {
+    EXPECT_EQ(parse::lua_pattern_to_regex("^[%u@][%u%d_]+$"), "^[A-Z@][A-Z0-9_]+$");
+    EXPECT_EQ(parse::lua_pattern_to_regex("[-][-][-][%s]*@"), R"([-][-][-][\s]*@)");
+    EXPECT_EQ(parse::lua_pattern_to_regex("^#!/"), "^#!/");
+    EXPECT_EQ(parse::lua_pattern_to_regex("a.-b"), "a.*?b");
+    EXPECT_EQ(parse::lua_pattern_to_regex("%a%w%.%%"), R"([A-Za-z][A-Za-z0-9]\.%)");
+    // Parentheses group in both; regex-only specials are literal in Lua.
+    EXPECT_EQ(parse::lua_pattern_to_regex("(x)|{y}"), R"((x)\|\{y\})");
+    EXPECT_THROW(static_cast<void>(parse::lua_pattern_to_regex("%b()")), ulsp::core::ConfigError);
+}
+
 TEST_F(QueryRunner, UnknownPredicateIsRejectedAtCompileTime) {
     EXPECT_THROW(
         CompiledQuery(lang().ts_language(), R"(((identifier) @name (#frobnicate? @name)))", "q"),

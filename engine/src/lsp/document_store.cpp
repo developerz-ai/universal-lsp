@@ -26,10 +26,12 @@ core::ByteOffset to_offset(const text::LineIndex& index, text::WirePosition posi
     return offset.value();
 }
 
-/// One change against `text`, returning the new text.
-std::string apply(std::string text, const ContentChange& change, text::PositionEncoding encoding) {
+/// One change against `text`, applied in place; returns it in byte offsets.
+ByteEdit apply(std::string& text, const ContentChange& change, text::PositionEncoding encoding) {
     if (!change.range) {
-        return change.text;
+        ByteEdit whole{0, static_cast<std::uint32_t>(text.size()), change.text};
+        text = change.text;
+        return whole;
     }
     const text::LineIndex index(text);
     const core::ByteOffset start = to_offset(index, change.range->start, encoding);
@@ -42,7 +44,7 @@ std::string apply(std::string text, const ContentChange& change, text::PositionE
             "send ranges with start <= end");
     }
     text.replace(start.value(), end.value() - start.value(), change.text);
-    return text;
+    return {start.value(), end.value(), change.text};
 }
 
 } // namespace
@@ -60,9 +62,9 @@ void DocumentStore::open(std::string uri, std::string language_id, std::int64_t 
     where->second.text = std::move(text);
 }
 
-void DocumentStore::change(std::string_view uri, std::int64_t version,
-                           std::span<const ContentChange> changes,
-                           text::PositionEncoding encoding) {
+std::vector<ByteEdit> DocumentStore::change(std::string_view uri, std::int64_t version,
+                                            std::span<const ContentChange> changes,
+                                            text::PositionEncoding encoding) {
     std::string updated;
     {
         const std::scoped_lock lock(mutex_);
@@ -81,8 +83,10 @@ void DocumentStore::change(std::string_view uri, std::int64_t version,
     }
     // Only this document's worker writes it, so the copy cannot go stale while
     // the lock is released for the splices.
+    std::vector<ByteEdit> applied;
+    applied.reserve(changes.size());
     for (const ContentChange& change : changes) {
-        updated = apply(std::move(updated), change, encoding);
+        applied.push_back(apply(updated, change, encoding));
     }
     const std::scoped_lock lock(mutex_);
     const auto found = documents_.find(uri);
@@ -92,6 +96,7 @@ void DocumentStore::change(std::string_view uri, std::int64_t version,
     }
     found->second.text = std::move(updated);
     found->second.version = version;
+    return applied;
 }
 
 void DocumentStore::close(std::string_view uri) {

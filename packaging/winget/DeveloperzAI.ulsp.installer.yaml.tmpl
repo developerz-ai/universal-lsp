@@ -1,0 +1,16 @@
+# winget's archive installer reads zip only, never .tar.gz, so the release also
+# carries ulsp-windows-x64.zip: the same ulsp-windows-x64/ tree as the tarball,
+# zipped before `sign`, so its line is in the signed SHA256SUMS like every asset.
+PackageIdentifier: DeveloperzAI.ulsp
+PackageVersion: {{version}}
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: ulsp-windows-x64\bin\ulsp.exe
+    PortableCommandAlias: ulsp
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/developerz-ai/universal-lsp/releases/download/v{{version}}/ulsp-windows-x64.zip
+    InstallerSha256: {{sha256:ulsp-windows-x64.zip}}
+ManifestType: installer
+ManifestVersion: 1.10.0

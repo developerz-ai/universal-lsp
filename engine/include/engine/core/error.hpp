@@ -24,6 +24,8 @@ enum class ErrorCode : std::uint8_t {
     plugin,
     budget_exceeded,
     cancelled,
+    /// Bytes that fail an authenticity or integrity check: a bad checksum or signature.
+    integrity,
 };
 
 std::string_view to_string(ErrorCode code) noexcept;
@@ -67,6 +69,7 @@ using IoError = CodedError<ErrorCode::io>;
 using PluginError = CodedError<ErrorCode::plugin>;
 using BudgetExceeded = CodedError<ErrorCode::budget_exceeded>;
 using Cancelled = CodedError<ErrorCode::cancelled>;
+using IntegrityError = CodedError<ErrorCode::integrity>;
 
 /// The failure arm of a `Result`, so `return fail(IoError{...});` reads as intent.
 template <class E>

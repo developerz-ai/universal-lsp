@@ -62,6 +62,8 @@ void raise(const core::Error& error) {
         throw core::BudgetExceeded(error.seam(), error.problem(), error.fix());
     case core::ErrorCode::cancelled:
         throw core::Cancelled(error.seam(), error.problem(), error.fix());
+    case core::ErrorCode::integrity:
+        throw core::IntegrityError(error.seam(), error.problem(), error.fix());
     }
     throw error;
 }

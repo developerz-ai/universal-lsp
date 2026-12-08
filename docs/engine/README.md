@@ -21,6 +21,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [cli.md](cli.md)                               | the `ulsp` verbs, exit codes, the `--json` envelope       |
 | [qa.md](qa.md)                                 | `bin/qa`: smoke, MCP sessions, differential, soak         |
 | [releasing.md](releasing.md)                   | tagging a release, or touching `docker/` or its workflows |
+| [distribution.md](distribution.md)             | install channels, `ulsp install`, `ulsp self-update`      |
 
 ## Shape
 

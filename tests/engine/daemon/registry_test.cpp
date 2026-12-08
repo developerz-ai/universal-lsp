@@ -6,6 +6,7 @@
 #include "engine/index/queries.hpp"
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_registry.hpp"
+#include "engine/watch/null_watcher.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -35,7 +36,7 @@ protected:
         o.host.registry = &analysis::parse::LanguageRegistry::builtin();
         o.host.clock = &clock_;
         o.host.cache_env.xdg_cache_home = (scratch_.path() / "cache").string();
-        o.host.watch = false;
+        o.host.watcher = [](const fs::path&) { return std::make_unique<watch::NullWatcher>(); };
         o.host.threads = 2;
         o.host.tick = 5ms;
         o.host.first_chunk = 16;

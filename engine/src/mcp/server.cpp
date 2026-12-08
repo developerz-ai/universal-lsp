@@ -25,15 +25,16 @@ bool valid_tool_name(std::string_view name) noexcept {
 } // namespace
 
 std::string_view instructions() noexcept {
-    return "ulsp is a code-intelligence engine for the workspace it was started in. It parses "
-           "the code itself (no external language servers) and answers structural questions: "
-           "what a symbol is, who calls it, what breaks if it changes. Answers are text with "
-           "repo-relative path:line references and line-numbered source, so a follow-up file "
-           "read is rarely needed. Today the only tool is `status` (engine version, uptime). "
-           "The code tools (explore, search, symbol, relations, impact, path, map, "
-           "structural_search, settle, edit_symbol, rename) arrive in later releases; `explore` "
-           "will be the one to call first. A tool that fails returns isError with the cause and "
-           "the fix.";
+    return "ulsp is a code-intelligence engine for this workspace. It parses the code itself "
+           "(no external language servers) and answers with repo-relative path:line references "
+           "and line-numbered verbatim source. `explore` takes a question or symbol names and "
+           "returns blast radius, relationships and source in one call: the general entry "
+           "point. `search` finds symbols; `symbol`, `relations`, `impact` (also from a diff), "
+           "`path` and `map` go deeper; `structural_search` matches code shapes ($X, $$$). "
+           "Every symbol line carries a #handle any tool accepts. `settle` waits until edits "
+           "on disk are indexed. `edit_symbol` and `rename` write only with apply:true and "
+           "refuse edits that add parse errors. Answers open with status, summary and index "
+           "freshness and close with next: calls. A missing index is an error naming the fix.";
 }
 
 void ToolRegistry::add(ToolSpec spec) {
@@ -57,7 +58,18 @@ void ToolRegistry::add(ToolSpec spec) {
     if (!schema.root().is_object() || !type.is_string() || type.as_string() != "object") {
         bad_tool(spec.name, "has an input schema whose \"type\" is not \"object\"");
     }
-    entries_.push_back(Entry{std::move(spec), std::move(schema)});
+    std::optional<rpc::JsonDoc> meta;
+    if (!spec.meta.empty()) {
+        try {
+            meta = rpc::JsonDoc::parse(spec.meta);
+        } catch (const core::ProtocolError& e) {
+            bad_tool(spec.name, std::string("has _meta that is not JSON: ") + e.what());
+        }
+        if (!meta->root().is_object()) {
+            bad_tool(spec.name, "has _meta that is not a JSON object");
+        }
+    }
+    entries_.push_back(Entry{std::move(spec), std::move(schema), std::move(meta)});
 }
 
 const ToolRegistry::Entry* ToolRegistry::find(std::string_view name) const noexcept {
@@ -124,6 +136,9 @@ rpc::MutVal McpServer::list_tools(rpc::RequestContext& context) const {
         out.set(tool, "description", out.string(entry.spec.description));
         out.set(tool, "inputSchema", out.copy(entry.schema.root()));
         out.set(tool, "annotations", annotations);
+        if (entry.meta) {
+            out.set(tool, "_meta", out.copy(entry.meta->root()));
+        }
         out.push(list, tool);
     }
     rpc::MutVal result = out.object();

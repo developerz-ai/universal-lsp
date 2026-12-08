@@ -234,6 +234,20 @@ public:
                                : std::string(content[0].require("text").as_string());
     }
 
+    /// `settle` until it reports `status: ok` (each call is bounded at 8 s by
+    /// the tool's contract); the last answer.
+    std::string settle(const std::string& arguments = R"({"timeout_ms":8000})") {
+        constexpr int max_calls = 40;
+        std::string text;
+        for (int i = 0; i < max_calls; ++i) {
+            text = tool("settle", arguments);
+            if (text.empty() || text.starts_with("status: ok\n")) {
+                break;
+            }
+        }
+        return text;
+    }
+
     /// The raw response line to a request.
     std::string call_raw(const std::string& method, const std::string& params) {
         const int id = ++next_id_;
@@ -257,6 +271,12 @@ private:
 };
 
 /// The value of `key: value` in a status-like text block; "" when absent.
+/// A `settle` answer that says every file on disk is indexed.
+inline bool settled(const std::string& text) {
+    return text.starts_with("status: ok\n") && text.find("\nindex: epoch ") != std::string::npos &&
+           text.find(" · pending 0 files\n") != std::string::npos;
+}
+
 inline std::string field(const std::string& text, const std::string& key) {
     const std::string needle = key + ": ";
     const auto at = text.find(needle);

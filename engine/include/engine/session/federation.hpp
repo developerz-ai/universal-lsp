@@ -8,7 +8,9 @@
 #define ULSP_ENGINE_SESSION_FEDERATION_HPP
 
 #include "engine/index/index_snapshot.hpp"
+#include "engine/session/workspace_registry.hpp"
 
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -41,6 +43,12 @@ struct FederatedUse {
 /// `name` (its last segment), sorted by path then line. `limit` caps the result.
 std::vector<FederatedUse> uses_of(const indexer::IndexSnapshot& importer, std::string_view package,
                                   std::string_view name, std::size_t limit);
+
+/// `symbol {federated: true}`: the uses of `name` (defined in `own`) in every
+/// other loaded workspace of `registry` that imports `own`'s package.
+std::string federated_uses(const WorkspaceRegistry& registry, const WorkspaceHost& own,
+                           const std::string& name, const std::stop_token& stop,
+                           std::chrono::milliseconds deadline);
 
 } // namespace ulsp::session
 

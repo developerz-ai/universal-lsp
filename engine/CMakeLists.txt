@@ -95,7 +95,9 @@ target_include_directories(ulsp_engine PRIVATE "${_plugin_gen}")
 
 # ulsp_index — the integration core over engine + analysis: the per-workspace
 # indexer (index/), its persistent cache (cache/), the answer renderers MCP
-# and the CLI share (render/) and the batch CLI verbs (cli/). A library of its
+# and the CLI share (render/), the batch CLI verbs (cli/), the MCP code tools
+# (mcp/ beyond server + status), the write tools' edit layer (edit/), and the
+# workspace registry and hosts those tools answer from (session/, ADR 0015). A library of its
 # own because analysis already depends on ulsp_engine: this is where the two
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
@@ -115,7 +117,10 @@ add_library(ulsp_index
     src/cli/session.cpp
     src/cli/verbs_doctor.cpp
     src/cli/verbs_index.cpp
+    src/cli/verbs_mcp.cpp
     src/cli/verbs_query.cpp
+    src/edit/text_edit.cpp
+    src/index/explore_rank.cpp
     src/index/extract_job.cpp
     src/index/impact.cpp
     src/index/index_snapshot.cpp
@@ -123,9 +128,37 @@ add_library(ulsp_index
     src/index/queries.cpp
     src/index/read_model.cpp
     src/index/query_graph.cpp
+    src/index/repo_map.cpp
+    src/index/structural.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
-    src/render/answers.cpp)
+    src/mcp/code_tools.cpp
+    src/mcp/tool_args.cpp
+    src/mcp/tool_env.cpp
+    src/mcp/tools/common.cpp
+    src/mcp/tools/edit_symbol.cpp
+    src/mcp/tools/explore.cpp
+    src/mcp/tools/impact.cpp
+    src/mcp/tools/map.cpp
+    src/mcp/tools/path.cpp
+    src/mcp/tools/relations.cpp
+    src/mcp/tools/rename.cpp
+    src/mcp/tools/search.cpp
+    src/mcp/tools/settle.cpp
+    src/mcp/tools/structural_search.cpp
+    src/mcp/tools/symbol.cpp
+    src/mcp/tools/write_plan.cpp
+    src/render/answers.cpp
+    src/render/budget.cpp
+    src/render/source_block.cpp
+    src/render/text_frame.cpp
+    src/session/cache_writer.cpp
+    src/session/demand.cpp
+    src/session/federation.cpp
+    src/session/memory_budget.cpp
+    src/session/session.cpp
+    src/session/workspace_host.cpp
+    src/session/workspace_registry.cpp)
 add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
@@ -133,7 +166,7 @@ target_link_libraries(ulsp_index
     PRIVATE ulsp_warnings ulsp_sanitizers)
 
 # ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
-# the workspace registry and its hosts (session/), and the shared per-user
+# a connection's protocol front-end (session/front_end), and the shared per-user
 # daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
 add_library(ulsp_daemon
     src/daemon/entry.cpp
@@ -142,15 +175,7 @@ add_library(ulsp_daemon
     src/daemon/shim.cpp
     src/daemon/socket.cpp
     src/daemon/spawn.cpp
-    src/session/cache_writer.cpp
-    src/session/demand.cpp
-    src/session/federation.cpp
-    src/session/front_end.cpp
-    src/session/memory_budget.cpp
-    src/session/session.cpp
-    src/session/tools.cpp
-    src/session/workspace_host.cpp
-    src/session/workspace_registry.cpp)
+    src/session/front_end.cpp)
 add_library(ulsp::daemon ALIAS ulsp_daemon)
 target_include_directories(ulsp_daemon PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_daemon

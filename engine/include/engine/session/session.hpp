@@ -61,13 +61,10 @@ private:
     std::map<std::filesystem::path, Lease> leases_;
 };
 
-/// The `status` text: the process, then one block per workspace it hosts.
+/// The `status` text: the process, then one block per workspace it hosts —
+/// with its index (epoch, symbols, edges, files per language) when loaded.
 /// Starts `status: ok` and carries `uptime_s:` (both pinned by the smoke test).
 std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& process);
-
-/// The footer every answer carries: `pending_files`, `complete`, and
-/// `retry_after_ms` when the deadline cut the wait short.
-std::string completeness(const indexer::IndexSnapshot& snap, bool timed_out);
 
 } // namespace ulsp::session
 

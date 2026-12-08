@@ -57,6 +57,27 @@ rather than a crash — the exact bug class that survives a green test run.
   `<rule>.test.ts` asserting it flags a bad sample _and_ passes a good one. A
   guard that silently matches nothing is worse than none — it looks green.
 
+## QA: what runs where
+
+Unit tests prove a function; QA proves the binary on real code
+([plan 101 slice 22](../plans/2026/12/07/101-finish-engine-replace-codegraph/22-qa-strategy.md)).
+Each layer has one home, cheapest first:
+
+| Layer                                                                  | Runs where                                                     | When                                       |
+| ---------------------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------ |
+| Unit, property, golden, sanitizers                                     | `bin/check` = CI (`ci.yml`)                                    | every PR, scoped by change                 |
+| Repo tooling (`scripts/**/*.test.ts`, incl. `bin/qa`'s pure logic)     | `bun test scripts/` in `bin/check` and CI                      | every PR                                   |
+| Corpus smoke (`bin/qa smoke`) on the manifest's `nightly` rows         | `nightly.yml`, release build                                   | nightly                                    |
+| Fuzz (`fuzz_jsonrpc`, `fuzz_extract`), 10 min per target               | `nightly.yml`                                                  | nightly; crashes become seeds              |
+| Soak (`bin/qa soak 10`)                                                | `nightly.yml`                                                  | nightly                                    |
+| Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
+
+Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a
+model CLI, and its timings are machine-noisy. A red nightly is a defect to triage,
+never a run to retry. A QA failure that reproduces becomes a failing test in the
+fixing PR (fuzz crash → seed, smoke crash → fixture, differential "ours wrong" →
+golden).
+
 ## Commands
 
 ```bash

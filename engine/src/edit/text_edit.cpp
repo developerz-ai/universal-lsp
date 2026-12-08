@@ -1,0 +1,218 @@
+#include "engine/edit/text_edit.hpp"
+
+#include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/ts_handles.hpp"
+
+#include <algorithm>
+#include <fstream>
+#include <system_error>
+
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
+
+namespace ulsp::edit {
+namespace {
+
+namespace fs = std::filesystem;
+
+void sort_checked(std::vector<TextEdit>& edits, std::size_t size) {
+    std::stable_sort(edits.begin(), edits.end(),
+                     [](const TextEdit& a, const TextEdit& b) { return a.begin < b.begin; });
+    for (std::size_t i = 0; i < edits.size(); ++i) {
+        if (edits[i].begin > edits[i].end || edits[i].end > size ||
+            (i != 0 && edits[i].begin < edits[i - 1].end)) {
+            throw core::InvariantError(
+                "edit::apply_edits",
+                "edit " + std::to_string(i) + " [" + std::to_string(edits[i].begin) + ", " +
+                    std::to_string(edits[i].end) + ") overlaps another or passes the end (" +
+                    std::to_string(size) + " bytes)",
+                "fix the edit planner: edits must be disjoint and in range");
+        }
+    }
+}
+
+std::vector<std::string_view> split_lines(std::string_view s) {
+    std::vector<std::string_view> out;
+    while (!s.empty()) {
+        const auto nl = s.find('\n');
+        out.push_back(s.substr(0, nl));
+        s.remove_prefix(nl == std::string_view::npos ? s.size() : nl + 1);
+    }
+    return out;
+}
+
+struct Cluster {
+    std::size_t first = 0; // 0-based old lines, inclusive
+    std::size_t last = 0;
+    std::string replacement;
+};
+
+} // namespace
+
+std::string apply_edits(std::string_view text, std::vector<TextEdit> edits) {
+    sort_checked(edits, text.size());
+    std::string out;
+    std::size_t at = 0;
+    for (const auto& e : edits) {
+        out.append(text.substr(at, e.begin - at));
+        out += e.text;
+        at = e.end;
+    }
+    out.append(text.substr(at));
+    return out;
+}
+
+std::string unified_diff(std::string_view path, std::string_view before,
+                         std::vector<TextEdit> edits) {
+    sort_checked(edits, before.size());
+    std::vector<std::size_t> starts{0};
+    for (std::size_t i = 0; i + 1 < before.size(); ++i) {
+        if (before[i] == '\n') {
+            starts.push_back(i + 1);
+        }
+    }
+    const auto line_of = [&](std::size_t byte) {
+        return static_cast<std::size_t>(std::upper_bound(starts.begin(), starts.end(), byte) -
+                                        starts.begin()) -
+               1;
+    };
+    const auto line_end = [&](std::size_t line) {
+        return line + 1 < starts.size() ? starts[line + 1] : before.size();
+    };
+    std::vector<Cluster> clusters;
+    std::size_t cursor = 0; // bytes of `before` consumed into the current cluster
+    for (const auto& e : edits) {
+        const std::size_t first = line_of(e.begin);
+        const std::size_t last = line_of(e.end > e.begin ? e.end - 1 : e.begin);
+        if (clusters.empty() || first > clusters.back().last) {
+            if (!clusters.empty()) {
+                clusters.back().replacement.append(
+                    before.substr(cursor, line_end(clusters.back().last) - cursor));
+            }
+            clusters.push_back({first, last, {}});
+            cursor = starts[first];
+        }
+        Cluster& c = clusters.back();
+        c.last = std::max(c.last, last);
+        c.replacement.append(before.substr(cursor, e.begin - cursor));
+        c.replacement += e.text;
+        cursor = e.end;
+    }
+    if (clusters.empty()) {
+        return {};
+    }
+    clusters.back().replacement.append(
+        before.substr(cursor, line_end(clusters.back().last) - cursor));
+
+    const auto old_lines = split_lines(before);
+    const std::size_t n = old_lines.size();
+    constexpr std::size_t context = 3;
+    std::string out = "--- a/" + std::string(path) + "\n+++ b/" + std::string(path) + "\n";
+    std::ptrdiff_t delta = 0;
+    std::size_t i = 0;
+    bool changed = false;
+    while (i < clusters.size()) {
+        std::size_t j = i;
+        while (j + 1 < clusters.size() &&
+               clusters[j + 1].first <= clusters[j].last + 2 * context + 1) {
+            ++j;
+        }
+        const std::size_t from = clusters[i].first > context ? clusters[i].first - context : 0;
+        const std::size_t to = std::min(n == 0 ? 0 : n - 1, clusters[j].last + context);
+        std::string body;
+        std::size_t old_count = 0;
+        std::size_t new_count = 0;
+        std::size_t at = from;
+        for (std::size_t c = i; c <= j; ++c) {
+            for (; at < clusters[c].first; ++at, ++old_count, ++new_count) {
+                body += " " + std::string(old_lines[at]) + "\n";
+            }
+            const auto fresh = split_lines(clusters[c].replacement);
+            const auto lo = static_cast<std::ptrdiff_t>(std::min(clusters[c].first, n));
+            const auto hi = static_cast<std::ptrdiff_t>(std::min(clusters[c].last + 1, n));
+            const std::vector<std::string_view> old(old_lines.begin() + lo, old_lines.begin() + hi);
+            changed = changed || old != fresh;
+            for (const auto l : old) {
+                body += "-" + std::string(l) + "\n";
+            }
+            for (const auto l : fresh) {
+                body += "+" + std::string(l) + "\n";
+            }
+            old_count += old.size();
+            new_count += fresh.size();
+            at = clusters[c].last + 1;
+        }
+        for (; at <= to && at < n; ++at, ++old_count, ++new_count) {
+            body += " " + std::string(old_lines[at]) + "\n";
+        }
+        const auto old_start = static_cast<std::ptrdiff_t>(from) + 1;
+        const auto new_start = old_start + delta;
+        out += "@@ -" + std::to_string(old_count == 0 ? old_start - 1 : old_start) + "," +
+               std::to_string(old_count) + " +" +
+               std::to_string(new_count == 0 ? new_start - 1 : new_start) + "," +
+               std::to_string(new_count) + " @@\n" + body;
+        delta += static_cast<std::ptrdiff_t>(new_count) - static_cast<std::ptrdiff_t>(old_count);
+        i = j + 1;
+    }
+    return changed ? out : std::string();
+}
+
+std::size_t syntax_error_count(const analysis::parse::Language& language, std::string_view text) {
+    auto tree = analysis::parse::parse({language.ts_language(), text, nullptr, {}}, {});
+    if (!tree) {
+        throw core::InvariantError("edit::syntax_error_count",
+                                   std::string("parsing failed: ") + tree.error().what(),
+                                   "report it: a parse with no stop token cannot fail");
+    }
+    std::size_t errors = 0;
+    analysis::parse::TreeCursor cursor(ts_tree_root_node(tree.value().get()));
+    for (;;) {
+        const TSNode node = cursor.node();
+        if (ts_node_is_error(node) || ts_node_is_missing(node)) {
+            ++errors;
+        }
+        if (ts_node_has_error(node) && ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
+        }
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return errors;
+            }
+        }
+    }
+}
+
+void atomic_write(const fs::path& path, std::string_view text) {
+#if defined(_WIN32)
+    const std::string suffix = ".ulsp-tmp";
+#else
+    const std::string suffix = ".ulsp-tmp-" + std::to_string(::getpid());
+#endif
+    const fs::path tmp = path.string() + suffix;
+    std::error_code ec;
+    const auto perms = fs::status(path, ec).permissions();
+    {
+        std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
+        out.write(text.data(), static_cast<std::streamsize>(text.size()));
+        out.close();
+        if (!out) {
+            fs::remove(tmp, ec);
+            throw core::IoError("edit::atomic_write", "cannot write " + tmp.string(),
+                                "check the directory is writable and the disk has space");
+        }
+    }
+    if (!ec) {
+        fs::permissions(tmp, perms, fs::perm_options::replace, ec);
+    }
+    fs::rename(tmp, path, ec);
+    if (ec) {
+        std::error_code ignored;
+        fs::remove(tmp, ignored);
+        throw core::IoError("edit::atomic_write",
+                            "cannot replace " + path.string() + ": " + ec.message(),
+                            "check the file is writable");
+    }
+}
+
+} // namespace ulsp::edit

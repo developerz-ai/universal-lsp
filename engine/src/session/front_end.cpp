@@ -1,6 +1,7 @@
 #include "engine/session/front_end.hpp"
 
 #include "engine/lsp/server.hpp"
+#include "engine/mcp/code_tools.hpp"
 
 #include <optional>
 #include <utility>
@@ -57,7 +58,9 @@ public:
           session_(*context_.registry, context_.cwd, *context_.process) {
         switch (dispatcher.protocol()) {
         case rpc::Protocol::mcp:
-            mcp_.emplace(dispatcher, session_tools(session_, context_));
+            mcp_.emplace(dispatcher,
+                         mcp::code_tools(session_, *context_.process->clock,
+                                         mcp::CodeToolsOptions{context_.answer_deadline}));
             return;
         case rpc::Protocol::lsp:
             lsp_.emplace(dispatcher, std::vector<lsp::LanguageTier>{});

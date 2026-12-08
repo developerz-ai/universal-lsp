@@ -61,7 +61,7 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
     EXPECT_EQ(writers(on_b).size(), 1U);
 
     // The writer settles and checkpoints; every reader picks the checkpoint up.
-    EXPECT_EQ(field(on_a[a_writers[0]].client->tool("settle"), "pending_files"), "0");
+    EXPECT_TRUE(test::settled(on_a[a_writers[0]].client->settle()));
     for (auto& s : on_a) {
         EXPECT_TRUE(test::wait_until([&] {
             return field(s.client->tool("status"), "files_pending") == "0";
@@ -115,7 +115,7 @@ TEST_F(RunnerProcessTest, RunnerModeCreatesNoFileOutsideTheCacheDirectory) {
         auto session = mcp(repo("a"), true);
         EXPECT_NE(session.client->tool("search", R"({"query":"alphaFn7"})").find("alphaFn7"),
                   std::string::npos);
-        EXPECT_EQ(field(session.client->tool("settle"), "settled"), "true");
+        EXPECT_TRUE(test::settled(session.client->settle()));
         session.process->close_input();
         EXPECT_EQ(session.process->wait(), 0);
     }

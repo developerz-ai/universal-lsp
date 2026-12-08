@@ -46,8 +46,13 @@ else()
     message(FATAL_ERROR "PROTOCOL must be mcp or lsp, got '${PROTOCOL}'")
 endif()
 
+# A scratch cache: the MCP server keeps its indexes (and logs) under the
+# cache home, never the user's.
+file(MAKE_DIRECTORY "${WORK_DIR}/${PROTOCOL}-cwd")
 execute_process(
-    COMMAND "${ULSP}" serve --${PROTOCOL} --no-daemon
+    COMMAND "${CMAKE_COMMAND}" -E env "XDG_CACHE_HOME=${WORK_DIR}/xdg"
+            "${ULSP}" serve --${PROTOCOL} --no-daemon
+    WORKING_DIRECTORY "${WORK_DIR}/${PROTOCOL}-cwd"
     INPUT_FILE "${input}"
     OUTPUT_VARIABLE out
     ERROR_VARIABLE err
@@ -61,9 +66,12 @@ endif()
 if(PROTOCOL STREQUAL "mcp")
     expect_output([=[{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-06-18"]=])
     expect_output([=["serverInfo":{"name":"ulsp"]=])
-    expect_output([=["id":2,"result":{"tools":[{"name":"status"]=])
+    expect_output([=["id":2,"result":{"tools":[{"name":"explore"]=])
+    expect_output([=[{"name":"status",]=])
+    # Status names no workspace, so it loads none: the process alone (ADR 0015).
     expect_output([=["id":3,"result":{"content":[{"type":"text","text":"status: ok]=])
     expect_output([=[uptime_s: ]=])
+    expect_output([=[workspaces: 0]=])
     string(REGEX MATCHALL "\n" lines "${out}")
     list(LENGTH lines count)
     if(NOT count EQUAL 3)

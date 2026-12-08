@@ -1,8 +1,10 @@
 #include "engine/session/session.hpp"
 
+#include "engine/render/text_frame.hpp"
 #include "engine/session/memory_budget.hpp"
 #include "engine/version.h"
 
+#include <map>
 #include <system_error>
 #include <utility>
 
@@ -11,11 +13,40 @@ namespace {
 
 namespace fs = std::filesystem;
 
-constexpr std::chrono::milliseconds retry_after{1000};
-
 std::string seconds_since(std::chrono::steady_clock::time_point then,
                           std::chrono::steady_clock::time_point now) {
     return std::to_string(std::chrono::duration_cast<std::chrono::seconds>(now - then).count());
+}
+
+/// A loaded workspace's index: freshness, counts, files per language.
+std::string index_lines(const indexer::IndexSnapshot& snap) {
+    struct Lang {
+        std::size_t files = 0;
+        std::size_t errors = 0;
+        std::size_t unparsed = 0;
+    };
+
+    std::map<std::string, Lang> langs;
+    for (const auto& rec : snap.files()) {
+        auto& l = langs[rec->extracted ? rec->extracted->facts.language : "config"];
+        ++l.files;
+        if (rec->extracted && rec->extracted->facts.syntax_errors) {
+            ++l.errors;
+        }
+        if (rec->extracted && rec->extracted->facts.unparsed) {
+            ++l.unparsed;
+        }
+    }
+    std::string out = "  index: " + render::freshness(snap.status()) + "\n" +
+                      "  symbols: " + std::to_string(snap.symbol_count()) + "\n" +
+                      "  edges: " + std::to_string(snap.graph().edge_count()) + "\n" +
+                      "  languages:\n";
+    for (const auto& [name, l] : langs) {
+        out += "    " + name + ": " + std::to_string(l.files) + " files, " +
+               std::to_string(l.errors) + " with parse errors, " + std::to_string(l.unparsed) +
+               " not parsed\n";
+    }
+    return out;
 }
 
 } // namespace
@@ -85,20 +116,13 @@ std::string render_status(const WorkspaceRegistry& registry, const ProcessInfo& 
         out += "  epoch: " + std::to_string(s.epoch) + "\n";
         out += "  reloads: " + std::to_string(s.reloads) + "\n";
         out += "  cache_dir: " + s.cache_dir + "\n";
+        out += "  watch: " + std::string(host->watch_kind()) + "\n";
         if (!s.problem.empty()) {
             out += "  problem: " + s.problem + "\n";
         }
-    }
-    return out;
-}
-
-std::string completeness(const indexer::IndexSnapshot& snap, bool timed_out) {
-    const auto& status = snap.status();
-    const bool complete = status.reconciled && status.pending.empty() && !timed_out;
-    std::string out = "pending_files: " + std::to_string(status.pending.size()) + "\n" +
-                      "complete: " + (complete ? "true" : "false") + "\n";
-    if (timed_out) {
-        out += "retry_after_ms: " + std::to_string(retry_after.count()) + "\n";
+        if (const auto snap = host->latest()) {
+            out += index_lines(*snap);
+        }
     }
     return out;
 }

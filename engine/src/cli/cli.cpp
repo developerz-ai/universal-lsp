@@ -31,8 +31,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 13>& verbs() {
-    static const std::array<Verb, 13> table{{
+const std::array<Verb, 16>& verbs() {
+    static const std::array<Verb, 16> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -123,6 +123,33 @@ const std::array<Verb, 13>& verbs() {
            {"--stdin", false, "read file paths from stdin, one per line"}},
           0},
          verb_affected,
+         std::nullopt},
+        {{"explore",
+          "<query...>",
+          "the MCP `explore` answer: blast radius, relationships, source",
+          {json_flag,
+           root_flag,
+           {"--max-files", true, "files with source (default by repo size)"},
+           {"--budget", true, "answer size cap in characters"}},
+          1},
+         verb_explore,
+         std::nullopt},
+        {{"map",
+          "[focus...] [--mode repo_map|architecture|file_tree]",
+          "the MCP `map` answer: repo map, architecture or file tree",
+          {json_flag,
+           root_flag,
+           {"--mode", true, "repo_map (default), architecture or file_tree"},
+           {"--budget", true, "answer size cap in characters"}},
+          0},
+         verb_map,
+         std::nullopt},
+        {{"sg",
+          "<pattern> --lang <id> [paths...]",
+          "the MCP `structural_search` answer: code-shaped search with $X / $$$",
+          {json_flag, root_flag, limit_flag, {"--lang", true, "language id: typescript, ..."}},
+          1},
+         verb_sg,
          std::nullopt},
         {{"cycles", "[path]", "import cycles; exit 1 when there are any", {json_flag}, 0, 1},
          verb_cycles,

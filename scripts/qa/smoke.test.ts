@@ -51,9 +51,7 @@ describe('smoke checks', () => {
   });
 
   const check = (m: SmokeMeasure, name: string, b?: SmokeBaseline) =>
-    evaluate(m, b)
-      .find((c) => c.name.startsWith(name))
-      ?.verdict;
+    evaluate(m, b).find((c) => c.name.startsWith(name))?.verdict;
 
   it('grades pinned perf metrics against their baseline', () => {
     const m = good();
@@ -241,9 +239,7 @@ describe('the pinned manifest', () => {
       expect(r.commit, `commit for ${r.name}`).toBeTruthy();
       const key = baselineKey(r.name, r.commit as string);
       expect(baselines[key], `baseline for ${key}`).toBeDefined();
-      expect(baselines[key]?.pin, `pin for ${key}`).toContain(
-        (r.commit as string).slice(0, 12),
-      );
+      expect(baselines[key]?.pin, `pin for ${key}`).toContain((r.commit as string).slice(0, 12));
     }
   });
 });

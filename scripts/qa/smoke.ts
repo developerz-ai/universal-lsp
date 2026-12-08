@@ -8,8 +8,8 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
-import { type CorpusRepo, loadManifest } from './corpus-manifest.ts';
 import { resolveTarget, type Target } from './corpus.ts';
+import { type CorpusRepo, loadManifest } from './corpus-manifest.ts';
 import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { sampleSymbols } from './lib/sample.ts';
 import { median } from './lib/stats.ts';
@@ -113,9 +113,7 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
   if (a && b) await ask('path', [a.handle, b.handle], true);
 
   const nightly =
-    (await loadManifest()).repos.find(
-      (r: CorpusRepo) => r.name === target.name,
-    )?.nightly === true;
+    (await loadManifest()).repos.find((r: CorpusRepo) => r.name === target.name)?.nightly === true;
   const baselines = (await Bun.file(BASELINES_PATH).json()) as SmokeBaselines;
   const baseline = baselineFor(target, baselines, nightly);
   const measure: SmokeMeasure = {

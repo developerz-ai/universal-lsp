@@ -66,8 +66,7 @@ export type SmokeBaselines = Record<string, SmokeBaseline>;
 export const BASELINE_TOLERANCE = { indexMs: 0.3, rssMib: 0.3, indexToSource: 0.1 } as const;
 
 /** Key used in `smoke-baselines.json`: the manifest name and commit pin. */
-export const baselineKey = (name: string, commit: string) =>
-  `${name}@${commit.slice(0, 12)}`;
+export const baselineKey = (name: string, commit: string) => `${name}@${commit.slice(0, 12)}`;
 
 /**
  * Grade one measured value against its spec ceiling and, for pinned corpora, the
@@ -205,11 +204,7 @@ export function evaluate(m: SmokeMeasure, baseline?: SmokeBaseline): Check[] {
     BASELINE_TOLERANCE.indexMs,
     'ms',
   );
-  add(
-    `full index ≤ ${indexed.label} (8 s/MLOC)`,
-    indexed.ok,
-    `${indexed.detail} for ${t.loc} LOC`,
-  );
+  add(`full index ≤ ${indexed.label} (8 s/MLOC)`, indexed.ok, `${indexed.detail} for ${t.loc} LOC`);
   if (m.init.rssKib !== null) {
     const rssBudget = Math.max(BUDGET.rssFloorMib, BUDGET.rssMibPerMloc * mloc);
     const memory = budget(
@@ -220,11 +215,7 @@ export function evaluate(m: SmokeMeasure, baseline?: SmokeBaseline): Check[] {
       BASELINE_TOLERANCE.rssMib,
       'MiB',
     );
-    add(
-      `init peak RSS ≤ ${memory.label}`,
-      memory.ok,
-      memory.detail,
-    );
+    add(`init peak RSS ≤ ${memory.label}`, memory.ok, memory.detail);
   }
   const bytes = n(at(m.init.data, 'checkpoint_bytes'));
   if (bytes !== null && t.bytes > 0) {

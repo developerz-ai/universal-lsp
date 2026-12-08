@@ -25,7 +25,11 @@ namespace {
 namespace fs = std::filesystem;
 using namespace std::chrono_literals;
 
-constexpr auto spawn_wait = 10s;
+// How long a spawned daemon may take to listen. Generous: on a box stalled by
+// memory pressure or every core busy (a sanitizer CI runner, a big build) a
+// start has been measured at 10-20 s, and giving up early fails the editor's
+// server start for nothing. A daemon that never comes still fails, just later.
+constexpr auto spawn_wait = 45s;
 constexpr auto connect_retry = 10ms;
 constexpr int max_attempts = 5;
 

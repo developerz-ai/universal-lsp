@@ -109,6 +109,7 @@ CacheEntry inspect(const fs::path& dir, const SweepPolicy& policy) {
             }
         }
     }
+    std::string root_problem;
     if (!e.root.empty()) {
         try {
             const auto now_there = root_identity(e.root);
@@ -122,8 +123,9 @@ CacheEntry inspect(const fs::path& dir, const SweepPolicy& policy) {
                 e.reason = "another tree now sits at " + e.root;
                 return e;
             }
-        } catch (const core::IoError&) {
-            // Cannot tell whether the root is there: decide by age alone.
+        } catch (const core::IoError& unknown) {
+            // Cannot tell whether the root is there: never read as gone, so age decides.
+            root_problem = unknown.problem();
         }
     }
     const seconds age =
@@ -133,7 +135,9 @@ CacheEntry inspect(const fs::path& dir, const SweepPolicy& policy) {
         e.reason = "last used " + short_duration(age) + " ago, past the " +
                    short_duration(policy.ttl) + " TTL";
     } else {
-        e.reason = read.problem.empty() ? "in use within the TTL" : read.problem;
+        e.reason = !root_problem.empty()  ? root_problem
+                   : read.problem.empty() ? "in use within the TTL"
+                                          : read.problem;
     }
     return e;
 }

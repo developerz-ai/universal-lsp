@@ -25,6 +25,12 @@ shims started together start exactly one daemon (`engine_daemon_process_test`).
 `spawn.cpp` is the product's only spawn site, pinned in
 `scripts/lint/no-subprocess-allowlist.ts`.
 
+The runtime directory holds exactly these three per uid — `<uid>.sock`, `<uid>.lock`,
+`<uid>.spawn` — at fixed names, so nothing accumulates there: a dead daemon's socket
+is unlinked by the next daemon (under the instance lock) before it binds, a live one
+unlinks its own on drain (only if the inode is still its own), and the two lock files
+are reused, never per-process. `$XDG_RUNTIME_DIR` itself is a tmpfs cleared at logout.
+
 Handshake, one line each way, before the protocol bytes:
 
 ```
@@ -37,12 +43,13 @@ instance lock **before** replying; the shim spawns a daemon of its own version, 
 the old one serves its own sessions until they end, then exits. The editor sees an
 ordinary server start.
 
-| Lifecycle       | Behaviour                                                                                                   |
-| --------------- | ----------------------------------------------------------------------------------------------------------- |
-| SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                          |
-| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.  |
-| kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                  |
-| logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir. |
+| Lifecycle       | Behaviour                                                                                                    |
+| --------------- | ------------------------------------------------------------------------------------------------------------ |
+| SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                           |
+| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.   |
+| kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                   |
+| cache sweep     | At start, then on a session arriving once a day has passed: unused caches go ([cache.md](cache.md#hygiene)). |
+| logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir.  |
 
 `ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
 anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`

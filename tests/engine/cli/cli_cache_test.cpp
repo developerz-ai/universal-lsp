@@ -1,0 +1,113 @@
+// `ulsp cache ls|prune` and the CLI's automatic, rate-limited sweep, in
+// process against a scratch XDG cache home (docs/engine/cli.md, "Cache").
+#include "cli_fixture.hpp"
+#include "engine/cache/sweep.hpp"
+#include "engine/cache/usage.hpp"
+#include "engine/session/cache_writer.hpp"
+
+#include <chrono>
+
+namespace ulsp::test {
+namespace {
+
+using namespace std::chrono_literals;
+
+class CliCacheTest : public CliFixture {
+protected:
+    /// A cache for workspace `name` (made here), last used `age` ago.
+    fs::path other_cache(const std::string& name, std::chrono::seconds age) const {
+        const fs::path root = scratch_.path() / name;
+        fs::create_directories(root);
+        const fs::path dir = cache::cache_dir_for(root, cache_env());
+        cache::ensure_private_dir(dir);
+        spit(dir / cache::index_file, std::string(4096, 'x'));
+        cache::write_usage(dir, fs::canonical(root), *cache::root_identity(root),
+                           std::chrono::system_clock::now() - age);
+        return dir;
+    }
+};
+
+TEST_F(CliCacheTest, LsWithNoCacheSaysSo) {
+    const auto r = run({"cache", "ls"});
+    EXPECT_EQ(r.exit, cli::Exit::ok) << r.err;
+    EXPECT_NE(r.out.find("no caches"), std::string::npos) << r.out;
+}
+
+TEST_F(CliCacheTest, LsListsEachCacheWithItsRootSizeAgeAndState) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    const fs::path old = other_cache("old", 30 * 24h);
+    const auto r = run({"cache", "ls"});
+    EXPECT_EQ(r.exit, cli::Exit::ok) << r.err;
+    EXPECT_NE(r.out.find(cache_dir().filename().string()), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find(fs::canonical(repo()).string()), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("fresh"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("stale"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("30d ago"), std::string::npos) << r.out;
+    EXPECT_TRUE(fs::exists(old)) << "ls deletes nothing";
+
+    const auto json = run({"cache", "ls", "--json"});
+    ASSERT_EQ(json.exit, cli::Exit::ok) << json.err;
+    const auto doc = json.json();
+    EXPECT_EQ(doc.root().require("status").as_string(), "ok");
+    const auto caches = doc.root().require("data").require("caches").elements();
+    ASSERT_EQ(caches.size(), 2U);
+    for (const auto& c : caches) {
+        EXPECT_FALSE(c.require("dir").as_string().empty());
+        EXPECT_GT(c.require("bytes").as_int(), 0);
+        EXPECT_GT(c.require("last_used").as_int(), 0);
+        const auto state = c.require("state").as_string();
+        EXPECT_TRUE(state == "fresh" || state == "stale") << state;
+    }
+}
+
+TEST_F(CliCacheTest, PruneDryRunNamesWhatWouldGoAndDeletesNothing) {
+    const fs::path old = other_cache("old", 30 * 24h);
+    const fs::path recent = other_cache("recent", 1h);
+    const auto r = run({"cache", "prune", "--dry-run"});
+    EXPECT_EQ(r.exit, cli::Exit::ok) << r.err;
+    EXPECT_NE(r.out.find("would remove"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find(old.filename().string()), std::string::npos) << r.out;
+    EXPECT_EQ(r.out.find(recent.filename().string()), std::string::npos) << r.out;
+    EXPECT_TRUE(fs::exists(old / cache::index_file));
+}
+
+TEST_F(CliCacheTest, PruneDeletesStaleCachesAndHonoursOlderThan) {
+    const fs::path old = other_cache("old", 30 * 24h);
+    const fs::path day = other_cache("day", 26h);
+    const auto r = run({"cache", "prune"});
+    EXPECT_EQ(r.exit, cli::Exit::ok) << r.err;
+    EXPECT_FALSE(fs::exists(old));
+    EXPECT_TRUE(fs::exists(day));
+    EXPECT_EQ(run({"cache", "prune", "--older-than", "1d"}).exit, cli::Exit::ok);
+    EXPECT_FALSE(fs::exists(day));
+}
+
+TEST_F(CliCacheTest, PruneExitsOneWhenAStaleCacheIsInUse) {
+    const fs::path old = other_cache("old", 30 * 24h);
+    session::CacheWriterLock writer(old);
+    ASSERT_TRUE(writer.try_acquire());
+    const auto r = run({"cache", "prune"});
+    EXPECT_EQ(r.exit, cli::Exit::verdict_false) << r.out << r.err;
+    EXPECT_NE(r.out.find("in use"), std::string::npos) << r.out;
+    EXPECT_TRUE(fs::exists(old / cache::index_file));
+}
+
+TEST_F(CliCacheTest, ABadDurationOrSubcommandIsAUsageError) {
+    EXPECT_EQ(run({"cache", "prune", "--older-than", "soon"}).exit, cli::Exit::usage);
+    EXPECT_EQ(run({"cache", "prune", "--older-than", "7"}).exit, cli::Exit::usage);
+    EXPECT_EQ(run({"cache", "vacuum"}).exit, cli::Exit::usage);
+    EXPECT_EQ(run({"cache"}).exit, cli::Exit::usage);
+}
+
+TEST_F(CliCacheTest, AnyVerbSweepsAtMostOnceADay) {
+    const fs::path first = other_cache("first", 30 * 24h);
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    EXPECT_FALSE(fs::exists(first)) << "the first command of the day sweeps";
+    EXPECT_TRUE(fs::exists(cache_dir() / cache::index_file)) << "its own cache is fresh";
+    const fs::path second = other_cache("second", 30 * 24h);
+    ASSERT_EQ(run({"status"}).exit, cli::Exit::ok);
+    EXPECT_TRUE(fs::exists(second)) << "rate-limited by " << cache::sweep_stamp_file;
+}
+
+} // namespace
+} // namespace ulsp::test

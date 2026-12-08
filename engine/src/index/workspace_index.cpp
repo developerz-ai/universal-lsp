@@ -39,6 +39,7 @@ WorkspaceIndex::WorkspaceIndex(const fs::path& root, IndexOptions options)
       published_(live_.publish({}, nullptr)), committer_(*options_.pool) {
     if (options_.cache_dir) {
         cache::ensure_private_dir(*options_.cache_dir);
+        usage_.emplace(*options_.cache_dir, root_, options_.clock->wall_now());
     }
     load();
 }
@@ -51,6 +52,13 @@ WorkspaceIndex::~WorkspaceIndex() {
         checkpoint();
     } catch (const std::exception& e) {
         log(core::LogLevel::error, std::string("shutdown checkpoint failed: ") + e.what());
+    }
+    try {
+        if (usage_) {
+            usage_->note_use(options_.clock->wall_now()); // a long session is a use too
+        }
+    } catch (const std::exception& e) {
+        log(core::LogLevel::warn, std::string("cannot stamp the cache's last use: ") + e.what());
     }
 }
 
@@ -94,6 +102,9 @@ void WorkspaceIndex::load() {
     if (options_.cache_dir && options_.load_cache &&
         fs::exists(*options_.cache_dir / cache::index_file, ec)) {
         try {
+            if (usage_ && !usage_->replaced().empty()) {
+                throw cache::CacheRejected("indexer::WorkspaceIndex", usage_->replaced());
+            }
             auto reader = std::make_unique<cache::CheckpointReader>(*options_.cache_dir);
             if (reader->meta().root != root_.string()) {
                 throw cache::CacheRejected("indexer::WorkspaceIndex",
@@ -125,6 +136,13 @@ void WorkspaceIndex::load() {
                       LoadReport::Source::base);
         } catch (const cache::CacheRejected& e) {
             log(core::LogLevel::warn, "cannot start from the overlay base: " + e.problem());
+        }
+    }
+    if (base_) {
+        try {
+            cache::touch_usage(base_->dir(), options_.clock->wall_now()); // keeps it from the sweep
+        } catch (const core::IoError& e) {
+            log(core::LogLevel::warn, "cannot stamp the overlay base's last use: " + e.problem());
         }
     }
     load_.elapsed = options_.clock->now() - start;

@@ -171,12 +171,15 @@ add_library(ulsp_index
     src/cache/pack_store.cpp
     src/cache/resolve_codec.cpp
     src/cache/snapshot_export.cpp
+    src/cache/sweep.cpp
     src/cache/ulix.cpp
+    src/cache/usage.cpp
     src/cache/view_codec.cpp
     src/cli/args.cpp
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
+    src/cli/verbs_cache.cpp
     src/cli/verbs_doctor.cpp
     src/cli/verbs_hook.cpp
     src/cli/verbs_index.cpp
@@ -265,6 +268,13 @@ add_library(ulsp_daemon
     src/session/front_end.cpp)
 add_library(ulsp::daemon ALIAS ulsp_daemon)
 target_include_directories(ulsp_daemon PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+# daemon/footprint.cpp references mimalloc's mi_collect weakly: null in a binary
+# that links no mimalloc (universal-lsp, sanitizer builds). ELF leaves an
+# undefined weak reference null by itself; Apple's linker must be told the
+# symbol may stay undefined, or the link fails.
+if(APPLE)
+    target_link_options(ulsp_daemon INTERFACE "LINKER:-U,_mi_collect")
+endif()
 
 # The unit files `ulsp service install` writes are packaging/'s, compiled in as
 # string constants (one source: what the repo ships is what install writes).

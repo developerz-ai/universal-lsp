@@ -25,7 +25,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# RUNNERS: ubuntu-latest, everywhere, deliberately.
+# RUNNERS: ubuntu-latest, everywhere, deliberately — except the `portability`
+# job, which exists to run on the release's macOS and Windows labels.
 #
 # A runner label that nothing serves does not fail: no runner is ever assigned,
 # so the required check is ABSENT rather than red and nothing can merge, with no
@@ -365,6 +366,37 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+  # graph-lite standalone on the release's macOS and Windows runners, with the
+  # release's toolchain (scripts/release/native-build.ts). Linux is LP64 with
+  # size_t == uint64_t; macOS makes them distinct types and Windows makes `long`
+  # 32 bits, so code that compiles here can fail only there — the first release
+  # tag found two such errors. ~1 minute of build, and only when the diff
+  # reaches graph-lite. The engine's own macOS/Windows build is nightly.yml's
+  # `native` job: too slow on these runners to pay per PR.
+  portability:
+    name: graph-lite standalone (${{ matrix.runner }})
+    needs: detect
+    if: contains(needs.detect.outputs.subsystems, 'graph-lite')
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Build graph-lite standalone
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then command -v ninja >/dev/null || brew install ninja; fi
+          bun run scripts/release/native-build.ts --graph-lite
+
   # clang-tidy is the slowest thing per file in this workflow, and it has no
   # parallel mode: scripts/tidy.ts runs one process per file on every core. A
   # pull request lints only what its diff can reach (scripts/lib/tidy-scope.ts,
@@ -372,8 +404,9 @@ jobs:
   # base); main, the merge queue and a manual run lint everything.
   #
   # JOB BUDGET: the org's free plan runs 20 jobs at once across every PR and
-  # release, so a PR run is held to ~13 jobs (detect, guards, build, release,
-  # 2 ASan shards, at most 6 tidy shards, the aggregate) and 11 at its peak.
+  # release, so a PR run is held to ~15 jobs (detect, guards, build, release,
+  # 2 ASan shards, 2 portability cells, at most 6 tidy shards, the aggregate)
+  # and 13 at its peak.
   # More shards shorten one PR and queue every other.
   #
   # A full run is ~9 000 s of per-file clang-tidy time, ~37 minutes on one
@@ -464,7 +497,7 @@ jobs:
   # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
-    needs: [detect, guards, build, sanitizers, release, tidy]
+    needs: [detect, guards, build, sanitizers, release, portability, tidy]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

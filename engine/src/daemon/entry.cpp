@@ -3,6 +3,7 @@
 #include "daemon/server.hpp"
 #include "daemon/shim.hpp"
 #include "engine/cache/location.hpp"
+#include "engine/cache/sweep.hpp"
 #include "engine/cli/cli.hpp"
 #include "engine/daemon/service.hpp"
 #include "engine/daemon/socket_activation.hpp"
@@ -70,6 +71,7 @@ int run_runner(rpc::Protocol protocol) {
 int run_daemon() {
     const core::SystemClock clock;
     DaemonConfig config;
+    config.cache_ttl = cache::cache_ttl_from_env(std::getenv("ULSP_CACHE_TTL"));
     config.paths = daemon_paths_from_environment();
     cache::ensure_private_dir(config.paths.dir);
     config.inherited_socket = activated_socket(config.paths.socket);
@@ -78,6 +80,7 @@ int run_daemon() {
     core::LogConfig log_config;
     log_config.file = log_dir / "daemon.log"; // size-capped and rotated (core/log.hpp)
     core::Logger log(log_config, clock);
+    config.cache_base = log_dir;
     auto instance = FileLock::try_lock(config.paths.instance_lock);
     if (!instance) {
         log.log(core::LogLevel::info, "another daemon holds the instance lock; exiting");

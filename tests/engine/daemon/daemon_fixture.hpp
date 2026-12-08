@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -24,6 +25,9 @@ namespace ulsp::test {
 class DaemonWorld : public testing::Test {
 protected:
     DaemonWorld() {
+        // A child that died makes a write fail (EPIPE) instead of killing the
+        // test before it can report — and print the daemon log below.
+        ::signal(SIGPIPE, SIG_IGN);
         std::string pattern = (std::filesystem::temp_directory_path() / "ulsp-rt-XXXXXX").string();
         EXPECT_NE(::mkdtemp(pattern.data()), nullptr);
         runtime_ = pattern;
@@ -31,6 +35,15 @@ protected:
     }
 
     ~DaemonWorld() override {
+        if (HasFailure()) {
+            // The daemon's stderr is /dev/null: its log is the only witness.
+            std::ifstream log(cache() / "ulsp" / "daemon.log");
+            std::cerr << "--- daemon.log ---\n";
+            if (log.peek() != std::ifstream::traits_type::eof()) {
+                std::cerr << log.rdbuf(); // an empty rdbuf would set failbit on cerr
+            }
+            std::cerr << "--- end daemon.log ---\n";
+        }
         stop_daemon();
         std::error_code ec;
         std::filesystem::remove_all(runtime_, ec);

@@ -13,7 +13,9 @@ $XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root)>/     0700, owner-checked
   pack-<seq>.ulp    packs: the large sections as content-addressed chunks, append-only
   lock              flock'd by a checkpoint writer
   writer.lock       flock'd for life by the one process that writes this cache (ADR 0015)
+  last-used         root, its device/inode/birth; mtime = last use (see Hygiene)
   ulsp.log          rotating, size-capped
+$XDG_CACHE_HOME/ulsp/.sweep                        mtime = the last automatic sweep
 
 <root>/.ulsp/index.json   the marker dz stats — a contract (ADR 0014)
 <root>/.ulsp/.gitignore   "*"
@@ -130,3 +132,54 @@ by content hash, so an unchanged file reuses the base's facts and only differing
 parse; the workspace's own segments store only facts the base lacks. Review-at-sha:
 `ulsp index snapshot <dir>` (links index, packs and segments) under a live writer, then
 `ulsp sync <checkout> --base <dir>`.
+
+## Hygiene
+
+Nothing outside the sweep ever deletes a cache directory, and the sweep deletes
+nothing else. Code: `engine/cache/usage.hpp` (the stamp), `engine/cache/sweep.hpp`
+(the policy); tests: `engine_cache_usage_test`, `engine_cache_sweep_test`,
+`engine_cli_cache_test`, `engine_daemon_process_test`.
+
+**Last use.** Every `WorkspaceIndex` that opens a cache (CLI verb, daemon or runner
+load, MCP) reads `last-used` once. Absent, it is written: the root's realpath, device,
+inode and birth time (where the platform keeps one). Its **mtime** is the last use —
+atime is useless on noatime/relatime mounts. It is touched at most once an hour: on
+open, on close (eviction, process exit) and after a checkpoint. A query never
+writes it. An overlay base's stamp is touched by whoever reads it.
+
+**A replaced root is never reused.** On open, a stamp naming the same path but a
+different device/inode/birth — the directory was deleted and recreated, another repo
+was cloned there — discards the index (`load_report().discarded` says so) and the
+workspace rebuilds. The stamp keeps the old identity until a checkpoint of the new
+tree is written, so a read-only verb in between discards it again rather than
+trusting it. Ordinary edits inside a living root are not this: they go through
+reconcile on every open, however long the cache sat unused
+(`engine_cache_usage_test…ACacheReopenedAfterDaysReconcilesWhatChangedMeanwhile`).
+Limit: on a filesystem without birth times, a recycled inode number on the same
+device reads as the same tree.
+
+**The sweep** walks `<cache home>/ulsp/` and looks only at entries named like a cache
+(16 lowercase hex digits). One goes when
+
+| State      | Condition                                                                   |
+| ---------- | --------------------------------------------------------------------------- |
+| `orphaned` | the root it records is gone                                                 |
+| `replaced` | another tree sits at that path                                              |
+| `stale`    | last used more than the TTL ago (`ULSP_CACHE_TTL`, default `7d`, `0` never) |
+
+and only after `flock(writer.lock)` succeeds without waiting; the lock is held
+through the delete (everything else first, the lock file last), so no writer starts
+mid-delete. A held lock is `in-use`: kept. A cache made before stamps existed ages by
+the newest of its directory, `index.ulix` and `ulsp.log` mtimes, and its root comes
+from META. A symlink, a non-directory or a directory owned by another uid is
+`skipped` with a warning naming the path and the fix — never followed, never
+removed. A cache home that is itself a symlink or not ours is one warning and no
+sweep. The root's permission errors are never read as "gone".
+
+**When.** Automatically at most once a day per user: the daemon at start and on a
+session arriving once a day has passed (an event, not a timer: at rest it still has
+nothing to wake for); every CLI verb after its answer (so its own cache was just
+stamped). Both share the `.sweep` stamp, claimed under `flock`, so concurrent
+processes sweep once. `ULSP_CACHE_TTL=0` turns the automatic sweep off. By hand:
+`ulsp cache ls` and `ulsp cache prune [--older-than <dur>] [--dry-run]`
+([cli.md](cli.md#cache)). A malformed `ULSP_CACHE_TTL` is a usage error (exit 2).

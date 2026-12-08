@@ -12,10 +12,14 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* Public shared-library entry points. GRAPH_LITE_BUILD is defined only while
- * building graph-lite itself. */
+/* Public entry points. GRAPH_LITE_BUILD is defined only while building
+ * graph-lite itself. GRAPH_LITE_STATIC is defined by a build that links the
+ * static library (the CMake target sets it for its consumers): on Windows that
+ * code neither imports from nor exports out of a DLL. */
 #if defined(_WIN32)
-#if defined(GRAPH_LITE_BUILD)
+#if defined(GRAPH_LITE_STATIC)
+#define GRAPH_LITE_API
+#elif defined(GRAPH_LITE_BUILD)
 #define GRAPH_LITE_API __declspec(dllexport)
 #else
 #define GRAPH_LITE_API __declspec(dllimport)

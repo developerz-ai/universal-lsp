@@ -110,10 +110,21 @@ bool enabled(const ServiceTarget& target) {
                fs::symlink_status(target.unit_dir / "sockets.target.wants" / "ulsp.socket", ec));
 }
 
+/// launchd's per-user domain, `gui/<uid>`. Only a launchd target asks, and
+/// service_target_from_environment never makes one on Windows.
+std::string launchd_user_domain() {
+#if defined(_WIN32)
+    throw core::ConfigError("ulsp service", "launchd is macOS only",
+                            "start the daemon through the shim (`ulsp serve`)");
+#else
+    return "gui/" + std::to_string(::getuid());
+#endif
+}
+
 void print_next_step(const ServiceTarget& target, std::ostream& out) {
     out << "ulsp starts no other process: run this yourself to enable it:\n  ";
     if (target.manager == ServiceManager::launchd) {
-        out << "launchctl bootstrap gui/" << ::getuid() << ' '
+        out << "launchctl bootstrap " << launchd_user_domain() << ' '
             << (target.unit_dir / "ai.developerz.ulsp.plist").string() << '\n';
         return;
     }
@@ -230,7 +241,7 @@ int uninstall_service(const ServiceTarget& target, bool dry_run, std::ostream& o
         return 1;
     }
     if (target.manager == ServiceManager::launchd) {
-        out << "if loaded, first run: launchctl bootout gui/" << ::getuid()
+        out << "if loaded, first run: launchctl bootout " << launchd_user_domain()
             << "/ai.developerz.ulsp\n";
     }
     bool any = false;

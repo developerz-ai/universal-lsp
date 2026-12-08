@@ -92,6 +92,12 @@ target_link_libraries(graph-lite PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sa
 if(WIN32)
     target_link_libraries(graph-lite PRIVATE advapi32 ntdll)
 endif()
+# Static: no dllimport/dllexport on Windows, for the library or its consumers
+# (include/graph-lite/core.h). A consumer that sees dllimport links against
+# __imp_ symbols no static library defines.
+if(GRAPH_LITE_LIBRARY_TYPE STREQUAL "STATIC")
+    target_compile_definitions(graph-lite PUBLIC GRAPH_LITE_STATIC)
+endif()
 target_compile_definitions(graph-lite PRIVATE
     GRAPH_LITE_BUILD
     GRAPH_LITE_BINARY_VERSION_MAJOR=${GRAPH_LITE_VERSION_MAJOR}

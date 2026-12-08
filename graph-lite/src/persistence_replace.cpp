@@ -355,8 +355,18 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return abort(errno);
 
 #ifdef __APPLE__
-    if (::acl_delete_fd_np(fd, ACL_TYPE_EXTENDED) != 0 && errno != ENOENT)
-        return abort(errno);
+    // macOS has no acl_delete_fd_np (that is FreeBSD): clearing the extended ACL
+    // is setting an empty one.
+    {
+        acl_t empty = ::acl_init(0);
+        if (empty == nullptr)
+            return abort(errno);
+        const int cleared = ::acl_set_fd_np(fd, empty, ACL_TYPE_EXTENDED);
+        const int acl_error = errno;
+        ::acl_free(empty);
+        if (cleared != 0 && acl_error != ENOENT)
+            return abort(acl_error);
+    }
 #endif
 
     struct stat destination {};

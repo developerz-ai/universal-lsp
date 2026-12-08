@@ -2,6 +2,9 @@
 // race, version hand-off in both directions, kill -9 recovery, drain and idle
 // exit, and two teams of agents on two repos through one daemon.
 #include "daemon_fixture.hpp"
+#include "engine/cache/location.hpp"
+#include "engine/cache/sweep.hpp"
+#include "engine/cache/usage.hpp"
 #include "engine/daemon/protocol.hpp"
 #include "engine/version.h"
 
@@ -11,6 +14,8 @@
 #include <sys/un.h>
 
 #include <atomic>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <thread>
 #include <vector>
@@ -287,6 +292,37 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
     read_frame();
     shim->write(frame(R"({"jsonrpc":"2.0","method":"exit"})"));
     EXPECT_EQ(shim->wait(), 0);
+}
+
+TEST_F(DaemonProcessTest, ADaemonSweepsUnusedCachesWhenItStarts) {
+    const fs::path old_root = repo("old");
+    fs::create_directories(old_root);
+    const cache::CacheEnv env{cache().string(), home().string(), std::nullopt};
+    const fs::path stale = cache::cache_dir_for(old_root, env);
+    cache::ensure_private_dir(stale);
+    cache::write_usage(stale, fs::canonical(old_root), *cache::root_identity(old_root),
+                       std::chrono::system_clock::now() - std::chrono::days{30});
+    test::make_chain_repo(repo("a"), "alpha", 2);
+    const auto session = mcp(repo("a"));
+    EXPECT_TRUE(test::wait_until([&] { return !fs::exists(stale); }))
+        << "the daemon's start-up sweep removes it";
+    EXPECT_TRUE(fs::exists(cache::cache_base(env) / cache::sweep_stamp_file));
+    EXPECT_TRUE(fs::exists(old_root)) << "a sweep deletes caches, never workspaces";
+    // The sweep is off the start-up path: the daemon listened before it began.
+    std::string log;
+    EXPECT_TRUE(test::wait_until([&] {
+        std::ifstream in(cache::cache_base(env) / "daemon.log");
+        log.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return log.find("cache sweep: removed") != std::string::npos;
+    }));
+    const auto listening = log.find("listening on");
+    ASSERT_NE(listening, std::string::npos) << log;
+    EXPECT_LT(listening, log.find("cache sweep")) << log;
+}
+
+TEST_F(DaemonProcessTest, AMalformedCacheTtlIsAUsageError) {
+    extra_env_["ULSP_CACHE_TTL"] = "a week";
+    EXPECT_EQ(ulsp({"daemon", "run"}, home())->wait(), 2);
 }
 
 } // namespace

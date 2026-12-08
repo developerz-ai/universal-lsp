@@ -27,7 +27,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { appendFile, cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
@@ -202,7 +202,9 @@ async function buildTarget(target: NativeTarget): Promise<void> {
   await stream(['cmake', '--build', '--preset', 'release-static'], env);
   const staged = await stage(target, env);
 
-  await stream([resolve(REPO_ROOT, staged.binary), '--version'], env);
+  // Byte-exact, as the release checks it: a Windows text-mode "\r\n" fails here, nightly,
+  // not at the tag.
+  await stream(['bun', 'run', 'scripts/release/version-check.ts', '--binary', staged.binary], env);
   await stream(['bun', 'run', 'scripts/grammar-smoke.ts', staged.binary], env);
 
   const exported = process.env.GITHUB_ENV;

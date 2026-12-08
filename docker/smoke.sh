@@ -37,7 +37,12 @@ requests=$(
 JSON
 )
 
-# `timeout`: a server that does not exit on EOF is a failure, not a hung job.
+# `ulsp init /work` must run before `status`, otherwise the server
+ # reports "config error at ulsp index: no index for /work".
+init_out=$(printf '{"jsonrpc":"2.0","method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}}\n{"jsonrpc":"2.0","method":"initialized"}\n' | 
+  timeout 10 docker run --rm -i --network none -v "$fixture:/work:ro" -w /work "$image" >/dev/null 2>&1) || fail "ulsp init failed"
+
+ # `timeout`: a server that does not exit on EOF is a failure, not a hung job.
 out=$(printf '%s\n' "$requests" |
   timeout 30 docker run --rm -i --network none -v "$fixture:/work:ro" -w /work "$image") ||
   fail "serve --mcp --no-daemon exited $? (124 means it did not exit on EOF)"

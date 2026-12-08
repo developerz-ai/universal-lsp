@@ -16,7 +16,7 @@ allowed-tools: Bash, Read, Edit
    | Format + guards       | `bin/check --files <paths>`                                                                                |
    | Build + test          | `bin/dev test`                                                                                             |
    | graph-lite standalone | `cmake -S graph-lite -B build/graph-lite-standalone -G Ninja && cmake --build build/graph-lite-standalone` |
-   | ASan + UBSan          | `bin/dev asan`                                                                                             |
+   | ASan + UBSan (I/N)    | `bin/dev asan`, or one shard after a build: `ctest --preset asan -I I,,N`                                  |
    | clang-tidy            | `clang-tidy -p build/dev <file>`                                                                           |
 
 4. Reproduce **locally first**. A fix pushed without reproducing is a guess with a

@@ -38,6 +38,12 @@ wired in from the first commit because the hot paths are arena/`std::pmr`
 allocation and CSR indices, where a use-after-free reads as a _wrong answer_
 rather than a crash — the exact bug class that survives a green test run.
 
+In CI the ASan suite is split across four jobs, `ASan + UBSan (I/4)`: each
+builds the whole tree from the warm ccache and runs every fourth test
+(`ctest --preset asan -I I,,4`), so together they run every test once. To rerun
+one red shard locally: `bin/dev asan` builds, then `ctest --preset asan -I 2,,4`.
+`scripts/ci-shards.test.ts` checks the shards still cover the whole suite.
+
 ## Rules
 
 - **Never `sleep()` in a test.** Inject the clock and drive it. A real wait tests

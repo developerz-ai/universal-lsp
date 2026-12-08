@@ -74,6 +74,24 @@ bin/dev build-times --trace     # clang -ftime-trace: which headers cost the mos
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
 ```
 
+## What makes CI fast here
+
+The PR critical path is the ASan + UBSan lane. Three things keep it short; each
+has a guard in `scripts/`.
+
+- **ccache sized above one full build.** Every build job restores the newest
+  `main` archive (only a push to `main` saves). A cap below one build evicts
+  restored objects before the build reaches them: at 300M every job sat at
+  100-113% full and ASan hit 2-16%. `scripts/ci-shards.test.ts` holds each job's
+  `CCACHE_MAXSIZE` above its measured build, and the statistics step warns on any
+  eviction.
+- **The ASan suite is sharded**, four jobs of `ctest -I I,,4` (see
+  [testing.md](testing.md)).
+- **clang-tidy shards are balanced by cost**, not file count: `detect` plans up
+  to eight from `scripts/lib/tidy-costs.json`. When the shards' clang-tidy steps
+  drift more than a minute or two apart, refresh the table from a push-to-main
+  run: `gh run view <id> --log | bun run scripts/tidy-costs.ts`.
+
 ## Presets
 
 | Preset     | For                                              | Run it with                                             |

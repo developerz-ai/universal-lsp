@@ -30,6 +30,14 @@ struct Workspace {
     QualifiedNames names;
     ReverseNames reverse;
     std::uint64_t candidates_examined = 0;
+    /// References resolved through a Tier 3 receiver type (cumulative).
+    std::uint64_t typed_receivers = 0;
+};
+
+/// A reference's Tier 3 receiver type (FileFacts `receiver_type`).
+struct TypeHint {
+    extract::TypeVia via = extract::TypeVia::none;
+    std::string_view text;
 };
 
 struct Outcome {
@@ -76,7 +84,13 @@ private:
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
     Outcome member(std::string_view receiver, bool path, std::string_view name,
-                   extract::RefContext context, std::uint32_t enclosing);
+                   extract::RefContext context, std::uint32_t enclosing, const TypeHint& hint);
+    /// `name` on a receiver Tier 3 typed: certain when the type resolves to
+    /// exactly one class (or qualified owner) that has the member.
+    Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
+                  std::uint32_t enclosing);
+    Outcome member_of_type(std::string_view type, std::string_view name,
+                           extract::RefContext context, std::uint32_t enclosing);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth);
     /// The class a `self`/`this` inside `enclosing` means: a class-like

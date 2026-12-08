@@ -84,6 +84,9 @@ std::string dump(const FileFacts& f, std::string_view source) {
                 }
             }
         }
+        if (d.type[i].length != 0) {
+            out += " type=" + std::string(f.str(d.type[i]));
+        }
         out += " sig=" + quoted(slice(source, d.signature[i]));
         if (!d.doc[i].empty()) {
             out += " doc=" + quoted(slice(source, d.doc[i]));
@@ -98,6 +101,10 @@ std::string dump(const FileFacts& f, std::string_view source) {
         }
         if (f.refs.receiver[i].length != 0) {
             out += " recv=" + std::string(f.str(f.refs.receiver[i]));
+        }
+        if (f.refs.receiver_via[i] != TypeVia::none) {
+            out += (f.refs.receiver_via[i] == TypeVia::type ? " rtype=" : " rcall=") +
+                   std::string(f.str(f.refs.receiver_type[i]));
         }
         out += '\n';
     }

@@ -110,6 +110,14 @@
         "CMAKE_C_FLAGS": "-fno-omit-frame-pointer",
         "CMAKE_CXX_FLAGS": "-fno-omit-frame-pointer"
       }
+    },
+    {
+      "name": "perf",
+      "inherits": "bench",
+      "displayName": "perf \u2014 the bench flags with the engine's bench binaries (bench/index_bench.ts)",
+      "cacheVariables": {
+        "ULSP_BUILD_TESTS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -149,6 +157,11 @@
       "name": "bench",
       "configurePreset": "bench",
       "targets": ["graph_lite_bench"]
+    },
+    {
+      "name": "perf",
+      "configurePreset": "perf",
+      "targets": ["ulsp", "engine_settle_bench"]
     }
   ],
   "testPresets": [

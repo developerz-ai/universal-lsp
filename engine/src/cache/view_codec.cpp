@@ -46,24 +46,27 @@ enum Section : std::uint8_t {
 };
 
 template <class T>
-std::string bytes_of(const core::CowArray<T>& array) {
-    std::string out;
-    out.reserve(array.size() * sizeof(T));
-    array.for_each_span([&](std::span<const T> s) {
-        out.append(reinterpret_cast<const char*>(s.data()), s.size_bytes());
-    });
-    return out;
+std::string_view bytes_of(std::span<const T> v) {
+    return {reinterpret_cast<const char*>(v.data()), v.size_bytes()};
 }
 
 template <class T>
-std::string bytes_of(const std::vector<T>& v) {
-    return {reinterpret_cast<const char*>(v.data()), v.size() * sizeof(T)};
+std::string_view bytes_of(const std::vector<T>& v) {
+    return bytes_of(std::span<const T>(v));
 }
 
-/// A section as an array of T, zero-copy (sections are 8-byte aligned).
+/// A column as one chunk per copy-on-write segment: an edit that appends rows
+/// or flips a few values rewrites only the segments it touched.
 template <class T>
-std::span<const T> array_of(const UlixFile& f, std::uint32_t id, const char* name) {
-    const auto bytes = f.require(id, name);
+void add_column(PackWriter& out, std::uint32_t id, const core::CowArray<T>& array) {
+    std::vector<std::string_view> chunks;
+    array.for_each_span([&](std::span<const T> s) { chunks.push_back(bytes_of(s)); });
+    out.add_chunks(id, chunks);
+}
+
+/// Bytes as an array of T, zero-copy (chunks are 8-byte aligned).
+template <class T>
+std::span<const T> array_in(std::string_view bytes, const char* name) {
     if (bytes.size() % sizeof(T) != 0 ||
         reinterpret_cast<std::uintptr_t>(bytes.data()) % alignof(T) != 0) {
         throw CacheRejected("cache::adopt_view", std::string("section ") + name + " holds " +
@@ -74,14 +77,28 @@ std::span<const T> array_of(const UlixFile& f, std::uint32_t id, const char* nam
 }
 
 template <class T>
-core::CowArray<T> column(const UlixFile& f, std::uint32_t id, const char* name,
+std::span<const T> array_of(const CheckpointFile& f, std::uint32_t id, const char* name) {
+    return array_in<T>(f.require(id, name), name);
+}
+
+template <class T>
+core::CowArray<T> column(const CheckpointFile& f, std::uint32_t id, const char* name,
                          const std::shared_ptr<const void>& keep) {
-    return core::CowArray<T>::adopt(array_of<T>(f, id, name), keep);
+    std::vector<std::span<const T>> segments;
+    for (const auto chunk : f.chunks(id, name)) {
+        segments.push_back(array_in<T>(chunk, name));
+    }
+    try {
+        return core::CowArray<T>::adopt_segments(segments, keep);
+    } catch (const core::InvariantError& e) {
+        throw CacheRejected("cache::adopt_view",
+                            std::string("column ") + name + ": " + e.problem());
+    }
 }
 
 } // namespace
 
-void add_view(UlixWriter& out, const indexer::ReadModel& model) {
+void add_view(PackWriter& out, const indexer::ReadModel& model) {
     const SymbolTable& t = model.table;
     const auto& store = t.strings();
     std::vector<std::uint32_t> offsets{0};
@@ -91,49 +108,51 @@ void add_view(UlixWriter& out, const indexer::ReadModel& model) {
         offsets.push_back(static_cast<std::uint32_t>(blob.size()));
     }
     out.add(strings_offsets, bytes_of(offsets));
-    out.add(strings_blob, std::move(blob));
+    out.add(strings_blob, blob);
     {
         ByteWriter w;
         w.u32(static_cast<std::uint32_t>(t.languages().size()));
         for (const auto& l : t.languages()) {
             w.str(l);
         }
-        out.add(languages, w.take());
+        const std::string bytes = w.take();
+        out.add(languages, bytes);
     }
-    out.add(file_rows, bytes_of(t.file_rows()));
-    out.add(name_sid, bytes_of(t.name_sid));
-    out.add(qname_sid, bytes_of(t.qname_sid));
-    out.add(kind, bytes_of(t.kind));
-    out.add(lang, bytes_of(t.lang));
-    out.add(file, bytes_of(t.file));
-    out.add(start_byte, bytes_of(t.start_byte));
-    out.add(end_byte, bytes_of(t.end_byte));
-    out.add(start_line, bytes_of(t.start_line));
-    out.add(end_line, bytes_of(t.end_line));
-    out.add(parent, bytes_of(t.parent));
-    out.add(node_id, bytes_of(t.node_id));
-    out.add(body_xxh3, bytes_of(t.body_xxh3));
-    out.add(sig_xxh3, bytes_of(t.sig_xxh3));
-    out.add(doc_sid, bytes_of(t.doc_sid));
-    out.add(pr_score, bytes_of(t.pr_score));
-    out.add(flags, bytes_of(t.flags));
-    out.add(row_file, bytes_of(model.row_file));
-    out.add(row_def, bytes_of(model.row_def));
-    out.add(row_node, bytes_of(model.row_node));
+    const auto rows = t.file_rows();
+    out.add(file_rows, bytes_of(rows));
+    add_column(out, name_sid, t.name_sid);
+    add_column(out, qname_sid, t.qname_sid);
+    add_column(out, kind, t.kind);
+    add_column(out, lang, t.lang);
+    add_column(out, file, t.file);
+    add_column(out, start_byte, t.start_byte);
+    add_column(out, end_byte, t.end_byte);
+    add_column(out, start_line, t.start_line);
+    add_column(out, end_line, t.end_line);
+    add_column(out, parent, t.parent);
+    add_column(out, node_id, t.node_id);
+    add_column(out, body_xxh3, t.body_xxh3);
+    add_column(out, sig_xxh3, t.sig_xxh3);
+    add_column(out, doc_sid, t.doc_sid);
+    add_column(out, pr_score, t.pr_score);
+    add_column(out, flags, t.flags);
+    add_column(out, row_file, model.row_file);
+    add_column(out, row_def, model.row_def);
+    add_column(out, row_node, model.row_node);
     out.add(file_node, bytes_of(model.file_node));
-    const auto flat = model.graph.flatten();
-    out.add(graph_ids, bytes_of(model.graph.ids()));
-    out.add(graph_refs, bytes_of(model.graph.refs()));
+    const auto flat = model.graph.flatten(); // whole: a topology change re-lays them out
+    add_column(out, graph_ids, model.graph.ids());
+    add_column(out, graph_refs, model.graph.refs());
     out.add(graph_out, bytes_of(flat.out));
     out.add(graph_in, bytes_of(flat.in));
     out.add(graph_out_edges, bytes_of(flat.out_edges));
     out.add(graph_in_edges, bytes_of(flat.in_edges));
 }
 
-std::shared_ptr<const indexer::ReadModel> adopt_view(const std::shared_ptr<const UlixFile>& mapping,
-                                                     std::vector<indexer::RecordPtr> records,
-                                                     std::string_view search) {
-    const UlixFile& f = *mapping;
+std::shared_ptr<const indexer::ReadModel>
+adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
+           std::vector<indexer::RecordPtr> records, std::string_view search) {
+    const CheckpointFile& f = *mapping;
     const std::shared_ptr<const void> keep = mapping;
     auto model = std::make_shared<indexer::ReadModel>();
     try {
@@ -183,8 +202,8 @@ std::shared_ptr<const indexer::ReadModel> adopt_view(const std::shared_ptr<const
         const auto fn = array_of<std::uint32_t>(f, file_node, "VIEW file_node");
         model->file_node.assign(fn.begin(), fn.end());
         model->graph = QueryGraph::adopt(
-            {.ids = array_of<std::uint64_t>(f, graph_ids, "VIEW graph ids"),
-             .refs = array_of<indexer::NodeRef>(f, graph_refs, "VIEW graph refs"),
+            {.ids = column<std::uint64_t>(f, graph_ids, "VIEW graph ids", keep),
+             .refs = column<indexer::NodeRef>(f, graph_refs, "VIEW graph refs", keep),
              .out = array_of<QueryGraph::Adj>(f, graph_out, "VIEW graph out"),
              .in = array_of<QueryGraph::Adj>(f, graph_in, "VIEW graph in"),
              .out_edges = array_of<indexer::QueryEdge>(f, graph_out_edges, "VIEW out edges"),

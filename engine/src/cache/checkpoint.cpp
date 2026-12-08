@@ -179,7 +179,7 @@ std::uint64_t newest_sequence(const fs::path& dir) {
 }
 
 void remove_stale(const fs::path& dir, const std::string& graph,
-                  const std::vector<FactsSegment>& segments) {
+                  const std::vector<FactsSegment>& segments, const PackIndex& packs) {
     std::error_code ec;
     for (const auto& entry : fs::directory_iterator(dir, ec)) {
         const std::string name = entry.path().filename().string();
@@ -188,8 +188,11 @@ void remove_stale(const fs::path& dir, const std::string& graph,
             name.starts_with("facts-") &&
             std::none_of(segments.begin(), segments.end(),
                          [&](const FactsSegment& s) { return s.file == name; });
+        const bool stale_pack = name.starts_with("pack-") &&
+                                std::none_of(packs.packs.begin(), packs.packs.end(),
+                                             [&](const PackFile& p) { return p.file == name; });
         const bool stale_tmp = name.ends_with(".tmp");
-        if (stale_graph || stale_facts || stale_tmp) {
+        if (stale_graph || stale_facts || stale_pack || stale_tmp) {
             std::error_code ignored; // a concurrent snapshot may hold a link: harmless
             fs::remove(entry.path(), ignored);
         }
@@ -250,6 +253,23 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state, const graph
         }
     }
 
+    PackWriter packs(dir, state.meta.sequence, std::move(state.packs));
+    add_view(packs, *state.model);
+    if (state.keep_resolutions) {
+        packs.keep(resolve_section);
+    } else if (!state.resolutions.empty()) {
+        packs.add(resolve_section, state.resolutions);
+        state.resolutions = {};
+    }
+    if (state.keep_search) {
+        packs.keep(search_section);
+    } else if (!state.search.empty()) {
+        packs.add(search_section, state.search);
+        state.search = {};
+    }
+    out.packs = packs.finish(fault);
+    out.pack_bytes = packs.written();
+
     UlixWriter ulix;
     ulix.add(meta_section, encode_meta(state.meta));
     ulix.add(languages_section, encode_languages(state.languages));
@@ -262,27 +282,21 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state, const graph
     ulix.add(facts_section, encode_segments(facts.segments));
     ulix.add(records_section, encode_records(records));
     ulix.add(merkle_section, encode_merkle(MerkleTree::build(leaves)));
-    if (!state.resolutions.empty()) {
-        ulix.add(resolve_section, encode_resolutions(state.resolutions));
-    }
-    add_view(ulix, *state.model);
-    if (!state.search.empty()) {
-        ulix.add(search_section, std::move(state.search));
-    }
+    ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
     step("cleanup");
-    remove_stale(dir, state.meta.graph_file, facts.segments);
+    remove_stale(dir, state.meta.graph_file, facts.segments, out.packs);
     out.sequence = state.meta.sequence;
     out.index_bytes = bytes.size();
-    out.bytes = out.facts_bytes + out.graph_bytes + out.index_bytes;
+    out.bytes = out.facts_bytes + out.graph_bytes + out.pack_bytes + out.index_bytes;
     out.segments = facts.segments;
     out.graph_file = state.meta.graph_file;
     return out;
 }
 
 CheckpointReader::CheckpointReader(const fs::path& dir)
-    : dir_(dir), file_(std::make_shared<const UlixFile>(UlixFile::open(dir / index_file))),
+    : dir_(dir), file_(CheckpointFile::open(dir)),
       meta_(decode_meta(file_->require(meta_section, "META"))) {
     ByteReader r(file_->require(languages_section, "LANGS"), "LANGS");
     const auto n = r.count(4 + 8);
@@ -301,8 +315,39 @@ std::vector<FactsSegment> CheckpointReader::segments() const {
     return decode_segments(file_->require(facts_section, "FACTS"));
 }
 
+namespace {
+
+bool stores(const PackIndex& packs, std::uint32_t id) noexcept {
+    return std::any_of(packs.sections.begin(), packs.sections.end(),
+                       [id](const PackedSection& s) { return s.id == id; });
+}
+
+} // namespace
+
+bool stores_resolutions(const PackIndex& packs) noexcept {
+    return stores(packs, resolve_section);
+}
+
+bool stores_search(const PackIndex& packs) noexcept {
+    return stores(packs, search_section);
+}
+
 CheckpointMeta read_meta(const fs::path& dir) {
-    return CheckpointReader(dir).meta();
+    return decode_meta(UlixFile::open(dir / index_file).require(meta_section, "META"));
+}
+
+std::vector<std::string> checkpoint_parts(const fs::path& dir) {
+    const UlixFile index = UlixFile::open(dir / index_file);
+    std::vector<std::string> parts{decode_meta(index.require(meta_section, "META")).graph_file};
+    for (const auto& segment : decode_segments(index.require(facts_section, "FACTS"))) {
+        parts.push_back(segment.file);
+    }
+    if (const auto packs = index.section(packs_section)) {
+        for (const auto& pack : decode_pack_index(*packs).packs) {
+            parts.push_back(pack.file);
+        }
+    }
+    return parts;
 }
 
 LoadedCheckpoint load_checkpoint(const fs::path& dir, const indexer::FactsLookup& base) {
@@ -310,12 +355,14 @@ LoadedCheckpoint load_checkpoint(const fs::path& dir, const indexer::FactsLookup
 }
 
 LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const {
-    const UlixFile& file = *file_;
+    const CheckpointFile& file = *file_;
+    file.verify_packs();
     LoadedCheckpoint out;
     out.state.meta = meta_;
     out.state.languages = languages_;
     out.state.files = files();
     out.state.segments = segments();
+    out.state.packs = file.packs();
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");

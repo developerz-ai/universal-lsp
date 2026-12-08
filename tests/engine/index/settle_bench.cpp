@@ -78,10 +78,11 @@ int main(int argc, char** argv) {
     const auto t_ready = Clock::now();
     const auto first = index.settle();
     const auto t_warm = Clock::now();
+    const long live_anon = status_kb("RssAnon:");
     std::printf("warm open+load %.1f ms (anon %ld KB), committer restored %.1f ms (background), "
                 "first settle %.1f ms (changed %zu), %zu symbols, RSS %ld KB, anon %ld KB\n",
                 ms(t_loaded - t_open), answers_anon, ms(t_ready - t_loaded), ms(t_warm - t_ready),
-                first.changed, first.snapshot->symbol_count(), rss_kb(), status_kb("RssAnon:"));
+                first.changed, first.snapshot->symbol_count(), rss_kb(), live_anon);
 
     std::ifstream in(file, std::ios::binary);
     std::ostringstream original;
@@ -107,5 +108,12 @@ int main(int argc, char** argv) {
     };
     std::printf("single save -> settled: p50 %.1f ms, p99 %.1f ms over %d saves; RSS %ld KB\n",
                 pct(0.5), pct(0.99), iterations, rss_kb());
+    // One machine-readable line for bench/index_bench.ts (scripts/perf/gate.ts).
+    std::printf("json {\"warm_open_ms\":%.1f,\"answers_anon_mb\":%.1f,\"restore_ms\":%.1f,"
+                "\"live_anon_mb\":%.1f,\"settle_p50_ms\":%.2f,\"settle_p99_ms\":%.2f,"
+                "\"after_saves_anon_mb\":%.1f}\n",
+                ms(t_loaded - t_open), static_cast<double>(answers_anon) / 1024.0,
+                ms(t_ready - t_loaded), static_cast<double>(live_anon) / 1024.0, pct(0.5),
+                pct(0.99), static_cast<double>(status_kb("RssAnon:")) / 1024.0);
     return 0;
 }

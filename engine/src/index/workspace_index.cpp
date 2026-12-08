@@ -1,5 +1,6 @@
 #include "engine/index/workspace_index.hpp"
 
+#include "engine/core/heap.hpp"
 #include "engine/watch/null_watcher.hpp"
 
 #include <future>
@@ -244,6 +245,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
     }
     if (load_.source == LoadReport::Source::own) {
         segments_ = loaded.state.segments;
+        packs_ = loaded.state.packs;
         graph_file_ = loaded.state.meta.graph_file;
     }
     LiveIndex live(root_.string());
@@ -278,6 +280,7 @@ std::future<void> WorkspaceIndex::prepare_live() {
             // The next apply retries going live and reports the failure there.
             log(core::LogLevel::warn, std::string("preparing the committer failed: ") + e.what());
         }
+        core::release_free_heap(); // the decoded resolutions were a transient
         done->set_value();
     });
     return ready;

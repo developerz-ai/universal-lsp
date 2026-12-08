@@ -8,6 +8,13 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.0...graph-lite-v0.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* build the release on macOS and Windows, and rehearse it nightly ([#124](https://github.com/developerz-ai/universal-lsp/issues/124)) ([4b4d5a0](https://github.com/developerz-ai/universal-lsp/commit/4b4d5a017899ed38ef896946dcdf9ee95d1a6734))
+
 ## [0.2.0](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.0...graph-lite-v0.2.0) (2026-12-08)
 
 

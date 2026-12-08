@@ -1,0 +1,80 @@
+types lua
+1:7-1:14 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+1:7-1:14 def Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+1:7-1:14 declared Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+2:1-2:8 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+2:9-2:16 member __index: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- member@2:1 binding@1:7
+2:9-2:16 receiver __index: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+2:19-2:26 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+4:10-4:17 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+4:18-4:21 name new: fun(number): Account
+4:18-4:21 def new: Account  <- return@7:3 binding@5:9
+4:22-4:29 name balance: number  <- member.write@11:3
+5:9-5:13 name self: Account  <- binding@5:9
+5:9-5:13 def self: Account  <- binding@5:9
+5:9-5:13 declared self: Account  <- binding@5:9
+5:33-5:40 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+6:3-6:7 name self: Account  <- binding@5:9
+6:8-6:15 member balance: number  <- member@6:3 member.write@11:3
+6:8-6:15 receiver balance: Account  <- binding@5:9
+6:18-6:25 name balance: number  <- member.write@11:3
+7:10-7:14 name self: Account  <- binding@5:9
+10:10-10:17 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+10:18-10:25 name deposit: fun(Account, number): number
+10:18-10:25 def deposit: number  <- return@12:3 member@12:10 member.write@11:3
+10:26-10:32 name amount: number  <- call@16:15
+11:3-11:7 name self: Account
+11:8-11:15 member balance: number  <- member@11:3 member.write@11:3
+11:8-11:15 receiver balance: Account
+11:18-11:22 name self: Account
+11:23-11:30 member balance: number  <- member@11:18 member.write@11:3
+11:23-11:30 receiver balance: Account
+11:33-11:39 name amount: number  <- call@16:15
+12:10-12:14 name self: Account
+12:15-12:22 member balance: number  <- member@12:10 member.write@11:3
+12:15-12:22 receiver balance: Account
+15:7-15:10 name acc: Account  <- binding@15:7 call@15:13 binding@5:9
+15:7-15:10 def acc: Account  <- binding@15:7 call@15:13 binding@5:9
+15:7-15:10 declared acc: Account  <- binding@15:7 call@15:13 binding@5:9
+15:13-15:20 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+15:21-15:24 member new: fun(number): Account  <- member@15:13 function@4:10
+15:21-15:24 receiver new: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+16:7-16:12 name after: number  <- binding@16:7 call@16:15 member.write@11:3
+16:7-16:12 def after: number  <- binding@16:7 call@16:15 member.write@11:3
+16:7-16:12 declared after: number  <- binding@16:7 call@16:15 member.write@11:3
+16:15-16:18 name acc: Account  <- binding@15:7 call@15:13 binding@5:9
+16:19-16:26 member deposit: fun(Account, number): number  <- member@16:15 function@10:10
+16:19-16:26 receiver deposit: Account  <- binding@15:7 call@15:13 binding@5:9
+18:7-18:13 name config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+18:7-18:13 def config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+18:7-18:13 declared config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+18:18-18:22 member name: string
+18:32-18:39 member retries: number
+18:45-18:51 member nested: { debug: boolean }
+18:56-18:61 member debug: boolean
+19:7-19:14 name retries: number  <- binding@19:7 table@18:32
+19:7-19:14 def retries: number  <- binding@19:7 table@18:32
+19:7-19:14 declared retries: number  <- binding@19:7 table@18:32
+19:17-19:23 name config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+19:24-19:31 member retries: number  <- table@18:32
+19:24-19:31 receiver retries: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+20:7-20:12 name label: string  <- binding@20:7
+20:7-20:12 def label: string  <- binding@20:7
+20:7-20:12 declared label: string  <- binding@20:7
+20:15-20:21 name config: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+20:22-20:26 member name: string  <- member@20:15 table@18:18
+20:22-20:26 receiver name: { name: string, nested: { debug: boolean }, retries: number }  <- binding@18:7
+22:16-22:18 name id: fun(unknown): unknown  <- function@22:16
+26:7-26:8 name n: number  <- binding@26:7 call@26:11
+26:7-26:8 def n: number  <- binding@26:7 call@26:11
+26:7-26:8 declared n: number  <- binding@26:7 call@26:11
+26:11-26:13 name id: fun(unknown): unknown  <- function@22:16
+27:7-27:8 name s: string  <- binding@27:7 call@27:11
+27:7-27:8 def s: string  <- binding@27:7 call@27:11
+27:7-27:8 declared s: string  <- binding@27:7 call@27:11
+27:11-27:13 name id: fun(unknown): unknown  <- function@22:16
+33:9-33:14 name twice: number  <- binding@33:9
+33:9-33:14 def twice: number  <- binding@33:9
+33:9-33:14 declared twice: number  <- binding@33:9
+36:8-36:15 name Account: { __index: …, deposit: fun(Account, number): number, new: fun(number): Account }  <- binding@1:7
+error mismatch binding@29:7

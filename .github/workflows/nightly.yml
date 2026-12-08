@@ -62,6 +62,8 @@ jobs:
             binary: build/fuzz/tests/engine/fuzz/fuzz_jsonrpc
           - target: fuzz_extract
             binary: build/fuzz/tests/analysis/fuzz_extract
+          - target: fuzz_types
+            binary: build/fuzz/tests/analysis/fuzz_types
     env:
       CC: clang
       CXX: clang++

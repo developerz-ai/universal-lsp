@@ -16,7 +16,7 @@
 {"advance_ms":150}
 {"expect":{"method":"textDocument/publishDiagnostics","params":{"uri":"${ROOT}/src/main.ts","version":2,"diagnostics":[{"severity":1,"source":"ulsp","code":"syntax"}]}}}
 {"send":{"jsonrpc":"2.0","id":6,"method":"ulsp/status","params":{}}}
-{"expect":{"id":6,"result":{"positionEncoding":"utf-8","folders":[{"uri":"${ROOT}","state":"ready"}],"documents":[{"uri":"${ROOT}/src/main.ts","version":2,"language":"typescript","tier":"structure"}]}}}
+{"expect":{"id":6,"result":{"positionEncoding":"utf-8","folders":[{"uri":"${ROOT}","state":"ready"}],"documents":[{"uri":"${ROOT}/src/main.ts","version":2,"language":"typescript","tier":"semantics"}]}}}
 {"send":{"jsonrpc":"2.0","id":7,"method":"shutdown"}}
 {"expect":{"id":7,"result":null}}
 {"send":{"jsonrpc":"2.0","method":"exit"}}

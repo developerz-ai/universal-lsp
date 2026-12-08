@@ -21,7 +21,7 @@ def type UserId @9:8-9:33 name@9:13-9:19 mods=export sig="type UserId = User[\"i
 def class UserRecord @12:8-14:2 name@12:14-12:24 mods=export sig="class UserRecord"
   def field UserRecord.id @13:3-13:26 name@13:12-13:14 mods=readonly sig="readonly id: number = 0"
 def class UsersController @17:8-24:2 name@17:14-17:29 mods=export sig="class UsersController"
-  def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async sig="async show(id: UserId): Promise<User>"
+  def method UsersController.show @21:3-23:4 name@21:9-21:13 mods=async type=Promise sig="async show(id: UserId): Promise<User>"
 ref import Controller @1:10-1:20
 ref import Get @1:22-1:25
 ref import Repository @2:15-2:25

@@ -10,6 +10,13 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1](https://github.com/developerz-ai/universal-lsp/compare/v0.2.0...v0.2.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* skip UBSan function-type check on grammar scanners only ([#128](https://github.com/developerz-ai/universal-lsp/issues/128)) ([5e7cd49](https://github.com/developerz-ai/universal-lsp/commit/5e7cd49a688e31b3ec8f8f7c120f3bb89f6391bb))
+
 ## [0.2.0](https://github.com/developerz-ai/universal-lsp/compare/v0.1.0...v0.2.0) (2026-12-08)
 
 

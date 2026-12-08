@@ -1,0 +1,108 @@
+// History and profile facts the user pipes in (plan 101 slice 21, F13/F14;
+// ADR 0017): the engine runs no git and no profiler, it reads their text.
+//
+//   co-change  `git log --name-only` output: files changed in the same commit
+//   blame      `git blame --line-porcelain` output: who last changed each
+//              definition, and when
+//   profile    folded stacks (`a;b;c 42`, Brendan Gregg's format, what
+//              `perf script | stackcollapse`, py-spy `--format raw`, pprof's
+//              `-raw` collapse and most profilers export): samples per definition
+//
+// Each lands in `<cache dir>/history/` as a small TSV, replaced whole by the
+// next ingest, keyed by workspace path or symbol handle (ADR 0009: handles
+// survive line shifts). Parsing is pure; `History` reads and writes the files.
+#ifndef ULSP_ENGINE_INDEX_HISTORY_HPP
+#define ULSP_ENGINE_INDEX_HISTORY_HPP
+
+#include "engine/index/index_snapshot.hpp"
+
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace ulsp::indexer {
+
+/// Commits touching more files than this are skipped: a reformat or a vendor
+/// bump says nothing about which files belong together.
+inline constexpr std::size_t max_commit_files = 64;
+
+struct CoChangeLog {
+    std::size_t commits = 0;
+    std::size_t skipped_commits = 0;
+    /// (a, b) with a < b, both indexed paths -> commits that changed both.
+    std::map<std::pair<std::string, std::string>, std::uint32_t> pairs;
+};
+
+/// Commits start at a line that is a bare hash (7-64 hex digits) or begins
+/// with `commit `; a blank line also ends one. Other lines are paths, kept
+/// when `snap` indexes them.
+CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap);
+
+struct Blame {
+    std::string handle;
+    std::string path;
+    std::string name;
+    std::string author;
+    std::int64_t time = 0; // seconds since the epoch, the newest line's
+    std::string commit;
+};
+
+/// The newest line of each definition in the blamed files.
+std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap);
+
+struct Samples {
+    std::string handle;
+    std::string path;
+    std::string name;
+    std::uint64_t self = 0;  // samples with it on top of the stack
+    std::uint64_t total = 0; // samples with it anywhere on the stack
+};
+
+struct ProfileLog {
+    std::uint64_t samples = 0;
+    std::uint64_t unmapped = 0; // samples whose top frame named no indexed definition
+    std::vector<Samples> rows;  // sorted by total, then self, descending
+};
+
+/// Frames name a definition by `name`, `Qualified.name`, `A::b(args)`, or
+/// carry `path:line` (in parentheses or after a space); ambiguous names count
+/// nowhere.
+ProfileLog parse_folded(std::string_view folded, const IndexSnapshot& snap);
+
+/// What a workspace's cache directory holds of the three.
+class History {
+public:
+    /// Missing files are empty history, not an error; a corrupt one throws
+    /// ConfigError naming it and the ingest that rewrites it.
+    static History load(const std::filesystem::path& cache_dir);
+
+    static void save(const std::filesystem::path& cache_dir, const CoChangeLog& log);
+    static void save(const std::filesystem::path& cache_dir, const std::vector<Blame>& blame);
+    static void save(const std::filesystem::path& cache_dir, const ProfileLog& profile);
+
+    bool empty() const noexcept { return cochange_.empty() && blame_.empty() && samples_.empty(); }
+
+    /// Files that changed together with `path`, most often first.
+    std::vector<std::pair<std::string, std::uint32_t>> cochanges(std::string_view path,
+                                                                 std::size_t limit) const;
+
+    const Blame* blame(std::string_view handle) const;
+    const Samples* samples(std::string_view handle) const;
+
+    /// Handles by total samples, hottest first.
+    std::vector<std::string> hottest(std::size_t limit) const;
+
+private:
+    std::map<std::string, std::vector<std::pair<std::string, std::uint32_t>>, std::less<>>
+        cochange_;
+    std::map<std::string, Blame, std::less<>> blame_;
+    std::map<std::string, Samples, std::less<>> samples_;
+};
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_HISTORY_HPP

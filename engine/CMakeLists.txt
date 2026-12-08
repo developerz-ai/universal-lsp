@@ -197,8 +197,10 @@ add_library(ulsp_index
     src/edit/text_edit.cpp
     src/index/architecture.cpp
     src/index/explore_rank.cpp
+    src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
+    src/index/history.cpp
     src/index/impact.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
@@ -207,8 +209,10 @@ add_library(ulsp_index
     src/index/read_model.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
+    src/index/protobuf.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
+    src/index/scip_import.cpp
     src/index/structural.cpp
     src/index/symbol_diff.cpp
     src/index/trace.cpp

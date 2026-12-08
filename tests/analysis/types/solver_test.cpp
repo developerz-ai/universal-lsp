@@ -1,7 +1,7 @@
 // The solver on hand-built constraints: the occurs check, the step budget,
 // conflicts degrading to unknown, let-generalization, and order independence.
-#include "analysis/types/solver.hpp"
 #include "engine/core/error.hpp"
+#include "solver_support.hpp"
 
 #include <gtest/gtest.h>
 
@@ -12,56 +12,7 @@
 namespace {
 
 using namespace ulsp::analysis::types;
-
-Provenance here(std::string_view rule = "test") {
-    return {.span = {}, .line = 0, .column = 0, .rule = rule};
-}
-
-Constraint eq(TermId a, TermId b) {
-    return {.kind = ConstraintKind::equal,
-            .a = a,
-            .b = b,
-            .member = 0,
-            .first = 0,
-            .count = 0,
-            .why = here()};
-}
-
-Constraint flow(TermId a, TermId b) {
-    auto c = eq(a, b);
-    c.kind = ConstraintKind::flows;
-    return c;
-}
-
-// Unbound variables render as `?`: they carry no information to compare.
-std::string show(TypeStore& s, Solver& solver, TermId t) {
-    t = solver.zonk(t);
-    const Term term = s.term(t);
-    switch (term.kind) {
-    case TermKind::unknown:
-        return "unknown";
-    case TermKind::var:
-        return "?";
-    case TermKind::prim:
-    case TermKind::statics:
-    case TermKind::external:
-        return std::string(s.name(term.name));
-    case TermKind::table:
-        return "table";
-    case TermKind::nominal:
-    case TermKind::function:
-    case TermKind::record:
-    case TermKind::union_: {
-        std::string out = term.kind == TermKind::nominal ? std::string(s.name(term.name)) : "fn";
-        out += "<";
-        for (const auto a : s.args(t)) {
-            out += show(s, solver, a) + ",";
-        }
-        return out + ">";
-    }
-    }
-    return "?";
-}
+using namespace ulsp::analysis::types::test;
 
 TEST(TypesSolver, OccursCheckRejectsAnInfiniteTypeWithoutHanging) {
     TypeStore s;
@@ -276,7 +227,9 @@ struct RandomSet {
         // From sparse (mostly conflict-free) to dense (mostly conflicting).
         const auto count = 4 + seed % 11;
         for (std::uint32_t i = 0; i < count; ++i) {
-            auto c = eq(vars[pick(vars.size())], term());
+            // Sequenced: argument evaluation order differs between compilers.
+            const auto lhs = vars[pick(vars.size())];
+            auto c = eq(lhs, term());
             if (pick(4) == 0) {
                 c.kind = ConstraintKind::flows;
             }
@@ -316,52 +269,6 @@ Solved solve_in_order(std::uint32_t seed, std::uint32_t shuffle) {
         }
     }
     return out;
-}
-
-// One balanced subterm of `s` starting at `i`: `?`, `unknown`, `Name<...>`.
-std::size_t skip_term(std::string_view s, std::size_t i) {
-    int depth = 0;
-    for (; i < s.size(); ++i) {
-        if (s[i] == '<') {
-            ++depth;
-        } else if (s[i] == '>') {
-            if (--depth == 0) {
-                return i + 1;
-            }
-        } else if (s[i] == ',' && depth == 0) {
-            return i;
-        }
-    }
-    return i;
-}
-
-// Two renderings agree wherever both know something: `unknown` (a conflict
-// made it so) and `?` (nothing bound it) match any subterm; nothing else may
-// differ.
-bool compatible(std::string_view a, std::string_view b) {
-    std::size_t i = 0;
-    std::size_t k = 0;
-    auto wildcard = [](std::string_view s, std::size_t at) -> std::size_t {
-        if (s.substr(at).starts_with("unknown")) {
-            return 7;
-        }
-        return s.substr(at).starts_with("?") ? 1 : 0;
-    };
-    while (i < a.size() && k < b.size()) {
-        if (const auto w = wildcard(a, i); w != 0) {
-            i += w;
-            k = skip_term(b, k);
-        } else if (const auto x = wildcard(b, k); x != 0) {
-            k += x;
-            i = skip_term(a, i);
-        } else if (a[i] == b[k]) {
-            ++i;
-            ++k;
-        } else {
-            return false;
-        }
-    }
-    return i == a.size() && k == b.size();
 }
 
 TEST(TypesSolver, ShuffledConstraintOrderGivesTheSameResult) {

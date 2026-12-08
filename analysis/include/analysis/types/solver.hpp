@@ -6,8 +6,10 @@
 // - Every unit of work spends one step of a per-file budget. An exhausted
 //   budget stops the solver and makes every answer unknown: a pathological
 //   file degrades, it never hangs the worker.
-// - A conflict makes the innermost variables involved unknown (the absorbing
-//   term), so the result does not depend on which constraint came first.
+// - A conflict makes the classes involved unknown (the absorbing term) but
+//   drops no equation: a poisoned class keeps the shapes it met and still
+//   links what they equate (conflicts.cpp), so which classes merge and which
+//   are unknown does not depend on which constraint came first.
 // - Member, call, await and element constraints wait until their subject has
 //   a shape; equalities are drained first, then the waiting constraints, in
 //   passes, until nothing moves. What still waits at the end is unknown.
@@ -127,6 +129,21 @@ private:
     bool step();
     void unify(TermId a, TermId b, std::uint32_t reason);
     void flows(TermId a, TermId b, std::uint32_t reason);
+    // conflicts.cpp
+    bool same_shape(TermId x, TermId y) const;
+    /// `t` with each non-variable constructor argument behind a fresh
+    /// variable: a clash below the constructor poisons that argument's class.
+    TermId flatten(TermId t, std::uint32_t level, std::uint32_t reason);
+    /// Flattens `root`'s binding in place, before it is decomposed.
+    TermId flat_binding(VarId root);
+    /// Links two roots; a poisoned side's shapes move to the survivor.
+    void join(VarId rx, VarId ry, std::uint32_t reason);
+    /// Poisoned `root` meets `t`: decomposed against the shape it has, or
+    /// kept as a new one.
+    void absorb(VarId root, TermId t, std::uint32_t reason);
+    void infinite(VarId root, TermId t, std::uint32_t reason);
+    /// Whether some shape `a`'s class met is one `b`'s class met.
+    bool shares_shape(TermId a, TermId b);
     bool occurs_and_adjust(VarId root, TermId t);
     /// Walks `t`: lowers every unbound variable to at most `level`, and says
     /// whether `root` occurs in it.
@@ -161,6 +178,10 @@ private:
     std::vector<TermId> call_args_;
     std::vector<std::uint32_t> equalities_;
     std::vector<std::uint32_t> waiting_;
+    /// Flows decided as checks only, retried while classes grow.
+    std::vector<std::uint32_t> checks_;
+    /// Poisoned roots: one term per shape the class met.
+    FlatMap<VarId, std::vector<TermId>> shapes_;
     std::vector<TypeError> errors_;
 
     FlatMap<Sym, ClassInfo> classes_;

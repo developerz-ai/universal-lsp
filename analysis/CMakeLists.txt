@@ -53,6 +53,7 @@ add_library(ulsp_analysis STATIC
     src/search/trigram.cpp
     src/support/strings.cpp
     src/types/annotate.cpp
+    src/types/conflicts.cpp
     src/types/declarations.cpp
     src/types/expressions.cpp
     src/types/generalize.cpp

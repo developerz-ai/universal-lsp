@@ -3,34 +3,6 @@
 #include <algorithm>
 
 namespace ulsp::analysis::types {
-namespace {
-
-bool same_shape(const TypeStore& s, TermId x, TermId y) {
-    const Term& a = s.term(x);
-    const Term& b = s.term(y);
-    if (a.kind != b.kind || a.name != b.name || a.count != b.count) {
-        return false;
-    }
-    switch (a.kind) {
-    case TermKind::nominal:
-    case TermKind::function:
-        return true;
-    case TermKind::record:
-        return std::ranges::equal(s.labels(x), s.labels(y));
-    case TermKind::unknown:
-    case TermKind::var:
-    case TermKind::prim:
-    case TermKind::statics:
-    case TermKind::table:
-    case TermKind::union_:
-    case TermKind::external:
-        return false; // equal ones are the same hash-consed term
-    }
-    return false;
-}
-
-} // namespace
-
 Solver::Solver(TypeStore& store, std::uint64_t budget, Builtins builtins)
     : store_(store), budget_(budget), builtins_(std::move(builtins)) {}
 
@@ -42,6 +14,7 @@ bool Solver::step() {
         exhausted_ = true;
         equalities_.clear();
         waiting_.clear();
+        checks_.clear();
         return false;
     }
     return true;
@@ -113,14 +86,6 @@ void Solver::bind(VarId root, TermId t, std::uint32_t reason) {
     v.reason = reason;
 }
 
-void Solver::poison(VarId root, std::uint32_t reason) {
-    if (root == kNoId) {
-        return;
-    }
-    root = store_.find(root);
-    bind(root, store_.unknown(), reason);
-}
-
 bool Solver::occurs_and_adjust(VarId root, TermId t) {
     return scan(t, store_.var(root).level, root);
 }
@@ -161,78 +126,12 @@ bool Solver::scan(TermId t, std::uint32_t level, VarId root) {
     return found;
 }
 
-void Solver::poison_cycle(VarId root, TermId t, std::uint32_t reason) {
-    // Every variable on a cycle through `root` becomes unknown, not just the
-    // one whose binding closed it: which one that is depends on constraint
-    // order, and the result must not.
-    std::vector<VarId> reach;
-    stack_.clear();
-    seen_.clear();
-    stack_.push_back(t);
-    while (!stack_.empty() && step()) {
-        const auto cur = stack_.back();
-        stack_.pop_back();
-        if (!seen_.insert(cur).second) {
-            continue;
-        }
-        if (store_.term(cur).kind == TermKind::var) {
-            const auto r = store_.find(store_.term(cur).name);
-            if (r != root && std::ranges::find(reach, r) == reach.end()) {
-                reach.push_back(r);
-                if (store_.var(r).binding != kNoId) {
-                    stack_.push_back(store_.var(r).binding);
-                }
-            }
-            continue;
-        }
-        for (const auto a : store_.args(cur)) {
-            stack_.push_back(a);
-        }
-    }
-    std::vector<VarId> cycle{root};
-    auto mentions = [&](TermId term) {
-        std::vector<TermId> todo{term};
-        while (!todo.empty() && step()) {
-            const auto cur = todo.back();
-            todo.pop_back();
-            if (store_.term(cur).kind == TermKind::var) {
-                if (std::ranges::find(cycle, store_.find(store_.term(cur).name)) != cycle.end()) {
-                    return true;
-                }
-                continue;
-            }
-            for (const auto a : store_.args(cur)) {
-                todo.push_back(a);
-            }
-        }
-        return false;
-    };
-    for (bool grew = true; grew && !exhausted_;) {
-        grew = false;
-        for (const auto r : reach) {
-            const auto b = store_.var(r).binding;
-            if (b != kNoId && std::ranges::find(cycle, r) == cycle.end() && mentions(b)) {
-                cycle.push_back(r);
-                grew = true;
-            }
-        }
-    }
-    for (const auto r : cycle) {
-        poison(r, reason);
-    }
-}
-
 void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
     pairs_.clear();
     pairs_.push_back({.a = a, .b = b, .owner = kNoId});
     auto root_of = [this](TermId t) {
         const Term& term = store_.term(t);
         return term.kind == TermKind::var ? store_.find(term.name) : kNoId;
-    };
-    auto infinite = [this, reason](VarId x, TermId t, VarId y) {
-        errors_.push_back({.kind = ErrorKind::infinite, .constraint = reason});
-        poison_cycle(x, t, reason);
-        poison(y, reason);
     };
     while (!pairs_.empty()) {
         if (!step()) {
@@ -246,36 +145,24 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
         const auto rx = root_of(x);
         const auto ry = root_of(y);
         if (rx != kNoId && ry != kNoId) {
-            if (rx == ry) {
-                continue;
-            }
-            const auto bx = store_.var(rx).binding;
-            const auto by = store_.var(ry).binding;
-            if (bx != kNoId && by != kNoId) {
-                link(rx, ry, reason);
-                pairs_.push_back({.a = bx, .b = by, .owner = store_.find(rx)});
-            } else if (bx == kNoId && by == kNoId) {
-                link(rx, ry, reason);
-            } else {
-                const auto unbound = bx == kNoId ? rx : ry;
-                const auto bound = bx == kNoId ? by : bx;
-                if (occurs_and_adjust(unbound, bound)) {
-                    infinite(unbound, bound, unbound == rx ? ry : rx);
-                } else {
-                    link(rx, ry, reason);
-                }
+            if (rx != ry) {
+                join(rx, ry, reason);
             }
             continue;
         }
         if (rx != kNoId || ry != kNoId) {
             const auto r = rx != kNoId ? rx : ry;
             const auto other = rx != kNoId ? y : x;
-            if (const auto bound = store_.var(r).binding; bound != kNoId) {
-                pairs_.push_back({.a = bound, .b = other, .owner = r});
-            } else if (other != store_.unknown() && occurs_and_adjust(r, other)) {
-                infinite(r, other, kNoId);
-            } else {
+            const auto bound = store_.var(r).binding;
+            if (bound == store_.unknown()) {
+                absorb(r, other, reason); // poisoned: still met, still decomposed
+            } else if (bound != kNoId) {
+                pairs_.push_back({.a = flat_binding(r), .b = other, .owner = r});
+            } else if (other == store_.unknown() || !occurs_and_adjust(r, other)) {
                 bind(r, other, reason); // unknown needs no occurs check
+            } else {
+                bind(r, other, reason);
+                infinite(r, other, reason);
             }
             continue;
         }
@@ -283,9 +170,13 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
             poison(owner, reason); // unknown absorbs: never one side of a conflict
             continue;
         }
-        if (!same_shape(store_, x, y)) {
+        if (!same_shape(x, y)) {
             errors_.push_back({.kind = ErrorKind::mismatch, .constraint = reason});
-            poison(owner, reason);
+            if (owner != kNoId) {
+                poison(owner, reason);
+                absorb(owner, x, reason);
+                absorb(owner, y, reason);
+            }
             continue;
         }
         const auto xs = store_.args(x);
@@ -297,10 +188,7 @@ void Solver::unify(TermId a, TermId b, std::uint32_t reason) {
 }
 
 void Solver::flows(TermId a, TermId b, std::uint32_t reason) {
-    const auto sa = store_.shallow(a);
-    const auto sb = store_.shallow(b);
-    if (store_.term(sb).kind == TermKind::var ||
-        (store_.term(sa).kind != TermKind::var && same_shape(store_, sa, sb))) {
+    if (store_.term(store_.shallow(b)).kind == TermKind::var || shares_shape(a, b)) {
         unify(a, b, reason);
     }
     // Otherwise a check only: a value never rewrites the declared type it
@@ -329,6 +217,16 @@ void Solver::solve() {
                 still.push_back(i);
             }
         }
+        // A flow decided as a check only is retried while classes grow: it
+        // unifies once its sides share a shape, whenever that happens.
+        std::erase_if(checks_, [&](std::uint32_t i) {
+            if (!step() || !shares_shape(log_[i].a, log_[i].b)) {
+                return false;
+            }
+            unify(log_[i].a, log_[i].b, i);
+            moved = true;
+            return true;
+        });
         if (exhausted_) {
             break;
         }
@@ -339,18 +237,22 @@ void Solver::solve() {
             continue;
         }
         // Stuck: a value flowing into a still-unknown slot gives it its type.
-        bool forced = false;
+        // Every such flow is chosen before any is forced: two values flowing
+        // into one slot meet in it, neither wins by being first.
+        std::vector<std::uint32_t> forced;
         std::erase_if(waiting_, [&](std::uint32_t i) {
             const auto& c = log_[i];
             if (c.kind != ConstraintKind::flows ||
                 store_.term(store_.shallow(c.b)).kind != TermKind::var) {
                 return false;
             }
-            unify(c.a, c.b, i);
-            forced = true;
+            forced.push_back(i);
             return true;
         });
-        if (!forced) {
+        for (const auto i : forced) {
+            unify(log_[i].a, log_[i].b, i);
+        }
+        if (forced.empty()) {
             break;
         }
     }
@@ -374,7 +276,11 @@ bool Solver::try_waiting(std::uint32_t index) {
         if (store_.term(sb).kind == TermKind::var || store_.term(sa).kind == TermKind::var) {
             return false;
         }
-        flows(c.a, c.b, index);
+        if (shares_shape(c.a, c.b)) {
+            unify(c.a, c.b, index);
+        } else {
+            checks_.push_back(index);
+        }
         return true;
     }
     case ConstraintKind::member_read:

@@ -218,6 +218,20 @@ Answerable WorkspaceHost::settle(const std::stop_token& stop, std::chrono::milli
                 stop, deadline);
 }
 
+void WorkspaceHost::load() {
+    touch();
+    // Fire and forget: ensure_loaded publishes a failure to status() itself.
+    static_cast<void>(post([this](const std::stop_token& /*host_stop*/) { ensure_loaded(); }));
+}
+
+void WorkspaceHost::set_interactive(const std::string& path, bool interactive) {
+    static_cast<void>(post([this, path, interactive](const std::stop_token& /*host_stop*/) {
+        if (loaded_) {
+            loaded_->index->set_interactive(path, interactive);
+        }
+    }));
+}
+
 std::future<void> WorkspaceHost::evict() {
     return post([this](const std::stop_token& /*host_stop*/) { unload(); });
 }
@@ -230,6 +244,22 @@ HostStatus WorkspaceHost::status() const {
     out.memory_bytes = memory_.load();
     out.last_used = last_used();
     return out;
+}
+
+indexer::SnapshotPtr WorkspaceHost::latest() const {
+    const std::scoped_lock lock(status_mutex_);
+    return latest_;
+}
+
+void WorkspaceHost::audit(const std::string& line) {
+    const std::scoped_lock lock(audit_mutex_);
+    if (!audit_log_) {
+        cache::ensure_private_dir(cache_dir_);
+        core::LogConfig config;
+        config.file = cache_dir_ / cache::log_file;
+        audit_log_ = std::make_unique<core::Logger>(config, *options_.clock);
+    }
+    audit_log_->log(core::LogLevel::info, "audit " + line);
 }
 
 void WorkspaceHost::run(const std::stop_token& stop) {
@@ -282,9 +312,9 @@ void WorkspaceHost::open_index() {
     o.pool = loaded_->pool.get();
     o.clock = options_.clock;
     o.log = options_.log;
-    if (options_.watch) {
-        o.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
-    }
+    o.watcher = options_.watcher ? options_.watcher : [](const fs::path& root) {
+        return watch::make_native_watcher(root);
+    };
     o.git_env = options_.git_env;
     o.cache_dir = cache_dir_;
     o.cache_env = options_.cache_env;

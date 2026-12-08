@@ -1,6 +1,11 @@
 // A stop request reaches a running parse through tree-sitter's progress
 // callback: a 10 MB file aborts within 5 ms of request_stop, never runs to
 // completion, and the thread's parser is reusable afterwards.
+//
+// The 5 ms is the worker's own CPU time after the request (Linux): how much
+// work runs before the stop is noticed. Wall clock would also count every
+// moment the scheduler leaves the worker off-core, which on a loaded machine
+// or CI runner is tens of milliseconds the code under test does not control.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "support.hpp"
@@ -13,10 +18,27 @@
 #include <string>
 #include <thread>
 
+#if defined(__linux__)
+#include <pthread.h>
+
+#include <ctime>
+#endif
+
 namespace {
 
 using namespace ulsp::analysis;
-using Clock = std::chrono::steady_clock;
+using std::chrono::microseconds;
+
+// The clock the budget is measured on: a thread's CPU time where the platform
+// exposes another thread's CPU clock, wall time elsewhere.
+#if defined(__linux__)
+microseconds cpu_now(clockid_t clock) {
+    timespec ts{};
+    EXPECT_EQ(::clock_gettime(clock, &ts), 0);
+    return std::chrono::duration_cast<microseconds>(std::chrono::seconds(ts.tv_sec) +
+                                                    std::chrono::nanoseconds(ts.tv_nsec));
+}
+#endif
 
 std::string synthetic_source(std::size_t bytes) {
     std::string out;
@@ -30,7 +52,7 @@ std::string synthetic_source(std::size_t bytes) {
 
 struct Outcome {
     bool cancelled = false;
-    Clock::time_point returned;
+    microseconds returned{};
 };
 
 template <class Work>
@@ -39,18 +61,31 @@ void expect_prompt_abort(Work work) {
     std::latch started(1);
     std::promise<Outcome> done;
     auto future = done.get_future();
+#if defined(__linux__)
+    const auto now_on_worker = [] { return cpu_now(CLOCK_THREAD_CPUTIME_ID); };
+#else
+    const auto now_on_worker = [] {
+        return std::chrono::duration_cast<microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch());
+    };
+#endif
     std::jthread worker([&] {
         started.count_down();
         const bool cancelled = work(stop.get_token());
-        done.set_value({cancelled, Clock::now()});
+        done.set_value({cancelled, now_on_worker()});
     });
     started.wait();
-    const auto requested = Clock::now();
+#if defined(__linux__)
+    clockid_t worker_clock{};
+    ASSERT_EQ(::pthread_getcpuclockid(worker.native_handle(), &worker_clock), 0);
+    const auto requested = cpu_now(worker_clock);
+#else
+    const auto requested = now_on_worker();
+#endif
     stop.request_stop();
     const auto outcome = future.get();
     EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
-    const auto latency =
-        std::chrono::duration_cast<std::chrono::microseconds>(outcome.returned - requested);
+    const auto latency = outcome.returned - requested;
     EXPECT_LT(latency.count(), 5000) << "stop took " << latency.count() << " us to take effect";
 }
 

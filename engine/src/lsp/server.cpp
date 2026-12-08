@@ -15,11 +15,6 @@ std::string_view document_uri(const rpc::JsonValue& params) {
     return params.require("textDocument").require("uri").as_string();
 }
 
-/// Text sync for one document runs on one worker, in order.
-std::uint32_t lane_of_document(const rpc::JsonValue& params) {
-    return static_cast<std::uint32_t>(std::hash<std::string_view>{}(document_uri(params)));
-}
-
 text::WirePosition wire_position(const rpc::JsonValue& position) {
     return {position.require("line").as_uint32(), position.require("character").as_uint32()};
 }
@@ -37,15 +32,20 @@ text::PositionEncoding negotiate(const rpc::JsonValue& params) {
     return text::negotiate_position_encoding(names);
 }
 
+std::vector<WorkspaceFolder> folder_list(const rpc::JsonValue& listed) {
+    std::vector<WorkspaceFolder> folders;
+    for (const rpc::JsonValue& folder : listed.elements()) {
+        folders.push_back({std::string(folder.require("uri").as_string()),
+                           std::string(folder.require("name").as_string())});
+    }
+    return folders;
+}
+
 std::vector<WorkspaceFolder> parse_workspace_folders(const rpc::JsonValue& params) {
     std::vector<WorkspaceFolder> folders;
     const rpc::JsonValue listed = params.field("workspaceFolders");
     if (listed.present() && !listed.is_null()) {
-        for (const rpc::JsonValue& folder : listed.elements()) {
-            folders.push_back({std::string(folder.require("uri").as_string()),
-                               std::string(folder.require("name").as_string())});
-        }
-        return folders;
+        return folder_list(listed);
     }
     // Pre-3.6 clients send only rootUri (deprecated, still common).
     const rpc::JsonValue root = params.field("rootUri");
@@ -56,6 +56,10 @@ std::vector<WorkspaceFolder> parse_workspace_folders(const rpc::JsonValue& param
 }
 
 } // namespace
+
+std::uint32_t document_lane(const rpc::JsonValue& params) {
+    return static_cast<std::uint32_t>(std::hash<std::string_view>{}(document_uri(params)));
+}
 
 std::string_view to_string(Tier tier) noexcept {
     switch (tier) {
@@ -77,7 +81,7 @@ rpc::MutVal build_capabilities(rpc::MutDoc& out, text::PositionEncoding encoding
 
     rpc::MutVal folders = out.object();
     out.set(folders, "supported", out.boolean(true));
-    out.set(folders, "changeNotifications", out.boolean(false));
+    out.set(folders, "changeNotifications", out.boolean(true));
     rpc::MutVal workspace = out.object();
     out.set(workspace, "workspaceFolders", folders);
 
@@ -101,14 +105,15 @@ rpc::MutVal build_capabilities(rpc::MutDoc& out, text::PositionEncoding encoding
     return capabilities;
 }
 
-LspServer::LspServer(rpc::Dispatcher& dispatcher, std::vector<LanguageTier> tiers)
-    : dispatcher_(dispatcher), tiers_(std::move(tiers)) {
+LspServer::LspServer(rpc::Dispatcher& dispatcher, std::vector<LanguageTier> tiers,
+                     std::unique_ptr<Backend> backend)
+    : dispatcher_(dispatcher), tiers_(std::move(tiers)), backend_(std::move(backend)) {
     if (dispatcher_.protocol() != rpc::Protocol::lsp) {
         throw core::InvariantError("lsp::LspServer", "dispatcher speaks MCP",
                                    "construct the dispatcher with rpc::Protocol::lsp");
     }
     const rpc::MethodOptions io{rpc::Exec::io_thread, {}};
-    const rpc::MethodOptions per_document{rpc::Exec::worker, lane_of_document};
+    const rpc::MethodOptions per_document{rpc::Exec::worker, document_lane};
     rpc::Lifecycle& lifecycle = dispatcher_.lifecycle();
 
     dispatcher_.add_request(
@@ -137,8 +142,21 @@ LspServer::LspServer(rpc::Dispatcher& dispatcher, std::vector<LanguageTier> tier
         "textDocument/didChange", [this](const rpc::JsonValue& params) { did_change(params); },
         per_document);
     dispatcher_.add_notification(
+        "textDocument/didSave", [this](const rpc::JsonValue& params) { did_save(params); },
+        per_document);
+    dispatcher_.add_notification(
         "textDocument/didClose", [this](const rpc::JsonValue& params) { did_close(params); },
         per_document);
+    dispatcher_.add_notification(
+        "workspace/didChangeWorkspaceFolders",
+        [this](const rpc::JsonValue& params) { did_change_folders(params); });
+    dispatcher_.add_notification(
+        "workspace/didChangeWatchedFiles",
+        [this](const rpc::JsonValue& params) { did_change_watched(params); });
+    if (backend_) {
+        tiers_ = backend_->tiers();
+        backend_->register_methods(*this, dispatcher_);
+    }
 }
 
 LspServer::~LspServer() {
@@ -155,21 +173,32 @@ rpc::MutVal LspServer::initialize(rpc::RequestContext& context) {
     out.set(info, "name", out.string("ulsp"));
     out.set(info, "version", out.string(version_string()));
     rpc::MutVal result = out.object();
-    out.set(result, "capabilities", build_capabilities(out, encoding, tiers_));
+    rpc::MutVal capabilities = build_capabilities(out, encoding, tiers_);
+    if (backend_) {
+        backend_->advertise(out, capabilities);
+    }
+    out.set(result, "capabilities", capabilities);
     out.set(result, "serverInfo", info);
 
     encoding_.store(encoding);
     folders_ = std::move(folders);
+    if (backend_) {
+        backend_->initialized(folders_, params.field("capabilities"));
+    }
     dispatcher_.lifecycle().initialize_answered();
     return result;
 }
 
 void LspServer::did_open(const rpc::JsonValue& params) {
     const rpc::JsonValue document = params.require("textDocument");
-    documents_.open(std::string(document.require("uri").as_string()),
-                    std::string(document.require("languageId").as_string()),
-                    document.require("version").as_int(),
-                    std::string(document.require("text").as_string()));
+    const std::string_view uri = document.require("uri").as_string();
+    const std::string_view language_id = document.require("languageId").as_string();
+    const std::int64_t version = document.require("version").as_int();
+    const std::string_view text = document.require("text").as_string();
+    documents_.open(std::string(uri), std::string(language_id), version, std::string(text));
+    if (backend_) {
+        backend_->opened(uri, language_id, version, text);
+    }
 }
 
 void LspServer::did_change(const rpc::JsonValue& params) {
@@ -184,12 +213,51 @@ void LspServer::did_change(const rpc::JsonValue& params) {
         }
         changes.push_back(std::move(parsed));
     }
-    documents_.change(document.require("uri").as_string(), document.require("version").as_int(),
-                      changes, encoding_.load());
+    const std::string_view uri = document.require("uri").as_string();
+    const std::int64_t version = document.require("version").as_int();
+    const std::vector<ByteEdit> applied =
+        documents_.change(uri, version, changes, encoding_.load());
+    if (backend_) {
+        backend_->changed(uri, version, applied);
+    }
+}
+
+void LspServer::did_save(const rpc::JsonValue& params) {
+    const std::string_view uri = document_uri(params);
+    if (!documents_.version(uri)) {
+        throw core::ProtocolError("lsp::LspServer",
+                                  "didSave for " + std::string(uri) + ", which is not open",
+                                  "send textDocument/didOpen first");
+    }
+    if (backend_) {
+        backend_->saved(uri);
+    }
 }
 
 void LspServer::did_close(const rpc::JsonValue& params) {
     documents_.close(document_uri(params));
+    if (backend_) {
+        backend_->closed(document_uri(params));
+    }
+}
+
+void LspServer::did_change_folders(const rpc::JsonValue& params) {
+    const rpc::JsonValue event = params.require("event");
+    const std::vector<WorkspaceFolder> added = folder_list(event.require("added"));
+    const std::vector<WorkspaceFolder> removed = folder_list(event.require("removed"));
+    if (backend_) {
+        backend_->folders_changed(added, removed);
+    }
+}
+
+void LspServer::did_change_watched(const rpc::JsonValue& params) {
+    std::vector<std::string> uris;
+    for (const rpc::JsonValue& change : params.require("changes").elements()) {
+        uris.emplace_back(change.require("uri").as_string());
+    }
+    if (backend_) {
+        backend_->files_changed(uris);
+    }
 }
 
 } // namespace ulsp::lsp

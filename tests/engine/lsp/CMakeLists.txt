@@ -2,3 +2,30 @@ ulsp_add_test(engine_lsp_server_test
     SOURCES lsp_server_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
+
+ulsp_add_test(engine_lsp_uri_test
+    SOURCES uri_test.cpp
+    LINK    ulsp::engine)
+
+# The index backend end to end (plan 101 slice 15) on the polyglot fixture,
+# through a real LspServer and dispatcher.
+set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
+foreach(suite navigation syntax positions incremental cancel multiroot replay)
+    ulsp_add_test(engine_lsp_${suite}_test
+        SOURCES lsp_${suite}_test.cpp
+        LINK    ulsp::index
+        LABELS  concurrency)
+    target_compile_definitions(engine_lsp_${suite}_test PRIVATE
+        ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+        ULSP_LSP_SESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/sessions")
+endforeach()
+
+# Hover latency while this repository indexes in the background (spec §6.4:
+# the interactive pool is not starved by the background one).
+ulsp_add_test(engine_lsp_latency_test
+    SOURCES lsp_latency_test.cpp
+    LINK    ulsp::index
+    LABELS  integration)
+target_compile_definitions(engine_lsp_latency_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${_polyglot}"
+    ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")

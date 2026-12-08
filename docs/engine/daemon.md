@@ -60,8 +60,8 @@ drains.
 - **Demand indexing.** A request integrates the files it needs first: named paths,
   files whose name or content holds a query token, then their imports two hops deep.
   The rest integrates in priority-ordered chunks (doubling from 64 to 2048 files), each
-  preemptible by the next request. Every answer ends with `pending_files` and
-  `complete`; `settle` waits for zero.
+  preemptible by the next request. Every answer's `index:` line counts the files
+  still pending (`epoch N · pending K files`); `settle` waits for zero.
 - **Grace and budget.** A workspace with no session is evicted after
   `ULSP_WORKSPACE_GRACE_MS` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
   `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints

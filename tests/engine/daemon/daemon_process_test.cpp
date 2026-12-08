@@ -135,10 +135,9 @@ TEST_F(DaemonProcessTest, KillDashNineMidIndexLeavesACacheTheNextDaemonUses) {
         session.process->wait();
     }
     auto again = mcp(repo("a")); // respawns
-    const std::string settled = again.client->tool("settle");
-    EXPECT_EQ(field(settled, "settled"), "true") << settled;
-    EXPECT_EQ(field(settled, "pending_files"), "0");
-    EXPECT_EQ(field(settled, "files"), "1501");
+    const std::string settled = again.client->settle();
+    EXPECT_TRUE(test::settled(settled)) << settled;
+    EXPECT_EQ(field(again.client->tool("status"), "files_done"), "1501");
     again.process->close_input();
     again.process->wait();
 
@@ -158,7 +157,7 @@ TEST_F(DaemonProcessTest, SigtermDrainsAndAnIdleDaemonExitsByItself) {
     test::make_chain_repo(repo("a"), "alpha", 5);
     {
         auto session = mcp(repo("a"));
-        EXPECT_EQ(field(session.client->tool("settle"), "settled"), "true");
+        EXPECT_TRUE(test::settled(session.client->settle()));
         const pid_t pid = daemon_pid();
         ASSERT_GT(pid, 0);
         session.process->close_input();
@@ -224,6 +223,37 @@ TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {
     EXPECT_EQ(field(status, "workspaces"), "2") << status;
 }
 
+TEST_F(DaemonProcessTest, ADaemonSessionExploresTheRepositoryItsProjectPathNames) {
+    test::make_chain_repo(repo("a"), "alpha", 20);
+    test::make_chain_repo(repo("b"), "beta", 20);
+    auto session = mcp(repo("a"));
+    const std::string b = fs::canonical(repo("b")).string();
+    // Cold, never initialised: the call alone indexes what it needs (ADR 0015).
+    // A loaded machine may cut the first answer short: `partial`, retried.
+    std::string text;
+    for (int i = 0; i < 10; ++i) {
+        text =
+            session.client->tool("explore", R"({"query":"betaFn7","projectPath":")" + b + R"("})");
+        if (!text.starts_with("status: partial\n")) {
+            break;
+        }
+    }
+    EXPECT_TRUE(text.starts_with("status: ok\n")) << text;
+    EXPECT_NE(text.find("- `betaFn7` (src/d0/beta_7.ts:4)"), std::string::npos) << text;
+    EXPECT_EQ(text.find("alphaFn"), std::string::npos) << "answered from the cwd's repo:\n" << text;
+    const std::string status = session.client->tool("status");
+    EXPECT_EQ(field(status, "mode"), "daemon");
+    EXPECT_NE(status.find("- root: " + b + "\n"), std::string::npos) << status;
+
+    // Federated search from the cwd's workspace reaches the other loaded one.
+    const std::string federated =
+        session.client->tool("search", R"({"query":"betaFn3","federated":true})");
+    EXPECT_NE(federated.find("\n## workspace " + b + "\n"), std::string::npos) << federated;
+    EXPECT_NE(federated.find("betaFn3 src/d0/beta_3.ts:4"), std::string::npos) << federated;
+    session.process->close_input();
+    EXPECT_EQ(session.process->wait(), 0);
+}
+
 TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
     test::make_chain_repo(repo("a"), "alpha", 5);
     auto shim = ulsp({"serve", "--lsp"}, home());
@@ -249,7 +279,8 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
     EXPECT_NE(settled.find(R"("settled":true)"), std::string::npos) << settled;
     shim->write(frame(R"({"jsonrpc":"2.0","id":3,"method":"ulsp/status","params":{}})"));
     const std::string status = read_frame();
-    EXPECT_NE(status.find(R"("state":"warm")"), std::string::npos) << status;
+    EXPECT_NE(status.find(R"("state":"ready")"), std::string::npos) << status;
+    EXPECT_NE(status.find(R"(  state: warm\n)"), std::string::npos) << status;
     EXPECT_NE(status.find(fs::canonical(repo("a")).string()), std::string::npos) << status;
     shim->write(frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})"));
     read_frame();

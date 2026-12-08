@@ -366,6 +366,14 @@ void Dispatcher::request_exit() const {
     }
 }
 
+void Dispatcher::notify(std::string_view method, MutDoc& doc, MutVal params) const {
+    MutVal message = doc.object();
+    doc.set(message, "jsonrpc", doc.string("2.0"));
+    doc.set(message, "method", doc.string(method));
+    doc.set(message, "params", params);
+    sink_(doc.write(message));
+}
+
 std::size_t Dispatcher::pending() const {
     const std::scoped_lock lock(mutex_);
     return pending_;

@@ -194,4 +194,32 @@ std::vector<FederatedUse> uses_of(const indexer::IndexSnapshot& importer, std::s
     return out;
 }
 
+std::string federated_uses(const WorkspaceRegistry& registry, const WorkspaceHost& own,
+                           const std::string& name, const std::stop_token& stop,
+                           std::chrono::milliseconds deadline) {
+    constexpr std::size_t listed = 50;
+    const auto package = package_name(own.root());
+    if (!package) {
+        return "federated: " + own.root().string() +
+               " names no package (package.json, go.mod, Cargo.toml, pyproject.toml)\n";
+    }
+    std::string text = "used from other workspaces (" + moniker(*package, name) + "):\n";
+    std::size_t found = 0;
+    for (const auto& host : registry.hosts()) {
+        if (host.get() == &own || !host->loaded()) {
+            continue;
+        }
+        const Answerable other = host->prepare({}, stop, deadline);
+        if (!other.snapshot) {
+            continue;
+        }
+        for (const FederatedUse& use : uses_of(*other.snapshot, *package, name, listed)) {
+            text += "- " + host->root().string() + "/" + use.path + ":" + std::to_string(use.line) +
+                    " (import " + use.spec + ")\n";
+            ++found;
+        }
+    }
+    return found == 0 ? text + "(none in the loaded workspaces)\n" : text;
+}
+
 } // namespace ulsp::session

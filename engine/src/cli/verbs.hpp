@@ -1,6 +1,6 @@
 // The verb handlers: each turns a Session into an Answer. Index lifecycle
 // verbs live in verbs_index.cpp, questions in verbs_query.cpp, doctor in
-// verbs_doctor.cpp.
+// verbs_doctor.cpp, MCP parity (explore, map, sg) in verbs_mcp.cpp.
 #ifndef ULSP_ENGINE_CLI_VERBS_HPP
 #define ULSP_ENGINE_CLI_VERBS_HPP
 
@@ -22,6 +22,10 @@ Answer verb_impact(Session& s);
 Answer verb_path(Session& s);
 Answer verb_affected(Session& s);
 Answer verb_cycles(Session& s);
+
+Answer verb_explore(Session& s);
+Answer verb_map(Session& s);
+Answer verb_sg(Session& s);
 
 } // namespace ulsp::cli
 

@@ -140,6 +140,9 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     EXPECT_EQ(back->facts.defs.size(), ex.facts.defs.size());
     EXPECT_EQ(back->facts.refs.size(), ex.facts.refs.size());
     EXPECT_EQ(back->facts.imports.size(), ex.facts.imports.size());
+    // Every refs column the resolver indexes by ref id must come back whole.
+    EXPECT_EQ(back->facts.refs.enclosing, ex.facts.refs.enclosing);
+    EXPECT_EQ(back->facts.refs.receiver_is_path, ex.facts.refs.receiver_is_path);
     for (std::size_t i = 0; i < ex.facts.defs.size(); ++i) {
         EXPECT_EQ(back->facts.str(back->facts.defs.qualified_name[i]),
                   ex.facts.str(ex.facts.defs.qualified_name[i]));

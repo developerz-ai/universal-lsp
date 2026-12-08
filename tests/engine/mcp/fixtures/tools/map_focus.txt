@@ -1,0 +1,30 @@
+status: ok
+summary: repo map: top 16 of 16 symbols by PageRank around the focus
+index: epoch 1 · pending 0 files
+
+pkg/service.py:
+  4  def serve():  #8491ac
+pkg/store.py:
+  1  class Store:  #c23a49
+  2  def get(self, key):  #d4ad72
+  6  def open_store():  #698d88
+README.md:
+  1  # polyglot  #62dfac
+go/main.go:
+  3  func greet(name string) string  #96a723
+  7  func main()  #84d0a1
+src/config.ts:
+  2  function parseConfig(path: string): Config  #ca17fc
+  6  function defaults(): Config  #4db975
+  10  interface Config  #6439e3
+  11  path: string  #072d4f
+  12  verbose: boolean  #ec0778
+src/log.ts:
+  3  function log(message: string): void  #c014ab
+  7  function restart(): void  #8707a4
+src/main.ts:
+  4  function main(): void  #3fd5ab
+tests/test_service.py:
+  4  def test_serve():  #3059fb
+
+next: symbol {"handle":"#<handle from the map>"}

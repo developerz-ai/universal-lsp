@@ -1,0 +1,136 @@
+// L5: documentLink (each import whose target file the index resolved) and
+// codeLens (how many places reference each definition — the same reference
+// sites `references` and `rename` use).
+#include "engine/index/reference_sites.hpp"
+#include "lsp/features.hpp"
+#include "lsp/navigation.hpp"
+
+#include <algorithm>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+using analysis::extract::DefKind;
+using analysis::graph::EdgeKind;
+
+/// `./util`, `../a/b`, `pkg.mod`, `std::io`, `a/b` -> `util`, `a/b`, `pkg/mod`, ...
+std::string module_path(std::string_view spec) {
+    while (spec.starts_with("./") || spec.starts_with("../")) {
+        spec.remove_prefix(spec.find('/') + 1);
+    }
+    std::string out;
+    for (std::size_t i = 0; i < spec.size(); ++i) {
+        if (spec.substr(i, 2) == "::") {
+            out.push_back('/');
+            ++i;
+        } else {
+            out.push_back(spec[i] == '.' ? '/' : spec[i]);
+        }
+    }
+    return out;
+}
+
+/// `src/a/util.ts` names `a/util` (its path without extension ends with it).
+bool names(std::string_view path, std::string_view module) {
+    if (module.empty()) {
+        return false;
+    }
+    std::string_view stem = path.substr(0, path.rfind('.'));
+    if (stem.ends_with("/index") || stem.ends_with("/__init__") || stem.ends_with("/mod") ||
+        stem.ends_with("/init")) {
+        stem = stem.substr(0, stem.rfind('/'));
+    }
+    return stem == module ||
+           (stem.ends_with(module) && stem[stem.size() - module.size() - 1] == '/');
+}
+
+rpc::MutVal links(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal list = out.array();
+    const Context ctx = context_of(service, *view);
+    if (!ctx.snap || !ctx.file) {
+        return list;
+    }
+    const indexer::IndexSnapshot& snap = *ctx.snap;
+    std::vector<std::string> targets;
+    for (const indexer::QueryEdge& e : snap.graph().out(snap.file_node(*ctx.file))) {
+        const indexer::NodeRef& ref = snap.graph().ref(e.node);
+        if (e.kind == EdgeKind::imports && ref.row == indexer::kNoIndex) {
+            targets.push_back(snap.files()[ref.file]->path);
+        }
+    }
+    const FileFacts& facts = view->facts(context.stop());
+    for (std::size_t i = 0; i < facts.imports.size(); ++i) {
+        const std::string module = module_path(facts.str(facts.imports.spec[i]));
+        const auto target = std::find_if(targets.begin(), targets.end(),
+                                         [&](const std::string& t) { return names(t, module); });
+        if (target == targets.end()) {
+            continue;
+        }
+        const auto span = facts.imports.range[i].bytes;
+        rpc::MutVal link = out.object();
+        out.set(link, "range",
+                range_json(out, view->locator(), span.begin, span.end, service.encoding()));
+        out.set(link, "target", out.string(service.uri_for(*ctx.folder, *target)));
+        out.set(link, "tooltip", out.string(*target));
+        out.push(list, link);
+    }
+    return list;
+}
+
+bool lensed(DefKind kind) noexcept {
+    return kind == DefKind::function || kind == DefKind::method || kind == DefKind::class_ ||
+           kind == DefKind::interface || kind == DefKind::type;
+}
+
+rpc::MutVal lenses(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal list = out.array();
+    const Context ctx = context_of(service, *view);
+    if (!ctx.snap || !ctx.file) {
+        return list; // counts come from the index; none yet
+    }
+    const FileFacts& facts = view->facts(context.stop());
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        context.throw_if_cancelled();
+        const Row row = indexed_row(*ctx.snap, *ctx.file, facts, d);
+        if (!lensed(facts.defs.kind[d]) || row == kNoRow) {
+            continue;
+        }
+        const std::size_t count =
+            indexer::reference_sites(*ctx.snap, ctx.snap->row_node(row)).size();
+        const auto name = facts.defs.name_range[d].bytes;
+        rpc::MutVal command = out.object();
+        out.set(command, "title",
+                out.string(std::to_string(count) + (count == 1 ? " reference" : " references")));
+        out.set(command, "command", out.string(""));
+        rpc::MutVal lens = out.object();
+        out.set(lens, "range",
+                range_json(out, view->locator(), name.begin, name.end, service.encoding()));
+        out.set(lens, "command", command);
+        out.push(list, lens);
+    }
+    return list;
+}
+
+} // namespace
+
+void advertise_links(rpc::MutDoc& out, rpc::MutVal capabilities) {
+    rpc::MutVal link = out.object();
+    out.set(link, "resolveProvider", out.boolean(false));
+    out.set(capabilities, "documentLinkProvider", link);
+    rpc::MutVal lens = out.object();
+    out.set(lens, "resolveProvider", out.boolean(false));
+    out.set(capabilities, "codeLensProvider", lens);
+}
+
+void register_links(Service& service, rpc::Dispatcher& dispatcher) {
+    service.add_document_request(
+        dispatcher, "textDocument/documentLink", Tier::structure,
+        [&service](rpc::RequestContext& c, const ViewPtr& v) { return links(service, c, v); });
+    service.add_document_request(
+        dispatcher, "textDocument/codeLens", Tier::structure,
+        [&service](rpc::RequestContext& c, const ViewPtr& v) { return lenses(service, c, v); });
+}
+
+} // namespace ulsp::lsp::detail

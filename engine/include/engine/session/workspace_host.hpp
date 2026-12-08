@@ -66,8 +66,8 @@ struct HostOptions {
     workspace::GitEnv git_env;
     /// Background pool threads; 0: core::default_thread_count().
     std::size_t threads = 0;
-    /// Watch the disk natively; false: the disk is learned by walks only.
-    bool watch = true;
+    /// Null: the platform's native watcher. Tests inject a scripted or a null one.
+    std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
     DemandLimits demand;
     /// The host's idle wake-up: watcher pump, reader checks.
     std::chrono::milliseconds tick{100};
@@ -127,11 +127,30 @@ public:
     /// Integrates everything pending (`timed_out` when `deadline` passes first).
     Answerable settle(const std::stop_token& stop, std::chrono::milliseconds deadline);
 
+    /// Starts loading without waiting (an editor opened this folder); the
+    /// background integrates the rest. A failure shows in `status().problem`.
+    void load();
+
+    /// A client opened / closed `path` (workspace-relative): the index
+    /// supersedes in-flight background work on it. Ignored until loaded.
+    void set_interactive(const std::string& path, bool interactive);
+
     /// Checkpoints (when writing) and drops the heap state. The future is
     /// ready once done; a later request reloads from the cache.
     std::future<void> evict();
 
     HostStatus status() const;
+
+    /// The newest published snapshot; null before the first load and after eviction.
+    indexer::SnapshotPtr latest() const;
+
+    /// "native", or "injected" (HostOptions::watcher); for `status`.
+    std::string_view watch_kind() const noexcept {
+        return options_.watcher ? "injected" : "native";
+    }
+
+    /// Appends one audit line (the MCP write tools) to the cache directory's log.
+    void audit(const std::string& line);
 
     void attach() noexcept;
     void detach() noexcept;
@@ -189,6 +208,9 @@ private:
     std::atomic<std::uint64_t> memory_{0};
     std::atomic<std::int64_t> last_used_ns_{0};
     std::atomic<std::int64_t> detached_ns_{0};
+
+    std::mutex audit_mutex_;
+    std::unique_ptr<core::Logger> audit_log_; // opened on the first write-tool call
 
     mutable std::mutex status_mutex_;
     HostStatus status_;

@@ -1,0 +1,90 @@
+status: ok
+summary: 13 symbols across 6 files; source for 10, ≈528 tokens
+index: epoch 1 · pending 0 files
+
+**Exploration: parseConfig open_store**
+
+Found 13 symbols across 6 files.
+
+**Blast radius — what depends on these (update/verify before editing)**
+
+- `parseConfig` (src/config.ts:2) — 1 caller in `src/main.ts`; tests: `test/config.test.ts`  #ca17fc
+- `open_store` (pkg/store.py:6) — 1 caller in `pkg/service.py`; tests: `tests/test_service.py`  #698d88
+
+**Relationships**
+
+**calls:**
+- main → log
+- main → parseConfig
+- open_store → Store
+- parseConfig → defaults
+- restart → main
+- serve → open_store
+- test_serve → serve
+
+**calls_candidate:**
+- serve → Store.get (candidate 1 of 1)
+
+**references:**
+- defaults → Config
+- parseConfig → Config
+
+**tests:**
+- test_serve → serve (synthesized)
+
+**Source Code**
+
+> Verbatim source re-read from disk on this call, line-numbered like a Read: treat each block as already read.
+
+**`src/config.ts`** — parseConfig(function), Config(interface), defaults(function), Config.path(field), Config.verbose(field)
+
+```typescript
+2	export function parseConfig(path: string): Config {
+3	  return { path, verbose: defaults().verbose };
+4	}
+5	
+6	export function defaults(): Config {
+7	  return { path: "", verbose: false };
+8	}
+9	
+10	export interface Config {
+11	  path: string;
+12	  verbose: boolean;
+13	}
+```
+
+**`pkg/store.py`** — open_store(function), Store(class), Store.get(method)
+
+```python
+1	class Store:
+2	    def get(self, key):
+3	        return key
+... (gap) ...
+6	def open_store():
+7	    return Store()
+```
+
+**`pkg/service.py`** — serve(function)
+
+```python
+4	def serve():
+5	    store = open_store()
+6	    return store.get("k")
+```
+
+**`src/main.ts`** — main(function)
+
+```typescript
+4	export function main(): void {
+5	  const config = parseConfig("ulsp.toml");
+6	  log(config.path);
+7	}
+```
+
+**Not shown above — explore these names for their source**
+
+- tests/test_service.py: test_serve:4
+- src/log.ts: log:3, restart:7
+
+next: explore {"query":"test_serve log restart"}
+next: impact {"handles":["#ca17fc"]}

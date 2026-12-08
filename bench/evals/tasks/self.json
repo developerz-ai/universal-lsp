@@ -1,0 +1,105 @@
+{
+  "name": "self",
+  "repo": "self",
+  "tasks": [
+    {
+      "id": "def-line-index",
+      "kind": "definition",
+      "query": "LineIndex",
+      "grep": "\\bLineIndex\\b",
+      "expect": ["engine/include/engine/text/line_index.hpp", "class LineIndex"]
+    },
+    {
+      "id": "callers-default-base-dir",
+      "kind": "callers",
+      "query": "default_base_dir",
+      "grep": "\\bdefault_base_dir\\b",
+      "expect": [
+        "engine/src/cache/overlay.cpp",
+        "std::optional<fs::path> default_base_dir(const fs::path& root, const CacheEnv& env)",
+        "engine/src/index/workspace_index.cpp",
+        "engine/src/cli/session.cpp",
+        "cache::default_base_dir(root_, env_.cache)",
+        "cache::default_base_dir(root_, options_.cache_env)"
+      ]
+    },
+    {
+      "id": "def-wildmatch",
+      "kind": "definition",
+      "query": "wildmatch",
+      "grep": "\\bwildmatch\\b",
+      "expect": [
+        "engine/src/workspace/gitignore.cpp",
+        "bool wildmatch(std::string_view pattern, std::string_view text)"
+      ]
+    },
+    {
+      "id": "concept-debounce-due",
+      "kind": "concept",
+      "query": "Debouncer take_due batch",
+      "grep": "take_due",
+      "expect": ["engine/src/watch/debounce.cpp", "Debouncer::take_due"]
+    },
+    {
+      "id": "def-column-to-byte",
+      "kind": "definition",
+      "query": "column_to_byte",
+      "grep": "\\bcolumn_to_byte\\b",
+      "expect": ["engine/include/engine/text/position.hpp", "column_to_byte(std::string_view line"]
+    },
+    {
+      "id": "def-valid-tool-name",
+      "kind": "definition",
+      "query": "valid_tool_name",
+      "grep": "\\bvalid_tool_name\\b",
+      "expect": ["engine/src/mcp/server.cpp", "bool valid_tool_name(std::string_view name)"]
+    },
+    {
+      "id": "callers-resolve-symbol",
+      "kind": "callers",
+      "query": "resolve_symbol",
+      "grep": "\\bresolve_symbol\\b",
+      "expect": [
+        "engine/src/index/queries.cpp",
+        "std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec)",
+        "engine/src/cli/verbs_query.cpp",
+        "indexer::resolve_symbol(snap, spec)"
+      ]
+    },
+    {
+      "id": "def-file-generations",
+      "kind": "definition",
+      "query": "FileGenerations",
+      "grep": "\\bFileGenerations\\b",
+      "expect": ["engine/include/engine/core/cancel.hpp", "class FileGenerations"]
+    },
+    {
+      "id": "def-published",
+      "kind": "definition",
+      "query": "Published snapshot",
+      "grep": "\\bPublished\\b",
+      "expect": ["engine/include/engine/core/snapshot.hpp", "class Published"]
+    },
+    {
+      "id": "concept-impact-walk",
+      "kind": "concept",
+      "query": "impact reverse walk from seeds",
+      "grep": "Impact impact\\(",
+      "expect": ["engine/src/index/impact.cpp", "Impact impact(const IndexSnapshot& snap"]
+    },
+    {
+      "id": "def-parse-args",
+      "kind": "definition",
+      "query": "parse_args",
+      "grep": "\\bparse_args\\b",
+      "expect": ["engine/src/cli/args.cpp", "core::Result<Parsed> parse_args("]
+    },
+    {
+      "id": "def-job-arena",
+      "kind": "definition",
+      "query": "JobArena",
+      "grep": "\\bJobArena\\b",
+      "expect": ["engine/include/engine/core/arena.hpp", "class JobArena"]
+    }
+  ]
+}

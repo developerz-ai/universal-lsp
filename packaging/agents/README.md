@@ -1,0 +1,52 @@
+# Agent packs
+
+What to put in an agent's configuration so it actually calls ulsp (plan 101 slice 21,
+"agents don't call the tool" — research.md). Data only: these files are written into a
+client's config by the installer (slice 24) or copied by hand. Nothing
+here runs at build time, and nothing here spawns anything but `ulsp` itself.
+
+Every tool and verb named in these files is checked against the real registry and CLI
+by the engine_agent_packs_test suite (`tests/engine/cli/agent_packs_test.cpp`): a rename that
+leaves a pack pointing at a dead name fails the build.
+
+| Pack                           | Files                                                                         | What it does                                                                                                                                      |
+| ------------------------------ | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`claude-code/`](claude-code/) | `CLAUDE.md` snippet · `mcp.json` (`.mcp.json`) · `hooks.json` (settings.json) | MCP server; instructions; a **PreToolUse hook on Grep/Glob** that names the indexed definitions of the pattern's words and the one `explore` call |
+| [`codex/`](codex/)             | `AGENTS.md` snippet · `config.toml` (`~/.codex/config.toml`)                  | MCP server; instructions                                                                                                                          |
+| [`dz/`](dz/)                   | `README.md`                                                                   | the dz contract (slice 26): server command, the one tool dz calls, the verbs its runner uses                                                      |
+
+## The hook (`ulsp hook pre-tool-use`)
+
+Claude Code runs it before every Grep and Glob with the event JSON on stdin. When the
+pattern's identifier-shaped words name symbols the workspace index defines, it prints
+them (kind, name, `path:line`, `#handle`) and the `explore` call that returns their
+source, callers and tests, as non-blocking `additionalContext`. Otherwise it prints
+nothing. The Grep always runs.
+
+- **Fails open, always exit 0.** Nothing to say — not Grep/Glob, no identifier words, no
+  index at or above the searched path, no matching definition — is no output at all. A
+  problem — a malformed or oversized (> 1 MiB) event, an unusable index, a usage error —
+  is one `ulsp hook:` line on stderr and no stdout. It never exits 2 (Claude Code reads
+  exit 2 as "block this call") and never sets a permission decision.
+- **The right index.** The search's own `path` (relative to the event's `cwd`) picks the
+  workspace, else the `cwd`; the nearest indexed directory at or above it wins. Below
+  that root, the suggested shell call carries `--root` and the MCP tool (which serves
+  its own workspace) is not suggested; a root that cannot be shown safely gets no call.
+- **Index text is data.** Names and paths print as quoted, escaped values under a line
+  saying so; control bytes print as `?`, so a name cannot add a line of its own.
+- **Fast.** Answers from the last checkpoint without walking the disk. Target p99
+  300 ms; measured by `bun run bench/evals/run.ts` (the `hook` column,
+  [docs/engine/evals.md](../../docs/engine/evals.md)). The `timeout` in `hooks.json` is a
+  backstop, in seconds.
+- **Words, not regexes.** Escapes, character classes, group flags, quantifiers and a
+  few keywords (`def`, `function`, …) are skipped; a glob contributes its file-name
+  words minus the extension. At most three words, three definitions each.
+
+## Install by hand (until the installer ships)
+
+```sh
+ulsp init                                   # once per workspace
+# Claude Code: merge claude-code/mcp.json into .mcp.json, claude-code/hooks.json into
+#   .claude/settings.json, append claude-code/CLAUDE.md to CLAUDE.md
+# Codex: append codex/config.toml to ~/.codex/config.toml, codex/AGENTS.md to AGENTS.md
+```

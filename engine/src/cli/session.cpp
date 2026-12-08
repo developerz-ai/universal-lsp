@@ -86,7 +86,7 @@ indexer::WorkspaceIndex& Session::open_for_update(bool rebuild) {
     return *index_;
 }
 
-indexer::WorkspaceIndex& Session::open_for_query() {
+void Session::open_checkpoint() {
     std::error_code ec;
     const bool own = fs::exists(cache_dir_ / cache::index_file, ec);
     if (!own && !cache::default_base_dir(root_, env_.cache)) {
@@ -101,6 +101,17 @@ indexer::WorkspaceIndex& Session::open_for_query() {
                               (load.discarded.empty() ? "" : ": " + load.discarded),
                           "run `ulsp init " + root_.string() + "` to rebuild it");
     }
+}
+
+indexer::WorkspaceIndex& Session::open_warm() {
+    open_checkpoint();
+    index_->load_answers();
+    return *index_;
+}
+
+indexer::WorkspaceIndex& Session::open_for_query() {
+    open_checkpoint();
+    const auto& load = index_->load_report();
     index_->prefetch_answers(); // decodes while reconcile walks the disk
     index_->reconcile();
     index_->load_answers();

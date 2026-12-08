@@ -60,6 +60,8 @@ jobs:
         include:
           - target: fuzz_jsonrpc
             binary: build/fuzz/tests/engine/fuzz/fuzz_jsonrpc
+          - target: fuzz_hook_pattern
+            binary: build/fuzz/tests/engine/fuzz/fuzz_hook_pattern
           - target: fuzz_extract
             binary: build/fuzz/tests/analysis/fuzz_extract
           - target: fuzz_types

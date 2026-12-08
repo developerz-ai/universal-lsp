@@ -76,6 +76,11 @@ public:
     /// usable checkpoint is a VerbFailure with Exit::unusable.
     indexer::WorkspaceIndex& open_for_query();
 
+    /// The last checkpoint's answers without walking the disk: for a caller
+    /// with a hard latency budget (the agent hook) that accepts "as of the
+    /// last sync". Same failures as `open_for_query`.
+    indexer::WorkspaceIndex& open_warm();
+
     /// `data.index`: epoch, pending files, the cache directory; with
     /// `counts`, the files and symbols the snapshot holds; with `stats`,
     /// also edges and, overall and per language, files, symbols, parse
@@ -87,6 +92,9 @@ public:
 
 private:
     indexer::IndexOptions options(bool load_cache);
+    /// Opens the cached checkpoint, answers not decoded yet. No usable one
+    /// is a VerbFailure with Exit::unusable.
+    void open_checkpoint();
 
     const Parsed& parsed_;
     const CliEnv& env_;

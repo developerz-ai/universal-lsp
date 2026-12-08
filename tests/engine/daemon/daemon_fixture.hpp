@@ -15,6 +15,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <string>
@@ -31,6 +32,15 @@ protected:
     }
 
     ~DaemonWorld() override {
+        if (HasFailure()) {
+            // The daemon's stderr is /dev/null: its log is the only witness.
+            std::ifstream log(cache() / "ulsp" / "daemon.log");
+            std::cerr << "--- daemon.log ---\n";
+            if (log.peek() != std::ifstream::traits_type::eof()) {
+                std::cerr << log.rdbuf(); // an empty rdbuf would set failbit on cerr
+            }
+            std::cerr << "--- end daemon.log ---\n";
+        }
         stop_daemon();
         std::error_code ec;
         std::filesystem::remove_all(runtime_, ec);

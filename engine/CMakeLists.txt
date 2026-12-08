@@ -246,7 +246,6 @@ target_link_libraries(ulsp_index
 # a connection's protocol front-end (session/front_end), and the shared per-user
 # daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
 add_library(ulsp_daemon
-    src/daemon/activation.cpp
     src/daemon/entry.cpp
     src/daemon/footprint.cpp
     src/daemon/protocol.cpp
@@ -254,6 +253,7 @@ add_library(ulsp_daemon
     src/daemon/service.cpp
     src/daemon/shim.cpp
     src/daemon/socket.cpp
+    src/daemon/socket_activation.cpp
     src/daemon/spawn.cpp
     src/session/front_end.cpp)
 add_library(ulsp::daemon ALIAS ulsp_daemon)

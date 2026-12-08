@@ -448,6 +448,20 @@ describe('nightly QA parity', () => {
     for (const t of targets) expect(nightly).toContain(`target: ${t}`);
   });
 
+  // The fuzz preset once built no fuzz target at all (tests OFF, fuzz OFF) while
+  // the nightly configured by hand: `bin/dev fuzz` and the nightly share it now.
+  it('fuzzes through the fuzz preset, which builds the libFuzzer targets', async () => {
+    const run = (jobsOf(nightly).fuzz?.steps ?? []).map((s) => s.run ?? '').join('\n');
+    expect(run).toContain('cmake --preset fuzz');
+    expect(run).toContain('cmake --build --preset fuzz');
+    const presets = (await Bun.file(`${REPO_ROOT}/CMakePresets.json`).json()) as {
+      configurePresets: Array<{ name: string; cacheVariables?: Record<string, string> }>;
+    };
+    const vars = presets.configurePresets.find((p) => p.name === 'fuzz')?.cacheVariables;
+    expect(vars?.ULSP_BUILD_TESTS).toBe('ON');
+    expect(vars?.ULSP_BUILD_FUZZ).toBe('ON');
+  });
+
   it('scores exactly the manifest rows that pin a SCIP indexer, against the release build', () => {
     const pinned = (corpus.repos as Array<{ name: string; scip?: unknown }>)
       .filter((r) => r.scip)

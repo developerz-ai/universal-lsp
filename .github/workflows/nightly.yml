@@ -75,12 +75,12 @@ jobs:
           persist-credentials: false
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Configure (libFuzzer + ASan + UBSan)
-        run: cmake -S . -B build/fuzz -G Ninja -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
+      - name: Configure (the fuzz preset — what bin/dev fuzz uses)
+        run: cmake --preset fuzz
       - name: Build
         env:
           TARGET: ${{ matrix.target }}
-        run: cmake --build build/fuzz --target "$TARGET"
+        run: cmake --build --preset fuzz --target "$TARGET"
       - name: Fuzz for 10 minutes
         env:
           BINARY: ${{ matrix.binary }}
@@ -159,7 +159,8 @@ jobs:
   tsan:
     name: TSan (concurrency suites)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # TSan's 5-15x slowdown over ~320 suites: about an hour of tests after the build.
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

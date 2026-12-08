@@ -31,6 +31,7 @@ export const CATALOG: Array<[string, string]> = [
     'bin/dev deps [--offline-check]',
     'prefetch pinned deps into the CPM cache / prove it is enough',
   ],
+  ['bin/dev fuzz <target> [secs]', 'one libFuzzer target under ASan + UBSan (the fuzz preset)'],
   ['bin/dev doctor', 'one row per thing that can drift'],
   [
     'bin/dev doctor --fix',

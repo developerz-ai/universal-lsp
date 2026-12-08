@@ -65,9 +65,10 @@ the host integrates the files the call's arguments name (symbols, words, paths,
 a diff's files) and their imports, two hops deep; the rest follows in background
 chunks. The frame's `index:` line says how many files are still pending, and
 `settle` waits for them. Tool calls never block on indexing for longer than the
-deadline (8 s, under dz's 10 s); a workspace still loading past it answers
-`isError` with `retry_after`. A `projectPath` that is not a directory is `isError`
-naming the fix.
+deadline (8 s, under dz's 10 s). Past it, a workspace with no snapshot yet answers
+`isError` with `retry_after: 2s`; one whose snapshot lacks the call's files answers
+from it as `status: partial` with `retry_after: 1s` — never `ok` or `not_found`. A
+`projectPath` that is not a directory is `isError` naming the fix.
 
 `search` and `symbol` take `federated: true` (ADR 0015): `search` asks every other
 workspace the process has loaded, `symbol` adds the uses of the symbol in loaded

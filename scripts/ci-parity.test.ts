@@ -447,4 +447,26 @@ describe('nightly QA parity', () => {
     expect(targets.length).toBeGreaterThan(0);
     for (const t of targets) expect(nightly).toContain(`target: ${t}`);
   });
+
+  it('scores exactly the manifest rows that pin a SCIP indexer, against the release build', () => {
+    const pinned = (corpus.repos as Array<{ name: string; scip?: unknown }>)
+      .filter((r) => r.scip)
+      .map((r) => r.name);
+    expect(pinned.length).toBeGreaterThan(0);
+    const run = (jobsOf(nightly).scip?.steps ?? []).map((s) => s.run ?? '').join('\n');
+    expect(run).toContain(`bin/qa corpus fetch ${pinned.join(' ')}`);
+    expect(run).toContain(`bin/qa scip ${pinned.join(' ')}`);
+    expect(run).toContain('--preset release');
+  });
+
+  // ThreadSanitizer cannot share a build with ASan, so it has no PR lane: the
+  // suites labelled `concurrency` (tests/CMakeLists.txt) run under the tsan
+  // preset every night. A label nobody runs is a label that lies.
+  it('runs the concurrency-labelled suites under the tsan preset', () => {
+    const tsan = jobsOf(nightly).tsan;
+    expect(tsan).toBeDefined();
+    const run = (tsan?.steps ?? []).map((s) => s.run ?? '').join('\n');
+    expect(run).toContain('cmake --preset tsan');
+    expect(run).toMatch(/ctest --preset tsan .*-L concurrency/);
+  });
 });

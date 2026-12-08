@@ -1,0 +1,149 @@
+{
+  "repo": "universal-lsp",
+  "commit": "664c2a84",
+  "codegraph": "1.6.7",
+  "symbols": 8,
+  "command": "ULSP_BIN=build/release/ulsp bin/qa diff-codegraph universal-lsp --symbols 8",
+  "summary": {
+    "callers": { "symbolJaccard": 0.3, "oursOnly": 117, "theirsOnly": 4 },
+    "callees": { "symbolJaccard": 0.83, "oursOnly": 2, "theirsOnly": 6 },
+    "impact": { "symbolJaccard": 0.19, "oursOnly": 466, "theirsOnly": 381 },
+    "search": { "symbolJaccard": 0.5, "oursOnly": 22, "theirsOnly": 22 }
+  },
+  "records": [
+    {
+      "kind": "callers",
+      "symbol": "ulsp::analysis::parse::stop_requested (analysis/src/parse/parser_pool.cpp:24)",
+      "items": [
+        "engine/include/engine/core/thread_pool.hpp#make_task",
+        "engine/src/lsp/diagnostics.cpp#run",
+        "engine/src/rpc/request_context.cpp#throw_if_cancelled",
+        "analysis/src/parse/query_runner.cpp#progress_stop"
+      ],
+      "side": "ours-only",
+      "verdict": "ours_wrong",
+      "reason": "`stop.stop_requested()` on a std::stop_token becomes a calls_candidate to a free function in an anonymous namespace of another file: a member call bound to a free function, and internal linkage ignored",
+      "fix": "https://github.com/developerz-ai/universal-lsp/issues/135"
+    },
+    {
+      "kind": "impact",
+      "symbol": "Store (tests/analysis/types/projects/typescript/src/store.ts:1)",
+      "items": [
+        "scripts/lib/tidy-scope.ts#parseTidyCosts",
+        "scripts/lib/affected.ts#computeAffected",
+        "bench/index_bench.ts#run"
+      ],
+      "side": "ours-only",
+      "verdict": "ours_wrong",
+      "reason": "`map.get(k)` on a Map is a candidate caller of the fixture's Store.get, so impact walks into unrelated scripts: same receiver-blind binding as the C++ case",
+      "fix": "https://github.com/developerz-ai/universal-lsp/issues/135"
+    },
+    {
+      "kind": "callers",
+      "symbol": "app::Store (tests/plugins/cpp/store.cpp:8)",
+      "items": [
+        "graph-lite/src/algo_rank.cpp#teleport",
+        "graph-lite/src/algo_components.cpp#components",
+        "graph-lite/src/cursor.cpp#snapshot",
+        "graph-lite/src/model.cpp#list_edges"
+      ],
+      "side": "ours-only",
+      "verdict": "ours_wrong",
+      "reason": "`Store` inside namespace graph_lite::internal is a two-way references_candidate (its own Store and a test fixture's app::Store); C++ lookup finds the enclosing namespace's Store, so the edge should be certain and single",
+      "fix": "https://github.com/developerz-ai/universal-lsp/issues/136"
+    },
+    {
+      "kind": "impact",
+      "symbol": "graph_lite::internal::Store (graph-lite/src/store.hpp:96)",
+      "items": [
+        "engine/src/cache/checkpoint.cpp#decode_files",
+        "engine/src/cache/facts_store.cpp#decode_segments",
+        "engine/include/engine/core/clock.hpp#advance"
+      ],
+      "side": "ours-only",
+      "verdict": "ours_wrong",
+      "reason": "impact follows the namespace-blind Store candidates of the app::Store record out of graph-lite into the engine cache",
+      "fix": "https://github.com/developerz-ai/universal-lsp/issues/136"
+    },
+    {
+      "kind": "callers",
+      "symbol": "ulsp::plugin::Plugin (engine/include/engine/plugin/manifest.hpp:95)",
+      "items": [
+        "engine/src/plugin/registry.cpp#Registry",
+        "engine/include/engine/plugin/registry.hpp#plugins",
+        "engine/src/plugin/manifest.cpp#load_plugin_dir",
+        "analysis/src/parse/language_registry.cpp#official_plugins"
+      ],
+      "side": "ours-only",
+      "verdict": "both_acceptable",
+      "reason": "ulsp's incoming relations of a type include its type references (signatures, members); codegraph's callers counts calls only. Both are true answers to different questions"
+    },
+    {
+      "kind": "callers",
+      "symbol": "ulsp::analysis::types::TypeStore (analysis/include/analysis/types/term.hpp:79)",
+      "items": [
+        "analysis/src/types/solver.cpp#Solver",
+        "analysis/src/types/infer.cpp#builtins_for",
+        "tests/analysis/types/solver_test.cpp#TEST"
+      ],
+      "side": "ours-only",
+      "verdict": "both_acceptable",
+      "reason": "type references counted as incoming relations, as for Plugin; each named site does use TypeStore"
+    },
+    {
+      "kind": "callees",
+      "symbol": "ulsp::analysis::types::TypeStore (analysis/include/analysis/types/term.hpp:79)",
+      "items": [
+        "analysis/include/analysis/types/term.hpp#Sym",
+        "analysis/include/analysis/types/term.hpp#TermId",
+        "analysis/include/analysis/support/strings.hpp#FlatMap"
+      ],
+      "side": "theirs-only",
+      "verdict": "both_acceptable",
+      "reason": "codegraph lists a class's member types as its callees; ulsp's outgoing relations of a class are calls and inheritance"
+    },
+    {
+      "kind": "callees",
+      "symbol": "graph_lite::internal::Store (graph-lite/src/store.hpp:96)",
+      "items": ["graph-lite/src/store.cpp#empty_base", "graph-lite/src/store.hpp#empty_base"],
+      "side": "theirs-only",
+      "verdict": "both_acceptable",
+      "reason": "the same function keyed at its definition (codegraph) versus its declaration (ulsp)"
+    },
+    {
+      "kind": "impact",
+      "symbol": "ulsp::analysis::types::TypeStore (analysis/include/analysis/types/term.hpp:79)",
+      "items": [
+        "analysis/include/analysis/types/infer.hpp#error_count",
+        "analysis/include/analysis/types/infer.hpp#steps",
+        "analysis/include/analysis/types/infer.hpp#rules"
+      ],
+      "side": "theirs-only",
+      "verdict": "both_acceptable",
+      "reason": "codegraph's impact includes every member of a containing struct; ulsp's stops at the struct, which is in both answers"
+    },
+    {
+      "kind": "search",
+      "symbol": "Store (all four Store subjects)",
+      "items": [
+        "analysis/include/analysis/types/term.hpp#TypeStore",
+        "engine/include/engine/core/string_store.hpp#StringStore",
+        "engine/include/engine/workspace/file_table.hpp#store"
+      ],
+      "side": "ours-only",
+      "verdict": "both_acceptable",
+      "reason": "top-10 ranking differs: ulsp's score weighs PageRank, so production classes outrank test fixtures; every result matches the query"
+    },
+    {
+      "kind": "search",
+      "symbol": "Store (all four Store subjects)",
+      "items": [
+        "tests/engine/fixtures/polyglot/pkg/store.py#Store",
+        "tests/analysis/fixtures/typescript/resolve/src/lib/store.ts#Store"
+      ],
+      "side": "theirs-only",
+      "verdict": "both_acceptable",
+      "reason": "the other side of the same ranking difference: fixtures that ulsp ranks below the top 10"
+    }
+  ]
+}

@@ -24,7 +24,8 @@ bin/check --changed                    # the tier to run after each slice
 ```
 
 clangd needs nothing else: the committed `.clangd` reads the compile database
-`bin/setup` just wrote. `bun run scripts/help.ts` lists every other command.
+`bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer
+(`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bun run scripts/help.ts` lists every other command.
 
 ## Speed budgets
 
@@ -98,16 +99,16 @@ has a guard in `scripts/`.
 
 ## Presets
 
-| Preset     | For                                              | Run it with                                             |
-| ---------- | ------------------------------------------------ | ------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests       | `bin/dev test [regex]`                                  |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets  | `bin/dev build dev-lite` then `ctest --preset dev-lite` |
-| `asan`     | ASan + UBSan, part of the full gate              | `bin/dev asan`                                          |
-| `tsan`     | ThreadSanitizer; not in the gate, run it by hand | `bin/dev tsan [regex]`                                  |
-| `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`       | `bin/dev build fuzz` (no fuzz targets yet)              |
-| `trace`    | clang `-ftime-trace`, one JSON per object        | `bin/dev build-times --trace`                           |
-| `bench`    | Release with frame pointers, `graph_lite_bench`  | `bin/dev bench`                                         |
-| `release`  | what ships                                       | `bin/dev build release`                                 |
+| Preset     | For                                                        | Run it with                                             |
+| ---------- | ---------------------------------------------------------- | ------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                  |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite` |
+| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                          |
+| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                  |
+| `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`                 | `bin/dev build fuzz` (no fuzz targets yet)              |
+| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                           |
+| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                         |
+| `release`  | what ships                                                 | `bin/dev build release`                                 |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`

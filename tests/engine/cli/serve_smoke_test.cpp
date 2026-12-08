@@ -201,4 +201,77 @@ TEST(ServeSmoke, LspNegotiatesAndExitsOnExit) {
     expect_contains(r, R"j({"jsonrpc":"2.0","id":2,"result":null})j");
 }
 
+// dz contract #8: a runner whose parent dies exits even though its stdin is
+// still open — a CI sandbox killed mid-job must not leave an orphan behind.
+// The test forks a parent that starts the runner and holds the runner's stdin
+// open itself, so EOF cannot be what ends it.
+TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
+    const ulsp::test::TempDir dir;
+    fs::create_directory(dir.path() / "cwd");
+    const std::string cwd = (dir.path() / "cwd").string();
+    std::vector<std::string> strings{ULSP_BINARY, "serve", "--mcp", "--no-daemon",
+                                     "XDG_CACHE_HOME=" + (dir.path() / "xdg").string()};
+    char* argp[] = {strings[0].data(), strings[1].data(), strings[2].data(), strings[3].data(),
+                    nullptr};
+    char* envp[] = {strings[4].data(), nullptr};
+
+    Pipe in;
+    Pipe out;
+    const pid_t parent = ::fork();
+    ASSERT_GE(parent, 0);
+    if (parent == 0) {
+        if (::fork() == 0) {
+            if (::chdir(cwd.c_str()) != 0 || ::dup2(in.fd[0], STDIN_FILENO) < 0 ||
+                ::dup2(out.fd[1], STDOUT_FILENO) < 0) {
+                ::_exit(127);
+            }
+            ::execve(argp[0], argp, envp);
+            ::_exit(127);
+        }
+        ::pause(); // until the test kills it
+        ::_exit(0);
+    }
+    in.close_end(0);
+    out.close_end(1);
+
+    // Reads until `until` arrives or `limit` passes (true), or EOF (false).
+    std::string got;
+    const auto read_for = [&](std::chrono::seconds limit, const std::string& until) {
+        const auto deadline = std::chrono::steady_clock::now() + limit;
+        std::vector<char> buffer(4096);
+        while (until.empty() || got.find(until) == std::string::npos) {
+            const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                deadline - std::chrono::steady_clock::now());
+            pollfd fd{out.fd[0], POLLIN, 0};
+            if (left.count() <= 0 || ::poll(&fd, 1, static_cast<int>(left.count())) == 0) {
+                return true;
+            }
+            const ssize_t n = ::read(out.fd[0], buffer.data(), buffer.size());
+            if (n <= 0) {
+                return false;
+            }
+            got.append(buffer.data(), static_cast<std::size_t>(n));
+        }
+        return true;
+    };
+
+    // An answer means the runner is up and its parent watch armed.
+    const std::string init =
+        R"j({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}})j"
+        "\n";
+    ASSERT_EQ(::write(in.fd[1], init.data(), init.size()), static_cast<ssize_t>(init.size()));
+    read_for(std::chrono::seconds(30), R"("id":1,"result")");
+    ASSERT_NE(got.find(R"("id":1,"result")"), std::string::npos) << got;
+
+    ::kill(parent, SIGKILL);
+    int status = 0;
+    while (::waitpid(parent, &status, 0) < 0 && errno == EINTR) {
+    }
+    // The runner is an orphan now, not ours to wait for: its stdout closing,
+    // with stdin still open here, is the proof that it exited.
+    EXPECT_FALSE(read_for(std::chrono::seconds(10), ""))
+        << "the runner outlived its parent by 10 s with stdin open\n"
+        << got;
+}
+
 } // namespace

@@ -1,80 +1,115 @@
 plan: 101-finish-engine-replace-codegraph
 title: Finish the engine, QA it, replace codegraph
-status: not_started
+status: in_progress
 created_by: sebi
-worked_by: ""
+worked_by: "agent fleet (PRs #55-#136)"
 owner: sebi
-percent: 0
-current_focus: "M0 — 01 ADRs, 06 vendoring, 07 runtime core, 25 dev-exp, 24 CI speed"
+percent: 78
+current_focus: "M5 — parity + cutover: SCIP precision (10/18/20, #137), differential 'ours wrong' fixes (#135, #136), graph-lite perf targets (02-05), dz cutover (26, sibling repo)"
 milestones:
-  - { id: M0, name: Ground, slices: [01, 06, 07, 25, 24, 23], status: not_started }
-  - { id: M1, name: graph-lite v2, slices: [02, 03, 04, 05], status: not_started }
-  - { id: M2, name: Index pipeline, slices: [08, 09, 10, 11, 12, 18, 19], status: not_started }
-  - { id: M3, name: Agent surface + dogfood, slices: [13, 14, 16, 21], status: not_started }
-  - { id: M4, name: Editors + depth, slices: [15, 16, 17, 18, 19, 20], status: not_started }
-  - { id: M5, name: Parity + cutover, slices: [21, 22, 23, 24, 26], status: not_started }
+  - { id: M0, name: Ground, slices: [01, 06, 07, 25, 24, 23], status: done }
+  - { id: M1, name: graph-lite v2, slices: [02, 03, 04, 05], status: in_progress }
+  - { id: M2, name: Index pipeline, slices: [08, 09, 10, 11, 12, 18, 19], status: in_progress }
+  - { id: M3, name: Agent surface + dogfood, slices: [13, 14, 16, 21], status: done }
+  - { id: M4, name: Editors + depth, slices: [15, 16, 17, 18, 19, 20], status: in_progress }
+  - { id: M5, name: Parity + cutover, slices: [21, 22, 23, 24, 26], status: in_progress }
 slices:
-  - { file: 01-adrs-and-spec.md, status: in_progress, percent: 90 }
-  - { file: 02-graph-lite-csr-storage.md, status: not_started, percent: 0 }
-  - { file: 03-graph-lite-format-v2.md, status: not_started, percent: 0 }
-  - { file: 04-graph-lite-concurrency-abi.md, status: not_started, percent: 0 }
-  - { file: 05-graph-lite-algorithms.md, status: not_started, percent: 0 }
-  - {
-      file: 06-vendored-deps.md,
-      status: in_progress,
-      percent: 85,
-      evidence: "feat/vendored-deps: 7 deps + 14 grammars vendored; release .text+.data grammars 13.4 MB, vendor libs 0.87 MB (no shipped binary links them yet). Open: scripts/lint/binary-size.ts, gtest into cmake/deps/",
-    }
-  - { file: 07-runtime-core.md, status: not_started, percent: 0 }
-  - {
-      file: 08-workspace-walk-watch.md,
-      status: in_progress,
-      percent: 90,
-      evidence: "feat/workspace-watch: walk+gitignore(golden vs git check-ignore)+config+file table+inotify/debounce/settle; 100k walk+hash warm 144-252 ms on 4 cores (RelWithDebInfo). Open: fsevents/rdcw compiled on no CI lane yet; worktree cache overlay is slice 12",
-    }
-  - { file: 09-parsing-extraction.md, status: not_started, percent: 0 }
-  - {
-      file: 10-resolution-graph.md,
-      status: in_progress,
-      percent: 75,
-      evidence: "feat/resolution-search: vocabulary + provenance, key-diffing materializer behind a GraphSink seam (per-op C ABI until #62 batches), P1 imports for ts/js/py/rust/go/java/ruby/c/cpp/lua, lookup order + 32-candidate cap, reverse-name re-resolution (counter-tested), P1.5 receivers, test->subject synthesis; goldens in tests/analysis/fixtures/<lang>/resolve. Open: SCIP accuracy harness, P2 partial paths, route/event synthesis (slice 17)",
-    }
-  - {
-      file: 11-symbol-index-search.md,
-      status: in_progress,
-      percent: 80,
-      evidence: "feat/resolution-search: SoA symbol table, interval index, trigram+segment-head, prefix, fuzzy DP + typo, query parser, BM25, scoring, PageRank job (own CSR until graph_lite_pagerank). queries.tsv 42/42 top-3. 1M synthetic symbols, RelWithDebInfo, 16 cores under load: exact ranked p99 0.26 ms, fragment p99 4.6 ms, typo p99 3.7 ms. Open: text_scan, front-coding",
-    }
-  - {
-      file: 12-engine-cache.md,
-      status: in_progress,
-      percent: 70,
-      evidence: "feat/indexer-cache-cli: WorkspaceIndex (engine/src/index) + ulix container, Merkle, atomic checkpoint (crash at every step tested), lazy warm start, per-language invalidation, snapshot export, worktree/snapshot overlay. dz corpus (developerz.ai, 22.6k files, 365k symbols, clang -O2, 16 cores under load): cold init 9.7 s, no-op sync 0.05-0.18 s, warm first answer 2.3-2.7 s (graph_lite_load v1 = 1.6 s of it), cache 377 MB. Open: postings/search not persisted, single save p50 537 ms (snapshot rebuilt O(N)), edit-sync re-resolves everything (12 s), RSS 2-3 GB",
-    }
-  - { file: 13-mcp-server.md, status: not_started, percent: 0 }
-  - {
-      file: 14-cli.md,
-      status: in_progress,
-      percent: 75,
-      evidence: "feat/indexer-cache-cli: init, sync, index --rebuild, index snapshot, status --strict, settle, search, symbol, relations, impact (--diff), path, affected (--stdin/--diff), cycles, doctor; exit-code table + --json envelope tested; dz contract 4-8 in tests/engine/dz_contract. Open: explore/map/sg/check-layers/install/bench, --git-range (needs a git spawn: pipe git diff instead), doc-example replay in CI",
-    }
-  - { file: 15-lsp-surface.md, status: not_started, percent: 0 }
-  - {
-      file: 16-daemon-shim.md,
-      status: in_progress,
-      percent: 85,
-      evidence: "feat/daemon-multi-repo: ADR 0015; per-user daemon + shim (flock spawn, 16 shims -> 1 daemon, version hand-off both ways, SIGTERM drain, idle exit, kill -9 recovery), lazy realpath-keyed workspaces with demand indexing, global budget + LRU eviction, cross-process single writer (writer.lock, inotify reload, takeover), federation by package, status in MCP/CLI/LSP. dz corpus (developerz.ai, 23.9k files, clang -O2, 16 cores, under load): cold first answer 1.5 s with 23.9k pending, full settle +15 s; warm first answer 4.4 s and big-repo reload after eviction 3.5 s (graph_lite_load v1 + full decode: the mmap warm start of slice 12 is what fixes it); 2 teams x 3 sessions x 2 repos: 0 wrong answers, warm p50 0.9 ms. Open: Windows pipe served (compile-only), 1 h soak (22), watch-storm isolation case",
-    }
-  - {
-      file: 17-plugin-system.md,
-      status: in_progress,
-      percent: 85,
-      evidence: "feat/plugin-system: Lua 5.4 state per worker thread, 1e5-instruction hook + 64 MiB lua_Alloc cap, sandbox, single-source schema -> validation + generated docs/plugins/schema.md, compiled rule structs, registry (scoping, callbacks, counters), ulsp.lock parser, plugins/lua embedded and its queries compiled vs the vendored grammar. Open: analysis consuming plugin queries/rules (09/10), CLI wiring of plugin check (14), git install (21), community grammar dlopen",
-    }
+  - file: 01-adrs-and-spec.md
+    status: in_progress
+    percent: 95
+    evidence: "#56: ADRs 0005-0014 Accepted (+0015 #73, +0016 #76), spec §5.2/§6.2/§6.3/§12/§13/§14 pointers + new §15 'Replacing codegraph', every doc-staleness row fixed (README, data-model, standalone-isolation, Dependencies.cmake, CHANGELOG via release-please #90)."
+    open: "Human-only: CLAUDE.md:7 status line still says 'engine itself is still pre-implementation' and the one-PR-per-slice wording vs docs/standards/pr-cadence.md — agents may not edit CLAUDE.md."
+  - file: 02-graph-lite-csr-storage.md
+    status: in_progress
+    percent: 85
+    note: in flight (graph-lite agent) — coordinator updates after
+    evidence: "#58: frozen CSR base + delta overlay, C ABI unchanged; bulk insert 2.8x, walks 3.1-3.5x, 623 -> 197 B/node."
+    open: "bulk insert target >= 10x (measured 2.8x; per-call C path is the limit)"
+  - file: 03-graph-lite-format-v2.md
+    status: in_progress
+    percent: 75
+    note: in flight (graph-lite agent) — coordinator updates after
+    evidence: "#64: format v2 only, v1 refused with a fix message; mmap load, per-section + per-block xxh3; fuzz_load/fuzz_roundtrip clean 60 s locally; crash-at-every-step test (tests/graph-lite/persistence_crash_test.cpp)."
+    open: "warm load 119 ms vs <= 60 ms; graph-lite fuzz targets not in nightly fuzz matrix; no 24 h fuzz evidence; 3 persistence tests fail under umask 002 / heavy (#71, #73, #79, #80)"
+  - file: 04-graph-lite-concurrency-abi.md
+    status: in_progress
+    percent: 80
+    note: in flight (graph-lite agent) — coordinator updates after
+    evidence: "#64: snapshots, batches, reserve, off-thread compaction; graph-lite 0.2.0 released (#113)."
+    open: "batch build 9.7M edges/s vs >= 20M/s/thread"
+  - file: 05-graph-lite-algorithms.md
+    status: in_progress
+    percent: 90
+    note: in flight (graph-lite agent) — coordinator updates after
+    evidence: "#64: PageRank, SCC, WCC, label propagation, k-hop counts, BFS variants; docs/graph-lite/benchmark.md."
+    open: "PageRank 314-394 ms vs <= 300 ms; BFS 14-22M vs >= 150M edges/s"
+  - file: 06-vendored-deps.md
+    status: done
+    percent: 100
+    evidence: "#60 vendored the set, then #63 replaced vendored sources with configure-time CPM fetches pinned by sha256 (cmake/ThirdParty.cmake, cmake/deps/<name>.cmake per shipped dep, third_party/manifest.json + scripts/lint/vendored-licenses.ts, `bin/dev deps --offline-check` proves the cache alone builds). scripts/lint/binary-size.ts reads the cap from ADR 0011 and runs on the packaged binary in release.yml. GoogleTest stays in cmake/Dependencies.cmake by design: test-only, never shipped, so not a manifest row."
+  - file: 07-runtime-core.md
+    status: done
+    percent: 100
+    evidence: "#59: engine/include/engine/core (error, arena, cancel, strand, snapshot, thread_pool + cgroup sizing, handles, mapped_file, hash, clock, log, metrics, string_store in place of the planned interner) + text/{position,line_index}; presets dev-lite/tsan/fuzz/bench (#57); code-style 'Ownership and concurrency'. This PR: nightly `tsan` job runs every `concurrency`-labelled suite under the tsan preset (scripts/ci-parity.test.ts pins it)."
+  - file: 08-workspace-walk-watch.md
+    status: done
+    percent: 95
+    evidence: "#65: native gitignore (golden vs git check-ignore), inotify watcher, two-parameter debounce, settle barrier, no-subprocess guard. 100k walk+hash 144-252 ms; save settles p99 73 ms on developerz.ai (#74)."
+    open: "FSEvents / ReadDirectoryChangesW watchers compiled on no CI lane"
+  - file: 09-parsing-extraction.md
+    status: done
+    percent: 90
+    evidence: "#66, #69: FileFacts goldens for 11 languages, incremental reparse with periodic full reparse, facts cache by content hash, fuzz_extract (nightly)."
+    open: ">= 5 MB/s/core extraction: bench exists (tests/analysis/extract_bench.cpp), number unrecorded"
+  - file: 10-resolution-graph.md
+    status: in_progress
+    percent: 70
+    evidence: "#66, #74, #110: imports for the deep languages, lexical receivers, candidate edges (ADR 0010), dependents-only re-resolution on edit. SCIP harness (this PR, bin/qa scip): fastapi types ref precision 99.5% / recall 97.1%, functions 92.8% / 92.8%. Differential (this PR, tests/qa/differential/universal-lsp.json): 2 'ours wrong' — receiver-blind member calls (#135) and namespace-blind C++ type refs (#136)."
+    open: "precision >= 0.95 per language: SCIP harness shipped (22) and fastapi measures reference precision 56.4% / recall 26.4% — wrong-language answers (#137), parameters unresolved; P2 partial paths; #135; #136"
+  - file: 11-symbol-index-search.md
+    status: done
+    percent: 95
+    evidence: "#66: SoA table, trigram+segment, fuzzy, BM25 + PageRank; queries.tsv 42/42 top-3; 1M symbols p99 exact 0.26 ms, fragment 4.6 ms, typo 3.7 ms."
+    open: "prefix-array front-coding (minor)"
+  - file: 12-engine-cache.md
+    status: in_progress
+    percent: 90
+    note: in flight (cache/perf agent) — coordinator updates after
+    evidence: "#70, #74, #96, #111, #120: persistent cache, worktree overlay, incremental checkpoint, cache hygiene (`ulsp cache ls|prune`). developerz.ai: no-op sync 100 ms, warm answer 159-190 ms, cache 0.40x source, 121 MB/MLOC."
+    open: "memory/cache targets missed on django (172 MB/MLOC, 0.74x) and ripgrep (151 MB/MLOC, 0.87x)"
+  - file: 13-mcp-server.md
+    status: done
+    percent: 95
+    evidence: "#67, #71: ADR 0012 tool set with goldens, dz regexes run over our explore output (dz_format_test), relations p99 5.66 ms, impact 3.82 ms at depth 5."
+    open: "deliberate gaps: impact git_range (no-subprocess), path k=1 only, structural_search without rules"
+  - file: 14-cli.md
+    status: in_progress
+    percent: 85
+    note: in flight (CLI/agent agent) — coordinator updates after
+    evidence: "#70, #71, #75, #120: dz verbs + explore/map/sg/cache/hook, exit-code table, --json envelope, dz contract 4-8 tests."
+    open: "doc-example replay in CI; check-layers/bench verbs unverified; --git-range dropped by design"
+  - file: 15-lsp-surface.md
+    status: done
+    percent: 90
+    evidence: "#67, #80, #83: L2-L5 methods, per-tier capabilities, VS Code/Neovim/Helix replays; hover p99 7.3 ms while indexing; Tier-3 hover + inlay hints."
+    open: "Windows stream transport untested; session close waits for a folder's first index (no stop token)"
+  - file: 16-daemon-shim.md
+    status: in_progress
+    percent: 85
+    note: in flight (cache/perf agent) — coordinator updates after
+    evidence: "#73, #79, #120: shared daemon + shim, cross-process single writer, lazy workspaces, socket activation; idle daemon 1 thread, 0 wakeups, 6.9 MiB at rest (#111). Runner exits on parent death now tested (this PR: ServeSmoke.McpRunnerExitsWhenItsParentDies)."
+    open: "1 h soak result (nightly runs 10 min); Windows pipe compile-only; launchd untested"
+  - file: 17-plugin-system.md
+    status: done
+    percent: 90
+    evidence: "#65, #69: Lua 5.4 sandbox (instruction + memory caps), single-source schema -> docs/plugins/schema.md, registry, plugin tables drive extraction."
+    open: "callback import resolvers ('runs no Lua yet', #77); `#strip!` parsed not applied; git install unverified"
   - file: 18-languages-deep.md
     status: in_progress
-    percent: 35
-    evidence: "feat/plugins-deep-d1-d2: plugins for c, cpp, go, java, javascript, typescript, tsx, python, ruby, rust (+ markdown); plugin tables drive extraction (rules_from_plugin, builtin_rules*.cpp deleted, analysis goldens byte-identical); test/route/env/SQL facts; tests/plugins/<lang> goldens (outline, FileFacts, edges). Open per language: corpus smoke (23), SCIP precision (10), receiver rules"
+    percent: 65
+    note: in flight (languages agent) — coordinator updates after
+    evidence: "#69, #110: 11 languages at T2 with goldens; C++ nested namespaces (#110)."
+    open: "no language at T2+T4 yet; precision >= 0.95 measured for Python only (bin/qa scip fastapi: ref precision 56.4%, #137); kotlin/swift/elixir/csharp/php still T1+tags"
     languages:
       {
         lua: t2_goldens,
@@ -87,66 +122,82 @@ slices:
         cpp: t2_goldens,
         go: t2_goldens,
         java: t2_goldens,
-        kotlin: not_started,
-        swift: not_started,
-        elixir: not_started,
-        csharp: not_started,
-        php: not_started,
+        kotlin: t1_tags,
+        swift: t1_tags,
+        elixir: t1_tags,
+        csharp: t1_tags,
+        php: t1_tags,
       }
-  - {
-      file: 19-languages-breadth.md,
-      status: in_progress,
-      percent: 90,
-      languages_done: 52,
-      languages_target: 45,
-      evidence: "feat/languages-breadth: 38 grammars + 40 plugins, 52 languages at T1+tags or T2 (docs/plugins/languages.md). Grammar .text+.data 12.8 -> 68.2 MB (dev, -O2): over the 60 MB cap of ADR 0011, sql alone 12.8 MB. Open: mentions graph edges, nightly corpus, `ulsp status` level column, EJS (two languages on one grammar)",
-    }
-  - {
-      file: 20-tier3-types.md,
-      status: in_progress,
-      percent: 70,
-      evidence: "feat/tier3-types: hash-consed terms + union-find vars with levels (let-generalization), worklist unification with occurs check (whole cycle -> unknown) and per-file step budget (exhausted -> unknown), provenance on every constraint (hover explains), structural records (TS), Lua tables by identity + metatable classes, nominal classes with bounded base search; TS rules built in, Lua rules in plugins/lua/plugin.lua `types`. Receiver types + Defs.type in FileFacts; resolver upgrades x.m(). developerz.ai (19,981 files, read-only, RelWithDebInfo): candidate->certain 1,322, unresolved->certain 1,127, heuristic->resolved 3,087, lost certain 0. Hover type + why, inlayHint. Open: generics, interfaces, members of types from other files, Python annotations, type diagnostics, SCIP ground-truth precision",
-    }
+  - file: 19-languages-breadth.md
+    status: done
+    percent: 90
+    languages_done: 52
+    languages_target: 45
+    evidence: "#77: 52 languages (41 T1+tags, 11 T2); docs/plugins/languages.md generated and pinned by plugins_languages_doc_test."
+    open: "per-language level column in `ulsp status` unverified; EJS, OCaml .mli skipped"
+  - file: 20-tier3-types.md
+    status: in_progress
+    percent: 55
+    note: in flight (types agent) — coordinator updates after
+    evidence: "#83: HM unification with occurs check, budgets, provenance; Lua + TS. developerz.ai: candidate->certain 1,322, heuristic->resolved 3,087, lost certain 0."
+    open: "SCIP precision gain (harness now exists: bin/qa scip; TS indexer not yet pinned); cross-file member types; Tier-3 conflict does not override Tier-2 heuristic edges; generics/interfaces/Python annotations"
   - file: 21-agent-power-features.md
     status: in_progress
-    percent: 35
-    evidence: "F1-F3 and F4 search shipped with the MCP tools (#71: impact on diffs with risk class + tests, repo_map personalised PageRank fitted to budget, structural_search $X/$$$, edit_symbol/rename preview-by-default with ERROR-node refusal and audit). feat/agent-power: `ulsp hook pre-tool-use` (fail-open Claude Code hook on Grep/Glob, fuzzed pattern reader), packaging/agents (Claude Code, Codex, dz) checked against the registry, offline evals bench/evals + docs/engine/evals.md. Open: `sg rewrite --dry-run` + rules, F5 changes_since, F6-F15, `ulsp install --hooks` (slice 24 installer)"
+    percent: 50
+    note: in flight (CLI/agent agent) — coordinator updates after
+    evidence: "#71, #92, #110: F1-F4, PreToolUse hook, agent packs, offline evals. Tokens/answer on this repo: ulsp 1,595 vs codegraph 2,293 vs grep 7,667 (12/12 answered)."
     features:
       {
         F1: done,
         F2: done,
         F3: done,
         F4: in_progress,
-        F5: in_progress,
-        F6: not_started,
+        F5: not_started,
+        F6: in_progress,
         F7: not_started,
         F8: not_started,
-        F9: not_started,
-        F10: not_started,
+        F9: in_progress,
+        F10: done,
         F11: not_started,
         F12: not_started,
         F13: not_started,
         F14: not_started,
         F15: not_started,
       }
-  - {
-      file: 22-qa-strategy.md,
-      status: in_progress,
-      percent: 40,
-      evidence: "feat/qa-harness: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals/all (scripts/qa, pure logic unit-tested), tests/corpus/manifest.json (8 pinned tarballs + local siblings), tests/qa/sandbox/Dockerfile, evals/ skeleton, nightly.yml (smoke fastapi+ripgrep, fuzz 10 min/target, soak 10 min) guarded by ci-parity. Open: SCIP ground truth, crash-consistency shim, TSan lane, LLM judge, differential triage records, 7 green nightlies",
-    }
-  - { file: 23-perf-benchmarks.md, status: not_started, percent: 0 }
-  - { file: 24-ci-release-packaging.md, status: not_started, percent: 0 }
-  - { file: 25-devex-agent-config.md, status: in_progress, percent: 5 }
-  - { file: 26-dz-cutover.md, status: not_started, percent: 0 }
-evidence: []
+  - file: 22-qa-strategy.md
+    status: in_progress
+    percent: 75
+    evidence: "#72: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals, nightly smoke+fuzz+soak. Crash consistency shipped: graph-lite saves killed at every fs step via the failure-injection shim (tests/graph-lite/persistence_crash_test.cpp) and engine checkpoints crashed at every step (tests/engine/index/cache_test.cpp). This PR: nightly TSan lane; differential triage records checked in + validated (tests/qa/differential/, scripts/qa/triage.ts) — universal-lsp vs codegraph 1.6.7: callers J 0.30, callees 0.83, impact 0.19, search 0.50; 4 'ours wrong' records -> #135, #136; ulsp init 8.0 s vs 38.4 s, RSS 268 vs 1311 MiB. SCIP ground truth: `bin/qa scip` (protobuf decoder + LSP client, scripts/qa/scip.ts) vs pinned scip-python 0.6.8 on fastapi, nightly, gated 1 pt under tests/corpus/scip/baseline.json — defs recall 16.6% / precision 92.6%, refs recall 26.4% / precision 56.4% (parameters 0%: #137)."
+    open: "SCIP ground truth covers only Python (fastapi) — add a pinned indexer per deep language; LLM judge for evals; 7 consecutive green nightlies (nightly red: #121, #123); 'ours wrong' #135, #136 open (cutover gate)"
+  - file: 23-perf-benchmarks.md
+    status: in_progress
+    percent: 80
+    note: in flight (cache/perf agent) — coordinator updates after
+    evidence: "#74, #96, #111: benches emit JSON, scripts/perf/gate.ts vs pinned baselines, perf.yml (ripgrep, django), binary-size guard in release.yml."
+    open: "perf.yml not a general PR gate (path-filtered); nightly dashboard; graph-lite targets (02-05)"
+  - file: 24-ci-release-packaging.md
+    status: in_progress
+    percent: 90
+    evidence: "#57, #68, #76, #78, #90, #104, #114, #118, #124: ulsp-ci toolchain image (images.yml), ccache saved on main only, merge_group + workflow_dispatch, fail-closed aggregator, pinned actionlint, scoped/sharded clang-tidy, 5 release targets (static musl linux x64/arm64, darwin arm64/x64, windows x64) + SHA256SUMS + CycloneDX SBOM + cosign + attestations, multi-arch GHCR image, graph-lite-v* tags, release-please changelogs, version-sync guard, nightly native release rehearsal. This PR: daily `CI minutes` job summary (scripts/ci-minutes.ts) — 11,060 billed minutes on 2026-12-08, clang-tidy + ASan the top two."
+    open: "PR CI p50 ~10 min over the last 16 green PR runs vs <= 3 min target (C++ build + tidy + ASan dominate); full TSan weekly folded into the nightly concurrency lane"
+  - file: 25-devex-agent-config.md
+    status: done
+    percent: 95
+    evidence: "#57: presets, shared ccache, clangd, doctor, build-times, bin/stop, `bin/dev golden`; scripts/format.ts resolves clang-format-18 first (resolveClangFormat, prereqs.test.ts); .env.example; .mcp.json dogfoods `ulsp serve --mcp --no-daemon`; hook-free .claude/. This PR: .devcontainer builds docker/ci.Dockerfile (pinned by release-parity.test.ts)."
+    open: "`bin/dev doctor --timings` budget table on a 4-core/8 GB box; `bin/dev profile|fuzz` shims (fuzz runs via the fuzz preset/nightly)"
+  - file: 26-dz-cutover.md
+    status: in_progress
+    percent: 30
+    evidence: "This repo's side: docs/engine/dz-cutover.md maps all 11 contract items to tests, pinned by scripts/dz-cutover.test.ts; new tests for #3 (cold workspace out of time is never success-shaped) and #8 (runner exits on parent death). Contract #3 changed under ADR 0015 (on-demand indexing) — dz must drop its marker gate on the MCP path."
+    open: "dz-side PR batch in ../developerz.ai (checklist in docs/engine/dz-cutover.md); shadow -> eval gate -> per-lane flip -> delete codegraph; before/after fleet metrics; gaps: MCP handshake time untested (#10), release immutability is a repo setting (#11); blocked on 22 gates (7 green nightlies, no open 'ours wrong')"
+evidence:
+  - "PRs #55-#130 merged 2026-12-07..08; releases ulsp 0.1.0, 0.2.0, 0.2.1 and graph-lite 0.2.0"
 notes: >
-  25 is at 5%: the .claude/settings.json format hook was removed during planning at
-  the user's request. Its root cause (scripts/format.ts:27 should probe clang-format-18)
-  is still open. 01 is at 90%: ADRs 0005–0014, spec pointers and doc staleness
-  landed on branch docs/adrs-0005-0014; the CLAUDE.md:7 status line and the
-  CLAUDE.md:218 cadence wording need the user's own edit (agents may not change
-  CLAUDE.md). Batch slices into at most 5 PRs/day (overview PR batches).
-  graph-lite slices 02–05 must not use the banned vocabulary
-  (scripts/lint/graph-lite-vocabulary.ts:49-69).
-last_updated: 2026-12-07
+  Rewritten 2026-12-08 against main 664c2a84 and the merged PRs. Slices marked
+  "in flight" (02-05, 12, 14, 16, 18, 20, 21, 23) have parallel agents working; their
+  rows record main as of this rewrite and the coordinator updates them after.
+  Human-only: CLAUDE.md:7 status line and the CLAUDE.md one-PR-per-slice wording
+  (agents may not edit CLAUDE.md); GitHub release immutability setting (26 #11);
+  dz-side cutover PRs live in ../developerz.ai. Batch slices into at most 5 PRs/day.
+  graph-lite slices must not use the banned vocabulary (scripts/lint/graph-lite-vocabulary.ts).
+last_updated: 2026-12-08

@@ -28,6 +28,10 @@ export const COMMANDS: Array<[string, string]> = [
     'evals [--dry-run] [--suite s] [--arm a] [--limit N] [--model m]',
     'agent evals: grep-baseline / codegraph / ulsp arms',
   ],
+  [
+    'scip <repo> [--refs N]',
+    'definition/reference accuracy vs a SCIP index; gated on tests/corpus/scip/baseline.json',
+  ],
   ['all [repo...]', 'smoke on each (default 3), mcp on the first, diff-codegraph on the last'],
 ];
 
@@ -47,6 +51,8 @@ async function dispatch(cmd: string, args: string[]): Promise<number> {
       return (await import('./sandbox.ts')).sandboxMain(args);
     case 'evals':
       return (await import('./evals/run.ts')).evalsMain(args);
+    case 'scip':
+      return (await import('./scip.ts')).scipMain(args);
     case 'all':
       return (await import('./all.ts')).allMain(args);
     default: {

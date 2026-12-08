@@ -23,6 +23,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [evals.md](evals.md)                           | claiming an agent wins tokens or calls with ulsp          |
 | [releasing.md](releasing.md)                   | cutting a release, or touching `docker/` or its workflows |
 | [distribution.md](distribution.md)             | install channels, `ulsp install`, `ulsp self-update`      |
+| [dz-cutover.md](dz-cutover.md)                 | changing anything developerz.ai relies on (dz contract)   |
 
 ## Shape
 

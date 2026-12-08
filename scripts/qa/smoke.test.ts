@@ -263,6 +263,15 @@ describe('corpus manifest', () => {
     expect(validateManifest(m).join()).toContain('nightly');
   });
 
+  it('a scip indexer pins an exact version', () => {
+    const m = base();
+    const row = m.repos[0] as CorpusRepo;
+    row.scip = { indexer: '@sourcegraph/scip-python@0.6.8', args: ['index'] };
+    expect(validateManifest(m)).toEqual([]);
+    row.scip = { indexer: '@sourcegraph/scip-python@latest', args: ['index'] };
+    expect(validateManifest(m).join()).toContain('exact version');
+  });
+
   it('builds the tarball URL and peels annotated tags', () => {
     expect(tarballUrl(base().repos[0] as CorpusRepo)).toBe(
       `https://codeload.github.com/o/x/tar.gz/${sha}`,

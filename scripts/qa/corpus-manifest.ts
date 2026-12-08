@@ -25,6 +25,8 @@ export interface CorpusRepo {
   languages: string[];
   /** Run by the nightly workflow. */
   nightly?: boolean;
+  /** The SCIP indexer `bin/qa scip` grounds accuracy on: an npm package@version and its args. */
+  scip?: { indexer: string; args: string[] };
 }
 
 export interface Manifest {
@@ -67,6 +69,12 @@ export function validateManifest(m: Manifest, pinning = false): string[] {
       errors.push(`${at}: subdir must be a relative path inside the repo`);
     }
     if (r.nightly && r.url === undefined) errors.push(`${at}: only fetched rows can run nightly`);
+    if (r.scip !== undefined) {
+      if (!/^@?[\w./-]+@\d+\.\d+\.\d+$/.test(r.scip.indexer ?? '')) {
+        errors.push(`${at}: scip.indexer must pin an exact version (package@X.Y.Z)`);
+      }
+      if (!Array.isArray(r.scip.args)) errors.push(`${at}: scip.args must be an array`);
+    }
   }
   return errors;
 }

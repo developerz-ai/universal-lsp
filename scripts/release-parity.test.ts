@@ -365,6 +365,13 @@ describe('Dockerfiles', () => {
     expect(dockerfile.match(/^ARG BUN_VERSION=(\S+)$/m)?.[1]).toBe(pinned);
   });
 
+  it('the devcontainer builds the toolchain image, not a toolchain of its own', async () => {
+    // One toolchain definition: a second one drifts from CI's clang-format major.
+    const dc = await Bun.file(`${REPO_ROOT}/.devcontainer/devcontainer.json`).json();
+    expect(dc.build).toEqual({ dockerfile: '../docker/ci.Dockerfile', context: '../docker' });
+    expect(dc.image).toBeUndefined();
+  });
+
   it('the release image is scratch and starts the MCP server in runner mode', async () => {
     const lines = (await Bun.file(`${REPO_ROOT}/docker/release.Dockerfile`).text()).split('\n');
     expect(lines).toContain('ENTRYPOINT ["/ulsp", "serve", "--mcp", "--no-daemon"]');

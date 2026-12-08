@@ -1,0 +1,127 @@
+/**
+ * A minimal LSP stdio client for QA: `Content-Length` framing, requests matched to
+ * responses by id, server-to-client requests answered with null. Owns the server
+ * process — `await using` kills it if a check throws.
+ */
+import type { Subprocess } from 'bun';
+
+import { QaError } from '../lib/stats.ts';
+
+interface Message {
+  id?: number | string;
+  method?: string;
+  result?: unknown;
+  error?: { code: number; message: string };
+}
+
+export class LspClient implements AsyncDisposable {
+  readonly proc: Subprocess<'pipe', 'pipe', 'pipe'>;
+  private nextId = 1;
+  private waiters = new Map<number, (m: Message) => void>();
+  private stderr = '';
+
+  constructor(argv: string[], cwd: string, env: Record<string, string>) {
+    this.proc = Bun.spawn(argv, {
+      cwd,
+      env: { ...process.env, ...env },
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    void this.pump();
+    void new Response(this.proc.stderr).text().then((t) => {
+      this.stderr = t;
+    });
+  }
+
+  private async pump(): Promise<void> {
+    let buf = new Uint8Array(0);
+    const sep = new TextEncoder().encode('\r\n\r\n');
+    const find = (b: Uint8Array) => {
+      outer: for (let i = 0; i + sep.length <= b.length; i++) {
+        for (let j = 0; j < sep.length; j++) if (b[i + j] !== sep[j]) continue outer;
+        return i;
+      }
+      return -1;
+    };
+    for await (const chunk of this.proc.stdout) {
+      const next = new Uint8Array(buf.length + chunk.length);
+      next.set(buf);
+      next.set(chunk, buf.length);
+      buf = next;
+      for (;;) {
+        const end = find(buf);
+        if (end < 0) break;
+        const header = new TextDecoder().decode(buf.subarray(0, end));
+        const len = Number(/Content-Length:\s*(\d+)/i.exec(header)?.[1]);
+        if (!Number.isFinite(len)) throw new QaError(`LSP frame without Content-Length: ${header}`);
+        if (buf.length < end + 4 + len) break;
+        const body = new TextDecoder().decode(buf.subarray(end + 4, end + 4 + len));
+        buf = buf.slice(end + 4 + len);
+        this.accept(JSON.parse(body) as Message);
+      }
+    }
+  }
+
+  private accept(m: Message): void {
+    if (m.method !== undefined && m.id !== undefined) {
+      this.send({ jsonrpc: '2.0', id: m.id, result: null }); // workDoneProgress/create etc.
+      return;
+    }
+    if (typeof m.id !== 'number') return;
+    const w = this.waiters.get(m.id);
+    if (w) {
+      this.waiters.delete(m.id);
+      w(m);
+    }
+  }
+
+  private send(msg: object): void {
+    const body = new TextEncoder().encode(JSON.stringify(msg));
+    this.proc.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
+    this.proc.stdin.write(body);
+    this.proc.stdin.flush();
+  }
+
+  /** `params` undefined is omitted: JSON-RPC allows no `params`, not `null` (`shutdown`, `exit`). */
+  notify(method: string, params?: unknown): void {
+    this.send(
+      params === undefined ? { jsonrpc: '2.0', method } : { jsonrpc: '2.0', method, params },
+    );
+  }
+
+  /** The result, or a QaError naming the method on an error response or timeout. */
+  request(method: string, params?: unknown, timeoutMs = 60_000): Promise<unknown> {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.waiters.delete(id);
+        reject(new QaError(`LSP ${method} got no answer in ${timeoutMs} ms\n${this.stderr}`));
+      }, timeoutMs);
+      this.waiters.set(id, (m) => {
+        clearTimeout(timer);
+        if (m.error) reject(new QaError(`LSP ${method}: ${m.error.code} ${m.error.message}`));
+        else resolve(m.result);
+      });
+      this.send(
+        params === undefined
+          ? { jsonrpc: '2.0', id, method }
+          : { jsonrpc: '2.0', id, method, params },
+      );
+    });
+  }
+
+  async shutdown(): Promise<void> {
+    await this.request('shutdown');
+    this.notify('exit');
+    this.proc.stdin.end();
+    await this.proc.exited;
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    if (this.proc.exitCode === null && this.proc.signalCode === null) {
+      this.proc.kill('SIGKILL');
+      await this.proc.exited;
+    }
+  }
+}

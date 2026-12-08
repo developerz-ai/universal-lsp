@@ -94,6 +94,8 @@ Each layer has one home, cheapest first:
 | Corpus smoke (`bin/qa smoke`) on the manifest's `nightly` rows         | `nightly.yml`, release build                                   | nightly                                    |
 | Fuzz (`fuzz_jsonrpc`, `fuzz_extract`), 10 min per target               | `nightly.yml`                                                  | nightly; crashes become seeds              |
 | Soak (`bin/qa soak 10`)                                                | `nightly.yml`                                                  | nightly                                    |
+| TSan over the `concurrency`-labelled suites                            | `nightly.yml`, `tsan` preset (`bin/dev tsan <regex>` locally)  | nightly                                    |
+| SCIP ground truth (`bin/qa scip fastapi`), gated on its baseline       | `nightly.yml`, release build                                   | nightly                                    |
 | Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
 
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a

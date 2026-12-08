@@ -1,0 +1,250 @@
+import { describe, expect, it } from 'bun:test';
+
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { loadManifest } from './corpus-manifest.ts';
+import { REPO_ROOT } from './lib/paths.ts';
+import {
+  BASELINE,
+  type Baseline,
+  decodeScip,
+  gate,
+  groundTruth,
+  lspEncoding,
+  rebase,
+  type ScipDocument,
+  type ScipIndex,
+  score,
+  symbolKind,
+} from './scip.ts';
+
+/** A tiny protobuf writer: just the wire types the SCIP subset uses. */
+const varint = (n: number): number[] => {
+  const out: number[] = [];
+  let v = n >>> 0;
+  while (v >= 0x80) {
+    out.push((v & 0x7f) | 0x80);
+    v >>>= 7;
+  }
+  out.push(v);
+  return out;
+};
+const tag = (field: number, wire: number) => varint((field << 3) | wire);
+const bytes = (field: number, body: number[]) => [
+  ...tag(field, 2),
+  ...varint(body.length),
+  ...body,
+];
+const str = (field: number, s: string) => bytes(field, [...new TextEncoder().encode(s)]);
+const int = (field: number, n: number) => [...tag(field, 0), ...varint(n)];
+const packed = (field: number, ns: number[]) => bytes(field, ns.flatMap(varint));
+
+const occ = (range: number[], symbol: string, roles?: number) => [
+  ...packed(1, range),
+  ...str(2, symbol),
+  ...(roles === undefined ? [] : int(3, roles)),
+];
+const doc = (path: string, occs: number[][], extra: number[] = []) => [
+  ...str(1, path),
+  ...occs.flatMap((o) => bytes(2, o)),
+  ...extra,
+];
+const index = (docs: number[][], extra: number[] = []) =>
+  new Uint8Array([...extra, ...docs.flatMap((d) => bytes(2, d))]);
+
+const DEF = 'scip-python python fastapi 0.1 `fastapi.app`/App#';
+
+describe('decodeScip', () => {
+  it('reads documents, occurrences, 3- and 4-element ranges and roles', () => {
+    const idx = decodeScip(
+      index([doc('fastapi/app.py', [occ([4, 6, 9], DEF, 1), occ([10, 2, 12, 3], DEF)], int(6, 2))]),
+    );
+    expect(idx.documents).toHaveLength(1);
+    const d = idx.documents[0];
+    expect(d?.path).toBe('fastapi/app.py');
+    expect(d?.encoding).toBe('utf-16');
+    expect(d?.occurrences).toEqual([
+      { line: 4, character: 6, symbol: DEF, roles: 1 },
+      { line: 10, character: 2, symbol: DEF, roles: 0 },
+    ]);
+  });
+
+  it('reads the project root the document paths are relative to', () => {
+    const meta = bytes(1, [...int(1, 0), ...str(3, 'file:///tmp/x/fastapi')]);
+    expect(decodeScip(index([], meta)).projectRoot).toBe('file:///tmp/x/fastapi');
+  });
+
+  it('skips fields it does not know, of every wire type', () => {
+    const unknown = [
+      ...int(15, 7), // varint
+      ...tag(14, 1),
+      ...[1, 2, 3, 4, 5, 6, 7, 8], // fixed64
+      ...str(13, 'metadata'), // length-delimited
+      ...tag(12, 5),
+      ...[1, 2, 3, 4], // fixed32
+    ];
+    const idx = decodeScip(index([doc('a.py', [occ([0, 0, 1], DEF, 1)], unknown)], unknown));
+    expect(idx.documents[0]?.occurrences).toHaveLength(1);
+    expect(idx.documents[0]?.encoding).toBe('unspecified'); // field 6 absent
+  });
+
+  it('throws naming the offset on truncated input', () => {
+    const whole = index([doc('a.py', [occ([0, 0, 1], DEF, 1)])]);
+    expect(() => decodeScip(whole.slice(0, whole.length - 3))).toThrow(/offset \d+/);
+  });
+
+  it('refuses a malformed range', () => {
+    expect(() => decodeScip(index([doc('a.py', [occ([0, 1], DEF, 1)])]))).toThrow(/range/);
+  });
+});
+
+const sample: ScipIndex = {
+  documents: [
+    {
+      path: 'pkg/a.py',
+      encoding: 'utf-16',
+      occurrences: [
+        { line: 0, character: 6, symbol: 'py pkg `pkg.a`/A#', roles: 1 },
+        { line: 3, character: 4, symbol: 'py pkg `pkg.a`/f().', roles: 1 },
+        { line: 5, character: 4, symbol: 'local 0', roles: 1 },
+        { line: 6, character: 0, symbol: 'py pkg `pkg.a`/A#', roles: 0 },
+        { line: 7, character: 0, symbol: 'py stdlib `os`/path.', roles: 0 }, // external
+      ],
+    },
+    {
+      path: 'pkg/b.py',
+      encoding: 'utf-16',
+      occurrences: [{ line: 2, character: 9, symbol: 'py pkg `pkg.a`/f().', roles: 0 }],
+    },
+  ],
+};
+
+describe('lspEncoding', () => {
+  const d = (encoding: ScipDocument['encoding']): ScipDocument => ({
+    path: 'a.py',
+    encoding,
+    occurrences: [],
+  });
+  it('reads unspecified as UTF-16 and refuses a mix', () => {
+    expect(lspEncoding([d('unspecified'), d('utf-16')])).toBe('utf-16');
+    expect(lspEncoding([d('utf-8')])).toBe('utf-8');
+    expect(() => lspEncoding([d('utf-8'), d('unspecified')])).toThrow(/utf-8 \+ utf-16/);
+  });
+});
+
+describe('rebase', () => {
+  it('prefixes paths with the project root below the tree, and refuses one outside it', () => {
+    const root = mkdtempSync(join(tmpdir(), 'scip-rebase-'));
+    try {
+      mkdirSync(join(root, 'pkg'));
+      const idx = { ...sample, projectRoot: pathToFileURL(join(root, 'pkg')).href };
+      expect(rebase(idx, root).documents.map((d) => d.path)).toEqual([
+        'pkg/pkg/a.py',
+        'pkg/pkg/b.py',
+      ]);
+      expect(rebase(sample, root)).toBe(sample);
+      expect(() => rebase({ ...sample, projectRoot: pathToFileURL(tmpdir()).href }, root)).toThrow(
+        /outside/,
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('groundTruth', () => {
+  it('keeps in-repo global definitions and their references; drops locals and externals', () => {
+    const t = groundTruth(sample);
+    expect(t.definitions.map((d) => `${d.path}:${d.line}`)).toEqual(['pkg/a.py:0', 'pkg/a.py:3']);
+    expect(t.references.map((r) => `${r.path}:${r.line}:${r.character}->${r.def.line}`)).toEqual([
+      'pkg/a.py:6:0->0',
+      'pkg/b.py:2:9->3',
+    ]);
+  });
+});
+
+describe('symbolKind', () => {
+  it('reads the kind from the last SCIP descriptor', () => {
+    expect(symbolKind('py pkg `pkg.a`/A#')).toBe('type');
+    expect(symbolKind('py pkg `pkg.a`/f().')).toBe('function');
+    expect(symbolKind('py pkg `pkg.a`/A#m().')).toBe('function');
+    expect(symbolKind('py pkg `pkg.a`/f().(x)')).toBe('parameter');
+    expect(symbolKind('py pkg `pkg.a`/A#[T]')).toBe('type-parameter');
+    expect(symbolKind('py pkg `pkg.a`/A#x.')).toBe('term');
+    expect(symbolKind('py pkg `pkg.a`/')).toBe('namespace');
+  });
+});
+
+describe('score', () => {
+  const truth = groundTruth(sample);
+
+  it('measures definition recall/precision by path+line and reference accuracy', () => {
+    const s = score(truth, {
+      definitions: ['pkg/a.py:0', 'pkg/a.py:9'], // one right, one extra; f() missed
+      references: [
+        { path: 'pkg/a.py', line: 6, character: 0, answers: ['pkg/a.py:0'] }, // right
+        { path: 'pkg/b.py', line: 2, character: 9, answers: ['pkg/b.py:1'] }, // wrong
+      ],
+    });
+    expect(s.definitions).toEqual({
+      truth: 2,
+      answered: 2,
+      matched: 1,
+      recall: 0.5,
+      precision: 0.5,
+    });
+    expect(s.references).toEqual({
+      truth: 2,
+      answered: 2,
+      matched: 1,
+      recall: 0.5,
+      precision: 0.5,
+    });
+  });
+
+  it('counts an empty answer against recall only, and any matching location as right', () => {
+    const s = score(truth, {
+      definitions: [],
+      references: [
+        { path: 'pkg/a.py', line: 6, character: 0, answers: [] },
+        { path: 'pkg/b.py', line: 2, character: 9, answers: ['x.py:1', 'pkg/a.py:3'] },
+      ],
+    });
+    expect(s.references).toEqual({ truth: 2, answered: 1, matched: 1, recall: 0.5, precision: 1 });
+    expect(s.definitions.precision).toBe(0); // nothing answered: 0, not NaN
+  });
+});
+
+describe('gate', () => {
+  const at = (r: number, p: number) => ({
+    byKind: {},
+    definitionsByKind: {},
+    definitions: { truth: 1, answered: 1, matched: 1, recall: r, precision: p },
+    references: { truth: 1, answered: 1, matched: 1, recall: r, precision: p },
+  });
+
+  it('passes within one point of the baseline and fails past it, naming the metric', () => {
+    const base = { recall: 0.8, precision: 0.9 };
+    const baseline = { definitions: base, references: base };
+    expect(gate(at(0.795, 0.895), baseline)).toEqual([]);
+    const bad = gate(at(0.78, 0.9), baseline);
+    expect(bad).toHaveLength(2);
+    expect(bad[0]).toContain('definitions.recall');
+  });
+});
+
+describe('the checked-in baseline', () => {
+  it('has a complete row for exactly the manifest rows that pin a SCIP indexer', async () => {
+    const pinned = (await loadManifest()).repos.filter((r) => r.scip).map((r) => r.name);
+    const base = (await Bun.file(join(REPO_ROOT, BASELINE)).json()) as Record<string, unknown>;
+    expect(Object.keys(base).filter((k) => k !== 'comment')).toEqual(pinned);
+    for (const name of pinned) {
+      const b = base[name] as Baseline;
+      for (const part of ['definitions', 'references'] as const)
+        for (const m of ['recall', 'precision'] as const) expect(b[part][m]).toBeWithin(0, 1.0001);
+    }
+  });
+});

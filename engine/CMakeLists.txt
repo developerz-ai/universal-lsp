@@ -174,6 +174,7 @@ add_library(ulsp_index
     src/session/cache_writer.cpp
     src/session/demand.cpp
     src/session/federation.cpp
+    src/session/host_state.cpp
     src/session/memory_budget.cpp
     src/session/session.cpp
     src/session/workspace_host.cpp

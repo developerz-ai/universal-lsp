@@ -39,32 +39,6 @@ HostOptions checked(HostOptions options) {
 
 } // namespace
 
-std::string_view to_string(HostState state) noexcept {
-    switch (state) {
-    case HostState::cold:
-        return "cold";
-    case HostState::indexing:
-        return "indexing";
-    case HostState::warm:
-        return "warm";
-    case HostState::evicted:
-        return "evicted";
-    }
-    return "cold";
-}
-
-std::string_view to_string(CacheRole role) noexcept {
-    switch (role) {
-    case CacheRole::none:
-        return "none";
-    case CacheRole::writer:
-        return "writer";
-    case CacheRole::reader:
-        return "reader";
-    }
-    return "none";
-}
-
 /// Everything a loaded workspace holds; destroyed index first (it
 /// checkpoints through the pool), then the watch, the lock, the pool.
 struct WorkspaceHost::Loaded {

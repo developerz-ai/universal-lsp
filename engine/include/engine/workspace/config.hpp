@@ -26,19 +26,24 @@ using watch::DebounceConfig;
 
 class Config {
 public:
-    /// Built-in defaults only, patterns anchored at `root_prefix` (the workspace
-    /// root relative to the git root, trailing '/', "" when they coincide).
-    explicit Config(std::string root_prefix = {});
+    /// Built-in defaults, then what `gitattributes` (`.gitattributes` text)
+    /// marks linguist-vendored / linguist-generated; patterns anchored at
+    /// `root_prefix` (the workspace root relative to the git root, trailing
+    /// '/', "" when they coincide).
+    explicit Config(std::string root_prefix = {}, std::string_view gitattributes = {});
 
-    /// Reads `ulsp.toml` or `.ulsp/config.toml` under `workspace_root`;
-    /// defaults when neither exists; `ConfigError` when both do.
+    /// Reads `ulsp.toml` or `.ulsp/config.toml` and `.gitattributes` under
+    /// `workspace_root`; defaults when none exists; `ConfigError` when both
+    /// config files do.
     static Config load(const std::filesystem::path& workspace_root, std::string root_prefix);
 
     /// `source` names the text in errors.
-    static Config parse(std::string_view toml, std::string_view source, std::string root_prefix);
+    static Config parse(std::string_view toml, std::string_view source, std::string root_prefix,
+                        std::string_view gitattributes = {});
 
-    /// Built-in defaults then `[index] exclude`, gitignore semantics (last
-    /// match wins, `!` re-includes). nullopt: no opinion — git's rules decide.
+    /// Built-in defaults, then `.gitattributes` vendored/generated, then
+    /// `[index] exclude`; gitignore semantics (last match wins, `!`
+    /// re-includes). nullopt: no opinion — git's rules decide.
     std::optional<bool> excluded(std::string_view path, bool is_dir) const {
         return excludes_.match(path, is_dir);
     }

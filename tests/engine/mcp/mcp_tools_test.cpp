@@ -63,6 +63,25 @@ TEST_F(EngineMcpTools, RelationsCallees) {
            R"({"handle":"main","direction":"callees","depth":1})");
 }
 
+TEST_F(EngineMcpTools, CallersAreCallEdgesNotTypeUsers) {
+    // parseConfig and defaults name the Config interface; neither calls it.
+    const auto r = call("relations", R"({"handle":"Config","direction":"callers"})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("summary: 0 callers"), std::string::npos) << r.text;
+    const auto sym = call("symbol", R"({"handle":"Config","include_code":false})");
+    EXPECT_NE(sym.text.find("callers: 0, callees: 0, other relations: "), std::string::npos)
+        << sym.text;
+}
+
+TEST_F(EngineMcpTools, PathRefusesUncertainEdgesUnlessAllowed) {
+    const auto r = call("path", R"({"from":"restart","to":"defaults","allow_heuristic":true})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("summary: 3 hops from restart to defaults\n"), std::string::npos)
+        << r.text;
+    const auto bad = call("path", R"({"from":"restart","to":"defaults","allow_heuristic":"yes"})");
+    EXPECT_TRUE(bad.is_error) << bad.text;
+}
+
 TEST_F(EngineMcpTools, RelationsImporters) {
     golden("tools/relations_importers.txt", "relations",
            R"({"handle":"parseConfig","direction":"importers"})");
@@ -115,6 +134,7 @@ TEST_F(EngineMcpTools, StatusReportsTheIndex) {
     const auto r = call("status");
     EXPECT_FALSE(r.is_error) << r.text;
     EXPECT_NE(r.text.find("files_done: 10\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("  failed: 0\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("  python: "), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("index: epoch "), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("watch: injected"), std::string::npos) << r.text;

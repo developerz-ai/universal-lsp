@@ -65,6 +65,8 @@ struct IndexOptions {
     /// process writes (ADR 0015: one writer per cache directory).
     bool write_cache = true;
     cache::FaultHook checkpoint_fault;
+    /// Test seam: makes chosen files' extraction fail (see run_extract_jobs).
+    ExtractFault extract_fault;
 };
 
 struct LoadReport {
@@ -92,6 +94,8 @@ struct SettleReport {
     std::size_t changed = 0;
     std::uint64_t parsed = 0;
     std::uint64_t reused = 0;
+    /// Files whose extraction failed: indexed as file nodes with a reason.
+    std::uint64_t failed = 0;
     ApplyStats apply;
 };
 

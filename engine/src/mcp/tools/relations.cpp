@@ -19,7 +19,10 @@ struct Reached {
 };
 
 bool wanted(std::string_view direction, EdgeKind kind) {
-    if (direction == "callers" || direction == "callees" || direction == "tests") {
+    if (direction == "callers" || direction == "callees") {
+        return analysis::graph::is_call(kind); // a trait implemented or a type named is no call
+    }
+    if (direction == "tests") {
         return detail::dependency(kind) && kind != EdgeKind::imports && kind != EdgeKind::exports;
     }
     if (direction == "implementations") {

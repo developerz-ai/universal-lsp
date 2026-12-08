@@ -31,9 +31,11 @@ using std::chrono::nanoseconds;
 
 constexpr std::string_view stamp_magic = "ulsp-last-used 1";
 
+#if !defined(_WIN32)
 std::string os_error(int code) {
     return std::system_category().message(code);
 }
+#endif
 
 /// "key value" → value, when the line starts with `key `.
 std::optional<std::string_view> field(std::string_view line, std::string_view key) {

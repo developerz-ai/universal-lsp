@@ -4,6 +4,7 @@
 // Not a ctest: timing in a debug or sanitizer build means nothing.
 //
 //   ulsp init <root> && engine_mcp_bench <root> [samples]
+#include "analysis/parse/language_registry.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/mcp/code_tools.hpp"
@@ -64,17 +65,22 @@ int main(int argc, char** argv) {
     }
     const std::size_t samples = args.size() > 2 ? std::stoul(args[2]) : 200;
     const ulsp::core::SystemClock clock;
-    mcp::CodeToolsOptions options;
-    options.host.root = args[1];
+    ulsp::session::RegistryOptions options;
+    options.host.registry = &ulsp::analysis::parse::LanguageRegistry::builtin();
+    options.host.clock = &clock;
     options.host.cache_env = ulsp::cache::cache_env_from_environment();
     options.host.watcher = [](const std::filesystem::path&) {
         return std::make_unique<ulsp::watch::NullWatcher>();
     };
-    auto host_options = options.host;
-    host_options.clock = &clock;
-    mcp::IndexHost probe(std::move(host_options));
-    const auto snap = probe.snapshot(std::chrono::minutes{2});
-    const auto registry = mcp::code_tools(clock, std::move(options));
+    ulsp::session::WorkspaceRegistry workspaces(std::move(options));
+    const ulsp::session::ProcessInfo process{"runner", 0, clock.now(), &clock};
+    ulsp::session::Session session(workspaces, args[1], process);
+    const auto snap = session.workspace("").settle({}, std::chrono::minutes{2}).snapshot;
+    if (!snap) {
+        std::cerr << "the index for " << args[1] << " did not load within 2 minutes\n";
+        return 1;
+    }
+    const auto registry = mcp::code_tools(session, clock);
 
     // Symbols that have dependents, spread evenly over the table.
     std::vector<ulsp::indexer::Row> rows;
@@ -96,8 +102,6 @@ int main(int argc, char** argv) {
     Tool relations{registry.find("relations"), {}, 0};
     Tool impact{registry.find("impact"), {}, 0};
     Tool explore{registry.find("explore"), {}, 0};
-    Tool warm{registry.find("status"), {}, 0};
-    call(warm, "{}"); // waits for the server's own index to load
     for (std::size_t i = 0, n = 0; i < rows.size() && n < samples; i += stride, ++n) {
         const auto handle = ulsp::indexer::symbol_handle(*snap, rows[i]);
         const std::string name(snap->symbols().name(rows[i]));

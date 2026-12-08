@@ -10,14 +10,8 @@ namespace ulsp::lsp::detail {
 namespace fs = std::filesystem;
 
 indexer::SnapshotPtr Folder::snapshot() const {
-    if (!host) {
-        return nullptr;
-    }
-    try {
-        return host->snapshot(std::chrono::milliseconds{0});
-    } catch (const mcp::IndexUnavailable&) {
-        return nullptr; // loading, or unusable: answer from the open documents
-    }
+    // Null while loading, or unusable: answer from the open documents.
+    return host != nullptr ? host->latest() : nullptr;
 }
 
 void Folders::add(const WorkspaceFolder& folder) {
@@ -29,12 +23,11 @@ void Folders::add(const WorkspaceFolder& folder) {
         entry->problem = "workspace folder " + folder.uri + " is not a local directory";
     } else {
         entry->root = fs::canonical(*path);
-        mcp::IndexHostOptions options = template_;
-        options.root = entry->root;
         try {
-            entry->host = std::make_unique<mcp::IndexHost>(std::move(options));
+            entry->host = &workspaces_.workspace(entry->root.string());
+            entry->host->load();
         } catch (const core::ConfigError& e) {
-            entry->problem = e.what(); // an unusable cache directory: reported by ulsp/status
+            entry->problem = e.what(); // reported by ulsp/status
         }
     }
     const std::scoped_lock lock(mutex_);
@@ -43,19 +36,10 @@ void Folders::add(const WorkspaceFolder& folder) {
 }
 
 void Folders::remove(std::string_view uri) {
-    std::vector<FolderPtr> removed;
-    {
-        const std::scoped_lock lock(mutex_);
-        for (auto it = folders_.begin(); it != folders_.end();) {
-            if ((*it)->uri == uri) {
-                removed.push_back(std::move(*it));
-                it = folders_.erase(it);
-            } else {
-                ++it;
-            }
-        }
-    }
-    // `removed` stops its hosts here, outside the lock (a host joins its owner).
+    // The session keeps its lease on the host: another client may share it,
+    // and an unused one is evicted after the grace period.
+    const std::scoped_lock lock(mutex_);
+    std::erase_if(folders_, [&](const FolderPtr& f) { return f->uri == uri; });
 }
 
 std::optional<Folders::Hit> Folders::locate(const fs::path& path) const {

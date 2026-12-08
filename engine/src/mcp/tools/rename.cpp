@@ -6,6 +6,7 @@
 // never silently rename what cannot be proven).
 #include "engine/index/reference_sites.hpp"
 #include "engine/mcp/code_tools.hpp"
+#include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 #include "mcp/tools/write_plan.hpp"
 
@@ -35,7 +36,7 @@ bool identifier(std::string_view s) {
 
 using Site = indexer::ReferenceSite;
 
-render::Frame rename(const ToolEnv& env, const ToolContext& ctx, const RenameParams& p) {
+render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
     const auto row = detail::one_symbol(snap, p.spec, "rename", f, true);
@@ -92,9 +93,10 @@ render::Frame rename(const ToolEnv& env, const ToolContext& ctx, const RenamePar
             detail::json_args({{"handle", render::quote(indexer::symbol_handle(snap, *row))},
                                {"new_name", render::quote(p.new_name)},
                                {"include_candidates", "true"}}));
-        if (ctx.audit) {
-            ctx.audit("tool=rename target=" + target + " apply=" + (p.apply ? "true" : "false") +
-                      " result=refused_candidates candidates=" + std::to_string(candidates.size()));
+        if (env.host != nullptr) {
+            env.host->audit(
+                "tool=rename target=" + target + " apply=" + (p.apply ? "true" : "false") +
+                " result=refused_candidates candidates=" + std::to_string(candidates.size()));
         }
         return f;
     }
@@ -128,7 +130,7 @@ render::Frame rename(const ToolEnv& env, const ToolContext& ctx, const RenamePar
                            {"new_name", render::quote(p.new_name)},
                            {"include_candidates", p.include_candidates ? "true" : "false"},
                            {"apply", "true"}});
-    return detail::commit(env, ctx, request);
+    return detail::commit(env, request);
 }
 
 } // namespace
@@ -161,7 +163,7 @@ ToolSpec rename_tool(const ToolContext& ctx) {
                     p.new_name = args.require_string("new_name", 256);
                     p.include_candidates = args.boolean("include_candidates", false);
                     p.apply = args.boolean("apply", false);
-                    return rename(env, ctx, p);
+                    return rename(env, p);
                 });
             },
         .meta = {},

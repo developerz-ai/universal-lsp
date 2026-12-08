@@ -33,7 +33,7 @@ struct WriteRequest {
 /// `frame` refused) when it drifted or vanished.
 std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file, render::Frame& frame);
 
-render::Frame commit(const ToolEnv& env, const ToolContext& ctx, const WriteRequest& request);
+render::Frame commit(const ToolEnv& env, const WriteRequest& request);
 
 } // namespace ulsp::mcp::detail
 

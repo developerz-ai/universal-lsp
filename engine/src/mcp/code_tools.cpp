@@ -1,15 +1,15 @@
 #include "engine/mcp/code_tools.hpp"
 
-#include "engine/index/index_stats.hpp"
-#include "engine/mcp/tools.hpp"
+#include "engine/session/workspace_host.hpp"
 
-#include <fstream>
-#include <system_error>
+#include <string_view>
+#include <utility>
 
 namespace ulsp::mcp {
 namespace {
 
-namespace fs = std::filesystem;
+/// How long a caller is told to wait for a workspace that is still loading.
+constexpr std::chrono::seconds loading_retry{2};
 
 render::Frame error_frame(const core::Error& e, std::optional<std::chrono::seconds> retry) {
     render::Frame f;
@@ -25,58 +25,122 @@ render::Frame error_frame(const core::Error& e, std::optional<std::chrono::secon
     return f;
 }
 
-/// `projectPath` (dz contract #1) may only name the workspace this server serves.
-void check_project(const rpc::JsonValue& arguments, const fs::path& root) {
+/// `projectPath` (dz contract #1): "" when absent, so the session's root answers.
+std::string project_path(const rpc::JsonValue& arguments) {
     if (!arguments.present() || !arguments.is_object()) {
-        return;
+        return {};
     }
     const auto p = arguments.field("projectPath");
     if (!p.present() || p.is_null()) {
-        return;
+        return {};
     }
     if (!p.is_string()) {
-        throw BadArgument("call", "'projectPath' must be a string", "pass the workspace path");
+        throw BadArgument("call", "'projectPath' must be a string",
+                          "pass the repository path, absolute or relative to the working "
+                          "directory");
     }
-    std::error_code ec;
-    const fs::path want = fs::weakly_canonical(fs::path(p.as_string()), ec);
-    const auto rel = want.lexically_relative(root);
-    if (ec || rel.empty() || *rel.begin() == "..") {
-        throw BadArgument("call",
-                          "projectPath '" + std::string(p.as_string()) +
-                              "' is outside the workspace this server serves (" + root.string() +
-                              ")",
-                          "omit projectPath, or start a server in that project");
+    return std::string(p.as_string());
+}
+
+/// A string or the strings of an array; anything else is left to ToolArgs to reject.
+void strings_of(const rpc::JsonValue& value, std::vector<std::string>& out) {
+    if (!value.present()) {
+        return;
+    }
+    if (value.is_string()) {
+        out.emplace_back(value.as_string());
+        return;
+    }
+    if (value.is_array()) {
+        for (const auto& item : value.elements()) {
+            if (item.is_string()) {
+                out.emplace_back(item.as_string());
+            }
+        }
     }
 }
 
-#if defined(__linux__)
-std::string rss() {
-    std::ifstream status("/proc/self/status");
-    std::string line;
-    while (std::getline(status, line)) {
-        if (line.starts_with("VmRSS:")) {
-            return line.substr(6).erase(0, line.substr(6).find_first_not_of(" \t"));
-        }
+/// What a call names, for demand indexing on a workspace not fully indexed
+/// yet (ADR 0015): the symbols and words it asks about, the files it names.
+session::Demand demand_of(const rpc::JsonValue& arguments) {
+    session::Demand demand;
+    if (!arguments.present() || !arguments.is_object()) {
+        return demand;
     }
-    return "unknown";
+    std::vector<std::string> words;
+    for (const std::string_view key :
+         {"query", "handle", "name", "handles", "from", "to", "focus", "pattern", "diff"}) {
+        strings_of(arguments.field(key), words);
+    }
+    for (const auto& word : words) {
+        demand.query += (demand.query.empty() ? "" : " ") + word;
+    }
+    for (const std::string_view key : {"file", "paths", "files_ranges"}) {
+        strings_of(arguments.field(key), demand.paths);
+    }
+    return demand;
 }
-#else
-std::string rss() {
-    return "unknown";
+
+/// What `host` answers `demand` from, or IndexUnavailable while it loads.
+session::Answerable prepared(session::WorkspaceHost& host, const session::Demand& demand,
+                             const std::stop_token& stop, std::chrono::milliseconds wait) {
+    session::Answerable answer = host.prepare(demand, stop, wait);
+    if (!answer.snapshot) {
+        throw IndexUnavailable("the workspace " + host.root().string() + " is still loading",
+                               "retry the call shortly", loading_retry);
+    }
+    return answer;
 }
-#endif
+
+/// An answer from a snapshot the deadline cut short of what the call needed
+/// is partial, never success-shaped (dz contract #3): `not_found` may only be
+/// "not indexed yet".
+void mark_cut_short(render::Frame& frame) {
+    if (frame.status != "ok" && frame.status != "not_found") {
+        return;
+    }
+    frame.status = "partial";
+    frame.retry_after_s = 1;
+    frame.summary += " (indexing the files this call needs is still running)";
+    frame.next.insert(frame.next.begin(), "settle {}");
+}
+
+ToolSpec status_tool(const ToolContext& ctx) {
+    return ToolSpec{
+        .name = "status",
+        .description =
+            "Engine state: version, uptime, mode, and every workspace this process serves "
+            "(root, cold/indexing/warm/evicted, cache role, files done and pending, memory, "
+            "sessions, last use), with index epoch, symbols and files per language for each "
+            "loaded one. Workspaces load on the first call naming them.",
+        .input_schema = R"j({"type":"object","properties":{},"additionalProperties":false})j",
+        .read_only = true,
+        .destructive = false,
+        .handler =
+            [ctx](const rpc::JsonValue& /*arguments*/, rpc::RequestContext& /*request*/) {
+                const session::Session& s = *ctx.workspaces;
+                return ToolResult{session::render_status(s.registry(), s.process()), false};
+            },
+        .meta = {},
+    };
+}
 
 } // namespace
 
 ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
                     const std::function<render::Frame(const ToolEnv&)>& answer) {
     try {
-        check_project(request.params().field("arguments"), ctx.host->root());
+        const auto arguments = request.params().field("arguments");
+        session::WorkspaceHost& host = ctx.workspaces->workspace(project_path(arguments));
         // The deadline starts before the wait for an index: the whole answer fits in it.
         const Deadline deadline(*ctx.clock, ctx.deadline, request.stop());
-        const auto snap = ctx.host->snapshot(ctx.deadline);
-        const ToolEnv env{snap, ctx.host->root(), deadline, ctx.session.get()};
+        const auto ready = prepared(host, demand_of(arguments), request.stop(), ctx.deadline);
+        const auto& snap = ready.snapshot;
+        const ToolEnv env{snap, host.root(), deadline, ctx.session.get(), &host};
         render::Frame frame = answer(env);
+        if (ready.timed_out) {
+            mark_cut_short(frame);
+        }
         if (frame.freshness.empty()) {
             frame.freshness = render::freshness(snap->status());
         }
@@ -90,67 +154,38 @@ ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
     }
 }
 
-std::string index_status(IndexHost& host) {
-    constexpr std::chrono::seconds patience{2};
-    indexer::SnapshotPtr snap;
-    try {
-        snap = host.snapshot(patience);
-    } catch (const IndexUnavailable& e) {
-        if (!e.retry_after()) {
-            throw; // missing or unusable: isError with the fix
+void federate(const ToolContext& ctx, rpc::RequestContext& request, const ToolEnv& own,
+              render::Frame& frame, const std::function<render::Frame(const ToolEnv&)>& answer) {
+    const session::Demand demand = demand_of(request.params().field("arguments"));
+    std::size_t asked = 0;
+    for (const auto& host : ctx.workspaces->registry().hosts()) {
+        if (host.get() == own.host || !host->loaded()) {
+            continue;
         }
-        return "root: " + host.root().string() + "\nindex: loading\nnext: status {} in " +
-               std::to_string(e.retry_after()->count()) + "s\n";
+        ++asked;
+        const session::Answerable other = host->prepare(demand, request.stop(), ctx.deadline);
+        frame.body += "\n## workspace " + host->root().string() + "\n";
+        if (!other.snapshot) {
+            frame.body += "(still loading)\n";
+            continue;
+        }
+        const ToolEnv env{other.snapshot, host->root(), own.deadline, nullptr, host.get()};
+        const render::Frame part = answer(env);
+        frame.body += "index: " + render::freshness(other.snapshot->status()) + "\n" +
+                      (part.body.empty() ? part.summary + "\n" : part.body);
     }
-    const auto& st = snap->status();
-    const auto stats = indexer::index_stats(*snap);
-    std::string out =
-        "root: " + host.root().string() + "\ncache_dir: " + host.cache_dir().string() +
-        "\nindex: " + render::freshness(st) + "\nfiles: " + std::to_string(stats.files) +
-        "\nsymbols: " + std::to_string(stats.symbols) + "\nedges: " + std::to_string(stats.edges) +
-        "\nworkspace_files: " + std::to_string(st.workspace_files) +
-        "\nparse_errors: " + std::to_string(stats.parse_errors) +
-        "\nunparsed: " + std::to_string(stats.unparsed) +
-        "\nfailed: " + std::to_string(stats.failed) + "\n";
-    out += "languages:\n";
-    for (const auto& [name, l] : stats.languages) {
-        out += "  " + name + ": " + std::to_string(l.files) + " files, " +
-               std::to_string(l.symbols) + " symbols, " + std::to_string(l.parse_errors) +
-               " with parse errors, " + std::to_string(l.unparsed) + " not parsed, " +
-               std::to_string(l.failed) + " failed\n";
+    if (asked == 0) {
+        frame.body += "\nfederated: no other workspace is loaded in this process\n";
     }
-    constexpr std::size_t listed = 10;
-    if (!stats.failures.empty()) {
-        out += "failed:\n";
-        for (std::size_t i = 0; i < stats.failures.size() && i < listed; ++i) {
-            out += "  " + stats.failures[i].path + ": " + stats.failures[i].reason + "\n";
-        }
-        if (stats.failures.size() > listed) {
-            out += "  +" + std::to_string(stats.failures.size() - listed) + " more\n";
-        }
-    }
-    if (!st.pending.empty()) {
-        out += "pending:\n";
-        for (std::size_t i = 0; i < st.pending.size() && i < listed; ++i) {
-            out += "  " + st.pending[i] + "\n";
-        }
-        if (st.pending.size() > listed) {
-            out += "  +" + std::to_string(st.pending.size() - listed) + " more\n";
-        }
-    }
-    out += "watch: " + host.watch_kind() + "\nrss: " + rss() + "\n";
-    out += st.pending.empty() ? "" : "next: settle {}\n";
-    return out;
 }
 
-ToolRegistry code_tools(const core::Clock& clock, CodeToolsOptions options) {
-    options.host.clock = &clock;
+ToolRegistry code_tools(session::Session& workspaces, const core::Clock& clock,
+                        CodeToolsOptions options) {
     ToolContext ctx;
-    ctx.host = std::make_shared<IndexHost>(std::move(options.host));
+    ctx.workspaces = &workspaces;
     ctx.session = std::make_shared<SessionState>();
     ctx.clock = &clock;
     ctx.deadline = options.deadline;
-    ctx.audit = [host = ctx.host](const std::string& line) { host->audit(line); };
 
     ToolRegistry tools;
     tools.add(explore_tool(ctx));
@@ -161,7 +196,7 @@ ToolRegistry code_tools(const core::Clock& clock, CodeToolsOptions options) {
     tools.add(path_tool(ctx));
     tools.add(map_tool(ctx));
     tools.add(structural_search_tool(ctx));
-    tools.add(status_tool(clock, [host = ctx.host] { return index_status(*host); }));
+    tools.add(status_tool(ctx));
     tools.add(settle_tool(ctx));
     tools.add(edit_symbol_tool(ctx));
     tools.add(rename_tool(ctx));

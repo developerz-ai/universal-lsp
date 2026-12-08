@@ -1,12 +1,14 @@
 // The MCP code tools end to end, in-process: the polyglot fixture copied to a
 // scratch repo, indexed with `ulsp init` into a scratch cache, served by a
-// real McpServer over the rpc harness. The watcher is a NullWatcher (the
-// kernel is the outside); everything else runs for real.
+// real McpServer over the rpc harness from a real session and workspace
+// registry (what the daemon and runner mode serve). The watcher is scripted
+// (the kernel is the outside); everything else runs for real.
 #ifndef ULSP_TESTS_ENGINE_MCP_MCP_FIXTURE_HPP
 #define ULSP_TESTS_ENGINE_MCP_MCP_FIXTURE_HPP
 
 #include "../cli/cli_fixture.hpp"
 #include "../rpc/harness.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/watch/null_watcher.hpp"
 
@@ -49,21 +51,30 @@ struct ToolCall {
 
 class McpFixture : public CliFixture {
 protected:
-    /// Indexes the repo (unless `index` is false) and starts a server over it.
+    /// Indexes the repo and loads it into the session's workspace, as an
+    /// earlier call would have (unless `index` is false: a cold repository the
+    /// first call indexes on demand), then starts a server over the session.
+    /// Loaded first so a test's own out-of-editor write lands after the load.
     void start(bool index = true, std::chrono::milliseconds deadline = mcp::default_deadline) {
         if (index) {
             const auto r = run({"init", "--no-marker"});
             ASSERT_EQ(r.exit, cli::Exit::ok) << r.err;
         }
-        mcp::CodeToolsOptions options;
-        options.host.root = repo();
+        session::RegistryOptions options;
+        options.host.registry = &analysis::parse::LanguageRegistry::builtin();
+        options.host.clock = &harness_.clock;
         options.host.cache_env = cache_env();
         options.host.threads = 2;
-        options.deadline = deadline;
         options.host.watcher = [queue = events_](const fs::path&) {
             return std::make_unique<ScriptedWatcher>(queue);
         };
-        server_.emplace(harness_.dispatcher, mcp::code_tools(harness_.clock, std::move(options)));
+        registry_.emplace(std::move(options));
+        session_.emplace(*registry_, repo(), process_);
+        if (index) {
+            warm();
+        }
+        server_.emplace(harness_.dispatcher, mcp::code_tools(*session_, harness_.clock,
+                                                             mcp::CodeToolsOptions{deadline}));
         harness_.send(R"({"jsonrpc":"2.0","id":0,"method":"initialize","params":{)"
                       R"("protocolVersion":"2025-06-18","capabilities":{}}})");
         harness_.send(R"({"jsonrpc":"2.0","method":"notifications/initialized"})");
@@ -71,7 +82,17 @@ protected:
         sent_ = 1;
     }
 
-    ~McpFixture() override { server_.reset(); }
+    ~McpFixture() override {
+        server_.reset();
+        session_.reset();
+        registry_.reset();
+    }
+
+    /// Loads the session's workspace and integrates everything on disk.
+    void warm() {
+        const auto settled = session_->workspace("").settle({}, std::chrono::minutes{1});
+        ASSERT_FALSE(settled.timed_out);
+    }
 
     McpFixture() = default;
     McpFixture(const McpFixture&) = delete;
@@ -112,6 +133,9 @@ protected:
 
     std::shared_ptr<EventQueue> events_ = std::make_shared<EventQueue>();
     Harness harness_{rpc::Protocol::mcp};
+    session::ProcessInfo process_{"runner", 0, harness_.clock.now(), &harness_.clock};
+    std::optional<session::WorkspaceRegistry> registry_;
+    std::optional<session::Session> session_;
     std::optional<mcp::McpServer> server_;
     std::size_t sent_ = 0;
 };

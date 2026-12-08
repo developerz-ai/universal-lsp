@@ -2,6 +2,8 @@
 // which parts it keeps from the previous checkpoint (facts segments, an
 // unchanged graph file). See docs/engine/cache.md.
 #include "analysis/search/symbol_search.hpp"
+#include "engine/cache/resolve_codec.hpp"
+#include "engine/core/heap.hpp"
 #include "engine/index/workspace_index.hpp"
 #include "engine/version.h"
 
@@ -10,7 +12,7 @@
 namespace ulsp::indexer {
 
 std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
-    if (!options_.cache_dir || !dirty_) {
+    if (!options_.cache_dir || !options_.write_cache || !dirty_) {
         return std::nullopt;
     }
     load_answers(); // a base-started index writes its own copy of the records
@@ -26,6 +28,7 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     }
     state.files = ws_ ? ws_->files().stored() : seed_.stored();
     state.segments = segments_;
+    state.packs = packs_;
     state.meta.graph_file = graph_file_;
     // The read model and the graph are taken on the committer: nothing
     // applies while this thread writes, so the graph cannot change under the
@@ -37,7 +40,13 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
         if (state.model->garbage() > compact_on_save) {
             state.model = std::make_shared<const ReadModel>(state.model->compacted());
         }
-        state.resolutions = live_.resolutions();
+        // Not live: the resolutions are still the loaded checkpoint's own.
+        state.keep_resolutions = !live_.live() && cache::stores_resolutions(packs_);
+        if (!state.keep_resolutions) {
+            cache::ResolutionEncoder encoder;
+            live_.for_each_resolution([&](const PersistedResolution& p) { encoder.add(p); });
+            state.resolutions = encoder.finish();
+        }
         if (live_.live()) {
             graph = live_.graph_dirty() || graph_file_.empty() ? live_.graph() : nullptr;
         } else if (graph_file_.empty()) {
@@ -47,7 +56,9 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
     });
     // The search index persists with the view, so a warm `search` never
     // rebuilds it; built on the pool while the rest is encoded and written.
-    if (!state.model->saved_search.empty()) {
+    if (!state.model->saved_search.empty() && cache::stores_search(packs_)) {
+        state.keep_search = true; // the model is the one this cache's search was saved for
+    } else if (!state.model->saved_search.empty()) {
         state.search = std::string(state.model->saved_search);
     } else {
         std::string search;
@@ -66,11 +77,13 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
         on_committer([&] { live_.graph_saved(); });
     }
     segments_ = written.segments;
+    packs_ = written.packs;
     graph_file_ = written.graph_file;
     last_written_ = written;
     sequence_ = written.sequence;
     dirty_ = false;
     last_checkpoint_ = options_.clock->now();
+    core::release_free_heap(); // the encoded sections were a transient
     return written.bytes;
 }
 

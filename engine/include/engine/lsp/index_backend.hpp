@@ -16,14 +16,11 @@
 #ifndef ULSP_ENGINE_LSP_INDEX_BACKEND_HPP
 #define ULSP_ENGINE_LSP_INDEX_BACKEND_HPP
 
-#include "engine/cache/location.hpp"
 #include "engine/core/clock.hpp"
 #include "engine/lsp/server.hpp"
-#include "engine/watch/watcher.hpp"
+#include "engine/session/session.hpp"
 
 #include <chrono>
-#include <cstddef>
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <stop_token>
@@ -33,11 +30,9 @@ namespace ulsp::lsp {
 
 struct IndexBackendOptions {
     const core::Clock* clock = nullptr;
-    cache::CacheEnv cache_env;
-    /// Null: the platform's native watcher.
-    std::function<std::unique_ptr<watch::Watcher>(const std::filesystem::path&)> watcher;
-    /// Index extraction workers per folder; 0: core::default_thread_count().
-    std::size_t index_threads = 0;
+    /// The connection's workspaces: each workspace folder is leased here, so
+    /// an editor and an agent naming the same root share one index (ADR 0015).
+    session::Session* workspaces = nullptr;
     /// Quiet time after a document's last change before its syntax
     /// diagnostics are published.
     std::chrono::milliseconds diagnostics_delay{150};
@@ -46,7 +41,7 @@ struct IndexBackendOptions {
     std::function<void(std::string_view method, const std::stop_token& stop)> on_request;
 };
 
-/// Throws `InvariantError` without a clock.
+/// Throws `InvariantError` without a clock or workspaces.
 std::unique_ptr<Backend> make_index_backend(IndexBackendOptions options);
 
 } // namespace ulsp::lsp

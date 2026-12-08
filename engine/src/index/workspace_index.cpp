@@ -1,5 +1,6 @@
 #include "engine/index/workspace_index.hpp"
 
+#include "engine/core/heap.hpp"
 #include "engine/watch/null_watcher.hpp"
 
 #include <future>
@@ -244,6 +245,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
     }
     if (load_.source == LoadReport::Source::own) {
         segments_ = loaded.state.segments;
+        packs_ = loaded.state.packs;
         graph_file_ = loaded.state.meta.graph_file;
     }
     LiveIndex live(root_.string());
@@ -278,6 +280,7 @@ std::future<void> WorkspaceIndex::prepare_live() {
             // The next apply retries going live and reports the failure there.
             log(core::LogLevel::warn, std::string("preparing the committer failed: ") + e.what());
         }
+        core::release_free_heap(); // the decoded resolutions were a transient
         done->set_value();
     });
     return ready;
@@ -332,12 +335,26 @@ void WorkspaceIndex::pump(std::chrono::milliseconds max_wait) {
     }
 }
 
+SettleReport WorkspaceIndex::integrate_first(const std::set<std::string, std::less<>>& wanted) {
+    reconcile();
+    return integrate(&wanted);
+}
+
+void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
+    reconcile();
+    const workspace::Epoch before = ws_->epoch();
+    ws_->pump(max_wait);
+    if (ws_->epoch() != before) {
+        publish(false);
+    }
+}
+
 void WorkspaceIndex::set_interactive(const std::string& path, bool interactive) {
     reconcile();
     ws_->set_interactive(path, interactive);
 }
 
-SettleReport WorkspaceIndex::integrate() {
+SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>* only) {
     if (needs_body_) {
         load_answers(); // may queue stale files into forced_
     }
@@ -355,6 +372,15 @@ SettleReport WorkspaceIndex::integrate() {
         }
         for (const auto& record : live_.records()) {
             paths.insert(record->path);
+        }
+    }
+    if (only != nullptr) { // demand: the rest stays pending, integrated later
+        for (auto it = paths.begin(); it != paths.end();) {
+            if (only->contains(*it)) {
+                ++it;
+            } else {
+                forced_.insert(paths.extract(it++));
+            }
         }
     }
     std::vector<ExtractRequest> requests;

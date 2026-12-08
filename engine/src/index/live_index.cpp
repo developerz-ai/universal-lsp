@@ -365,9 +365,15 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
     return stats;
 }
 
-std::vector<PersistedResolution> LiveIndex::resolutions() const {
+void LiveIndex::for_each_resolution(
+    const std::function<void(const PersistedResolution&)>& fn) const {
     if (!code_graph_) {
-        return adopted_resolutions_ ? adopted_resolutions_() : std::vector<PersistedResolution>{};
+        if (adopted_resolutions_) {
+            for (const auto& p : adopted_resolutions_()) {
+                fn(p);
+            }
+        }
+        return;
     }
     const auto& resolver = code_graph_->resolver();
     std::vector<FileId> ordinal(resolver.file_end(), kNoFile);
@@ -385,16 +391,13 @@ std::vector<PersistedResolution> LiveIndex::resolutions() const {
         ordinal[*id] = static_cast<FileId>(ids.size());
         ids.push_back(*id);
     }
-    std::vector<PersistedResolution> out;
-    out.reserve(ids.size());
     for (const FileId id : ids) {
         PersistedResolution p;
         p.resolution = resolver.resolution(id);
         p.edge_ids = code_graph_->materializer().edge_ids(id, p.resolution.edges);
         renumber(p.resolution, ordinal, std::string(resolver.path(id)));
-        out.push_back(std::move(p));
+        fn(p);
     }
-    return out;
 }
 
 SnapshotPtr LiveIndex::publish(const IndexStatus& status, const IndexSnapshot* previous) const {

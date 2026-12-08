@@ -15,6 +15,12 @@
 #include <thread>
 #include <vector>
 
+#if defined(__linux__)
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+#endif
+
 namespace {
 
 using ulsp::core::BackgroundPool;
@@ -338,5 +344,41 @@ TEST(EnginePool, ZeroThreadsIsAnInvariantError) {
     EXPECT_THROW(InteractivePool{0}, ulsp::core::InvariantError);
     EXPECT_THROW(BackgroundPool{0}, ulsp::core::InvariantError);
 }
+
+#if defined(__linux__)
+
+struct ThreadPriority {
+    int nice = 0;
+    long ioprio = 0;
+};
+
+ThreadPriority this_thread_priority() {
+    const auto tid = static_cast<id_t>(::gettid());
+    return {::getpriority(PRIO_PROCESS, tid), ::syscall(SYS_ioprio_get, 1 /* WHO_PROCESS */, tid)};
+}
+
+TEST(EnginePool, BackgroundThreadsRunTenNiceStepsLowerAtTheLowestBestEffortIoPriority) {
+    const ThreadPriority caller = this_thread_priority();
+    ulsp::core::BackgroundPool pool(1, ulsp::core::Priority::background);
+    ThreadPriority seen;
+    pool.submit(0, [&seen](const std::stop_token&) { seen = this_thread_priority(); }).wait();
+    EXPECT_EQ(seen.nice, std::min(caller.nice + 10, 19)) << "relative to the caller, capped";
+    // Best effort (class 2), level 7: lowest that still gets the disk under
+    // contention. Not the idle class: demand indexing for a request runs here.
+    EXPECT_EQ(seen.ioprio, (2L << 13) | 7);
+}
+
+TEST(EnginePool, NormalPriorityThreadsKeepTheCallersPriority) {
+    const ThreadPriority caller = this_thread_priority();
+    InteractivePool interactive(1);
+    ThreadPriority seen;
+    interactive
+        .submit(FileId{1}, [&seen](const std::stop_token&) { seen = this_thread_priority(); })
+        .wait();
+    EXPECT_EQ(seen.nice, caller.nice);
+    EXPECT_EQ(seen.ioprio, caller.ioprio);
+}
+
+#endif
 
 } // namespace

@@ -1,38 +1,81 @@
-# Daemon and shim
+# Daemon, shim and workspaces
+
+Process modes are [ADR 0013](../architecture/decisions/0013-process-modes-daemon-and-runner.md);
+lazy workspaces, the cross-process cache writer and federation are
+[ADR 0015](../architecture/decisions/0015-lazy-workspaces-and-cross-process-sharing.md).
+Code: `engine/src/daemon/` (socket, handshake, server, shim, the one spawn site) and
+`engine/src/session/` (registry, hosts, demand indexing, tools). Tests:
+`tests/engine/daemon/`.
 
 ## One process, many sessions
 
-The engine runs as a **single persistent daemon per user**, not a fresh process
-per editor window or per invocation. Four editor windows and three agent sessions
-across two projects share one process, one set of warm caches, one index.
-
-Editors and agent harnesses expect to spawn a stdio child. They get a small
-**shim** binary that makes that true from the outside:
+The engine runs as a **single persistent daemon per user**. Editors and agent
+harnesses spawn `ulsp serve --lsp|--mcp`, which is a **shim**:
 
 ```
-editor spawns shim
-   └─ connect to the well-known local socket        (unix socket / named pipe;
-        ├─ present  → forward bytes both ways        NEVER a network port)
-        └─ absent   → spawn daemon (lock/pidfile so
-                      a race cannot start two), wait
-                      for the socket, then connect
+shim
+ └─ connect $XDG_RUNTIME_DIR/ulsp/<uid>.sock           (0600, dir 0700; NEVER a port)
+      ├─ present → hello, then forward bytes both ways
+      └─ absent  → flock <uid>.spawn, connect again, else spawn `<self> daemon run`
+                   (setsid, double fork, stdio on /dev/null), wait for the socket
 ```
 
-A dead or version-mismatched daemon is detected at handshake, and the shim
-respawns and reconnects — the editor sees an ordinary server restart.
+The daemon holds `<uid>.lock` for its whole life, so a second one exits at once; 16
+shims started together start exactly one daemon (`engine_daemon_process_test`).
+`spawn.cpp` is the product's only spawn site, pinned in
+`scripts/lint/no-subprocess-allowlist.ts`.
 
-## Session and workspace state
+Handshake, one line each way, before the protocol bytes:
 
-- Each session gets its own logical handshake and open-document set.
-- Sessions on the **same project root share one workspace analysis state** —
-  symbol tables, type caches, the relationship graph — reference-counted, and kept
-  warm for a grace period after the last session disconnects in case one comes
-  back.
-- Workspace states for unrelated projects are fully independent: no cross-project
-  locking, and a memory budget with LRU eviction so one large project cannot
-  starve the others sharing the daemon.
-- Multi-root (`workspaceFolders`) is supported from the start — it is native to
-  the spec and it is what the daemon model already needs.
+```
+client: ulsp/1 hello <version> <lsp|mcp|control> <cwd>
+daemon: ulsp/1 ok <version> <pid>   |   ulsp/1 mismatch <version> <pid>
+```
+
+On a version mismatch the daemon stops listening, unlinks its socket and releases its
+instance lock **before** replying; the shim spawns a daemon of its own version, and
+the old one serves its own sessions until they end, then exits. The editor sees an
+ordinary server start.
+
+| Lifecycle       | Behaviour                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------------- |
+| SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                          |
+| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.  |
+| kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                  |
+| logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir. |
+
+`ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
+anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`
+drains.
+
+## Workspaces: lazy, independent, budgeted
+
+- **Created by the first request that names a root** — MCP `projectPath` (default:
+  the client's cwd), LSP `workspaceFolders` on the first request. No `init` needed.
+  The realpath is the key; sessions on one root share one workspace.
+- **One host per workspace**: its own thread, its own background pool (threads at
+  background priority), its own index — all three only while loaded: a cold or evicted
+  host has no thread. No lock is shared between workspaces; the
+  registry's mutex guards its map only.
+- **Demand indexing.** A request integrates the files it needs first: named paths,
+  files whose name or content holds a query token, then their imports two hops deep.
+  The rest integrates in priority-ordered chunks (doubling from 64 to 2048 files), each
+  preemptible by the next request. Every answer's `index:` line counts the files
+  still pending (`epoch N · pending K files`); `settle` waits for zero.
+- **Grace and budget.** A workspace with no session is evicted after
+  `ULSP_WORKSPACE_GRACE_MS` (default 10 min). Over `ULSP_MEMORY_BUDGET` (default
+  `min(25 % RAM, 4 GiB)`), the least recently used — idle ones first — checkpoints
+  and drops its heap; its next request reloads warm from the cache. `status` reports
+  anonymous and mapped RSS apart.
+
+## Many processes, one cache: the writer election
+
+Runner mode (`--no-daemon`) means many processes, several on one repo. Per cache
+directory, the process holding `flock(writer.lock)` writes checkpoints; every other
+is a reader: it never writes, integrates only what its own requests need, reloads
+when the checkpoint's identity changes (inotify on the cache dir, stat otherwise),
+and takes the lock over when the writer exits — however it exits. A draining old
+daemon beside its replacement is the same case.
 
 ## Scheduling: FIFO, deliberately
 
@@ -44,3 +87,100 @@ from one aggressive agent session _can_ measurably delay another session's
 interactive request, including a human's. The cheap refinement, if real usage
 demands it, is a two-queue split — currently-focused-document requests versus
 everything else — not a multi-level fairness scheduler.
+
+## Federation
+
+Workspaces stay separate graphs. A workspace publishes the package its root manifest
+names (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`); an import of that
+package from another workspace is a moniker `<package>#<name>`. `search` and `symbol`
+take `federated: true` to ask every loaded workspace and to list cross-workspace uses.
+
+## Resource footprint
+
+A daemon nobody uses must cost close to nothing. **At rest** — no session, every
+workspace evicted — the process is the I/O thread blocked in `epoll_wait` and nothing
+else:
+
+- **Threads are lazy.** The interactive pool exists while a session is connected and is
+  joined with the last one. A workspace's host thread, background pool, file watch and
+  mapped cache exist only while it is loaded; a cold or evicted host has no thread.
+- **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
+  something is connected or loaded. At rest exactly one timer may be armed: the
+  idle-exit deadline.
+- **Memory goes back.** Going at rest calls `mi_collect(true)` (mimalloc, the release
+  allocator) and `malloc_trim(0)` (glibc).
+- **Background work yields.** Background pool threads run at nice +10 relative to the
+  daemon (capped at 19) and I/O best-effort level 7, on any init system. Not
+  `SCHED_IDLE` and not the idle I/O class: demand indexing for a waiting request runs on
+  that pool, and under a build on every core those classes would starve it.
+
+`ulsp daemon stats` prints the live numbers. `engine_daemon_idle_test` holds the
+budget: freshly started and after eviction, 1 thread, ≤ 1 context switch and 0 CPU
+ticks over 10 s, no inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
+
+Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
+
+| State                                            | Threads | Anon RSS  | Mapped RSS | Wake-ups / 10 s | CPU |
+| ------------------------------------------------ | ------- | --------- | ---------- | --------------- | --- |
+| Before this change: fresh, no session            | 18      | 4.5 MiB   | 6.7 MiB    | 20              | 0   |
+| Fresh, no session                                | 1       | 2.4 MiB   | 7.3 MiB    | 0               | 0   |
+| Warm: one small repo (2 files), no session       | 18      | 25.8 MiB  | 11.5 MiB   | 112             | ~0  |
+| Warm: developerz.ai (22,615 files), cold-indexed | 18      | 1,672 MiB | 22.0 MiB   | 112             | 0   |
+| Warm: developerz.ai, reloaded from its cache     | 18      | 644 MiB   | —          | —               | —   |
+| At rest after the small repos (idle test)        | 1       | 4.8 MiB   | 12.8 MiB   | 0               | 0   |
+| At rest after developerz.ai reloaded from cache  | 1       | 3.6 MiB   | —          | 0               | 0   |
+| At rest after developerz.ai **cold-indexed**     | 1       | 15.2 MiB  | 22.0 MiB   | 0               | 0   |
+
+Warm wake-ups are the host thread's 100 ms watcher pump plus the 1 s maintenance tick:
+the cost of being loaded, not of being idle.
+
+**Known gap: compiled queries.** A cold index leaves every parsed language's compiled
+tree-sitter queries in the process-wide `LanguageRegistry::builtin()` (analysis/),
+allocated on whichever worker parsed first, so they also pin that worker's heap pages
+after it exits: ~8.5 MiB with 4 workers, ~17 MiB with 16, for a repo touching all
+fourteen grammars. A reload from the cache parses nothing and leaves nothing. The fix is
+a droppable query cache in analysis/; until then the idle test pins the polyglot case
+at ≤ 12 MiB (4 workers), and its bound becomes 8 MiB when the fix lands.
+
+## Running as a service
+
+Three ways to run the daemon; the shim works with all of them unchanged — it connects,
+and spawns only when nothing listens.
+
+| Mode            | How                                                                      | Who starts it         | Who stops it                        |
+| --------------- | ------------------------------------------------------------------------ | --------------------- | ----------------------------------- |
+| Plain (default) | Nothing to install.                                                      | The first shim spawns | Idle exit; `ulsp daemon stop`       |
+| systemd (Linux) | `ulsp service install`, then `systemctl --user enable --now ulsp.socket` | systemd, on a connect | Idle exit; systemd keeps the socket |
+| launchd (macOS) | `ulsp service install`, then `launchctl bootstrap gui/$UID <plist>`      | launchd, on a connect | Idle exit; launchd keeps the socket |
+
+`ulsp service install|uninstall|status [--dry-run] [--memory-high <size>]` writes the
+units from [`packaging/`](../../packaging/) filled in for the running binary
+(`ExecStart`, memory limits) into `$XDG_CONFIG_HOME/systemd/user/` or
+`~/Library/LaunchAgents/`. It prints the `systemctl`/`launchctl` command and never runs
+it: the product starts no other process ([ADR 0003](../architecture/decisions/0003-no-external-language-servers.md)).
+`uninstall` refuses while `ulsp.socket` is enabled and leaves the directory as it found
+it; `status` says what is installed, enabled, and whether a socket exists.
+
+**Socket activation.** `ulsp.socket` listens at `%t/ulsp/%U.sock` — exactly
+`$XDG_RUNTIME_DIR/ulsp/<uid>.sock`, where the shim connects — mode 0600. The first
+connect starts `ulsp.service` with the socket on fd 3 (`$LISTEN_FDS`/`$LISTEN_PID`,
+read natively, no libsystemd). The daemon checks it is a listening local socket bound at
+that path (else exit 2: a unit listening elsewhere is a daemon nobody reaches), never
+unlinks it, sends `READY=1` and `STOPPING=1` as datagrams to `$NOTIFY_SOCKET`
+(`Type=notify`), and exits 0 when idle — systemd keeps listening and starts it again on
+the next connect. On macOS the plist's `Listeners` socket arrives through
+`launch_activate_socket` (compiled on `__APPLE__` only; untested in CI).
+
+**The unit's limits.** `Nice=10`, `CPUWeight=20`, `IOWeight=20`, I/O best-effort 7
+(not idle, as above), `MemoryHigh` (default 4G, `--memory-high`), `MemoryMax` 1.5× that,
+`ULSP_MEMORY_BUDGET` half of it, `TasksMax=1024`. Sandbox: `ProtectSystem=strict`,
+`ProtectHome=read-only` with `CacheDirectory=ulsp` and `ReadWritePaths=%t/ulsp` — it
+reads any repository and writes only its cache and runtime directory —
+`RestrictAddressFamilies=AF_UNIX` (no network, enforced), `SystemCallFilter=@system-service`,
+`NoNewPrivileges`, `MemoryDenyWriteExecute`, `RestrictNamespaces`. No `PrivateTmp=`: a
+repository under `/tmp` must stay visible.
+
+**Upgrades under activation.** A client of a new version makes the old daemon hand off,
+but the manager starts the successor only once the old daemon exits, so that client
+waits for the old sessions to end. After installing a new binary, run
+`systemctl --user restart ulsp.service`.

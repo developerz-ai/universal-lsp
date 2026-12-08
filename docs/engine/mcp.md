@@ -50,18 +50,28 @@ SIGHUP, and on parent death (Linux `PR_SET_PDEATHSIG`; macOS kqueue `NOTE_EXIT`)
 
 ## The index behind the tools
 
-Runner mode serves the workspace the process started in (dz contract #1;
-`projectPath` is accepted only when it names that workspace). `mcp::IndexHost`
-(`engine/include/engine/mcp/index_host.hpp`) opens the index from the engine cache
-at startup on one owner task, then pumps the native watcher and integrates changes
-as they land (an agent's own writes arrive with no protocol signal), checkpointing
-now and then. Tool calls read published snapshots and never block on indexing: a
-call waits at most the deadline (8 s, under dz's 10 s) for the first snapshot, and
-an index still loading answers `isError` with `retry_after`.
+Every code tool answers from the workspace its `projectPath` names: absolute, or
+relative to the client's working directory, which is the default (dz contract #1).
+The same tool set is served by the daemon and by `--no-daemon` runner mode: the
+connection's `session::Session` resolves `projectPath` to a
+`session::WorkspaceHost` (`engine/include/engine/session/workspace_host.hpp`,
+ADR 0015), created by the first call naming it. The host owns the index on its own
+thread: it loads from the engine cache, pumps the native watcher and integrates
+changes as they land (an agent's own writes arrive with no protocol signal),
+checkpointing as the cache's single writer.
 
-**No index is an error, never success-shaped text** (dz contract #3): `isError: true`
-naming the fix, `ulsp init <root>`. Every call re-checks, so an index built in
-another shell is picked up without a restart.
+**There is no init step.** A cold repository is indexed on demand: before answering,
+the host integrates the files the call's arguments name (symbols, words, paths,
+a diff's files) and their imports, two hops deep; the rest follows in background
+chunks. The frame's `index:` line says how many files are still pending, and
+`settle` waits for them. Tool calls never block on indexing for longer than the
+deadline (8 s, under dz's 10 s); a workspace still loading past it answers
+`isError` with `retry_after`. A `projectPath` that is not a directory is `isError`
+naming the fix.
+
+`search` and `symbol` take `federated: true` (ADR 0015): `search` asks every other
+workspace the process has loaded, `symbol` adds the uses of the symbol in loaded
+workspaces that import this one's package. There is no merged graph.
 
 ## Tool results
 
@@ -112,20 +122,20 @@ at stale line numbers. The write tools refuse a drifted file outright.
 
 ## Tools
 
-| Tool                | Kind  | Parameters                                                                                                         | Notes                                                                                                                                    |
-| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20, `budget_chars`, `dedup` (false)                                                | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                      |
-| `search`            | read  | `query`, `kind`, `lang`, `path` (prefix), `limit` ≤ 100, `cursor`                                                  | `#handle kind name path:line signature`                                                                                                  |
-| `symbol`            | read  | `handle` or `name`, `file`, `include_code`, `callee_signatures`, `dedup` (true)                                    | every overload; with only `file`, the outline                                                                                            |
-| `relations`         | read  | `handle`, `direction`, `depth` 1–5, `limit`, `cursor`                                                              | callers / callees / implementations / overrides / tests / imports / importers; certain edges first                                       |
-| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8, `limit`                                       | one multi-source reverse walk; risk from fan-in × public API × untested. No `git_range`: reading git needs a subprocess or a git library |
-| `path`              | read  | `from`, `to`, `max_hops`, `k` (1), `allow_heuristic`                                                               | the source line, edge and provenance of every hop; certain edges only unless `allow_heuristic`                                           |
-| `map`               | read  | `mode` (repo_map / architecture / file_tree), `focus[]`, `budget_chars`                                            | repo_map: personalised PageRank (focus, else the session's focus history), binary-searched to fit                                        |
-| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit`                                                                              | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. No `rules` yet             |
-| `status`            | read  | none                                                                                                               | version, uptime, epoch, edges, files/symbols/parse errors/unparsed/failed per language, failed files, pending files, watcher, RSS        |
-| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                         |
-| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                      |
-| `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                         |
+| Tool                | Kind  | Parameters                                                                                                         | Notes                                                                                                                                                                          |
+| ------------------- | ----- | ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `explore`           | read  | `query` (≤ 2000), `max_files` 1–20, `budget_chars`, `dedup` (false)                                                | the dz-parsed layout below; `_meta: {"anthropic/alwaysLoad": true}`                                                                                                            |
+| `search`            | read  | `query`, `kind`, `lang`, `path` (prefix), `limit` ≤ 100, `cursor`, `federated`                                     | `#handle kind name path:line signature`                                                                                                                                        |
+| `symbol`            | read  | `handle` or `name`, `file`, `include_code`, `callee_signatures`, `dedup` (true), `federated`                       | every overload; with only `file`, the outline                                                                                                                                  |
+| `relations`         | read  | `handle`, `direction`, `depth` 1–5, `limit`, `cursor`                                                              | callers / callees / implementations / overrides / tests / imports / importers; certain edges first                                                                             |
+| `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8, `limit`                                       | one multi-source reverse walk; risk from fan-in × public API × untested. No `git_range`: reading git needs a subprocess or a git library                                       |
+| `path`              | read  | `from`, `to`, `max_hops`, `k` (1), `allow_heuristic`                                                               | the source line, edge and provenance of every hop; certain edges only unless `allow_heuristic`                                                                                 |
+| `map`               | read  | `mode` (repo_map / architecture / file_tree), `focus[]`, `budget_chars`                                            | repo_map: personalised PageRank (focus, else the session's focus history), binary-searched to fit                                                                              |
+| `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit`                                                                              | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. No `rules` yet                                                   |
+| `status`            | read  | none                                                                                                               | version, uptime, mode, RSS; per workspace: state, cache role, files done/pending, epoch, edges, files/symbols/parse errors/unparsed/failed per language, failed files, watcher |
+| `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                                                               |
+| `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                                                            |
+| `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                                                               |
 
 The write tools are separate tools (`readOnlyHint: false`, `destructiveHint: true`);
 preview and apply print the same diff; every call writes one `audit` line to the

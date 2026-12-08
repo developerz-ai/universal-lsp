@@ -1,9 +1,7 @@
 #include "engine/cli/cli.hpp"
 
 #include "cli/verbs.hpp"
-#include "engine/lsp/index_backend.hpp"
-#include "engine/mcp/code_tools.hpp"
-#include "engine/runner/runner.hpp"
+#include "engine/version.h"
 
 #include <algorithm>
 #include <array>
@@ -176,8 +174,11 @@ std::vector<VerbSpec> specs() {
 
 std::string usage() {
     return "  ulsp --version\n      print the version (X.Y.Z)\n"
-           "  ulsp serve --mcp|--lsp --no-daemon\n"
-           "      MCP or LSP over stdio, in this process (runner mode)\n" +
+           "  ulsp serve --mcp|--lsp [--no-daemon]\n"
+           "      MCP or LSP over stdio: through the shared per-user daemon, or with\n"
+           "      --no-daemon in this process (runner mode)\n"
+           "  ulsp daemon status|stop\n"
+           "      every workspace the daemon serves; ask it to drain and exit\n" +
            usage_text(specs()).substr(
                std::string_view("usage: ulsp <command> [options]\n\n").size());
 }
@@ -239,23 +240,9 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
 }
 
 int run_main(std::span<const std::string_view> args) {
-    if (!args.empty() &&
-        (args.front() == "serve" || args.front() == "--version" || args.front() == "-V")) {
-        return runner::run_cli(
-            args,
-            [](const core::Clock& clock) {
-                std::error_code ec;
-                mcp::CodeToolsOptions options;
-                options.host.root = fs::current_path(ec);
-                options.host.cache_env = cache::cache_env_from_environment();
-                return mcp::code_tools(clock, std::move(options));
-            },
-            [](const core::Clock& clock) {
-                lsp::IndexBackendOptions options;
-                options.clock = &clock;
-                options.cache_env = cache::cache_env_from_environment();
-                return lsp::make_index_backend(std::move(options));
-            });
+    if (args.size() == 1 && (args.front() == "--version" || args.front() == "-V")) {
+        std::cout << version_string() << '\n';
+        return 0;
     }
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);

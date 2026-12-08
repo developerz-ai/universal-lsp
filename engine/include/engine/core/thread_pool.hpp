@@ -35,6 +35,14 @@ namespace ulsp::core {
 
 class TaskHandle;
 
+/// Scheduling class of a pool's threads. `background`: below interactive work
+/// in the OS scheduler, so one workspace's indexing on every core cannot
+/// starve another's queries (ADR 0015). Linux: nice +10 relative to the
+/// creating thread (capped at 19) and I/O best-effort level 7 — lower, never
+/// starved (docs/engine/daemon.md, "Resource footprint"). Best effort: where
+/// the platform refuses, the threads run at normal priority.
+enum class Priority : std::uint8_t { normal, background };
+
 namespace detail {
 
 struct QueuedTask {
@@ -96,7 +104,7 @@ class Lane {
 public:
     static constexpr std::size_t lpt_window = 16;
 
-    Lane(std::size_t threads, bool lpt);
+    Lane(std::size_t threads, bool lpt, Priority priority = Priority::normal);
     /// `cancel()`, then join.
     ~Lane();
     Lane(const Lane&) = delete;
@@ -175,7 +183,7 @@ private:
 
 class BackgroundPool {
 public:
-    explicit BackgroundPool(std::size_t threads);
+    explicit BackgroundPool(std::size_t threads, Priority priority = Priority::normal);
 
     /// `cost` is the scheduling estimate (bytes to parse, say); only its order matters.
     template <class F>

@@ -2,6 +2,7 @@
 // "my writes are visible now" barrier (docs/engine/filesystem-changes.md).
 // Bounded by `timeout_ms`; past it the answer says so with a retry_after.
 #include "engine/mcp/code_tools.hpp"
+#include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <map>
@@ -76,9 +77,10 @@ ToolSpec settle_tool(const ToolContext& ctx) {
                         f.summary = "already at epoch " + std::to_string(now.epoch);
                         return f;
                     }
-                    const auto out = ctx.host->settle(timeout);
-                    f.freshness = render::freshness(out.after->status());
-                    if (!out.finished) {
+                    const auto out = env.host->settle(request.stop(), timeout);
+                    const auto& after = out.snapshot ? out.snapshot : env.snap;
+                    f.freshness = render::freshness(after->status());
+                    if (out.timed_out) {
                         f.status = "partial";
                         f.retry_after_s = 1;
                         f.summary =
@@ -86,8 +88,8 @@ ToolSpec settle_tool(const ToolContext& ctx) {
                         f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
                         return f;
                     }
-                    const auto d = delta(*out.before, *out.after);
-                    f.summary = "epoch " + std::to_string(out.after->status().epoch) + ", " +
+                    const auto d = delta(*env.snap, *after);
+                    f.summary = "epoch " + std::to_string(after->status().epoch) + ", " +
                                 std::to_string(d.changed.size()) + " files changed";
                     for (const auto& c : d.changed) {
                         f.body += "changed: " + c + "\n";

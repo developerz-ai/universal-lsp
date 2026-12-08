@@ -8,11 +8,23 @@
 namespace ulsp::analysis::graph {
 namespace {
 
-// Node tags live in [kNodeBase, kNodeBase + 256), edge tags in
-// [kEdgeBase, kEdgeBase + 256): a node tag can never be mistaken for an edge
-// tag when a graph is inspected by hand, and 0 stays unused.
+// A tag's low 16 bits are its kind: node kinds in [kNodeBase, kNodeBase + 256),
+// edge kinds in [kEdgeBase, kEdgeBase + 256), so a node tag can never be
+// mistaken for an edge tag when a graph is inspected by hand, and 0 stays
+// unused. Bits 16..23 hold the provenance, bits 24..39 an edge's candidate count.
 constexpr std::uint64_t kNodeBase = 0x100;
 constexpr std::uint64_t kEdgeBase = 0x200;
+constexpr unsigned kProvenanceShift = 16;
+constexpr unsigned kCandidatesShift = 24;
+constexpr std::uint64_t kCandidatesMax = 0xffff;
+
+std::optional<Provenance> provenance_of(std::uint64_t tag) noexcept {
+    const auto p = (tag >> kProvenanceShift) & 0xffU;
+    if (p > static_cast<std::uint64_t>(Provenance::synthesized)) {
+        return std::nullopt;
+    }
+    return static_cast<Provenance>(p);
+}
 
 constexpr std::array kNodeNames{
     std::string_view{"file"},        std::string_view{"module"},   std::string_view{"namespace"},
@@ -77,26 +89,43 @@ std::string_view to_string(Provenance provenance) noexcept {
     return "?";
 }
 
-std::uint64_t tag(NodeKind kind) noexcept {
-    return kNodeBase + static_cast<std::uint64_t>(kind);
+std::uint64_t tag(NodeTag node) noexcept {
+    return kNodeBase + static_cast<std::uint64_t>(node.kind) +
+           (static_cast<std::uint64_t>(node.provenance) << kProvenanceShift);
 }
 
-std::uint64_t tag(EdgeKind kind) noexcept {
-    return kEdgeBase + static_cast<std::uint64_t>(kind);
+std::uint64_t tag(EdgeTag edge) {
+    if (edge.candidates > kCandidatesMax) {
+        throw core::InvariantError(
+            "graph::tag", std::to_string(edge.candidates) + " candidates do not fit an edge tag",
+            "cap candidates at resolve::kCandidateCap (ADR 0010)");
+    }
+    return kEdgeBase + static_cast<std::uint64_t>(edge.kind) +
+           (static_cast<std::uint64_t>(edge.provenance) << kProvenanceShift) +
+           (std::uint64_t{edge.candidates} << kCandidatesShift);
 }
 
-std::optional<NodeKind> node_kind_from_tag(std::uint64_t tag) noexcept {
-    if (tag < kNodeBase || tag >= kNodeBase + kNodeNames.size()) {
+std::optional<NodeTag> node_tag(std::uint64_t tag) noexcept {
+    const auto kind = tag & 0xffffU;
+    const auto provenance = provenance_of(tag);
+    if (kind < kNodeBase || kind >= kNodeBase + kNodeNames.size() || !provenance ||
+        (tag >> kCandidatesShift) != 0) {
         return std::nullopt;
     }
-    return static_cast<NodeKind>(tag - kNodeBase);
+    return NodeTag{.kind = static_cast<NodeKind>(kind - kNodeBase), .provenance = *provenance};
 }
 
-std::optional<EdgeKind> edge_kind_from_tag(std::uint64_t tag) noexcept {
-    if (tag < kEdgeBase || tag >= kEdgeBase + kEdgeNames.size()) {
+std::optional<EdgeTag> edge_tag(std::uint64_t tag) noexcept {
+    const auto kind = tag & 0xffffU;
+    const auto provenance = provenance_of(tag);
+    const auto candidates = tag >> kCandidatesShift;
+    if (kind < kEdgeBase || kind >= kEdgeBase + kEdgeNames.size() || !provenance ||
+        candidates > kCandidatesMax) {
         return std::nullopt;
     }
-    return static_cast<EdgeKind>(tag - kEdgeBase);
+    return EdgeTag{.kind = static_cast<EdgeKind>(kind - kEdgeBase),
+                   .provenance = *provenance,
+                   .candidates = static_cast<std::uint32_t>(candidates)};
 }
 
 NodeKind node_kind(extract::DefKind kind) noexcept {

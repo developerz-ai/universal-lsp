@@ -51,17 +51,16 @@ TEST_F(CliHook, GrepForADefinedNameGetsTheDefinitionsAndTheOneCall) {
 }
 
 TEST_F(CliHook, AnswersFromTheSymbolTableAloneNeverDecodingFacts) {
-    // The facts segments and the graph are what a full load decodes (~300 ms
-    // on a large repo); the hook must not need them.
+    // The facts segments are what a full load decodes (~300 ms on a large
+    // repo); the hook must not need them.
     std::size_t removed = 0;
     for (const auto& entry : fs::directory_iterator(cache_dir())) {
-        const auto name = entry.path().filename().string();
-        if (name.starts_with("facts-") || name.starts_with("graph-")) {
+        if (entry.path().filename().string().starts_with("facts-")) {
             fs::remove(entry.path());
             ++removed;
         }
     }
-    ASSERT_GE(removed, 2U);
+    ASSERT_GE(removed, 1U);
     const auto r = hook(event("Grep", R"(\bparseConfig\b)", repo()));
     EXPECT_EQ(r.exit, Exit::ok);
     expect_golden("hook_grep.txt", context(r));

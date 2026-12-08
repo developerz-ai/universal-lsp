@@ -6,6 +6,7 @@
 #include "analysis/search/prefix.hpp"
 #include "analysis/search/query_parse.hpp"
 #include "analysis/search/trigram.hpp"
+#include "analysis/support/bytes.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -15,6 +16,24 @@ namespace {
 using namespace ulsp::analysis;
 using search::parse_query;
 using search::split_identifier;
+
+// Saved search indexes are varint-coded: every 64-bit value round-trips, and
+// a tenth byte carrying bits past bit 63 is refused, never silently truncated.
+TEST(Bytes, VarintsRoundTripAndRejectBitsPastSixtyFour) {
+    BytesOut out;
+    for (const std::uint64_t v : {0ULL, 127ULL, 128ULL, 0xffffffffULL, ~0ULL}) {
+        out.varint(v);
+    }
+    const std::string bytes = out.take();
+    BytesIn in(bytes, "test");
+    for (const std::uint64_t v : {0ULL, 127ULL, 128ULL, 0xffffffffULL, ~0ULL}) {
+        EXPECT_EQ(in.varint(), v);
+    }
+    in.expect_done();
+    const std::string over = std::string(9, '\xff') + '\x02';
+    BytesIn bad(over, "test");
+    EXPECT_THROW(static_cast<void>(bad.varint()), ulsp::core::InvariantError);
+}
 
 TEST(QueryParse, SplitsIdentifiersAtCamelSnakeDigitAndAcronymBoundaries) {
     EXPECT_EQ(split_identifier("parseHTTPRequest2_v"),

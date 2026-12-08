@@ -155,7 +155,8 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
     const auto refs_back = cache::columns::get_column<StrRef>(r);
     ASSERT_EQ(refs_back.size(), refs.size());
     for (std::size_t i = 0; i < refs.size(); ++i) {
-        EXPECT_EQ(refs_back[i].offset, refs[i].offset);
+        // An empty string has no offset worth storing: it comes back at 0.
+        EXPECT_EQ(refs_back[i].offset, refs[i].length == 0 ? 0U : refs[i].offset);
         EXPECT_EQ(refs_back[i].length, refs[i].length);
     }
     const auto ranges_back = cache::columns::get_column<Range>(r);
@@ -178,12 +179,35 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
                  cache::CacheRejected);
     cache::ByteWriter negative;
     negative.u32(1);
+    negative.varint(1);
     negative.varint(cache::columns::zigzag(-1)); // an offset before the first byte
-    negative.varint(0);
     const std::string n = negative.take();
     cache::ByteReader before_start(n, "C");
     EXPECT_THROW(static_cast<void>(cache::columns::get_column<StrRef>(before_start)),
                  cache::CacheRejected);
+}
+
+// Most references have no receiver and no receiver type, and most ranges are
+// one line of ASCII: those cost a byte less each, the bulk of the facts.
+TEST(EngineColumnCodec, EmptyStringsAndOneLineRangesCostLess) {
+    using analysis::extract::Range;
+    using analysis::extract::StrRef;
+    cache::ByteWriter strings;
+    cache::columns::put_column(strings, std::vector<StrRef>(100));
+    EXPECT_EQ(strings.size(), 4U + 100U);
+    // begin +0, length 5, line +0, column 4, "one line, end column implied".
+    const Range one_line{{10, 15}, 3, 4, 3, 9};
+    std::vector<Range> ranges(100, one_line);
+    cache::ByteWriter w;
+    cache::columns::put_column(w, ranges);
+    EXPECT_EQ(w.size(), 4U + 100U * 5U);
+    const std::string bytes = w.take();
+    cache::ByteReader r(bytes, "C");
+    const auto back = cache::columns::get_column<Range>(r);
+    ASSERT_EQ(back.size(), 100U);
+    EXPECT_EQ(back[99].bytes, one_line.bytes);
+    EXPECT_EQ(back[99].end_line, 3U);
+    EXPECT_EQ(back[99].end_col, 9U);
 }
 
 TEST(EngineFactsCodec, RoundTripsRealFacts) {
@@ -254,6 +278,7 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     EXPECT_EQ(back->facts.refs.context, refs.context);
     EXPECT_EQ(back->facts.refs.enclosing, refs.enclosing);
     EXPECT_EQ(back->facts.refs.receiver_is_path, refs.receiver_is_path);
+    EXPECT_EQ(back->facts.refs.receiver_via, refs.receiver_via);
 }
 
 core::Hash128 h(std::uint64_t v) {

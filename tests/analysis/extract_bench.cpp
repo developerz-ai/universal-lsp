@@ -89,8 +89,8 @@ int main(int argc, char** argv) {
     specs.push_back(std::move(spec));
     const parse::LanguageRegistry tags_registry(std::move(specs));
     const auto& tags_only = *tags_registry.find("typescript");
-    (void)full.tags(); // compile queries outside the timed region
-    (void)tags_only.tags();
+    (void)full.queries(); // compile queries outside the timed region
+    (void)tags_only.queries();
 
     const double mib = static_cast<double>(source.size()) / (1024.0 * 1024.0);
     const double parse_only = measure_parse(full, source);

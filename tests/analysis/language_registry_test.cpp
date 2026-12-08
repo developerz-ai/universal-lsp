@@ -19,12 +19,31 @@ TEST(LanguageRegistry, EveryBuiltinLanguageCompilesItsQueries) {
     for (const auto& lang : LanguageRegistry::builtin().languages()) {
         SCOPED_TRACE(std::string(lang->id()));
         EXPECT_NO_THROW({
-            (void)lang->tags();
-            (void)lang->facts();
-            (void)lang->locals();
-            (void)lang->injections();
+            const auto q = lang->queries();
+            (void)q.tags();
+            (void)q.facts();
+            (void)q.locals();
+            (void)q.injections();
         });
     }
+}
+
+// A daemon at rest drops every compiled query (they pinned ~8-17 MiB of heap
+// after a polyglot index); a handle taken before the drop stays valid, and
+// the next use compiles them again.
+TEST(LanguageRegistry, DroppedQueriesRecompileAndHeldOnesStayValid) {
+    const LanguageRegistry registry({LanguageRegistry::builtin().find("python")->spec()});
+    const auto* python = registry.find("python");
+    ASSERT_NE(python, nullptr);
+    EXPECT_FALSE(python->queries_compiled());
+    const auto held = python->queries();
+    EXPECT_TRUE(python->queries_compiled());
+    registry.drop_queries();
+    EXPECT_FALSE(python->queries_compiled());
+    const auto facts = test::extract("python", "def f():\n    return 1\n", registry);
+    EXPECT_EQ(facts.defs.size(), 1U);
+    EXPECT_GT(held.tags().capture_count(), 0U); // the held handle still owns its queries
+    EXPECT_TRUE(python->queries_compiled());
 }
 
 TEST(LanguageRegistry, DetectsByExtensionAndFileName) {
@@ -82,7 +101,7 @@ parse::LanguageRegistry python_with_facts(std::string facts) {
 TEST(LanguageRegistry, BrokenRuleQueryIsAConfigErrorNamingTheLanguage) {
     const auto registry = python_with_facts("(function_definition name: (nonexistent_node) @name)");
     try {
-        (void)registry.find("python")->facts();
+        (void)registry.find("python")->queries();
         FAIL() << "expected ConfigError";
     } catch (const ulsp::core::ConfigError& e) {
         EXPECT_NE(std::string(e.what()).find("python facts query"), std::string::npos) << e.what();
@@ -92,14 +111,14 @@ TEST(LanguageRegistry, BrokenRuleQueryIsAConfigErrorNamingTheLanguage) {
 TEST(LanguageRegistry, UnknownDefinitionKindIsAConfigError) {
     const auto registry =
         python_with_facts("(function_definition name: (identifier) @name) @definition.gizmo");
-    EXPECT_THROW((void)registry.find("python")->facts(), ulsp::core::ConfigError);
+    EXPECT_THROW((void)registry.find("python")->queries(), ulsp::core::ConfigError);
 }
 
 TEST(LanguageRegistry, UnknownLiteralKindIsAConfigError) {
     const auto registry = python_with_facts("(string) @literal.url");
-    EXPECT_THROW((void)registry.find("python")->facts(), ulsp::core::ConfigError);
+    EXPECT_THROW((void)registry.find("python")->queries(), ulsp::core::ConfigError);
     const auto ok = python_with_facts("(string) @literal.env_var");
-    EXPECT_NO_THROW((void)ok.find("python")->facts());
+    EXPECT_NO_THROW((void)ok.find("python")->queries());
 }
 
 TEST(LanguageRegistry, ExtractorVersionChangesWithRules) {

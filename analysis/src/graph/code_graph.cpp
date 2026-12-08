@@ -89,9 +89,9 @@ std::vector<std::string> CodeGraph::dump_edges() const {
                     continue;
                 }
                 std::string line = describe(ends.from) + " -" + std::string(to_string(ends.kind)) +
-                                   "[" + std::string(to_string(sink_.edge_provenance(e)));
-                if (const auto c = sink_.edge_candidates(e); c != 0) {
-                    line += " of " + std::to_string(c);
+                                   "[" + std::string(to_string(ends.provenance));
+                if (ends.candidates != 0) {
+                    line += " of " + std::to_string(ends.candidates);
                 }
                 line += "]-> " + describe(ends.to);
                 lines.push_back(std::move(line));

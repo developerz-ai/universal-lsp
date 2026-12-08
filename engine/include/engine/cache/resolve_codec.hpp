@@ -1,7 +1,8 @@
 // The RESOLVE section: every source record's last resolution (imports,
-// edges with their graph ids, consulted names, import stems), so a warm
-// start restores the resolver and the materializer instead of re-resolving
-// the workspace. Names are written once, in a section string table.
+// edges, consulted names, import stems), so a warm start restores the
+// resolver and rebuilds the graph instead of re-resolving the workspace. Names
+// are written once, in a section string table. FileIds inside are ordinals
+// among the checkpoint's source records (path order, configs skipped).
 #ifndef ULSP_ENGINE_CACHE_RESOLVE_CODEC_HPP
 #define ULSP_ENGINE_CACHE_RESOLVE_CODEC_HPP
 
@@ -27,7 +28,7 @@ public:
     ResolutionEncoder& operator=(ResolutionEncoder&&) = delete;
 
     /// The next source record's resolution (path order).
-    void add(const indexer::PersistedResolution& resolution);
+    void add(const analysis::resolve::FileResolution& resolution);
 
     /// The section's bytes; the encoder starts over empty.
     std::string finish();
@@ -37,11 +38,11 @@ private:
     std::unique_ptr<State> state_;
 };
 
-std::string encode_resolutions(std::span<const indexer::PersistedResolution> resolutions);
+std::string encode_resolutions(std::span<const analysis::resolve::FileResolution> resolutions);
 
 /// Throws CacheRejected for anything malformed, including a FileId that is
 /// not an ordinal of the section's own files.
-std::vector<indexer::PersistedResolution> decode_resolutions(std::string_view bytes);
+std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_view bytes);
 
 } // namespace ulsp::cache
 

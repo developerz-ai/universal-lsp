@@ -72,25 +72,26 @@ TEST_F(ReadModelTest, ACheckpointWritesOnlyWhatChanged) {
     index->settle();
     ASSERT_TRUE(index->checkpoint().has_value());
     const auto cold = index->last_written();
-    EXPECT_FALSE(cold.graph_reused);
     EXPECT_GT(cold.facts_bytes, 0U);
 
-    // A comment: new facts for one file, the same graph.
+    // A comment: new facts for one file.
     edit("go/main.go", slurp(repo() / "go/main.go") + "\n// a comment\n");
     index->settle();
     ASSERT_TRUE(index->checkpoint().has_value());
     const auto comment = index->last_written();
-    EXPECT_TRUE(comment.graph_reused);
-    EXPECT_EQ(comment.graph_bytes, 0U);
     EXPECT_GT(comment.facts_bytes, 0U);
     EXPECT_LT(comment.facts_bytes * 3, cold.facts_bytes);
     EXPECT_EQ(comment.segments.size(), 2U);
 
-    // A new function: the graph changed and is written again.
+    // A new function: a new node and its edges, still no graph file — the
+    // graph is rebuilt from the records and the resolutions.
     edit("go/main.go", slurp(repo() / "go/main.go") + "\nfunc added() {}\n");
     index->settle();
     ASSERT_TRUE(index->checkpoint().has_value());
-    EXPECT_FALSE(index->last_written().graph_reused);
+    EXPECT_LT(index->last_written().bytes, cold.bytes);
+    for (const auto& entry : fs::directory_iterator(cache())) {
+        EXPECT_FALSE(entry.path().filename().string().starts_with("graph-")) << entry.path();
+    }
     index.reset();
 
     auto warm = open();

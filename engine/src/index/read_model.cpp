@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <iterator>
+#include <limits>
 #include <map>
 #include <memory>
 #include <tuple>
@@ -259,12 +260,17 @@ void ReadModel::apply(const ReadModelChange& change) {
                     throw disagree("an edge of '" + now.path + "' ends at node " +
                                    std::to_string(e.to) + ", which no record holds");
                 }
+                if (e.candidates > std::numeric_limits<std::uint16_t>::max()) {
+                    throw disagree("an edge of '" + now.path + "' has " +
+                                   std::to_string(e.candidates) + " candidates");
+                }
+                const auto candidates = static_cast<std::uint16_t>(e.candidates);
                 list.push_back({.node = *to,
-                                .candidates = e.candidates,
+                                .candidates = candidates,
                                 .kind = e.kind,
                                 .provenance = e.provenance});
                 incoming[*to].push_back({.node = from,
-                                         .candidates = e.candidates,
+                                         .candidates = candidates,
                                          .kind = e.kind,
                                          .provenance = e.provenance});
                 affected.insert(*to);

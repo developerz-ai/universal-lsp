@@ -77,6 +77,34 @@ TEST_F(IncrementalTest, ACheckpointAfterARestoredEditRestoresAgain) {
     EXPECT_EQ(symbols(*report.snapshot), s);
 }
 
+// The committer's graph is rebuilt from the cache, not loaded: a node id the
+// saved graph issued and then removed must never be issued again.
+TEST_F(IncrementalTest, ARestoredGraphNeverReusesANodeId) {
+    checkpoint_cold();
+    const std::string store = slurp(repo() / "pkg/store.py");
+    const auto node_of = [](const indexer::IndexSnapshot& snap, std::string_view name) {
+        const auto rows = indexer::resolve_symbol(snap, name);
+        EXPECT_EQ(rows.size(), 1U) << name;
+        return rows.empty() ? 0U : snap.symbols().node_id[rows.front()];
+    };
+    std::uint64_t extra = 0;
+    for (const auto* body : {"\ndef extra():\n    pass\n", ""}) {
+        spit(repo() / "pkg/store.py", store + body);
+        auto warm = open();
+        const auto report = warm->settle();
+        EXPECT_TRUE(report.apply.restored);
+        if (*body != '\0') {
+            extra = node_of(*report.snapshot, "extra");
+        }
+        ASSERT_TRUE(warm->checkpoint().has_value());
+    }
+    spit(repo() / "pkg/store.py", store + "\ndef other():\n    pass\n");
+    auto again = open();
+    const auto report = again->settle();
+    EXPECT_TRUE(report.apply.restored);
+    EXPECT_GT(node_of(*report.snapshot, "other"), extra);
+}
+
 TEST_F(IncrementalTest, RemovingAFileAfterAWarmStartMatchesAFreshIndex) {
     checkpoint_cold();
     fs::remove(repo() / "src/log.ts");

@@ -39,6 +39,11 @@ jobs:
           - corpus: ripgrep
             edit: crates/searcher/src/searcher/mod.rs
             query: Searcher
+          # ~0.5M LOC: large enough that the per-1M-LOC memory metric is not
+          # the process's fixed cost.
+          - corpus: django
+            edit: django/db/models/query.py
+            query: QuerySet
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

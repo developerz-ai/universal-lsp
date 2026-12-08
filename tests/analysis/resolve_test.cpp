@@ -131,6 +131,52 @@ TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
     EXPECT_EQ(candidates, 5);
 }
 
+// A file that imported one stem twice and now imports it once still depends
+// on that stem: when the file it names appears, the importer re-resolves.
+TEST(Resolve, DroppingADuplicateImportKeepsTheStemsDependent) {
+    CodeGraph g;
+    test::load(g, {{"a.py", "import b\nimport b\n"}});
+    test::feed(g, "a.py", "import b\n");
+    g.settle();
+    test::feed(g, "b.py", "def x():\n    return 1\n");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "a.py -imports[resolved]-> b.py")) << test::reference_edges(g);
+}
+
+// Provenance and the candidate count travel in an edge's tag: a property
+// record per edge cost the cache more than the topology (32 B each, plus its
+// key string), and the committer's heap a property column.
+TEST(Resolve, AnEdgeStoresNoPropertyForItsProvenanceOrCandidates) {
+    std::map<std::string, std::string> files;
+    for (int i = 0; i < 3; ++i) {
+        files["m" + std::to_string(i) + ".py"] =
+            "class K" + std::to_string(i) + ":\n    def run(self):\n        pass\n";
+    }
+    files["main.py"] = "from m0 import K0\n\n\ndef go(x):\n    x.run()\n    K0()\n";
+    CodeGraph g;
+    test::load(g, files);
+    const auto* raw = g.sink().raw();
+    std::size_t candidate_edges = 0;
+    for (resolve::FileId f = 0; f < g.resolver().file_end(); ++f) {
+        const auto& facts = g.resolver().facts(f);
+        for (std::uint32_t d = 0; d <= facts.defs.size(); ++d) {
+            const auto node =
+                g.materializer().node({f, d == facts.defs.size() ? extract::kNone : d});
+            for (const auto e : g.sink().out_edges(node)) {
+                std::int64_t value = 0;
+                for (const char* key : {"provenance", "candidates"}) {
+                    EXPECT_EQ(graph_lite_get_int(raw, GRAPH_LITE_EDGE, e, key, &value),
+                              GRAPH_LITE_ERR_NOT_FOUND)
+                        << key << " stored on edge " << e;
+                }
+                candidate_edges += g.sink().edge(e).candidates == 3 ? 1U : 0U;
+            }
+        }
+    }
+    EXPECT_EQ(candidate_edges, 3U);
+    EXPECT_TRUE(has_edge(g, "main.py:go -calls_candidate[heuristic of 3]-> m0.py:K0.run"));
+}
+
 // 100 classes, each with run(), each calling self.run(); a caller with 100
 // untyped `x.run()` calls. Same-name ambiguity must stay linear.
 std::uint64_t adversarial(int classes, CodeGraph& g) {

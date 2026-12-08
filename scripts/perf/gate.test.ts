@@ -60,6 +60,34 @@ describe('perf gate', () => {
     expect(failed(rows)).toBe(true);
   });
 
+  it('fails a metric past its spec target even within tolerance', () => {
+    const b: Baseline = {
+      ...baseline,
+      metrics: { cache_ratio: { value: 0.48, tolerance: 0.1, better: 'lower', target: 0.5 } },
+    };
+    const within = compare({ corpus: 'ripgrep', metrics: { cache_ratio: 0.5 } }, b);
+    expect(within[0]?.verdict).toBe('ok');
+    const past = compare({ corpus: 'ripgrep', metrics: { cache_ratio: 0.51 } }, b);
+    expect(past[0]?.verdict).toBe('off target');
+    expect(failed(past)).toBe(true);
+    expect(markdown('ripgrep', past)).toContain(
+      '| cache_ratio | 0.48 | 0.51 | +6.3% | ±10% | off target (≤ 0.5) |',
+    );
+  });
+
+  it('rejects a baseline already off its own target', () => {
+    expect(() =>
+      parseBaseline(
+        {
+          corpus: 'x',
+          box: 'y',
+          metrics: { a: { value: 0.6, tolerance: 0.1, better: 'lower', target: 0.5 } },
+        },
+        'b.json',
+      ),
+    ).toThrow('target');
+  });
+
   it('refuses a result for another corpus', () => {
     expect(() => compare({ corpus: 'django', metrics: {} }, baseline)).toThrow(PerfGateError);
   });

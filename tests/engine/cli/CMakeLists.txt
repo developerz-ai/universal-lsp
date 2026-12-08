@@ -23,6 +23,14 @@ target_compile_definitions(engine_cli_verbs_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
 
+# `ulsp cache ls|prune` and the automatic sweep.
+ulsp_add_test(engine_cli_cache_test
+    SOURCES cli_cache_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_cache_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
 # The argument parser is engine-private (engine/src/cli/); its test reaches in.
 ulsp_add_test(engine_cli_args_test
     SOURCES args_test.cpp

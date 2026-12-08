@@ -6,6 +6,8 @@
 
 #include "cli/session.hpp"
 
+#include <chrono>
+
 namespace ulsp::cli {
 
 Answer verb_init(Session& s);
@@ -26,6 +28,14 @@ Answer verb_cycles(Session& s);
 Answer verb_explore(Session& s);
 Answer verb_map(Session& s);
 Answer verb_sg(Session& s);
+
+/// `ulsp cache ls|prune` (verbs_cache.cpp): `args` start at the subcommand;
+/// `ttl` is ULSP_CACHE_TTL's. Throws UsageError on bad usage.
+Exit run_cache(std::span<const std::string_view> args, const CliEnv& env, std::chrono::seconds ttl);
+
+/// The CLI's automatic sweep, at most once a day across processes; warnings
+/// and failures go to stderr and never change the command's exit code.
+void sweep_when_due(const CliEnv& env, std::chrono::seconds ttl);
 
 /// `ulsp hook pre-tool-use` (verbs_hook.cpp): outside the verb table because
 /// it must never exit 2, not even on a usage error.

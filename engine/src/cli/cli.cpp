@@ -1,10 +1,12 @@
 #include "engine/cli/cli.hpp"
 
 #include "cli/verbs.hpp"
+#include "engine/cache/sweep.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <exception>
 #include <iostream>
 
@@ -179,6 +181,8 @@ std::string usage() {
            "      --no-daemon in this process (runner mode)\n"
            "  ulsp daemon status|stop\n"
            "      every workspace the daemon serves; ask it to drain and exit\n"
+           "  ulsp cache ls|prune [--older-than <dur>] [--dry-run] [--json]\n"
+           "      every workspace cache / delete the unused ones (ULSP_CACHE_TTL, default 7d)\n"
            "  ulsp hook pre-tool-use\n"
            "      Claude Code PreToolUse hook on Grep/Glob: names the indexed definitions;\n"
            "      never blocks (packaging/agents/claude-code)\n" +
@@ -219,6 +223,23 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
     if (!args.empty() && args.front() == "hook") {
         return run_hook(args.subspan(1), env);
     }
+    std::chrono::seconds ttl{};
+    try {
+        ttl = cache::cache_ttl_from_env(std::getenv("ULSP_CACHE_TTL"));
+    } catch (const core::ConfigError& e) {
+        return fail(args, env, Exit::usage, e.what());
+    }
+    if (!args.empty() && args.front() == "cache") {
+        try {
+            return run_cache(args.subspan(1), env, ttl);
+        } catch (const UsageError& e) {
+            return fail(args, env, Exit::usage, e.what());
+        } catch (const core::ConfigError& e) {
+            return fail(args, env, Exit::usage, e.what());
+        } catch (const std::exception& e) {
+            return fail(args, env, Exit::internal, e.what());
+        }
+    }
     const auto table = specs();
     auto parsed = parse_args(args, table);
     if (!parsed) {
@@ -231,8 +252,13 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
             (parsed.value().positional.empty() || parsed.value().positional[0] != "snapshot")) {
             root_operand = 0;
         }
-        Session session(parsed.value(), env, root_operand);
-        return session.emit(verb.handler(session));
+        Exit exit = Exit::ok;
+        {
+            Session session(parsed.value(), env, root_operand);
+            exit = session.emit(verb.handler(session));
+        } // closed first: the session's own cache is stamped as used before the sweep
+        sweep_when_due(env, ttl);
+        return exit;
     } catch (const UsageError& e) {
         return fail(args, env, Exit::usage, e.what());
     } catch (const VerbFailure& e) {

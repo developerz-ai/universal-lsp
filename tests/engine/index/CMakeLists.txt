@@ -16,6 +16,17 @@ ulsp_add_test(engine_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+# Cache hygiene: the last-use stamp and the sweep (docs/engine/cache.md).
+ulsp_add_test(engine_cache_usage_test
+    SOURCES cache_usage_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cache_usage_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+ulsp_add_test(engine_cache_sweep_test
+    SOURCES cache_sweep_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cache_sweep_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
 ulsp_add_test(engine_pack_store_test
     SOURCES pack_store_test.cpp
     LINK    ulsp::index)

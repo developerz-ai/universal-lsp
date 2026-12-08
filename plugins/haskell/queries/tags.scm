@@ -19,7 +19,7 @@
 (newtype
   name: (name) @name) @definition.type
 
-(type_synomym
+(type_synonym
   name: (name) @name) @definition.type
 
 (field

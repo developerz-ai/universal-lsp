@@ -265,6 +265,56 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+  # The optimised build, smoked over every plugin sample. Vendored scanners are
+  # hand-written C whose undefined behaviour can miscompile only at -O2: the
+  # Haskell scanner corrupted the heap under GCC -O2 (#95) while the -O0 dev and
+  # asan suites above stayed green. GCC because that is where it reproduced.
+  release:
+    name: Release build smoke
+    needs: detect
+    if: needs.detect.outputs.build_needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CC: gcc
+      CXX: g++
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 300M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      # Restore always, save on main only — see the build job.
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-release-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-release-
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
+      - name: Configure
+        run: cmake --preset release
+      - name: Build
+        run: cmake --build --preset release
+      - name: Smoke every plugin sample
+        run: bun run scripts/grammar-smoke.ts
+      - name: ccache statistics
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
   # clang-tidy is the slowest thing per file in this workflow, and it has no
   # parallel mode: scripts/tidy.ts runs one process per file on every core. A
   # pull request lints only what its diff can reach (scripts/lib/tidy-scope.ts,
@@ -397,7 +447,7 @@ jobs:
   # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
-    needs: [detect, guards, build, standalone, sanitizers, tidy, static]
+    needs: [detect, guards, build, standalone, sanitizers, release, tidy, static]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

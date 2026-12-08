@@ -213,7 +213,6 @@ describe('CI parity', () => {
     for (const [job, pinned] of [
       [ciJobs.guards, PINNED_CLANG_FORMAT],
       [ciJobs.tidy, PINNED_CLANG_TIDY],
-      [releaseJobs.verify, PINNED_CLANG_FORMAT],
     ] as const) {
       const install = new RegExp(`apt-get install .*${pinned}\\b`);
       expect(job?.steps.some((s) => install.test(s.run ?? ''))).toBe(true);
@@ -231,7 +230,10 @@ describe('CI parity', () => {
     const format = ciJobs.guards?.steps.find((s) => s.run === 'bun run scripts/format.ts --check');
     expect(format?.env?.CLANG_FORMAT).toBe(PINNED_CLANG_FORMAT);
     expect(format?.if).toBeUndefined();
-    expect(commands(releaseJobs.verify)).toContain('bin/check');
+    // A release does not re-run the gate: it requires CI's verdict on the tagged commit.
+    expect(commands(releaseJobs.verify)).toContain(
+      'bun run scripts/release/ci-passed.ts --sha "$SHA" --timeout-min 60',
+    );
   });
 
   it('clang-tidy runs in parallel: scoped to the diff on a PR, everything otherwise', async () => {

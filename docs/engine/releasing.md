@@ -132,21 +132,21 @@ published, delete both `release-as` lines.
 
 ## What a release run does
 
-| Job                   | Does                                                                                                                            | Token                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `verify`              | tag == version in the tree, then the full gate (`bin/check`)                                                                    | read                       |
-| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                            | read                       |
-| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                      | read                       |
-| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                      | read                       |
-| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                | read                       |
-| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                         | read                       |
-| `installers`          | `install.sh`, `install.ps1` as release assets                                                                                   | read                       |
-| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation       | `id-token`, `attestations` |
-| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                              | read                       |
-| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                             | read                       |
-| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                     | `contents: write`          |
-| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap)) | `id-token` (`npm` only)    |
-| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                         | read                       |
+| Job                   | Does                                                                                                                                                                     | Token                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------- |
+| `verify`              | tag == version in the tree, then waits for CI's required `Aggregate CI` on the tagged commit (`scripts/release/ci-passed.ts`); a red or absent verdict stops the release | read, `checks: read`       |
+| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                                                                     | read                       |
+| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                                                               | read                       |
+| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                                                               | read                       |
+| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                                                         | read                       |
+| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                                                                  | read                       |
+| `installers`          | `install.sh`, `install.ps1` as release assets                                                                                                                            | read                       |
+| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation                                                | `id-token`, `attestations` |
+| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                                                                       | read                       |
+| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                                                                      | read                       |
+| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                                                              | `contents: write`          |
+| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap))                                          | `id-token` (`npm` only)    |
+| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                                                                  | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tag, byte for byte. **Five targets or none:** `sign` refuses to continue

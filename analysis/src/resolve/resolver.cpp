@@ -25,13 +25,14 @@ std::string separator(std::string_view lang) {
     return language == nullptr ? "." : language->rules().qualifier;
 }
 
-// What a file's definitions look like to every other file's resolution.
-using Entry = std::tuple<Sid, Sid, extract::DefKind>;
+// What a file's definitions look like to every other file's resolution:
+// their Tier 3 type too, which a typed receiver elsewhere may have read.
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
 
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d]);
+        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
     }
     std::ranges::sort(out);
     return out;
@@ -50,6 +51,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
         const auto name = ws.strings.intern(r.facts().str(defs.name[d]));
         r.def_name.push_back(name);
         r.def_qname.push_back(ws.strings.intern(r.facts().str(defs.qualified_name[d])));
+        r.def_type.push_back(ws.strings.intern(r.facts().str(defs.type[d])));
         r.by_name[name].push_back(d);
         if (defs.parent[d] == kNone) {
             r.exports[name].push_back(d);
@@ -375,6 +377,7 @@ ResolveStats Resolver::stats() const {
     ResolveStats s;
     s.files_resolved = files_resolved_;
     s.candidates_examined = ws_->candidates_examined;
+    s.typed_receivers = ws_->typed_receivers;
     for (const auto& r : ws_->records) {
         if (!r.live) {
             continue;

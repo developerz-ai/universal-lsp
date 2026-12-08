@@ -1,5 +1,6 @@
-// L4: hover (the definition's signature and doc comment — a type only once a
-// Tier 3 rule knows it, never a guess), signatureHelp (the callee's
+// L4: hover (the definition's signature and doc comment, plus the Tier 3
+// type at the cursor when the language's type rules prove one — never a
+// guess), signatureHelp (the callee's
 // signature span, the active argument by comma count) and completion
 // (names visible in the document, workspace symbols by prefix, the plugin's
 // keywords and snippets — or the grammar's keyword tokens when the plugin
@@ -108,37 +109,55 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
     const std::uint32_t offset = request_offset(context, *view, service.encoding());
     const auto cursor = cursor_at(*view, view->facts(context.stop()), offset);
     rpc::MutDoc& out = context.out();
-    if (!cursor) {
-        return out.null();
+    const bool markdown = service.client().markdown;
+    // Tier 3: the type at the cursor, when the rules prove one.
+    std::optional<analysis::types::TypeAt> typed;
+    if (const auto types = infer_types(*view, context.stop())) {
+        typed = types->at(offset);
     }
-    Places places(service);
-    for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
-        const auto at = place(places, symbol, context.stop());
-        if (!at) {
-            continue;
-        }
-        const std::string language = at->facts->language;
-        const std::string doc = doc_text(span_text(*at, at->facts->defs.doc[at->def]));
-        std::string value;
-        if (service.client().markdown) {
-            value = "```" + language + "\n" + signature_of(*at) + "\n```";
-        } else {
-            value = signature_of(*at);
-        }
-        if (!doc.empty()) {
-            value += "\n\n" + doc;
-        }
-        if (!symbol.certain) {
-            value += "\n\n(one of several same-name definitions: not proven)";
-        }
+    const std::string_view doc_language =
+        view->language() == nullptr ? std::string_view{} : view->language()->id();
+    auto answer = [&](const std::string& value, std::uint32_t begin, std::uint32_t end) {
         rpc::MutVal contents = out.object();
-        out.set(contents, "kind", out.string(service.client().markdown ? "markdown" : "plaintext"));
+        out.set(contents, "kind", out.string(markdown ? "markdown" : "plaintext"));
         out.set(contents, "value", out.string(value));
         rpc::MutVal result = out.object();
         out.set(result, "contents", contents);
-        out.set(result, "range",
-                range_json(out, view->locator(), cursor->begin, cursor->end, service.encoding()));
+        out.set(result, "range", range_json(out, view->locator(), begin, end, service.encoding()));
         return result;
+    };
+    if (cursor) {
+        Places places(service);
+        for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
+            const auto at = place(places, symbol, context.stop());
+            if (!at) {
+                continue;
+            }
+            const std::string language = at->facts->language;
+            const std::string doc = doc_text(span_text(*at, at->facts->defs.doc[at->def]));
+            std::string value;
+            if (markdown) {
+                value = "```" + language + "\n" + signature_of(*at) + "\n```";
+            } else {
+                value = signature_of(*at);
+            }
+            if (typed) {
+                value += "\n\n" + type_section(*typed, doc_language, markdown);
+            }
+            if (!doc.empty()) {
+                value += "\n\n" + doc;
+            }
+            if (!symbol.certain) {
+                value += "\n\n(one of several same-name definitions: not proven)";
+            }
+            return answer(value, cursor->begin, cursor->end);
+        }
+    }
+    if (typed) {
+        // A local, a parameter, a member of a record: no definition to show,
+        // but a type the rules proved.
+        return answer(type_section(*typed, doc_language, markdown), typed->span.begin,
+                      typed->span.end);
     }
     return out.null();
 }

@@ -115,8 +115,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const auto text = self_.facts().str(refs.name[ref]);
     const auto receiver = self_.facts().str(refs.receiver[ref]);
     if (!receiver.empty()) {
-        return member(receiver, refs.receiver_is_path[ref] != 0, text, context,
-                      refs.enclosing[ref]);
+        const TypeHint hint{.via = refs.receiver_via[ref],
+                            .text = self_.facts().str(refs.receiver_type[ref])};
+        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
+                      hint);
     }
     return by_name(text, context, refs.enclosing[ref]);
 }

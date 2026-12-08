@@ -10,7 +10,7 @@ ulsp_add_test(engine_lsp_uri_test
 # The index backend end to end (plan 101 slice 15) on the polyglot fixture,
 # through a real LspServer and dispatcher.
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
-foreach(suite navigation syntax positions incremental cancel multiroot replay)
+foreach(suite navigation syntax positions incremental cancel multiroot replay types)
     ulsp_add_test(engine_lsp_${suite}_test
         SOURCES lsp_${suite}_test.cpp
         LINK    ulsp::index

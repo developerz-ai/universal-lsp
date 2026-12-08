@@ -1,8 +1,6 @@
 #include "engine/plugin/schema.hpp"
 
 #include "engine/core/error.hpp"
-#include "engine/plugin/compile_rules.hpp"
-#include "engine/plugin/manifest.hpp"
 
 #include <algorithm>
 #include <array>
@@ -14,132 +12,10 @@ using enum FieldType;
 
 constexpr std::string_view docs = "docs/plugins/schema.md";
 
-// clang-format off
-constexpr std::array rows = std::to_array<FieldSpec>({
-    {"name", string, true, "Plugin name: lowercase letters, digits, `-` and `_`. Unique among loaded plugins.", {}},
-    {"version", string, true, "The plugin's own version, `MAJOR.MINOR.PATCH`.", {}},
-    {"engine", string, true, "Minimum engine version, `>=MAJOR.MINOR`. A plugin needing a newer engine refuses to load.", {}},
-    {"description", string, false, "One line for `ulsp status` and `ulsp plugin check`.", {}},
-
-    {"languages", list, true, "The languages this plugin serves; at least one.", {}},
-    {"languages[]", record, false, "One language.", {}},
-    {"languages[].id", string, true, "Language id, e.g. `lua` (the LSP `languageId`). Unique among loaded plugins.", {}},
-    {"languages[].extensions", list, false, "File extensions with the dot, e.g. `.lua`. The longest match wins (`.d.ts` before `.ts`).", {}},
-    {"languages[].extensions[]", string, false, "An extension.", {}},
-    {"languages[].filenames", list, false, "Exact file names, e.g. `Makefile`.", {}},
-    {"languages[].filenames[]", string, false, "A file name.", {}},
-    {"languages[].shebangs", list, false, "Interpreter names for a `#!` first line; `lua` matches `#!/usr/bin/env lua5.4`.", {}},
-    {"languages[].shebangs[]", string, false, "An interpreter name.", {}},
-    {"languages[].aliases", list, false, "Other names for the language: editor modelines (`ft=py`), Markdown fence info strings.", {}},
-    {"languages[].aliases[]", string, false, "An alias.", {}},
-
-    {"grammar", record, true, "The tree-sitter grammar: exactly one of `official` or `path`.", {}},
-    {"grammar.official", string, false, "Id of a grammar compiled into the engine (`ulsp status` lists them).", {}},
-    {"grammar.path", string, false, "Community grammar library (`.so`/`.dylib`/`.dll`) relative to the plugin dir. Not loadable yet: the plugin is refused with a message saying so.", {}},
-    {"grammar.symbol", string, false, "With `path`: the exported entry point, `tree_sitter_<name>`.", {}},
-    {"grammar.abi", record, false, "With `path`: the tree-sitter ABI range the library was generated for.", {}},
-    {"grammar.abi.min", integer, true, "Lowest ABI version.", {}},
-    {"grammar.abi.max", integer, true, "Highest ABI version.", {}},
-
-    {"queries", record, false, "Tree-sitter queries by kind (Zed/Helix capture names). Each value is a `.scm` path relative to the plugin dir, or inline query text.", {}},
-    {"queries.tags", string, false, "Definitions and references (`@definition.*`, `@reference.*`, `@name`).", {}},
-    {"queries.locals", string, false, "Scopes, local definitions and references (`@local.scope`, `@local.definition`, `@local.reference`).", {}},
-    {"queries.highlights", string, false, "Syntax highlighting captures.", {}},
-    {"queries.folds", string, false, "Folding ranges (`@fold`).", {}},
-    {"queries.outline", string, false, "Document outline (`@item`, `@name`, `@context`).", {}},
-    {"queries.injections", string, false, "Embedded languages (`@injection.content`, `@injection.language`).", {}},
-    {"queries.textobjects", string, false, "Function/class/parameter text objects (`@function.outer`, ...).", {}},
-    {"queries.facts", string, false, "Extraction patterns run after `tags`, in the FileFacts capture vocabulary (`@definition.*`, `@reference.*`, `@import`, `@test`, `@literal.<kind>`; analysis/extract/rules.hpp).", {}},
-
-    {"extraction", record, false, "How definitions read: name qualification, head keywords, visibility by spelling.", {}},
-    {"extraction.qualifier", string, false, "Joins nested definition names into a qualified name; default `.`.", {}},
-    {"extraction.keywords", list, false, "Tokens before a definition's name that set its visibility or modifiers.", {}},
-    {"extraction.keywords[]", record, false, "One token; give `visibility`, `modifiers` or both.", {}},
-    {"extraction.keywords[].token", string, true, "The token as written, e.g. `pub`.", {}},
-    {"extraction.keywords[].visibility", string, false, "The visibility it sets.", visibility_names},
-    {"extraction.keywords[].modifiers", list, false, "The modifiers it sets.", {}},
-    {"extraction.keywords[].modifiers[]", string, false, "A modifier.", modifier_names},
-    {"extraction.wrappers", list, false, "Parent node types whose head tokens belong to the definition they wrap, e.g. `export_statement`.", {}},
-    {"extraction.wrappers[]", string, false, "A node type.", {}},
-    {"extraction.name_visibility", string, false, "Visibility implied by the name's spelling.", name_visibility_names},
-
-    {"scopes", record, false, "Tier 2: lexical scopes and bindings by node type.", {}},
-    {"scopes.scopes", list, false, "Node types that open a lexical scope.", {}},
-    {"scopes.scopes[]", string, false, "A node type.", {}},
-    {"scopes.definitions", list, false, "Node types that bind a name.", {}},
-    {"scopes.definitions[]", record, false, "One binding form.", {}},
-    {"scopes.definitions[].node", string, true, "The binding node type.", {}},
-    {"scopes.definitions[].name", string, false, "Field holding the bound name; default `name`.", {}},
-    {"scopes.definitions[].kind", string, true, "What the binding defines.", definition_kind_names},
-    {"scopes.references", list, false, "Node types that are name references, usually `identifier`.", {}},
-    {"scopes.references[]", string, false, "A node type.", {}},
-
-    {"imports", record, false, "Tier 2: import forms and how a spec resolves to a file.", {}},
-    {"imports.calls", list, false, "Callee names whose first string argument is an import spec, e.g. `require`.", {}},
-    {"imports.calls[]", string, false, "A callee name.", {}},
-    {"imports.nodes", list, false, "Node types holding an import spec in a string child, e.g. `import_statement`.", {}},
-    {"imports.nodes[]", string, false, "A node type.", {}},
-    {"imports.wildcard", boolean, false, "An import brings every top-level name of its target into scope (Ruby `require`); default false.", {}},
-    {"imports.resolvers", list, false, "Tried in order; the first that names an existing file wins. None: imports stay unresolved.", {}},
-    {"imports.resolvers[]", record, false, "One resolution rule.", {}},
-    {"imports.resolvers[].kind", string, true, "`relative`: from the importing file's dir. `rooted`: from each of `roots`. `module`: `separator` becomes `/`, then `roots`. `callback`: `fn` decides.", resolver_kind_names},
-    {"imports.resolvers[].separator", string, false, "`module` (required), `relative`: the spec's path separator, e.g. `.`, replaced by `/`.", {}},
-    {"imports.resolvers[].roots", list, false, "`rooted`/`module`: dirs relative to the workspace root; `\"\"` is the root. Default `{ \"\" }`.", {}},
-    {"imports.resolvers[].roots[]", string, false, "A directory.", {}},
-    {"imports.resolvers[].suffixes", list, false, "Candidates appended in order, e.g. `.lua`, `/init.lua`; one the spec already ends with is not appended again. The first root with any existing candidate wins, with all of its candidates. Default: the spec as written.", {}},
-    {"imports.resolvers[].suffixes[]", string, false, "A suffix.", {}},
-    {"imports.resolvers[].fn", function, false, "`callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.", {}},
-
-    {"test_markers", record, false, "What makes a file or function a test.", {}},
-    {"test_markers.files", list, false, "Globs over workspace-relative paths, e.g. `spec/**/*_spec.lua`.", {}},
-    {"test_markers.files[]", string, false, "A glob.", {}},
-    {"test_markers.calls", list, false, "Callee names that declare a test, e.g. `describe`, `it`.", {}},
-    {"test_markers.calls[]", string, false, "A callee name.", {}},
-    {"test_markers.function_prefixes", list, false, "Function name prefixes that mark a test, e.g. `test_`.", {}},
-    {"test_markers.function_prefixes[]", string, false, "A prefix.", {}},
-    {"test_markers.annotations", list, false, "Decorators/annotations that mark a test, e.g. `Test`.", {}},
-    {"test_markers.annotations[]", string, false, "An annotation name.", {}},
-
-    {"entrypoints", record, false, "Where execution starts: roots for dead-code and reachability answers.", {}},
-    {"entrypoints.files", list, false, "Globs over workspace-relative paths, e.g. `bin/*`.", {}},
-    {"entrypoints.files[]", string, false, "A glob.", {}},
-    {"entrypoints.functions", list, false, "Function names that are entry points, e.g. `main`.", {}},
-    {"entrypoints.functions[]", string, false, "A function name.", {}},
-
-    {"frameworks", list, false, "Framework conventions that synthesize edges, e.g. route string to handler.", {}},
-    {"frameworks[]", record, false, "One framework.", {}},
-    {"frameworks[].name", string, true, "Framework name, e.g. `lapis`.", {}},
-    {"frameworks[].detect", list, false, "File names at the workspace root that switch it on; empty: always on.", {}},
-    {"frameworks[].detect[]", string, false, "A file name.", {}},
-    {"frameworks[].routes", list, false, "Calls that register a route.", {}},
-    {"frameworks[].routes[]", record, false, "One route-registering call.", {}},
-    {"frameworks[].routes[].calls", list, true, "Callee names, e.g. `app:get`.", {}},
-    {"frameworks[].routes[].calls[]", string, false, "A callee name.", {}},
-    {"frameworks[].routes[].method", string, false, "HTTP method the call registers; default `ANY`.", {}},
-    {"frameworks[].routes[].path_argument", integer, false, "1-based argument holding the route string; default 1.", {}},
-    {"frameworks[].routes[].handler_argument", integer, false, "1-based argument holding the handler; default 2.", {}},
-
-    {"completion", record, false, "Static completion sources.", {}},
-    {"completion.keywords", list, false, "Language keywords.", {}},
-    {"completion.keywords[]", string, false, "A keyword.", {}},
-    {"completion.snippets", list, false, "Snippets in LSP snippet syntax (`$1`, `${2:name}`, `$0`).", {}},
-    {"completion.snippets[]", record, false, "One snippet.", {}},
-    {"completion.snippets[].label", string, true, "What the completion list shows.", {}},
-    {"completion.snippets[].body", string, true, "The inserted text.", {}},
-    {"completion.snippets[].detail", string, false, "One line of description.", {}},
-
-    {"string_literals", list, false, "String arguments worth linking across files and languages (`mentions` edges).", {}},
-    {"string_literals[]", record, false, "One literal source.", {}},
-    {"string_literals[].kind", string, true, "What the string names.", literal_kind_names},
-    {"string_literals[].calls", list, true, "Callee names, e.g. `os.getenv`.", {}},
-    {"string_literals[].calls[]", string, false, "A callee name.", {}},
-    {"string_literals[].argument", integer, false, "1-based argument holding the string; default 1.", {}},
-});
-// clang-format on
-
 const FieldSpec* spec_for(std::string_view path) {
-    const auto* it = std::find_if(rows.begin(), rows.end(),
-                                  [&](const FieldSpec& row) { return row.path == path; });
+    const auto rows = schema();
+    const auto it = std::find_if(rows.begin(), rows.end(),
+                                 [&](const FieldSpec& row) { return row.path == path; });
     return it == rows.end() ? nullptr : &*it;
 }
 
@@ -151,7 +27,7 @@ std::string join(std::string_view parent, std::string_view key) {
 std::vector<const FieldSpec*> children(std::string_view parent) {
     std::vector<const FieldSpec*> out;
     const std::string prefix = parent.empty() ? "" : std::string(parent) + ".";
-    for (const FieldSpec& row : rows) {
+    for (const FieldSpec& row : schema()) {
         if (!row.path.starts_with(prefix) || row.path.size() == prefix.size()) {
             continue;
         }
@@ -375,10 +251,6 @@ const Tree* Table::find(std::string_view key) const noexcept {
                                           : &values[static_cast<std::size_t>(it - keys.begin())];
 }
 
-std::span<const FieldSpec> schema() {
-    return rows;
-}
-
 void fail_at(std::string_view source, std::string_view key, const std::string& problem,
              const std::string& fix) {
     throw core::PluginError(std::string(source), "key '" + std::string(key) + "' " + problem, fix);
@@ -410,7 +282,7 @@ std::string render_schema_markdown() {
             continue;
         }
         std::vector<const FieldSpec*> section;
-        for (const FieldSpec& row : rows) {
+        for (const FieldSpec& row : schema()) {
             const std::string_view rest =
                 row.path.substr(std::min(row.path.size(), top->path.size()));
             const bool inside = row.path.starts_with(top->path) && !rest.empty() &&

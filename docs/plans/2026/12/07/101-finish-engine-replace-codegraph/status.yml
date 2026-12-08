@@ -101,7 +101,12 @@ slices:
       languages_target: 45,
       evidence: "feat/languages-breadth: 38 grammars + 40 plugins, 52 languages at T1+tags or T2 (docs/plugins/languages.md). Grammar .text+.data 12.8 -> 68.2 MB (dev, -O2): over the 60 MB cap of ADR 0011, sql alone 12.8 MB. Open: mentions graph edges, nightly corpus, `ulsp status` level column, EJS (two languages on one grammar)",
     }
-  - { file: 20-tier3-types.md, status: not_started, percent: 0 }
+  - {
+      file: 20-tier3-types.md,
+      status: in_progress,
+      percent: 70,
+      evidence: "feat/tier3-types: hash-consed terms + union-find vars with levels (let-generalization), worklist unification with occurs check (whole cycle -> unknown) and per-file step budget (exhausted -> unknown), provenance on every constraint (hover explains), structural records (TS), Lua tables by identity + metatable classes, nominal classes with bounded base search; TS rules built in, Lua rules in plugins/lua/plugin.lua `types`. Receiver types + Defs.type in FileFacts; resolver upgrades x.m(). developerz.ai (19,981 files, read-only, RelWithDebInfo): candidate->certain 1,322, unresolved->certain 1,127, heuristic->resolved 3,087, lost certain 0. Hover type + why, inlayHint. Open: generics, interfaces, members of types from other files, Python annotations, type diagnostics, SCIP ground-truth precision",
+    }
   - file: 21-agent-power-features.md
     status: not_started
     percent: 0

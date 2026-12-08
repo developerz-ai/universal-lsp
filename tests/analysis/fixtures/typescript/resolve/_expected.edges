@@ -4,11 +4,11 @@ src/app.ts -imports[resolved]-> packages/util/src/math.ts
 src/app.ts -imports[resolved]-> src/helper.ts
 src/app.ts -imports[resolved]-> src/lib/store.ts
 src/app.ts:App -instantiates[resolved]-> src/lib/store.ts:Store
-src/app.ts:App.run -calls[heuristic]-> src/lib/store.ts:Store.get
-src/app.ts:App.run -calls[heuristic]-> src/lib/store.ts:Store.put
 src/app.ts:App.run -calls[resolved]-> packages/util/src/index.ts:slugify
 src/app.ts:App.run -calls[resolved]-> packages/util/src/math.ts:clamp
 src/app.ts:App.run -calls[resolved]-> src/helper.ts:helper
+src/app.ts:App.run -calls[resolved]-> src/lib/store.ts:Store.get
+src/app.ts:App.run -calls[resolved]-> src/lib/store.ts:Store.put
 src/app.ts:App.run -instantiates[resolved]-> src/lib/store.ts:Store
 src/app.ts:App.store -references[resolved]-> src/lib/store.ts:Store
 src/helper.test.ts -calls[resolved]-> src/helper.ts:helper

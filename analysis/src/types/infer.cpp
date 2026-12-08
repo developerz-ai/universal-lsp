@@ -1,0 +1,160 @@
+#include "analysis/types/infer.hpp"
+
+#include "generator.hpp"
+
+#include <algorithm>
+
+namespace ulsp::analysis::types {
+namespace {
+
+Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
+    Builtins b;
+    if (!rules.array_type.empty()) {
+        b.array = store.intern(rules.array_type);
+    }
+    if (!rules.promise_type.empty()) {
+        b.promise = store.intern(rules.promise_type);
+    }
+    for (const auto& n : rules.nullish) {
+        b.nullish.push_back(store.prim(n));
+    }
+    return b;
+}
+
+std::string place(const Provenance& p) {
+    return std::to_string(p.line + 1) + ":" + std::to_string(p.column + 1);
+}
+
+std::string span_text(const extract::Span& s, std::string_view source) {
+    const auto line_col = [source](std::uint32_t at) {
+        std::uint32_t line = 1;
+        std::uint32_t col = 1;
+        for (std::uint32_t i = 0; i < at && i < source.size(); ++i) {
+            if (source[i] == '\n') {
+                ++line;
+                col = 1;
+            } else {
+                ++col;
+            }
+        }
+        return std::to_string(line) + ":" + std::to_string(col);
+    };
+    return line_col(s.begin) + "-" + line_col(s.end);
+}
+
+std::string_view kind_name(SiteKind k) {
+    switch (k) {
+    case SiteKind::name:
+        return "name";
+    case SiteKind::member:
+        return "member";
+    case SiteKind::receiver:
+        return "receiver";
+    case SiteKind::def_type:
+        return "def";
+    case SiteKind::declared:
+        return "declared";
+    }
+    return "?";
+}
+
+} // namespace
+
+FileTypes::FileTypes(const TypeRules& rules, std::uint64_t budget)
+    : rules_(rules), solver_(store_, budget, builtins_for(store_, rules)) {}
+
+std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::string_view source,
+                                 const InferOptions& options) {
+    auto out = std::make_unique<FileTypes>(rules, options.budget);
+    detail::Generator generator(rules, source, out->solver_, out->sites_, options.stop);
+    out->cancelled_ = !generator.run(root);
+    for (auto& s : out->sites_) {
+        s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);
+    }
+    auto key = [](const Site& s) {
+        return std::tuple{s.span.begin, ~s.span.end, s.kind, s.type, s.origin};
+    };
+    std::ranges::sort(out->sites_, {}, key);
+    const auto dup = std::ranges::unique(out->sites_, [](const Site& a, const Site& b) {
+        return a.span == b.span && a.kind == b.kind && a.type == b.type;
+    });
+    out->sites_.erase(dup.begin(), dup.end());
+    return out;
+}
+
+std::vector<Reason> FileTypes::explain(TermId origin) const {
+    std::vector<Reason> out;
+    for (const auto i : solver_.explain(origin)) {
+        const auto& c = solver_.log()[i];
+        out.push_back({.where = c.why, .detail = std::string(c.why.rule)});
+    }
+    return out;
+}
+
+std::optional<TypeAt> FileTypes::at(std::uint32_t offset) const {
+    if (exhausted()) {
+        return std::nullopt;
+    }
+    const Site* best = nullptr;
+    for (const auto& s : sites_) {
+        if (s.span.begin > offset) {
+            break;
+        }
+        if ((s.kind != SiteKind::name && s.kind != SiteKind::member) || offset > s.span.end ||
+            !known(s.type)) {
+            continue;
+        }
+        if (best == nullptr || s.span.end - s.span.begin <= best->span.end - best->span.begin) {
+            best = &s;
+        }
+    }
+    if (best == nullptr) {
+        return std::nullopt;
+    }
+    return TypeAt{.span = best->span, .type = render(best->type), .why = explain(best->origin)};
+}
+
+std::vector<TypeHint> FileTypes::hints(std::uint32_t begin, std::uint32_t end) const {
+    std::vector<TypeHint> out;
+    if (exhausted()) {
+        return out;
+    }
+    for (const auto& s : sites_) {
+        if (s.kind == SiteKind::declared && s.span.end >= begin && s.span.end <= end &&
+            known(s.type)) {
+            out.push_back({.offset = s.span.end, .label = ": " + render(s.type)});
+        }
+    }
+    return out;
+}
+
+std::string FileTypes::dump(std::string_view source) const {
+    std::string out = "types ";
+    out += plugin::type_style_names[static_cast<std::size_t>(rules_.style)];
+    out += exhausted() ? " exhausted\n" : "\n";
+    for (const auto& s : sites_) {
+        if (!known(s.type)) {
+            continue;
+        }
+        const auto b = s.span.begin;
+        const auto e = std::min<std::size_t>(s.span.end, source.size());
+        out += span_text(s.span, source) + " " + std::string(kind_name(s.kind)) + " " +
+               std::string(source.substr(b, e - b)) + ": " + render(s.type);
+        const auto why = explain(s.origin);
+        if (!why.empty()) {
+            out += "  <-";
+            for (const auto& r : why) {
+                out += " " + r.detail + "@" + place(r.where);
+            }
+        }
+        out += '\n';
+    }
+    for (const auto& e : solver_.errors()) {
+        const auto& c = solver_.log()[e.constraint];
+        out += std::string(e.kind == ErrorKind::infinite ? "error infinite " : "error mismatch ") +
+               std::string(c.why.rule) + "@" + place(c.why) + '\n';
+    }
+    return out;
+}
+
+} // namespace ulsp::analysis::types

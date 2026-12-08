@@ -175,20 +175,27 @@ export function parseTidyCosts(json: unknown, source: string): TidyCosts {
   return Object.fromEntries(entries) as TidyCosts;
 }
 
+const ANSI_COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
+
 /**
  * The per-file costs a tidy run's output records: the `✔  <file> <secs>s` (or
  * `✖`) line scripts/tidy.ts prints as each file finishes. Reads a CI log as
- * well — job/step/timestamp prefixes and colour codes are ignored.
+ * well — job/step/timestamp prefixes and colour codes are ignored. A file seen
+ * in several runs costs their mean: one run's timing swings ±20% with the
+ * runner it landed on, and a table from a single run balanced shards 25% apart.
  */
-const ANSI_COLOUR = new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g');
-
 export function parseTidyLog(log: string): TidyCosts {
-  const costs: TidyCosts = {};
+  const seen = new Map<string, number[]>();
   for (const line of log.replace(ANSI_COLOUR, '').split('\n')) {
     const match = /[✔✖]\s+(\S+\.(?:cpp|cc|c|h|hpp)) (\d+(?:\.\d+)?)s\s*$/.exec(line);
-    if (match) costs[match[1] as string] = Math.max(0.1, Number(match[2]));
+    if (!match) continue;
+    const file = match[1] as string;
+    seen.set(file, [...(seen.get(file) ?? []), Math.max(0.1, Number(match[2]))]);
   }
-  return costs;
+  const mean = (secs: number[]) => secs.reduce((sum, s) => sum + s, 0) / secs.length;
+  return Object.fromEntries(
+    [...seen].map(([file, secs]) => [file, Math.round(mean(secs) * 10) / 10]),
+  );
 }
 
 /**

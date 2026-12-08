@@ -2,10 +2,11 @@
 /**
  * Refresh the per-file clang-tidy costs the CI shards are balanced by.
  *
- *   gh run view <run-id> --log | bun run scripts/tidy-costs.ts
+ *   (gh run view <run-id> --log; gh run view <other-run-id> --log) | bun run scripts/tidy-costs.ts
  *
- * Feed it the log of a run that linted everything (a push to main runs `--all`
- * across every shard). Writes scripts/lib/tidy-costs.json, sorted by path. Run
+ * Feed it the logs of runs that linted everything (a push to main runs `--all`
+ * across every shard). Two or more: a file's cost is its mean across them, and
+ * a single run's timings swing with the runner each shard landed on. Writes scripts/lib/tidy-costs.json, sorted by path. Run
  * it when the shards' clang-tidy steps drift more than a minute or two apart.
  */
 import { REPO_ROOT } from './lib/git.ts';

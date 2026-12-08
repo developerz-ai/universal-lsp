@@ -364,6 +364,8 @@ describe('the cost table', () => {
       'engine/src/a.cpp': 12.5,
       'engine/include/engine/b.hpp': 3,
     });
+    // Two runs' logs, concatenated: each file costs the mean.
+    expect(parseTidyLog(`${log}\n✔  engine/src/a.cpp 17.5s`)['engine/src/a.cpp']).toBe(15);
   });
 });
 

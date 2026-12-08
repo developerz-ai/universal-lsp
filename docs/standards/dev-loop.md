@@ -92,8 +92,9 @@ has a guard in `scripts/`.
   shortens one PR and queues every other.
 - **clang-tidy shards are balanced by cost**, not file count: `detect` plans up
   to six from `scripts/lib/tidy-costs.json`. When the shards' clang-tidy steps
-  drift more than a minute or two apart, refresh the table from a push-to-main
-  run: `gh run view <id> --log | bun run scripts/tidy-costs.ts`.
+  drift more than a minute or two apart, refresh the table from two or more full
+  runs (each file costs its mean):
+  `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts`.
 
 ## Presets
 

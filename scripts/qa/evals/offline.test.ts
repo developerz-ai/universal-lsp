@@ -13,6 +13,7 @@ import {
   READ_LINE_CHARS,
   readLines,
   readView,
+  repoRelative,
   rgFailure,
   summarize,
   type TaskSet,
@@ -97,6 +98,16 @@ describe('the grep-read agent', () => {
     expect(answerKeyPaths(['fixtures/eval.json', 'src/a.ts'], ['fixtures/eval.json'])).toEqual([
       'fixtures/eval.json',
     ]);
+  });
+  it('knows which task files lie inside the measured repo', () => {
+    expect(
+      repoRelative('/w/repo', [
+        '/w/repo/..eval.json',
+        '/w/repo/fixtures/a.json',
+        '/w/other.json',
+        '/w/repo-2/x.json',
+      ]),
+    ).toEqual(['..eval.json', 'fixtures/a.json']);
   });
   it('never searches the answer key', () => {
     expect(

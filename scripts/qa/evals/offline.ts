@@ -12,6 +12,8 @@
  * A task is answered when every expected fact (a path, a definition line) appears in
  * what the arm returned. Tokens are `ceil(bytes / 3.6)` (docs/engine/mcp.md).
  */
+import { isAbsolute, relative, sep } from 'node:path';
+
 import { median } from '../lib/stats.ts';
 
 export const OFFLINE_ARMS = ['grep-read', 'ulsp', 'codegraph'] as const;
@@ -116,6 +118,18 @@ export function answerKeyPaths(files: string[], taskFiles: string[] = []): strin
   return files.filter(
     (f) => f.startsWith('bench/evals/') || f === 'docs/engine/evals.md' || taskFiles.includes(f),
   );
+}
+
+/**
+ * `files` (absolute) that lie inside `root`, relative to it. Outside means `..` as a
+ * whole first segment: a file named `..eval.json` is inside.
+ */
+export function repoRelative(root: string, files: string[]): string[] {
+  return files.flatMap((f) => {
+    const rel = relative(root, f);
+    const outside = rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel);
+    return outside || rel === '' ? [] : [rel.split(sep).join('/')];
+  });
 }
 
 /**

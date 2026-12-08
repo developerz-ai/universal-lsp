@@ -14,7 +14,7 @@
 // (default build/dev/ulsp; numbers in the docs come from a release build).
 // The model-in-the-loop evals are `bin/qa evals` (scripts/qa/evals/run.ts).
 import { closeSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { has } from '../../scripts/lib/cmd.ts';
 import {
@@ -27,6 +27,7 @@ import {
   missingFacts,
   readLines,
   readView,
+  repoRelative,
   rgFailure,
   summarize,
   type TaskSet,
@@ -61,13 +62,13 @@ async function runSet(
   taskSet: TaskSet,
   repoRoot: string,
   opts: { readFiles: number; hookRuns: number; codegraph: boolean },
-  taskFile: string,
+  taskFiles: string[],
 ): Promise<SetRun> {
   using scratch = new Scratch(`evals-offline-${taskSet.name}`);
   const copy = await snapshotTree(repoRoot, join(scratch.dir, 'repo'));
   const root = copy.root;
-  const inRepo = relative(resolve(repoRoot), taskFile);
-  const answerKey = answerKeyPaths(copy.files, inRepo.startsWith('..') ? [] : [inRepo]);
+  // Every task file of this run, not only this set's: two sets can share a fact.
+  const answerKey = answerKeyPaths(copy.files, repoRelative(resolve(repoRoot), taskFiles));
   for (const f of answerKey) rmSync(join(root, f));
   const env = { XDG_CACHE_HOME: scratch.cacheHome };
   const bin = ulspBin();
@@ -236,7 +237,7 @@ async function main(argv: string[]): Promise<number> {
     const repo =
       p.values['--repo'] ??
       (set.repo === 'self' ? REPO_ROOT : resolve(await mainCheckoutRoot(), '..', set.repo));
-    runs.push(await runSet(set, repo, opts, file));
+    runs.push(await runSet(set, repo, opts, taskFiles));
   }
   const results = runs.flatMap((r) => r.results);
   const out = join(reportDir(new Date()), 'evals-offline.json');

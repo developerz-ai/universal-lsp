@@ -71,8 +71,9 @@ TEST_F(AgentPacks, EveryNamedToolAndVerbExists) {
     const std::regex mcp_name(R"(mcp__ulsp__([A-Za-z0-9_]+))");
     const std::regex bare("^[a-z]+(_[a-z]+)*$");
     // Every `ulsp <verb>` in a span, pipeline stages included.
-    // The whole token after `ulsp`, so `ulsp explore_typo` fails; `ulsp hook:` reads `hook`.
-    const std::regex command(R"((?:^|[|;&(]\s*)ulsp ([^\s|;&:)'"]+))");
+    // The whole token after `ulsp`, so `ulsp explore_typo` and `ulsp explore:x` fail;
+    // only a trailing prose colon (`ulsp hook:` in a sentence) is not part of it.
+    const std::regex command(R"((?:^|[|;&(]\s*)ulsp ([^\s|;&)'"]+?):?(?=$|[\s|;&)'"]))");
     std::size_t checked = 0;
     for (const auto& file : files()) {
         const std::string text = slurp(file);

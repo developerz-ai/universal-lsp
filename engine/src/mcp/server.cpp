@@ -1,5 +1,6 @@
 #include "engine/mcp/server.hpp"
 
+#include "engine/mcp/tool_args.hpp"
 #include "engine/version.h"
 
 #include <algorithm>
@@ -20,6 +21,57 @@ bool valid_tool_name(std::string_view name) noexcept {
 [[noreturn]] void bad_tool(const std::string& name, const std::string& problem) {
     throw core::InvariantError("mcp::ToolRegistry::add", "tool '" + name + "' " + problem,
                                "fix the ToolSpec in engine/src/mcp/tools/");
+}
+
+/// The property names of a closed schema (`"additionalProperties":false`);
+/// nullopt for an open one.
+std::optional<std::vector<std::string>> closed_properties(const std::string& name,
+                                                          const rpc::JsonValue& schema) {
+    const rpc::JsonValue additional = schema.field("additionalProperties");
+    if (!additional.present()) {
+        return std::nullopt;
+    }
+    if (!yyjson_is_bool(additional.raw())) {
+        bad_tool(name, "has an input schema whose additionalProperties is not a boolean");
+    }
+    if (additional.as_bool()) {
+        return std::nullopt;
+    }
+    std::vector<std::string> names;
+    const rpc::JsonValue properties = schema.field("properties");
+    if (!properties.present()) {
+        return names;
+    }
+    if (!properties.is_object()) {
+        bad_tool(name, "has an input schema whose properties is not an object");
+    }
+    yyjson_obj_iter iter = yyjson_obj_iter_with(properties.raw());
+    for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&iter)) != nullptr;) {
+        names.emplace_back(yyjson_get_str(key), yyjson_get_len(key));
+    }
+    return names;
+}
+
+/// Rejects a key the tool's closed schema does not declare, before the
+/// handler runs: one check for every tool, whatever its handler reads.
+void check_closed(const ToolRegistry::Entry& entry, const rpc::JsonValue& arguments) {
+    if (!entry.closed_properties || !arguments.present()) {
+        return;
+    }
+    const auto& known = *entry.closed_properties;
+    yyjson_obj_iter iter = yyjson_obj_iter_with(arguments.raw());
+    for (yyjson_val* key = nullptr; (key = yyjson_obj_iter_next(&iter)) != nullptr;) {
+        const std::string_view arg(yyjson_get_str(key), yyjson_get_len(key));
+        if (std::ranges::find(known, arg) == known.end()) {
+            std::string list;
+            for (const auto& k : known) {
+                list += (list.empty() ? "" : ", ") + k;
+            }
+            throw BadArgument(entry.spec.name, "unknown argument '" + std::string(arg) + "'",
+                              known.empty() ? "call it with no arguments: {}"
+                                            : "pass only these arguments: " + list);
+        }
+    }
 }
 
 } // namespace
@@ -58,6 +110,7 @@ void ToolRegistry::add(ToolSpec spec) {
     if (!schema.root().is_object() || !type.is_string() || type.as_string() != "object") {
         bad_tool(spec.name, "has an input schema whose \"type\" is not \"object\"");
     }
+    auto closed = closed_properties(spec.name, schema.root());
     std::optional<rpc::JsonDoc> meta;
     if (!spec.meta.empty()) {
         try {
@@ -69,7 +122,8 @@ void ToolRegistry::add(ToolSpec spec) {
             bad_tool(spec.name, "has _meta that is not a JSON object");
         }
     }
-    entries_.push_back(Entry{std::move(spec), std::move(schema), std::move(meta)});
+    entries_.push_back(
+        Entry{std::move(spec), std::move(schema), std::move(meta), std::move(closed)});
 }
 
 const ToolRegistry::Entry* ToolRegistry::find(std::string_view name) const noexcept {
@@ -161,6 +215,7 @@ rpc::MutVal McpServer::call_tool(rpc::RequestContext& context) const {
             throw core::ProtocolError("mcp::tools/call", "arguments must be an object",
                                       "pass the tool's arguments as a JSON object");
         }
+        check_closed(*entry, arguments);
         outcome = entry->spec.handler(arguments, context);
     } catch (const core::Cancelled&) {
         throw; // the dispatcher answers a cancelled request, not the tool

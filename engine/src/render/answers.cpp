@@ -42,8 +42,9 @@ std::string edge_label(const indexer::QueryEdge& e) {
     std::string label(analysis::graph::to_string(e.kind));
     if (e.candidates != 0) {
         label += " (1 of " + std::to_string(e.candidates) + ")";
-    } else if (e.provenance == analysis::graph::Provenance::heuristic) {
-        label += " (heuristic)";
+    } else if (e.provenance == analysis::graph::Provenance::heuristic ||
+               e.provenance == analysis::graph::Provenance::synthesized) {
+        label += " (" + std::string(analysis::graph::to_string(e.provenance)) + ")";
     }
     return label;
 }
@@ -179,6 +180,17 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, Jso
     out.doc.set(out.data, "subject", node_json(out.doc, snap, rel.subject));
     out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming));
     out.doc.set(out.data, "outgoing", edges_json(out.doc, snap, rel.outgoing));
+    // Callers and callees are call edges only; every other relation stays
+    // under its own kind in incoming / outgoing.
+    const auto calls = [](const std::vector<indexer::Related>& all) {
+        std::vector<indexer::Related> picked;
+        std::copy_if(
+            all.begin(), all.end(), std::back_inserter(picked),
+            [](const indexer::Related& x) { return analysis::graph::is_call(x.edge.kind); });
+        return picked;
+    };
+    out.doc.set(out.data, "callers", edges_json(out.doc, snap, calls(rel.incoming)));
+    out.doc.set(out.data, "callees", edges_json(out.doc, snap, calls(rel.outgoing)));
     return r;
 }
 
@@ -231,22 +243,43 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
 }
 
 Rendered path(const IndexSnapshot& snap, std::string_view from, std::string_view to,
-              const std::optional<std::vector<std::uint32_t>>& path, JsonOut out) {
+              const indexer::PathResult& result, JsonOut out) {
     Rendered r;
     const auto arr = out.doc.array();
+    const auto& path = result.path;
     if (!path) {
-        r.summary = "no dependency path from " + std::string(from) + " to " + std::string(to);
+        r.summary = "no certain dependency path from " + std::string(from) + " to " +
+                    std::string(to) +
+                    (result.uncertain_exists
+                         ? "; one exists through heuristic edges (--allow-heuristic shows it)"
+                         : "");
         r.text = r.summary + "\n";
     } else {
-        r.summary = std::to_string(path->size() - 1) + " hops from " + std::string(from) + " to " +
-                    std::string(to);
+        r.summary = std::to_string(path->edges.size()) + " hops from " + std::string(from) +
+                    " to " + std::string(to) +
+                    (path->uncertain == 0
+                         ? ""
+                         : " (" + std::to_string(path->uncertain) + " over heuristic edges)");
         r.text = r.summary + "\n";
-        for (const auto node : *path) {
-            r.text += "  " + node_line(snap, node) + "\n";
-            out.doc.push(arr, node_json(out.doc, snap, node));
+        for (std::size_t i = 0; i < path->nodes.size(); ++i) {
+            const auto node = path->nodes[i];
+            const auto item = node_json(out.doc, snap, node);
+            if (i == 0) {
+                r.text += "  " + pad("", 22) + " " + node_line(snap, node) + "\n";
+            } else {
+                const auto& e = path->edges[i - 1];
+                r.text += "  " + pad(edge_label(e), 22) + " " + node_line(snap, node) + "\n";
+                out.doc.set(item, "edge", out.doc.string(analysis::graph::to_string(e.kind)));
+                out.doc.set(item, "provenance",
+                            out.doc.string(analysis::graph::to_string(e.provenance)));
+                out.doc.set(item, "candidates", out.doc.integer(e.candidates));
+                out.doc.set(item, "certain", out.doc.boolean(indexer::certain(e)));
+            }
+            out.doc.push(arr, item);
         }
     }
     out.doc.set(out.data, "found", out.doc.boolean(path.has_value()));
+    out.doc.set(out.data, "uncertain_exists", out.doc.boolean(result.uncertain_exists));
     out.doc.set(out.data, "path", arr);
     return r;
 }

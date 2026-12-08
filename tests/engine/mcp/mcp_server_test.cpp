@@ -136,6 +136,26 @@ TEST(EngineMcpServer, NonObjectArgumentsAreAToolError) {
     EXPECT_TRUE(doc.root().require("result").require("isError").as_bool());
 }
 
+TEST(EngineMcpServer, AnUnknownArgumentIsAToolErrorWhenTheSchemaIsClosed) {
+    Session s;
+    const auto doc = parse(s.call(
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{"bogus":1}}})"));
+    const auto result = doc.root().require("result");
+    EXPECT_TRUE(result.require("isError").as_bool());
+    const std::string_view text =
+        result.require("content").elements()[0].require("text").as_string();
+    EXPECT_NE(text.find("unknown argument 'bogus'"), std::string::npos) << text;
+}
+
+TEST(EngineMcpServer, AnOpenSchemaAcceptsAnyArgument) {
+    Session s; // `fails` has no additionalProperties: its handler runs (and fails on its own)
+    const auto doc = parse(s.call(
+        R"({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"fails","arguments":{"x":1}}})"));
+    const std::string_view text =
+        doc.root().require("result").require("content").elements()[0].require("text").as_string();
+    EXPECT_NE(text.find("index missing"), std::string::npos) << text;
+}
+
 TEST(EngineMcpServer, AnUnknownToolIsInvalidParams) {
     Session s;
     const std::string response =
@@ -153,6 +173,12 @@ TEST(EngineMcpServer, BadToolDefinitionsAreBugs) {
     EXPECT_THROW(registry.add(spec), InvariantError);
     spec = failing_tool();
     spec.input_schema = "not json";
+    EXPECT_THROW(registry.add(spec), InvariantError);
+    spec = failing_tool();
+    spec.input_schema = R"({"type":"object","additionalProperties":"no"})";
+    EXPECT_THROW(registry.add(spec), InvariantError);
+    spec = failing_tool();
+    spec.input_schema = R"({"type":"object","properties":[],"additionalProperties":false})";
     EXPECT_THROW(registry.add(spec), InvariantError);
     registry.add(failing_tool());
     EXPECT_THROW(registry.add(failing_tool()), InvariantError);

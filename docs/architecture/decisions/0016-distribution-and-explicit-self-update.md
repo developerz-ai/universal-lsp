@@ -89,7 +89,7 @@ runs only on bytes whose checksum is already verified.
 | --------------------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
 | GitHub release        | `ulsp-<target>.tar.gz`, `ulsp-windows-x64.zip`, `SHA256SUMS`, `.minisig`, cosign bundle     | `ulsp self-update`           |
 | `install.sh` / `.ps1` | release assets; download + sha256-check a release archive into `~/.local/bin` (no sudo)     | `ulsp self-update`           |
-| npm                   | `@developerz-ai/ulsp` + one optional package per platform holding the binary                | `npm i -g` / `npx -y`        |
+| npm                   | `@developerz.ai/ulsp` + one optional package per platform holding the binary                | `npm i -g` / `npx -y`        |
 | Homebrew              | a formula over the release tarballs, pushed to the organisation's `homebrew-tap` repository | `brew upgrade`               |
 | Scoop, winget         | manifests over `ulsp-windows-x64.zip`, generated per release and attached to it             | `scoop update` / `winget`    |
 | deb, rpm              | `nfpm` packages of the release binary, attached to the release (and so in `SHA256SUMS`)     | the distro's package manager |

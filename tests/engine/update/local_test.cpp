@@ -25,7 +25,7 @@ TEST(EngineUpdateLocation, DetectsPackageManagersByPath) {
     EXPECT_EQ(detect_manager("/opt/homebrew/Cellar/ulsp/0.1.0/bin/ulsp"), Manager::homebrew);
     EXPECT_EQ(detect_manager("/home/linuxbrew/.linuxbrew/Cellar/ulsp/0.1.0/bin/ulsp"),
               Manager::homebrew);
-    EXPECT_EQ(detect_manager("/home/u/.npm/_npx/1/node_modules/@developerz-ai/ulsp-linux-x64/"
+    EXPECT_EQ(detect_manager("/home/u/.npm/_npx/1/node_modules/@developerz.ai/ulsp-linux-x64/"
                              "bin/ulsp"),
               Manager::npm);
     EXPECT_EQ(detect_manager("C:\\Users\\u\\scoop\\apps\\ulsp\\current\\bin\\ulsp.exe"),

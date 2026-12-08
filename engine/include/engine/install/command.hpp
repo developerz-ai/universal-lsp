@@ -25,7 +25,7 @@ struct InstallCommand {
 /// `args` is argv without argv[0], starting at `install` / `uninstall`.
 core::Result<InstallCommand> parse_install_command(std::span<const std::string_view> args);
 
-/// How a client should start this binary: `npx -y @developerz-ai/ulsp …` when
+/// How a client should start this binary: `npx -y @developerz.ai/ulsp …` when
 /// npm manages it (its path changes on every npm update), else its absolute path.
 LaunchCommand launch_command(const std::filesystem::path& executable);
 

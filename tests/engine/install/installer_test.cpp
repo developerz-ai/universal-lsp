@@ -211,10 +211,10 @@ TEST(EngineInstallClients, PlatformPathsAndUnknownClients) {
 
 TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
     const auto npm = ulsp::install::launch_command(
-        "/home/u/.npm/_npx/9/node_modules/@developerz-ai/ulsp-linux-x64/bin/ulsp");
+        "/home/u/.npm/_npx/9/node_modules/@developerz.ai/ulsp-linux-x64/bin/ulsp");
     EXPECT_EQ(npm.command, "npx");
     EXPECT_EQ(npm.args.front(), "-y");
-    EXPECT_EQ(npm.args[1], "@developerz-ai/ulsp");
+    EXPECT_EQ(npm.args[1], "@developerz.ai/ulsp");
     const auto direct = ulsp::install::launch_command("/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.command, "/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));

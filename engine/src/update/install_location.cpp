@@ -107,7 +107,7 @@ std::string_view manager_update_command(Manager manager) noexcept {
     case Manager::none:
         return "ulsp self-update";
     case Manager::npm:
-        return "npm install -g @developerz-ai/ulsp@latest (or use npx -y @developerz-ai/ulsp)";
+        return "npm install -g @developerz.ai/ulsp@latest (or use npx -y @developerz.ai/ulsp)";
     case Manager::homebrew:
         return "brew upgrade ulsp";
     case Manager::scoop:

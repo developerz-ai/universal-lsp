@@ -95,7 +95,7 @@ core::Result<InstallCommand> parse_install_command(std::span<const std::string_v
 LaunchCommand launch_command(const fs::path& executable) {
     const std::vector<std::string> serve{"serve", "--mcp", "--no-daemon"};
     if (update::detect_manager(executable) == update::Manager::npm) {
-        std::vector<std::string> args{"-y", "@developerz-ai/ulsp"};
+        std::vector<std::string> args{"-y", "@developerz.ai/ulsp"};
         args.insert(args.end(), serve.begin(), serve.end());
         return {"npx", std::move(args)};
     }

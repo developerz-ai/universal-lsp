@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Launcher for the native ulsp binary. npm installs exactly one of the optional
-// platform packages (@developerz-ai/ulsp-<platform>-<arch>, selected by their
+// platform packages (@developerz.ai/ulsp-<platform>-<arch>, selected by their
 // `os` and `cpu` fields); this finds it, runs its binary with our argv and stdio,
 // and exits the way the binary exited. No dependencies: it runs under bare node.
 // The version in package.json is stamped at release by scripts/release/npm.ts.
@@ -20,15 +20,15 @@ if (!PLATFORMS.includes(platform)) {
   process.exit(1);
 }
 
-const pkg = `@developerz-ai/ulsp-${platform}`;
+const pkg = `@developerz.ai/ulsp-${platform}`;
 let root;
 try {
   root = path.dirname(require.resolve(`${pkg}/package.json`));
 } catch {
   console.error(
     `ulsp: the platform package ${pkg} is not installed. It is an optional dependency of ` +
-      '@developerz-ai/ulsp, so it is skipped by --omit=optional or a lockfile made on another ' +
-      `platform. Fix: npm install ${pkg}, or reinstall @developerz-ai/ulsp with optional ` +
+      '@developerz.ai/ulsp, so it is skipped by --omit=optional or a lockfile made on another ' +
+      `platform. Fix: npm install ${pkg}, or reinstall @developerz.ai/ulsp with optional ` +
       'dependencies.',
   );
   process.exit(1);

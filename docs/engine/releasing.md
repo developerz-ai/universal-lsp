@@ -346,9 +346,9 @@ exist the `npm` job **fails** with an error naming this section; it never skips.
    existing release (download `npm-packages` from its `release.yml` run, or build
    them: `bun run scripts/release/npm.ts --version <v> --dist <dir> --out npm`),
    platform packages first:
-   `@developerz-ai/ulsp-linux-x64`, `@developerz-ai/ulsp-linux-arm64`,
-   `@developerz-ai/ulsp-darwin-arm64`, `@developerz-ai/ulsp-darwin-x64`,
-   `@developerz-ai/ulsp-win32-x64`, then `@developerz-ai/ulsp`. Each:
+   `@developerz.ai/ulsp-linux-x64`, `@developerz.ai/ulsp-linux-arm64`,
+   `@developerz.ai/ulsp-darwin-arm64`, `@developerz.ai/ulsp-darwin-x64`,
+   `@developerz.ai/ulsp-win32-x64`, then `@developerz.ai/ulsp`. Each:
    `npm publish ./<package>.tgz --access public`.
 3. On npmjs.com, for each of the six: Settings → Trusted Publisher → GitHub
    Actions: organisation `developerz-ai`, repository `universal-lsp`, workflow

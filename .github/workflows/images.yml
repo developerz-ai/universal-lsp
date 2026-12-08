@@ -20,7 +20,9 @@ name: Images
 on:
   push:
     branches: [main]
-    tags: ['v*']
+  # A release: release-please.yml dispatches this at each new vX.Y.Z tag, since a
+  # tag created with GITHUB_TOKEN fires no push event. `plan` ignores any other ref.
+  workflow_dispatch:
   # CI finishing is the other moment `latest` may become promotable. The image
   # build and the CI run race; whichever ends last finds both conditions true.
   workflow_run:
@@ -38,7 +40,7 @@ permissions:
 jobs:
   plan:
     name: Plan (what must be built)
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

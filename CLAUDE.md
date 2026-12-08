@@ -5,7 +5,7 @@ language-server processes), plus **graph-lite** — the embeddable graph library
 runs on. Built for a terminal-first, agent-driven world; standard LSP for editors,
 MCP for agents.
 
-**Status:** graph-lite model shipped (0.1.0): the typed node/edge store behind
+**Status:** graph-lite model on main (first release: 0.2.0): the typed node/edge store behind
 the C ABI — stable, never-reused ids, both adjacency directions materialized, typed
 properties and native traversal. Persistence v1 ships behind the C ABI with a pinned,
 checked on-disk format ([persistence.md](docs/graph-lite/persistence.md)) and atomic
@@ -115,8 +115,9 @@ Three tiers. Run the tightest one that answers your question.
 | Scoped    | `bin/check --changed`       | the affected subsystems, dependents included    | < 30s  |
 | Full gate | `bin/check`                 | everything, sanitizers included — the CI mirror | ~1 min |
 
-**Do NOT reflexively run `bin/check`.** It configures three build trees and runs
-the suite twice, once under ASan + UBSan. Run it once, before pushing.
+**Do NOT reflexively run `bin/check`.** It configures four build trees (dev,
+graph-lite standalone, release, asan) and runs the suite twice, once under ASan +
+UBSan. Run it once, before pushing.
 
 **Fail one, fix one.** Stop at the first failure, fix it, re-run only that command.
 Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status.

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'bun:test';
 import { REPO_ROOT } from '../lib/git.ts';
 import {
   cmakeProjectVersion,
+  graphLiteTagProblems,
   headerVersion,
+  macroVersion,
   VERSION_HEADER,
   versionProblems,
 } from './version-check.ts';
@@ -17,6 +19,28 @@ describe('release version check', () => {
     expect(headerVersion(header(1, 2, 3, '1.2.3'))).toBe('1.2.3');
     expect(() => headerVersion(header(1, 2, 4, '1.2.3'))).toThrow(/spell 1\.2\.4/);
     expect(() => headerVersion('#define ULSP_VERSION_MAJOR 1\n')).toThrow(/ULSP_VERSION_MINOR/);
+  });
+
+  it('reads a macro whose line ends with a release PR marker', () => {
+    const marked = header(1, 2, 3, '1.2.3').replace('"\n', '" // x-release-please-version\n');
+    expect(marked).toContain('"1.2.3" // x-release-please-version');
+    expect(headerVersion(marked)).toBe('1.2.3');
+    expect(headerVersion(marked.replace('// x-release-please-version', '/* x */'))).toBe('1.2.3');
+    // A comment, nothing else: a second token on the line is not a version.
+    expect(() => headerVersion(marked.replace('// x-release-please-version', 'oops'))).toThrow();
+  });
+
+  it("reads graph-lite's header the same way, by its own prefix", () => {
+    const c = header(1, 2, 3, '1.2.3').replaceAll('ULSP', 'GRAPH_LITE');
+    expect(macroVersion(c, 'GRAPH_LITE', 'graph-lite.h')).toBe('1.2.3');
+    expect(() => macroVersion(c, 'ULSP', 'version.h')).toThrow(/version\.h: no ULSP_VERSION_MAJOR/);
+  });
+
+  it('checks a graph-lite tag against the library header, not the engine', () => {
+    expect(graphLiteTagProblems('graph-lite-v0.2.0', '0.2.0')).toEqual([]);
+    expect(graphLiteTagProblems('graph-lite-v0.3.0', '0.2.0')[0]).toContain(
+      'the tag must be graph-lite-v0.2.0',
+    );
   });
 
   it('reads the CMake project version', () => {

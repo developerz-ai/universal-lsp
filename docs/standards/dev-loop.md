@@ -10,8 +10,8 @@ an agent pays it on **every edit**.
 | do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s  |
 | is the repo green?                                | `bin/check`                 | ~1 min |
 
-`bin/check` configures three build trees and runs the suite twice, once under ASan
-and UBSan. Run it **once**, before pushing — in the background if that is slow.
+`bin/check` configures four build trees (dev, graph-lite standalone, release,
+asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
 ## First 5 minutes
 

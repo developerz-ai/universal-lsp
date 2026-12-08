@@ -1,0 +1,119 @@
+name: Release PR
+
+# Every push to main: open or refresh one release PR per product (the engine,
+# graph-lite) from the conventional commits since its last release, and, when the
+# push IS a merged release PR, tag it and open its GitHub release as a draft.
+# Config: release-please-config.json. Runbook: docs/engine/releasing.md.
+#
+# No stored credential: release-please acts with this run's GITHUB_TOKEN, which
+# expires with the job and is never rotated by anyone. GitHub starts no workflow
+# for a pull request or a tag that token creates, so the `dispatch` job starts
+# them itself with `gh workflow run`, the documented exception: ci.yml on the
+# release PR's branch (the required "Aggregate CI" check then attaches to the
+# PR's head commit) and release.yml at each tag created, which builds, signs,
+# fills the draft and publishes it.
+on:
+  push:
+    branches: [main]
+
+# Workflow-wide: read only. Each job below asks for exactly what it does.
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  # A `release-as` pin is not consumed by the release it produced. Left in the
+  # config it makes the next release PR propose the same version; stop here, with
+  # the line to delete, before that PR is opened. Runs the tree's code, so it
+  # holds no write token.
+  check:
+    name: No stale release-as pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: No release-as pin names a version that is already tagged
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh api "repos/${REPO}/tags" --paginate --jq '.[].name' > "$RUNNER_TEMP/tags.txt"
+          bun run scripts/release/release-as-check.ts --tags "$RUNNER_TEMP/tags.txt"
+
+  # Writes the release PRs, their labels, the tags and the draft releases. Checks
+  # out nothing: the action reads the config and the history through the API.
+  release-please:
+    name: Open, refresh or tag the release PRs
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    outputs:
+      prs: ${{ steps.release.outputs.prs }}
+      ulsp_tag: ${{ steps.release.outputs.release_created && steps.release.outputs.tag_name || '' }}
+      graph_lite_tag: ${{ steps.release.outputs['graph-lite--release_created'] && steps.release.outputs['graph-lite--tag_name'] || '' }}
+    steps:
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        id: release
+        with:
+          token: ${{ github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # The only job that may start workflows. No checkout: `gh` and the values the
+  # job above handed it.
+  dispatch:
+    name: Start CI on the release PRs and the release at each new tag
+    needs: release-please
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PRS: ${{ needs.release-please.outputs.prs }}
+      ULSP_TAG: ${{ needs.release-please.outputs.ulsp_tag }}
+      GRAPH_LITE_TAG: ${{ needs.release-please.outputs.graph_lite_tag }}
+    steps:
+      - name: CI on each release PR's branch
+        run: |
+          set -euo pipefail
+          for branch in $(jq -r '.[]?.headBranchName' <<< "${PRS:-[]}"); do
+            gh workflow run ci.yml --ref "$branch" || {
+              echo "::error::could not start CI on the release PR branch ${branch}; its required check stays absent until it runs. Start it by hand: gh workflow run ci.yml --ref ${branch}"
+              exit 1
+            }
+            echo "started ci.yml on ${branch}"
+          done
+      # images.yml publishes the vX.Y.Z image tag; it has no product beyond the
+      # engine, so graph-lite tags start release.yml alone.
+      - name: release.yml (and the engine image) at each new tag
+        run: |
+          set -euo pipefail
+          for tag in $ULSP_TAG $GRAPH_LITE_TAG; do
+            gh workflow run release.yml --ref "$tag" -f tag="$tag" || {
+              echo "::error::${tag} is tagged and drafted but release.yml was not started. Start it by hand: gh workflow run release.yml --ref ${tag} -f tag=${tag}"
+              exit 1
+            }
+            echo "started release.yml at ${tag}"
+          done
+          if [ -n "$ULSP_TAG" ]; then
+            gh workflow run images.yml --ref "$ULSP_TAG" || {
+              echo "::error::${ULSP_TAG} has no image run. Start it by hand: gh workflow run images.yml --ref ${ULSP_TAG}"
+              exit 1
+            }
+            echo "started images.yml at ${ULSP_TAG}"
+          fi

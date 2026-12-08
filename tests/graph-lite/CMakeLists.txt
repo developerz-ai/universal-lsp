@@ -15,13 +15,16 @@ ulsp_add_test(graph_lite_store_test
 # refusal. Links a static build of the library's own sources, because the
 # shared library exports only the C header and these tests read the segments.
 get_target_property(graph_lite_internal_sources graph-lite SOURCES)
+# The version the library reports is said once, in graph-lite/CMakeLists.txt:
+# a private rebuild of its sources takes the same definitions from the target.
+get_target_property(graph_lite_version_definitions graph-lite COMPILE_DEFINITIONS)
+list(FILTER graph_lite_version_definitions INCLUDE REGEX "^GRAPH_LITE_BINARY_VERSION_")
 list(TRANSFORM graph_lite_internal_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-lite/")
 add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
 target_include_directories(graph_lite_internal PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
 target_compile_definitions(graph_lite_internal PUBLIC GRAPH_LITE_BUILD PRIVATE
-    GRAPH_LITE_BINARY_VERSION_MAJOR=0 GRAPH_LITE_BINARY_VERSION_MINOR=2
-    GRAPH_LITE_BINARY_VERSION_PATCH=0 GRAPH_LITE_BINARY_VERSION_STRING="0.2.0")
+    ${graph_lite_version_definitions})
 target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 if(WIN32)
     target_link_libraries(graph_lite_internal PRIVATE advapi32 ntdll)
@@ -77,8 +80,7 @@ if(WIN32)
     add_library(graph_lite_windows_test_library STATIC ${graph_lite_windows_sources})
     target_include_directories(graph_lite_windows_test_library PUBLIC ${CMAKE_SOURCE_DIR}/graph-lite/include)
     target_compile_definitions(graph_lite_windows_test_library PRIVATE GRAPH_LITE_BUILD GRAPH_LITE_TEST_PUBLICATION_HOOK
-        GRAPH_LITE_BINARY_VERSION_MAJOR=0 GRAPH_LITE_BINARY_VERSION_MINOR=2
-        GRAPH_LITE_BINARY_VERSION_PATCH=0 GRAPH_LITE_BINARY_VERSION_STRING="0.2.0")
+        ${graph_lite_version_definitions})
     target_link_libraries(graph_lite_windows_test_library PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers advapi32 ntdll)
     ulsp_add_test(graph_lite_persistence_windows_test
         SOURCES persistence_windows_test.cpp

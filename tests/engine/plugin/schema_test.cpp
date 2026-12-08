@@ -2,6 +2,7 @@
 // plugin.lua spells it, and the fix. These are goldens: a change to a message
 // shows up here, in review.
 #include "engine/plugin/schema.hpp"
+#include "engine/version.h"
 #include "plugin_fixture.hpp"
 
 #include <gtest/gtest.h>
@@ -105,8 +106,8 @@ TEST(EnginePluginSchema, EngineTooNew) {
     EXPECT_EQ(
         load_error("return { name = 'x', version = '0.1.0', engine = '>=9.1', languages = "
                    "{ { id = 'x', extensions = { '.x' } } }, grammar = { official = 'lua' } }"),
-        expect("key 'engine' asks for >=9.1, but this engine is 0.0.1 (fix: upgrade ulsp, "
-               "or pin an older version of this plugin)"));
+        expect("key 'engine' asks for >=9.1, but this engine is " ULSP_VERSION_STRING
+               " (fix: upgrade ulsp, or pin an older version of this plugin)"));
 }
 
 TEST(EnginePluginSchema, ExtensionWithoutDot) {

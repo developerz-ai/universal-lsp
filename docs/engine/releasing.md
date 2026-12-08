@@ -1,68 +1,177 @@
 # Releasing
 
-How a version of `ulsp` gets built, signed and published, and how a consumer
-checks what they downloaded. Two workflows do the work; nobody builds a release
-by hand. The channels users install from (install script, npm, Homebrew, Scoop,
-winget, deb/rpm) and `ulsp self-update` are in [distribution.md](distribution.md).
+How a version of `ulsp` or of graph-lite gets versioned, built, signed and
+published, and how a consumer checks what they downloaded. Three workflows do the
+work; nobody bumps a version, pushes a tag or builds a release by hand. The
+channels users install from (install script, npm, Homebrew, Scoop, winget,
+deb/rpm) and `ulsp self-update` are in [distribution.md](distribution.md).
 
-| Workflow                                             | Runs on                                   | Publishes                                                |
-| ---------------------------------------------------- | ----------------------------------------- | -------------------------------------------------------- |
-| [`release.yml`](../../.github/workflows/release.yml) | a `v*` or `graph-lite-v*` tag             | the GitHub release: tarballs, checksums, SBOM, signature |
-| [`images.yml`](../../.github/workflows/images.yml)   | push to `main`, a `v*` tag, CI completing | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`               |
+| Workflow                                                           | Runs on                                                 | Does                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                          | keeps one release PR per product; tags a merged one, opens a draft |
+| [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag              | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
+| [`images.yml`](../../.github/workflows/images.yml)                 | push to `main`, CI completing, dispatched at a `v*` tag | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
+| [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                         | refuses a title that is not a conventional commit                  |
+
+## Two products, two versions
+
+|                | Engine (`ulsp`)                                          | graph-lite                                                     |
+| -------------- | -------------------------------------------------------- | -------------------------------------------------------------- |
+| Tag            | `vX.Y.Z`                                                 | `graph-lite-vX.Y.Z`                                            |
+| Commits        | everything outside `graph-lite/`                         | anything touching `graph-lite/`                                |
+| Changelog      | [`CHANGELOG.md`](../../CHANGELOG.md)                     | [`graph-lite/CHANGELOG.md`](../../graph-lite/CHANGELOG.md)     |
+| Version stated | `engine/include/engine/version.h`, root `CMakeLists.txt` | `graph-lite/include/graph-lite.h`, `graph-lite/CMakeLists.txt` |
+| "Latest"       | a stable release takes it; a prerelease never            | never                                                          |
+
+`.release-please-manifest.json` holds the last released version of each. The
+[`version-sync`](../../scripts/lint/version-sync.ts) guard fails the gate when a
+file above disagrees with it, when a version line loses the `x-release-please-*`
+marker the release PR rewrites, or when a version file is missing from
+`release-please-config.json`. `packages/npm/ulsp/package.json` says `0.0.0` on
+purpose: it is a template, and `scripts/release/npm.ts` stamps the tag's version
+into the packages it builds.
+
+A commit that touches both trees appears in both changelogs. A commit that only
+touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
 
 ## Cut a release
 
-1. **Bump the version in a PR.** It is said in two places that must agree:
-   `engine/include/engine/version.h` (all four macros) and `project(… VERSION …)`
-   in the root `CMakeLists.txt`. Add the `CHANGELOG.md` section. Merge.
-2. **Wait for `main` to be green** on that commit.
-3. **Tag that commit** `vX.Y.Z` and push the tag:
+1. **Merge PRs with conventional titles.** PRs are squash-merged, so the title is
+   the commit subject, and the subject decides the changelog section and the
+   bump: `feat:` a minor, `fix:` and `perf:` a patch, `feat!:` (or a
+   `BREAKING CHANGE:` footer) a breaking change, which before 1.0.0 is a minor.
+   `docs:`, `refactor:`, `test:`, `build:`, `ci:` and `chore:` release nothing by
+   themselves. `pr-title.yml` refuses any other title.
+2. **Read the release PR.** After every push to `main`, `release-please.yml`
+   opens or refreshes `chore(main): release X.Y.Z` (the engine) and
+   `chore(main): release graph-lite X.Y.Z`. Each bumps its version files and
+   the manifest and adds the new section to its changelog. Edit nothing in it:
+   the next push to `main` regenerates it. To change what it says, fix the
+   commit subject's source, a PR title, before merging that PR.
+3. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
+   title untouched.
+4. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
+   commit, opens the tag's GitHub release as a **draft**, and dispatches
+   `release.yml` (and, for the engine, `images.yml`) at the tag. `release.yml`
+   builds, signs, attaches every asset to the draft, writes its body and
+   publishes it as the last step.
 
-   ```bash
-   git tag v0.1.0 <commit> && git push origin v0.1.0
-   ```
+**No stored credential runs a release.** `release-please.yml` acts with the
+run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
+for a pull request or tag that token creates, so the workflow starts them
+itself with `gh workflow run`, GitHub's documented exception: `ci.yml` on the
+release PR's branch, so the required `Aggregate CI` check attaches to the PR's
+head commit, and `release.yml` at each new tag. `release.yml` refuses to run
+from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag` input must
+name the same tag. npm publishes through trusted publishing (OIDC), not a token.
+A personal access token or an App key would expire or go stale and stop
+releases with nobody noticing until a release is due; nothing here can.
 
-Everything else is the workflow. If the tag does not equal the version in the
-tree, the first step of the first job fails with the fix in the message. A tag is
-immutable and a published release is never overwritten (`gh release create`
-refuses an existing one), so a wrong tag is fixed by the next patch version, not
-by moving the tag.
+A draft is invisible to `releases/latest/download/…`, to `install.sh` and to
+`ulsp self-update`, so nobody sees a release without its binaries and signature.
+If `release.yml` fails, the draft stays a draft and nothing is public. A
+transient failure (a runner, a registry): re-run the failed jobs; the tag and the
+draft are still there. A release run that never started (the dispatch failed):
+`gh workflow run release.yml --ref <tag> -f tag=<tag>`. A failure in the tree: delete the draft, leave the tag,
+fix it on `main` with a `fix:` PR and merge the next release PR, which is the
+next patch version. A tag is immutable and a published release is never
+overwritten: `publish` refuses a release that is no longer a draft, and refuses a
+tag pushed by hand, because no draft exists for it.
 
-Check before tagging, from the commit you intend to tag:
+Check what a tag would be verified against, from any commit:
 
 ```bash
 bun run scripts/release/version-check.ts --tag v0.1.0
+bun run scripts/release/version-check.ts --tag graph-lite-v0.2.0
 ```
 
-## What a `v*` tag runs
+### Pinning a version
 
-| Job                   | Does                                                                                                                      | Token                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `verify`              | tag == version, then the full gate (`bin/check`)                                                                          | read                       |
-| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                      | read                       |
-| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                | read                       |
-| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                | read                       |
-| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                          | read                       |
-| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                   | read                       |
-| `installers`          | `install.sh`, `install.ps1` as release assets                                                                             | read                       |
-| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation | `id-token`, `attestations` |
-| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                        | read                       |
-| `publish`             | re-checks the sums, creates the release (a prerelease or graph-lite release never takes "latest")                         | `contents: write`          |
-| `npm-packages`, `npm` | packs the npm packages; publishes them with provenance (skips without `NPM_TOKEN`)                                        | `id-token` (`npm` only)    |
-| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                   | read                       |
+The commits decide the version. To override that once, set `"release-as":
+"X.Y.Z"` on the package in `release-please-config.json` (a `chore:` PR). The pin
+is not consumed: after that version is tagged, delete the line in another
+`chore:` PR. Until then `release-please.yml` fails on every push to `main` and
+names the line, rather than open a second release PR for the same version.
+
+### Prereleases
+
+`publish` marks a `vX.Y.Z-<anything>` tag as a prerelease and never as "latest";
+`ulsp self-update --channel beta` is what reads those. **No prerelease can be cut
+yet:** `version-check.ts` requires `X.Y.Z` exactly, and CMake's
+`project(VERSION)` cannot hold a suffix. Making `-rc.N` releasable means carrying
+the suffix in `ULSP_VERSION_STRING` only; that is its own change, with its own
+tests.
+
+## The first releases
+
+`release-please-config.json` pins both first versions, because the history
+before the automation would otherwise compute its own:
+
+| Product    | `release-as` | Why                                                                            |
+| ---------- | ------------ | ------------------------------------------------------------------------------ |
+| graph-lite | `0.2.0`      | format v2 and the ABI that came with it have landed; nothing was tagged before |
+| engine     | `0.1.0`      | the first engine release                                                       |
+
+Order: graph-lite first (its run is short and exercises tagging, signing and
+publishing without the five-target build), then the engine. After both are
+published, delete both `release-as` lines.
+
+### The path to 1.0.0
+
+- **Engine 0.x**: every release until the dz cutover (dz running on `ulsp` in
+  place of codegraph, [plan 101](../plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md)).
+  Breaking changes to the LSP surface, the MCP tool names or the cache format are
+  allowed and bump the minor. `1.0.0` is cut after the cutover, by pinning
+  `"release-as": "1.0.0"` on the `.` package. From then on a breaking change is a
+  major version and needs an ADR.
+- **graph-lite 0.x**: the header and the persistence format may still change in a
+  minor. `1.0.0` is the promise that `graph-lite.h` and the on-disk format are
+  stable; the spec does not make it until the library has been proven inside the
+  engine ([spec.md](../spec.md) non-goals). It is pinned the same way, on the
+  `graph-lite` package, independently of the engine.
+
+## What a release run does
+
+| Job                   | Does                                                                                                                            | Token                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `verify`              | tag == version in the tree, then the full gate (`bin/check`)                                                                    | read                       |
+| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                            | read                       |
+| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                      | read                       |
+| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                      | read                       |
+| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                | read                       |
+| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                         | read                       |
+| `installers`          | `install.sh`, `install.ps1` as release assets                                                                                   | read                       |
+| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation       | `id-token`, `attestations` |
+| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                              | read                       |
+| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                             | read                       |
+| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                     | `contents: write`          |
+| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap)) | `id-token` (`npm` only)    |
+| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                         | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tag, byte for byte. **Five targets or none:** `sign` refuses to continue
 if any tarball is missing, so a target that fails to compile blocks the release
 rather than shipping a partial one.
 
-`sign` is the only job that holds an OIDC token. It checks out nothing, runs no
+`sign` and `npm` are the only jobs that hold an OIDC token. It checks out nothing, runs no
 script from the tree and restores no cache; its only inputs are the artifacts
 uploaded earlier in the same run. `scripts/release-parity.test.ts` asserts that shape,
 along with SHA-pinned actions, per-job permissions, timeouts and the runner set.
 
 A `graph-lite-v*` tag runs `verify`, packages the library's sources, and goes
-through the same `sign` and `publish`. It builds no engine binary.
+through the same `sign`, `notes` and `publish`. It builds no engine binary.
+
+### The release body
+
+`notes` runs [`scripts/release/notes.ts`](../../scripts/release/notes.ts) over a
+template per product in [`.github/release-notes/`](../../.github/release-notes/):
+`{{changelog}}` is the version's section of the product's changelog, `{{tag}}`
+and `{{version}}` fill the install, upgrade and verify commands, `{{checksums}}`
+is the signed `SHA256SUMS` as a table. A placeholder the script does not know, or
+a changelog with no section for the version, fails the job before anything is
+published. [`.github/release.yml`](../../.github/release.yml) only groups
+GitHub's own "Generate release notes" view by label; no published body comes
+from it.
 
 ## The binary
 
@@ -198,13 +307,20 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
 
 ## One-time repository setup
 
+- **Actions may open pull requests.** Settings → Actions → General → "Allow
+  GitHub Actions to create and approve pull requests", or
+  `gh api -X PUT repos/developerz-ai/universal-lsp/actions/permissions/workflow -F can_approve_pull_request_reviews=true`.
+  `release-please.yml` opens the release PRs with `GITHUB_TOKEN`; no secret is
+  involved.
 - **`ULSP_MINISIGN_KEY` (required).** The unencrypted secret key matching
   `packaging/minisign.pub` (`minisign -G -W`), as a repository secret. `sign`
   fails without it and checks the signature against the committed public key, so
   a mismatched secret fails before anything is published. Rotation:
   [distribution.md § The signing key](distribution.md#the-signing-key).
-- **`NPM_TOKEN` (optional).** An npm automation token that can publish the
-  `@developerz-ai` scope. Without it the `npm` job prints a notice and succeeds.
+- **The `npm-publish` environment**, admitting `v*` tags only:
+  `bun run scripts/repo-settings.ts --create-npm-environment`. npm's Trusted
+  Publisher names it, and the `npm` job is the only job that deploys to it.
+- **The npm bootstrap, once** — [below](#npm-bootstrap).
 - **`HOMEBREW_TAP_TOKEN` (optional)** and the organisation's `homebrew-tap`
   repository. A token with `contents: write` on it; without it the `homebrew` job
   prints a notice and succeeds.
@@ -214,3 +330,94 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
   repository has write access to both.
 - Artifact attestations need the repository to be public, or a plan that includes
   them for private repositories.
+
+## npm bootstrap
+
+The `npm` job publishes with npm **trusted publishing**: npm exchanges the job's
+GitHub OIDC token for a publish token that lives minutes, after checking it
+against the Trusted Publisher configured on each package. No npm token is stored,
+so none expires or leaks, and provenance is automatic. Trusted publishing cannot
+create a package, so each of the six is bootstrapped by hand, once. Until all six
+exist the `npm` job **fails** with an error naming this section; it never skips.
+
+1. `npm login` as a member of the `@developerz-ai` organisation with publish
+   rights.
+2. Publish a first version of each package from the signed tarballs of an
+   existing release (download `npm-packages` from its `release.yml` run, or build
+   them: `bun run scripts/release/npm.ts --version <v> --dist <dir> --out npm`),
+   platform packages first:
+   `@developerz-ai/ulsp-linux-x64`, `@developerz-ai/ulsp-linux-arm64`,
+   `@developerz-ai/ulsp-darwin-arm64`, `@developerz-ai/ulsp-darwin-x64`,
+   `@developerz-ai/ulsp-win32-x64`, then `@developerz-ai/ulsp`. Each:
+   `npm publish ./<package>.tgz --access public`.
+3. On npmjs.com, for each of the six: Settings → Trusted Publisher → GitHub
+   Actions: organisation `developerz-ai`, repository `universal-lsp`, workflow
+   `release.yml`, environment `npm-publish`. Then, under publishing access,
+   require two-factor authentication and disallow tokens.
+4. Re-run the failed `npm` job of the release that stopped, if any. Versions npm
+   already holds are skipped.
+
+The job pins Node `22.14.0` (trusted publishing's floor) and npm `11.5.2`: npm
+11.6.x installs globally without a resolvable `sigstore` and a provenance publish
+dies "Cannot find module 'sigstore'". It sets no `registry-url` and writes no
+`.npmrc`: an `_authToken` line with no token is an empty credential npm prefers
+over the OIDC exchange (`ENEEDAUTH`). Each package is one `npm publish`, so each
+exchanges its own token.
+
+## Repo settings
+
+What the repository's settings page should say. Changing them is a maintainer's
+decision and a maintainer's command; this list is the reviewed copy, and
+`bun run scripts/repo-settings.ts --check` reports where the live repository
+differs from it (it reads through `gh api` and writes nothing).
+
+```json
+{
+  "description": "One static binary that gives editors (LSP) and AI agents (MCP) code intelligence for 50+ languages: definitions, references, call graphs, impact of a change. No external language servers, ever. Ships graph-lite, an embeddable property-graph library with a C ABI.",
+  "homepage": "https://github.com/developerz-ai/universal-lsp/blob/main/docs/README.md",
+  "topics": [
+    "ai-agents",
+    "call-graph",
+    "code-intelligence",
+    "code-navigation",
+    "cpp",
+    "cpp20",
+    "developer-tools",
+    "embedded-database",
+    "graph-database",
+    "knowledge-graph",
+    "language-server",
+    "language-server-protocol",
+    "lsp",
+    "lua",
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "static-analysis",
+    "tree-sitter"
+  ],
+  "has_discussions": true,
+  "allow_squash_merge": true,
+  "squash_merge_commit_title": "PR_TITLE"
+}
+```
+
+- `squash_merge_commit_title` is the one the release automation needs:
+  `PR_TITLE` makes the checked PR title the commit subject. With GitHub's default
+  (`COMMIT_OR_PR_TITLE`) a single-commit PR is merged under its commit's subject,
+  which `pr-title.yml` never saw.
+- `has_discussions`: questions and plugin show-and-tell belong there, not in
+  issues. Once it is on, add a Discussions link to
+  `.github/ISSUE_TEMPLATE/config.yml`.
+
+To apply:
+
+```bash
+gh repo edit developerz-ai/universal-lsp --description "<description>" --homepage "<homepage>" \
+  --enable-discussions --enable-squash-merge --add-topic call-graph,mcp-server
+gh api -X PATCH repos/developerz-ai/universal-lsp -f squash_merge_commit_title=PR_TITLE
+```
+
+Labels the automation expects: `autorelease: pending` and `autorelease: tagged`
+(created by release-please on its first run), and `type:perf` beside the existing
+`type:feat`, `type:fix` and `type:docs` for `.github/release.yml`.

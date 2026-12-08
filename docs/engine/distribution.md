@@ -42,7 +42,7 @@ manage software; the channel decides how you update.
 - **npm**: `@developerz-ai/ulsp` is a ~1 KB launcher plus one optional dependency
   per platform (`@developerz-ai/ulsp-linux-x64`, `-linux-arm64`, `-darwin-arm64`,
   `-darwin-x64`, `-win32-x64`), each holding the binary; npm installs only the one
-  that matches. Published with npm provenance. This is the zero-setup form for
+  that matches. Published by npm trusted publishing (OIDC, no stored token), with provenance; the one-time bootstrap is [releasing.md § npm bootstrap](releasing.md#npm-bootstrap). This is the zero-setup form for
   MCP client configs.
 - **Homebrew**: the formula is rendered per release and pushed to the
   organisation's `homebrew-tap` repository. **Scoop** and **winget** manifests are

@@ -11,7 +11,7 @@ cmake_minimum_required(VERSION 3.24)
 # parent build normally provides, then fall through to the shared library
 # definition below.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    project(graph-lite VERSION 0.2.0 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX)
+    project(graph-lite VERSION 0.2.0 DESCRIPTION "Embeddable property-graph library" LANGUAGES CXX) # x-release-please-version
     set(CMAKE_CXX_STANDARD 20)
     set(CMAKE_CXX_STANDARD_REQUIRED ON)
     add_library(ulsp_warnings INTERFACE)
@@ -19,10 +19,10 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 endif()
 
 # Versioned independently of the LSP engine, per docs/spec.md §2.
-set(GRAPH_LITE_VERSION 0.2.0)
-set(GRAPH_LITE_VERSION_MAJOR 0)
-set(GRAPH_LITE_VERSION_MINOR 2)
-set(GRAPH_LITE_VERSION_PATCH 0)
+set(GRAPH_LITE_VERSION 0.2.0) # x-release-please-version
+set(GRAPH_LITE_VERSION_MAJOR 0) # x-release-please-major
+set(GRAPH_LITE_VERSION_MINOR 2) # x-release-please-minor
+set(GRAPH_LITE_VERSION_PATCH 0) # x-release-please-patch
 
 # xxHash (BSD-2, graph-lite/third_party/xxhash) — the library's only vendored
 # file, inlined into one translation unit. SYSTEM: its warnings are upstream's,

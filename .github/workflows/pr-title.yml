@@ -1,0 +1,47 @@
+name: PR title
+
+# PRs are squash-merged, so the PR title becomes the commit subject on main, and
+# the commit subjects on main are what the release PR turns into CHANGELOG.md and
+# the next version (feat → minor, fix/perf → patch, `!` → breaking). A title that
+# is not a conventional commit is a change no release ever mentions.
+#
+# pull_request_target, so the check also reports on PRs from forks. That event
+# runs with the base repository's token, which is safe here and only here: this
+# job checks out nothing and reads one field of the event, the title.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+concurrency:
+  group: pr-title-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventional:
+    name: Title is a conventional commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        with:
+          # The types CLAUDE.md names, plus the ones release-please-config.json
+          # gives a changelog section. scripts/release-parity.test.ts keeps the
+          # two lists equal.
+          types: |
+            feat
+            fix
+            perf
+            revert
+            docs
+            refactor
+            test
+            build
+            ci
+            chore
+          requireScope: false

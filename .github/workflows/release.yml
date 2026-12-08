@@ -1,14 +1,22 @@
 name: Release
 
+# Tags are not pushed by hand. Merging a release PR makes release-please.yml tag
+# the merge commit, open that tag's GitHub release as a DRAFT, and dispatch this
+# workflow at the tag: a tag created with GITHUB_TOKEN fires no push event, and
+# `workflow_dispatch` is GitHub's documented exception. This workflow builds and
+# signs, fills the draft, and publishes it as its last act.
+#
+# Engine releases are tagged v0.1.0. graph-lite is versioned independently and
+# tagged graph-lite-v0.2.0, so an embedder tracking the library is never forced
+# to reason about engine version numbers. Each tag kind releases only its own
+# product. A run from anything but such a tag is refused by `verify`'s first step.
 on:
-  push:
-    tags:
-      # Engine releases: v0.1.0. graph-lite is versioned independently and tagged
-      # graph-lite-v0.1.0, so an embedder tracking the library is never forced to
-      # reason about engine version numbers. Each tag kind releases only its own
-      # product.
-      - 'v*'
-      - 'graph-lite-v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'The tag to release, e.g. v0.1.0 or graph-lite-v0.2.0. Select the same tag as the ref.'
+        required: true
+        type: string
 
 # Nothing is granted here. Each job below asks for exactly what it does:
 # `id-token` only where something is signed, `contents: write` only where the
@@ -37,6 +45,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      # First, before checkout: a dispatch accepts any ref, and `github.ref` is
+      # the only thing that says which one this is. Every job below reads the
+      # version from the tag, and a branch has none. The `tag` input is a
+      # confirmation, not a second source.
+      - name: Refuse to release from anything but the release tag
+        env:
+          REF: ${{ github.ref }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          case "$REF" in
+            refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;
+            *)
+              echo "::error::refusing to release from ${REF}: a release runs at its vX.Y.Z or graph-lite-vX.Y.Z tag only. Merging a release PR makes the tag and starts this workflow there; to re-run one: gh workflow run release.yml --ref <tag> -f tag=<tag>"
+              exit 1
+              ;;
+          esac
+          if [ "refs/tags/${TAG}" != "$REF" ]; then
+            echo "::error::this run is at ${REF} but the tag input says ${TAG}: select the tag you mean as the ref, and type the same tag"
+            exit 1
+          fi
+          echo "releasing ${TAG}"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -46,8 +76,7 @@ jobs:
       - run: bun install --frozen-lockfile
       # First, because it is the cheapest way to be wrong: a tag that does not
       # name the version in the tree can never become a correct release.
-      - name: Tag matches the engine version
-        if: startsWith(github.ref_name, 'v')
+      - name: Tag matches the version in the tree
         env:
           REF_NAME: ${{ github.ref_name }}
         run: bun run scripts/release/version-check.ts --tag "$REF_NAME"
@@ -215,6 +244,7 @@ jobs:
           mkdir -p "dist/${out}"
           cp -r graph-lite/include graph-lite/src graph-lite/CMakeLists.txt \
                 graph-lite/CMakePresets.json graph-lite/LICENSE graph-lite/README.md \
+                graph-lite/CHANGELOG.md \
                 "dist/${out}/"
           tar -C dist -czf "dist/${out}.tar.gz" "${out}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -475,11 +505,42 @@ jobs:
           path: manifests/
           if-no-files-found: error
 
+  # The release body: this version's CHANGELOG section (the release PR wrote it),
+  # install, upgrade and verify instructions from .github/release-notes/, and the
+  # signed checksums as a table. Its own job because `publish` holds the write
+  # token and runs nothing from the tree.
+  notes:
+    name: Release notes
+    needs: sign
+    if: ${{ !cancelled() && needs.sign.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-signed
+          path: signed
+      - name: Render
+        env:
+          REF_NAME: ${{ github.ref_name }}
+        run: bun run scripts/release/notes.ts --tag "$REF_NAME" --sums signed/SHA256SUMS --out notes/release-notes.md
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-notes
+          path: notes/release-notes.md
+          if-no-files-found: error
+
   publish:
     name: Publish the release
-    needs: [sign, manifests]
+    needs: [sign, manifests, notes]
     # graph-lite tags skip `manifests`; an engine release without them is not made.
-    if: ${{ !cancelled() && needs.sign.result == 'success' && (needs.manifests.result == 'success' || startsWith(github.ref_name, 'graph-lite-v')) }}
+    if: ${{ !cancelled() && needs.sign.result == 'success' && needs.notes.result == 'success' && (needs.manifests.result == 'success' || startsWith(github.ref_name, 'graph-lite-v')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -495,12 +556,20 @@ jobs:
         with:
           name: release-manifests
           path: manifests
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-notes
+          path: notes
       - name: The signed checksums still describe the assets
         working-directory: dist
         run: sha256sum --check --strict SHA256SUMS
-      # `gh release create` refuses a tag that already has a release: a published
-      # version is never overwritten. --verify-tag refuses to invent the tag.
-      - name: Create the release
+      # The release already exists, as the draft release-please opened when the
+      # release PR merged. A draft is invisible to `releases/latest`, to
+      # install.sh and to `ulsp self-update`, so the assets are attached to it
+      # first and publishing is one last atomic step: nobody ever sees a release
+      # without its binaries or its signature. A release that is no longer a
+      # draft is refused: a published version is never overwritten.
+      - name: Fill the draft and publish it
         env:
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
@@ -518,13 +587,24 @@ jobs:
           esac
           assets=(dist/*)
           if [ -d manifests ]; then assets+=(manifests/*/*); fi
-          gh release create "$REF_NAME" \
+          draft="$(gh release view "$REF_NAME" --repo "$REPO" --json isDraft --jq .isDraft)" || {
+            echo "::error::no release exists for ${REF_NAME}: a release is cut by merging its release PR, which tags the commit and opens the draft this job fills. A tag pushed by hand has none (docs/engine/releasing.md)."
+            exit 1
+          }
+          if [ "$draft" != "true" ]; then
+            echo "::error::the release ${REF_NAME} is already published: a published version is never overwritten. Ship the fix as the next patch version."
+            exit 1
+          fi
+          # --clobber: a re-run after a partial upload replaces what the failed
+          # attempt left on the draft. The bytes were checked against the signed
+          # SHA256SUMS in the step above.
+          gh release upload "$REF_NAME" --repo "$REPO" --clobber "${assets[@]}"
+          gh release edit "$REF_NAME" \
             --repo "$REPO" \
             --title "$title" \
-            --generate-notes \
-            --verify-tag \
-            "${kind[@]}" \
-            "${assets[@]}"
+            --notes-file notes/release-notes.md \
+            --draft=false \
+            "${kind[@]}"
 
   # Builds the npm packages from the signed tarballs (scripts/release/npm.ts) and
   # packs them. Publishing is a separate job because it holds an OIDC token (npm
@@ -565,44 +645,66 @@ jobs:
           path: packed/*.tgz
           if-no-files-found: error
 
-  # Optional channel: without the NPM_TOKEN secret it says so and succeeds. The
-  # platform packages go first, so the meta package never names a version that
-  # does not exist yet. --provenance ties each package to this workflow run.
+  # npm trusted publishing (OIDC): npm exchanges this job's id-token for a
+  # short-lived publish token and checks it against the Trusted Publisher set on
+  # each package (developerz-ai/universal-lsp, release.yml, environment
+  # npm-publish). No stored npm token, so nothing expires; provenance is
+  # automatic. The `npm-publish` environment admits `v*` tags only, and this job
+  # is the only one that holds it. It runs no code from the tree.
+  #
+  # Trusted publishing cannot create a package: the first version of each of the
+  # six is published by hand (docs/engine/releasing.md, npm bootstrap). Until
+  # then this job fails and names that step — it never skips.
   npm:
     name: Publish to npm
     needs: [publish, npm-packages]
     if: ${{ !cancelled() && needs.publish.result == 'success' && needs.npm-packages.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
+    environment:
+      name: npm-publish
+      url: https://www.npmjs.com/package/@developerz-ai/ulsp
     steps:
-      - name: NPM_TOKEN is set
-        id: token
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "::notice::NPM_TOKEN is not set: skipping the npm channel. Add an npm automation token with publish rights on the @developerz-ai scope as the NPM_TOKEN repository secret."
-            echo "present=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "present=true" >> "$GITHUB_OUTPUT"
-          fi
+      # No `registry-url`: it writes an .npmrc with an `_authToken` line that, with
+      # no token set, is an empty credential npm prefers over the OIDC exchange
+      # (ENEEDAUTH). Trusted publishing needs no .npmrc. Node >= 22.14 for it.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.14.0'
+          package-manager-cache: false
+      # Trusted publishing needs npm >= 11.5.1. Pinned, not @latest: npm 11.6.x
+      # installs globally without a resolvable `sigstore`, and a provenance publish
+      # dies "Cannot find module 'sigstore'". 11.5.2 predates that regression.
+      - name: npm 11.5.2
+        run: npm install -g npm@11.5.2
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.token.outputs.present == 'true'
         with:
           name: npm-packages
           path: packed
-      - name: Publish the platform packages, then the meta package
-        if: steps.token.outputs.present == 'true'
+      - name: Every package exists on npm (the one-time bootstrap is done)
         working-directory: packed
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           set -euo pipefail
-          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/.npmrc"
-          (umask 077 && printf '//registry.npmjs.org/:_authToken=%s\n' "$NPM_TOKEN" > "$NPM_CONFIG_USERCONFIG")
+          missing=()
+          for tgz in *.tgz; do
+            name="$(tar -xOzf "$tgz" package/package.json | jq -r .name)"
+            npm view "$name" name > /dev/null 2>&1 || missing+=("$name")
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::not on npm yet: ${missing[*]}. Trusted publishing cannot create a package: publish its first version by hand and add its Trusted Publisher (developerz-ai / universal-lsp / release.yml / npm-publish), as docs/engine/releasing.md § npm bootstrap says, then re-run this job."
+            exit 1
+          fi
+      # One `npm publish` per package: each exchanges its own short-lived token.
+      # Platform packages first, so the meta package never names a version that
+      # does not exist yet. A version npm already holds is skipped, so a run that
+      # died half way resumes with a re-run.
+      - name: Publish the platform packages, then the meta package
+        working-directory: packed
+        run: |
+          set -euo pipefail
           platforms=(developerz-ai-ulsp-[a-z]*.tgz)
           meta=(developerz-ai-ulsp-[0-9]*.tgz)
           if [ "${#platforms[@]}" -ne 5 ] || [ "${#meta[@]}" -ne 1 ]; then
@@ -610,7 +712,12 @@ jobs:
             exit 1
           fi
           for tgz in "${platforms[@]}" "${meta[@]}"; do
-            npm publish "./$tgz" --provenance --access public --ignore-scripts
+            spec="$(tar -xOzf "$tgz" package/package.json | jq -r '.name + "@" + .version')"
+            if [ "$(npm view "$spec" version 2>/dev/null || true)" = "${spec##*@}" ]; then
+              echo "::notice::${spec} is already on npm; skipping"
+              continue
+            fi
+            npm publish "./$tgz" --access public --ignore-scripts
           done
 
   # Optional channel: without the HOMEBREW_TAP_TOKEN secret it says so and

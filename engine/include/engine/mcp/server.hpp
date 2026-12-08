@@ -13,6 +13,7 @@
 #include "engine/rpc/json.hpp"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -45,6 +46,9 @@ struct ToolSpec {
     bool read_only = true;
     bool destructive = false;
     ToolHandler handler;
+    /// The tool's `_meta` in tools/list, as JSON object text; empty for none
+    /// (`{"anthropic/alwaysLoad":true}` keeps a tool loaded in hosts that defer tools).
+    std::string meta;
 };
 
 /// The tool set, fixed before serving (`tools.listChanged` is false).
@@ -57,6 +61,10 @@ public:
     struct Entry {
         ToolSpec spec;
         rpc::JsonDoc schema;
+        std::optional<rpc::JsonDoc> meta;
+        /// The schema's `properties` when it says `"additionalProperties":false`:
+        /// every call is checked against it before the handler runs.
+        std::optional<std::vector<std::string>> closed_properties;
     };
 
     const Entry* find(std::string_view name) const noexcept;

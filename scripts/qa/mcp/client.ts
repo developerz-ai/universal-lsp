@@ -1,0 +1,153 @@
+/**
+ * A minimal MCP stdio client for QA: one JSON-RPC message per line, requests matched
+ * to responses by id, every received line kept for shape checks. Owns the server
+ * process — `await using` kills it if a check throws.
+ */
+import type { Subprocess } from 'bun';
+
+import type { Json, Obj } from './shapes.ts';
+
+export interface Received {
+  at: number;
+  raw: string;
+  msg: unknown;
+}
+
+export class McpClient implements AsyncDisposable {
+  readonly proc: Subprocess<'pipe', 'pipe', 'pipe'>;
+  readonly received: Received[] = [];
+  readonly unparsable: string[] = [];
+  private nextId = 1;
+  private waiters = new Map<string, (r: Received) => void>();
+  private pump: Promise<void>;
+  stderr = '';
+
+  constructor(argv: string[], cwd: string, env: Record<string, string>) {
+    this.proc = Bun.spawn(argv, {
+      cwd,
+      env: { ...process.env, ...env },
+      stdin: 'pipe',
+      stdout: 'pipe',
+      stderr: 'pipe',
+    });
+    this.pump = this.readLines();
+    void new Response(this.proc.stderr).text().then((t) => {
+      this.stderr = t;
+    });
+  }
+
+  get pid(): number {
+    return this.proc.pid;
+  }
+
+  private async readLines(): Promise<void> {
+    const decoder = new TextDecoder();
+    let buf = '';
+    for await (const chunk of this.proc.stdout) {
+      buf += decoder.decode(chunk, { stream: true });
+      let nl = buf.indexOf('\n');
+      while (nl >= 0) {
+        const raw = buf.slice(0, nl).replace(/\r$/, '');
+        buf = buf.slice(nl + 1);
+        if (raw.trim()) this.accept(raw);
+        nl = buf.indexOf('\n');
+      }
+    }
+    if (buf.trim()) this.accept(buf);
+  }
+
+  private accept(raw: string): void {
+    let msg: unknown;
+    try {
+      msg = JSON.parse(raw);
+    } catch {
+      this.unparsable.push(raw);
+      return;
+    }
+    const r = { at: performance.now(), raw, msg };
+    this.received.push(r);
+    if (!isResponse(msg)) return;
+    const key = JSON.stringify((msg as { id?: Json }).id ?? null);
+    const w = this.waiters.get(key);
+    if (w) {
+      this.waiters.delete(key);
+      w(r);
+    }
+  }
+
+  newId(): number {
+    return this.nextId++;
+  }
+
+  sendRaw(line: string): void {
+    this.proc.stdin.write(`${line}\n`);
+    this.proc.stdin.flush();
+  }
+
+  send(msg: Obj): void {
+    this.sendRaw(JSON.stringify(msg));
+  }
+
+  notify(method: string, params?: Json): void {
+    this.send(
+      params === undefined ? { jsonrpc: '2.0', method } : { jsonrpc: '2.0', method, params },
+    );
+  }
+
+  /** Wait for the response with `id`; null after `timeoutMs` (a cancelled request gets none). */
+  wait(id: Json, timeoutMs: number): Promise<Received | null> {
+    return new Promise((resolve) => {
+      const key = JSON.stringify(id);
+      const already = this.received.find(
+        (r) => JSON.stringify((r.msg as { id?: Json }).id ?? null) === key && isResponse(r.msg),
+      );
+      if (already) return resolve(already);
+      const timer = setTimeout(() => {
+        this.waiters.delete(key);
+        resolve(null);
+      }, timeoutMs);
+      this.waiters.set(key, (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      });
+    });
+  }
+
+  /** Send a request and wait for its answer; `ms` is the round trip. */
+  async request(
+    method: string,
+    params?: Json,
+    timeoutMs = 30_000,
+  ): Promise<{ id: number; ms: number; msg: unknown | null }> {
+    const id = this.newId();
+    const started = performance.now();
+    const body: Obj = { jsonrpc: '2.0', id, method };
+    if (params !== undefined) body.params = params;
+    this.send(body);
+    const r = await this.wait(id, timeoutMs);
+    return { id, ms: (r?.at ?? performance.now()) - started, msg: r?.msg ?? null };
+  }
+
+  /** Close stdin and time the exit; null if it is still running after `limitMs`. */
+  async closeAndTimeExit(limitMs: number): Promise<{ ms: number | null; code: number | null }> {
+    const started = performance.now();
+    this.proc.stdin.end();
+    const exited = await Promise.race([
+      this.proc.exited.then((code) => ({ code })),
+      Bun.sleep(limitMs * 20).then(() => null),
+    ]);
+    if (exited === null) return { ms: null, code: null };
+    await this.pump;
+    return { ms: performance.now() - started, code: exited.code };
+  }
+
+  async [Symbol.asyncDispose](): Promise<void> {
+    if (this.proc.exitCode === null && this.proc.signalCode === null) {
+      this.proc.kill('SIGKILL');
+      await this.proc.exited;
+    }
+  }
+}
+
+const isResponse = (m: unknown) =>
+  typeof m === 'object' && m !== null && ('result' in m || 'error' in m);

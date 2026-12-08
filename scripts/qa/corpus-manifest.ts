@@ -1,0 +1,106 @@
+/**
+ * tests/corpus/manifest.json — the pinned real repositories QA indexes (plan 101
+ * slice 23 §Corpus). Three row shapes:
+ *   - fetched: `url` + `tag` + `commit` + `sha256` of GitHub's tarball at that commit
+ *   - local:   `local` — a read-only sibling checkout, path relative to the main checkout
+ *   - self:    this repository's working tree
+ * Fetched only by `bin/qa corpus fetch` (dev / nightly), never by a build or at runtime.
+ */
+import { REPO_ROOT } from './lib/paths.ts';
+import { QaError } from './lib/stats.ts';
+
+export const MANIFEST = 'tests/corpus/manifest.json';
+
+export interface CorpusRepo {
+  name: string;
+  url?: string;
+  tag?: string;
+  commit?: string;
+  sha256?: string;
+  local?: string;
+  self?: boolean;
+  /** Index only this subdirectory (TypeScript's `src/`, a kubernetes subset). */
+  subdir?: string;
+  /** Languages the repo is chosen to exercise (documentation, and the report's column). */
+  languages: string[];
+  /** Run by the nightly workflow. */
+  nightly?: boolean;
+}
+
+export interface Manifest {
+  comment?: string;
+  repos: CorpusRepo[];
+}
+
+const NAME = /^[a-z0-9][a-z0-9._-]*$/;
+const GITHUB = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+$/;
+
+/** Every problem in the manifest; empty means valid. `pinning` tolerates empty pins. */
+export function validateManifest(m: Manifest, pinning = false): string[] {
+  const errors: string[] = [];
+  if (!Array.isArray(m.repos) || m.repos.length === 0) return ['manifest has no `repos`'];
+  const seen = new Set<string>();
+  for (const r of m.repos) {
+    const at = `repos[${r.name ?? '?'}]`;
+    if (!NAME.test(r.name ?? '')) errors.push(`${at}: name must match ${NAME}`);
+    if (seen.has(r.name)) errors.push(`${at}: duplicate name`);
+    seen.add(r.name);
+    const shapes = [r.url !== undefined, r.local !== undefined, r.self === true].filter(Boolean);
+    if (shapes.length !== 1) errors.push(`${at}: exactly one of url / local / self`);
+    if (!Array.isArray(r.languages) || r.languages.length === 0) {
+      errors.push(`${at}: list the languages it exercises`);
+    }
+    if (r.url !== undefined) {
+      if (!GITHUB.test(r.url)) errors.push(`${at}: url must be https://github.com/<owner>/<repo>`);
+      if (!r.tag) errors.push(`${at}: fetched rows need a tag`);
+      if (!pinning && !/^[0-9a-f]{40}$/.test(r.commit ?? '')) {
+        errors.push(`${at}: commit is not a 40-hex sha (fix: bin/qa corpus fetch --pin ${r.name})`);
+      }
+      if (!pinning && !/^[0-9a-f]{64}$/.test(r.sha256 ?? '')) {
+        errors.push(`${at}: sha256 is not 64-hex (fix: bin/qa corpus fetch --pin ${r.name})`);
+      }
+    }
+    if (r.local !== undefined && (r.local.startsWith('/') || r.local.startsWith('~'))) {
+      errors.push(`${at}: local must be relative to the main checkout (no personal paths)`);
+    }
+    if (r.subdir !== undefined && (r.subdir.startsWith('/') || r.subdir.includes('..'))) {
+      errors.push(`${at}: subdir must be a relative path inside the repo`);
+    }
+    if (r.nightly && r.url === undefined) errors.push(`${at}: only fetched rows can run nightly`);
+  }
+  return errors;
+}
+
+export async function loadManifest(pinning = false): Promise<Manifest> {
+  const m = (await Bun.file(`${REPO_ROOT}/${MANIFEST}`).json()) as Manifest;
+  const errors = validateManifest(m, pinning);
+  if (errors.length) throw new QaError(`${MANIFEST}:\n  ${errors.join('\n  ')}`);
+  return m;
+}
+
+export async function saveManifest(m: Manifest): Promise<void> {
+  await Bun.write(`${REPO_ROOT}/${MANIFEST}`, `${JSON.stringify(m, null, 2)}\n`);
+}
+
+/** GitHub's tarball for one commit. */
+export function tarballUrl(r: CorpusRepo): string {
+  if (!r.url || !r.commit) throw new QaError(`${r.name}: not a pinned fetched row`);
+  const [owner, repo] = r.url.replace('https://github.com/', '').split('/');
+  return `https://codeload.github.com/${owner}/${repo}/tar.gz/${r.commit}`;
+}
+
+/** Extracted tree location under the corpus cache: one directory per pinned commit. */
+export const fetchedDir = (corpus: string, r: CorpusRepo) =>
+  `${corpus}/${r.name}@${(r.commit ?? '').slice(0, 12)}`;
+
+/** Picks the peeled commit out of `git ls-remote <url> <tag> <tag>^{}` output. */
+export function peeledCommit(lsRemote: string, tag: string): string | null {
+  const rows = lsRemote
+    .trim()
+    .split('\n')
+    .map((l) => l.split('\t'))
+    .filter((p) => p.length === 2);
+  const peeled = rows.find(([, ref]) => ref === `refs/tags/${tag}^{}`);
+  const plain = rows.find(([, ref]) => ref === `refs/tags/${tag}`);
+  return (peeled ?? plain)?.[0] ?? null;
+}

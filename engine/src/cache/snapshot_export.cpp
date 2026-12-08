@@ -57,14 +57,9 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
             throw CacheRejected("cache::export_snapshot",
                                 "no checkpoint in '" + from.string() + "' (run `ulsp init`)");
         }
-        const CheckpointReader reader(to);
-        const CheckpointMeta& meta = reader.meta();
-        std::vector<std::string> parts{meta.graph_file};
-        for (const auto& segment : reader.segments()) {
-            parts.push_back(segment.file);
-        }
+        const CheckpointMeta meta = read_meta(to);
         bool complete = true;
-        for (const auto& part : parts) {
+        for (const auto& part : checkpoint_parts(to)) {
             bool part_linked = true;
             complete = complete && place(from / part, to / part, part_linked);
             linked = linked && part_linked;

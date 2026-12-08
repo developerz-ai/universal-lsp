@@ -96,11 +96,35 @@ std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            const std::vector<std::string>& paths,
                                            std::vector<std::string>& unknown);
 
-/// The shortest dependency path from `from` to `to` (dense nodes, both
-/// ends included) following calls/references/imports/... forward; nullopt
-/// when there is none.
-std::optional<std::vector<std::uint32_t>> dependency_path(const IndexSnapshot& snap,
-                                                          std::uint32_t from, std::uint32_t to);
+/// A resolved edge, or one proven by the name being unique in the workspace.
+/// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver
+/// typed by a lexical hint (heuristic), a convention bridge (synthesized).
+bool certain(const QueryEdge& edge) noexcept;
+
+struct DependencyPath {
+    /// Dense nodes, `from` first, `to` last.
+    std::vector<std::uint32_t> nodes;
+    /// `edges[i]` leads from `nodes[i]` to `nodes[i + 1]`: each hop's kind
+    /// and provenance.
+    std::vector<QueryEdge> edges;
+    /// Hops over edges that are not `certain`.
+    std::size_t uncertain = 0;
+};
+
+struct PathResult {
+    /// The path; nullopt when there is none under the options.
+    std::optional<DependencyPath> path;
+    /// Certain edges only and none found: whether a path exists through
+    /// uncertain edges (what `allow_heuristic` would find).
+    bool uncertain_exists = false;
+};
+
+/// The dependency path from `from` to `to` following calls / references /
+/// imports / structure forward. Certain edges only, unless
+/// `allow_heuristic`: then the path with the fewest uncertain hops, and
+/// among those the shortest. A guessed edge never silently routes an answer.
+PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
+                           bool allow_heuristic);
 
 /// Import cycles: strongly connected sets of files over `imports` edges
 /// (size > 1, or a file importing itself). Each sorted; the list sorted.

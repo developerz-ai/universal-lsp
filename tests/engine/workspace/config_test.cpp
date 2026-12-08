@@ -35,6 +35,46 @@ TEST(EngineConfig, DefaultsExcludeDependencyAndBuildDirectories) {
     EXPECT_EQ(config.debounce().max_wait.count(), 1000);
 }
 
+TEST(EngineConfig, DefaultsExcludeVendoredAndGeneratedTrees) {
+    const Config config;
+    for (const char* dir :
+         {"third_party", "vendor", "external", "extern", "deps", ".yarn", "bower_components",
+          "Pods", "Carthage", "generated", "__generated__", "a/b/third_party"}) {
+        EXPECT_EQ(config.excluded(dir, true), true) << dir;
+    }
+}
+
+TEST(EngineConfig, GitattributesLinguistVendoredAndGeneratedAreExcluded) {
+    const Config config = Config::parse("", "ulsp.toml", "",
+                                        "# comment\n"
+                                        "libs/** linguist-vendored\n"
+                                        "*.pb.go linguist-generated=true\n"
+                                        "api/gen.ts -diff linguist-generated\n"
+                                        "libs/ours/** -linguist-vendored\n"
+                                        "docs/** linguist-documentation\n"
+                                        "*.sh text eol=lf\n");
+    EXPECT_EQ(config.excluded("libs/x/a.c", false), true);
+    EXPECT_EQ(config.excluded("pkg/api.pb.go", false), true);
+    EXPECT_EQ(config.excluded("api/gen.ts", false), true);
+    EXPECT_EQ(config.excluded("libs/ours/a.c", false), false) << "unset re-includes";
+    EXPECT_EQ(config.excluded("docs/a.md", false), std::nullopt);
+    EXPECT_EQ(config.excluded("run.sh", false), std::nullopt);
+}
+
+TEST(EngineConfig, ConfigReincludesVendoredCode) {
+    const Config config = Config::parse("[index]\nexclude = [\"!third_party/\", \"!libs/**\"]\n",
+                                        "ulsp.toml", "", "libs/** linguist-vendored\n");
+    EXPECT_EQ(config.excluded("third_party", true), false);
+    EXPECT_EQ(config.excluded("libs/x/a.c", false), false);
+}
+
+TEST(EngineConfig, LoadReadsGitattributes) {
+    const ulsp::test::TempDir dir;
+    dir.write(".gitattributes", "blob/** linguist-vendored\n");
+    const Config config = Config::load(dir.path(), "");
+    EXPECT_EQ(config.excluded("blob/a.js", false), true);
+}
+
 TEST(EngineConfig, FullSchema) {
     const Config config = Config::parse(R"(
 [index]

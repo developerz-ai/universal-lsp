@@ -1,0 +1,74 @@
+// A Tier 3 constraint and its provenance: every constraint says where in the
+// source it came from and which rule produced it, so a hover can answer
+// "number, because of the literal at 3:9 (lua.literal)" and a mismatch can
+// name both sides (docs/architecture/tiers.md: retain *why*).
+#ifndef ULSP_ANALYSIS_TYPES_CONSTRAINT_HPP
+#define ULSP_ANALYSIS_TYPES_CONSTRAINT_HPP
+
+#include "analysis/extract/file_facts.hpp"
+#include "analysis/types/term.hpp"
+
+#include <cstdint>
+#include <string_view>
+
+namespace ulsp::analysis::types {
+
+struct Provenance {
+    extract::Span span;
+    /// 0-based start of `span`; column in bytes.
+    std::uint32_t line = 0;
+    std::uint32_t column = 0;
+    /// The rule that generated the constraint: "ts.annotation",
+    /// "lua.literal", ... Static storage.
+    std::string_view rule;
+};
+
+enum class ConstraintKind : std::uint8_t {
+    /// a = b.
+    equal,
+    /// A value of type a flows into a slot of type b (argument -> parameter,
+    /// value -> annotated name). Unifies only when b is still unknown or has
+    /// a's shape; a declared type is never overwritten by a value's.
+    flows,
+    /// b = the member `member` of a.
+    member_read,
+    /// The member `member` of a receives a value of type b.
+    member_write,
+    /// b = the result of calling a with the arguments [first, first + count).
+    call,
+    /// b = an instance of a (`new a(...)`).
+    construct,
+    /// b = a awaited: T of Promise<T>, else a itself.
+    await_,
+    /// b = the element type of the array a.
+    element,
+};
+
+struct Constraint {
+    ConstraintKind kind = ConstraintKind::equal;
+    TermId a = 0;
+    TermId b = 0;
+    Sym member = 0;
+    /// call: argument types in the solver's argument pool.
+    std::uint32_t first = 0;
+    std::uint32_t count = 0;
+    Provenance why;
+};
+
+enum class ErrorKind : std::uint8_t {
+    /// Two concrete types that cannot be equal: the variables involved
+    /// become unknown.
+    mismatch,
+    /// The occurs check refused `T = F<T>`: an infinite type.
+    infinite,
+};
+
+struct TypeError {
+    ErrorKind kind = ErrorKind::mismatch;
+    /// Index into the solver's constraint log.
+    std::uint32_t constraint = 0;
+};
+
+} // namespace ulsp::analysis::types
+
+#endif // ULSP_ANALYSIS_TYPES_CONSTRAINT_HPP

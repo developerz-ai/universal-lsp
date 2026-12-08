@@ -8,13 +8,16 @@
 // says it skipped them; this repository's own CI runs set PUBLIC_TREE_PRIVATE_WORDS_REQUIRED=1,
 // where an empty secret fails. The setup mode's name is already public, so it is assembled here.
 //
-// The scan reads `git ls-files`, proves it read this file and counts what it read, so a wrong root
-// is a failure, never a pass over nothing. A failure names the file and the rule, never the
+// The scan reads `git ls-files`, proves it listed this file and counts what it listed, so a wrong
+// root is a failure, never a pass over nothing. `git grep` narrows the tree to the files holding a
+// literal some rule needs (reading every file in JavaScript took seconds); each rule's firing
+// sample below is proven to pass that filter too. A failure names the file and the rule, never the
 // matched text: CI logs are public. Each rule is proven to fire below before it is trusted.
 
 import { expect, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const ROOT = resolve(import.meta.dir, '..');
@@ -86,12 +89,41 @@ const REQUIRED_ENV = 'PUBLIC_TREE_PRIVATE_WORDS_REQUIRED';
 
 const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-export function privateWords(raw: string | undefined): RegExp[] {
+/**
+ * `git grep` extended patterns (case-insensitive) that every text breaking a rule matches: each
+ * rule's regex needs one of these literals. A superset filter, never the verdict.
+ */
+export function candidatePatterns(words: readonly string[]): string[] {
+  return [
+    ORG.replace('-', '[.-]'), // the domain and the org
+    '/(home|users)/',
+    '~/workspace/',
+    ['runner', 'dz'].reverse().join('[-_ ]?'),
+    '(infrastructure|dz) ?#[0-9]',
+    ...words.map(escapeRegExp),
+  ];
+}
+
+/** The text files under `cwd` (tracked, or every file with `noIndex`) matching any pattern. */
+export function candidates(cwd: string, patterns: readonly string[], noIndex = false): string[] {
+  const args = ['grep', ...(noIndex ? ['--no-index'] : []), '-I', '-l', '-z', '-i', '-E'];
+  for (const pattern of patterns) args.push('-e', pattern);
+  const found = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  // 1 is "nothing matched"; anything else is git failing, and a failed filter is never a pass.
+  if (found.status !== 0 && found.status !== 1)
+    throw new Error(`git grep failed (status ${found.status}): ${found.stderr}`);
+  return found.stdout.split('\0').filter((path) => path.length > 0);
+}
+
+function wordList(raw: string | undefined): string[] {
   return (raw ?? '')
     .split(/[,\n]/)
     .map((word) => word.trim())
-    .filter((word) => word.length > 0)
-    .map((word) => new RegExp(escapeRegExp(word), 'i'));
+    .filter((word) => word.length > 0);
+}
+
+export function privateWords(raw: string | undefined): RegExp[] {
+  return wordList(raw).map((word) => new RegExp(escapeRegExp(word), 'i'));
 }
 
 /** The private words for this run, or an error when the run must check them and has none. */
@@ -150,25 +182,16 @@ test('no tracked file names anything private', () => {
     console.warn(`public-tree: ${PRIVATE_WORDS_ENV} is unset or empty, private words not checked`);
   const files = trackedFiles();
   expect(files.includes(SELF)).toBe(true);
-  let read = 0;
+  expect(files.length).toBeGreaterThanOrEqual(MIN_TRACKED);
+  const suspects = candidates(ROOT, candidatePatterns(wordList(process.env[PRIVATE_WORDS_ENV])));
   const failures: string[] = [];
-  for (const path of files) {
-    const full = join(ROOT, path);
-    let bytes: Buffer;
-    try {
-      if (!statSync(full).isFile()) continue;
-      bytes = readFileSync(full);
-    } catch {
-      continue;
-    }
-    if (bytes.subarray(0, 8000).includes(0)) continue;
-    read += 1;
-    for (const rule of violations(bytes.toString('utf8'), words)) failures.push(`${path}: ${rule}`);
+  for (const path of suspects) {
+    const text = readFileSync(join(ROOT, path), 'utf8');
+    for (const rule of violations(text, words)) failures.push(`${path}: ${rule}`);
   }
   console.warn(
-    `public-tree: read ${read} of ${files.length} tracked files, ${words.length} private words`,
+    `public-tree: ${suspects.length} of ${files.length} tracked files hold a rule's literal, ${words.length} private words`,
   );
-  expect(read).toBeGreaterThanOrEqual(MIN_TRACKED);
   expect(failures).toEqual([]);
 });
 
@@ -203,6 +226,35 @@ test("someone's home directory and the setup mode fire", () => {
   expect(violations(`a ${['RUNNER', 'DZ'].reverse().join('-')} box`, [])).toEqual([
     'setup-mode name',
   ]);
+});
+
+test("every rule's firing sample passes the git grep filter", () => {
+  const samples = [
+    `url: https://mcp.${DOMAIN}/v1/mcp`,
+    `see ${ORG}/vault#12`,
+    `(${DOMAIN}#2964, epic #2958)`,
+    `(${['D', 'z'].join('')} #12)`,
+    `(${['infra', 'structure'].join('')}#3)`,
+    `github.com/${ORG.toUpperCase()}/ulsp`,
+    `cd ${['', 'Users', 'jane', 'src'].join('/')}`,
+    `cd ${['', 'home', 'jane', 'src'].join('/')}`,
+    `see ${['~', 'workspace', 'jane', 'repo'].join('/')}`,
+    `a ${['RUNNER', 'DZ'].reverse().join('_')} box`,
+    'runs on QUIM.tel',
+  ];
+  const dir = mkdtempSync(join(tmpdir(), 'public-tree-'));
+  try {
+    samples.forEach((text, i) => {
+      writeFileSync(join(dir, `${i}.txt`), `${text}\n`);
+    });
+    writeFileSync(join(dir, 'clean.txt'), 'keys live in ~/.ssh/ and epic #2958\n');
+    const words = privateWords('quim.tel');
+    for (const text of samples) expect(violations(text, words)).not.toEqual([]);
+    const found = candidates(dir, candidatePatterns(['quim.tel']), true).sort();
+    expect(found).toEqual(samples.map((_, i) => `${i}.txt`).sort());
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a private word from the secret fires', () => {

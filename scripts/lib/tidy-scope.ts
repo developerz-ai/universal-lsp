@@ -6,17 +6,21 @@
  * FAILS CLOSED, in two widening steps. Under-selection is the dangerous
  * direction: a skipped file reports nothing, and nothing is what clean looks like.
  *
- *   everything   the base is unknown, computeAffected() calls it a full-gate
- *                change (build config, .clang-tidy, tooling, vendored code), or
- *                a file no subsystem owns changed that is neither a translation
- *                unit nor prose (a header, `.inl`, `.def`, generator input).
+ *   everything   the base is unknown, something every clang-tidy run reads
+ *                changed (REACHES_EVERYTHING: build config, .clang-tidy,
+ *                vendored code, this driver, the job that installs the binary),
+ *                or a file no subsystem owns changed that is neither a
+ *                translation unit nor inert (a header, `.inl`, `.def`, generator
+ *                input).
  *   a subsystem  anything but a translation unit changed inside a subsystem: a
  *   + dependents header, public or private, or a non-C++ file. The one-way
  *                dependency graph in affected.ts bounds the reach. A linted
  *                file no subsystem owns rides along: nothing bounds what it
  *                includes.
  *
- * Only a changed translation unit narrows to itself: nothing includes one.
+ * Only a changed translation unit narrows to itself: nothing includes one. And
+ * only an INERT path selects nothing: repo automation, docs, agent config. That
+ * list is closed — a path nobody classified still runs everything.
  *
  * Deliberately NO include scan. Who includes a header is a question for the
  * preprocessor — a macro alias, a comment inside the directive, a line splice,
@@ -24,7 +28,7 @@
  * miss is a file silently not linted. File contents are never read here, so no
  * spelling of an include can narrow the selection.
  */
-import { computeAffected } from './affected.ts';
+import { computeAffected, UNKNOWN_BASE } from './affected.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
 
 /** The build tree whose compile_commands.json clang-tidy reads. */
@@ -33,10 +37,46 @@ export const TIDY_BUILD_DIR = 'build/dev';
 /** The one kind of file nothing includes. */
 const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
 /**
- * Text no compiler reads. Everything else no subsystem owns runs the full set:
- * any extension (`.inl`, `.def`, a generator's input) can be included.
+ * scripts/tidy.ts and everything it imports. A change here can change which
+ * files are linted or how, so it proves itself on every file. Guard:
+ * tidy-scope.test.ts walks the imports and fails when this list falls behind.
  */
-const PROSE = /(?:^docs\/|\.(?:md|rst)$|(?:^|\/)(?:LICENSE|NOTICE|COPYING)[^/]*$)/;
+export const TIDY_DRIVER = [
+  'scripts/tidy.ts',
+  'scripts/lib/affected.ts',
+  'scripts/lib/cmd.ts',
+  'scripts/lib/git.ts',
+  'scripts/lib/log.ts',
+  'scripts/lib/pool.ts',
+  'scripts/lib/prereqs.ts',
+  'scripts/lib/tidy-scope.ts',
+];
+/**
+ * What every clang-tidy process reads, whatever file it lints: the compile
+ * flags, the check list, vendored headers, the driver, and the workflow that
+ * installs the binary and invokes the driver. Path prefixes.
+ */
+const REACHES_EVERYTHING = [
+  UNKNOWN_BASE,
+  'CMakeLists.txt',
+  'CMakePresets.json',
+  'cmake/',
+  '.clang-tidy',
+  'third_party/',
+  '.github/workflows/ci.yml',
+  // A preload here is code Bun runs inside the driver, from any path.
+  'bunfig.toml',
+  ...TIDY_DRIVER,
+];
+/**
+ * Paths no compiler and no clang-tidy process reads: prose, repo automation
+ * (nothing under scripts/ or bin/ is run by the build — the driver, which is,
+ * is matched first), the other workflows, agent config, the Bun toolchain.
+ * Everything else no subsystem owns runs the full set: any extension (`.inl`,
+ * `.def`, a generator's input) can be included.
+ */
+const INERT =
+  /(?:^(?:docs|scripts|bin|\.github|\.claude)\/|\.(?:md|rst)$|(?:^|\/)(?:LICENSE|NOTICE|COPYING)[^/]*$|^(?:package\.json|bun\.lock|biome\.json|\.bun-version)$)/;
 const vendored = (path: string) => path.includes('third_party/');
 /**
  * graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp: they
@@ -69,28 +109,30 @@ export interface TidyScopeInput {
   files: string[];
 }
 
+/**
+ * Inside a subsystem. computeAffected() answers "every subsystem" for a
+ * full-gate path, which is the build's question, not ownership.
+ */
+const owned = (file: string) => {
+  const { fullGate, subsystems } = computeAffected([file]);
+  return !fullGate && subsystems.length > 0;
+};
+
 export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
   const all = lintSources(tree);
 
   const trigger =
-    changed.find((file) => computeAffected([file]).fullGate) ??
-    changed.find(
-      (file) =>
-        !TRANSLATION_UNIT.test(file) &&
-        !PROSE.test(file) &&
-        computeAffected([file]).subsystems.length === 0,
-    );
+    changed.find((file) => REACHES_EVERYTHING.some((prefix) => file.startsWith(prefix))) ??
+    changed.find((file) => !TRANSLATION_UNIT.test(file) && !INERT.test(file) && !owned(file));
   if (trigger !== undefined) {
     return { full: true, files: all, reason: `${trigger} changed: its reach is unknown` };
   }
 
-  const wide = changed.filter((file) => !TRANSLATION_UNIT.test(file));
+  const wide = changed.filter((file) => !TRANSLATION_UNIT.test(file) && owned(file));
   const subsystems = computeAffected(wide).subsystems;
 
-  const reached = (file: string) => {
-    const owners = computeAffected([file]).subsystems;
-    return owners.length === 0 || subsystems.some((s) => file.startsWith(`${s}/`));
-  };
+  const reached = (file: string) =>
+    !owned(file) || subsystems.some((s) => file.startsWith(`${s}/`));
   const files = all.filter(
     (file) => changed.includes(file) || (subsystems.length > 0 && reached(file)),
   );
@@ -101,6 +143,33 @@ export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
     reason: `${changed.length} changed file(s)${widened}`,
   };
 }
+
+/** One slice of a run split across CI jobs: `index` of `count`, 1-based. */
+export interface Shard {
+  index: number;
+  count: number;
+}
+
+/** A full run is ~4 s of runner time per file on 4 cores; this is ~8 minutes of it. */
+const FILES_PER_SHARD = 120;
+const MAX_SHARDS = 4;
+
+/**
+ * How many CI jobs a selection is split across, as the `--shard` values of the
+ * job matrix. Nothing to lint is an empty matrix: no job starts.
+ */
+export function planShards(fileCount: number): string[] {
+  const count = Math.min(MAX_SHARDS, Math.ceil(fileCount / FILES_PER_SHARD));
+  return Array.from({ length: count }, (_, i) => `${i + 1}/${count}`);
+}
+
+/**
+ * The files one shard lints. Round-robin over the sorted selection, so every
+ * file lands in exactly one shard and neighbours — one directory, similar
+ * cost — are dealt out evenly instead of piling into one job.
+ */
+export const shardFiles = (files: string[], { index, count }: Shard) =>
+  [...files].sort().filter((_, i) => i % count === index - 1);
 
 /**
  * The one clang-tidy command line. `extra` goes straight to clang-tidy, after the
@@ -119,7 +188,7 @@ export const tidyArgv = (file: string, extra: string[]) => [
 export class TidyUsageError extends Error {
   constructor(problem: string) {
     super(
-      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all] [-j N] [-- <clang-tidy args>]`,
+      `${problem}\nusage: bun run scripts/tidy.ts [--changed | --all] [--shard I/N | --plan] [-j N] [-- <clang-tidy args>]`,
     );
     this.name = 'TidyUsageError';
   }
@@ -128,6 +197,10 @@ export class TidyUsageError extends Error {
 export interface TidyArgs {
   mode: '--changed' | '--all';
   jobs: number;
+  /** Lint only this slice of the selection. */
+  shard?: Shard;
+  /** Lint nothing: report the selection and the shards CI should split it across. */
+  plan: boolean;
   /** Everything after `--`, handed to each clang-tidy process. */
   extra: string[];
 }
@@ -143,6 +216,8 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
 
   let mode: TidyArgs['mode'] | undefined;
   let jobs = cores;
+  let shard: Shard | undefined;
+  let plan = false;
   for (let i = 0; i < own.length; i += 1) {
     const arg = own[i] as string;
     if (arg === '--changed' || arg === '--all') {
@@ -156,11 +231,23 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
       if (!Number.isInteger(jobs) || jobs < 1) {
         throw new TidyUsageError(`-j needs a positive integer, got '${own[i]}'`);
       }
+    } else if (arg === '--shard') {
+      i += 1;
+      const [, index, count] = /^(\d+)\/(\d+)$/.exec(own[i] ?? '')?.map(Number) ?? [];
+      if (index === undefined || count === undefined || index < 1 || index > count) {
+        throw new TidyUsageError(`--shard needs I/N with 1 <= I <= N, got '${own[i]}'`);
+      }
+      shard = { index, count };
+    } else if (arg === '--plan') {
+      plan = true;
     } else {
       throw new TidyUsageError(`unknown argument '${arg}'`);
     }
   }
 
+  if (plan && shard !== undefined) {
+    throw new TidyUsageError('--plan and --shard are exclusive');
+  }
   const response = extra.find((arg) => arg.startsWith('@'));
   if (response !== undefined) {
     throw new TidyUsageError(
@@ -175,5 +262,5 @@ export function parseTidyArgs(argv: string[], cores: number): TidyArgs {
         `files. Fix: run ${PINNED_CLANG_TIDY} -p ${TIDY_BUILD_DIR} ${shared} <file> yourself.`,
     );
   }
-  return { mode: mode ?? '--changed', jobs, extra };
+  return { mode: mode ?? '--changed', jobs, ...(shard && { shard }), plan, extra };
 }

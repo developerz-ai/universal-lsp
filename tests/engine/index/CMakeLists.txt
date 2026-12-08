@@ -16,6 +16,10 @@ ulsp_add_test(engine_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+ulsp_add_test(engine_pack_store_test
+    SOURCES pack_store_test.cpp
+    LINK    ulsp::index)
+
 ulsp_add_test(engine_ulix_test
     SOURCES ulix_test.cpp
     LINK    ulsp::index)
@@ -26,6 +30,11 @@ ulsp_add_test(engine_ulix_test
 #   engine_settle_bench <root> <file> [iterations]
 add_executable(engine_settle_bench settle_bench.cpp)
 target_link_libraries(engine_settle_bench PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
+ulsp_add_test(engine_path_test
+    SOURCES path_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_path_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
 ulsp_add_test(engine_incremental_test
     SOURCES incremental_test.cpp

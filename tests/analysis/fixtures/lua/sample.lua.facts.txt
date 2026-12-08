@@ -6,7 +6,7 @@ ref import json @1:7-1:11
 ref call require @1:14-1:21
 ref call require @2:1-2:8
 ref write M @4:7-4:8
-ref call encode @12:15-12:21 in=M.describe recv=json
+ref call encode @12:15-12:21 in=M.describe recv=json rcall=require
 ref call add @16:12-16:15 in=helper recv=M
 ref write count @19:1-19:6
 ref call helper @19:9-19:15

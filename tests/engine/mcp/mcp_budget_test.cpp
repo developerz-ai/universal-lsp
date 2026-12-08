@@ -1,0 +1,144 @@
+// Answer-size invariants: never above the cap, tiers monotonic in repo size,
+// truncation always marked; and the pure pieces (estimator, greedy fill,
+// source runs and fences) exhaustively at their edges.
+#include "engine/render/budget.hpp"
+#include "engine/render/source_block.hpp"
+#include "engine/render/text_frame.hpp"
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace ulsp::render;
+
+TEST(EngineMcpBudget, TiersAreCodegraphsAndMonotonic) {
+    EXPECT_EQ(tier_for(0).chars, 13000U);
+    EXPECT_EQ(tier_for(149).files, 4U);
+    EXPECT_EQ(tier_for(150).chars, 18000U);
+    EXPECT_EQ(tier_for(499).files, 5U);
+    EXPECT_EQ(tier_for(500).chars, 24000U);
+    EXPECT_EQ(tier_for(1'000'000).files, 8U);
+    BudgetTier prev = tier_for(0);
+    for (std::size_t n = 1; n < 2000; ++n) {
+        const auto t = tier_for(n);
+        EXPECT_GE(t.chars, prev.chars) << n;
+        EXPECT_GE(t.files, prev.files) << n;
+        EXPECT_LE(t.chars, max_budget_chars) << n;
+        prev = t;
+    }
+}
+
+TEST(EngineMcpBudget, RequestedBudgetsAreClamped) {
+    EXPECT_EQ(resolve_budget(std::nullopt, tier_for(10)), 13000U);
+    EXPECT_EQ(resolve_budget(1, tier_for(10)), min_budget_chars);
+    EXPECT_EQ(resolve_budget(1'000'000, tier_for(10)), max_budget_chars);
+    EXPECT_EQ(resolve_budget(5000, tier_for(10)), 5000U);
+}
+
+TEST(EngineMcpBudget, TokenEstimateIsCeilOfBytesOver3Point6) {
+    EXPECT_EQ(estimate_tokens(0), 0U);
+    EXPECT_EQ(estimate_tokens(1), 1U);
+    EXPECT_EQ(estimate_tokens(18), 5U);
+    EXPECT_EQ(estimate_tokens(19), 6U);
+    EXPECT_EQ(estimate_tokens(36000), 10000U);
+}
+
+TEST(EngineMcpBudget, GreedyFillPrefersDensityAndNeverOverfills) {
+    const std::vector<Candidate> items{{10, 1000}, {9, 100}, {1, 50}, {100, 5000}};
+    const auto chosen = greedy_fill(items, 1200);
+    EXPECT_EQ(chosen, (std::vector<std::size_t>{0, 1, 2}));
+    EXPECT_TRUE(greedy_fill(items, 10).empty());
+    for (std::size_t cap = 0; cap < 7000; cap += 37) {
+        std::size_t used = 0;
+        for (const auto i : greedy_fill(items, cap)) {
+            used += items[i].chars;
+        }
+        EXPECT_LE(used, cap);
+    }
+}
+
+TEST(EngineMcpBudget, EnforceCapNeverExceedsAndMarksTheCut) {
+    std::string text;
+    for (int i = 0; i < 400; ++i) {
+        text += "line " + std::to_string(i) + " with some words\n";
+    }
+    for (std::size_t cap = 0; cap < text.size() + 10; cap += 97) {
+        const auto out = enforce_cap(text, cap);
+        EXPECT_LE(out.size(), cap) << cap;
+        if (cap < text.size() && cap > 100) {
+            EXPECT_NE(out.find("[truncated: "), std::string::npos) << cap;
+        }
+    }
+    EXPECT_EQ(enforce_cap(text, text.size()), text);
+}
+
+TEST(EngineMcpBudget, SourceLinesHandleCrlfEmojiAndNoFinalNewline) {
+    const auto src = SourceFile::from_text("a\r\nb 😀\n\nlast");
+    ASSERT_EQ(src.line_count(), 4U);
+    EXPECT_EQ(src.line(1), "a");
+    EXPECT_EQ(src.line(2), "b 😀");
+    EXPECT_EQ(src.line(3), "");
+    EXPECT_EQ(src.line(4), "last");
+    EXPECT_EQ(src.line(5), "");
+    EXPECT_EQ(src.line_start(2), 3U);
+    EXPECT_EQ(SourceFile::from_text("").line_count(), 0U);
+    EXPECT_EQ(SourceFile::from_text("x\n").line_count(), 1U);
+}
+
+TEST(EngineMcpBudget, FencedRunsGapAndTruncateExplicitly) {
+    const auto src = SourceFile::from_text("1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n");
+    bool truncated = false;
+    EXPECT_EQ(fenced(src, merge_runs({{6, 7}, {1, 2}, {3, 3}}), "py", 10000, truncated),
+              "```py\n1\t1\n2\t2\n3\t3\n... (gap) ...\n6\t6\n7\t7\n```\n");
+    EXPECT_FALSE(truncated);
+    const auto cut = fenced(src, {{1, 10}}, "py", 80, truncated);
+    EXPECT_TRUE(truncated);
+    EXPECT_LE(cut.size(), 80U);
+    EXPECT_NE(cut.find("... (truncated: lines "), std::string::npos) << cut;
+}
+
+TEST(EngineMcpBudget, MergeRunsJoinsOverlapsAndOneLineHoles) {
+    const auto runs = merge_runs({{10, 12}, {1, 3}, {5, 8}, {2, 4}, {20, 20}, {15, 16}});
+    ASSERT_EQ(runs.size(), 3U);
+    EXPECT_EQ(runs[0].first, 1U); // 1-4 and 5-8 touch; line 9 alone is a hole worth showing
+    EXPECT_EQ(runs[0].last, 12U);
+    EXPECT_EQ(runs[1].first, 15U); // two lines apart: a gap
+    EXPECT_EQ(runs[1].last, 16U);
+    EXPECT_EQ(runs[2].first, 20U);
+}
+
+class EngineMcpBudgetLive : public ulsp::test::McpFixture {};
+
+TEST_F(EngineMcpBudgetLive, ExploreNeverExceedsTheRequestedBudget) {
+    start();
+    for (const int budget : {2000, 2500, 4000, 13000, 24000, 90000}) {
+        const auto r = call(
+            "explore", R"({"query":"main parseConfig serve open_store log Store","budget_chars":)" +
+                           std::to_string(budget) + "}");
+        EXPECT_FALSE(r.is_error) << r.text;
+        EXPECT_LE(r.text.size(),
+                  std::min<std::size_t>(static_cast<std::size_t>(budget), max_budget_chars))
+            << budget;
+    }
+    const auto tight =
+        call("explore",
+             R"({"query":"main parseConfig serve open_store log Store","budget_chars":2000})");
+    EXPECT_TRUE(tight.text.find("Not shown above") != std::string::npos ||
+                tight.text.find("truncated") != std::string::npos)
+        << tight.text;
+}
+
+TEST_F(EngineMcpBudgetLive, MaxFilesBoundsTheSourceBlocks) {
+    start();
+    const auto r =
+        call("explore", R"({"query":"main parseConfig serve open_store log","max_files":1})");
+    std::size_t headers = 0;
+    for (std::size_t at = r.text.find("\n**`"); at != std::string::npos;
+         at = r.text.find("\n**`", at + 1)) {
+        ++headers;
+    }
+    EXPECT_EQ(headers, 1U) << r.text;
+}
+
+} // namespace

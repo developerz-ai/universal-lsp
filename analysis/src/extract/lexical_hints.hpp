@@ -37,6 +37,9 @@ struct ConstructionSyntax {
     bool new_method = false;
 };
 
+/// The constructor shapes `language` (a language id) has beyond `new Foo(`.
+ConstructionSyntax construction_syntax(std::string_view language);
+
 /// Receiver of a member access whose name starts at `at`.
 struct Receiver {
     /// `obj` in `obj.m`, `obj?.m`, `Mod::m`, plus the spellings in `syntax`.

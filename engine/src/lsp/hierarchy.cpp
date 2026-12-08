@@ -1,0 +1,306 @@
+// L3 over the relationship graph: workspace/symbol (the index's ranked
+// search), callHierarchy/* and typeHierarchy/*. A hierarchy item carries
+// `data` naming its folder, file and qualified name, so the follow-up
+// request finds it again in whatever snapshot is current by then.
+#include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
+#include "lsp/features.hpp"
+#include "lsp/navigation.hpp"
+
+#include <algorithm>
+#include <set>
+
+namespace ulsp::lsp::detail {
+namespace {
+
+using analysis::graph::EdgeKind;
+
+bool call_edge(EdgeKind kind) noexcept {
+    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate ||
+           kind == EdgeKind::instantiates || kind == EdgeKind::instantiates_candidate;
+}
+
+bool type_edge(EdgeKind kind) noexcept {
+    return kind == EdgeKind::extends || kind == EdgeKind::extends_candidate ||
+           kind == EdgeKind::implements;
+}
+
+struct Node {
+    FolderPtr folder;
+    indexer::SnapshotPtr snap;
+    std::uint32_t node = 0; // dense
+};
+
+/// A hierarchy item for a dense node (a definition, or a file's top level).
+rpc::MutVal item(Service& service, rpc::MutDoc& out, Places& places, const Node& n,
+                 const std::stop_token& stop) {
+    const indexer::IndexSnapshot& snap = *n.snap;
+    const indexer::NodeRef& ref = snap.graph().ref(n.node);
+    const std::string& path = snap.files()[ref.file]->path;
+    rpc::MutVal data = out.object();
+    out.set(data, "folder", out.string(n.folder->uri));
+    out.set(data, "path", out.string(path));
+    rpc::MutVal result = out.object();
+    if (ref.row == indexer::kNoIndex) {
+        const auto text = places.file(*n.folder, path);
+        if (!text) {
+            return nullptr;
+        }
+        out.set(result, "name", out.string(path.substr(path.find_last_of('/') + 1)));
+        out.set(result, "kind", out.integer(1));
+        out.set(result, "detail", out.string(path));
+        out.set(result, "uri", out.string(text->uri));
+        out.set(result, "range", range_json(out, *text->locator, 0, 0, service.encoding()));
+        out.set(result, "selectionRange",
+                range_json(out, *text->locator, 0, 0, service.encoding()));
+        out.set(result, "data", data);
+        return result;
+    }
+    const Symbol symbol = symbol_for_row(service, n.folder, n.snap, ref.row, true, stop);
+    const auto at = place(places, symbol, stop);
+    if (!at) {
+        return nullptr;
+    }
+    out.set(data, "qualifiedName", out.string(snap.symbols().qualified_name(ref.row)));
+    out.set(result, "name", out.string(snap.symbols().name(ref.row)));
+    out.set(result, "kind", out.integer(symbol_kind(snap.symbols().kind[ref.row])));
+    out.set(result, "detail", out.string(snap.symbols().qualified_name(ref.row)));
+    out.set(result, "uri", out.string(at->text.uri));
+    out.set(result, "range",
+            range_json(out, *at->text.locator, std::min(at->whole.begin, at->name.begin),
+                       std::max(at->whole.end, at->name.end), service.encoding()));
+    out.set(result, "selectionRange",
+            range_json(out, *at->text.locator, at->name.begin, at->name.end, service.encoding()));
+    out.set(result, "data", data);
+    return result;
+}
+
+/// The node an item's `data` names, in the folder's current snapshot.
+std::optional<Node> find_item(Service& service, const rpc::JsonValue& item) {
+    const rpc::JsonValue data = item.require("data");
+    const std::string_view folder_uri = data.require("folder").as_string();
+    for (const FolderPtr& folder : service.folders().all()) {
+        if (folder->uri != folder_uri) {
+            continue;
+        }
+        indexer::SnapshotPtr snap = folder->snapshot();
+        if (!snap) {
+            return std::nullopt;
+        }
+        const auto file = snap->file_index(data.require("path").as_string());
+        if (!file) {
+            return std::nullopt;
+        }
+        const rpc::JsonValue qname = data.field("qualifiedName");
+        if (!qname.present()) {
+            return Node{folder, snap, snap->file_node(*file)};
+        }
+        for (const Row row : snap->rows_of_file(*file)) {
+            if (snap->symbols().qualified_name(row) == qname.as_string()) {
+                return Node{folder, snap, snap->row_node(row)};
+            }
+        }
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
+/// Where `source` (a definition or file top level) uses `name`: the open
+/// buffer's references when its file is open, else the indexed ones.
+std::pair<std::optional<Places::Text>, std::vector<analysis::extract::Span>>
+uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
+        std::string_view name, const std::stop_token& stop) {
+    const indexer::IndexSnapshot& snap = *n.snap;
+    const indexer::NodeRef& ref = snap.graph().ref(source);
+    const std::string& path = snap.files()[ref.file]->path;
+    std::vector<analysis::extract::Span> spans;
+    if (ViewPtr open = open_view(service, *n.folder, path); open && open->language() != nullptr) {
+        const FileFacts& live = open->facts(stop);
+        const std::uint32_t scope =
+            ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
+        for (std::size_t i = 0; i < live.refs.size(); ++i) {
+            if (live.refs.enclosing[i] == scope && live.str(live.refs.name[i]) == name) {
+                spans.push_back(identifier_in(open->text(), live.refs.range[i].bytes, name));
+            }
+        }
+        return {places.doc(open), spans};
+    }
+    std::vector<indexer::ReferenceSite> sites;
+    indexer::sites_in_source(snap, source, name, true, sites);
+    const auto text = places.file(*n.folder, path);
+    for (const auto& site : sites) {
+        if (text) {
+            spans.push_back(identifier_in(text->locator->text(), {site.begin, site.end}, name));
+        }
+    }
+    return {text, spans};
+}
+
+rpc::MutVal calls(Service& service, rpc::RequestContext& context, bool incoming) {
+    rpc::MutDoc& out = context.out();
+    const auto n = find_item(service, context.params().require("item"));
+    if (!n) {
+        return out.null();
+    }
+    const indexer::IndexSnapshot& snap = *n->snap;
+    Places places(service);
+    std::set<std::uint32_t> others; // dense nodes, ordered
+    for (const indexer::QueryEdge& e :
+         incoming ? snap.graph().in(n->node) : snap.graph().out(n->node)) {
+        if (call_edge(e.kind)) {
+            others.insert(e.node);
+        }
+    }
+    rpc::MutVal list = out.array();
+    for (const std::uint32_t other : others) {
+        context.throw_if_cancelled();
+        const Node node{n->folder, n->snap, other};
+        rpc::MutVal entry = out.object();
+        rpc::MutVal it = item(service, out, places, node, context.stop());
+        if (it == nullptr) {
+            continue;
+        }
+        // Incoming: where the caller calls us. Outgoing: where we call it.
+        const std::uint32_t source = incoming ? other : n->node;
+        const std::uint32_t callee = incoming ? n->node : other;
+        const indexer::NodeRef& callee_ref = snap.graph().ref(callee);
+        if (callee_ref.row == indexer::kNoIndex) {
+            continue;
+        }
+        const auto [text, spans] = uses_in(service, places, *n, source,
+                                           snap.symbols().name(callee_ref.row), context.stop());
+        rpc::MutVal ranges = out.array();
+        for (const auto& span : spans) {
+            out.push(ranges,
+                     range_json(out, *text->locator, span.begin, span.end, service.encoding()));
+        }
+        out.set(entry, incoming ? "from" : "to", it);
+        out.set(entry, "fromRanges", ranges);
+        out.push(list, entry);
+    }
+    return list;
+}
+
+rpc::MutVal types(Service& service, rpc::RequestContext& context, bool super) {
+    rpc::MutDoc& out = context.out();
+    const auto n = find_item(service, context.params().require("item"));
+    if (!n) {
+        return out.null();
+    }
+    Places places(service);
+    rpc::MutVal list = out.array();
+    std::set<std::uint32_t> seen;
+    for (const indexer::QueryEdge& e :
+         super ? n->snap->graph().out(n->node) : n->snap->graph().in(n->node)) {
+        if (type_edge(e.kind) && seen.insert(e.node).second) {
+            if (rpc::MutVal it =
+                    item(service, out, places, {n->folder, n->snap, e.node}, context.stop())) {
+                out.push(list, it);
+            }
+        }
+    }
+    return list;
+}
+
+rpc::MutVal prepare(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
+    const std::uint32_t offset = request_offset(context, *view, service.encoding());
+    const auto cursor = cursor_at(*view, view->facts(context.stop()), offset);
+    rpc::MutDoc& out = context.out();
+    if (!cursor) {
+        return out.null();
+    }
+    Places places(service);
+    rpc::MutVal list = out.array();
+    for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
+        if (symbol.snap && symbol.row != kNoRow) {
+            const Node n{symbol.folder, symbol.snap, symbol.snap->row_node(symbol.row)};
+            if (rpc::MutVal it = item(service, out, places, n, context.stop())) {
+                out.push(list, it);
+            }
+        }
+        if (symbol.certain) {
+            break;
+        }
+    }
+    return list;
+}
+
+rpc::MutVal workspace_symbols(Service& service, rpc::RequestContext& context) {
+    const std::string_view query = context.params().require("query").as_string();
+    constexpr std::size_t limit = 100;
+
+    struct Hit {
+        FolderPtr folder;
+        indexer::SnapshotPtr snap;
+        indexer::SearchHit hit;
+    };
+
+    std::vector<Hit> hits;
+    for (const FolderPtr& folder : service.folders().all()) {
+        if (auto snap = folder->snapshot(); snap && !query.empty()) {
+            for (const auto& hit : indexer::search(*snap, query, limit)) {
+                hits.push_back({folder, snap, hit});
+            }
+        }
+    }
+    std::stable_sort(hits.begin(), hits.end(),
+                     [](const Hit& a, const Hit& b) { return a.hit.score > b.hit.score; });
+    rpc::MutDoc& out = context.out();
+    rpc::MutVal list = out.array();
+    Places places(service);
+    for (std::size_t i = 0; i < hits.size() && i < limit; ++i) {
+        context.throw_if_cancelled();
+        const Hit& h = hits[i];
+        const Symbol symbol =
+            symbol_for_row(service, h.folder, h.snap, h.hit.row, true, context.stop());
+        const auto at = place(places, symbol, context.stop());
+        if (!at) {
+            continue;
+        }
+        const auto& table = h.snap->symbols();
+        rpc::MutVal info = out.object();
+        out.set(info, "name", out.string(table.name(h.hit.row)));
+        out.set(info, "kind", out.integer(symbol_kind(table.kind[h.hit.row])));
+        out.set(info, "location", location_of(out, *at, service.encoding()));
+        if (const Row parent = table.parent[h.hit.row]; parent != kNoRow) {
+            out.set(info, "containerName", out.string(table.name(parent)));
+        }
+        out.push(list, info);
+    }
+    return list;
+}
+
+} // namespace
+
+void advertise_hierarchy(rpc::MutDoc& out, rpc::MutVal capabilities) {
+    out.set(capabilities, "workspaceSymbolProvider", out.boolean(true));
+    out.set(capabilities, "callHierarchyProvider", out.boolean(true));
+    out.set(capabilities, "typeHierarchyProvider", out.boolean(true));
+}
+
+void register_hierarchy(Service& service, rpc::Dispatcher& dispatcher) {
+    service.add_workspace_request(
+        dispatcher, "workspace/symbol",
+        [&service](rpc::RequestContext& c) { return workspace_symbols(service, c); });
+    for (const char* method :
+         {"textDocument/prepareCallHierarchy", "textDocument/prepareTypeHierarchy"}) {
+        service.add_document_request(dispatcher, method, Tier::structure,
+                                     [&service](rpc::RequestContext& c, const ViewPtr& v) {
+                                         return prepare(service, c, v);
+                                     });
+    }
+    service.add_workspace_request(
+        dispatcher, "callHierarchy/incomingCalls",
+        [&service](rpc::RequestContext& c) { return calls(service, c, true); });
+    service.add_workspace_request(
+        dispatcher, "callHierarchy/outgoingCalls",
+        [&service](rpc::RequestContext& c) { return calls(service, c, false); });
+    service.add_workspace_request(
+        dispatcher, "typeHierarchy/supertypes",
+        [&service](rpc::RequestContext& c) { return types(service, c, true); });
+    service.add_workspace_request(
+        dispatcher, "typeHierarchy/subtypes",
+        [&service](rpc::RequestContext& c) { return types(service, c, false); });
+}
+
+} // namespace ulsp::lsp::detail

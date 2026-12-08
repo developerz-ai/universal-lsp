@@ -1,0 +1,137 @@
+// The write tools: preview writes nothing and shows exactly the diff an apply
+// writes; an edit adding parse errors is refused with the file untouched;
+// rename refuses on unproven references; a file that drifted since indexing
+// is refused. Plus the pure edit layer (apply, unified diff, error count).
+#include "engine/edit/text_edit.hpp"
+#include "mcp_fixture.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using ulsp::edit::TextEdit;
+using ulsp::test::slurp;
+
+std::string body_of(const std::string& text) {
+    const auto start = text.find("\n\n");
+    const auto end = text.rfind("\nnext: ");
+    return text.substr(start, end == std::string::npos ? std::string::npos : end - start);
+}
+
+class EngineMcpWrite : public ulsp::test::McpFixture {
+protected:
+    void SetUp() override { start(); }
+};
+
+TEST_F(EngineMcpWrite, PreviewEqualsApplyAndOnlyApplyWrites) {
+    const std::string original = slurp(repo() / "pkg/store.py");
+    const std::string args =
+        R"({"handle":"open_store","op":"replace_body","text":"def open_store():\n    return Store()  # shared"})";
+    const auto preview = call("edit_symbol", args);
+    EXPECT_FALSE(preview.is_error) << preview.text;
+    EXPECT_NE(preview.text.find("status: preview"), std::string::npos) << preview.text;
+    EXPECT_NE(preview.text.find("+    return Store()  # shared"), std::string::npos)
+        << preview.text;
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"), original);
+
+    const auto applied = call("edit_symbol", args.substr(0, args.size() - 1) + R"(,"apply":true})");
+    EXPECT_NE(applied.text.find("status: applied"), std::string::npos) << applied.text;
+    EXPECT_EQ(body_of(preview.text), body_of(applied.text));
+    EXPECT_EQ(slurp(repo() / "pkg/store.py"),
+              "class Store:\n    def get(self, key):\n        return key\n\n\n"
+              "def open_store():\n    return Store()  # shared\n");
+}
+
+TEST_F(EngineMcpWrite, AnEditAddingParseErrorsIsRefusedAndTheFileUntouched) {
+    const std::string original = slurp(repo() / "src/config.ts");
+    const auto r = call(
+        "edit_symbol",
+        R"({"handle":"defaults","op":"replace_body","text":"export function defaults( {","apply":true})");
+    EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("status: refused"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("parse errors"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "src/config.ts"), original);
+}
+
+TEST_F(EngineMcpWrite, InsertAndDeleteKeepWholeLines) {
+    const auto ins =
+        call("edit_symbol",
+             R"({"handle":"greet","op":"insert_after","text":"\nfunc bye() {}","apply":true})");
+    EXPECT_NE(ins.text.find("status: applied"), std::string::npos) << ins.text;
+    EXPECT_NE(slurp(repo() / "go/main.go").find("}\n\nfunc bye() {}\n\nfunc main()"),
+              std::string::npos)
+        << slurp(repo() / "go/main.go");
+    const auto del = call("edit_symbol", R"({"handle":"log","op":"delete"})");
+    EXPECT_NE(del.text.find("-export function log(message: string): void {"), std::string::npos)
+        << del.text;
+}
+
+TEST_F(EngineMcpWrite, ADriftedFileIsRefused) {
+    ulsp::test::spit(repo() / "pkg/store.py", "# moved\n" + slurp(repo() / "pkg/store.py"));
+    const auto r = call("edit_symbol", R"({"handle":"open_store","op":"delete","apply":true})");
+    EXPECT_NE(r.text.find("status: refused"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("changed on disk since it was indexed"), std::string::npos) << r.text;
+}
+
+TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {
+    const auto r =
+        call("rename", R"({"handle":"open_store","new_name":"make_store","apply":true})");
+    EXPECT_NE(r.text.find("status: applied"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"),
+              "from pkg.store import make_store\n\n\ndef serve():\n    store = make_store()\n"
+              "    return store.get(\"k\")\n");
+    EXPECT_NE(slurp(repo() / "pkg/store.py").find("def make_store():"), std::string::npos);
+}
+
+TEST_F(EngineMcpWrite, RenameRefusesOnCandidates) {
+    const std::string before = slurp(repo() / "pkg/service.py");
+    const auto r = call("rename", R"({"handle":"Store.get","new_name":"fetch","apply":true})");
+    EXPECT_NE(r.text.find("status: refused"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("pkg/service.py:6"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("include_candidates"), std::string::npos) << r.text;
+    EXPECT_EQ(slurp(repo() / "pkg/service.py"), before);
+    const auto forced =
+        call("rename", R"({"handle":"Store.get","new_name":"fetch","include_candidates":true})");
+    EXPECT_NE(forced.text.find("status: preview"), std::string::npos) << forced.text;
+    EXPECT_NE(forced.text.find("+    return store.fetch(\"k\")"), std::string::npos) << forced.text;
+}
+
+TEST_F(EngineMcpWrite, RenameRejectsABadName) {
+    const auto r = call("rename", R"({"handle":"open_store","new_name":"1bad"})");
+    EXPECT_TRUE(r.is_error);
+    EXPECT_NE(r.text.find("not a new identifier"), std::string::npos) << r.text;
+}
+
+TEST(EngineEditText, ApplyAndDiffAgree) {
+    const std::string before = "a\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\n";
+    const std::vector<TextEdit> edits{{2, 3, "B"}, {18, 19, "J"}};
+    EXPECT_EQ(ulsp::edit::apply_edits(before, edits), "a\nB\nc\nd\ne\nf\ng\nh\ni\nJ\nk\n");
+    EXPECT_EQ(ulsp::edit::unified_diff("x.txt", before, edits),
+              "--- a/x.txt\n+++ b/x.txt\n"
+              "@@ -1,5 +1,5 @@\n a\n-b\n+B\n c\n d\n e\n"
+              "@@ -7,5 +7,5 @@\n g\n h\n i\n-j\n+J\n k\n");
+}
+
+TEST(EngineEditText, DiffMergesNearbyEditsAndCountsInsertedLines) {
+    const std::string before = "1\n2\n3\n4\n5\n";
+    EXPECT_EQ(ulsp::edit::unified_diff("f", before, {{2, 2, "x\ny\n"}, {6, 8, ""}}),
+              "--- a/f\n+++ b/f\n@@ -1,5 +1,6 @@\n 1\n-2\n+x\n+y\n+2\n 3\n-4\n 5\n");
+    EXPECT_EQ(ulsp::edit::unified_diff("f", before, {}), "");
+    EXPECT_EQ(ulsp::edit::unified_diff("f", "", {{0, 0, "new\n"}}),
+              "--- a/f\n+++ b/f\n@@ -0,0 +1,1 @@\n+new\n");
+}
+
+TEST(EngineEditText, OverlappingEditsAreABug) {
+    EXPECT_THROW((void)ulsp::edit::apply_edits("abcdef", {{0, 3, "x"}, {2, 4, "y"}}),
+                 ulsp::core::InvariantError);
+    EXPECT_THROW((void)ulsp::edit::apply_edits("abc", {{2, 9, "x"}}), ulsp::core::InvariantError);
+}
+
+TEST(EngineEditText, SyntaxErrorsAreCounted) {
+    const auto* ts = ulsp::analysis::parse::LanguageRegistry::builtin().find("typescript");
+    ASSERT_NE(ts, nullptr);
+    EXPECT_EQ(ulsp::edit::syntax_error_count(*ts, "const a = 1;\n"), 0U);
+    EXPECT_GT(ulsp::edit::syntax_error_count(*ts, "const a = (1;\nfunction ( {\n"), 0U);
+}
+
+} // namespace

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -23,6 +26,8 @@ interface Step {
   with?: Record<string, unknown>;
 }
 interface Job {
+  needs?: string | string[];
+  if?: string;
   steps: Step[];
   strategy?: { matrix: Record<string, unknown> };
 }
@@ -40,8 +45,11 @@ const allSteps = (
     workflowFiles.map((file) => Bun.file(`${REPO_ROOT}/.github/workflows/${file}`).text()),
   )
 ).flatMap(stepsOf);
-/** The static job's clang-tidy step: the driver `bin/dev tidy` runs too. */
-const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE"';
+/** The tidy job's clang-tidy step: the driver `bin/dev tidy` runs too. */
+const TIDY_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD"';
+/** The detect job's step that sizes the tidy job's matrix. */
+const TIDY_PLAN_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --plan';
+const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}";
 
 describe('CI parity', () => {
   it('CI runs every command bin/check runs', () => {
@@ -72,8 +80,7 @@ describe('CI parity', () => {
   it('the aggregate job needs every other job, so a new job cannot be forgotten', () => {
     const jobsBlock = ci.slice(ci.indexOf('\njobs:\n'));
     const jobs = [...jobsBlock.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map((m) => m[1]);
-    const aggregate = jobsBlock.match(/^ {4}needs: \[([^\]]+)\]/m)?.[1] ?? '';
-    const needed = aggregate.split(',').map((s) => s.trim());
+    const needed = [ciJobs.ci?.needs ?? []].flat();
 
     // Every job except the aggregate itself must be in its needs list.
     expect(jobs.filter((j) => j !== 'ci' && !needed.includes(j))).toEqual([]);
@@ -204,7 +211,7 @@ describe('CI parity', () => {
     const releaseJobs = jobsOf(release);
     for (const [job, pinned] of [
       [ciJobs.guards, PINNED_CLANG_FORMAT],
-      [ciJobs.static, PINNED_CLANG_TIDY],
+      [ciJobs.tidy, PINNED_CLANG_TIDY],
       [releaseJobs.verify, PINNED_CLANG_FORMAT],
     ] as const) {
       const install = new RegExp(`apt-get install .*${pinned}\\b`);
@@ -218,7 +225,7 @@ describe('CI parity', () => {
         .filter((s) => s.if === undefined)
         .flatMap((s) => (s.run ?? '').split('\n').map((line) => line.trim()));
     // clang-tidy runs through the driver, which names the pinned binary itself.
-    expect(commands(ciJobs.static)).toContain(TIDY_COMMAND);
+    expect(commands(ciJobs.tidy)).toContain(TIDY_COMMAND);
     expect(tidyArgv('x.cpp', [])[0]).toBe(PINNED_CLANG_TIDY);
     const format = ciJobs.guards?.steps.find((s) => s.run === 'bun run scripts/format.ts --check');
     expect(format?.env?.CLANG_FORMAT).toBe(PINNED_CLANG_FORMAT);
@@ -228,15 +235,13 @@ describe('CI parity', () => {
 
   it('clang-tidy runs in parallel: scoped to the diff on a PR, everything otherwise', async () => {
     // Sequential over every source it took 10-13 minutes and timed out a PR.
-    const steps = ciJobs.static?.steps ?? [];
+    const steps = ciJobs.tidy?.steps ?? [];
     const index = (pred: (s: Step) => boolean) => steps.findIndex(pred);
     const tidy = steps.find((s) => s.run === TIDY_COMMAND);
 
     // A PR lints what its diff reaches; main, the merge queue and a manual run
     // lint everything. The fallback is `--all`, so a new trigger gets the full run.
-    expect(tidy?.env?.TIDY_SCOPE).toBe(
-      '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}",
-    );
+    expect(tidy?.env?.TIDY_SCOPE).toBe(TIDY_SCOPE);
     expect(tidy?.env?.BASE_REF).toBe(
       '$' +
         "{{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}",
@@ -270,6 +275,98 @@ describe('CI parity', () => {
     expect(driver).toContain('await runPool(files, jobs, ');
   });
 
+  it('a full clang-tidy run is split across shards that detect plans', async () => {
+    // One job over every source took 31-43 minutes and overran its timeout.
+    const plan = ciJobs.detect?.steps.find((s) => s.run === TIDY_PLAN_COMMAND);
+    const tidy = ciJobs.tidy?.steps.find((s) => s.run === TIDY_COMMAND);
+    // Plan and shards must compute one selection: same scope, same base. On a PR
+    // detect's job-level BASE_REF is the base branch, as the shard's is.
+    expect(plan?.id).toBe('tidy');
+    expect(plan?.env).toEqual({ TIDY_SCOPE });
+    expect(tidy?.env?.SHARD).toBe('$' + '{{ matrix.shard }}');
+
+    const shards = '$' + '{{ fromJSON(needs.detect.outputs.tidy_shards) }}';
+    expect(ciJobs.tidy?.strategy?.matrix.shard).toBe(shards);
+    // An empty matrix fails the workflow; a change that reaches no source skips the job.
+    expect(ciJobs.tidy?.if).toBe("needs.detect.outputs.tidy_shards != '[]'");
+    expect(ci).toContain('tidy_shards: $' + '{{ steps.tidy.outputs.tidy_shards }}');
+
+    // The job that keeps the old name grades the shards: `if: always()` alone
+    // would report green over a matrix that never ran.
+    const job = ciJobs.static;
+    expect(job?.needs).toEqual(['detect', 'tidy']);
+    expect(job?.if).toBe('always()');
+    const grade = job?.steps.find((s) => s.name === 'Grade the clang-tidy shards');
+    expect(grade?.env).toEqual({
+      TIDY_RESULT: '$' + '{{ needs.tidy.result }}',
+      TIDY_SHARDS: '$' + '{{ needs.detect.outputs.tidy_shards }}',
+    });
+    const exitCode = (result: string, planned: string) =>
+      Bun.spawn(['bash', '-c', grade?.run ?? 'exit 99'], {
+        env: { PATH: process.env.PATH, TIDY_RESULT: result, TIDY_SHARDS: planned },
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+    expect(await exitCode('success', '["1/4","2/4","3/4","4/4"]')).toBe(0);
+    expect(await exitCode('skipped', '[]')).toBe(0);
+    for (const result of ['failure', 'cancelled', 'skipped']) {
+      expect(await exitCode(result, '["1/1"]')).toBe(1);
+    }
+    // detect failed: no plan at all, and the shards were skipped with it.
+    expect(await exitCode('skipped', '')).toBe(1);
+    // actionlint runs before the grade, and the grade runs whatever it found:
+    // neither verdict can hide the other.
+    const names = job?.steps.map((s) => s.name) ?? [];
+    expect(job?.steps.find((s) => s.name === 'actionlint')?.if).toBeUndefined();
+    expect(names.indexOf('actionlint')).toBeGreaterThan(-1);
+    expect(names.indexOf('actionlint')).toBeLessThan(names.indexOf(grade?.name));
+    expect(grade?.if).toBe('always()');
+  });
+
+  it('the clang-tidy packages install from cached .debs, with apt as the miss path', async () => {
+    // apt stalled for 9 minutes on a mirror; a cache hit touches no network.
+    const steps = ciJobs.tidy?.steps ?? [];
+    const restore = steps.find((s) => s.uses?.startsWith('actions/cache/restore@'));
+    expect(restore?.id).toBe('apt');
+    // Outside the checkout: every .deb in there is installed as root.
+    const debs = '$' + '{{ runner.temp }}/apt-tidy';
+    expect(restore?.with?.path).toBe(debs);
+    // What a .deb depends on is what the image already holds: key on the image.
+    expect(restore?.with?.key).toBe('apt-tidy-$' + '{{ steps.image.outputs.version }}');
+    const install = steps.find((s) => s.name === 'Install toolchain');
+    expect(install?.env?.CACHED).toBe('$' + '{{ steps.apt.outputs.cache-hit }}');
+    expect(install?.run).toContain('debs="${RUNNER_TEMP}/apt-tidy"');
+    const save = steps.find((s) => s.uses?.startsWith('actions/cache/save@'));
+    expect(save?.with?.path).toBe(debs);
+
+    // Run the install script itself against a stub `sudo` that records what it
+    // was asked to do: the command strings being present proves no control flow.
+    const installed = async (cached: string, dpkgExit: number) => {
+      const temp = await mkdtemp(join(tmpdir(), 'ulsp-apt-'));
+      const log = join(temp, 'sudo.log');
+      await Bun.write(
+        join(temp, 'bin/sudo'),
+        `#!/bin/sh\necho "$1 $2" >> "${log}"\n[ "$1" = dpkg ] && exit ${dpkgExit}\nexit 0\n`,
+      );
+      await chmod(join(temp, 'bin/sudo'), 0o755);
+      const code = await Bun.spawn(['bash', '-c', install?.run ?? 'exit 99'], {
+        env: { PATH: `${temp}/bin:${process.env.PATH}`, RUNNER_TEMP: temp, CACHED: cached },
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+      const calls = (await Bun.file(log).text()).trim().split('\n');
+      await rm(temp, { recursive: true });
+      return { code, calls: calls.map((call) => call.split(' ').slice(0, 2).join(' ')) };
+    };
+    const apt = ['apt-get update', 'apt-get install', 'rm -rf', 'chown -R'];
+    expect(await installed('true', 0)).toEqual({ code: 0, calls: ['dpkg --install'] });
+    expect(await installed('true', 1)).toEqual({ code: 0, calls: ['dpkg --install', ...apt] });
+    expect(await installed('', 0)).toEqual({ code: 0, calls: apt });
+    expect(save?.if).toEndWith(
+      " && steps.apt.outputs.cache-hit != 'true' && strategy.job-index == 0",
+    );
+  });
+
   it('no checkout leaves the token in the git config', () => {
     const checkouts = allSteps.filter((s) => s.uses?.startsWith('actions/checkout@'));
     expect(checkouts.length).toBeGreaterThan(0);
@@ -281,5 +378,52 @@ describe('CI parity', () => {
     for (const trigger of ['pull_request', 'push', 'merge_group', 'workflow_dispatch']) {
       expect(triggers).toMatch(new RegExp(`^ {2}${trigger}:`, 'm'));
     }
+  });
+});
+
+/**
+ * The nightly QA workflow is not a gate, but it is still CI: the same runner pin,
+ * a timeout per job, actions pinned by SHA (a moved tag must not silently change
+ * what a scheduled job runs), and it must smoke the corpus rows the manifest flags
+ * `nightly` — otherwise the flag lies.
+ */
+const nightly = await Bun.file(`${REPO_ROOT}/.github/workflows/nightly.yml`).text();
+const nightlyJobs = nightly.slice(nightly.indexOf('\njobs:\n'));
+const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()) as {
+  repos: Array<{ name: string; nightly?: boolean }>;
+};
+
+describe('nightly QA parity', () => {
+  it('runs on the pinned runner, with a timeout on every job', () => {
+    const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
+    expect([...new Set(runners)]).toEqual(['ubuntu-latest']);
+    const jobs = [...nightlyJobs.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)];
+    expect(jobs.length).toBeGreaterThan(0);
+    expect([...nightlyJobs.matchAll(/^ {4}timeout-minutes:/gm)].length).toBe(jobs.length);
+  });
+
+  it('pins every action by commit SHA', () => {
+    const unpinned = [...nightly.matchAll(/uses:\s*(\S+)/g)]
+      .map((m) => m[1] ?? '')
+      .filter((u) => !/@[0-9a-f]{40}$/.test(u));
+    expect(unpinned).toEqual([]);
+  });
+
+  it('smokes exactly the manifest rows flagged nightly, fetching them first', () => {
+    const flagged = corpus.repos.filter((r) => r.nightly).map((r) => r.name);
+    expect(flagged.length).toBeGreaterThanOrEqual(2);
+    expect(nightly).toContain(`bin/qa corpus fetch ${flagged.join(' ')}`);
+    expect(nightly).toContain(`bin/qa smoke ${flagged.join(' ')}`);
+  });
+
+  it('runs the soak and every libFuzzer target the build defines', async () => {
+    expect(nightly).toMatch(/bin\/qa soak \d+/);
+    const cmake = [
+      await Bun.file(`${REPO_ROOT}/tests/engine/fuzz/CMakeLists.txt`).text(),
+      await Bun.file(`${REPO_ROOT}/tests/analysis/CMakeLists.txt`).text(),
+    ].join('\n');
+    const targets = [...cmake.matchAll(/add_executable\((fuzz_\w+)/g)].map((m) => m[1]);
+    expect(targets.length).toBeGreaterThan(0);
+    for (const t of targets) expect(nightly).toContain(`target: ${t}`);
   });
 });

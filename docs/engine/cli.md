@@ -26,6 +26,10 @@ Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.
 `status` is `ok | false | usage | unusable | error` (the exit code, spelled). `data.index`
 carries `epoch`, `pending_files` (changed on disk, not integrated yet), `pending` (up to
 20 paths), `reconciled`, `cache_dir` and `load` timings. Positions are 1-based lines.
+`status`, `init` and `index --rebuild` add `edges`, `parse_errors`, `unparsed`, `failed`,
+`languages` (per language: `files`, `symbols`, `parse_errors`, `unparsed`, `failed`) and
+`failures` (`path` and `reason` of every file whose extraction failed — indexed as a file
+without symbols; one bad file never fails the index).
 
 ## Index lifecycle
 
@@ -35,7 +39,7 @@ carries `epoch`, `pending_files` (changed on disk, not integrated yet), `pending
 | `ulsp sync [path]`              | Integrates what changed since the last sync; prints `changed N files`. A no-op decodes nothing but the file table.                         |
 | `ulsp index [path] --rebuild`   | Full rebuild from source. Never implied.                                                                                                   |
 | `ulsp index snapshot <dir>`     | A consistent copy of the index (hardlinks on one filesystem) under a live writer.                                                          |
-| `ulsp settle [path]`            | Integrates every change on disk now. Without a daemon (slice 16) this is `sync` minus the marker.                                          |
+| `ulsp settle [path]`            | Integrates every change on disk now: `sync` minus the marker.                                                                              |
 | `ulsp status [path] [--strict]` | Usable and fresh? `--strict` exits 1 unless the marker is complete and nothing is pending (CI).                                            |
 | `ulsp doctor [path]`            | One row per thing that can drift: engine, cache dir (owner, size), index, marker, watch limit, grammar ABI and extractor pin per language. |
 
@@ -51,9 +55,9 @@ Every question verb takes `--root <path>` (default: the current directory) and `
 | ----------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                        |
 | `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.   |
-| `ulsp relations <spec>`                         | Incoming and outgoing edges (calls, references, imports, extends, tests, ...).        |
+| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only.  |
 | `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk: dependents by depth, files, tests. `--depth` (3), `--limit`. |
-| `ulsp path <from> <to>`                         | Shortest dependency path; exit 1 when there is none.                                  |
+| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.     |
 | `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.        |
 | `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                             |
 
@@ -72,3 +76,16 @@ mode), not integrated — that is `sync`'s job, and keeps answers read-only.
 
 `ulsp --version` prints bare `X.Y.Z` (dz contract #9). `ulsp serve --mcp|--lsp --no-daemon`
 serves one session over stdio and exits on EOF or parent death.
+
+## Serving
+
+| Command                                                                  | Does                                                                                                |
+| ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `ulsp serve --lsp\|--mcp`                                                | The shim: through the shared per-user daemon, spawned on first use ([daemon.md](daemon.md)).        |
+| `ulsp serve --mcp --no-daemon`                                           | Runner mode: the engine in this process; exits on stdin EOF or parent death; writes only the cache. |
+| `ulsp daemon status` / `stop`                                            | Every workspace the daemon serves (exit 1 when none runs) / drain and exit.                         |
+| `ulsp daemon stats`                                                      | Threads, anon/mapped RSS, context switches, sessions, loaded workspaces, at rest or not.            |
+| `ulsp service install\|uninstall\|status [--dry-run] [--memory-high 4G]` | Writes / removes the systemd (launchd) user units; prints the `systemctl` command, never runs it.   |
+
+Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
+`ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit). A malformed value is exit 2, never a silent default.

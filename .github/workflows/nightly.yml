@@ -1,0 +1,121 @@
+name: Nightly QA
+
+# The slow lanes of docs/standards/testing.md §QA — never a PR gate. Each lane
+# runs one `bin/qa` command (or a fuzz target) exactly as a developer would; the
+# reports land as artifacts. A red nightly is a defect to triage, not a flake to
+# re-run (plan 101 slice 22 §Rules).
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Corpus smoke on the manifest rows flagged `nightly` (tests/corpus/manifest.json),
+  # against the release build — the numbers that matter are the shipped binary's.
+  smoke:
+    name: Corpus smoke (release build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build ulsp (release)
+        run: cmake --preset release && cmake --build --preset release --target ulsp
+      - name: Fetch the pinned corpus (sha256-checked)
+        run: bin/qa corpus fetch fastapi ripgrep
+      - name: Smoke
+        env:
+          ULSP_BIN: build/release/ulsp
+        run: bin/qa smoke fastapi ripgrep
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-smoke
+          path: tmp/qa/
+          if-no-files-found: warn
+
+  # libFuzzer, 10 minutes per target, under ASan + UBSan. A crash is uploaded and
+  # becomes a checked-in regression seed in the fixing PR.
+  fuzz:
+    name: Fuzz ${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: fuzz_jsonrpc
+            binary: build/fuzz/tests/engine/fuzz/fuzz_jsonrpc
+          - target: fuzz_extract
+            binary: build/fuzz/tests/analysis/fuzz_extract
+          - target: fuzz_types
+            binary: build/fuzz/tests/analysis/fuzz_types
+    env:
+      CC: clang
+      CXX: clang++
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure (libFuzzer + ASan + UBSan)
+        run: cmake -S . -B build/fuzz -G Ninja -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cmake --build build/fuzz --target "$TARGET"
+      - name: Fuzz for 10 minutes
+        env:
+          BINARY: ${{ matrix.binary }}
+        run: |
+          mkdir -p tmp/fuzz/corpus tmp/fuzz/crashes
+          "$BINARY" -max_total_time=600 -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ tmp/fuzz/corpus
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: fuzz-crashes-${{ matrix.target }}
+          path: tmp/fuzz/crashes/
+          if-no-files-found: ignore
+
+  # One runner-mode MCP process, concurrent clients, an edit storm; flat RSS,
+  # zero protocol errors, p99 within budget.
+  soak:
+    name: Soak (10 min)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Build ulsp (release)
+        run: cmake --preset release && cmake --build --preset release --target ulsp
+      - name: Soak
+        env:
+          ULSP_BIN: build/release/ulsp
+        run: bin/qa soak 10 --repo universal-lsp
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qa-soak
+          path: tmp/qa/
+          if-no-files-found: warn

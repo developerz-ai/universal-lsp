@@ -1,0 +1,198 @@
+// The Tier 3 solver: worklist unification over a TypeStore.
+//
+// - The occurs check is mandatory (CLAUDE.md preventive rule): `T = List<T>`
+//   is an `infinite` error and T becomes unknown; the solver never recurses
+//   on a term, it walks explicit stacks, so no input can overflow the stack.
+// - Every unit of work spends one step of a per-file budget. An exhausted
+//   budget stops the solver and makes every answer unknown: a pathological
+//   file degrades, it never hangs the worker.
+// - A conflict makes the classes involved unknown (the absorbing term) but
+//   drops no equation: a poisoned class keeps the shapes it met and still
+//   links what they equate (conflicts.cpp), so which classes merge and which
+//   are unknown does not depend on which constraint came first.
+// - Member, call, await and element constraints wait until their subject has
+//   a shape; equalities are drained first, then the waiting constraints, in
+//   passes, until nothing moves. What still waits at the end is unknown.
+#ifndef ULSP_ANALYSIS_TYPES_SOLVER_HPP
+#define ULSP_ANALYSIS_TYPES_SOLVER_HPP
+
+#include "analysis/types/constraint.hpp"
+#include "analysis/types/term.hpp"
+
+#include <cstdint>
+#include <vector>
+
+namespace ulsp::analysis::types {
+
+/// Steps one file may spend: unifications, occurs-check visits,
+/// instantiation copies, waiting-constraint retries.
+inline constexpr std::uint64_t kDefaultBudget = 2'000'000;
+
+/// A generalized type: `body` with `quantified` roots replaced afresh at
+/// every use.
+struct Scheme {
+    TermId body = 0;
+    std::vector<VarId> quantified;
+};
+
+/// A nominal class the file declares (a TS class, a Lua metatable class).
+struct ClassInfo {
+    /// Instance members, each a level-0 variable.
+    FlatMap<Sym, TermId> members;
+    FlatMap<Sym, TermId> statics;
+    /// Base class names as the file spells them; searched depth-first,
+    /// at most kMaxBaseDepth deep.
+    std::vector<Sym> bases;
+    /// Lua: the class table, whose fields are the shared methods.
+    TermId table = kNoId;
+};
+
+inline constexpr int kMaxBaseDepth = 8;
+
+/// What the waiting constraints need to know about the language.
+struct Builtins {
+    /// The array nominal (`Array` in TS): `element` reads its argument.
+    Sym array = kNoId;
+    /// The promise nominal (`Promise` in TS): `await_` reads its argument.
+    Sym promise = kNoId;
+    /// `null`, `undefined`, `nil`: dropped from a union before a member read.
+    std::vector<TermId> nullish;
+};
+
+class Solver {
+public:
+    Solver(TypeStore& store, std::uint64_t budget, Builtins builtins = {});
+
+    TypeStore& store() noexcept { return store_; }
+
+    /// Queues a constraint; returns its index in the log.
+    std::uint32_t add(Constraint constraint);
+    /// Queues a call: `result` = `callee(args...)`.
+    std::uint32_t add_call(TermId callee, std::span<const TermId> args, TermId result,
+                           const Provenance& why);
+
+    /// Solves everything queued, in passes, until nothing moves.
+    void solve();
+
+    // Let-generalization.
+    std::uint32_t level() const noexcept { return level_; }
+
+    void enter() noexcept { ++level_; }
+
+    void leave() noexcept { --level_; }
+
+    /// Solves, then quantifies the unbound variables of `type` deeper than
+    /// the current level that no waiting constraint still mentions.
+    Scheme generalize(TermId type);
+    TermId instantiate(const Scheme& scheme);
+
+    /// A class the file declares, created on first use.
+    ClassInfo& klass(Sym name) { return classes_[name]; }
+
+    bool is_class(Sym name) const { return classes_.contains(name); }
+
+    const ClassInfo* find_class(Sym name) const;
+
+    /// A new Lua table identity.
+    TermId new_table();
+
+    const FlatMap<Sym, TermId>& table_fields(std::uint32_t table) const { return tables_[table]; }
+
+    /// `t` with every bound variable replaced, deeply; unknown past a depth
+    /// of 64 and for everything once the budget is exhausted.
+    TermId zonk(TermId t);
+
+    bool exhausted() const noexcept { return exhausted_; }
+
+    /// Spends one step for work done outside the solver (the constraint
+    /// generator's tree walk); false once the budget is exhausted.
+    bool spend() { return step(); }
+
+    std::uint64_t steps() const noexcept { return steps_; }
+
+    const std::vector<Constraint>& log() const noexcept { return log_; }
+
+    const std::vector<TypeError>& errors() const noexcept { return errors_; }
+
+    /// The constraints that shaped `t`'s variable, nearest first, at most `limit`.
+    std::vector<std::uint32_t> explain(TermId t, std::size_t limit = 8) const;
+
+private:
+    struct Pair {
+        TermId a;
+        TermId b;
+        /// The variable whose binding this pair came from: a conflict below
+        /// makes it unknown.
+        VarId owner;
+    };
+
+    bool step();
+    void unify(TermId a, TermId b, std::uint32_t reason);
+    void flows(TermId a, TermId b, std::uint32_t reason);
+    // conflicts.cpp
+    bool same_shape(TermId x, TermId y) const;
+    /// `t` with each non-variable constructor argument behind a fresh
+    /// variable: a clash below the constructor poisons that argument's class.
+    TermId flatten(TermId t, std::uint32_t level, std::uint32_t reason);
+    /// Flattens `root`'s binding in place, before it is decomposed.
+    TermId flat_binding(VarId root);
+    /// Links two roots; a poisoned side's shapes move to the survivor.
+    void join(VarId rx, VarId ry, std::uint32_t reason);
+    /// Poisoned `root` meets `t`: decomposed against the shape it has, or
+    /// kept as a new one.
+    void absorb(VarId root, TermId t, std::uint32_t reason);
+    void infinite(VarId root, TermId t, std::uint32_t reason);
+    /// Whether some shape `a`'s class met is one `b`'s class met.
+    bool shares_shape(TermId a, TermId b);
+    bool occurs_and_adjust(VarId root, TermId t);
+    /// Walks `t`: lowers every unbound variable to at most `level`, and says
+    /// whether `root` occurs in it.
+    bool scan(TermId t, std::uint32_t level, VarId root);
+    void bind(VarId root, TermId t, std::uint32_t reason);
+    void poison(VarId root, std::uint32_t reason);
+    /// The occurs check failed for `root` in `t`: every variable on the cycle
+    /// becomes unknown.
+    void poison_cycle(VarId root, TermId t, std::uint32_t reason);
+    void link(VarId a, VarId b, std::uint32_t reason);
+    /// True when the waiting constraint `index` was decided (and can go).
+    bool try_waiting(std::uint32_t index);
+    void lower_waiting_levels();
+    // members.cpp
+    bool read_member(const Constraint& c, std::uint32_t index);
+    bool write_member(const Constraint& c, std::uint32_t index);
+    bool decide_call(const Constraint& c, std::uint32_t index);
+    /// `t` resolved, with null-like members dropped from a union.
+    TermId subject(TermId t);
+    TermId find_member(Sym klass, Sym member, int depth, bool& local);
+    TermId zonk_at(TermId t, int depth);
+    TermId instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth);
+
+    TypeStore& store_;
+    std::uint64_t budget_;
+    Builtins builtins_;
+    std::uint64_t steps_ = 0;
+    bool exhausted_ = false;
+    std::uint32_t level_ = 0;
+
+    std::vector<Constraint> log_;
+    std::vector<TermId> call_args_;
+    std::vector<std::uint32_t> equalities_;
+    std::vector<std::uint32_t> waiting_;
+    /// Flows decided as checks only, retried while classes grow.
+    std::vector<std::uint32_t> checks_;
+    /// Poisoned roots: one term per shape the class met.
+    FlatMap<VarId, std::vector<TermId>> shapes_;
+    std::vector<TypeError> errors_;
+
+    FlatMap<Sym, ClassInfo> classes_;
+    std::vector<FlatMap<Sym, TermId>> tables_;
+    FlatMap<TermId, TermId> zonked_;
+    // Scratch reused across calls: no allocation per unification.
+    std::vector<Pair> pairs_;
+    std::vector<TermId> stack_;
+    FlatSet<TermId> seen_;
+};
+
+} // namespace ulsp::analysis::types
+
+#endif // ULSP_ANALYSIS_TYPES_SOLVER_HPP

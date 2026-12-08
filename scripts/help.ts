@@ -3,6 +3,8 @@
  * The script catalog. CLAUDE.md points here rather than listing every command;
  * help.test.ts fails when a bin/ command is missing from it.
  */
+import { COMMANDS as QA } from './qa/main.ts';
+
 export const CATALOG: Array<[string, string]> = [
   ['bin/setup', 'prerequisites → configure build/dev (clangd reads its compile database)'],
   [
@@ -49,6 +51,8 @@ export const CATALOG: Array<[string, string]> = [
     'bun run scripts/repo-settings.ts --check',
     'diff the live GitHub repo settings against docs/engine/releasing.md (read-only)',
   ],
+  // Dev-time QA on real repositories (docs/engine/qa.md) — never part of the gate.
+  ...QA.map(([cmd, what]): [string, string] => [`bin/qa ${cmd}`, what]),
 ];
 
 if (import.meta.main) {

@@ -53,6 +53,16 @@ struct Range {
     std::uint32_t end_col = 0;
 };
 
+/// How to read a Tier 3 type hint (types/annotate.hpp).
+enum class TypeVia : std::uint8_t {
+    none,
+    /// The text names a type as the file spells it: `Store`.
+    type,
+    /// The text names a callee this file does not define: the type is what
+    /// that function returns (its `Defs::type`, wherever it resolves).
+    call_result,
+};
+
 struct Defs {
     std::vector<DefKind> kind;
     std::vector<StrRef> name;
@@ -67,6 +77,9 @@ struct Defs {
     std::vector<std::uint32_t> parent;
     /// Declaration order among definitions sharing qualified name and kind (ADR 0009).
     std::vector<std::uint32_t> ordinal;
+    /// Tier 3: a function's return type, a field's or variable's type, as a
+    /// nominal name the file spells; empty when unknown.
+    std::vector<StrRef> type;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -84,6 +97,10 @@ struct Refs {
     /// value: it names where `m` lives, so an unresolved one is unknown, never
     /// "any type with an m".
     std::vector<std::uint8_t> receiver_is_path;
+    /// Tier 3: the receiver's type when the type engine proved it, read as
+    /// `receiver_via` says; empty / none otherwise.
+    std::vector<StrRef> receiver_type;
+    std::vector<TypeVia> receiver_via;
 
     std::size_t size() const noexcept { return context.size(); }
 };

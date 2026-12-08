@@ -1,0 +1,149 @@
+#!/usr/bin/env bun
+/**
+ * The perf gate (docs/engine/performance.md §Gates): compares a bench result
+ * (bench/index_bench.ts --json) with its committed baseline
+ * (bench/baselines/<corpus>.json) and fails on a regression past a metric's
+ * tolerance. Runs on main and nightly, never on a PR: macro numbers carry
+ * runner noise, which is what the per-metric tolerance absorbs.
+ *
+ *   bun run scripts/perf/gate.ts <result.json> <baseline.json>
+ *
+ * A baseline changes only in a PR that says why — the same rule as
+ * docs/graph-lite/benchmark.md. An improvement past the tolerance is reported
+ * ("re-pin"), never silently absorbed.
+ */
+
+export type Better = 'lower' | 'higher';
+
+export interface Pinned {
+  value: number;
+  /** Allowed relative drift, e.g. 0.1 = 10%. */
+  tolerance: number;
+  better: Better;
+}
+
+export interface Baseline {
+  corpus: string;
+  /** Where and when the values were measured: a baseline is only as good as its box. */
+  box: string;
+  metrics: Record<string, Pinned>;
+}
+
+export interface Result {
+  corpus: string;
+  metrics: Record<string, number>;
+}
+
+export type Verdict = 'ok' | 'regressed' | 'improved' | 'missing';
+
+export interface Row {
+  metric: string;
+  baseline: number;
+  measured: number | null;
+  /** measured / baseline - 1, signed; null when missing. */
+  delta: number | null;
+  tolerance: number;
+  verdict: Verdict;
+}
+
+export class PerfGateError extends Error {}
+
+/** Validates a parsed baseline at the seam where it enters. */
+export function parseBaseline(raw: unknown, file: string): Baseline {
+  const b = raw as Baseline;
+  if (!b || typeof b.corpus !== 'string' || typeof b.box !== 'string' || !b.metrics) {
+    throw new PerfGateError(`${file}: needs "corpus", "box" and "metrics"`);
+  }
+  for (const [name, p] of Object.entries(b.metrics)) {
+    const valid =
+      Number.isFinite(p?.value) &&
+      p.value > 0 &&
+      Number.isFinite(p.tolerance) &&
+      p.tolerance > 0 &&
+      (p.better === 'lower' || p.better === 'higher');
+    if (!valid) {
+      throw new PerfGateError(
+        `${file}: metric "${name}" needs value > 0, tolerance > 0 and better "lower"|"higher"`,
+      );
+    }
+  }
+  return b;
+}
+
+export function compare(result: Result, baseline: Baseline): Row[] {
+  if (result.corpus !== baseline.corpus) {
+    throw new PerfGateError(
+      `result is for corpus "${result.corpus}", baseline for "${baseline.corpus}"`,
+    );
+  }
+  return Object.entries(baseline.metrics).map(([metric, pin]) => {
+    const measured = result.metrics[metric];
+    if (measured === undefined || !Number.isFinite(measured)) {
+      return {
+        metric,
+        baseline: pin.value,
+        measured: null,
+        delta: null,
+        tolerance: pin.tolerance,
+        verdict: 'missing',
+      };
+    }
+    const delta = measured / pin.value - 1;
+    const worse = pin.better === 'lower' ? delta : -delta;
+    const verdict: Verdict =
+      worse > pin.tolerance ? 'regressed' : worse < -pin.tolerance ? 'improved' : 'ok';
+    return { metric, baseline: pin.value, measured, delta, tolerance: pin.tolerance, verdict };
+  });
+}
+
+export function failed(rows: Row[]): boolean {
+  return rows.some((r) => r.verdict === 'regressed' || r.verdict === 'missing');
+}
+
+export function markdown(corpus: string, rows: Row[]): string {
+  const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
+  const out = [
+    `### perf: ${corpus}`,
+    '',
+    '| metric | baseline | measured | delta | tolerance | verdict |',
+    '| --- | --- | --- | --- | --- | --- |',
+  ];
+  for (const r of rows) {
+    const verdict = r.verdict === 'improved' ? 'improved (re-pin)' : r.verdict;
+    out.push(
+      `| ${r.metric} | ${r.baseline} | ${r.measured ?? '—'} | ${r.delta === null ? '—' : pct(r.delta)} | ±${(r.tolerance * 100).toFixed(0)}% | ${verdict} |`,
+    );
+  }
+  return out.join('\n');
+}
+
+async function main(argv: string[]): Promise<number> {
+  if (argv.length !== 2) {
+    console.error('usage: scripts/perf/gate.ts <result.json> <baseline.json>');
+    return 2;
+  }
+  const [resultFile, baselineFile] = argv;
+  const result = (await Bun.file(resultFile).json()) as Result;
+  const baseline = parseBaseline(await Bun.file(baselineFile).json(), baselineFile);
+  const rows = compare(result, baseline);
+  const table = markdown(result.corpus, rows);
+  console.log(table);
+  if (process.env.GITHUB_STEP_SUMMARY) {
+    await Bun.write(
+      process.env.GITHUB_STEP_SUMMARY,
+      `${await Bun.file(process.env.GITHUB_STEP_SUMMARY)
+        .text()
+        .catch(() => '')}${table}\n\n`,
+    );
+  }
+  if (failed(rows)) {
+    console.error(
+      `perf gate: a metric regressed past its tolerance or is missing against ${baselineFile}. ` +
+        'Find the commit (the nightly trend), fix it, or re-pin in a PR that says why.',
+    );
+    return 1;
+  }
+  return 0;
+}
+
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));

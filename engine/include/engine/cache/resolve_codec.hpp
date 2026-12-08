@@ -7,12 +7,35 @@
 
 #include "engine/index/live_index.hpp"
 
+#include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::cache {
+
+/// Encodes the RESOLVE section one file at a time, so a checkpoint never holds
+/// every file's resolution decoded at once.
+class ResolutionEncoder {
+public:
+    ResolutionEncoder();
+    ~ResolutionEncoder();
+    ResolutionEncoder(const ResolutionEncoder&) = delete;
+    ResolutionEncoder& operator=(const ResolutionEncoder&) = delete;
+    ResolutionEncoder(ResolutionEncoder&&) = delete;
+    ResolutionEncoder& operator=(ResolutionEncoder&&) = delete;
+
+    /// The next source record's resolution (path order).
+    void add(const indexer::PersistedResolution& resolution);
+
+    /// The section's bytes; the encoder starts over empty.
+    std::string finish();
+
+private:
+    struct State;
+    std::unique_ptr<State> state_;
+};
 
 std::string encode_resolutions(std::span<const indexer::PersistedResolution> resolutions);
 

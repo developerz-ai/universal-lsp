@@ -17,6 +17,10 @@ std::uint64_t span_key(TSNode node) {
     return (std::uint64_t{ts_node_start_byte(node)} << 32U) | ts_node_end_byte(node);
 }
 
+bool zero_width(TSNode node) {
+    return ts_node_end_byte(node) <= ts_node_start_byte(node);
+}
+
 Span span_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
@@ -78,29 +82,6 @@ bool is_self(std::string_view receiver) {
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
            kind == DefKind::module;
-}
-
-// The constructor-shaped initializers each language has beyond `new Foo(`.
-// Unlisted shapes bind nothing: Go's `Foo(x)` is a conversion or an exported
-// function, Rust's `Foo(x)` may be an enum variant (`Some(x)`), a C++
-// `Foo(x)` may be a function in a CamelCase codebase.
-ConstructionSyntax construction_syntax(std::string_view language) {
-    if (language == "python") {
-        return {.type_call = true};
-    }
-    if (language == "go") {
-        return {.literal = true, .any_case_literal = true};
-    }
-    if (language == "rust") {
-        return {.literal = true, .new_method = true};
-    }
-    if (language == "cpp") {
-        return {.literal = true};
-    }
-    if (language == "ruby" || language == "lua") {
-        return {.new_method = true};
-    }
-    return {};
 }
 
 // Lexical type bindings (lexical_hints.hpp) for every reference that has one.
@@ -298,10 +279,13 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         }
     }
-    if (!ts_node_is_null(def) && !ts_node_is_null(name)) {
+    // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
+    // identifier as its target): an empty name is neither a definition nor a
+    // use, and a nameless definition has no key.
+    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, doc, &rules, from_rules});
     }
-    if (!ts_node_is_null(ref)) {
+    if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name});
     }
     if (!ts_node_is_null(test)) {
@@ -401,6 +385,7 @@ FileFacts Collector::finalize(std::string language) && {
         defs.modifiers.push_back(head.modifiers);
         defs.parent.push_back(parent);
         defs.ordinal.push_back(ordinals[key]++);
+        defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
     }
 
     // ---- references: one per name span, most specific context; never a def's own name.
@@ -435,6 +420,8 @@ FileFacts Collector::finalize(std::string language) && {
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+        f.refs.receiver_type.emplace_back();
+        f.refs.receiver_via.push_back(TypeVia::none);
     }
     bindings_into(f, source_, intern);
 

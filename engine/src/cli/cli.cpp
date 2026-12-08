@@ -1,7 +1,7 @@
 #include "engine/cli/cli.hpp"
 
 #include "cli/verbs.hpp"
-#include "engine/runner/runner.hpp"
+#include "engine/version.h"
 
 #include <algorithm>
 #include <array>
@@ -31,8 +31,8 @@ struct Verb {
     std::optional<std::size_t> root_operand;
 };
 
-const std::array<Verb, 13>& verbs() {
-    static const std::array<Verb, 13> table{{
+const std::array<Verb, 16>& verbs() {
+    static const std::array<Verb, 16> table{{
         {{"init",
           "[path]",
           "build the index (repairs a broken one); writes .ulsp/index.json",
@@ -106,8 +106,11 @@ const std::array<Verb, 13>& verbs() {
          std::nullopt},
         {{"path",
           "<from> <to>",
-          "the shortest dependency path between two symbols",
-          {json_flag, root_flag},
+          "the shortest dependency path between two symbols, over certain edges",
+          {json_flag,
+           root_flag,
+           {"--allow-heuristic", false,
+            "may route through heuristic/candidate edges (fewest of them first)"}},
           2,
           2},
          verb_path,
@@ -123,6 +126,33 @@ const std::array<Verb, 13>& verbs() {
            {"--stdin", false, "read file paths from stdin, one per line"}},
           0},
          verb_affected,
+         std::nullopt},
+        {{"explore",
+          "<query...>",
+          "the MCP `explore` answer: blast radius, relationships, source",
+          {json_flag,
+           root_flag,
+           {"--max-files", true, "files with source (default by repo size)"},
+           {"--budget", true, "answer size cap in characters"}},
+          1},
+         verb_explore,
+         std::nullopt},
+        {{"map",
+          "[focus...] [--mode repo_map|architecture|file_tree]",
+          "the MCP `map` answer: repo map, architecture or file tree",
+          {json_flag,
+           root_flag,
+           {"--mode", true, "repo_map (default), architecture or file_tree"},
+           {"--budget", true, "answer size cap in characters"}},
+          0},
+         verb_map,
+         std::nullopt},
+        {{"sg",
+          "<pattern> --lang <id> [paths...]",
+          "the MCP `structural_search` answer: code-shaped search with $X / $$$",
+          {json_flag, root_flag, limit_flag, {"--lang", true, "language id: typescript, ..."}},
+          1},
+         verb_sg,
          std::nullopt},
         {{"cycles", "[path]", "import cycles; exit 1 when there are any", {json_flag}, 0, 1},
          verb_cycles,
@@ -144,8 +174,11 @@ std::vector<VerbSpec> specs() {
 
 std::string usage() {
     return "  ulsp --version\n      print the version (X.Y.Z)\n"
-           "  ulsp serve --mcp|--lsp --no-daemon\n"
-           "      MCP or LSP over stdio, in this process (runner mode)\n" +
+           "  ulsp serve --mcp|--lsp [--no-daemon]\n"
+           "      MCP or LSP over stdio: through the shared per-user daemon, or with\n"
+           "      --no-daemon in this process (runner mode)\n"
+           "  ulsp daemon status|stop\n"
+           "      every workspace the daemon serves; ask it to drain and exit\n" +
            usage_text(specs()).substr(
                std::string_view("usage: ulsp <command> [options]\n\n").size());
 }
@@ -207,9 +240,9 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
 }
 
 int run_main(std::span<const std::string_view> args) {
-    if (!args.empty() &&
-        (args.front() == "serve" || args.front() == "--version" || args.front() == "-V")) {
-        return runner::run_cli(args);
+    if (args.size() == 1 && (args.front() == "--version" || args.front() == "-V")) {
+        std::cout << version_string() << '\n';
+        return 0;
     }
     std::error_code ec;
     const fs::path cwd = fs::current_path(ec);

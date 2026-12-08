@@ -10,8 +10,10 @@ code is `engine/src/cache/` and `engine/src/index/workspace_index.cpp`.
 $XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root)>/     0700, owner-checked
   index.ulix        the container (below); written last, atomically
   facts-<seq>.ulf   facts segments: append-only, content-addressed
-  graph-<seq>.bin   the graph, graph_lite_save (v1 today; v2 when #64 lands)
+  pack-<seq>.ulp    packs: the large sections as content-addressed chunks, append-only
+  graph-<seq>.bin   the graph, graph_lite_save (v2: mapped on load)
   lock              flock'd by a checkpoint writer
+  writer.lock       flock'd for life by the one process that writes this cache (ADR 0015)
   ulsp.log          rotating, size-capped
 
 <root>/.ulsp/index.json   the marker dz stats — a contract (ADR 0014)
@@ -19,7 +21,9 @@ $XDG_CACHE_HOME/ulsp/<xxh3-64(realpath root)>/     0700, owner-checked
 ```
 
 `index.ulix` is a section table with an XXH3 checksum per section, verified eagerly
-on open (same principles as graph-lite's format, separate code — the boundary).
+on open (same principles as graph-lite's format, separate code — the boundary). The
+large sections (VIEW, SEARCH, RESOLVE) live in packs; index.ulix's PACKS section names
+each one's chunks (pack, offset, length, XXH3-128), verified before the body is used.
 Sections:
 
 | Section            | Holds                                                                                                     | Read by                     |
@@ -31,8 +35,12 @@ Sections:
 | VIEW (30 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency                       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model                              | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges + their graph edge ids, consulted names, import stems | going live (integrating)    |
+| PACKS              | the packs, and every packed section's chunks                                                              | every open                  |
 
-A segment file is a ulix container too (one section of encoded `FileFacts`). The
+A segment file is a ulix container too (one section of encoded `FileFacts`, each
+column delta + varint encoded: `engine/cache/column_codec.hpp`; RESOLVE's columns
+too). A pack (`engine/cache/pack_store.hpp`) is a 16-byte header and 8-byte-aligned
+chunks; each chunk is contiguous in its mapping, so VIEW and SEARCH stay zero-copy. The
 layout is not a contract: a format change bumps `ulix_format` and old caches rebuild.
 
 ## Checkpoint — incremental
@@ -45,21 +53,34 @@ shutdown. A checkpoint writes:
   dead, the live facts are rewritten into one segment and the old ones go.
 - **graph**: a new `graph-<seq>.bin` only when the graph changed since the file it
   follows (materializer counters); a body or comment edit keeps the old file.
-- **index.ulix**: rewritten (no facts, no graph). The read model is written
-  compacted when more than 5% of it is tombstones.
+- **packs**: only chunks no named pack holds, streamed into one new `pack-<seq>.ulp`.
+  A read-model column is one chunk per copy-on-write segment (4096 rows), so an edit
+  rewrites the segments it touched — the tail and a tombstone — not the column; other
+  sections are one chunk each, reused when their bytes did not change. RESOLVE is
+  carried over without decoding while the committer is not live, SEARCH while the
+  model is the one it was saved for. Past half dead, the live chunks are rewritten
+  into one pack. developerz.ai, 1-file edit: 43 MB (the rebuilt search) instead of a
+  213 MB index rewrite.
+- **index.ulix**: rewritten — small now (file table, records, Merkle tree, pack
+  index: 10 MB on developerz.ai). The read model is written compacted when more
+  than 5% of it is tombstones.
 
-Order makes a crash harmless: new segments and graph files under new names, then
-`index.ulix` atomically replaced to name them, then files no index names are removed.
-Pinned by `engine_cache_test.CacheTest.ACrashAtEveryCheckpointStep…` (steps `facts`,
-`graph`, `write`, `write-half`, `fsync`, `rename`) and `engine_read_model_test`.
+Order makes a crash harmless: new segments, packs and graph files under new names,
+then `index.ulix` atomically replaced to name them, then files no index names are
+removed. Nothing is assembled in memory: sections stream into the pack as they are
+encoded. Pinned by `engine_cache_test.CacheTest.ACrashAtEveryCheckpointStep…` (steps
+`facts`, `graph`, `pack`, `write`, `write-half`, `fsync`, `rename`),
+`engine_pack_store_test` and `engine_read_model_test`.
 No WAL: the source tree is the log.
 
 ## Warm start
 
-1. Open: map `index.ulix`, verify every checksum, decode META, LANGS, FILES (ms).
+1. Open: map `index.ulix` and every pack it names (a concurrent cleanup can no longer
+   take one away), verify index.ulix's checksums, decode META, LANGS, FILES (ms).
 2. Reconcile: walk the disk against FILES' stat triples; only moved files are
    rehashed. A no-op `sync` stops here — it never decodes facts or the graph.
-3. Answers (`load_answers`): decode facts and RECORDS, map VIEW and SEARCH. Nothing is
+3. Answers (`load_answers`): verify the packs' chunks, decode facts and RECORDS, map
+   VIEW and SEARCH. Nothing is
    rebuilt and **the graph is not loaded**: answers read the read model. A query verb
    starts this decode on the pool (`prefetch_answers`) while step 2 walks.
 4. Going live (the first integration, or `prepare_live()` in the background for a

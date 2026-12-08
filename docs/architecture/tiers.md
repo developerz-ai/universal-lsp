@@ -36,3 +36,33 @@ representation to retain _why_ a constraint was generated, not just the final
 substitution. That traceability is what turns "type mismatch" into "this call
 requires X because of the earlier argument at line N", and retrofitting it later
 is expensive.
+
+## Tier 3 today (plan 101 slice 20)
+
+TypeScript (built-in rules) and Lua (`plugins/lua/plugin.lua` `types`). The
+engine lives in `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
+
+- **Terms** are hash-consed in a per-file arena; type variables are union-find
+  nodes with levels, so a `local function id(x) return x end` is generalized
+  and `id(1)`, `id("s")` type independently.
+- **Constraints** carry provenance (source span + rule), and a variable keeps
+  the constraint that linked or bound it: a hover answers
+  `number — because: binding at 3:7 ← literal at 3:11`.
+- **The occurs check is mandatory**: `T = List<T>` is an `infinite` error, and
+  every variable on the cycle becomes unknown. The solver walks explicit stacks,
+  never the term's recursion.
+- **A per-file step budget** (`kDefaultBudget`): exhausted means every type in
+  the file is unknown, never a partial answer.
+- **Unknown absorbs.** A conflict (`x = 1; x = "s"`) makes the variables
+  involved unknown, never one side; a value flowing into a declared slot never
+  rewrites it (subtyping is a check, not an equation). Solving is
+  order-independent for conflict-free constraint sets and never contradictory
+  across orders otherwise (`analysis_types_solver_test`).
+- **Output**: per-reference receiver types and per-definition types in
+  FileFacts (`Refs::receiver_type`, `Defs::type`), which the resolver uses to
+  upgrade `x.m()` from candidates to one certain edge; typed hover and inlay
+  hints over LSP.
+
+Not yet: generics (unknown), interfaces' members, members of a type declared
+in another file (a chain through an imported factory's method stays a
+candidate set), type diagnostics.

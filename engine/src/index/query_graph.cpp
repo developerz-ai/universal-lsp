@@ -83,8 +83,8 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
             "adopt the columns flatten() wrote together");
     }
     QueryGraph g;
-    g.ids_ = core::CowArray<std::uint64_t>::adopt(c.ids, keep);
-    g.refs_ = core::CowArray<NodeRef>::adopt(c.refs, keep);
+    g.ids_ = c.ids;
+    g.refs_ = c.refs;
     g.out_ = core::CowArray<Adj>::adopt(c.out, keep);
     g.in_ = core::CowArray<Adj>::adopt(c.in, keep);
     g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.out_edges, keep}));

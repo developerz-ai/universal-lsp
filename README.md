@@ -40,8 +40,9 @@ license. It knows nothing about code, and
 [guards keep it that way](docs/architecture/graph-lite-boundary.md).
 
 > **Status:** pre-1.0. The first releases are engine `0.1.0` and graph-lite
-> `0.2.0`. Tier 3 (types) is not built, and unresolved calls are reported as
-> candidates, marked `(heuristic)`. `1.0.0` follows the cutover described in
+> `0.2.0`. Tier 3 (types) covers TypeScript and Lua so far
+> ([tiers.md](docs/architecture/tiers.md#tier-3-today-plan-101-slice-20)), and
+> unresolved calls are reported as candidates, marked `(heuristic)`. `1.0.0` follows the cutover described in
 > [releasing.md](docs/engine/releasing.md#the-path-to-100).
 
 ## Install

@@ -1,0 +1,146 @@
+#include "engine/session/workspace_registry.hpp"
+
+#include <algorithm>
+#include <future>
+#include <system_error>
+#include <utility>
+
+namespace ulsp::session {
+namespace {
+
+namespace fs = std::filesystem;
+
+} // namespace
+
+Lease::Lease(std::shared_ptr<WorkspaceHost> host) : host_(std::move(host)) {
+    host_->attach();
+}
+
+Lease::~Lease() {
+    if (host_) {
+        host_->detach();
+    }
+}
+
+Lease& Lease::operator=(Lease&& other) noexcept {
+    Lease(std::move(other)).host_.swap(host_);
+    return *this;
+}
+
+WorkspaceRegistry::WorkspaceRegistry(RegistryOptions options) : options_(std::move(options)) {}
+
+WorkspaceRegistry::~WorkspaceRegistry() {
+    std::map<fs::path, std::shared_ptr<WorkspaceHost>> hosts;
+    {
+        const std::scoped_lock lock(mutex_);
+        hosts.swap(hosts_);
+    }
+    hosts.clear(); // each host joins its thread, checkpointing when it writes
+}
+
+Lease WorkspaceRegistry::acquire(const fs::path& root) {
+    std::error_code ec;
+    fs::path real = fs::canonical(root, ec);
+    if (ec || !fs::is_directory(real, ec)) {
+        throw core::ConfigError("session::WorkspaceRegistry",
+                                "workspace '" + root.string() + "' is not a directory",
+                                "pass an existing directory as projectPath (or start the session "
+                                "inside the repository)");
+    }
+    std::shared_ptr<WorkspaceHost> host;
+    {
+        const std::scoped_lock lock(mutex_);
+        auto& slot = hosts_[real];
+        if (!slot) {
+            slot = std::make_shared<WorkspaceHost>(real, options_.host);
+        }
+        host = slot;
+    }
+    return Lease(std::move(host));
+}
+
+std::shared_ptr<WorkspaceHost> WorkspaceRegistry::find(const fs::path& root) const {
+    std::error_code ec;
+    const fs::path real = fs::canonical(root, ec);
+    const std::scoped_lock lock(mutex_);
+    const auto it = hosts_.find(ec ? root : real);
+    return it == hosts_.end() ? nullptr : it->second;
+}
+
+std::vector<std::shared_ptr<WorkspaceHost>> WorkspaceRegistry::hosts() const {
+    const std::scoped_lock lock(mutex_);
+    std::vector<std::shared_ptr<WorkspaceHost>> out;
+    out.reserve(hosts_.size());
+    for (const auto& [root, host] : hosts_) {
+        out.push_back(host);
+    }
+    return out;
+}
+
+std::size_t WorkspaceRegistry::tick(bool wait) {
+    const auto all = hosts();
+    for (const auto& host : all) {
+        host->reap(false);
+    }
+    const auto now = options_.host.clock->now();
+    std::vector<std::size_t> victims;
+    std::vector<EvictionCandidate> loaded;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const WorkspaceHost& host = *all[i];
+        if (!host.loaded()) {
+            continue;
+        }
+        if (host.sessions() == 0 && now - host.detached_at() >= options_.grace &&
+            now - host.last_used() >= options_.grace) {
+            victims.push_back(i);
+            continue;
+        }
+        loaded.push_back({i, host.memory_bytes(), host.last_used(), host.sessions()});
+    }
+    for (const std::size_t i : choose_evictions(std::move(loaded), options_.memory_budget)) {
+        victims.push_back(i);
+    }
+    std::vector<std::future<void>> done;
+    done.reserve(victims.size());
+    for (const std::size_t i : victims) {
+        done.push_back(all[i]->evict());
+    }
+    if (wait) {
+        for (auto& d : done) {
+            d.get();
+        }
+        for (const std::size_t i : victims) {
+            all[i]->reap(true);
+        }
+    }
+    return victims.size();
+}
+
+std::size_t WorkspaceRegistry::sessions() const {
+    std::size_t total = 0;
+    for (const auto& host : hosts()) {
+        total += host->sessions();
+    }
+    return total;
+}
+
+bool WorkspaceRegistry::idle() const {
+    return std::ranges::none_of(hosts(), [](const auto& host) {
+        return host->sessions() != 0 || host->loaded() || host->has_thread();
+    });
+}
+
+RegistryJanitor::RegistryJanitor(WorkspaceRegistry& registry, std::chrono::milliseconds every)
+    : thread_([this, &registry, every](const std::stop_token& stop) {
+          std::unique_lock lock(mutex_);
+          while (!wake_.wait_for(lock, stop, every, [] { return false; })) {
+              if (stop.stop_requested()) {
+                  return;
+              }
+              lock.unlock();
+              registry.tick(); // an eviction's own failure is logged by the host
+              lock.lock();
+          }
+      }) {}
+
+} // namespace ulsp::session

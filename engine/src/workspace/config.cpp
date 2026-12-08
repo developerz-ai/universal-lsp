@@ -46,33 +46,46 @@ public:
 
     void check_schema() const {
         for (const auto& [name, table] : doc_) {
+            if (name.starts_with("layers.")) {
+                check_keys(name, table, {"paths", "may_use"});
+                continue;
+            }
+            if (name == "layers") {
+                error(table.line, "[layers] takes no keys of its own",
+                      "declare each layer as its own table: [layers.<name>] with paths and "
+                      "may_use");
+            }
             const auto known = std::find_if(schema().begin(), schema().end(),
                                             [&](const Known& k) { return k.table == name; });
             if (known == schema().end()) {
                 error(table.line, "unknown table [" + name + "]",
-                      "use one of [index], [languages], [watch]");
+                      "use one of [index], [languages], [watch], [layers.<name>]");
             }
             if (name.empty() && !table.entries.empty()) {
                 error(table.entries.front().second.line,
                       "key '" + table.entries.front().first + "' is outside any table",
                       "put it under [index], [languages] or [watch]");
             }
-            if (known->keys.empty()) {
-                continue;
+            if (!known->keys.empty()) {
+                check_keys(name, table, known->keys);
             }
-            for (const auto& [key, entry] : table.entries) {
-                if (std::find(known->keys.begin(), known->keys.end(), key) == known->keys.end()) {
-                    std::string list;
-                    for (const std::string_view k : known->keys) {
-                        list += list.empty() ? "" : ", ";
-                        list += k;
-                    }
-                    std::string problem = "unknown key '";
-                    problem.append(name).append(".").append(key).append("'");
-                    std::string fix = "known keys in [";
-                    fix.append(name).append("]: ").append(list);
-                    error(entry.line, problem, fix);
+        }
+    }
+
+    void check_keys(const std::string& name, const toml::Table& table,
+                    const std::vector<std::string_view>& keys) const {
+        for (const auto& [key, entry] : table.entries) {
+            if (std::find(keys.begin(), keys.end(), key) == keys.end()) {
+                std::string list;
+                for (const std::string_view k : keys) {
+                    list += list.empty() ? "" : ", ";
+                    list += k;
                 }
+                std::string problem = "unknown key '";
+                problem.append(name).append(".").append(key).append("'");
+                std::string fix = "known keys in [";
+                fix.append(name).append("]: ").append(list);
+                error(entry.line, problem, fix);
             }
         }
     }
@@ -146,6 +159,51 @@ std::chrono::milliseconds window(const Reader& reader, std::string_view key,
                      "use 1.." + std::to_string(max_window_ms) + " milliseconds");
     }
     return std::chrono::milliseconds(*ms);
+}
+
+std::vector<Layer> read_layers(const Reader& reader) {
+    std::vector<std::pair<unsigned, std::string>> tables; // by line: file order
+    for (const auto& [name, table] : reader.doc()) {
+        if (name.starts_with("layers.")) {
+            tables.emplace_back(table.line, name);
+        }
+    }
+    std::sort(tables.begin(), tables.end());
+    std::vector<Layer> layers;
+    for (const auto& [line, table] : tables) {
+        Layer layer{table.substr(std::string_view("layers.").size()), {}, {}};
+        const auto* paths = reader.get<std::vector<std::string>>(table, "paths");
+        if (paths == nullptr || paths->empty()) {
+            reader.error(line, table + " has no paths",
+                         "add paths = [\"src/ui/\"] (gitignore patterns, workspace-relative)");
+        }
+        for (const std::string& text : *paths) {
+            auto pattern = PathPattern::parse(text, "");
+            if (!pattern || pattern->negated()) {
+                reader.error(reader.line(table, "paths"),
+                             table + ".paths entry '" + text + "' is not a positive pattern",
+                             "use gitignore syntax without '!' or '#'");
+            }
+            layer.paths.push_back(std::move(*pattern));
+        }
+        if (const auto* may_use = reader.get<std::vector<std::string>>(table, "may_use")) {
+            layer.may_use = *may_use;
+        }
+        layers.push_back(std::move(layer));
+    }
+    for (const Layer& layer : layers) {
+        for (const std::string& used : layer.may_use) {
+            if (std::none_of(layers.begin(), layers.end(),
+                             [&](const Layer& l) { return l.name == used; })) {
+                const std::string table = "layers." + layer.name;
+                reader.error(reader.line(table, "may_use"),
+                             table + ".may_use names '" + used +
+                                 "', which is not a declared layer",
+                             "declare [layers." + used + "] or remove it from may_use");
+            }
+        }
+    }
+    return layers;
 }
 
 bool is_language_id(std::string_view id) {
@@ -222,6 +280,7 @@ Config Config::parse(std::string_view toml_text, std::string_view source, std::s
             config.languages_.emplace_back(std::move(*pattern), *id);
         }
     }
+    config.layers_ = read_layers(reader);
     config.debounce_.quiet = window(reader, "quiet_ms", config.debounce_.quiet);
     config.debounce_.max_wait = window(reader, "max_wait_ms", config.debounce_.max_wait);
     if (config.debounce_.max_wait < config.debounce_.quiet) {
@@ -272,6 +331,16 @@ bool Config::wants_file(std::string_view path) const {
 bool Config::deprioritized(std::string_view path) const {
     return std::any_of(deprioritize_.begin(), deprioritize_.end(),
                        [&](const PathPattern& p) { return p.covers(path); });
+}
+
+const Layer* Config::layer_of(std::string_view path) const {
+    for (const Layer& layer : layers_) {
+        if (std::any_of(layer.paths.begin(), layer.paths.end(),
+                        [&](const PathPattern& p) { return p.covers(path); })) {
+            return &layer;
+        }
+    }
+    return nullptr;
 }
 
 std::string_view Config::language(std::string_view path) const {

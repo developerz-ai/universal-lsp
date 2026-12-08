@@ -192,6 +192,7 @@ add_library(ulsp_index
     src/cli/verbs_mcp.cpp
     src/cli/verbs_query.cpp
     src/edit/text_edit.cpp
+    src/index/architecture.cpp
     src/index/explore_rank.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
@@ -206,6 +207,8 @@ add_library(ulsp_index
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/structural.cpp
+    src/index/symbol_diff.cpp
+    src/index/trace.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/lsp/assist.cpp

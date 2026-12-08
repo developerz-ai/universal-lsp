@@ -9,8 +9,8 @@
 // The socket a manager hands over must be the one the shim connects to
 // (protocol.hpp): a unit listening elsewhere is a ConfigError at start, not a
 // daemon nobody can reach.
-#ifndef ULSP_ENGINE_DAEMON_ACTIVATION_HPP
-#define ULSP_ENGINE_DAEMON_ACTIVATION_HPP
+#ifndef ULSP_ENGINE_DAEMON_SOCKET_ACTIVATION_HPP
+#define ULSP_ENGINE_DAEMON_SOCKET_ACTIVATION_HPP
 
 #include <cstdint>
 #include <filesystem>
@@ -48,4 +48,4 @@ bool notify_service(std::string_view state);
 
 } // namespace ulsp::daemon
 
-#endif // ULSP_ENGINE_DAEMON_ACTIVATION_HPP
+#endif // ULSP_ENGINE_DAEMON_SOCKET_ACTIVATION_HPP

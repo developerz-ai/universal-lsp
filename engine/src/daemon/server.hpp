@@ -37,7 +37,7 @@ struct DaemonConfig {
     /// How often eviction is looked at — only while anything is connected
     /// or loaded; an idle daemon has no periodic timer.
     std::chrono::milliseconds maintenance{std::chrono::seconds{1}};
-    /// The listening socket a service manager handed over (activation.hpp).
+    /// The listening socket a service manager handed over (socket_activation.hpp).
     std::optional<int> inherited_socket;
 };
 

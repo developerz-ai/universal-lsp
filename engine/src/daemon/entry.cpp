@@ -4,8 +4,8 @@
 #include "daemon/shim.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cli/cli.hpp"
-#include "engine/daemon/activation.hpp"
 #include "engine/daemon/service.hpp"
+#include "engine/daemon/socket_activation.hpp"
 #include "engine/runner/command_line.hpp"
 #include "engine/session/front_end.hpp"
 

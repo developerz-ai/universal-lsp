@@ -2,9 +2,9 @@
 // writes and their install/uninstall round trip, the systemd protocol pieces
 // spoken natively ($LISTEN_FDS, $NOTIFY_SOCKET), and the footprint reader.
 #include "../core/temp_dir.hpp"
-#include "engine/daemon/activation.hpp"
 #include "engine/daemon/footprint.hpp"
 #include "engine/daemon/service.hpp"
+#include "engine/daemon/socket_activation.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>

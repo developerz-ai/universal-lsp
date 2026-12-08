@@ -7,8 +7,8 @@
 // Wake-ups are measured over a real quiet window: there is no clock to
 // inject, because what is measured is whether the process wakes at all.
 #include "daemon_fixture.hpp"
-#include "engine/daemon/activation.hpp"
 #include "engine/daemon/footprint.hpp"
+#include "engine/daemon/socket_activation.hpp"
 
 #include <fcntl.h>
 #include <poll.h>

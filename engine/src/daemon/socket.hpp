@@ -41,7 +41,7 @@ public:
     /// Removes a stale socket file first: the caller holds the instance lock,
     /// so whatever is at `path` belongs to a dead daemon. Throws IoError.
     /// `inherited`: a listening socket a service manager bound at `path`
-    /// (activation.hpp) — adopted as is, and never unlinked: it is the
+    /// (socket_activation.hpp) — adopted as is, and never unlinked: it is the
     /// manager's, and outlives this process.
     Listener(asio::io_context& io, const std::filesystem::path& path,
              std::optional<int> inherited = std::nullopt);

@@ -180,11 +180,10 @@ TEST(ServeSmoke, McpAnswersAndExitsOnEof) {
     expect_contains(r, R"j("serverInfo":{"name":"ulsp")j");
     expect_contains(r, R"j("id":2,"result":{"tools":[{"name":"explore")j");
     expect_contains(r, R"j({"name":"status",)j");
-    // No index in this directory: status names the fix (dz contract #3).
-    expect_contains(
-        r,
-        R"j("id":3,"result":{"content":[{"type":"text","text":"config error at ulsp index: no index for)j");
-    expect_contains(r, "ulsp init");
+    // Status names no workspace, so it loads none: the process alone (ADR 0015).
+    expect_contains(r, R"j("id":3,"result":{"content":[{"type":"text","text":"status: ok)j");
+    expect_contains(r, "uptime_s: ");
+    expect_contains(r, "workspaces: 0");
     EXPECT_EQ(std::ranges::count(r.out, '\n'), 3) << r.out;
 }
 

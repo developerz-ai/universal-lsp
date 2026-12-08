@@ -1,7 +1,7 @@
-// The `ulsp` binary. Wiring only: the verbs and `serve` live in engine/cli,
+// The `ulsp` binary. Wiring only: the verbs and `serve` live in engine/daemon/entry,
 // `self-update` in engine/update (the one module allowed the network, ADR 0016),
 // and `install` / `uninstall` in engine/install.
-#include "engine/cli/cli.hpp"
+#include "engine/daemon/entry.hpp"
 #include "engine/install/command.hpp"
 #include "engine/update/command.hpp"
 
@@ -18,7 +18,7 @@ int main(int argc, char** argv) {
     }
     std::optional<int> code = ulsp::install::run_install_command(args);
     if (!code) {
-        code = ulsp::cli::run_main(args);
+        code = ulsp::daemon::run_main(args);
     }
     // Returns at once for `serve` and every non-interactive invocation.
     ulsp::update::maybe_print_notice(args);

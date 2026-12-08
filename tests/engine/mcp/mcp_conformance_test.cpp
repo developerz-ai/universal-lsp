@@ -1,7 +1,7 @@
 // tools/list and tools/call conformance for the code tools: the ADR 0012
 // set with honest annotations, bad arguments as isError (MCP 2025-11-25)
-// naming the fix, an unknown tool as -32602, a missing index as isError
-// (dz contract #3), descriptions worded as facts (gold-standards write
+// naming the fix, an unknown tool as -32602, an unindexed workspace answered
+// on demand (ADR 0015), descriptions worded as facts (gold-standards write
 // safety), concurrent calls.
 #include "mcp_fixture.hpp"
 
@@ -66,8 +66,10 @@ TEST_F(EngineMcpConformance, BadArgumentsAreToolErrorsNamingTheFix) {
         {R"({"name":"search","arguments":{"query":"x","cursor":"zz"}})",
          "not one this server issued"},
         {R"({"name":"explore","arguments":"query"})", "arguments must be an object"},
-        {R"({"name":"explore","arguments":{"query":"x","projectPath":"/"}})",
-         "outside the workspace"},
+        {R"({"name":"explore","arguments":{"query":"x","projectPath":"no/such/dir"}})",
+         "is not a directory"},
+        {R"({"name":"explore","arguments":{"query":"x","projectPath":7}})",
+         "'projectPath' must be a string"},
         {R"({"name":"explore","arguments":{"query":")" + std::string(2001, 'a') + R"("}})",
          "the limit is 2000"},
     };
@@ -87,22 +89,14 @@ TEST_F(EngineMcpConformance, AnUnknownToolIsInvalidParams) {
               -32602);
 }
 
-TEST_F(EngineMcpConformance, AMissingIndexIsAnErrorWithTheFix) {
-    start(false);
-    const auto r = call("explore", R"({"query":"main"})");
-    EXPECT_TRUE(r.is_error);
-    EXPECT_NE(r.text.find("status: error"), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("no index for"), std::string::npos) << r.text;
-    EXPECT_NE(r.text.find("ulsp init"), std::string::npos) << r.text;
-    EXPECT_TRUE(call("status").is_error);
-}
-
-TEST_F(EngineMcpConformance, AnIndexBuiltLaterIsPickedUpWithoutARestart) {
-    start(false);
-    EXPECT_TRUE(call("explore", R"({"query":"main"})").is_error);
-    ASSERT_EQ(run({"init", "--no-marker"}).exit, ulsp::cli::Exit::ok);
-    const auto r = call("explore", R"({"query":"main"})");
+// ADR 0015: a workspace is indexed on demand by the first call naming it;
+// there is no `ulsp init` step to forget.
+TEST_F(EngineMcpConformance, AnUnindexedWorkspaceAnswersWithoutInit) {
+    start(false, std::chrono::minutes{1}); // a cold load, however slow the machine
+    const auto r = call("explore", R"({"query":"open_store"})");
     EXPECT_FALSE(r.is_error) << r.text;
+    EXPECT_NE(r.text.find("- `open_store` (pkg/store.py:6)"), std::string::npos) << r.text;
+    EXPECT_FALSE(call("status").is_error);
 }
 
 TEST_F(EngineMcpConformance, ConcurrentCallsAllAnswer) {
@@ -127,8 +121,7 @@ TEST_F(EngineMcpConformance, ConcurrentCallsAllAnswer) {
 }
 
 TEST_F(EngineMcpConformance, APassedDeadlineAnswersPartialWithRetryAfter) {
-    start(true, std::chrono::milliseconds{0});
-    ASSERT_FALSE(call("status").is_error); // status waits for the index on its own
+    start(true, std::chrono::milliseconds{0}); // loaded: the deadline cuts the answer
     for (const auto& [tool, args] : std::vector<std::pair<std::string, std::string>>{
              {"explore", R"({"query":"main parseConfig"})"},
              {"structural_search", R"j({"pattern":"main()","lang":"typescript"})j"}}) {

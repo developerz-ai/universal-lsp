@@ -6,25 +6,27 @@
 #ifndef ULSP_ENGINE_CACHE_VIEW_CODEC_HPP
 #define ULSP_ENGINE_CACHE_VIEW_CODEC_HPP
 
-#include "engine/cache/ulix.hpp"
+#include "engine/cache/pack_store.hpp"
 #include "engine/index/read_model.hpp"
 
 #include <memory>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::cache {
 
-/// Adds the VIEW sections of `model` to `out`. Reads only what the model's
-/// own version published (safe off the committer).
-void add_view(UlixWriter& out, const indexer::ReadModel& model);
+/// Adds the VIEW sections of `model` to `out`, the copy-on-write columns one
+/// chunk per segment. Reads only what the model's own version published (safe
+/// off the committer).
+void add_view(PackWriter& out, const indexer::ReadModel& model);
 
 /// The read model over `file`'s VIEW sections, zero-copy (`file` is kept
 /// alive by the model). `records`: the RECORDS section, path order. Throws
 /// CacheRejected when a section is missing or the parts disagree.
 /// `search`: the saved search index in `file` ("" for none).
-std::shared_ptr<const indexer::ReadModel> adopt_view(const std::shared_ptr<const UlixFile>& file,
-                                                     std::vector<indexer::RecordPtr> records,
-                                                     std::string_view search);
+std::shared_ptr<const indexer::ReadModel>
+adopt_view(const std::shared_ptr<const CheckpointFile>& file,
+           std::vector<indexer::RecordPtr> records, std::string_view search);
 
 } // namespace ulsp::cache
 

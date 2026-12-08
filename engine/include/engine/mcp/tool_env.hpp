@@ -18,6 +18,10 @@
 #include <string>
 #include <vector>
 
+namespace ulsp::session {
+class WorkspaceHost;
+} // namespace ulsp::session
+
 namespace ulsp::mcp {
 
 /// Default tool deadline: under dz's 10 s call timeout (dz contract #10).
@@ -64,6 +68,9 @@ struct ToolEnv {
     Deadline deadline;
     /// Null outside MCP (the CLI): no dedup, no focus history.
     SessionState* session = nullptr;
+    /// The workspace `snap` came from: `settle` and the write tools' audit
+    /// line go through it. Null outside MCP (the CLI).
+    session::WorkspaceHost* host = nullptr;
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

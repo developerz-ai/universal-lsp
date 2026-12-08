@@ -151,6 +151,65 @@ struct ExtractionTable {
     std::optional<std::uint8_t> name_visibility; // index into name_visibility_names
 };
 
+/// Tier 3 roles, annotation forms and hover styles, as plugin.lua spells
+/// them; analysis/types/rules.hpp gives each its meaning, in this order.
+inline constexpr std::array<std::string_view, 23> type_role_names{
+    "literal", "annotation", "binding",     "parameter", "function", "member",
+    "call",    "construct",  "operator",    "record",    "table",    "class",
+    "field",   "return",     "transparent", "cast",      "await",    "array",
+    "index",   "identifier", "self",        "scope",     "declares"};
+
+inline constexpr std::array<std::string_view, 7> type_form_names{
+    "wrapper", "primitive", "named", "generic", "array", "union", "literal"};
+
+inline constexpr std::array<std::string_view, 2> type_style_names{"typescript", "lua"};
+
+/// One `types.nodes[]` row, as written; empty strings are absent keys.
+struct TypeNodeRule {
+    std::string node;
+    std::string role;
+    std::string form;
+    std::string type;
+    std::string name;
+    std::string annotation;
+    std::string value;
+    std::string names;
+    std::string values;
+    std::string local_under;
+    std::string parameters;
+    std::string result;
+    std::string body;
+    std::string type_parameters;
+    std::string object;
+    std::string property;
+    std::string callee;
+    std::string arguments;
+    std::string field;
+    std::string key;
+    std::string shorthand;
+    std::string extends;
+    std::string modifier;
+    std::vector<std::string> operators;
+    bool assign = false;
+    bool optional = false;
+    bool method = false;
+};
+
+struct TypeMetatableRule {
+    std::string call;
+    std::uint32_t argument = 2; // 1-based
+};
+
+struct TypeRuleTables {
+    std::string style;
+    std::vector<TypeNodeRule> nodes;
+    std::vector<TypeMetatableRule> metatables;
+    std::vector<std::string> nullish;
+    std::vector<std::string> opaque;
+    std::string array_type;
+    std::string promise_type;
+};
+
 struct Rules {
     ExtractionTable extraction;
     ScopeRules scopes;
@@ -160,12 +219,14 @@ struct Rules {
     std::vector<FrameworkRules> frameworks;
     CompletionRules completion;
     std::vector<StringLiteralRule> string_literals;
+    /// Absent: the language has no Tier 3.
+    std::optional<TypeRuleTables> types;
 };
 
 /// Compiles the tier tables of a schema-validated plugin.lua `root`. Throws
 /// `PluginError` (seam `source`) for what the schema cannot say: a resolver
 /// whose `fn` does not match its kind, an argument index below 1, a keyword
-/// that sets nothing.
+/// that sets nothing, a type rule naming one node type twice.
 Rules compile_rules(const Table& root, std::string_view source);
 
 } // namespace ulsp::plugin

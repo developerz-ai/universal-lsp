@@ -1,5 +1,6 @@
 #include "lsp/service.hpp"
 
+#include "analysis/types/rules.hpp"
 #include "engine/lsp/uri.hpp"
 
 #include <utility>
@@ -7,18 +8,12 @@
 namespace ulsp::lsp::detail {
 namespace {
 
-mcp::IndexHostOptions host_template(const IndexBackendOptions& options) {
-    if (options.clock == nullptr) {
-        throw core::InvariantError("lsp::make_index_backend", "no clock",
-                                   "pass IndexBackendOptions::clock");
+session::Session& checked_workspaces(const IndexBackendOptions& options) {
+    if (options.clock == nullptr || options.workspaces == nullptr) {
+        throw core::InvariantError("lsp::make_index_backend", "no clock or no workspaces",
+                                   "pass IndexBackendOptions::clock and ::workspaces");
     }
-    mcp::IndexHostOptions host;
-    host.cache_env = options.cache_env;
-    host.clock = options.clock;
-    host.watcher = options.watcher;
-    host.threads = options.index_threads;
-    host.build_missing = true; // an editor session does not need `ulsp init`
-    return host;
+    return *options.workspaces;
 }
 
 } // namespace
@@ -43,7 +38,7 @@ void TokenCache::forget(const std::string& uri) {
 
 Service::Service(IndexBackendOptions options)
     : options_(std::move(options)), documents_(analysis::parse::LanguageRegistry::builtin()),
-      folders_(host_template(options_)) {}
+      folders_(checked_workspaces(options_)) {}
 
 LspServer& Service::server() const {
     if (server_ == nullptr) {
@@ -57,8 +52,11 @@ std::optional<Tier> Service::tier(const analysis::parse::Language* language) con
     if (language == nullptr) {
         return std::nullopt;
     }
-    // Tags name definitions and references: enough for navigation (T2).
-    // Tier 3 (types) is claimed by no language until its type rules land.
+    // Type rules (analysis/types/rules.hpp) give typed hover and inlay hints
+    // (T3); tags name definitions and references: enough for navigation (T2).
+    if (analysis::types::builtin_type_rules(language->id()) != nullptr) {
+        return Tier::semantics;
+    }
     return language->grammar().tags_query.empty() ? Tier::syntax : Tier::structure;
 }
 

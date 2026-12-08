@@ -13,10 +13,10 @@ ref call require @1:15-1:22
 ref import util @2:7-2:11
 ref call require @2:14-2:21
 ref write app @4:7-4:10
-ref call Application @4:19-4:30 recv=lapis
+ref call Application @4:19-4:30 recv=lapis rcall=require
 ref write M @6:7-6:8
 ref call getenv @9:13-9:19 in=secret recv=os
-ref call escape @13:15-13:21 in=M.render recv=util
+ref call escape @13:15-13:21 in=M.render recv=util rcall=require
 ref call secret @13:31-13:37 in=M.render
 ref call render @17:12-17:18 in=M.show recv=M
 ref call get @20:5-20:8 recv=app

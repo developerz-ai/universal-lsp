@@ -22,7 +22,7 @@ static_assert(std::endian::native == std::endian::little,
 
 /// A cache file this binary will not use: corrupt, truncated, from another
 /// format or root. Always recoverable — the index is rebuilt from source.
-class CacheRejected final : public core::IoError {
+class CacheRejected : public core::IoError {
 public:
     CacheRejected(std::string seam, std::string problem)
         : core::IoError(std::move(seam), std::move(problem),
@@ -59,6 +59,15 @@ public:
         if (!values.empty()) {
             std::memcpy(out_.data() + at, values.data(), values.size() * sizeof(T));
         }
+    }
+
+    /// LEB128: 7 bits per byte, low first; small values take one byte.
+    void varint(std::uint64_t v) {
+        while (v >= 0x80U) {
+            out_.push_back(static_cast<char>((v & 0x7fU) | 0x80U));
+            v >>= 7U;
+        }
+        out_.push_back(static_cast<char>(v));
     }
 
     std::string take() { return std::move(out_); }
@@ -109,6 +118,26 @@ public:
         }
         at_ += n * sizeof(T);
         return out;
+    }
+
+    /// LEB128 (ByteWriter::varint). Rejects a value over 64 bits or an
+    /// overlong encoding, so one value has exactly one encoding.
+    std::uint64_t varint() {
+        std::uint64_t v = 0;
+        for (unsigned shift = 0;; shift += 7U) {
+            need(1);
+            const auto byte = static_cast<std::uint8_t>(bytes_[at_++]);
+            if (shift == 63U && byte > 1U) {
+                fail("varint over 64 bits");
+            }
+            v |= std::uint64_t{byte & 0x7fU} << shift;
+            if ((byte & 0x80U) == 0) {
+                if (byte == 0 && shift != 0) {
+                    fail("overlong varint");
+                }
+                return v;
+            }
+        }
     }
 
     /// A count that must fit in what is left, `min_bytes` per element.

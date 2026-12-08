@@ -48,6 +48,7 @@ jobs:
     outputs:
       build_needed: ${{ steps.detect.outputs.build_needed }}
       subsystems: ${{ steps.detect.outputs.subsystems }}
+      tidy_shards: ${{ steps.tidy.outputs.tidy_shards }}
     env:
       # A manual run has no `before`: the all-zero ref makes changed.ts widen to
       # the full gate, where an empty one would diff main against itself and
@@ -72,6 +73,14 @@ jobs:
       # over a build it never ran — nothing errors, which is the dangerous shape.
       - id: detect
         run: bun run scripts/changed.ts
+      # The `tidy` job's matrix: how many shards the clang-tidy selection needs,
+      # `[]` when the change reaches no linted source. Same driver, same scope
+      # and same base as the shards themselves, so plan and run cannot disagree.
+      - id: tidy
+        name: Plan clang-tidy shards
+        env:
+          TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
+        run: bun run scripts/tidy.ts "$TIDY_SCOPE" --plan
 
   # Whole-tree lane. NOT gated on `detect` — a guard whose subject is the repo
   # must never have its execution gated on a subset of the repo, or the required
@@ -93,7 +102,15 @@ jobs:
       # unpinned formatter means CI and a developer disagree about what
       # "formatted" is. scripts/format.ts refuses any other major.
       - name: Install clang-format
-        run: sudo apt-get update && sudo apt-get install -y clang-format-18
+        run: sudo apt-get update && sudo apt-get install -y clang-format-18 ninja-build
+      # scripts/lint/grammar-array-aliasing.ts reads the fetched grammar archives
+      # and fails closed without them. The build job's entry, restored, never saved.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - name: Fetch pinned dependencies
+        run: bin/dev deps
       - name: C/C++ formatting
         env:
           CLANG_FORMAT: clang-format-18
@@ -259,17 +276,81 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+  # The optimised build, smoked over every plugin sample. Vendored scanners are
+  # hand-written C whose undefined behaviour can miscompile only at -O2: the
+  # Haskell scanner corrupted the heap under GCC -O2 (#95) while the -O0 dev and
+  # asan suites above stayed green. GCC because that is where it reproduced.
+  release:
+    name: Release build smoke
+    needs: detect
+    if: needs.detect.outputs.build_needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CC: gcc
+      CXX: g++
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 300M
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      # Restore always, save on main only — see the build job.
+      - id: ccache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-release-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-release-
+      - name: Zero ccache statistics
+        run: ccache --zero-stats
+      # The dependency cache is the build job's entry, restored and never saved.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - name: Configure
+        run: cmake --preset release
+      - name: Build
+        run: cmake --build --preset release
+      - name: Smoke every plugin sample
+        run: bun run scripts/grammar-smoke.ts
+      - name: ccache statistics
+        id: ccache-stats
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
   # clang-tidy is the slowest thing per file in this workflow, and it has no
   # parallel mode: scripts/tidy.ts runs one process per file on every core. A
   # pull request lints only what its diff can reach (scripts/lib/tidy-scope.ts,
   # which widens to everything by itself on a build-config change or an unknown
-  # base); main, the merge queue and a manual run lint everything. A full run
-  # is ~4 s of runner time per file on 4 cores: 230 files already overran 15 min.
-  static:
-    name: clang-tidy + actionlint
+  # base); main, the merge queue and a manual run lint everything.
+  #
+  # A full run is ~4 s of runner time per file on 4 cores: 462 files in one job
+  # took 31-43 minutes and overran the timeout on a busy runner. `detect` plans
+  # the shards (at most 4, ~120 files each) and each one lints its slice. A
+  # change that reaches no linted source plans none, and this job is skipped.
+  tidy:
+    name: clang-tidy (${{ matrix.shard }})
     needs: detect
+    if: needs.detect.outputs.tidy_shards != '[]'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.detect.outputs.tidy_shards) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -283,8 +364,36 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+      # The packages are ~140 MB from a mirror that sometimes stalls for minutes.
+      # The downloaded .debs are cached per runner image — they depend on what
+      # the image already has — and installed with no network at all. They live
+      # under RUNNER_TEMP, outside the checkout: every .deb in that directory is
+      # installed as root, so no file a commit can add may land there. Restore
+      # always, save on main only — see the build job.
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-tidy
+          key: apt-tidy-${{ steps.image.outputs.version }}
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build clang-tidy-18
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          debs="${RUNNER_TEMP}/apt-tidy"
+          if [ "$CACHED" = 'true' ]; then
+            if sudo dpkg --install "$debs"/*.deb; then exit 0; fi
+            # A cache miss must install, never pass or fail on a stale archive.
+            echo "::warning::the cached .debs did not install; falling back to apt"
+          fi
+          mkdir -p "$debs"
+          sudo apt-get update
+          sudo apt-get install -y --fix-broken -o Dir::Cache::archives="$debs" -o APT::Keep-Downloaded-Packages=true ninja-build clang-tidy-18
+          sudo rm -rf "$debs/partial" "$debs/lock"
+          sudo chown -R "$(id -u)" "$debs"
       # The build job's dependency cache, restored and never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -296,7 +405,28 @@ jobs:
         env:
           TIDY_SCOPE: ${{ github.event_name == 'pull_request' && '--changed' || '--all' }}
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-        run: bun run scripts/tidy.ts "$TIDY_SCOPE"
+          SHARD: ${{ matrix.shard }}
+        run: bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD"
+      # One shard saves: they all hold the same packages under the same key.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && strategy.job-index == 0
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-tidy
+          key: ${{ steps.apt.outputs.cache-primary-key }}
+
+  # The verdict over every clang-tidy shard, plus actionlint, under the one job
+  # name the rest of the repo knows. `if: always()` plus an explicit grade: a
+  # matrix that was skipped is green only when `detect` planned no shard.
+  static:
+    name: clang-tidy + actionlint
+    needs: [detect, tidy]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # A pinned release, verified by checksum. The download script on the
       # project's main branch would run whatever that branch holds today.
       - name: actionlint
@@ -311,6 +441,23 @@ jobs:
           echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
           tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
           "${RUNNER_TEMP}/actionlint" -color
+      # Last, and `always()`: a red shard must not hide what actionlint found,
+      # and a red actionlint must not hide the shards' verdict.
+      - name: Grade the clang-tidy shards
+        if: always()
+        env:
+          TIDY_RESULT: ${{ needs.tidy.result }}
+          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
+        run: |
+          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
+            echo "no shard planned: the change reaches no linted source"
+            exit 0
+          fi
+          if [ "$TIDY_RESULT" != 'success' ]; then
+            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
+            exit 1
+          fi
+          echo "every shard clean: $TIDY_SHARDS"
 
   # The one required check. `if: always()` plus an explicit grade, so a SKIPPED
   # upstream job can never be read as a pass by a status-check rule that only
@@ -321,7 +468,7 @@ jobs:
   # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
-    needs: [detect, guards, build, standalone, sanitizers, static]
+    needs: [detect, guards, build, standalone, sanitizers, release, tidy, static]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5

@@ -12,6 +12,7 @@
 #include "lsp/navigation.hpp"
 
 #include <algorithm>
+#include <map>
 
 namespace ulsp::lsp::detail {
 namespace {
@@ -24,6 +25,22 @@ std::uint32_t uint_param(const rpc::JsonValue& params, std::string_view key,
     return value.present() ? value.as_uint32() : fallback;
 }
 
+/// Files of `after` that are new or whose content differs from `before`'s.
+std::size_t changed_files(const indexer::SnapshotPtr& before, const indexer::IndexSnapshot& after) {
+    std::map<std::string_view, const indexer::FileRecord*> old;
+    if (before) {
+        for (const auto& r : before->files()) {
+            old.emplace(r->path, r.get());
+        }
+    }
+    std::size_t changed = 0;
+    for (const auto& r : after.files()) {
+        const auto it = old.find(r->path);
+        changed += it == old.end() || it->second->content != r->content ? 1U : 0U;
+    }
+    return changed;
+}
+
 rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
     const milliseconds timeout{uint_param(context.params(), "timeoutMs", 8000)};
     rpc::MutDoc& out = context.out();
@@ -34,16 +51,25 @@ rpc::MutVal settle(Service& service, rpc::RequestContext& context) {
         rpc::MutVal entry = out.object();
         out.set(entry, "uri", out.string(folder->uri));
         try {
-            if (!folder->host) {
-                throw mcp::IndexUnavailable(folder->problem, "fix the folder and reopen it");
+            if (folder->host == nullptr) {
+                throw core::ConfigError("ulsp/settle", folder->problem,
+                                        "fix the folder and reopen it");
             }
-            const mcp::SettleOutcome outcome = folder->host->settle(timeout);
-            settled = settled && outcome.finished;
-            out.set(entry, "finished", out.boolean(outcome.finished));
-            out.set(entry, "changed", out.integer(static_cast<std::int64_t>(outcome.changed)));
-            out.set(entry, "epoch",
-                    out.integer(static_cast<std::int64_t>(outcome.after->status().epoch)));
-        } catch (const mcp::IndexUnavailable& e) {
+            const indexer::SnapshotPtr before = folder->host->latest();
+            const session::Answerable answer = folder->host->settle(context.stop(), timeout);
+            const bool finished = !answer.timed_out && answer.snapshot != nullptr;
+            settled = settled && finished;
+            out.set(entry, "finished", out.boolean(finished));
+            if (answer.snapshot) {
+                out.set(entry, "changed",
+                        out.integer(
+                            static_cast<std::int64_t>(changed_files(before, *answer.snapshot))));
+                out.set(entry, "epoch",
+                        out.integer(static_cast<std::int64_t>(answer.snapshot->status().epoch)));
+            }
+        } catch (const core::Cancelled&) {
+            throw;
+        } catch (const core::Error& e) {
             settled = false;
             out.set(entry, "finished", out.boolean(false));
             out.set(entry, "problem", out.string(e.what()));
@@ -158,7 +184,8 @@ rpc::MutVal explore(Service& service, rpc::RequestContext& context) {
     const FolderPtr folder = pick_folder(service, params);
     const mcp::ToolEnv env{
         ready(folder), folder->root,
-        mcp::Deadline(*service.options().clock, mcp::default_deadline, context.stop()), nullptr};
+        mcp::Deadline(*service.options().clock, mcp::default_deadline, context.stop()), nullptr,
+        folder->host};
     mcp::ExploreParams p;
     p.query = std::string(params.require("query").as_string());
     if (params.field("maxFiles").present()) {
@@ -185,9 +212,10 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
         out.set(entry, "root", out.string(folder->root.generic_string()));
         const indexer::SnapshotPtr snap = folder->snapshot();
         const std::string problem =
-            !folder->host ? folder->problem : (snap ? "" : folder->host->problem());
+            folder->host == nullptr ? folder->problem : folder->host->status().problem;
+        const bool complete = snap && snap->status().reconciled && snap->status().pending.empty();
         out.set(entry, "state",
-                out.string(snap ? "ready" : (problem.empty() ? "loading" : "unavailable")));
+                out.string(complete ? "ready" : (problem.empty() ? "loading" : "unavailable")));
         if (!problem.empty()) {
             out.set(entry, "problem", out.string(problem));
         }
@@ -213,6 +241,10 @@ rpc::MutVal status(Service& service, rpc::RequestContext& context) {
     }
     rpc::MutVal result = out.object();
     out.set(result, "positionEncoding", out.string(text::wire_name(service.encoding())));
+    // The process and every workspace it serves, editors' and agents' alike.
+    const session::Session& workspaces = *service.options().workspaces;
+    out.set(result, "text",
+            out.string(session::render_status(workspaces.registry(), workspaces.process())));
     out.set(result, "folders", folders);
     out.set(result, "documents", documents);
     return result;

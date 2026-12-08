@@ -4,11 +4,18 @@
  *
  *   bun run scripts/tidy.ts [--changed] [-j N] [-- <clang-tidy args>]
  *   bun run scripts/tidy.ts --all       [-j N] [-- <clang-tidy args>]
+ *   bun run scripts/tidy.ts [--changed | --all] --plan
+ *   bun run scripts/tidy.ts [--changed | --all] --shard I/N
  *
  * `--changed` (the default) diffs against $BASE_REF (default origin/main) and
  * lints what scripts/lib/tidy-scope.ts selects; it widens to everything by
  * itself when the change could reach anything. `--all` is what CI runs outside
  * a pull request.
+ *
+ * `--plan` lints nothing: it prints the selection and writes `tidy_shards`, the
+ * job matrix CI splits it across, to $GITHUB_OUTPUT. `--shard I/N` then lints
+ * one slice in each job. Both compute the same sorted selection, so the shards
+ * cover it exactly once.
  *
  * One clang-tidy process per file, `-j` at a time (default: every core). The
  * tool has no parallel mode of its own, and run-clang-tidy only visits files
@@ -17,7 +24,7 @@
  * Needs build/dev configured and its generated sources built; `bin/dev tidy`
  * does both first.
  */
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 
 import { run } from './lib/cmd.ts';
@@ -27,6 +34,8 @@ import { runPool } from './lib/pool.ts';
 import {
   lintSources,
   parseTidyArgs,
+  planShards,
+  shardFiles,
   TIDY_BUILD_DIR,
   type TidyArgs,
   TidyUsageError,
@@ -42,10 +51,10 @@ try {
   fail(error.message);
   process.exit(2);
 }
-const { mode, jobs, extra } = args;
+const { mode, jobs, shard, plan, extra } = args;
 
 const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
-if (!existsSync(`${REPO_ROOT}/${database}`)) {
+if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
   fail(
     `${database} is missing, so clang-tidy has no compile flags to parse with.\n` +
       `Fix: bin/dev tidy, or: cmake --preset dev && cmake --build ${TIDY_BUILD_DIR} --target ulsp_generated`,
@@ -71,6 +80,20 @@ if (mode === '--changed') {
   const scope = tidyScope({ changed, files: all });
   files = scope.files;
   reason = scope.full ? `every source — ${scope.reason}` : scope.reason;
+}
+
+if (plan) {
+  const shards = planShards(files.length);
+  step(`clang-tidy plan: ${files.length} file(s), ${shards.length} shard(s) ${dim(reason)}`);
+  // APPEND — $GITHUB_OUTPUT accumulates across every step in the job.
+  if (process.env.GITHUB_OUTPUT) {
+    appendFileSync(process.env.GITHUB_OUTPUT, `tidy_shards=${JSON.stringify(shards)}\n`);
+  }
+  process.exit(0);
+}
+if (shard !== undefined) {
+  files = shardFiles(files, shard);
+  reason = `shard ${shard.index}/${shard.count} of ${reason}`;
 }
 
 step(`clang-tidy: ${files.length} file(s), -j${jobs} ${dim(reason)}`);

@@ -1,0 +1,4 @@
+# Codex CLI MCP server entry for ulsp (append to ~/.codex/config.toml).
+[mcp_servers.ulsp]
+command = "ulsp"
+args = ["serve", "--mcp", "--no-daemon"]

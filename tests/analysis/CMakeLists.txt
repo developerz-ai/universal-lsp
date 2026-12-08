@@ -44,6 +44,33 @@ foreach(_suite analysis_file_facts_golden_test analysis_symbol_key_test
         ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
 endforeach()
 
+# Tier 3 (types/): the solver on hand-built constraints, and golden type
+# dumps with provenance for the fixtures under types/fixtures/.
+ulsp_add_test(analysis_types_solver_test
+    SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
+    LINK    ulsp::analysis)
+
+ulsp_add_test(analysis_types_golden_test
+    SOURCES types/golden_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_types_golden_test PRIVATE
+    ULSP_TYPES_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/types/fixtures")
+
+# Receiver typing in resolution: golden edges for types/projects/, and the
+# candidate -> certain gain over Tier 2 pinned (no certain edge lost).
+ulsp_add_test(analysis_types_receiver_test
+    SOURCES types/receiver_test.cpp
+    LINK    ulsp::analysis)
+target_compile_definitions(analysis_types_receiver_test PRIVATE
+    ULSP_TYPES_PROJECTS="${CMAKE_CURRENT_SOURCE_DIR}/types/projects"
+    ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
+# Tier 3's resolution gain on a checkout outside the repo (read-only). Not a
+# ctest: build/release/tests/analysis/analysis_types_precision <root> <list>
+add_executable(analysis_types_precision types/precision_main.cpp)
+# precision.hpp reuses the suites' helpers, which include gtest.
+target_link_libraries(analysis_types_precision PRIVATE ulsp::analysis GTest::gtest ulsp_warnings ulsp_sanitizers)
+
 ulsp_add_test(analysis_incremental_test
     SOURCES incremental_test.cpp
     LINK    ulsp::analysis)
@@ -68,7 +95,8 @@ target_compile_definitions(analysis_extract_bench PRIVATE
 add_executable(analysis_search_bench search_bench.cpp)
 target_link_libraries(analysis_search_bench PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
 
-# libFuzzer target: bytes x language id -> extract, no crash, bounded time.
+# libFuzzer targets: bytes x language id -> extract (fuzz_extract); random
+# constraint sets and TS/Lua sources -> Tier 3 (fuzz_types). No crash, bounded time.
 # Clang only; configure with -DULSP_BUILD_FUZZ=ON (and ULSP_SANITIZE=address,undefined).
 if(ULSP_BUILD_FUZZ)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
@@ -76,7 +104,10 @@ if(ULSP_BUILD_FUZZ)
             "${CMAKE_CXX_COMPILER_ID}. Configure with -DCMAKE_CXX_COMPILER=clang++.")
     endif()
     add_executable(fuzz_extract fuzz_extract.cpp)
-    target_link_libraries(fuzz_extract PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
-    target_compile_options(fuzz_extract PRIVATE -fsanitize=fuzzer)
-    target_link_options(fuzz_extract PRIVATE -fsanitize=fuzzer)
+    add_executable(fuzz_types types/fuzz_types.cpp)
+    foreach(_fuzz fuzz_extract fuzz_types)
+        target_link_libraries(${_fuzz} PRIVATE ulsp::analysis ulsp_warnings ulsp_sanitizers)
+        target_compile_options(${_fuzz} PRIVATE -fsanitize=fuzzer)
+        target_link_options(${_fuzz} PRIVATE -fsanitize=fuzzer)
+    endforeach()
 endif()

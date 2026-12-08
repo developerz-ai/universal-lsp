@@ -2,6 +2,7 @@
 
 #include "analysis/extract/rules_from_plugin.hpp"
 #include "analysis/extract/vocabulary.hpp"
+#include "analysis/types/rules.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/plugin/registry.hpp"
@@ -19,7 +20,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-3";
+constexpr std::string_view kExtractorRevision = "filefacts-4";
 
 std::string_view tags_source(const LanguageSpec& spec) {
     return spec.rules.tags_query.empty() ? spec.grammar->tags_query
@@ -65,6 +66,9 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
     }
     hash_into(acc, std::to_string(static_cast<int>(r.name_visibility)));
     hash_into(acc, std::to_string(r.match_limit));
+    if (const auto* type_rules = types::builtin_type_rules(spec.grammar->id)) {
+        hash_into(acc, types::fingerprint(*type_rules));
+    }
     return core::hash64(acc);
 }
 

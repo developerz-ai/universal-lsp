@@ -16,6 +16,10 @@ ulsp_add_test(engine_cache_test
     LABELS  concurrency)
 target_compile_definitions(engine_cache_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 
+ulsp_add_test(engine_pack_store_test
+    SOURCES pack_store_test.cpp
+    LINK    ulsp::index)
+
 ulsp_add_test(engine_ulix_test
     SOURCES ulix_test.cpp
     LINK    ulsp::index)

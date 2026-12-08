@@ -1,6 +1,7 @@
 #include "mcp/tools/write_plan.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "engine/session/workspace_host.hpp"
 #include "mcp/tools/common.hpp"
 
 namespace ulsp::mcp::detail {
@@ -21,7 +22,7 @@ std::optional<std::string> fresh_text(const ToolEnv& env, std::uint32_t file,
     return std::nullopt;
 }
 
-render::Frame commit(const ToolEnv& env, const ToolContext& ctx, const WriteRequest& request) {
+render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
     const auto& snap = *env.snap;
     const auto& registry = analysis::parse::LanguageRegistry::builtin();
     render::Frame f;
@@ -42,10 +43,10 @@ render::Frame commit(const ToolEnv& env, const ToolContext& ctx, const WriteRequ
                             " parse errors to " + rec.path + "; nothing was written";
                 f.body = edit::unified_diff(rec.path, plan.before, plan.edits);
                 f.next.push_back("fix the text so it parses, then call " + request.tool + " again");
-                if (ctx.audit) {
-                    ctx.audit("tool=" + request.tool + " target=" + request.target +
-                              " apply=" + (request.apply ? "true" : "false") +
-                              " result=refused_parse_errors file=" + rec.path);
+                if (env.host != nullptr) {
+                    env.host->audit("tool=" + request.tool + " target=" + request.target +
+                                    " apply=" + (request.apply ? "true" : "false") +
+                                    " result=refused_parse_errors file=" + rec.path);
                 }
                 return f;
             }
@@ -68,9 +69,9 @@ render::Frame commit(const ToolEnv& env, const ToolContext& ctx, const WriteRequ
         f.next.push_back(request.apply_call);
     }
     f.body = diff;
-    if (ctx.audit) {
-        ctx.audit("tool=" + request.tool + " target=" + request.target + " apply=" +
-                  (request.apply ? "true" : "false") + " result=" + f.status + " " + what);
+    if (env.host != nullptr) {
+        env.host->audit("tool=" + request.tool + " target=" + request.target + " apply=" +
+                        (request.apply ? "true" : "false") + " result=" + f.status + " " + what);
     }
     return f;
 }

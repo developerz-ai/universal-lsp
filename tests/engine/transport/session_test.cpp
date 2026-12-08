@@ -1,6 +1,8 @@
 // End to end, in-process: a whole runner session over a socketpair — framing,
 // Asio I/O, dispatcher, workers and front-end — with nothing spawned.
 #include "engine/core/handles.hpp"
+#include "engine/lsp/server.hpp"
+#include "engine/mcp/server.hpp"
 #include "engine/mcp/tools.hpp"
 #include "engine/rpc/json.hpp"
 #include "engine/runner/runner.hpp"
@@ -11,6 +13,8 @@
 #include <unistd.h>
 
 #include <array>
+#include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +26,24 @@ using ulsp::rpc::Protocol;
 using ulsp::transport::encode_frame;
 using ulsp::transport::FrameDecoder;
 using ulsp::transport::Framing;
+
+/// The protocol servers alone (the engine without an index): what this suite pins.
+class BareFrontEnd final : public ulsp::runner::FrontEnd {
+public:
+    BareFrontEnd(ulsp::rpc::Dispatcher& dispatcher, const ulsp::core::Clock& clock) {
+        if (dispatcher.protocol() == Protocol::mcp) {
+            ulsp::mcp::ToolRegistry tools;
+            tools.add(ulsp::mcp::status_tool(clock));
+            mcp_.emplace(dispatcher, std::move(tools));
+        } else {
+            lsp_.emplace(dispatcher, std::vector<ulsp::lsp::LanguageTier>{});
+        }
+    }
+
+private:
+    std::optional<ulsp::mcp::McpServer> mcp_;
+    std::optional<ulsp::lsp::LspServer> lsp_;
+};
 
 struct Outcome {
     int exit_code = -1;
@@ -45,12 +67,10 @@ Outcome serve(Protocol protocol, const std::string& input) {
     ulsp::core::Logger log(quiet, clock);
 
     Outcome outcome;
-    outcome.exit_code = ulsp::runner::run_session(protocol, server.get(), server.get(), log, clock,
-                                                  [](const ulsp::core::Clock& c) {
-                                                      ulsp::mcp::ToolRegistry tools;
-                                                      tools.add(ulsp::mcp::status_tool(c));
-                                                      return tools;
-                                                  });
+    outcome.exit_code = ulsp::runner::run_session(
+        protocol, server.get(), server.get(), log, [&clock](ulsp::rpc::Dispatcher& dispatcher) {
+            return std::make_unique<BareFrontEnd>(dispatcher, clock);
+        });
     server = UniqueFd{}; // last writer gone: the client reads to EOF
 
     FrameDecoder decoder(protocol == Protocol::lsp ? Framing::content_length : Framing::newline);

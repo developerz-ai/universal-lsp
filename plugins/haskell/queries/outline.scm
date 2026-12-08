@@ -7,7 +7,7 @@
   "newtype" @context
   name: (name) @name) @item
 
-(type_synomym
+(type_synonym
   "type" @context
   name: (name) @name) @item
 

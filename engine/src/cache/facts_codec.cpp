@@ -1,5 +1,7 @@
 #include "engine/cache/facts_codec.hpp"
 
+#include "engine/cache/column_codec.hpp"
+
 #include <utility>
 
 namespace ulsp::cache {
@@ -16,7 +18,7 @@ void check_rows(const ByteReader& in, std::size_t expected, std::size_t got, con
 
 template <class T>
 void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const char* name) {
-    column = in.pods<T>();
+    column = columns::get_column<T>(in);
     check_rows(in, rows, column.size(), name);
 }
 
@@ -34,45 +36,48 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     out.str(ex.failure);
 
     const auto& d = f.defs;
-    out.pods(d.kind);
-    out.pods(d.name);
-    out.pods(d.qualified_name);
-    out.pods(d.range);
-    out.pods(d.name_range);
-    out.pods(d.signature);
-    out.pods(d.doc);
-    out.pods(d.visibility);
-    out.pods(d.modifiers);
-    out.pods(d.parent);
-    out.pods(d.ordinal);
+    columns::put_column(out, d.kind);
+    columns::put_column(out, d.name);
+    columns::put_column(out, d.qualified_name);
+    columns::put_column(out, d.range);
+    columns::put_column(out, d.name_range);
+    columns::put_column(out, d.signature);
+    columns::put_column(out, d.doc);
+    columns::put_column(out, d.visibility);
+    columns::put_column(out, d.modifiers);
+    columns::put_column(out, d.parent);
+    columns::put_column(out, d.ordinal);
+    columns::put_column(out, d.type);
 
     const auto& r = f.refs;
-    out.pods(r.context);
-    out.pods(r.name);
-    out.pods(r.range);
-    out.pods(r.enclosing);
-    out.pods(r.receiver);
-    out.pods(r.receiver_is_path);
+    columns::put_column(out, r.context);
+    columns::put_column(out, r.name);
+    columns::put_column(out, r.range);
+    columns::put_column(out, r.enclosing);
+    columns::put_column(out, r.receiver);
+    columns::put_column(out, r.receiver_is_path);
+    columns::put_column(out, r.receiver_type);
+    columns::put_column(out, r.receiver_via);
 
     const auto& i = f.imports;
-    out.pods(i.spec);
-    out.pods(i.range);
-    out.pods(i.first_bound);
-    out.pods(i.bound_count);
-    out.pods(i.bound_names);
+    columns::put_column(out, i.spec);
+    columns::put_column(out, i.range);
+    columns::put_column(out, i.first_bound);
+    columns::put_column(out, i.bound_count);
+    columns::put_column(out, i.bound_names);
 
-    out.pods(f.literals.label);
-    out.pods(f.literals.value);
-    out.pods(f.literals.range);
+    columns::put_column(out, f.literals.label);
+    columns::put_column(out, f.literals.value);
+    columns::put_column(out, f.literals.range);
 
-    out.pods(f.tests.kind);
-    out.pods(f.tests.name);
-    out.pods(f.tests.range);
-    out.pods(f.tests.def);
+    columns::put_column(out, f.tests.kind);
+    columns::put_column(out, f.tests.name);
+    columns::put_column(out, f.tests.range);
+    columns::put_column(out, f.tests.def);
 
-    out.pods(f.bindings.name);
-    out.pods(f.bindings.type);
-    out.pods(f.bindings.scope);
+    columns::put_column(out, f.bindings.name);
+    columns::put_column(out, f.bindings.type);
+    columns::put_column(out, f.bindings.scope);
 
     out.u32(static_cast<std::uint32_t>(ex.digests.size()));
     for (const indexer::DefDigest& dg : ex.digests) {
@@ -97,7 +102,7 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     ex->failure = std::string(in.str());
 
     auto& d = f.defs;
-    d.kind = in.pods<analysis::extract::DefKind>();
+    d.kind = columns::get_column<analysis::extract::DefKind>(in);
     const auto defs = d.kind.size();
     read_column(in, d.name, defs, "defs.name");
     read_column(in, d.qualified_name, defs, "defs.qualified_name");
@@ -109,36 +114,45 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, d.modifiers, defs, "defs.modifiers");
     read_column(in, d.parent, defs, "defs.parent");
     read_column(in, d.ordinal, defs, "defs.ordinal");
+    read_column(in, d.type, defs, "defs.type");
 
     auto& r = f.refs;
-    r.context = in.pods<analysis::extract::RefContext>();
+    r.context = columns::get_column<analysis::extract::RefContext>(in);
     const auto refs = r.context.size();
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_is_path, refs, "refs.receiver_is_path");
+    read_column(in, r.receiver_type, refs, "refs.receiver_type");
+    read_column(in, r.receiver_via, refs, "refs.receiver_via");
+    for (const auto via : r.receiver_via) {
+        if (via > analysis::extract::TypeVia::call_result) {
+            in.fail("refs.receiver_via holds " + std::to_string(static_cast<int>(via)) +
+                    ", not a TypeVia");
+        }
+    }
 
     auto& i = f.imports;
-    i.spec = in.pods<analysis::extract::StrRef>();
+    i.spec = columns::get_column<analysis::extract::StrRef>(in);
     const auto imports = i.spec.size();
     read_column(in, i.range, imports, "imports.range");
     read_column(in, i.first_bound, imports, "imports.first_bound");
     read_column(in, i.bound_count, imports, "imports.bound_count");
-    i.bound_names = in.pods<analysis::extract::StrRef>();
+    i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
 
-    f.literals.label = in.pods<analysis::extract::StrRef>();
+    f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();
     read_column(in, f.literals.value, literals, "literals.value");
     read_column(in, f.literals.range, literals, "literals.range");
 
-    f.tests.kind = in.pods<analysis::extract::TestKind>();
+    f.tests.kind = columns::get_column<analysis::extract::TestKind>(in);
     const auto tests = f.tests.kind.size();
     read_column(in, f.tests.name, tests, "tests.name");
     read_column(in, f.tests.range, tests, "tests.range");
     read_column(in, f.tests.def, tests, "tests.def");
 
-    f.bindings.name = in.pods<analysis::extract::StrRef>();
+    f.bindings.name = columns::get_column<analysis::extract::StrRef>(in);
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
@@ -157,9 +171,10 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
-    for (const auto* column : {&d.name, &d.qualified_name, &r.name, &r.receiver, &i.spec,
-                               &i.bound_names, &f.literals.label, &f.literals.value, &f.tests.name,
-                               &f.bindings.name, &f.bindings.type}) {
+    for (const auto* column :
+         {&d.name, &d.qualified_name, &d.type, &r.name, &r.receiver, &r.receiver_type, &i.spec,
+          &i.bound_names, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
+          &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

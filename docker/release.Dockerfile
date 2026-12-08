@@ -32,6 +32,11 @@ COPY analysis analysis
 COPY plugins plugins
 COPY daemon daemon
 COPY cli cli
+# The release signing public key, compiled into `ulsp self-update` (engine/CMakeLists.txt).
+COPY packaging/minisign.pub packaging/minisign.pub
+# The service units `ulsp service install` writes, compiled in (engine/CMakeLists.txt).
+COPY packaging/systemd packaging/systemd
+COPY packaging/launchd packaging/launchd
 
 # The pinned third-party archives (cmake/ThirdParty.cmake), cached across builds.
 RUN --mount=type=cache,target=/root/.cache/CPM \

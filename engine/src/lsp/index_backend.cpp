@@ -47,6 +47,7 @@ public:
         detail::register_hierarchy(service_, dispatcher);
         detail::register_assist(service_, dispatcher);
         detail::register_links(service_, dispatcher);
+        detail::register_types(service_, dispatcher);
         detail::register_extensions(service_, dispatcher);
     }
 
@@ -63,6 +64,7 @@ public:
             detail::advertise_hierarchy(out, capabilities);
             detail::advertise_assist(out, capabilities);
             detail::advertise_links(out, capabilities);
+            detail::advertise_types(out, capabilities);
         }
         detail::advertise_extensions(out, capabilities);
     }
@@ -127,12 +129,9 @@ public:
     void files_changed(std::span<const std::string> /*uris*/) override {
         // A hint: ask each index to integrate what its watcher has seen now.
         for (const detail::FolderPtr& folder : service_.folders().all()) {
-            try {
-                if (folder->host && folder->snapshot()) {
-                    (void)folder->host->settle(std::chrono::milliseconds{0});
-                }
-            } catch (const mcp::IndexUnavailable&) {
-                continue; // went away since: its owner reopens it and walks the disk anyway
+            if (folder->host != nullptr && folder->snapshot()) {
+                // Queued on the host; nothing here waits for it.
+                static_cast<void>(folder->host->settle({}, std::chrono::milliseconds{0}));
             }
         }
     }

@@ -12,3 +12,10 @@ add_executable(fuzz_jsonrpc fuzz_jsonrpc.cpp)
 target_compile_options(fuzz_jsonrpc PRIVATE -fsanitize=fuzzer)
 target_link_options(fuzz_jsonrpc PRIVATE -fsanitize=fuzzer)
 target_link_libraries(fuzz_jsonrpc PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)
+
+# The agent hook's pattern reader (engine-private, engine/src/cli/hook_hint.hpp).
+add_executable(fuzz_hook_pattern fuzz_hook_pattern.cpp)
+target_include_directories(fuzz_hook_pattern PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_options(fuzz_hook_pattern PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_hook_pattern PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_hook_pattern PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)

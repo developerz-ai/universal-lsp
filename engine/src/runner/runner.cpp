@@ -1,11 +1,7 @@
 #include "engine/runner/runner.hpp"
 
 #include "engine/core/thread_pool.hpp"
-#include "engine/lsp/server.hpp"
-#include "engine/mcp/server.hpp"
 #include "engine/rpc/dispatcher.hpp"
-#include "engine/runner/command_line.hpp"
-#include "engine/version.h"
 #include "runner/parent_watch.hpp"
 #include "transport/stream_connection.hpp"
 
@@ -14,7 +10,6 @@
 #include <cerrno>
 #include <csignal>
 #include <functional>
-#include <iostream>
 #include <optional>
 #include <string>
 #include <system_error>
@@ -47,35 +42,14 @@ struct Watchers {
     std::function<void()> disarm;
 };
 
-/// The front-end for `protocol`, registered on `dispatcher`; destroyed (and
-/// so drained) before the dispatcher.
-struct FrontEnd {
-    std::optional<mcp::McpServer> mcp;
-    std::optional<lsp::LspServer> lsp;
-
-    FrontEnd(rpc::Dispatcher& dispatcher, const core::Clock& clock, const ToolsFactory& tools,
-             const BackendFactory& backend) {
-        switch (dispatcher.protocol()) {
-        case rpc::Protocol::mcp:
-            mcp.emplace(dispatcher, tools(clock));
-            return;
-        case rpc::Protocol::lsp:
-            lsp.emplace(dispatcher, std::vector<lsp::LanguageTier>{},
-                        backend ? backend(clock) : nullptr);
-            return;
-        }
-    }
-};
-
 int serve(asio::io_context& io, rpc::Protocol protocol, NativeStream input, NativeStream output,
-          core::Logger& log, const core::Clock& clock, const ToolsFactory& tools,
-          const BackendFactory& backend, const Watchers* watchers) {
+          core::Logger& log, const FrontEndFactory& make_front_end, const Watchers* watchers) {
     core::InteractivePool pool(core::default_thread_count());
     transport::StreamConnection connection(io, std::move(input), std::move(output),
                                            framing_for(protocol), log);
     rpc::Dispatcher dispatcher(
         protocol, pool, [&connection](std::string body) { connection.send(std::move(body)); }, log);
-    const FrontEnd front_end(dispatcher, clock, tools, backend);
+    const std::unique_ptr<FrontEnd> front_end = make_front_end(dispatcher);
 
     dispatcher.on_exit([&connection] { connection.close(); });
     if (watchers != nullptr) {
@@ -117,15 +91,14 @@ NativeStream adopt_copy(asio::io_context& io, int fd) {
 } // namespace
 
 int run_session(rpc::Protocol protocol, int input_fd, int output_fd, core::Logger& log,
-                const core::Clock& clock, const ToolsFactory& tools,
-                const BackendFactory& backend) {
+                const FrontEndFactory& front_end) {
     asio::io_context io;
-    return serve(io, protocol, adopt_copy(io, input_fd), adopt_copy(io, output_fd), log, clock,
-                 tools, backend, nullptr);
+    return serve(io, protocol, adopt_copy(io, input_fd), adopt_copy(io, output_fd), log, front_end,
+                 nullptr);
 }
 #endif
 
-int run_stdio(rpc::Protocol protocol, const ToolsFactory& tools, const BackendFactory& backend) {
+int run_stdio(rpc::Protocol protocol, const FrontEndFactory& front_end) {
     asio::io_context io;
     const core::SystemClock clock;
     core::Logger log(core::LogConfig{}, clock); // stderr: stdout is the protocol
@@ -167,40 +140,7 @@ int run_stdio(rpc::Protocol protocol, const ToolsFactory& tools, const BackendFa
                 }
             },
     };
-    return serve(io, protocol, std::move(input), std::move(output), log, clock, tools, backend,
-                 &watchers);
-}
-
-int run_cli(std::span<const std::string_view> args, const ToolsFactory& tools,
-            const BackendFactory& backend) {
-    core::Result<Command> parsed = parse_command_line(args);
-    if (!parsed) {
-        std::cerr << parsed.error().what() << "\n\n" << usage();
-        return 2;
-    }
-    const Command& command = parsed.value();
-    switch (command.kind) {
-    case Command::Kind::version:
-        std::cout << version_string() << '\n';
-        return 0;
-    case Command::Kind::help:
-        std::cout << usage();
-        return 0;
-    case Command::Kind::serve:
-        if (!command.no_daemon) {
-            std::cerr << "ulsp: the shared daemon is not built yet (plan 101 slice 16); "
-                         "run `ulsp serve --"
-                      << rpc::to_string(command.protocol) << " --no-daemon`\n";
-            return 2;
-        }
-        try {
-            return run_stdio(command.protocol, tools, backend);
-        } catch (const core::Error& e) {
-            std::cerr << "ulsp: " << e.what() << '\n';
-            return 1;
-        }
-    }
-    return 2;
+    return serve(io, protocol, std::move(input), std::move(output), log, front_end, &watchers);
 }
 
 } // namespace ulsp::runner

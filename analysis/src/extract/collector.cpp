@@ -84,29 +84,6 @@ bool class_like(DefKind kind) {
            kind == DefKind::module;
 }
 
-// The constructor-shaped initializers each language has beyond `new Foo(`.
-// Unlisted shapes bind nothing: Go's `Foo(x)` is a conversion or an exported
-// function, Rust's `Foo(x)` may be an enum variant (`Some(x)`), a C++
-// `Foo(x)` may be a function in a CamelCase codebase.
-ConstructionSyntax construction_syntax(std::string_view language) {
-    if (language == "python") {
-        return {.type_call = true};
-    }
-    if (language == "go") {
-        return {.literal = true, .any_case_literal = true};
-    }
-    if (language == "rust") {
-        return {.literal = true, .new_method = true};
-    }
-    if (language == "cpp") {
-        return {.literal = true};
-    }
-    if (language == "ruby" || language == "lua") {
-        return {.new_method = true};
-    }
-    return {};
-}
-
 // Lexical type bindings (lexical_hints.hpp) for every reference that has one.
 template <class Intern>
 void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
@@ -408,6 +385,7 @@ FileFacts Collector::finalize(std::string language) && {
         defs.modifiers.push_back(head.modifiers);
         defs.parent.push_back(parent);
         defs.ordinal.push_back(ordinals[key]++);
+        defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
     }
 
     // ---- references: one per name span, most specific context; never a def's own name.
@@ -442,6 +420,8 @@ FileFacts Collector::finalize(std::string language) && {
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+        f.refs.receiver_type.emplace_back();
+        f.refs.receiver_via.push_back(TypeVia::none);
     }
     bindings_into(f, source_, intern);
 

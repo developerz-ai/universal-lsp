@@ -2,14 +2,18 @@
 // Each is a pure answer function over a ToolEnv (what the CLI parity verbs
 // call: `ulsp explore`, `ulsp map`, `ulsp sg`) plus a ToolSpec factory that
 // reads MCP arguments into it. Names and parameters are a public contract.
+//
+// Over MCP every call answers from the workspace its `projectPath` names
+// (default: the session's root), created and demand-indexed on first use by
+// the session's WorkspaceHost (ADR 0015) — the daemon and runner mode alike.
 #ifndef ULSP_ENGINE_MCP_CODE_TOOLS_HPP
 #define ULSP_ENGINE_MCP_CODE_TOOLS_HPP
 
-#include "engine/mcp/index_host.hpp"
 #include "engine/mcp/server.hpp"
 #include "engine/mcp/tool_args.hpp"
 #include "engine/mcp/tool_env.hpp"
 #include "engine/render/text_frame.hpp"
+#include "engine/session/session.hpp"
 
 #include <functional>
 #include <memory>
@@ -19,21 +23,40 @@
 
 namespace ulsp::mcp {
 
+/// No snapshot to answer from yet: the workspace is still loading.
+/// Answered as `isError` with `retry_after`.
+class IndexUnavailable final : public core::Error {
+public:
+    IndexUnavailable(std::string problem, std::string fix, std::chrono::seconds retry_after)
+        : core::Error(core::ErrorCode::config, "ulsp index", std::move(problem), std::move(fix)),
+          retry_after_(retry_after) {}
+
+    std::chrono::seconds retry_after() const noexcept { return retry_after_; }
+
+private:
+    std::chrono::seconds retry_after_;
+};
+
 /// What every tool handler shares for the life of one MCP session.
 struct ToolContext {
-    std::shared_ptr<IndexHost> host;
+    /// The connection's workspaces: `projectPath` resolves here.
+    session::Session* workspaces = nullptr;
     std::shared_ptr<SessionState> session;
     const core::Clock* clock = nullptr;
     std::chrono::milliseconds deadline = default_deadline;
-    /// One line per write-tool call (gold-standards write safety): tool,
-    /// target, apply/preview, outcome.
-    std::function<void(const std::string&)> audit;
 };
 
-/// Builds the env (waiting at most the deadline for an index) and renders
-/// what `answer` returns. Used by every read tool's handler.
+/// Resolves the call's workspace, builds the env (demand-indexing what the
+/// arguments name, waiting at most the deadline) and renders what `answer`
+/// returns. Used by every code tool's handler.
 ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
                     const std::function<render::Frame(const ToolEnv&)>& answer);
+
+/// `federated: true`: `answer` once per other loaded workspace of the process,
+/// each from its own snapshot (no merged graph, ADR 0015), every body appended
+/// to `frame` under a `## workspace <root>` heading.
+void federate(const ToolContext& ctx, rpc::RequestContext& request, const ToolEnv& own,
+              render::Frame& frame, const std::function<render::Frame(const ToolEnv&)>& answer);
 
 // --- answers (CLI parity calls these directly) -------------------------------
 
@@ -79,16 +102,14 @@ ToolSpec settle_tool(const ToolContext& ctx);
 ToolSpec edit_symbol_tool(const ToolContext& ctx);
 ToolSpec rename_tool(const ToolContext& ctx);
 
-/// The `status` tool's index lines.
-std::string index_status(IndexHost& host);
-
 struct CodeToolsOptions {
-    IndexHostOptions host;
     std::chrono::milliseconds deadline = default_deadline;
 };
 
-/// The whole ADR 0012 tool set over one IndexHost.
-ToolRegistry code_tools(const core::Clock& clock, CodeToolsOptions options);
+/// The whole ADR 0012 tool set over `workspaces`, plus `status` (the process
+/// and every workspace it hosts). `workspaces` must outlive the registry.
+ToolRegistry code_tools(session::Session& workspaces, const core::Clock& clock,
+                        CodeToolsOptions options = {});
 
 } // namespace ulsp::mcp
 

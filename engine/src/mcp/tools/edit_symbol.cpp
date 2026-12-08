@@ -23,7 +23,7 @@ std::string with_newline(std::string text) {
     return text;
 }
 
-render::Frame edit_symbol(const ToolEnv& env, const ToolContext& ctx, const EditParams& p) {
+render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     const auto& snap = *env.snap;
     render::Frame f;
     const auto row = detail::one_symbol(snap, p.spec, "edit_symbol", f, true);
@@ -74,7 +74,7 @@ render::Frame edit_symbol(const ToolEnv& env, const ToolContext& ctx, const Edit
                            {"op", render::quote(p.op)},
                            {"text", render::quote(p.text)},
                            {"apply", "true"}});
-    return detail::commit(env, ctx, request);
+    return detail::commit(env, request);
 }
 
 } // namespace
@@ -119,7 +119,7 @@ ToolSpec edit_symbol_tool(const ToolContext& ctx) {
                         args.fail("'text' is required for " + p.op, "pass the new text");
                     }
                     p.apply = args.boolean("apply", false);
-                    return edit_symbol(env, ctx, p);
+                    return edit_symbol(env, p);
                 });
             },
         .meta = {},

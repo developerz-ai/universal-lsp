@@ -9,6 +9,8 @@ import {
   tarballUrl,
   validateManifest,
 } from './corpus-manifest.ts';
+import { REPO_ROOT } from './lib/paths.ts';
+import type { SmokeReport } from './smoke.ts';
 import {
   answered,
   BASELINES,
@@ -18,8 +20,6 @@ import {
   type SmokeMeasure,
   statusGaps,
 } from './smoke-checks.ts';
-import type { SmokeReport } from './smoke.ts';
-import { REPO_ROOT } from './lib/paths.ts';
 
 const good = (): SmokeMeasure => ({
   census: { python: { files: 10, loc: 10_000, bytes: 400_000 } },
@@ -246,7 +246,9 @@ describe('nightly release-smoke measurements', () => {
       m.init.rssKib = pin.rssMib * (1 + pin.tolerance + 0.01) * 1024;
       m.init.data = {
         ...(m.init.data as Record<string, unknown>),
-        checkpoint_bytes: m.census[Object.keys(m.census)[0] ?? ''].bytes * pin.indexToSource *
+        checkpoint_bytes:
+          m.census[Object.keys(m.census)[0] ?? ''].bytes *
+          pin.indexToSource *
           (1 + pin.tolerance + 0.01),
       };
       const v = macroVerdicts(m, repo);

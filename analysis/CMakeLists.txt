@@ -29,6 +29,7 @@ add_library(ulsp_analysis STATIC
     src/parse/interactive_tree.cpp
     src/parse/language_registry.cpp
     src/parse/locals.cpp
+    src/parse/lua_pattern.cpp
     src/parse/parser_pool.cpp
     src/parse/query_runner.cpp
     src/rank/pagerank_job.cpp

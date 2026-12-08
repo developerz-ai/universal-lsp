@@ -10,12 +10,12 @@
 #define ULSP_VERSION_MAJOR 0
 // x-release-please-end
 // x-release-please-start-minor
-#define ULSP_VERSION_MINOR 0
+#define ULSP_VERSION_MINOR 1
 // x-release-please-end
 // x-release-please-start-patch
-#define ULSP_VERSION_PATCH 1
+#define ULSP_VERSION_PATCH 0
 // x-release-please-end
-#define ULSP_VERSION_STRING "0.0.1" // x-release-please-version
+#define ULSP_VERSION_STRING "0.1.0" // x-release-please-version
 
 namespace ulsp {
 

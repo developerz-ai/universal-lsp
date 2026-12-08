@@ -1,8 +1,19 @@
 import { describe, expect, it } from 'bun:test';
+import { dirname, join } from 'node:path';
 
 import { UNKNOWN_BASE } from './affected.ts';
+import { REPO_ROOT } from './git.ts';
 import { PINNED_CLANG_TIDY } from './prereqs.ts';
-import { lintSources, parseTidyArgs, TidyUsageError, tidyArgv, tidyScope } from './tidy-scope.ts';
+import {
+  lintSources,
+  parseTidyArgs,
+  planShards,
+  shardFiles,
+  TIDY_DRIVER,
+  TidyUsageError,
+  tidyArgv,
+  tidyScope,
+} from './tidy-scope.ts';
 
 /** A small tree shaped like the real one. Paths only: the scope never reads a file. */
 const TREE = [
@@ -178,14 +189,89 @@ describe('tidyScope', () => {
     'CMakePresets.json',
     'cmake/Warnings.cmake',
     'third_party/lua/lua.h',
+    // The driver and what it imports: a change to the selection lints everything.
     'scripts/tidy.ts',
     'scripts/lib/tidy-scope.ts',
+    'scripts/lib/affected.ts',
+    'scripts/lib/prereqs.ts',
+    // Installs the binary and invokes the driver.
     '.github/workflows/ci.yml',
   ])('runs everything when %s changes', (path) => {
     const s = scope(['engine/src/core/arena.cpp', path]);
     expect(s.full).toBe(true);
     expect(s.files).toEqual(ALL);
     expect(s.reason).toContain(path);
+  });
+
+  it.each([
+    'scripts/lint/index.ts',
+    'scripts/lib/tidy-scope.test.ts',
+    'scripts/ci-parity.test.ts',
+    'scripts/vendor/sync.ts',
+    'bin/check',
+    '.github/workflows/nightly.yml',
+    '.github/dependabot.yml',
+    '.claude/skills/check/SKILL.md',
+    'package.json',
+    'bun.lock',
+    'biome.json',
+    '.bun-version',
+  ])('selects nothing for %s: no clang-tidy process reads it', (path) => {
+    // A full run over every source for a TypeScript-only change overran the
+    // 45-minute job. Alone it lints nothing; beside a source it widens nothing.
+    expect(scope([path])).toMatchObject({ full: false, files: [] });
+    expect(scope(['engine/src/core/arena.cpp', path]).files).toEqual(['engine/src/core/arena.cpp']);
+  });
+
+  it.each(['.clang-format', '.gitignore', 'docker/ci.Dockerfile', 'scripts.cmake'])(
+    'still runs everything for %s: a path nobody classified is not inert',
+    (path) => {
+      expect(scope([path])).toMatchObject({ full: true, files: ALL });
+    },
+  );
+
+  it('lists the driver as exactly scripts/tidy.ts and its imports', async () => {
+    // An import added to the driver is code that decides what gets linted.
+    const seen = new Set<string>();
+    const walk = async (path: string) => {
+      if (seen.has(path)) return;
+      seen.add(path);
+      const source = await Bun.file(`${REPO_ROOT}/${path}`).text();
+      for (const [, specifier] of source.matchAll(/from '(\.[^']+)'/g)) {
+        await walk(join(dirname(path), specifier as string));
+      }
+    };
+    await walk('scripts/tidy.ts');
+    expect([...seen].sort()).toEqual([...TIDY_DRIVER].sort());
+  });
+});
+
+describe('shards', () => {
+  it('plans no job for an empty selection and at most four for any size', () => {
+    expect(planShards(0)).toEqual([]);
+    expect(planShards(1)).toEqual(['1/1']);
+    expect(planShards(120)).toEqual(['1/1']);
+    expect(planShards(121)).toEqual(['1/2', '2/2']);
+    expect(planShards(462)).toEqual(['1/4', '2/4', '3/4', '4/4']);
+    expect(planShards(5000)).toEqual(['1/4', '2/4', '3/4', '4/4']);
+  });
+
+  it('deals every file into exactly one shard, evenly, whatever order they arrive in', () => {
+    const files = Array.from({ length: 462 }, (_, i) => `engine/src/f${i}.cpp`);
+    const shards = [1, 2, 3, 4].map((index) => shardFiles(files, { index, count: 4 }));
+    expect(shards.flat().sort()).toEqual([...files].sort());
+    expect(shards.map((s) => s.length)).toEqual([116, 116, 115, 115]);
+    expect(shardFiles([...files].reverse(), { index: 2, count: 4 })).toEqual(shards[1] as string[]);
+  });
+
+  it('every planned shard parses and is non-empty', () => {
+    for (const count of [1, 121, 462]) {
+      const files = Array.from({ length: count }, (_, i) => `f${i}.cpp`);
+      for (const spec of planShards(count)) {
+        const { shard } = parseTidyArgs(['--all', '--shard', spec], 8);
+        expect(shardFiles(files, shard as NonNullable<typeof shard>).length).toBeGreaterThan(0);
+      }
+    }
   });
 });
 
@@ -220,17 +306,32 @@ describe('tidyArgv', () => {
 
 describe('parseTidyArgs', () => {
   it('defaults to the changed files and every core', () => {
-    expect(parseTidyArgs([], 8)).toEqual({ mode: '--changed', jobs: 8, extra: [] });
+    expect(parseTidyArgs([], 8)).toEqual({ mode: '--changed', jobs: 8, plan: false, extra: [] });
     // `bin/dev tidy -j 2`: a job count alone must not lose the default scope.
-    expect(parseTidyArgs(['-j', '2'], 8)).toEqual({ mode: '--changed', jobs: 2, extra: [] });
+    expect(parseTidyArgs(['-j', '2'], 8)).toEqual({
+      mode: '--changed',
+      jobs: 2,
+      plan: false,
+      extra: [],
+    });
   });
 
   it('splits its own flags from clang-tidy arguments at --', () => {
     expect(parseTidyArgs(['--all', '-j', '3', '--', '--extra-arg=-v', '--all'], 8)).toEqual({
       mode: '--all',
       jobs: 3,
+      plan: false,
       extra: ['--extra-arg=-v', '--all'],
     });
+  });
+
+  it('takes one slice of the selection, or plans the slices', () => {
+    expect(parseTidyArgs(['--all', '--shard', '2/4'], 8)).toMatchObject({
+      mode: '--all',
+      shard: { index: 2, count: 4 },
+      plan: false,
+    });
+    expect(parseTidyArgs(['--plan'], 8)).toMatchObject({ mode: '--changed', plan: true });
   });
 
   it.each([
@@ -239,6 +340,12 @@ describe('parseTidyArgs', () => {
     [['-j', '0']],
     [['-j', 'many']],
     [['--everything']],
+    [['--shard']],
+    [['--shard', '0/4']],
+    [['--shard', '5/4']],
+    [['--shard', '2']],
+    [['--shard', '1/4x']],
+    [['--plan', '--shard', '1/4']],
     // What CI passes if its scope expression ever evaluates to nothing.
     [['']],
   ])('rejects %p', (argv) => {

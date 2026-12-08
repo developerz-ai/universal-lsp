@@ -398,8 +398,9 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
     SettleReport report;
     const auto parsed_before = counters_.parsed.load();
     const auto reused_before = counters_.reused.load();
-    auto outcomes =
-        run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool, counters_);
+    const auto failed_before = counters_.failed.load();
+    auto outcomes = run_extract_jobs(root_, requests, *options_.registry, lookup(), *options_.pool,
+                                     counters_, options_.extract_fault);
     std::vector<std::shared_ptr<FileRecord>> upserts;
     for (std::size_t i = 0; i < outcomes.size(); ++i) {
         ExtractOutcome& outcome = outcomes[i];
@@ -429,6 +430,7 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
     }
     report.parsed = counters_.parsed.load() - parsed_before;
     report.reused = counters_.reused.load() - reused_before;
+    report.failed = counters_.failed.load() - failed_before;
     report.changed = upserts.size() + removals.size();
     if (report.changed != 0) {
         on_committer([&] { report.apply = live_.apply(upserts, removals); });

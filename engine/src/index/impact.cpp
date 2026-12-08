@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <charconv>
 #include <deque>
+#include <limits>
+#include <queue>
 #include <set>
 #include <tuple>
 
@@ -214,33 +216,80 @@ std::vector<std::uint32_t> seeds_for_changes(
     return seeds;
 }
 
-std::optional<std::vector<std::uint32_t>> dependency_path(const IndexSnapshot& snap,
-                                                          std::uint32_t from, std::uint32_t to) {
-    const QueryGraph& g = snap.graph();
+bool certain(const QueryEdge& edge) noexcept {
+    return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
+           (edge.provenance == Provenance::resolved || edge.provenance == Provenance::name_unique);
+}
+
+namespace {
+
+/// Dijkstra over (uncertain hops, hops), lexicographic; uncertain edges only
+/// when `allow_uncertain`.
+std::optional<DependencyPath> best_path(const QueryGraph& g, std::uint32_t from, std::uint32_t to,
+                                        bool allow_uncertain) {
+    using Cost = std::pair<std::uint32_t, std::uint32_t>; // uncertain hops, hops
+    constexpr Cost unreached{std::numeric_limits<std::uint32_t>::max(),
+                             std::numeric_limits<std::uint32_t>::max()};
+    std::vector<Cost> cost(g.size(), unreached);
     std::vector<std::uint32_t> prev(g.size(), kNoIndex);
-    std::deque<std::uint32_t> queue{from};
-    prev[from] = from;
-    while (!queue.empty() && prev[to] == kNoIndex) {
-        const std::uint32_t n = queue.front();
-        queue.pop_front();
+    std::vector<QueryEdge> via(g.size());
+    using Item = std::pair<Cost, std::uint32_t>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> queue;
+    cost[from] = {0, 0};
+    queue.push({cost[from], from});
+    while (!queue.empty()) {
+        const auto [c, n] = queue.top();
+        queue.pop();
+        if (c != cost[n]) {
+            continue; // stale
+        }
+        if (n == to) {
+            break;
+        }
         for (const QueryEdge& e : g.out(n)) {
             // Structure forward (file -> its definitions) is a legal hop on a path.
-            if (e.kind == EdgeKind::co_changes || prev[e.node] != kNoIndex) {
+            if (e.kind == EdgeKind::co_changes) {
                 continue;
             }
-            prev[e.node] = n;
-            queue.push_back(e.node);
+            const bool sure = certain(e);
+            if (!sure && !allow_uncertain) {
+                continue;
+            }
+            const Cost next{c.first + (sure ? 0U : 1U), c.second + 1};
+            if (next < cost[e.node]) {
+                cost[e.node] = next;
+                prev[e.node] = n;
+                via[e.node] = e;
+                queue.push({next, e.node});
+            }
         }
     }
-    if (prev[to] == kNoIndex) {
+    if (cost[to] == unreached) {
         return std::nullopt;
     }
-    std::vector<std::uint32_t> path{to};
+    DependencyPath path;
+    path.uncertain = cost[to].first;
     for (std::uint32_t n = to; n != from; n = prev[n]) {
-        path.push_back(prev[n]);
+        path.nodes.push_back(n);
+        path.edges.push_back(via[n]);
     }
-    std::reverse(path.begin(), path.end());
+    path.nodes.push_back(from);
+    std::reverse(path.nodes.begin(), path.nodes.end());
+    std::reverse(path.edges.begin(), path.edges.end());
     return path;
+}
+
+} // namespace
+
+PathResult dependency_path(const IndexSnapshot& snap, std::uint32_t from, std::uint32_t to,
+                           bool allow_heuristic) {
+    const QueryGraph& g = snap.graph();
+    PathResult result;
+    result.path = best_path(g, from, to, allow_heuristic);
+    if (!result.path && !allow_heuristic) {
+        result.uncertain_exists = best_path(g, from, to, true).has_value();
+    }
+    return result;
 }
 
 std::vector<std::vector<std::string>> import_cycles(const IndexSnapshot& snap) {

@@ -126,6 +126,7 @@ add_library(ulsp_index
     src/index/extract_job.cpp
     src/index/impact.cpp
     src/index/index_snapshot.cpp
+    src/index/index_stats.cpp
     src/index/live_index.cpp
     src/index/queries.cpp
     src/index/read_model.cpp

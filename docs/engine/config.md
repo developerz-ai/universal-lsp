@@ -88,10 +88,20 @@ directives in git config files.
 
 ## Built-in excludes
 
-`.git`, `.ulsp/`, `.codegraph/`, `node_modules/`, `vendor/`, `dist/`, `build/`,
-`target/`, `.venv/`, `Pods/`, `.next/`, `__pycache__/`, `.hg/`, `.svn/` — at any
-depth (`engine/src/workspace/defaults.cpp`). Excluded directories are also not
+`.git`, `.ulsp/`, `.codegraph/`, `node_modules/`, `vendor/`, `third_party/`,
+`external/`, `extern/`, `deps/`, `.yarn/`, `bower_components/`, `Pods/`,
+`Carthage/`, `generated/`, `__generated__/`, `dist/`, `build/`, `target/`,
+`.venv/`, `.next/`, `__pycache__/`, `.hg/`, `.svn/`, `.jj/` — at any depth
+(`engine/src/workspace/defaults.cpp`). Excluded directories are also not
 watched, which is what keeps large trees under the inotify watch limit.
+
+Then the workspace root's `.gitattributes`, read as text (git is never run):
+a pattern carrying `linguist-vendored` or `linguist-generated` is excluded,
+one that unsets them (`-linguist-vendored`, `linguist-generated=false`) is
+re-included. `index.exclude` stacks on top of both, so vendored code can be
+indexed on purpose — `exclude = ["!third_party/"]`, or `"!libs/**"` for a
+`libs/** linguist-vendored` line. Re-included vendored trees still rank below
+the user's own code in search and explore (`analysis::index::path_flags`).
 
 Size tiers: ≤ 1 MiB parsed; ≤ 4 MiB indexed as a file node only; larger, not
 indexed or hashed at all. Minified or generated files (`@generated` in the first

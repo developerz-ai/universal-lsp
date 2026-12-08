@@ -110,6 +110,11 @@ EdgeKind candidate_of(EdgeKind certain);
 
 bool is_candidate(EdgeKind kind) noexcept;
 
+/// `calls` or `calls_candidate`: what "callers" and "callees" count. A trait
+/// implemented, a type named, a value read are relations of their own kind,
+/// never calls.
+bool is_call(EdgeKind kind) noexcept;
+
 } // namespace ulsp::analysis::graph
 
 #endif // ULSP_ANALYSIS_GRAPH_VOCABULARY_HPP

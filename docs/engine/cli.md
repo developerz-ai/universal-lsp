@@ -26,6 +26,10 @@ Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.
 `status` is `ok | false | usage | unusable | error` (the exit code, spelled). `data.index`
 carries `epoch`, `pending_files` (changed on disk, not integrated yet), `pending` (up to
 20 paths), `reconciled`, `cache_dir` and `load` timings. Positions are 1-based lines.
+`status`, `init` and `index --rebuild` add `edges`, `parse_errors`, `unparsed`, `failed`,
+`languages` (per language: `files`, `symbols`, `parse_errors`, `unparsed`, `failed`) and
+`failures` (`path` and `reason` of every file whose extraction failed — indexed as a file
+without symbols; one bad file never fails the index).
 
 ## Index lifecycle
 
@@ -51,9 +55,9 @@ Every question verb takes `--root <path>` (default: the current directory) and `
 | ----------------------------------------------- | ------------------------------------------------------------------------------------- |
 | `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                        |
 | `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.   |
-| `ulsp relations <spec>`                         | Incoming and outgoing edges (calls, references, imports, extends, tests, ...).        |
+| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only.  |
 | `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk: dependents by depth, files, tests. `--depth` (3), `--limit`. |
-| `ulsp path <from> <to>`                         | Shortest dependency path; exit 1 when there is none.                                  |
+| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.     |
 | `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.        |
 | `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                             |
 

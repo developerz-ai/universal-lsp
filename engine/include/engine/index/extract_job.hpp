@@ -27,6 +27,10 @@ namespace ulsp::indexer {
 using FactsLookup =
     std::function<std::shared_ptr<const Extracted>(const analysis::extract::FactsKey&)>;
 
+/// Test seam: runs in the job before a file is parsed; what it throws is a
+/// failure of that one file. Empty in production.
+using ExtractFault = std::function<void(const std::string& path)>;
+
 struct ExtractRequest {
     std::string path;
     core::Hash128 content;  // from the file table
@@ -49,22 +53,31 @@ struct ExtractOutcome {
     std::shared_ptr<FileRecord> record;
     /// The facts came from a lookup, not a parse.
     bool reused = false;
-    /// Why a read or an override failed (logged; the file is skipped).
+    /// Why a read or an override failed (logged; the file is skipped), or
+    /// why extraction failed (logged; the record carries it as `failure`).
     std::string problem;
 };
 
 struct ExtractCounters {
     std::atomic<std::uint64_t> parsed{0};
     std::atomic<std::uint64_t> reused{0};
+    /// Files whose extraction threw: each became a failed file node.
+    std::atomic<std::uint64_t> failed{0};
 };
 
 /// Runs every request on `pool` and blocks until all finished; results are
 /// index-aligned with `requests`. The caller must not be a worker of `pool`.
+///
+/// One file never fails the batch: an error while parsing or extracting it
+/// (our bug or its bytes) is caught here, at the job seam, and the file
+/// becomes a `source` outcome whose record carries `failure`. Only
+/// cancellation and out-of-memory escape a job.
 std::vector<ExtractOutcome> run_extract_jobs(const std::filesystem::path& root,
                                              std::span<const ExtractRequest> requests,
                                              const analysis::parse::LanguageRegistry& registry,
                                              const FactsLookup& lookup, core::BackgroundPool& pool,
-                                             ExtractCounters& counters);
+                                             ExtractCounters& counters,
+                                             const ExtractFault& fault = {});
 
 /// The language that claims `path`: the override when given, else detection
 /// by name, reading the head only when the name does not decide. nullptr: none.

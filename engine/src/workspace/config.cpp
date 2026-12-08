@@ -156,7 +156,8 @@ bool is_language_id(std::string_view id) {
 
 } // namespace
 
-Config::Config(std::string root_prefix) : root_prefix_(std::move(root_prefix)) {
+Config::Config(std::string root_prefix, std::string_view gitattributes)
+    : root_prefix_(std::move(root_prefix)) {
     for (const std::string_view line : default_excludes()) {
         std::optional<PathPattern> pattern = PathPattern::parse(line, root_prefix_);
         if (!pattern) {
@@ -167,14 +168,20 @@ Config::Config(std::string root_prefix) : root_prefix_(std::move(root_prefix)) {
         }
         excludes_.add(*std::move(pattern));
     }
+    for (const std::string& line : gitattributes_excludes(gitattributes)) {
+        if (auto pattern = PathPattern::parse(line, root_prefix_)) {
+            excludes_.add(*std::move(pattern));
+        }
+    }
 }
 
-Config Config::parse(std::string_view toml_text, std::string_view source, std::string root_prefix) {
+Config Config::parse(std::string_view toml_text, std::string_view source, std::string root_prefix,
+                     std::string_view gitattributes) {
     const toml::Document doc = toml::parse(toml_text, source);
     const Reader reader(doc, source);
     reader.check_schema();
 
-    Config config(std::move(root_prefix));
+    Config config(std::move(root_prefix), gitattributes);
     const std::string& prefix = config.root_prefix_;
     if (const auto* excludes = reader.get<std::vector<std::string>>("index", "exclude")) {
         for (const std::string& text : *excludes) {
@@ -234,18 +241,19 @@ Config Config::load(const fs::path& workspace_root, std::string root_prefix) {
     const fs::path local = workspace_root / ".ulsp" / "config.toml";
     const auto top_text = read_text_if_exists(top);
     const auto local_text = read_text_if_exists(local);
+    const auto attributes = read_text_if_exists(workspace_root / ".gitattributes").value_or("");
     if (top_text && local_text) {
         throw core::ConfigError(std::string(seam),
                                 "both '" + top.string() + "' and '" + local.string() + "' exist",
                                 "keep one: ulsp.toml (committed) or .ulsp/config.toml (local)");
     }
     if (top_text) {
-        return parse(*top_text, top.string(), std::move(root_prefix));
+        return parse(*top_text, top.string(), std::move(root_prefix), attributes);
     }
     if (local_text) {
-        return parse(*local_text, local.string(), std::move(root_prefix));
+        return parse(*local_text, local.string(), std::move(root_prefix), attributes);
     }
-    return Config(std::move(root_prefix));
+    return Config(std::move(root_prefix), attributes);
 }
 
 bool Config::wants_file(std::string_view path) const {

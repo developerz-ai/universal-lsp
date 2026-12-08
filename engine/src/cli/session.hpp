@@ -77,8 +77,10 @@ public:
     indexer::WorkspaceIndex& open_for_query();
 
     /// `data.index`: epoch, pending files, the cache directory; with
-    /// `counts`, the files and symbols the snapshot holds.
-    void attach_index(const indexer::IndexSnapshot& snap, bool counts = true);
+    /// `counts`, the files and symbols the snapshot holds; with `stats`,
+    /// also edges and, overall and per language, files, symbols, parse
+    /// errors, unparsed and failed files (index_stats.hpp).
+    void attach_index(const indexer::IndexSnapshot& snap, bool counts = true, bool stats = false);
 
     /// Prints `answer` (text, or the envelope) and returns its exit code.
     Exit emit(const Answer& answer);

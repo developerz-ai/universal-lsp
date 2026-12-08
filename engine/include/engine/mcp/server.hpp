@@ -62,6 +62,9 @@ public:
         ToolSpec spec;
         rpc::JsonDoc schema;
         std::optional<rpc::JsonDoc> meta;
+        /// The schema's `properties` when it says `"additionalProperties":false`:
+        /// every call is checked against it before the handler runs.
+        std::optional<std::vector<std::string>> closed_properties;
     };
 
     const Entry* find(std::string_view name) const noexcept;

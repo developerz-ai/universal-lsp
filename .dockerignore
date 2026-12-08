@@ -11,3 +11,4 @@
 !plugins/
 !daemon/
 !cli/
+!packaging/minisign.pub

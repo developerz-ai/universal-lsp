@@ -31,6 +31,8 @@ COPY analysis analysis
 COPY plugins plugins
 COPY daemon daemon
 COPY cli cli
+# The release signing public key, compiled into `ulsp self-update` (engine/CMakeLists.txt).
+COPY packaging/minisign.pub packaging/minisign.pub
 
 # CPM/FetchContent sources are cached across builds. The release configuration
 # fetches nothing today (tests are off, everything else is vendored); the mount

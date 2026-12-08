@@ -18,7 +18,7 @@
     {
       "name": "dev",
       "inherits": "base",
-      "displayName": "dev \u2014 debug, warnings-as-errors, tests on",
+      "displayName": "dev — debug, warnings-as-errors, tests on",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ULSP_BUILD_TESTS": "ON",
@@ -28,7 +28,7 @@
     {
       "name": "dev-lite",
       "inherits": "dev",
-      "displayName": "dev-lite \u2014 dev for a low-RAM box: -Og, line-tables-only debug info",
+      "displayName": "dev-lite — dev for a low-RAM box: -Og, line-tables-only debug info",
       "cacheVariables": {
         "CMAKE_C_FLAGS_DEBUG": "-Og -g1",
         "CMAKE_CXX_FLAGS_DEBUG": "-Og -g1"
@@ -37,17 +37,18 @@
     {
       "name": "asan",
       "inherits": "base",
-      "displayName": "asan \u2014 ASan + UBSan, the suite's real home",
+      "displayName": "asan — ASan + UBSan, the suite's real home",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ULSP_BUILD_TESTS": "ON",
-        "ULSP_SANITIZE": "address,undefined"
+        "ULSP_SANITIZE": "address,undefined",
+        "CTEST_PARALLEL_LEVEL": "1"
       }
     },
     {
       "name": "tsan",
       "inherits": "base",
-      "displayName": "tsan \u2014 ThreadSanitizer, for anything with a worker or a lock",
+      "displayName": "tsan — ThreadSanitizer, for anything with a worker or a lock",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "ULSP_BUILD_TESTS": "ON",
@@ -57,7 +58,7 @@
     {
       "name": "fuzz",
       "inherits": "base",
-      "displayName": "fuzz \u2014 clang, libFuzzer instrumentation + ASan (fuzz targets link -fsanitize=fuzzer)",
+      "displayName": "fuzz — clang, libFuzzer instrumentation + ASan (fuzz targets link -fsanitize=fuzzer)",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_C_COMPILER": "clang",
@@ -69,7 +70,7 @@
     {
       "name": "trace",
       "inherits": "base",
-      "displayName": "trace \u2014 clang -ftime-trace, one JSON per object: where compile time goes",
+      "displayName": "trace — clang -ftime-trace, one JSON per object: where compile time goes",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "CMAKE_C_COMPILER": "clang",
@@ -82,7 +83,7 @@
     {
       "name": "release",
       "inherits": "base",
-      "displayName": "release \u2014 optimised, what ships",
+      "displayName": "release — optimised, what ships",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "ULSP_BUILD_TESTS": "OFF"
@@ -103,7 +104,7 @@
     {
       "name": "bench",
       "inherits": "base",
-      "displayName": "bench \u2014 optimised with frame pointers, so a profiler can walk the stack",
+      "displayName": "bench — optimised with frame pointers, so a profiler can walk the stack",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
         "ULSP_BUILD_TESTS": "OFF",
@@ -114,7 +115,7 @@
     {
       "name": "perf",
       "inherits": "bench",
-      "displayName": "perf \u2014 the bench flags with the engine's bench binaries (bench/index_bench.ts)",
+      "displayName": "perf — the bench flags with the engine's bench binaries (bench/index_bench.ts)",
       "cacheVariables": {
         "ULSP_BUILD_TESTS": "ON"
       }

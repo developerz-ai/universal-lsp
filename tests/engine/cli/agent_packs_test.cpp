@@ -2,6 +2,7 @@
 // that leaves a pack pointing at a dead name would teach every agent a call
 // that fails, so every name is checked against the real tool registry and the
 // real CLI help, and every config file must parse and say what we install.
+#include "analysis/parse/language_registry.hpp"
 #include "cli_fixture.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/watch/null_watcher.hpp"
@@ -23,14 +24,17 @@ protected:
     static fs::path packs() { return ULSP_AGENT_PACKS; }
 
     std::set<std::string> tool_names() {
-        mcp::CodeToolsOptions options;
-        options.host.root = repo();
+        session::RegistryOptions options;
+        options.host.registry = &analysis::parse::LanguageRegistry::builtin();
+        options.host.clock = &clock_;
         options.host.cache_env = cache_env();
-        options.host.threads = 1;
         options.host.watcher = [](const fs::path&) {
             return std::make_unique<watch::NullWatcher>();
         };
-        const auto registry = mcp::code_tools(clock_, std::move(options));
+        session::WorkspaceRegistry workspaces(std::move(options));
+        const session::ProcessInfo process{"runner", 0, clock_.now(), &clock_};
+        session::Session workspace_session(workspaces, repo().string(), process);
+        const auto registry = mcp::code_tools(workspace_session, clock_);
         std::set<std::string> out;
         for (const auto& e : registry.entries()) {
             out.insert(e.spec.name);

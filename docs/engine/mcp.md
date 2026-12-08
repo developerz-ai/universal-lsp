@@ -163,11 +163,12 @@ Found N symbols across M files.
 - `Name` (path/file.ext:LINE) — N callers in `pathA`, `pathB` +K more; tests: `pathT`  #handle
 - `Other` (path/x.ext:LINE) — 0 callers; no tests found within 3 caller hops  #handle
 
-**Relationships**
+**Uses of `Name`** (N; M in tests)
 
-**calls:**
-- A → B
-- C → D (candidate 1 of 2)
+- path/caller.ext:LINE in `caller`: `<the site's line>`
+- tests: path/x_test.ext (lines 14, 15 +2)
+
+`Name` calls `B` path/b.ext:LINE, `C` path/c.ext:LINE
 
 **Source Code**
 
@@ -185,6 +186,16 @@ Found N symbols across M files.
 ````
 
 Callers exclude test files: those are the `tests:` segment, behind the `;`.
+
+Two shapes. **Focused** — a query term names a symbol exactly: the named symbols'
+uses (each site's line, as grep shows it) and callees replace the neighbours'
+bodies, and only the named symbols' source is shown (at most 3 per name; a body over
+60 lines shows its first 40 and its last, split by a gap); walked neighbours get a
+quarter of the source budget, and only when some term named nothing. **Otherwise** a
+`**Relationships**` section (`**calls:**` / `- A → B`, resolved edges only — candidate
+edges are guesses) and source chosen by score per character. Namespaces and modules
+span whole files: their source is never shown, and the ranking walk does not spread
+through them.
 
 ## CLI parity
 

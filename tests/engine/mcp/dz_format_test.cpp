@@ -138,7 +138,9 @@ protected:
 };
 
 TEST_F(EngineMcpDzFormatLive, ExploreParsesWithDzsRegexes) {
-    const auto r = call("explore", R"({"query":"parseConfig open_store greet"})");
+    // Store.get and open_store are named in one file: explore shows only named
+    // symbols' source, so this is what puts a gap between two runs.
+    const auto r = call("explore", R"({"query":"parseConfig open_store greet Store.get"})");
     ASSERT_FALSE(r.is_error) << r.text;
     const auto p = parse_explore(r.text);
 

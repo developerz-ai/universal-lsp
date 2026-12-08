@@ -87,7 +87,11 @@ files and rewrites only their edges.
   touching it is dropped from its owner's bookkeeping and owners in other files
   re-resolve: deletion never orphans.
 - **Imports (P1)**: TS/JS relative + index files + `.js`→`.ts`, tsconfig
-  `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main`; Python
+  `paths`/`baseUrl`/`extends`, workspace package.json `exports`/`main` (a target
+  in build output — `dist/`, `build/`, `lib/`, `out/`, `esm/`, `cjs/` — that the
+  checkout does not hold maps to the `src/` file it was built from), and
+  re-exports followed through barrels (`export * from`, `export { a } from`,
+  ≤ 8 deep; a barrel's own definition shadows what it re-exports); Python
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
@@ -107,7 +111,10 @@ files and rewrites only their edges.
   owner named by an `impl Foo` / Go receiver; an import namespace → its export
   table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →
   that class's member, provenance `heuristic`; a qualified path (`Mod::f`,
-  `M.add`) → the qualified-name table; a type name → static member. An untyped
+  `M.add`) → the qualified-name table, looked up from each enclosing class or
+  namespace outward as C++ does (`cache::f` inside `ulsp::cli` finds
+  `ulsp::cache::f`); a type name → static member. C++17 `namespace a::b {` is a
+  scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
 - **Incremental**: a resolution records every name it consulted. An upsert
   diffs (name, qualified name, kind) entries; only files that consulted a

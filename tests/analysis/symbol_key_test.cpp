@@ -1,6 +1,7 @@
 // ADR 0009: the symbol key has no range. Moving a definition keeps its key;
 // renaming, re-kinding or reordering overloads does not.
 #include "analysis/extract/symbol_key.hpp"
+#include "analysis/index/symbol_table.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -104,6 +105,32 @@ TEST(SymbolKey, KeysAreUniqueWithinEveryGoldenFixture) {
             }
         }
     }
+}
+
+TEST(SymbolKey, TheSymbolTableDerivesEveryKeyTheFactsDo) {
+    // Overloads share a qualified name and kind: the ordinal tells them apart.
+    const auto f = test::extract("cpp", "namespace a {\nint f(int);\nint f(double);\n"
+                                        "struct S { int f(); };\n}\nint g();\n");
+    index::SymbolTable table;
+    table.add_file("src/other.cpp", test::extract("cpp", "int f();\n"), "", {});
+    table.add_file("src/a.cpp", f, "", {});
+    const auto keys = extract::symbol_keys("src/a.cpp", f);
+    const auto rows = table.rows_of("src/a.cpp");
+    ASSERT_EQ(rows.size(), keys.size());
+    std::size_t i = 0;
+    for (const auto r : rows) {
+        EXPECT_EQ(table.key(r), keys[i]) << keys[i].canonical();
+        ++i;
+    }
+}
+
+TEST(SymbolKey, EveryDefinitionKindRoundTripsThroughItsNodeKind) {
+    for (const auto d : {DefKind::function, DefKind::method, DefKind::class_, DefKind::interface,
+                         DefKind::module, DefKind::type, DefKind::constant, DefKind::macro,
+                         DefKind::variable, DefKind::field, DefKind::section}) {
+        EXPECT_EQ(graph::def_kind(graph::node_kind(d)), d) << extract::to_string(d);
+    }
+    EXPECT_EQ(graph::def_kind(graph::NodeKind::file), std::nullopt);
 }
 
 } // namespace

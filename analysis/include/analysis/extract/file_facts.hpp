@@ -125,6 +125,9 @@ struct Imports {
     std::vector<std::uint32_t> first_bound;
     std::vector<std::uint32_t> bound_count;
     std::vector<StrRef> bound_names;
+    /// 1 when the statement re-exports what it names (`export * from`,
+    /// `export { a } from`): part of the file's export surface, not a binding.
+    std::vector<std::uint8_t> reexport;
 
     std::size_t size() const noexcept { return spec.size(); }
 };

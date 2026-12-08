@@ -231,4 +231,47 @@ TEST(Resolve, ChangingConfigReResolvesImports) {
     EXPECT_TRUE(has_edge(g, "src/a.ts -calls[resolved]-> src/lib/x.ts:x"));
 }
 
+TEST(Resolve, ReExportsAreFollowedAndTheirEditsReResolveImporters) {
+    CodeGraph g;
+    test::load(g, {{"src/x.ts", "export function x() {}\n"},
+                   {"src/index.ts", "export function other() {}\n"},
+                   {"src/a.ts", "import { x } from \"./index\";\nx();\n"}});
+    EXPECT_FALSE(has_edge(g, "src/a.ts -calls[resolved]-> src/x.ts:x"));
+    test::feed(g, "src/index.ts", "export * from \"./x\";\nexport function other() {}\n");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "src/a.ts -calls[resolved]-> src/x.ts:x"))
+        << "a barrel that starts re-exporting re-resolves its importers";
+    test::feed(g, "src/index.ts", "export { other } from \"./x\";\nexport function other() {}\n");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, "src/a.ts -calls[resolved]-> src/x.ts:x"))
+        << "`x` is no longer re-exported: never a stale edge";
+    expect_no_orphans(g);
+}
+
+TEST(Resolve, AReExportedFileThatAppearsLaterIsPickedUp) {
+    CodeGraph g;
+    test::load(g, {{"src/index.ts", "export * from \"./late\";\n"},
+                   {"src/a.ts", "import { late } from \"./index\";\nlate();\n"}});
+    EXPECT_FALSE(has_edge(g, "src/a.ts -calls[resolved]-> src/late.ts:late"));
+    test::feed(g, "src/late.ts", "export function late() {}\n");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "src/a.ts -calls[resolved]-> src/late.ts:late"));
+}
+
+TEST(Resolve, ReExportCyclesEndWithoutAnEdge) {
+    CodeGraph g;
+    test::load(g, {{"src/p.ts", "export * from \"./q\";\n"},
+                   {"src/q.ts", "export * from \"./p\";\n"},
+                   {"src/a.ts", "import { nope } from \"./p\";\nnope();\n"}});
+    EXPECT_GE(g.resolver().stats().parked, 1U);
+}
+
+TEST(Resolve, CppQualifiedCallsAreLookedUpFromTheEnclosingNamespaces) {
+    CodeGraph g;
+    test::load(g, {{"a.hpp", "namespace ulsp::cache {\nint dir();\n}\n"},
+                   {"b.cpp", "#include \"a.hpp\"\nnamespace ulsp::cli {\n"
+                             "int run() { return cache::dir(); }\n}\n"}});
+    EXPECT_TRUE(has_edge(g, "b.cpp:ulsp::cli::run -calls[resolved]-> a.hpp:ulsp::cache::dir"));
+}
+
 } // namespace

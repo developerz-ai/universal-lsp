@@ -1,3 +1,8 @@
+cache/overlay.cpp -imports[resolved]-> cache/overlay.hpp
+cli.cpp -imports[resolved]-> cache/overlay.hpp
+cli.cpp:app::cli::run -calls[name_unique]-> cache/overlay.hpp:app::core::text::width
+cli.cpp:app::cli::run -calls_candidate[heuristic of 2]-> cache/overlay.cpp:app::cache::base_dir
+cli.cpp:app::cli::run -calls_candidate[heuristic of 2]-> cache/overlay.hpp:app::cache::base_dir
 geo/circle.cpp -imports[resolved]-> geo/circle.hpp
 geo/circle.cpp:geo::Circle::area -calls[resolved]-> geo/circle.hpp:geo::Circle::scale
 geo/circle.hpp -imports[resolved]-> geo/shape.hpp

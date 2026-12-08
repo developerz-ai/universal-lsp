@@ -220,6 +220,7 @@ add_library(ulsp_index
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
     src/mcp/tools/explore.cpp
+    src/mcp/tools/explore_sites.cpp
     src/mcp/tools/impact.cpp
     src/mcp/tools/map.cpp
     src/mcp/tools/path.cpp

@@ -93,8 +93,9 @@ Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORK
 `ulsp hook pre-tool-use` is the Claude Code PreToolUse hook on Grep / Glob
 ([packaging/agents](../../packaging/agents/README.md)): it reads the hook event on
 stdin and, when the pattern's words name indexed definitions, prints them with the one
-`explore` call as non-blocking `additionalContext`. It answers from the last checkpoint
-without a disk walk, and fails open: nothing to say prints nothing; a problem (a
+`explore` call as non-blocking `additionalContext`. It answers from the last checkpoint's
+symbol table alone — the mapped VIEW columns, checksummed; never the facts, records or
+graph, and no disk walk (a few ms on a 24k-file repo) — and fails open: nothing to say prints nothing; a problem (a
 malformed or oversized event, an unusable index, a usage error) prints one stderr line;
 both **exit 0** — Claude Code reads exit 2 from a PreToolUse hook as "block
 the call", so this verb sits outside the exit-code table above.

@@ -65,6 +65,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     columns::put_column(out, i.first_bound);
     columns::put_column(out, i.bound_count);
     columns::put_column(out, i.bound_names);
+    columns::put_column(out, i.reexport);
 
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
@@ -140,6 +141,7 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, i.first_bound, imports, "imports.first_bound");
     read_column(in, i.bound_count, imports, "imports.bound_count");
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, i.reexport, imports, "imports.reexport");
 
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();

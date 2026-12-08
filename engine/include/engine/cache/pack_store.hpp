@@ -28,6 +28,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <initializer_list>
 #include <memory>
 #include <optional>
 #include <span>
@@ -154,6 +155,8 @@ public:
     static std::shared_ptr<const CheckpointFile> open(const std::filesystem::path& dir);
 
     void verify_packs() const;
+    /// verify_packs for these sections' chunks only.
+    void verify_sections(std::initializer_list<std::uint32_t> ids) const;
 
     /// Inline, or a packed section of exactly one chunk; nullopt when absent.
     std::optional<std::string_view> section(std::uint32_t id) const;
@@ -177,6 +180,7 @@ private:
 
     static std::shared_ptr<const CheckpointFile> open_once(const std::filesystem::path& dir);
     std::string_view bytes(const ChunkRef& c) const;
+    void verify(const PackedSection& s) const;
     const PackedSection* packed(std::uint32_t id) const;
 
     UlixFile index_;

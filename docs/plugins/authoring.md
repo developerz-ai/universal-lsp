@@ -97,16 +97,16 @@ extension (`x.d.ts` tries `.d.ts` before `.ts`), then the `#!` line, where sheba
 query text. Capture names follow the Zed/Helix conventions, so existing query files
 port as they are.
 
-| Kind          | Drives                                 | Key captures                                            |
-| ------------- | -------------------------------------- | ------------------------------------------------------- |
-| `tags`        | definitions, references, symbol search | `@definition.<kind>`, `@reference.<kind>`, `@name`      |
-| `locals`      | scopes in query form                   | `@local.scope`, `@local.definition`, `@local.reference` |
-| `highlights`  | semantic tokens                        | `@keyword`, `@function`, ...                            |
-| `folds`       | folding ranges                         | `@fold`                                                 |
-| `outline`     | document symbols                       | `@item`, `@name`, `@context`                            |
-| `injections`  | embedded languages                     | `@injection.content`, `@injection.language`             |
-| `textobjects` | function/class/parameter selections    | `@function.outer`, `@class.inner`, ...                  |
-| `facts`       | FileFacts beyond `tags`                | `@import`, `@test`, `@literal.<kind>`, `@qualifier`     |
+| Kind          | Drives                                 | Key captures                                                      |
+| ------------- | -------------------------------------- | ----------------------------------------------------------------- |
+| `tags`        | definitions, references, symbol search | `@definition.<kind>`, `@reference.<kind>`, `@name`                |
+| `locals`      | scopes in query form                   | `@local.scope`, `@local.definition`, `@local.reference`           |
+| `highlights`  | semantic tokens                        | `@keyword`, `@function`, ...                                      |
+| `folds`       | folding ranges                         | `@fold`                                                           |
+| `outline`     | document symbols                       | `@item`, `@name`, `@context`                                      |
+| `injections`  | embedded languages                     | `@injection.content`, `@injection.language`                       |
+| `textobjects` | function/class/parameter selections    | `@function.outer`, `@class.inner`, ...                            |
+| `facts`       | FileFacts beyond `tags`                | `@import`, `@test`, `@literal.<kind>`, `@qualifier`, `@name.path` |
 
 A query path must stay inside the plugin dir: no absolute path, no `..`. Official
 plugins have every query compiled against their grammar in `plugins_official_test`.

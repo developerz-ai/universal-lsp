@@ -112,7 +112,7 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
     repo: target.name,
     pin: target.pin,
     measure,
-    checks: evaluate(measure),
+    checks: evaluate(measure, target.name),
     picked: sample.picked.map((p) => `${p.name} ${p.handle} (${p.path}:${p.line})`),
   };
 }

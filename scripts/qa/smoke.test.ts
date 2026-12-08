@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 import {
   type CorpusRepo,
@@ -7,7 +9,17 @@ import {
   tarballUrl,
   validateManifest,
 } from './corpus-manifest.ts';
-import { answered, capList, evaluate, type SmokeMeasure, statusGaps } from './smoke-checks.ts';
+import {
+  answered,
+  BASELINES,
+  type BaselineRepo,
+  capList,
+  evaluate,
+  type SmokeMeasure,
+  statusGaps,
+} from './smoke-checks.ts';
+import type { SmokeReport } from './smoke.ts';
+import { REPO_ROOT } from './lib/paths.ts';
 
 const good = (): SmokeMeasure => ({
   census: { python: { files: 10, loc: 10_000, bytes: 400_000 } },
@@ -26,8 +38,43 @@ const good = (): SmokeMeasure => ({
   sampleProblems: [],
 });
 
-const verdicts = (m: SmokeMeasure) =>
-  Object.fromEntries(evaluate(m).map((c) => [c.name, c.verdict]));
+const verdicts = (m: SmokeMeasure, repo?: BaselineRepo) =>
+  Object.fromEntries(evaluate(m, repo).map((c) => [c.name, c.verdict]));
+
+/** The three checks that the spec's absolute macro budgets used to fail in CI. */
+const MACRO = ['full index', 'init peak RSS', 'on-disk index'] as const;
+
+const OLD_INDEX_FLOOR_MS = 1000;
+
+const macroVerdicts = (m: SmokeMeasure, repo?: BaselineRepo) => {
+  const all = verdicts(m, repo);
+  return Object.fromEntries(
+    Object.entries(all).filter(([name]) => MACRO.some((prefix) => name.startsWith(prefix))),
+  );
+};
+
+/**
+ * A real smoke report from `bin/qa smoke <repo>`, written to tmp/qa/<date>/
+ * (gitignored). Unlike a hand-built fixture this tracks the measurements the
+ * baseline pins come from, so a stale pin cannot stay green while the corpus smoke
+ * fails. CI runs the smoke in the workflow before this test.
+ */
+const releaseMeasure = async (repo: BaselineRepo): Promise<SmokeMeasure> => {
+  const dir = join(REPO_ROOT, 'tmp/qa');
+  if (!existsSync(dir)) throw new Error(`no smoke report for ${repo} under ${dir}`);
+  const dates = readdirSync(dir, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
+    .reverse();
+  for (const date of dates) {
+    const path = join(dir, date, `smoke-${repo}.json`);
+    if (existsSync(path)) {
+      return (JSON.parse(await Bun.file(path).text()) as SmokeReport).measure;
+    }
+  }
+  throw new Error(`no smoke report for ${repo} under ${dir}`);
+};
 
 describe('smoke checks', () => {
   it('passes a healthy run', () => {
@@ -162,6 +209,51 @@ describe('the pinned manifest', () => {
     expect(validateManifest(m)).toEqual([]);
     expect(m.repos.filter((r) => r.nightly).length).toBeGreaterThanOrEqual(2);
   });
+});
+
+describe('nightly release-smoke measurements', () => {
+  for (const repo of ['fastapi', 'ripgrep'] as const) {
+    it(`passes ${repo}'s five nightly checks against its baseline`, async () => {
+      const v = macroVerdicts(await releaseMeasure(repo), repo);
+      expect(Object.keys(v)).toHaveLength(3);
+      expect(Object.values(v)).toEqual(['pass', 'pass', 'pass']);
+    });
+
+    it(`pins ${repo}'s nightly measurements as failures under the old spec budgets`, async () => {
+      const m = await releaseMeasure(repo);
+      const v = macroVerdicts(m);
+      expect(Object.keys(v)).toHaveLength(3);
+      // RSS 64 MiB and index 0.5× source are absolute and fail for both repos;
+      // the 8 s/MLOC index floor only fails for the slower corpus copy.
+      const names = Object.keys(v);
+      expect(names[0]).toMatch(/^full index ≤ \d+ ms \(8 s\/MLOC\)$/);
+      expect(names[1]).toMatch(/^init peak RSS ≤ \d+ MiB$/);
+      expect(names[2]).toBe('on-disk index ≤ 0.5× source');
+      const sourceBytes = Object.values(m.census).reduce((s, c) => s + c.bytes, 0);
+      const bytes = m.init.data?.checkpoint_bytes;
+      expect(typeof bytes).toBe('number');
+      expect(Object.values(v)).toEqual([
+        m.init.ms > OLD_INDEX_FLOOR_MS ? 'fail' : 'pass',
+        m.init.rssKib === null || m.init.rssKib / 1024 > 64 ? 'fail' : 'pass',
+        typeof bytes !== 'number' || bytes > 0.5 * sourceBytes ? 'fail' : 'pass',
+      ]);
+    });
+
+    it(`fails ${repo}'s gated checks past baseline * (1 + tolerance)`, () => {
+      const pin = BASELINES[repo];
+      const m = good();
+      m.init.ms = pin.indexMs * (1 + pin.tolerance + 0.01);
+      m.init.rssKib = pin.rssMib * (1 + pin.tolerance + 0.01) * 1024;
+      m.init.data = {
+        ...(m.init.data as Record<string, unknown>),
+        checkpoint_bytes: m.census[Object.keys(m.census)[0] ?? ''].bytes * pin.indexToSource *
+          (1 + pin.tolerance + 0.01),
+      };
+      const v = macroVerdicts(m, repo);
+      expect(Object.keys(v)).toHaveLength(3);
+      expect(Object.values(v)).toEqual(['fail', 'fail', 'fail']);
+    });
+  }
 });
 
 describe('capList', () => {

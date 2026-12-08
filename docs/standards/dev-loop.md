@@ -41,8 +41,10 @@ over its budget is a bug to fix, not a cost to absorb.
 | Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
 | A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main        |
 
-Nothing measures these automatically yet — time the command (`time bin/check
---changed`) when a loop feels slow, and treat a miss as a defect.
+`bin/dev doctor --timings` runs the first three loops and judges each against
+the number in this table (it reads the table, so edit budgets here). The rest are
+timed where they run: `time heavy bin/check`, the CI run page, and the daily
+`CI minutes` job summary. A miss is a defect.
 
 ## What makes a build fast here
 
@@ -99,16 +101,16 @@ has a guard in `scripts/`.
 
 ## Presets
 
-| Preset     | For                                                        | Run it with                                             |
-| ---------- | ---------------------------------------------------------- | ------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                  |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite` |
-| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                          |
-| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                  |
-| `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`                 | `bin/dev build fuzz` (no fuzz targets yet)              |
-| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                           |
-| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                         |
-| `release`  | what ships                                                 | `bin/dev build release`                                 |
+| Preset     | For                                                        | Run it with                                                                                        |
+| ---------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                                                             |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                            |
+| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                                                                     |
+| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                                                             |
+| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan            | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_extract`, `fuzz_types`) |
+| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                                                                      |
+| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                                                                    |
+| `release`  | what ships                                                 | `bin/dev build release`                                                                            |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`

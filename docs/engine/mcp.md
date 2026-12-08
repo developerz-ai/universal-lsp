@@ -150,7 +150,7 @@ answer the model never saw is a hole in its context.
 ## `explore` layout (a public contract, ADR 0012)
 
 dz parses it with `developerz.ai packages/review/src/related-context.ts:373-460` and
-`packages/agent/src/repo-qa.ts:54`. Those regexes run over our output in
+developerz.ai `packages/agent/src/repo-qa.ts:54`. Those regexes run over our output in
 `tests/engine/mcp/dz_format_test.cpp`; `tests/engine/mcp/fixtures/explore/*.txt` pin
 the whole text.
 

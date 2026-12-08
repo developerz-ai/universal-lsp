@@ -138,11 +138,10 @@ Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 `_expected.edges` lists its edges (minus `contains`) with provenance, and
 regenerates with `bin/dev golden`.
 
-Not done yet, by plan: the P2 partial-path resolver (stack-graphs style) and
-the SCIP ground-truth accuracy harness (precision/recall per language against
-scip-typescript / scip-python / rust-analyzer output for pinned repos). Until
-that harness exists, the goldens are the precision evidence and no
-precision/recall number is claimed.
+Precision/recall against real indexers: `bin/qa scip <repo>`
+([qa.md](../engine/qa.md#ground-truth-bin-qa-scip)); the goldens are the unit-level
+evidence. When you build the P2 partial-path resolver (stack-graphs style), land
+it behind the same goldens and the SCIP baseline.
 
 ## Search and ranking (slice 11)
 
@@ -178,8 +177,9 @@ Labelled queries: `tests/analysis/fixtures/search/queries.tsv` over
 questions), top-3 hit rate ≥ 0.9 gated in `analysis_search_quality_test`.
 Latency: `analysis_search_bench` (not a ctest; run from `build/release`).
 
-Not done yet: `text_scan` (literal grep over mapped files, hits → enclosing
-symbols) and prefix-array front-coding, which only pays past ~32 MB of names.
+When you add `text_scan` (literal grep over mapped files, hits → enclosing
+symbols), follow the search bench above. Prefix-array front-coding only pays past
+~32 MB of names.
 
 ## What it owns
 

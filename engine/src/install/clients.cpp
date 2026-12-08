@@ -57,7 +57,32 @@ fs::path app_config(const Environment& env, std::string_view windows_name,
     return env.config / xdg_name;
 }
 
+/// POSIX shell quoting, only when needed: Claude Code runs the hook through a shell.
+std::string shell_word(std::string_view word) {
+    constexpr std::string_view safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+                                      "0123456789/._-@+:=,";
+    if (!word.empty() && word.find_first_not_of(safe) == std::string_view::npos) {
+        return std::string(word);
+    }
+    std::string out = "'";
+    for (const char c : word) {
+        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
+    }
+    return out + "'";
+}
+
 } // namespace
+
+std::string hook_command(const LaunchCommand& launch) {
+    std::string out = shell_word(launch.command);
+    for (const std::string& arg : launch.args) {
+        if (arg == "serve") {
+            break;
+        }
+        out += " " + shell_word(arg);
+    }
+    return out + " hook pre-tool-use";
+}
 
 std::vector<std::string_view> client_names() {
     return {kClients.begin(), kClients.end()};
@@ -68,8 +93,14 @@ std::string_view instructions() {
 }
 
 core::Result<ClientPlan> plan_client(std::string_view client, const Environment& env,
-                                     const LaunchCommand& launch) {
+                                     const LaunchCommand& launch, bool hooks) {
     ClientPlan plan{std::string(client), {}, {}};
+    if (hooks && client != "claude") {
+        return core::fail(core::ConfigError("ulsp install",
+                                            "--hooks is for Claude Code only, not '" +
+                                                std::string(client) + "'",
+                                            "drop --hooks, or use --client claude"));
+    }
     const Field command{"command", launch.command};
     const Field args{"args", launch.args};
     if (client == "claude") {
@@ -79,6 +110,16 @@ core::Result<ClientPlan> plan_client(std::string_view client, const Environment&
                                        {{"type", std::string("stdio")}, command, args}));
         plan.edits.push_back(instructions_edit(env.home / ".claude" / "CLAUDE.md", client));
         plan.next_steps = "restart Claude Code; `claude mcp list` should show ulsp";
+        if (hooks) {
+            // Fail-open: the hook never blocks a Grep/Glob; the timeout (s) is a backstop.
+            const std::string entry =
+                "[{\"matcher\": \"Grep|Glob\", \"hooks\": [{\"type\": \"command\", "
+                "\"command\": " +
+                json_quote(hook_command(launch)) + ", \"timeout\": 2}]}]";
+            plan.edits.push_back({env.home / ".claude" / "settings.json",
+                                  JsonEdit{{"hooks"}, "PreToolUse", RawJson{entry}}});
+            plan.next_steps += "; the Grep/Glob hook runs from the next session (`/hooks` lists it)";
+        }
     } else if (client == "codex") {
         std::string body = "[mcp_servers.ulsp]\ncommand = " + toml_string(launch.command) +
                            "\nargs = " + toml_array(launch.args) + "\n";

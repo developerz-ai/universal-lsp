@@ -37,11 +37,13 @@ struct LaunchCommand {
     std::vector<std::string> args;
 };
 
-/// Add `name: value` to the JSON object at `path`.
+/// Add `name: value` to the JSON object at `path`. A RawJson value is removed
+/// on uninstall only while it is still byte for byte what install wrote: it
+/// is a list the user may have added their own entries to.
 struct JsonEdit {
     std::vector<std::string> path;
     std::string name;
-    FlatObject value;
+    std::variant<FlatObject, RawJson> value;
 };
 
 /// Append a marked block.
@@ -69,8 +71,15 @@ struct ClientPlan {
 std::vector<std::string_view> client_names();
 
 /// The plan for `client`; an unknown name is a `ConfigError` listing the known ones.
+/// `hooks` (Claude Code only, else a `ConfigError`): also the fail-open
+/// PreToolUse hook on Grep/Glob in `~/.claude/settings.json`
+/// (packaging/agents/claude-code/hooks.json).
 core::Result<ClientPlan> plan_client(std::string_view client, const Environment& env,
-                                     const LaunchCommand& launch);
+                                     const LaunchCommand& launch, bool hooks = false);
+
+/// The shell command Claude Code runs for the hook: the launch command's
+/// program and leading arguments (npx's), then `hook pre-tool-use`.
+std::string hook_command(const LaunchCommand& launch);
 
 /// The short "when to use ulsp" text written to instruction files.
 std::string_view instructions();

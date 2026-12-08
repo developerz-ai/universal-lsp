@@ -149,6 +149,7 @@ add_library(ulsp_install
     src/install/diff.cpp
     src/install/installer.cpp
     src/install/json_edit.cpp
+    src/install/json_scan.cpp
     src/install/text_block.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install

@@ -141,7 +141,17 @@ std::vector<fs::path> missing_dirs(const fs::path& file) {
 
 core::Result<std::string> apply_edit(const FileEdit& edit, std::string_view text) {
     if (const auto* json = std::get_if<JsonEdit>(&edit.edit)) {
-        return insert_member(text, json->path, json->name, json->value);
+        if (const auto* raw = std::get_if<RawJson>(&json->value)) {
+            core::Result<bool> taken = has_member(text, json->path, json->name);
+            if (taken && taken.value()) {
+                return core::fail(core::ConfigError(
+                    "install", "hooks." + json->name + " already lists hooks of your own",
+                    "add the entry of packaging/agents/claude-code/hooks.json to that list by "
+                    "hand (ulsp never rewrites a list it did not create)"));
+            }
+            return insert_member(text, json->path, json->name, *raw);
+        }
+        return insert_member(text, json->path, json->name, std::get<FlatObject>(json->value));
     }
     const auto& block = std::get<BlockEdit>(edit.edit);
     if (!block.conflict.empty() && !has_block(text, block.markers) &&
@@ -153,10 +163,24 @@ core::Result<std::string> apply_edit(const FileEdit& edit, std::string_view text
     return append_block(text, block.markers, block.body);
 }
 
+/// A RawJson member still present but no longer what install wrote.
+bool kept_raw(const FileEdit& edit, std::string_view text) {
+    const auto* json = std::get_if<JsonEdit>(&edit.edit);
+    const auto* raw = json == nullptr ? nullptr : std::get_if<RawJson>(&json->value);
+    if (raw == nullptr) {
+        return false;
+    }
+    core::Result<std::optional<std::string>> now = member_value(text, json->path, json->name);
+    return now && now.value() && *now.value() != raw->text;
+}
+
 /// Removes only the ulsp entry, for a file that changed after install.
 core::Result<std::string> unapply_edit(const FileEdit& edit, std::string_view text,
                                        bool created_container) {
     if (const auto* json = std::get_if<JsonEdit>(&edit.edit)) {
+        if (kept_raw(edit, text)) {
+            return std::string(text); // the user's list now: left alone, reported
+        }
         core::Result<std::string> out = remove_member(text, json->path, json->name);
         if (!out || !created_container || json->path.empty()) {
             return out;
@@ -203,7 +227,9 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         const std::optional<std::string> before = read_file(edit.file);
         core::Result<std::string> after = apply_edit(edit, before.value_or(""));
         if (!after) {
-            return core::fail(io_error(edit.file, after.error().problem()));
+            // The edit's own fix names what to do; the file names where.
+            return core::fail(core::ConfigError(
+                "install", edit.file.string() + ": " + after.error().problem(), after.error().fix()));
         }
         core::Result<bool> had_container = container_exists(edit, before.value_or(""));
         if (!had_container) {
@@ -288,6 +314,11 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
                 return core::fail(io_error(entry.file, stripped.error().problem()));
             }
             target = std::move(stripped).value();
+            if (kept_raw(*edit, *current)) {
+                done += entry.file.string() + ": hooks.PreToolUse changed since install; left " +
+                        "unchanged: remove the ulsp hook from it by hand\n";
+                continue;
+            }
             if (recorded) {
                 done +=
                     entry.file.string() + " changed since install: removed only the ulsp entry\n";

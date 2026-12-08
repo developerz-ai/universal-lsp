@@ -191,6 +191,53 @@ TEST_F(InstallTest, AnEntryTheUserWroteIsNeverOverwritten) {
     EXPECT_EQ(slurp(env_.codex_home / "config.toml"), "[mcp_servers.ulsp]\ncommand = \"mine\"\n");
 }
 
+TEST_F(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
+    spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
+    const auto before = snapshot(env_.home);
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    const std::string settings = slurp(env_.home / ".claude" / "settings.json");
+    EXPECT_NE(settings.find("\"PreToolUse\": [{\"matcher\": \"Grep|Glob\""), std::string::npos)
+        << settings;
+    EXPECT_NE(settings.find("\"command\": \"/opt/ulsp/bin/ulsp hook pre-tool-use\""),
+              std::string::npos)
+        << settings;
+    EXPECT_NE(settings.find("\"model\": \"opus\""), std::string::npos);
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(snapshot(env_.home), before);
+
+    // Changed since install: only the hook goes; a hook list the user edited stays.
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    std::string edited = slurp(env_.home / ".claude" / "settings.json");
+    edited.replace(edited.find("\"opus\""), 6, "\"sonnet\"");
+    spit(env_.home / ".claude" / "settings.json", edited);
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), "{\n  \"model\": \"sonnet\"\n}\n");
+
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    edited = slurp(env_.home / ".claude" / "settings.json");
+    edited.replace(edited.find("\"timeout\": 2"), 12, "\"timeout\": 9");
+    spit(env_.home / ".claude" / "settings.json", edited);
+    const auto kept = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(kept);
+    EXPECT_NE(kept.value().find("hooks.PreToolUse changed since install"), std::string::npos)
+        << kept.value();
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), edited);
+}
+
+TEST_F(InstallTest, HooksRefuseAnExistingPreToolUseList) {
+    const std::string mine = "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\"}]}}";
+    spit(env_.home / ".claude" / "settings.json", mine);
+    const auto done = ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                                    records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("packaging/agents/claude-code/hooks.json"),
+              std::string::npos)
+        << done.error().what();
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), mine);
+    EXPECT_FALSE(plan_client("codex", env_, launch_, true)) << "hooks are Claude Code's";
+}
+
 TEST(EngineInstallClients, PlatformPathsAndUnknownClients) {
     Environment mac;
     mac.platform = Platform::macos;
@@ -215,6 +262,9 @@ TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
     EXPECT_EQ(npm.command, "npx");
     EXPECT_EQ(npm.args.front(), "-y");
     EXPECT_EQ(npm.args[1], "@developerz.ai/ulsp");
+    EXPECT_EQ(ulsp::install::hook_command(npm), "npx -y @developerz.ai/ulsp hook pre-tool-use");
+    EXPECT_EQ(ulsp::install::hook_command({"/Apps/My Tools/it's/ulsp", {"serve"}}),
+              "'/Apps/My Tools/it'\\''s/ulsp' hook pre-tool-use");
     const auto direct = ulsp::install::launch_command("/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.command, "/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));
@@ -229,6 +279,8 @@ TEST(EngineInstallCommand, ParsesFlags) {
     EXPECT_TRUE(parsed.value().dry_run);
     const std::array<std::string_view, 1> bare{"install"};
     EXPECT_FALSE(ulsp::install::parse_install_command(bare));
+    const std::array<std::string_view, 4> hooks{"install", "--client", "claude", "--hooks"};
+    EXPECT_TRUE(ulsp::install::parse_install_command(hooks).value().hooks);
     const std::array<std::string_view, 2> unknown{"install", "--force"};
     EXPECT_FALSE(ulsp::install::parse_install_command(unknown));
 }

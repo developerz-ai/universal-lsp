@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'bun:test';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { inspectBranches, judgeBranch, pruneBranches } from './branches.ts';
+import { run } from './cmd.ts';
+
+describe('judgeBranch', () => {
+  const branch = { name: 'feat/x', head: 'abc1234def', upstreamGone: false, checkedOut: false };
+  const none = { merged: false, mergedPr: null };
+
+  it('a live branch, main, and a checked-out branch are never stale', () => {
+    expect(judgeBranch(branch, none)).toEqual({ stale: false });
+    expect(judgeBranch({ ...branch, name: 'main' }, { ...none, merged: true })).toEqual({
+      stale: false,
+    });
+    expect(judgeBranch({ ...branch, checkedOut: true }, { ...none, merged: true })).toEqual({
+      stale: false,
+    });
+  });
+
+  it('merged into main, or exactly a merged PR head: stale and deletable', () => {
+    expect(judgeBranch(branch, { ...none, merged: true })).toEqual({
+      stale: true,
+      removable: true,
+      why: 'feat/x is merged into origin/main',
+    });
+    expect(judgeBranch(branch, { ...none, mergedPr: 9 })).toEqual({
+      stale: true,
+      removable: true,
+      why: 'feat/x merged as PR #9',
+    });
+  });
+
+  it('upstream gone with unmerged commits: reported with the command, never deleted', () => {
+    const v = judgeBranch({ ...branch, upstreamGone: true }, none);
+    expect(v).toMatchObject({ stale: true, removable: false });
+    expect(v.stale && !v.removable && v.blocker).toContain('git branch -D feat/x');
+  });
+});
+
+describe('inspectBranches + pruneBranches, against a real repository', () => {
+  it('deletes merged and PR-merged branches, keeps live, checked-out and moved-on ones', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branches-')));
+    const git = async (...args: string[]) => {
+      const res = await run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        root,
+      );
+      if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
+      return res.stdout.trim();
+    };
+    try {
+      await git('init', '--quiet', '--initial-branch=main');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'base');
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      await git('branch', 'merged');
+      for (const name of ['squashed', 'moved-on', 'live']) {
+        await git('checkout', '--quiet', '-b', name, 'main');
+        await git('commit', '--quiet', '--allow-empty', '-m', name);
+      }
+      const prs = [
+        { number: 3, headRefName: 'squashed', headRefOid: await git('rev-parse', 'squashed') },
+        { number: 4, headRefName: 'moved-on', headRefOid: await git('rev-parse', 'moved-on') },
+      ];
+      await git('checkout', '--quiet', 'moved-on');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'after the merge');
+      await git('checkout', '--quiet', 'live'); // checked out: never touched
+
+      const judged = await inspectBranches(root, prs);
+      expect(judged.map((j) => [j.branch.name, j.verdict.stale]).sort()).toEqual([
+        ['live', false],
+        ['main', false],
+        ['merged', true],
+        ['moved-on', false],
+        ['squashed', true],
+      ]);
+      const pruned = await pruneBranches(root, judged, prs);
+      expect(pruned.map((p) => [p.name, p.removed]).sort()).toEqual([
+        ['merged', true],
+        ['squashed', true],
+      ]);
+      expect((await git('branch', '--format=%(refname:short)')).split('\n').sort()).toEqual([
+        'live',
+        'main',
+        'moved-on',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});

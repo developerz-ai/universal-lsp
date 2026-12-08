@@ -33,7 +33,7 @@ export const GATE_STEPS: GateStep[] = [
   {
     id: 'ts-lint',
     label: 'biome (scripts/)',
-    argv: ['bunx', 'biome', 'check', '.'],
+    argv: ['bunx', '--no-install', 'biome', 'check', '.'],
     scope: 'always',
   },
   {

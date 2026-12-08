@@ -12,9 +12,12 @@
  * It stays a worktree, at its new path, until the person who knows what is in
  * it removes it.
  *
- * Only a clean worktree whose every commit is already in `origin/main` goes. A
- * squash-merged branch is stale (its upstream is gone) but its commits are not
- * ancestors of main, so it is reported with the command to run and left alone.
+ * Only a clean worktree whose work is already on `origin/main` goes: every
+ * commit an ancestor of it, or — this repo squash-merges, so that is the usual
+ * case — HEAD is exactly the head commit of a merged pull request
+ * (`mergedPrs`, from `gh`). A commit made after the merge exists nowhere else,
+ * so a HEAD that moved on keeps its worktree. A stale branch with neither is
+ * reported with the command to run and left alone.
  */
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
@@ -59,6 +62,8 @@ export interface WorktreeFacts {
   merged: boolean;
   /** The branch tracks a remote branch that no longer exists. */
   upstreamGone: boolean;
+  /** The merged pull request whose head commit is exactly this HEAD, if any. */
+  mergedPr: number | null;
   /**
    * Why the tree cannot be called clean — modified or untracked files (ignored
    * ones do not count), or a status scan that failed; `null` when it is clean.
@@ -77,14 +82,18 @@ export type Verdict =
  */
 export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   if (facts.current || wt.locked !== null) return { stale: false };
-  if (!facts.merged && !facts.upstreamGone) return { stale: false };
+  if (!facts.merged && !facts.upstreamGone && facts.mergedPr === null) return { stale: false };
 
   const name = wt.branch ?? `detached ${wt.head.slice(0, 7)}`;
-  const why = facts.merged ? `${name} is merged into origin/main` : `upstream of ${name} is gone`;
+  const why = facts.merged
+    ? `${name} is merged into origin/main`
+    : facts.mergedPr !== null
+      ? `${name} merged as PR #${facts.mergedPr}`
+      : `upstream of ${name} is gone`;
   if (facts.unclean !== null) {
     return { stale: true, why, removable: false, blocker: facts.unclean };
   }
-  if (!facts.merged) {
+  if (!facts.merged && facts.mergedPr === null) {
     return {
       stale: true,
       why,
@@ -104,8 +113,23 @@ export interface Judged {
   quarantine: string;
 }
 
+/** A merged pull request, as `gh pr list --state merged --json number,headRefName,headRefOid`. */
+export interface MergedPr {
+  number: number;
+  headRefName: string;
+  headRefOid: string;
+}
+
+/** The merged PR whose head is exactly `head` on `branch`; `null` when none. */
+export function mergedPrOf(branch: string | null, head: string, prs: MergedPr[]): number | null {
+  return prs.find((pr) => pr.headRefName === branch && pr.headRefOid === head)?.number ?? null;
+}
+
 /** Every worktree under `<main checkout>/.claude/worktrees/`, judged. */
-export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
+export async function inspectWorktrees(
+  repoRoot: string,
+  mergedPrs: MergedPr[] = [],
+): Promise<Judged[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   // The first entry is the main checkout, wherever this process runs from.
   const all = parseWorktrees((await git('worktree', 'list', '--porcelain')).stdout);
@@ -123,6 +147,7 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
       current: worktree.path === here,
       merged: (await git('merge-base', '--is-ancestor', worktree.head, 'origin/main')).code === 0,
       upstreamGone: track.includes('gone'),
+      mergedPr: mergedPrOf(worktree.branch, worktree.head, mergedPrs),
       unclean: null,
     };
     // The status scan walks the whole checkout: only a worktree that would
@@ -164,14 +189,18 @@ export interface Removal {
  * Time passes between the report and the fix, and a worktree that was locked,
  * committed to or edited since then is no longer the one that was judged.
  */
-export async function removeStale(repoRoot: string, judged: Judged[]): Promise<Removal[]> {
+export async function removeStale(
+  repoRoot: string,
+  judged: Judged[],
+  mergedPrs: MergedPr[] = [],
+): Promise<Removal[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   const removals: Removal[] = [];
   for (const { worktree, verdict: reported, quarantine } of judged) {
     if (!reported.stale) continue;
     const kept = (note: string, failed: boolean) =>
       removals.push({ path: worktree.path, removed: false, note, failed });
-    const verdict = (await inspectWorktrees(repoRoot)).find(
+    const verdict = (await inspectWorktrees(repoRoot, mergedPrs)).find(
       (j) => j.worktree.path === worktree.path,
     )?.verdict;
     if (!verdict?.stale) {

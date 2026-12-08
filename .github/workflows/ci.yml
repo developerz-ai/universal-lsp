@@ -117,7 +117,7 @@ jobs:
           CLANG_FORMAT: clang-format-18
         run: bun run scripts/format.ts --check
       - name: TypeScript lint + format
-        run: bunx biome check .
+        run: bunx --no-install biome check .
       - name: Repo guards
         run: bun run scripts/lint/index.ts
       # A pinned release, verified by checksum. The download script on the

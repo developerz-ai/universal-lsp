@@ -18,7 +18,7 @@ namespace ulsp::daemon {
 /// Serves stdin/stdout through the daemon until it ends the session; the exit code.
 int run_shim(rpc::Protocol protocol, const std::filesystem::path& cwd);
 
-/// `ulsp daemon status|stop`: sends `command`, prints the answer. 1 when no daemon runs.
+/// `ulsp daemon status|stats|stop`: sends `command`, prints the answer. 1 when no daemon runs.
 int run_control(std::string_view command, std::ostream& out);
 
 } // namespace ulsp::daemon

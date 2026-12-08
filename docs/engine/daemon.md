@@ -40,11 +40,13 @@ ordinary server start.
 | Lifecycle       | Behaviour                                                                                                   |
 | --------------- | ----------------------------------------------------------------------------------------------------------- |
 | SIGTERM, `stop` | Stop listening, answer what is in flight, close every session, checkpoint, exit 0.                          |
-| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min): drain and exit.     |
+| idle            | No session and every workspace evicted for `ULSP_DAEMON_IDLE_EXIT_MS` (default 30 min, `0` never): exit 0.  |
 | kill -9         | Nothing to clean: the next shim respawns; the cache's atomic checkpoint is the only state.                  |
 | logs            | `<cache base>/daemon.log`, size-capped and rotated (`core/log.hpp`). No file outside cache and runtime dir. |
 
-`ulsp daemon status` prints every workspace; `ulsp daemon stop` drains.
+`ulsp daemon status` prints every workspace; `ulsp daemon stats` the footprint (threads,
+anon/mapped RSS, context switches, loaded workspaces, `at_rest`); `ulsp daemon stop`
+drains.
 
 ## Workspaces: lazy, independent, budgeted
 
@@ -52,7 +54,8 @@ ordinary server start.
   the client's cwd), LSP `workspaceFolders` on the first request. No `init` needed.
   The realpath is the key; sessions on one root share one workspace.
 - **One host per workspace**: its own thread, its own background pool (threads at
-  background priority), its own index. No lock is shared between workspaces; the
+  background priority), its own index — all three only while loaded: a cold or evicted
+  host has no thread. No lock is shared between workspaces; the
   registry's mutex guards its map only.
 - **Demand indexing.** A request integrates the files it needs first: named paths,
   files whose name or content holds a query token, then their imports two hops deep.
@@ -91,3 +94,93 @@ Workspaces stay separate graphs. A workspace publishes the package its root mani
 names (`package.json`, `go.mod`, `Cargo.toml`, `pyproject.toml`); an import of that
 package from another workspace is a moniker `<package>#<name>`. `search` and `symbol`
 take `federated: true` to ask every loaded workspace and to list cross-workspace uses.
+
+## Resource footprint
+
+A daemon nobody uses must cost close to nothing. **At rest** — no session, every
+workspace evicted — the process is the I/O thread blocked in `epoll_wait` and nothing
+else:
+
+- **Threads are lazy.** The interactive pool exists while a session is connected and is
+  joined with the last one. A workspace's host thread, background pool, file watch and
+  mapped cache exist only while it is loaded; a cold or evicted host has no thread.
+- **No polling.** The 1 s maintenance timer (grace eviction, budget) runs only while
+  something is connected or loaded. At rest exactly one timer may be armed: the
+  idle-exit deadline.
+- **Memory goes back.** Going at rest calls `mi_collect(true)` (mimalloc, the release
+  allocator) and `malloc_trim(0)` (glibc).
+- **Background work yields.** Background pool threads run at nice +10 relative to the
+  daemon (capped at 19) and I/O best-effort level 7, on any init system. Not
+  `SCHED_IDLE` and not the idle I/O class: demand indexing for a waiting request runs on
+  that pool, and under a build on every core those classes would starve it.
+
+`ulsp daemon stats` prints the live numbers. `engine_daemon_idle_test` holds the
+budget: freshly started and after eviction, 1 thread, ≤ 1 context switch and 0 CPU
+ticks over 10 s, no inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
+
+Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
+
+| State                                            | Threads | Anon RSS  | Mapped RSS | Wake-ups / 10 s | CPU |
+| ------------------------------------------------ | ------- | --------- | ---------- | --------------- | --- |
+| Before this change: fresh, no session            | 18      | 4.5 MiB   | 6.7 MiB    | 20              | 0   |
+| Fresh, no session                                | 1       | 2.4 MiB   | 7.3 MiB    | 0               | 0   |
+| Warm: one small repo (2 files), no session       | 18      | 25.8 MiB  | 11.5 MiB   | 112             | ~0  |
+| Warm: developerz.ai (22,615 files), cold-indexed | 18      | 1,672 MiB | 22.0 MiB   | 112             | 0   |
+| Warm: developerz.ai, reloaded from its cache     | 18      | 644 MiB   | —          | —               | —   |
+| At rest after the small repos (idle test)        | 1       | 4.8 MiB   | 12.8 MiB   | 0               | 0   |
+| At rest after developerz.ai reloaded from cache  | 1       | 3.6 MiB   | —          | 0               | 0   |
+| At rest after developerz.ai **cold-indexed**     | 1       | 15.2 MiB  | 22.0 MiB   | 0               | 0   |
+
+Warm wake-ups are the host thread's 100 ms watcher pump plus the 1 s maintenance tick:
+the cost of being loaded, not of being idle.
+
+**Known gap: compiled queries.** A cold index leaves every parsed language's compiled
+tree-sitter queries in the process-wide `LanguageRegistry::builtin()` (analysis/),
+allocated on whichever worker parsed first, so they also pin that worker's heap pages
+after it exits: ~8.5 MiB with 4 workers, ~17 MiB with 16, for a repo touching all
+fourteen grammars. A reload from the cache parses nothing and leaves nothing. The fix is
+a droppable query cache in analysis/; until then the idle test pins the polyglot case
+at ≤ 12 MiB (4 workers), and its bound becomes 8 MiB when the fix lands.
+
+## Running as a service
+
+Three ways to run the daemon; the shim works with all of them unchanged — it connects,
+and spawns only when nothing listens.
+
+| Mode            | How                                                                      | Who starts it         | Who stops it                        |
+| --------------- | ------------------------------------------------------------------------ | --------------------- | ----------------------------------- |
+| Plain (default) | Nothing to install.                                                      | The first shim spawns | Idle exit; `ulsp daemon stop`       |
+| systemd (Linux) | `ulsp service install`, then `systemctl --user enable --now ulsp.socket` | systemd, on a connect | Idle exit; systemd keeps the socket |
+| launchd (macOS) | `ulsp service install`, then `launchctl bootstrap gui/$UID <plist>`      | launchd, on a connect | Idle exit; launchd keeps the socket |
+
+`ulsp service install|uninstall|status [--dry-run] [--memory-high <size>]` writes the
+units from [`packaging/`](../../packaging/) filled in for the running binary
+(`ExecStart`, memory limits) into `$XDG_CONFIG_HOME/systemd/user/` or
+`~/Library/LaunchAgents/`. It prints the `systemctl`/`launchctl` command and never runs
+it: the product starts no other process ([ADR 0003](../architecture/decisions/0003-no-external-language-servers.md)).
+`uninstall` refuses while `ulsp.socket` is enabled and leaves the directory as it found
+it; `status` says what is installed, enabled, and whether a socket exists.
+
+**Socket activation.** `ulsp.socket` listens at `%t/ulsp/%U.sock` — exactly
+`$XDG_RUNTIME_DIR/ulsp/<uid>.sock`, where the shim connects — mode 0600. The first
+connect starts `ulsp.service` with the socket on fd 3 (`$LISTEN_FDS`/`$LISTEN_PID`,
+read natively, no libsystemd). The daemon checks it is a listening local socket bound at
+that path (else exit 2: a unit listening elsewhere is a daemon nobody reaches), never
+unlinks it, sends `READY=1` and `STOPPING=1` as datagrams to `$NOTIFY_SOCKET`
+(`Type=notify`), and exits 0 when idle — systemd keeps listening and starts it again on
+the next connect. On macOS the plist's `Listeners` socket arrives through
+`launch_activate_socket` (compiled on `__APPLE__` only; untested in CI).
+
+**The unit's limits.** `Nice=10`, `CPUWeight=20`, `IOWeight=20`, I/O best-effort 7
+(not idle, as above), `MemoryHigh` (default 4G, `--memory-high`), `MemoryMax` 1.5× that,
+`ULSP_MEMORY_BUDGET` half of it, `TasksMax=1024`. Sandbox: `ProtectSystem=strict`,
+`ProtectHome=read-only` with `CacheDirectory=ulsp` and `ReadWritePaths=%t/ulsp` — it
+reads any repository and writes only its cache and runtime directory —
+`RestrictAddressFamilies=AF_UNIX` (no network, enforced), `SystemCallFilter=@system-service`,
+`NoNewPrivileges`, `MemoryDenyWriteExecute`, `RestrictNamespaces`. No `PrivateTmp=`: a
+repository under `/tmp` must stay visible.
+
+**Upgrades under activation.** A client of a new version makes the old daemon hand off,
+but the manager starts the successor only once the old daemon exits, so that client
+waits for the old sessions to end. After installing a new binary, run
+`systemctl --user restart ulsp.service`.

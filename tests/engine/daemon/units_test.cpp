@@ -136,6 +136,15 @@ TEST(EngineDaemonUnits, DurationsFromTheEnvironmentAreStrict) {
     }
 }
 
+TEST(EngineDaemonUnits, IdleExitDefaultsToThirtyMinutesAndZeroMeansNever) {
+    EXPECT_EQ(daemon::idle_exit_from_env(nullptr), 30min);
+    EXPECT_EQ(daemon::idle_exit_from_env("0"), 0ms) << "never";
+    EXPECT_EQ(daemon::idle_exit_from_env("60000"), 1min);
+    for (const char* bad : {"", "-1", "00x", "never"}) {
+        EXPECT_THROW((void)daemon::idle_exit_from_env(bad), core::ConfigError) << bad;
+    }
+}
+
 TEST(EngineDaemonUnits, PackageNamesComeFromTheRootManifest) {
     test::TempDir dir;
     EXPECT_EQ(session::package_name(dir.path()), std::nullopt);

@@ -1,6 +1,8 @@
 #include "daemon/server.hpp"
 
 #include "engine/core/thread_pool.hpp"
+#include "engine/daemon/footprint.hpp"
+#include "engine/daemon/socket_activation.hpp"
 #include "engine/rpc/dispatcher.hpp"
 #include "engine/session/front_end.hpp"
 #include "engine/session/session.hpp"
@@ -15,6 +17,7 @@
 #include <asio/streambuf.hpp>
 #include <unistd.h>
 
+#include <algorithm>
 #include <csignal>
 #include <istream>
 #include <map>
@@ -31,10 +34,10 @@ using transport::NativeStream;
 class Server {
 public:
     Server(DaemonConfig config, FileLock instance, core::Logger& log, const core::Clock& clock)
-        : config_(std::move(config)), log_(log), clock_(clock), instance_(std::move(instance)),
-          process_{"daemon", ::getpid(), clock.now(), &clock}, pool_(core::default_thread_count()),
-          registry_(config_.registry), janitor_(registry_, config_.maintenance),
-          listener_(io_, config_.paths.socket), timer_(io_), signals_(io_, SIGTERM, SIGINT) {}
+        : config_(std::move(config)), log_(log), instance_(std::move(instance)),
+          process_{"daemon", ::getpid(), clock.now(), &clock}, registry_(config_.registry),
+          listener_(io_, config_.paths.socket, config_.inherited_socket), maintenance_(io_),
+          idle_timer_(io_), signals_(io_, SIGTERM, SIGINT) {}
 
     ~Server() = default;
     Server(const Server&) = delete;
@@ -50,9 +53,12 @@ public:
                 drain(true);
             }
         });
-        arm_timer();
-        info("listening on " + config_.paths.socket.string() + " (pid " +
-             std::to_string(process_.pid) + ", version " + std::string(version_string()) + ")");
+        info(std::string(config_.inherited_socket ? "serving the activated socket "
+                                                  : "listening on ") +
+             config_.paths.socket.string() + " (pid " + std::to_string(process_.pid) +
+             ", version " + std::string(version_string()) + ")");
+        tell_manager("READY=1");
+        review();
         io_.run();
         info("drained; checkpointing and exiting");
         return 0;
@@ -74,6 +80,14 @@ private:
     };
 
     void info(const std::string& message) { log_.log(core::LogLevel::info, message); }
+
+    /// systemd's notify protocol; a no-op without a service manager.
+    void tell_manager(std::string_view state) {
+        if (!notify_service(state)) {
+            log_.log(core::LogLevel::warn,
+                     "could not tell the service manager '" + std::string(state) + "'");
+        }
+    }
 
     static std::string take_line(asio::streambuf& buffer) {
         std::istream in(&buffer);
@@ -133,11 +147,13 @@ private:
         const int fd = pending.stream.native_handle();
         if (command == "status") {
             write_all(fd, session::render_status(registry_, process_));
+        } else if (command == "stats") {
+            write_all(fd, stats());
         } else if (command == "stop") {
             write_all(fd, "draining\n");
             drain(true);
         } else {
-            write_all(fd, "unknown command '" + command + "' (status, stop)\n");
+            write_all(fd, "unknown command '" + command + "' (status, stats, stop)\n");
         }
     }
 
@@ -159,8 +175,11 @@ private:
                                            : transport::Framing::newline,
             log_);
         auto* stream = conn->stream.get();
+        if (!pool_) {
+            pool_.emplace(core::default_thread_count()); // the first session's
+        }
         conn->dispatcher = std::make_unique<rpc::Dispatcher>(
-            protocol, pool_, [stream](std::string body) { stream->send(std::move(body)); }, log_);
+            protocol, *pool_, [stream](std::string body) { stream->send(std::move(body)); }, log_);
         auto* dispatcher = conn->dispatcher.get();
         conn->front_end = session::make_front_end(
             *dispatcher, session::FrontEndContext{&registry_, &process_, hello.cwd});
@@ -169,7 +188,7 @@ private:
                       [this, id] { close_when_idle(id); },
                       [this, id] { asio::post(io_, [this, id] { remove(id); }); });
         connections_.emplace(id, std::move(conn));
-        idle_since_.reset();
+        review();
     }
 
     /// Answers what is in flight, then closes. Once per connection.
@@ -193,14 +212,20 @@ private:
         conn->front_end.reset(); // drains: sends posted from here run before the stream dies
         conn->dispatcher.reset();
         asio::post(io_, [conn = std::move(conn)] {});
-        if (draining_ && connections_.empty()) {
-            finish();
+        if (connections_.empty()) {
+            pool_.reset(); // no dispatcher is left to use it: join its threads
+            if (draining_) {
+                finish();
+                return;
+            }
         }
+        review();
     }
 
     void drain(bool close_sessions) {
         if (!draining_) {
             draining_ = true;
+            tell_manager("STOPPING=1");
             listener_.close();
             instance_.reset(); // a successor may start now; cache writer locks stay ours
         }
@@ -221,7 +246,8 @@ private:
 
     void finish() {
         std::error_code ignored;
-        timer_.cancel();
+        maintenance_.cancel();
+        idle_timer_.cancel();
         signals_.cancel(ignored);
         for (const auto& weak : handshakes_) {
             if (const auto pending = weak.lock()) {
@@ -230,45 +256,90 @@ private:
         }
     }
 
-    void arm_timer() {
-        timer_.expires_after(config_.maintenance);
-        timer_.async_wait([this](const std::error_code& error) {
+    /// After anything that may change whether the daemon is at rest: exactly
+    /// one of the maintenance timer (something to look after) or the idle
+    /// deadline (nothing: exit after `idle_exit`, never when 0) is armed.
+    void review() {
+        if (draining_) {
+            return;
+        }
+        if (!connections_.empty() || !registry_.idle()) {
+            at_rest_ = false;
+            idle_timer_.cancel();
+            if (!maintaining_) {
+                maintaining_ = true;
+                maintain();
+            }
+            return;
+        }
+        if (at_rest_) {
+            return;
+        }
+        at_rest_ = true;
+        release_memory(); // pools and indexes just went: hand their heap back
+        info("at rest: no session, nothing loaded");
+        if (config_.idle_exit.count() == 0) {
+            return;
+        }
+        idle_timer_.expires_after(config_.idle_exit);
+        idle_timer_.async_wait([this](const std::error_code& error) {
+            if (!error && at_rest_) { // a session may have arrived after it fired
+                info("idle for " + std::to_string(config_.idle_exit.count()) + " ms: exiting");
+                drain(true);
+            }
+        });
+    }
+
+    void maintain() {
+        maintenance_.expires_after(config_.maintenance);
+        maintenance_.async_wait([this](const std::error_code& error) {
+            maintaining_ = false;
             if (error) {
                 return;
             }
-            if (connections_.empty() && registry_.idle()) {
-                const auto now = clock_.now();
-                if (!idle_since_) {
-                    idle_since_ = now;
-                } else if (now - *idle_since_ >= config_.idle_exit) {
-                    info("idle: no session and nothing loaded; exiting");
-                    drain(true);
-                    return;
-                }
-            } else {
-                idle_since_.reset();
-            }
-            arm_timer();
+            registry_.tick(); // evictions start here; their threads are joined next time
+            review();
         });
+    }
+
+    std::string stats() const {
+        const auto hosts = registry_.hosts();
+        const auto loaded = std::ranges::count_if(hosts, [](const auto& h) { return h->loaded(); });
+        std::string out = "status: ok\npid: " + std::to_string(process_.pid) + "\n";
+        if (const auto f = read_footprint("/proc/self")) {
+            out += "threads: " + std::to_string(f->threads) + "\n";
+            out += "anon_rss: " + std::to_string(f->anon_rss) + "\n";
+            out += "mapped_rss: " + std::to_string(f->mapped_rss) + "\n";
+            out += "context_switches: " + std::to_string(f->context_switches) + "\n";
+        }
+        out += "interactive_threads: " + std::to_string(pool_ ? pool_->size() : 0) + "\n";
+        out += "sessions: " + std::to_string(connections_.size()) + "\n";
+        out += "workspaces: " + std::to_string(hosts.size()) + "\n";
+        out += "workspaces_loaded: " + std::to_string(loaded) + "\n";
+        out += "at_rest: " + std::string(at_rest_ ? "true" : "false") + "\n";
+        out += "idle_exit_ms: " + std::to_string(config_.idle_exit.count()) + "\n";
+        out +=
+            "socket_activated: " + std::string(config_.inherited_socket ? "true" : "false") + "\n";
+        return out;
     }
 
     DaemonConfig config_;
     core::Logger& log_;
-    const core::Clock& clock_;
     std::optional<FileLock> instance_;
     session::ProcessInfo process_;
-    core::InteractivePool pool_;
+    std::optional<core::InteractivePool> pool_; // while any session is connected
     session::WorkspaceRegistry registry_;
-    session::RegistryJanitor janitor_;
     asio::io_context io_;
     Listener listener_;
-    asio::steady_timer timer_;
+    asio::steady_timer maintenance_;
+    asio::steady_timer idle_timer_;
     asio::signal_set signals_;
     std::map<std::uint64_t, std::unique_ptr<Connection>> connections_;
     std::vector<std::weak_ptr<Pending>> handshakes_;
     std::uint64_t next_id_ = 0;
     bool draining_ = false;
-    std::optional<std::chrono::steady_clock::time_point> idle_since_;
+    bool maintaining_ = false;
+    bool at_rest_ = false;
 };
 
 } // namespace

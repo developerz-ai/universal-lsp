@@ -292,11 +292,11 @@ describe('CI parity', () => {
     expect(ciJobs.tidy?.if).toBe("needs.detect.outputs.tidy_shards != '[]'");
     expect(ci).toContain('tidy_shards: $' + '{{ steps.tidy.outputs.tidy_shards }}');
 
-    // The job that keeps the old name grades the shards: `if: always()` alone
-    // would report green over a matrix that never ran.
-    const job = ciJobs.static;
-    expect(job?.needs).toEqual(['detect', 'tidy']);
+    // The aggregate grades the shards: its first grade reads a skipped job as
+    // fine, which is green over a matrix that never ran.
+    const job = ciJobs.ci;
     expect(job?.if).toBe('always()');
+    expect([job?.needs].flat()).toContain('tidy');
     const grade = job?.steps.find((s) => s.name === 'Grade the clang-tidy shards');
     expect(grade?.env).toEqual({
       TIDY_RESULT: '$' + '{{ needs.tidy.result }}',
@@ -315,13 +315,13 @@ describe('CI parity', () => {
     }
     // detect failed: no plan at all, and the shards were skipped with it.
     expect(await exitCode('skipped', '')).toBe(1);
-    // actionlint runs before the grade, and the grade runs whatever it found:
-    // neither verdict can hide the other.
+    // Last and `always()`: a red job above must not hide the shards' verdict.
     const names = job?.steps.map((s) => s.name) ?? [];
-    expect(job?.steps.find((s) => s.name === 'actionlint')?.if).toBeUndefined();
-    expect(names.indexOf('actionlint')).toBeGreaterThan(-1);
-    expect(names.indexOf('actionlint')).toBeLessThan(names.indexOf(grade?.name));
+    expect(names.at(-1)).toBe(grade?.name);
     expect(grade?.if).toBe('always()');
+    // actionlint is a whole-tree guard: it runs, unconditionally, in that lane.
+    expect(ciJobs.guards?.steps.find((s) => s.name === 'actionlint')?.if).toBeUndefined();
+    expect(ciJobs.guards?.steps.some((s) => s.name === 'actionlint')).toBe(true);
   });
 
   it('the clang-tidy packages install from cached .debs, with apt as the miss path', async () => {

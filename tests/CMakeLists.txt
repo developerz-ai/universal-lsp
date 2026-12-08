@@ -11,10 +11,16 @@ function(ulsp_add_test name)
     # LABELS adds to "unit" — e.g. `concurrency`, the suites the tsan lane runs.
     # SERIAL: a wall-clock budget assertion; under a parallel ctest the scheduler
     # owns the measurement, so the suite runs with nothing beside it.
-    cmake_parse_arguments(T "SERIAL" "" "SOURCES;LINK;LABELS" ${ARGN})
+    # PROCESSORS n: the suite saturates n cores itself (a pool sized to every
+    # core), so ctest counts n of its `-j` slots for it. On a 4-core CI runner
+    # at -j4 that runs it alone; on a bigger box it still shares.
+    cmake_parse_arguments(T "SERIAL" "PROCESSORS" "SOURCES;LINK;LABELS" ${ARGN})
     set(serial)
     if(T_SERIAL)
         set(serial RUN_SERIAL TRUE)
+    endif()
+    if(T_PROCESSORS)
+        list(APPEND serial PROCESSORS ${T_PROCESSORS})
     endif()
     add_executable(${name} ${T_SOURCES})
     target_link_libraries(${name} PRIVATE ${T_LINK} GTest::gtest_main ulsp_warnings ulsp_sanitizers)

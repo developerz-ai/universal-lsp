@@ -85,10 +85,13 @@ has a guard in `scripts/`.
   100-113% full and ASan hit 2-16%. `scripts/ci-shards.test.ts` holds each job's
   `CCACHE_MAXSIZE` above its measured build, and the statistics step warns on any
   eviction.
-- **The ASan suite is sharded**, four jobs of `ctest -I I,,4` (see
+- **The ASan suite is sharded**, two jobs of `ctest -I I,,2` (see
   [testing.md](testing.md)).
+- **A job budget.** The org's free plan runs 20 jobs at once across every PR
+  and release: a PR run is held to ~13 jobs, 11 at its peak. A shard added
+  shortens one PR and queues every other.
 - **clang-tidy shards are balanced by cost**, not file count: `detect` plans up
-  to eight from `scripts/lib/tidy-costs.json`. When the shards' clang-tidy steps
+  to six from `scripts/lib/tidy-costs.json`. When the shards' clang-tidy steps
   drift more than a minute or two apart, refresh the table from a push-to-main
   run: `gh run view <id> --log | bun run scripts/tidy-costs.ts`.
 

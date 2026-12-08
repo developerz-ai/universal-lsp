@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { MAX_TIDY_SHARDS } from './lib/tidy-scope.ts';
 
 /**
  * How CI splits the ASan + UBSan suite across jobs, and how big each ccache may
@@ -99,6 +100,24 @@ describe('ASan + UBSan shards', () => {
     const saves = sanitizers.steps.filter((s) => s.uses?.startsWith('actions/cache/save@'));
     expect(saves).toHaveLength(1);
     expect(saves[0]?.if).toContain(' && strategy.job-index == 0 && ');
+  });
+});
+
+describe('the job budget', () => {
+  it('a full PR run stays within ~13 jobs, so other runs do not queue behind it', () => {
+    // The org's free plan runs 20 jobs at once across every PR and release.
+    // At 19 jobs per PR run another PR's CI sat pending until this one ended.
+    const width = (job: Job) => {
+      const matrix = job.strategy?.matrix ?? {};
+      if (Array.isArray(matrix.shard)) return matrix.shard.length;
+      if (job === jobs.tidy) return MAX_TIDY_SHARDS;
+      // The build cell list is chosen per event; a PR gets clang alone.
+      if (job === jobs.build) return 1;
+      expect(Object.keys(matrix)).toEqual([]);
+      return 1;
+    };
+    const total = Object.values(jobs).reduce((sum, job) => sum + width(job), 0);
+    expect(total).toBeLessThanOrEqual(13);
   });
 });
 

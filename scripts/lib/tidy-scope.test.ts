@@ -288,31 +288,31 @@ describe('shards', () => {
       return shardFiles(files, shard as NonNullable<typeof shard>, costs);
     });
 
-  it('plans by measured cost: no job for nothing, one per budget, at most eight', () => {
+  it('plans by measured cost: no job for nothing, one per budget, at most six', () => {
     expect(planShards([], flat(1).costs)).toEqual([]);
     expect(planShards(flat(1).files, flat(1).costs)).toEqual(['1/1']);
-    // 120 x 10 s is exactly one budget; one more file needs a second shard.
-    expect(planShards(flat(120).files, flat(120).costs)).toHaveLength(1);
-    expect(planShards(flat(121).files, flat(121).costs)).toEqual(['1/2', '2/2']);
-    expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(8);
+    // 160 x 10 s is exactly one budget; one more file needs a second shard.
+    expect(planShards(flat(160).files, flat(160).costs)).toHaveLength(1);
+    expect(planShards(flat(161).files, flat(161).costs)).toEqual(['1/2', '2/2']);
+    expect(planShards(flat(5000).files, flat(5000).costs)).toHaveLength(6);
     // Never more jobs than files, however slow each one is.
     expect(planShards(flat(3, 5000).files, flat(3, 5000).costs)).toEqual(['1/3', '2/3', '3/3']);
   });
 
   it('an unmeasured file costs the median measured one', () => {
-    const { costs } = flat(5, 600);
+    const { costs } = flat(5, 800);
     const fresh = Array.from({ length: 4 }, (_, i) => `engine/src/new${i}.cpp`);
-    // Four unmeasured files at the 600 s median are two budgets, not four seconds.
+    // Four unmeasured files at the 800 s median are two budgets, not four seconds.
     expect(planShards(fresh, costs)).toEqual(['1/2', '2/2']);
   });
 
   it('deals every file into exactly one shard, whatever order they arrive in', () => {
     const { files, costs } = flat(462);
     const shards = split(files, costs);
-    expect(shards).toHaveLength(4);
+    expect(shards).toHaveLength(3);
     expect(shards.flat().sort()).toEqual([...files].sort());
-    expect(shards.map((s) => s.length)).toEqual([116, 116, 115, 115]);
-    const spec = { index: 2, count: 4 };
+    expect(shards.map((s) => s.length)).toEqual([154, 154, 154]);
+    const spec = { index: 2, count: 3 };
     expect(shardFiles([...files].reverse(), spec, costs)).toEqual(shards[1] as string[]);
   });
 

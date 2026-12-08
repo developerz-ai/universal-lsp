@@ -192,11 +192,13 @@ export function parseTidyLog(log: string): TidyCosts {
 }
 
 /**
- * Summed per-file seconds one shard is planned to hold: at four processes on
- * four cores, ~5 minutes of wall time. A full run is ~8 900 s, so ~8 shards.
+ * Summed per-file seconds one shard is planned to hold: ~8.5 minutes of a
+ * 4-core runner's wall time (a shard runs ~0.32 s of wall per second of
+ * cost). A full run is ~9 000 s, so 6 shards — the most the CI job budget
+ * allows: every shard is a runner slot the org's other runs queue for.
  */
-const SHARD_BUDGET_SECONDS = 1200;
-const MAX_SHARDS = 8;
+const SHARD_BUDGET_SECONDS = 1600;
+export const MAX_TIDY_SHARDS = 6;
 
 /** Each file's cost; an unmeasured file costs the median measured one. */
 function costOf(costs: TidyCosts): (file: string) => number {
@@ -213,7 +215,7 @@ function costOf(costs: TidyCosts): (file: string) => number {
 export function planShards(files: string[], costs: TidyCosts): string[] {
   const cost = costOf(costs);
   const total = files.reduce((sum, file) => sum + cost(file), 0);
-  const count = Math.min(MAX_SHARDS, files.length, Math.ceil(total / SHARD_BUDGET_SECONDS));
+  const count = Math.min(MAX_TIDY_SHARDS, files.length, Math.ceil(total / SHARD_BUDGET_SECONDS));
   return Array.from({ length: count }, (_, i) => `${i + 1}/${count}`);
 }
 

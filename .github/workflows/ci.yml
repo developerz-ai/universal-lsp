@@ -119,6 +119,20 @@ jobs:
         run: bunx biome check .
       - name: Repo guards
         run: bun run scripts/lint/index.ts
+      # A pinned release, verified by checksum. The download script on the
+      # project's main branch would run whatever that branch holds today.
+      - name: actionlint
+        env:
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          curl -sSfL -o "${RUNNER_TEMP}/${tarball}" \
+            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
+          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
+          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
+          "${RUNNER_TEMP}/actionlint" -color
       - name: Guard + detector unit tests
         env:
           # The public-tree guard's private words (scripts/public-tree.test.ts). Required on this
@@ -214,34 +228,15 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  # graph-lite must configure and build with no knowledge of this repo. Phase 14
-  # (extract it into its own repository) is only cheap while this job is green;
-  # it is the cheapest possible proof, and it runs on every PR.
-  standalone:
-    name: graph-lite standalone
-    needs: detect
-    if: needs.detect.outputs.build_needed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-      - name: Configure standalone
-        run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
-      - name: Build standalone
-        run: cmake --build build/graph-lite-standalone
-
   # ASan + UBSan from the first commit, not after the first mystery crash: the
   # hot paths are arena/pmr allocation and CSR indices, where a use-after-free
   # reads as a wrong answer rather than a crash.
   #
   # SHARDED: the suite is ~2300 s of test time under the sanitizers, 11 minutes
-  # on one 4-core runner after the build. Every shard builds the whole tree from
-  # the warm ccache — no shard waits on another job, and a build break shows in
-  # all of them — then runs every Nth test: `ctest -I <shard>,,<shards>`. The
+  # on one 4-core runner after the build. Two shards, not more: each is a runner
+  # slot another run queues for (the job budget is at the tidy job). Every shard
+  # builds the whole tree from the warm ccache — no shard waits on another job,
+  # and a build break shows in all of them — then runs every Nth test: `ctest -I <shard>,,<shards>`. The
   # matrix is 1..N and N is `strategy.job-total`, so the shards run every test
   # exactly once (scripts/ci-shards.test.ts holds that shape).
   sanitizers:
@@ -253,7 +248,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     env:
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
       CCACHE_MAXSIZE: 1G
@@ -348,6 +343,13 @@ jobs:
         run: cmake --build --preset release
       - name: Smoke every plugin sample
         run: bun run scripts/grammar-smoke.ts
+      # graph-lite must configure and build with no knowledge of this repo. Phase
+      # 14 (extract it into its own repository) is only cheap while this is
+      # green. Its own job cost a runner slot for ~25 s of work; it rides here.
+      - name: Configure graph-lite standalone
+        run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
+      - name: Build graph-lite standalone
+        run: cmake --build build/graph-lite-standalone
       - name: ccache statistics
         id: ccache-stats
         run: |
@@ -369,8 +371,13 @@ jobs:
   # which widens to everything by itself on a build-config change or an unknown
   # base); main, the merge queue and a manual run lint everything.
   #
+  # JOB BUDGET: the org's free plan runs 20 jobs at once across every PR and
+  # release, so a PR run is held to ~13 jobs (detect, guards, build, release,
+  # 2 ASan shards, at most 6 tidy shards, the aggregate) and 11 at its peak.
+  # More shards shorten one PR and queue every other.
+  #
   # A full run is ~9 000 s of per-file clang-tidy time, ~37 minutes on one
-  # 4-core runner. `detect` plans the shards (at most 8, ~1 200 s each) and each
+  # 4-core runner. `detect` plans the shards (at most 6, ~1 600 s each) and each
   # one lints its slice, balanced by the measured per-file costs in
   # scripts/lib/tidy-costs.json: split by file count, one shard drew the slow
   # engine sources and ran 13 minutes while another ran 7. A change that reaches
@@ -448,51 +455,6 @@ jobs:
           path: ${{ runner.temp }}/apt-tidy
           key: ${{ steps.apt.outputs.cache-primary-key }}
 
-  # The verdict over every clang-tidy shard, plus actionlint, under the one job
-  # name the rest of the repo knows. `if: always()` plus an explicit grade: a
-  # matrix that was skipped is green only when `detect` planned no shard.
-  static:
-    name: clang-tidy + actionlint
-    needs: [detect, tidy]
-    if: always()
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # A pinned release, verified by checksum. The download script on the
-      # project's main branch would run whatever that branch holds today.
-      - name: actionlint
-        env:
-          ACTIONLINT_VERSION: 1.7.12
-          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
-        run: |
-          set -euo pipefail
-          tarball="actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
-          curl -sSfL -o "${RUNNER_TEMP}/${tarball}" \
-            "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/${tarball}"
-          echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
-          tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
-          "${RUNNER_TEMP}/actionlint" -color
-      # Last, and `always()`: a red shard must not hide what actionlint found,
-      # and a red actionlint must not hide the shards' verdict.
-      - name: Grade the clang-tidy shards
-        if: always()
-        env:
-          TIDY_RESULT: ${{ needs.tidy.result }}
-          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
-        run: |
-          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
-            echo "no shard planned: the change reaches no linted source"
-            exit 0
-          fi
-          if [ "$TIDY_RESULT" != 'success' ]; then
-            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
-            exit 1
-          fi
-          echo "every shard clean: $TIDY_SHARDS"
-
   # The one required check. `if: always()` plus an explicit grade, so a SKIPPED
   # upstream job can never be read as a pass by a status-check rule that only
   # knows this job's name.
@@ -502,7 +464,7 @@ jobs:
   # grep for, and a green check over a build that never ran.
   ci:
     name: Aggregate CI
-    needs: [detect, guards, build, standalone, sanitizers, release, tidy, static]
+    needs: [detect, guards, build, sanitizers, release, tidy]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -524,3 +486,21 @@ jobs:
             exit 1
           fi
           echo "all green"
+      # A matrix that was skipped is green only when `detect` planned no shard:
+      # the grade above reads a skipped tidy as fine. `always()`, so a red job
+      # above cannot hide the shards' verdict.
+      - name: Grade the clang-tidy shards
+        if: always()
+        env:
+          TIDY_RESULT: ${{ needs.tidy.result }}
+          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
+        run: |
+          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
+            echo "no shard planned: the change reaches no linted source"
+            exit 0
+          fi
+          if [ "$TIDY_RESULT" != 'success' ]; then
+            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
+            exit 1
+          fi
+          echo "every shard clean: $TIDY_SHARDS"

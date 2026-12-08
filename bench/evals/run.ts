@@ -13,7 +13,15 @@
 // sets that quote private code stay out of this tree. ULSP_BIN picks the binary
 // (default build/dev/ulsp; numbers in the docs come from a release build).
 // The model-in-the-loop evals are `bin/qa evals` (scripts/qa/evals/run.ts).
-import { closeSync, openSync, readFileSync, readSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  openSync,
+  readFileSync,
+  readSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { has } from '../../scripts/lib/cmd.ts';
@@ -68,7 +76,13 @@ async function runSet(
   const copy = await snapshotTree(repoRoot, join(scratch.dir, 'repo'));
   const root = copy.root;
   // Every task file of this run, not only this set's: two sets can share a fact.
-  const answerKey = answerKeyPaths(copy.files, repoRelative(resolve(repoRoot), taskFiles));
+  // Lexical and physical paths both: a task file may be reached through a symlink.
+  const roots = [resolve(repoRoot), realpathSync(repoRoot)];
+  const keys = [...taskFiles, ...taskFiles.map((f) => realpathSync(f))];
+  const answerKey = answerKeyPaths(
+    copy.files,
+    roots.flatMap((r) => repoRelative(r, keys)),
+  );
   for (const f of answerKey) rmSync(join(root, f));
   const env = { XDG_CACHE_HOME: scratch.cacheHome };
   const bin = ulspBin();

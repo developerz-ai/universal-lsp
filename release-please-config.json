@@ -22,12 +22,10 @@
       "component": "ulsp",
       "include-component-in-tag": false,
       "exclude-paths": ["graph-lite", "tests/graph-lite", "docs/graph-lite"],
-      "release-as": "0.1.0",
       "extra-files": ["engine/include/engine/version.h", "CMakeLists.txt"]
     },
     "graph-lite": {
       "component": "graph-lite",
-      "release-as": "0.2.0",
       "extra-files": ["include/graph-lite.h", "CMakeLists.txt"]
     }
   }

@@ -10,6 +10,18 @@ commit subjects merged since the previous release; do not edit one by hand
 ([releasing.md](docs/engine/releasing.md)).
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0](https://github.com/developerz-ai/universal-lsp/compare/v0.1.0...v0.2.0) (2026-12-08)
+
+
+### Features
+
+* cache hygiene — last-use stamp, root identity, sweep, `ulsp cache ls|prune` ([#120](https://github.com/developerz-ai/universal-lsp/issues/120)) ([449c346](https://github.com/developerz-ai/universal-lsp/commit/449c346ca4a590f8e6fcc82f1dfe52304d88c93c))
+
+
+### Bug Fixes
+
+* build the release on macOS and Windows, and rehearse it nightly ([#124](https://github.com/developerz-ai/universal-lsp/issues/124)) ([4b4d5a0](https://github.com/developerz-ai/universal-lsp/commit/4b4d5a017899ed38ef896946dcdf9ee95d1a6734))
+
 ## [0.1.0](https://github.com/developerz-ai/universal-lsp/compare/v0.0.1...v0.1.0) (2026-12-08)
 
 

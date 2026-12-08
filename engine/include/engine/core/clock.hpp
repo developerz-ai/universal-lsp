@@ -20,7 +20,8 @@ public:
 
     /// Monotonic time: deadlines, debounce windows, durations.
     virtual std::chrono::steady_clock::time_point now() const noexcept = 0;
-    /// Wall time: log timestamps only — it jumps, so never measure with it.
+    /// Wall time: log timestamps and file times (the cache's last-use stamp)
+    /// only — it jumps, so never measure a duration with it.
     virtual std::chrono::system_clock::time_point wall_now() const noexcept = 0;
 };
 

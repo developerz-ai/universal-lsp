@@ -22,6 +22,7 @@
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/overlay.hpp"
+#include "engine/cache/usage.hpp"
 #include "engine/core/clock.hpp"
 #include "engine/core/log.hpp"
 #include "engine/core/snapshot.hpp"
@@ -210,6 +211,8 @@ private:
     std::filesystem::path root_;
     IndexOptions options_;
     std::unique_ptr<cache::OverlayBase> base_;
+    /// The cache directory's last-use stamp (docs/engine/cache.md, "Hygiene").
+    std::optional<cache::UsageStamp> usage_;
     /// A checkpoint whose body is not decoded yet (see `load_answers`).
     std::unique_ptr<cache::CheckpointReader> body_;
     std::future<cache::LoadedCheckpoint> prefetch_;

@@ -7,13 +7,13 @@ same renderers (`engine/render/answers.hpp`) the MCP tools use.
 
 ## Exit codes — verdicts, not just success
 
-| Code | Meaning                                                                          |
-| ---- | -------------------------------------------------------------------------------- |
-| 0    | ok                                                                               |
-| 1    | verdict false: `status --strict` stale, `cycles` found, no such symbol / no path |
-| 2    | usage: unknown verb or flag, bad value, missing operand, not a directory         |
-| 3    | index unusable: none built, or the checkpoint was rejected (run `ulsp init`)     |
-| 4    | internal error (a bug: report it)                                                |
+| Code | Meaning                                                                                                                     |
+| ---- | --------------------------------------------------------------------------------------------------------------------------- |
+| 0    | ok                                                                                                                          |
+| 1    | verdict false: `status --strict` stale, `cycles` found, no such symbol / no path, `cache prune` left a cache that should go |
+| 2    | usage: unknown verb or flag, bad value, missing operand, not a directory                                                    |
+| 3    | index unusable: none built, or the checkpoint was rejected (run `ulsp init`)                                                |
+| 4    | internal error (a bug: report it)                                                                                           |
 
 Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.
 
@@ -72,6 +72,21 @@ Questions read the last checkpoint and reconcile it with the disk by stat; files
 changed since are reported (`data.index.pending_files`, and a `note:` line in text
 mode), not integrated — that is `sync`'s job, and keeps answers read-only.
 
+## Cache
+
+| Command                                                      | Does                                                                                                                             |
+| ------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp cache ls [--json]`                                     | Every workspace cache under `<cache home>/ulsp/`: dir, state, size, last use, root. Deletes nothing.                             |
+| `ulsp cache prune [--older-than <dur>] [--dry-run] [--json]` | Deletes caches unused past the TTL, or whose root is gone or replaced. Exit 1 when one that should go was left (in use, unsafe). |
+
+States: `fresh`, `stale`, `orphaned`, `replaced`, `in-use`, `skipped`
+([cache.md](cache.md#hygiene)). `--older-than` takes the `ULSP_CACHE_TTL` syntax:
+`<n><s|m|h|d|w>` (`7d`, `12h`), or `0` for "never by age"; anything else is exit 2.
+Every other verb also runs the automatic sweep after answering, at most once a day
+(`<cache home>/ulsp/.sweep`); its warnings go to stderr and never change the exit
+code. `ULSP_CACHE_TTL` (default `7d`, `0`: no automatic sweep) applies to both;
+a malformed value is exit 2.
+
 ## Also
 
 `ulsp --version` prints bare `X.Y.Z` (dz contract #9). `ulsp serve --mcp|--lsp --no-daemon`
@@ -88,7 +103,8 @@ serves one session over stdio and exits on EOF or parent death.
 | `ulsp service install\|uninstall\|status [--dry-run] [--memory-high 4G]` | Writes / removes the systemd (launchd) user units; prints the `systemctl` command, never runs it.   |
 
 Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
-`ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit). A malformed value is exit 2, never a silent default.
+`ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit), `ULSP_CACHE_TTL` (`7d`; `0`: no sweep). A malformed
+value is exit 2, never a silent default.
 
 `ulsp hook pre-tool-use` is the Claude Code PreToolUse hook on Grep / Glob
 ([packaging/agents](../../packaging/agents/README.md)): it reads the hook event on

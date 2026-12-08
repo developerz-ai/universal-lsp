@@ -18,6 +18,8 @@ std::string_view to_string(ErrorCode code) noexcept {
         return "budget_exceeded";
     case ErrorCode::cancelled:
         return "cancelled";
+    case ErrorCode::integrity:
+        return "integrity";
     }
     return "unknown";
 }

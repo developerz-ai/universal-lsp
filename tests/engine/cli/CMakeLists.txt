@@ -5,15 +5,15 @@ set_tests_properties(engine_cli_smoke.version PROPERTIES
     PASS_REGULAR_EXPRESSION "^${PROJECT_VERSION}\n$"
     LABELS "unit")
 
-foreach(protocol mcp lsp)
-    add_test(NAME engine_cli_smoke.serve_${protocol}
-        COMMAND ${CMAKE_COMMAND}
-            -DULSP=$<TARGET_FILE:ulsp>
-            -DPROTOCOL=${protocol}
-            -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/smoke
-            -P ${CMAKE_CURRENT_SOURCE_DIR}/serve_smoke.cmake)
-    set_tests_properties(engine_cli_smoke.serve_${protocol} PROPERTIES LABELS "unit")
-endforeach()
+# `ulsp serve` end to end: a C++ driver spawns the built binary — nothing
+# else — so the test runs without a toolchain (`bin/qa sandbox`).
+if(NOT WIN32)
+    ulsp_add_test(engine_cli_smoke
+        SOURCES serve_smoke_test.cpp
+        LINK    ulsp::index)
+    target_compile_definitions(engine_cli_smoke PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
+    add_dependencies(engine_cli_smoke ulsp)
+endif()
 
 # The batch verbs in-process (plan 101 slice 14): goldens, envelopes, exit codes.
 ulsp_add_test(engine_cli_verbs_test

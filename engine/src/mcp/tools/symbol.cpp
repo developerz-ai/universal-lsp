@@ -4,6 +4,7 @@
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
+#include <algorithm>
 #include <set>
 
 namespace ulsp::mcp {
@@ -75,8 +76,20 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             f.body += "doc: " + std::string(doc) + "\n";
         }
         const auto rel = indexer::relations(snap, node);
-        f.body += "callers: " + std::to_string(rel.incoming.size()) +
-                  ", callees: " + std::to_string(rel.outgoing.size()) + "\n";
+        // Callers and callees are call edges; everything else (a type named,
+        // a trait implemented) is counted apart, never as a caller.
+        const auto calls = [](const std::vector<indexer::Related>& all) {
+            return static_cast<std::size_t>(
+                std::count_if(all.begin(), all.end(),
+                              [](const auto& r) { return analysis::graph::is_call(r.edge.kind); }));
+        };
+        const std::size_t n_callers = calls(rel.incoming);
+        const std::size_t n_callees = calls(rel.outgoing);
+        f.body +=
+            "callers: " + std::to_string(n_callers) + ", callees: " + std::to_string(n_callees) +
+            ", other relations: " +
+            std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
+            "\n";
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
             const std::string key = v.path + ":" + std::to_string(v.line) + "-" +
@@ -100,7 +113,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             std::string callees;
             for (const auto& r : rel.outgoing) {
                 const auto& ref = snap.graph().ref(r.node);
-                if (ref.row == indexer::kNoIndex || !detail::dependency(r.edge.kind) ||
+                if (ref.row == indexer::kNoIndex || !analysis::graph::is_call(r.edge.kind) ||
                     !seen.insert(r.node).second || seen.size() > max_callees) {
                     continue;
                 }

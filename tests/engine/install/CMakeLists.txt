@@ -1,0 +1,9 @@
+# `ulsp install --client` / `uninstall`: the editors, and the byte-identical
+# round trip against a throwaway home directory.
+ulsp_add_test(engine_install_edit_test
+    SOURCES edit_test.cpp
+    LINK    ulsp::install)
+
+ulsp_add_test(engine_install_test
+    SOURCES installer_test.cpp
+    LINK    ulsp::install)

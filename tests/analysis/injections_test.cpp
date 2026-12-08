@@ -1,5 +1,7 @@
 // Embedded languages: regions are found by the host's injections query and
 // extracted with the guest language, at host-file offsets.
+#include "analysis/extract/facts_dump.hpp"
+#include "analysis/extract/symbol_key.hpp"
 #include "analysis/parse/injections.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "support.hpp"
@@ -45,6 +47,48 @@ TEST(Injections, GuestDefinitionsCarryHostOffsets) {
     EXPECT_EQ(f.defs.name_range[hello].start_line, 3U); // 0-based: the line after the fence
     EXPECT_EQ(kMarkdown.substr(f.defs.name_range[hello].bytes.begin, 5), "hello");
     EXPECT_NE(test::find_def(f, "Title"), extract::kNone); // the host's own sections survive
+}
+
+// fastapi@0.115.6 docs/de/docs/tutorial/query-params-str-validations.md,
+// lines 151-171: an unterminated Python fence holding `= None`. The guest
+// parse recovers with a zero-width MISSING identifier as the assignment's
+// target, which used to become a definition with an empty name and abort the
+// whole index at SymbolKey::make.
+constexpr std::string_view kMissingName =
+    "\n"
+    "Und in Python 3.10 und dar\xc3\xbc"
+    "ber macht:\n"
+    "\n"
+    "```Python\n"
+    "q: str | None = Query(default=None)\n"
+    "```\n"
+    "\n"
+    "... den Parameter optional, mit dem Defaultwert `None`, genauso wie:\n"
+    "\n"
+    "```Python\n"
+    "q: str | None = None\n"
+    "```\n"
+    "\n"
+    "Nur, dass die `Query`-Versionen den Parameter explizit als Query-Parameter deklarieren.\n"
+    "\n"
+    "/// info\n"
+    "\n"
+    "Bedenken Sie, dass:\n"
+    "\n"
+    "```Python\n"
+    "= None\n";
+
+TEST(Injections, ARecoveredZeroWidthNameIsNeverADefinition) {
+    const auto f = test::extract("markdown", kMissingName);
+    SCOPED_TRACE(extract::dump(f, kMissingName));
+    for (std::size_t i = 0; i < f.defs.size(); ++i) {
+        EXPECT_FALSE(f.str(f.defs.name[i]).empty()) << "def " << i;
+    }
+    for (std::size_t i = 0; i < f.refs.size(); ++i) {
+        EXPECT_FALSE(f.str(f.refs.name[i]).empty()) << "ref " << i;
+    }
+    EXPECT_NE(test::find_def(f, "q"), extract::kNone);
+    EXPECT_NO_THROW(static_cast<void>(extract::symbol_keys("docs/q.md", f)));
 }
 
 } // namespace

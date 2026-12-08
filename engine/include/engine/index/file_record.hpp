@@ -31,6 +31,10 @@ struct Extracted {
     analysis::extract::FileFacts facts;
     /// One per definition, in defs order.
     std::vector<DefDigest> digests;
+    /// Why extracting this file failed: the job caught the error, so the file
+    /// is a file node with no definitions and the rest of the index goes on.
+    /// Empty when extraction succeeded.
+    std::string failure;
 };
 
 struct FileRecord {

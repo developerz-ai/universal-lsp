@@ -87,7 +87,8 @@ index, a bad argument (wrong type, out of range, an unknown key — named with t
 valid keys), a cursor this server did not issue. "Symbol not found" is **not** an
 error: it is `not_found` with the nearest matches. Only an unknown tool name is a
 JSON-RPC error (`InvalidParams`, -32602). Booleans are strict: `"yes"` is never
-`true`.
+`true`. Unknown keys are refused before any handler runs, for every tool whose schema
+says `additionalProperties: false` (`ToolRegistry`, `engine/src/mcp/server.cpp`).
 
 Every symbol on a line carries its handle (`#a3f9c1`, ADR 0009), and every tool
 accepts a handle wherever it takes a symbol. Edges the resolver did not prove say
@@ -118,10 +119,10 @@ at stale line numbers. The write tools refuse a drifted file outright.
 | `symbol`            | read  | `handle` or `name`, `file`, `include_code`, `callee_signatures`, `dedup` (true)                                    | every overload; with only `file`, the outline                                                                                            |
 | `relations`         | read  | `handle`, `direction`, `depth` 1–5, `limit`, `cursor`                                                              | callers / callees / implementations / overrides / tests / imports / importers; certain edges first                                       |
 | `impact`            | read  | `handles[]`, `diff`, `files_ranges[]` (`path[:a[-b]]`), `depth` 1–8, `limit`                                       | one multi-source reverse walk; risk from fan-in × public API × untested. No `git_range`: reading git needs a subprocess or a git library |
-| `path`              | read  | `from`, `to`, `max_hops`, `k` (1)                                                                                  | the source line of every hop                                                                                                             |
+| `path`              | read  | `from`, `to`, `max_hops`, `k` (1), `allow_heuristic`                                                               | the source line, edge and provenance of every hop; certain edges only unless `allow_heuristic`                                           |
 | `map`               | read  | `mode` (repo_map / architecture / file_tree), `focus[]`, `budget_chars`                                            | repo_map: personalised PageRank (focus, else the session's focus history), binary-searched to fit                                        |
 | `structural_search` | read  | `pattern`, `lang`, `paths[]`, `limit`                                                                              | `$X` one node (a repeated name binds equal text), `$$$` any run; answers the generated tree-sitter query too. No `rules` yet             |
-| `status`            | read  | none                                                                                                               | version, uptime, epoch, counts per language, pending files, watcher, RSS                                                                 |
+| `status`            | read  | none                                                                                                               | version, uptime, epoch, edges, files/symbols/parse errors/unparsed/failed per language, failed files, pending files, watcher, RSS        |
 | `settle`            | read  | `epoch`, `timeout_ms` ≤ 8000                                                                                       | new epoch, changed files, files that gained or lost parse errors                                                                         |
 | `edit_symbol`       | write | `handle`, `op` (replace_body / replace_signature / insert_before / insert_after / delete), `text`, `apply` (false) | preview diff; apply writes atomically. Refused: new parse errors, a drifted file, an ambiguous name                                      |
 | `rename`            | write | `handle`, `new_name`, `include_candidates` (false), `apply` (false)                                                | proven sites only; refuses and lists candidate sites unless `include_candidates`                                                         |

@@ -17,6 +17,10 @@ std::uint64_t span_key(TSNode node) {
     return (std::uint64_t{ts_node_start_byte(node)} << 32U) | ts_node_end_byte(node);
 }
 
+bool zero_width(TSNode node) {
+    return ts_node_end_byte(node) <= ts_node_start_byte(node);
+}
+
 Span span_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
@@ -298,10 +302,13 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         }
     }
-    if (!ts_node_is_null(def) && !ts_node_is_null(name)) {
+    // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
+    // identifier as its target): an empty name is neither a definition nor a
+    // use, and a nameless definition has no key.
+    if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, doc, &rules, from_rules});
     }
-    if (!ts_node_is_null(ref)) {
+    if (!ts_node_is_null(ref) && !zero_width(ts_node_is_null(name) ? ref : name)) {
         refs_.push_back({ref_role.context, ts_node_is_null(name) ? ref : name});
     }
     if (!ts_node_is_null(test)) {

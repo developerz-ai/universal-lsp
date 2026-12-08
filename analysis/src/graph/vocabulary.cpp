@@ -178,4 +178,8 @@ bool is_candidate(EdgeKind kind) noexcept {
     return to_string(kind).ends_with("_candidate");
 }
 
+bool is_call(EdgeKind kind) noexcept {
+    return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate;
+}
+
 } // namespace ulsp::analysis::graph

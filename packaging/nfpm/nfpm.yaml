@@ -1,0 +1,32 @@
+# deb and rpm packages of the release binary, built by release.yml's
+# linux-packages job with a pinned nfpm. Inputs come from the environment:
+#
+#   ULSP_VERSION  X.Y.Z (the tag without its v)
+#   ULSP_ARCH     amd64 | arm64 (nfpm maps these to x86_64 | aarch64 for rpm)
+#
+# and the binary itself is ./ulsp in the working directory (nfpm does not expand
+# the environment in `contents`): run it beside the extracted bin/ulsp of the
+# matching release tarball.
+#
+#   cd stage && nfpm package --config <repo>/packaging/nfpm/nfpm.yaml \
+#     --packager deb --target ../dist/ulsp_X.Y.Z_amd64.deb
+name: ulsp
+version: ${ULSP_VERSION}
+release: 1
+arch: ${ULSP_ARCH}
+platform: linux
+section: devel
+priority: optional
+maintainer: developerz-ai (https://github.com/developerz-ai/universal-lsp/issues)
+description: |-
+  Universal LSP: one language server for many languages.
+  Standard LSP over stdio for editors, MCP for agents, a batch CLI.
+  A single static binary with no runtime dependencies.
+vendor: developerz-ai
+homepage: https://github.com/developerz-ai/universal-lsp
+license: Apache-2.0
+contents:
+  - src: ./ulsp
+    dst: /usr/bin/ulsp
+    file_info:
+      mode: 0755

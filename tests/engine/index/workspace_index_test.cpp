@@ -150,6 +150,38 @@ TEST_F(IndexFixture, LargeJsonIsAFileNodeNotASymbolPerKey) {
     EXPECT_EQ(indexer::resolve_symbol(snap, "name").size(), 1U); // small JSON keeps its keys
 }
 
+TEST_F(IndexFixture, OneFailingFileIsMarkedFailedAndTheRestIndexes) {
+    auto o = options();
+    o.extract_fault = [](const std::string& path) {
+        if (path == "pkg/store.py") {
+            throw core::InvariantError("test", "boom in " + path, "none");
+        }
+    };
+    {
+        auto index = open(std::move(o));
+        const auto report = index->settle();
+        EXPECT_EQ(report.changed, 10U);
+        EXPECT_EQ(report.failed, 1U);
+        EXPECT_TRUE(index->complete());
+        const auto& snap = *report.snapshot;
+        const auto file = snap.file_index("pkg/store.py");
+        ASSERT_TRUE(file.has_value());
+        const auto& failed = *snap.files()[*file]->extracted;
+        EXPECT_NE(failed.failure.find("boom in pkg/store.py"), std::string::npos) << failed.failure;
+        EXPECT_TRUE(snap.rows_of_file(*file).empty());
+        EXPECT_NE(snap.file_node(*file), indexer::kNoIndex);          // still a file node
+        EXPECT_EQ(indexer::resolve_symbol(snap, "serve").size(), 1U); // the rest indexed
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    // The failure and its reason survive a warm start.
+    auto warm = open();
+    warm->load_answers();
+    const auto snap = warm->snapshot();
+    const auto file = snap->file_index("pkg/store.py");
+    ASSERT_TRUE(file.has_value());
+    EXPECT_NE(snap->files()[*file]->extracted->failure.find("boom"), std::string::npos);
+}
+
 TEST_F(IndexFixture, CheckpointIsSkippedWhenNothingChanged) {
     auto index = open();
     index->settle();

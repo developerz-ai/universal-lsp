@@ -27,6 +27,8 @@
       "!**/node_modules",
       "!**/tmp",
       "!**/third_party",
+      "!CHANGELOG.md",
+      "!graph-lite/CHANGELOG.md",
       "!tests/analysis/fixtures",
       "!tests/analysis/types/fixtures",
       "!tests/analysis/types/projects",

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 
 import { REPO_ROOT } from '../lib/git.ts';
 import { CONFIG, type ReleaseConfig, staleReleaseAs, tagFor } from './release-as-check.ts';
+import { releaseTagPatterns } from './release-tags.ts';
 
 const config: ReleaseConfig = {
   packages: {
@@ -11,17 +12,14 @@ const config: ReleaseConfig = {
 };
 
 describe('release-as check', () => {
-  it('spells each package tag the way release.yml triggers on it', async () => {
+  it('spells each package tag the way release.yml accepts it', async () => {
     expect(tagFor(config.packages['.'] ?? {}, '0.1.0')).toBe('v0.1.0');
     expect(tagFor(config.packages['graph-lite'] ?? {}, '0.2.0')).toBe('graph-lite-v0.2.0');
 
-    // The real config produces exactly the two patterns the release workflow runs on.
+    // The real config produces exactly the two patterns the release workflow accepts.
     const real = (await Bun.file(`${REPO_ROOT}/${CONFIG}`).json()) as ReleaseConfig;
-    const release = Bun.YAML.parse(
-      await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text(),
-    ) as { on: { push: { tags: string[] } } };
     const produced = Object.values(real.packages).map((pkg) => `${tagFor(pkg, '').slice(0, -1)}v*`);
-    expect(produced.sort()).toEqual([...release.on.push.tags].sort());
+    expect(produced.sort()).toEqual(await releaseTagPatterns());
   });
 
   it('passes while the pinned versions are still to be released', () => {

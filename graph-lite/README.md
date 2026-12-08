@@ -8,15 +8,15 @@ library, no server, no query language, no runtime dependencies.
 Ruby, JavaScript, Python, Rust, Go. C++ callers get a header-only ergonomics layer
 on top; nobody else has to care that the implementation is C++.
 
-> **v0.1.0 released; v0.2.0 work in progress.** 0.1.0 ships the node/edge model
-> behind the C ABI as an in-memory store: contiguous forward and reverse adjacency,
-> stable ids that are never reused, tags and typed properties, native BFS/DFS
-> traversal with forward/reverse directions, tag filters, limits and
+> **Unreleased; the first release is 0.2.0.** No version has been tagged yet
+> (0.1.0 never was). The main line holds the node/edge model behind the C ABI:
+> stable ids that are never reused, tags and typed properties, a CSR base +
+> overlay store with contiguous forward and reverse adjacency, read-only
+> snapshots, id reservation, all-or-nothing batches, embedder-driven compaction,
+> native BFS/DFS traversal with direction, tag-set filters, limits and
 > partial-result status, direction-aware filtered any-path and unweighted
-> shortest-path queries, and persistence v1. The main line is unreleased 0.2.0: a
-> CSR base + overlay store, read-only snapshots, id reservation, all-or-nothing
-> batches, embedder-driven compaction, tag-set filters, whole-graph algorithms
-> (PageRank, SCC, WCC, label propagation, k-hop reach) and persistence format v2.
+> shortest-path queries, whole-graph algorithms (PageRank, SCC, WCC, label
+> propagation, k-hop reach) and persistence format v2.
 
 ## Two headers, one contract
 

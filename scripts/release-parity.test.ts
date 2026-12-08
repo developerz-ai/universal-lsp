@@ -104,7 +104,7 @@ describe('release + image workflows', () => {
       'windows-2025',
     ]);
     expect(runnerLabels('images.yml')).toEqual(['ubuntu-24.04-arm', 'ubuntu-latest']);
-    expect(Object.keys(parsed['release.yml'].on)).toEqual(['push']);
+    expect(Object.keys(parsed['release.yml'].on)).toEqual(['workflow_dispatch']);
   });
 
   it('grants nothing at workflow level and write scopes only to the jobs that use them', () => {
@@ -112,7 +112,7 @@ describe('release + image workflows', () => {
       expect(parsed[file].permissions).toEqual({ contents: 'read' });
     }
     expect(jobsWith('release.yml', 'contents')).toEqual(['publish']);
-    // sign: cosign + attestations. npm: provenance, and it runs no code from the tree.
+    // sign: cosign + attestations. npm: trusted publishing, and it runs no code from the tree.
     expect(jobsWith('release.yml', 'id-token')).toEqual(['sign', 'npm']);
     expect(jobsWith('release.yml', 'attestations')).toEqual(['sign']);
     expect(jobsWith('release.yml', 'packages')).toEqual([]);
@@ -131,6 +131,8 @@ describe('release + image workflows', () => {
       'actions/upload-artifact',
       'actions/attest-build-provenance',
       'sigstore/cosign-installer',
+      // npm's trusted publishing needs Node >= 22.14; the step restores no cache.
+      'actions/setup-node',
     ];
     const offenders: string[] = [];
     for (const file of ['release.yml', 'images.yml'] as const) {
@@ -215,16 +217,12 @@ describe('release + image workflows', () => {
     }
     expect(holders).toEqual({
       ULSP_MINISIGN_KEY: ['sign'],
-      NPM_TOKEN: ['npm'],
       HOMEBREW_TAP_TOKEN: ['homebrew'],
     });
   });
 
   it('optional channels skip with a notice when their token is absent, and run after the release', () => {
-    for (const [id, secret] of [
-      ['npm', 'NPM_TOKEN'],
-      ['homebrew', 'HOMEBREW_TAP_TOKEN'],
-    ] as const) {
+    for (const [id, secret] of [['homebrew', 'HOMEBREW_TAP_TOKEN']] as const) {
       const job = release[id] as Job;
       expect(needsOf(job)).toContain('publish');
       const [check, ...rest] = job.steps;
@@ -236,11 +234,49 @@ describe('release + image workflows', () => {
     }
   });
 
-  it('npm publishes the platform packages before the meta package, with provenance', () => {
+  it('npm publishes by trusted publishing: OIDC in the npm-publish environment, no token', () => {
+    const npm = release.npm as Job & {
+      environment?: { name: string };
+    };
+    expect(npm.environment?.name).toBe('npm-publish');
+    expect(npm.permissions).toEqual({ contents: 'read', 'id-token': 'write' });
+    const node = npm.steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
+    // registry-url writes an .npmrc whose empty token npm prefers over OIDC.
+    expect(node?.with).toEqual({ 'node-version': '22.14.0', 'package-manager-cache': false });
+    const run = npm.steps.map((step) => step.run ?? '').join('\n');
+    // 11.6.x lost sigstore on a global install; 11.5.2 is the pin until a fix ships.
+    expect(run).toContain('npm install -g npm@11.5.2');
+    expect(run).not.toContain('.npmrc');
+    expect(run).not.toContain('NPM_TOKEN');
+  });
+
+  it('npm fails, never skips, until the one-time bootstrap is done', () => {
+    const steps = (release.npm as Job).steps;
+    const bootstrap = steps.findIndex((step) => step.run?.includes('npm view "$name" name'));
+    const publish = steps.findIndex((step) => step.run?.includes('npm publish'));
+    expect(bootstrap).toBeGreaterThan(-1);
+    expect(bootstrap).toBeLessThan(publish);
+    expect(steps[bootstrap]?.run).toContain('releasing.md § npm bootstrap');
+    expect(steps[bootstrap]?.run).toContain('exit 1');
+    for (const step of steps) expect(step.if).toBeUndefined();
+  });
+
+  it('npm publishes the platform packages before the meta package, one command each', () => {
     const run = release.npm?.steps.map((step) => step.run ?? '').join('\n') ?? '';
     expect(run).toContain(`for tgz in "\${platforms[@]}" "\${meta[@]}"; do`);
-    expect(run).toContain('npm publish "./$tgz" --provenance --access public --ignore-scripts');
+    expect(run).toContain('npm publish "./$tgz" --access public --ignore-scripts');
     expect(needsOf(release.npm)).toContain('npm-packages');
+  });
+
+  it('a dispatch from anything but a release tag is refused before checkout', () => {
+    const [guard, checkout] = (release.verify as Job).steps;
+    expect(checkout?.uses).toStartWith('actions/checkout@');
+    expect(guard?.run).toContain('refs/tags/v[0-9]* | refs/tags/graph-lite-v[0-9]*) ;;');
+    expect(guard?.run).toContain('"refs/tags/${TAG}" != "$REF"');
+    expect(guard?.env).toEqual({
+      REF: '$' + '{{ github.ref }}',
+      TAG: '$' + '{{ inputs.tag }}',
+    });
   });
 
   it('nfpm is a pinned release whose checksum is verified before it runs', () => {

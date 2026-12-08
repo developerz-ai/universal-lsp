@@ -38,8 +38,9 @@ knowledge that is not in the repo, that is a bug in our DX — file it.
 | a slice compiles | `bin/check --changed`       | < 30s  |
 | before pushing   | `bin/check`                 | ~1 min |
 
-Do **not** reflexively run the full gate — it configures three build trees and
-runs the suite twice, once under ASan + UBSan. Details and blind spots:
+Do **not** reflexively run the full gate — it configures four build trees (dev,
+graph-lite standalone, release, asan) and runs the suite twice, once under ASan +
+UBSan. Details and blind spots:
 [`docs/standards/dev-loop.md`](docs/standards/dev-loop.md).
 
 ## Tests are not optional

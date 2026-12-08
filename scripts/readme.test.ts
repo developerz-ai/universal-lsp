@@ -2,6 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 
 import { REPO_ROOT } from './lib/git.ts';
+import { releaseTagPatterns } from './release/release-tags.ts';
 
 /**
  * The README is the first thing a visitor reads and the last thing anyone
@@ -22,14 +23,11 @@ describe('README', () => {
     expect(claims.filter((n) => n !== shipped)).toEqual([]);
   });
 
-  it('badges the two products separately: each release filter is a tag pattern release.yml runs on', async () => {
-    const release = Bun.YAML.parse(
-      await Bun.file(`${REPO_ROOT}/.github/workflows/release.yml`).text(),
-    ) as { on: { push: { tags: string[] } } };
+  it('badges the two products separately: each release filter is a tag pattern release.yml releases from', async () => {
     const filters = [
       ...readme.matchAll(/github\/v\/release\/[\w-]+\/[\w-]+\?filter=([^&"]+)/g),
     ].map((m) => m[1] as string);
-    expect(filters.sort()).toEqual([...release.on.push.tags].sort());
+    expect(filters.sort()).toEqual(await releaseTagPatterns());
   });
 
   it('carries a badge for CI, the container image and both licenses', () => {

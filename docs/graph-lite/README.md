@@ -9,16 +9,15 @@ Ruby, JavaScript, Python, Rust, Go — and C++ callers get a header-only ergonom
 layer over the same entry points. The implementation language is C++; the contract is
 not, because C++ has no stable ABI across compilers or standard library versions.
 
-> **Status (0.1.0 released, 2026-12-07; 0.2.0 unreleased).** 0.1.0 ships the typed
-> node/edge store behind the C ABI: stable, never-reused ids, contiguous forward and
-> reverse adjacency, typed properties, and native BFS/DFS traversal, plus
-> direction-aware filtered any-path and unweighted shortest-path queries, with
-> persistence v1. **0.2.0 (unreleased, next minor)** is on the main line but in no
-> release yet: the CSR base + overlay store described under [Storage](#storage)
-> (replacing 0.1.0's run-and-gap store), read-only snapshots, id reservation,
-> all-or-nothing batches, embedder-driven compaction, tag-set filters, whole-graph
-> algorithms ([algorithms.md](algorithms.md)), and persistence format v2. Design docs
-> date from 2026-08.
+> **Status (unreleased; the first release is 0.2.0).** No version has been tagged
+> yet (0.1.0 never was). The main line holds the typed node/edge store behind the
+> C ABI: stable, never-reused ids, the CSR base + overlay store described under
+> [Storage](#storage) with contiguous forward and reverse adjacency, typed
+> properties, read-only snapshots, id reservation, all-or-nothing batches,
+> embedder-driven compaction, native BFS/DFS traversal with tag-set filters,
+> direction-aware filtered any-path and unweighted shortest-path queries,
+> whole-graph algorithms ([algorithms.md](algorithms.md)), and persistence format
+> v2. Design docs date from 2026-08.
 
 ## Why it exists
 

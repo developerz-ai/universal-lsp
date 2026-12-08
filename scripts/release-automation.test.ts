@@ -14,6 +14,7 @@ import { REPO_ROOT } from './lib/git.ts';
  * prerelease that took "latest".
  */
 interface Step {
+  id?: string;
   name?: string;
   uses?: string;
   run?: string;
@@ -54,43 +55,64 @@ const prTitle = await workflow('pr-title.yml');
 const release = await workflow('release.yml');
 
 describe('release PR workflow', () => {
+  const { check, dispatch } = releasePlease.jobs as Record<string, Job>;
   const job = releasePlease.jobs['release-please'] as Job;
-  const action = job.steps.findIndex((s) =>
-    s.uses?.startsWith('googleapis/release-please-action@'),
-  );
 
-  it('runs on main only, and writes nothing with the workflow token', () => {
+  it('runs on main only; write scopes only on the jobs that use them', () => {
     expect(releasePlease.on).toEqual({ push: { branches: ['main'] } });
     expect(releasePlease.permissions).toEqual({ contents: 'read' });
-    expect(job.permissions).toBeUndefined();
+    expect(check?.permissions).toBeUndefined();
+    expect(job.permissions).toEqual({
+      contents: 'write',
+      'pull-requests': 'write',
+      issues: 'write',
+    });
+    expect(dispatch?.permissions).toEqual({ actions: 'write' });
   });
 
-  it('acts as RELEASE_PLEASE_TOKEN, and says how to fix its absence before anything else', () => {
-    // A tag or PR made by the workflow token starts no workflow: the release PR
-    // would sit without CI and the tag would never reach release.yml.
-    expect(job.steps[action]?.with).toEqual({
-      token: '$' + '{{ secrets.RELEASE_PLEASE_TOKEN }}',
+  it('acts with GITHUB_TOKEN: no stored credential, nothing to expire', async () => {
+    expect(job.steps).toHaveLength(1);
+    expect(job.steps[0]?.uses).toStartWith('googleapis/release-please-action@');
+    expect(job.steps[0]?.with).toEqual({
+      token: '$' + '{{ github.token }}',
       'config-file': 'release-please-config.json',
       'manifest-file': '.release-please-manifest.json',
     });
-    expect(job.steps[0]?.run).toContain('::error::the RELEASE_PLEASE_TOKEN secret is not set');
-    expect(job.steps[0]?.run).toContain('exit 1');
+    expect(await read('.github/workflows/release-please.yml')).not.toContain('secrets.');
   });
 
-  it('refuses a stale release-as pin before opening a PR from it', () => {
-    const check = job.steps.findIndex((s) =>
-      s.run?.includes('scripts/release/release-as-check.ts'),
+  it('starts what GITHUB_TOKEN cannot: CI on each release PR, release.yml and images.yml at each tag', () => {
+    // A PR or tag made by GITHUB_TOKEN fires no workflow; a dispatch is the
+    // documented exception. Without these the release PR never gets its
+    // required check and the tag never becomes a release.
+    expect(dispatch?.steps.every((s) => s.uses === undefined)).toBe(true);
+    const run = dispatch?.steps.map((s) => s.run ?? '').join('\n') ?? '';
+    expect(run).toContain('gh workflow run ci.yml --ref "$branch"');
+    expect(run).toContain('gh workflow run release.yml --ref "$tag" -f tag="$tag"');
+    expect(run).toContain('gh workflow run images.yml --ref "$ULSP_TAG"');
+    const needs = (j: Job | undefined) => (j as { needs?: string } | undefined)?.needs;
+    expect(needs(dispatch)).toBe('release-please');
+  });
+
+  it('dispatch targets exist: ci.yml, release.yml and images.yml accept workflow_dispatch', async () => {
+    for (const file of ['ci.yml', 'release.yml', 'images.yml']) {
+      expect(Object.keys((await workflow(file)).on)).toContain('workflow_dispatch');
+    }
+  });
+
+  it('refuses a stale release-as pin before opening a PR from it, without a write token', () => {
+    expect(check?.steps.some((s) => s.run?.includes('scripts/release/release-as-check.ts'))).toBe(
+      true,
     );
-    expect(check).toBeGreaterThan(-1);
-    expect(check).toBeLessThan(action);
+    expect((job as { needs?: string }).needs).toBe('check');
   });
 });
 
 describe('release-please config', () => {
   it('opens a draft with its tag, one PR per product', () => {
     // draft: the release is invisible until release.yml has attached every asset.
-    // force-tag-creation: GitHub creates a draft's tag only on publish, and the
-    // tag push is what starts release.yml.
+    // force-tag-creation: GitHub creates a draft's tag only on publish, and
+    // release.yml is dispatched at that tag.
     expect(config.draft).toBe(true);
     expect(config['force-tag-creation']).toBe(true);
     expect(config['separate-pull-requests']).toBe(true);

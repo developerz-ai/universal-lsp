@@ -6,8 +6,9 @@
  *   bin/check --changed         after a slice        the affected subsystems only
  *   bin/check                   once, before push    everything, sanitizers included
  *
- * Do NOT reflexively run the full gate: it configures three build trees and runs
- * the suite twice, once under ASan + UBSan. Run it once, before pushing.
+ * Do NOT reflexively run the full gate: it configures four build trees (dev,
+ * graph-lite standalone, release, asan) and runs the suite twice, once under
+ * ASan + UBSan. Run it once, before pushing.
  *
  * Fail one, fix one: the run stops at the first failing step. Re-run only that
  * command after the fix — re-running the chain wastes the fast tiers on a

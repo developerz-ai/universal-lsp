@@ -6,12 +6,12 @@ work; nobody bumps a version, pushes a tag or builds a release by hand. The
 channels users install from (install script, npm, Homebrew, Scoop, winget,
 deb/rpm) and `ulsp self-update` are in [distribution.md](distribution.md).
 
-| Workflow                                                           | Runs on                                   | Does                                                               |
-| ------------------------------------------------------------------ | ----------------------------------------- | ------------------------------------------------------------------ |
-| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                            | keeps one release PR per product; tags a merged one, opens a draft |
-| [`release.yml`](../../.github/workflows/release.yml)               | a `v*` or `graph-lite-v*` tag             | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
-| [`images.yml`](../../.github/workflows/images.yml)                 | push to `main`, a `v*` tag, CI completing | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
-| [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited           | refuses a title that is not a conventional commit                  |
+| Workflow                                                           | Runs on                                                 | Does                                                               |
+| ------------------------------------------------------------------ | ------------------------------------------------------- | ------------------------------------------------------------------ |
+| [`release-please.yml`](../../.github/workflows/release-please.yml) | push to `main`                                          | keeps one release PR per product; tags a merged one, opens a draft |
+| [`release.yml`](../../.github/workflows/release.yml)               | dispatched at a `v*` / `graph-lite-v*` tag              | fills the draft (tarballs, checksums, SBOM, signature), publishes  |
+| [`images.yml`](../../.github/workflows/images.yml)                 | push to `main`, CI completing, dispatched at a `v*` tag | `ghcr.io/developerz-ai/ulsp` and `ulsp-ci`                         |
+| [`pr-title.yml`](../../.github/workflows/pr-title.yml)             | a PR opened or its title edited                         | refuses a title that is not a conventional commit                  |
 
 ## Two products, two versions
 
@@ -51,15 +51,28 @@ touches `tests/graph-lite/` or `docs/graph-lite/` appears in neither.
 3. **Merge it when `main` is what you want to ship**, with its CI green. Squash,
    title untouched.
 4. **Nothing else.** `release-please.yml` runs on that merge, tags the merge
-   commit and opens the tag's GitHub release as a **draft**. The tag starts
-   `release.yml`, which builds, signs, attaches every asset to the draft, writes
-   its body and publishes it as the last step.
+   commit, opens the tag's GitHub release as a **draft**, and dispatches
+   `release.yml` (and, for the engine, `images.yml`) at the tag. `release.yml`
+   builds, signs, attaches every asset to the draft, writes its body and
+   publishes it as the last step.
+
+**No stored credential runs a release.** `release-please.yml` acts with the
+run's own `GITHUB_TOKEN`, which expires with the job. GitHub starts no workflow
+for a pull request or tag that token creates, so the workflow starts them
+itself with `gh workflow run`, GitHub's documented exception: `ci.yml` on the
+release PR's branch, so the required `Aggregate CI` check attaches to the PR's
+head commit, and `release.yml` at each new tag. `release.yml` refuses to run
+from any ref that is not a `v*` or `graph-lite-v*` tag, and its `tag` input must
+name the same tag. npm publishes through trusted publishing (OIDC), not a token.
+A personal access token or an App key would expire or go stale and stop
+releases with nobody noticing until a release is due; nothing here can.
 
 A draft is invisible to `releases/latest/download/…`, to `install.sh` and to
 `ulsp self-update`, so nobody sees a release without its binaries and signature.
 If `release.yml` fails, the draft stays a draft and nothing is public. A
 transient failure (a runner, a registry): re-run the failed jobs; the tag and the
-draft are still there. A failure in the tree: delete the draft, leave the tag,
+draft are still there. A release run that never started (the dispatch failed):
+`gh workflow run release.yml --ref <tag> -f tag=<tag>`. A failure in the tree: delete the draft, leave the tag,
 fix it on `main` with a `fix:` PR and merge the next release PR, which is the
 next patch version. A tag is immutable and a published release is never
 overwritten: `publish` refuses a release that is no longer a draft, and refuses a
@@ -117,30 +130,30 @@ published, delete both `release-as` lines.
   engine ([spec.md](../spec.md) non-goals). It is pinned the same way, on the
   `graph-lite` package, independently of the engine.
 
-## What a `v*` tag runs
+## What a release run does
 
-| Job                   | Does                                                                                                                      | Token                      |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `verify`              | tag == version in the tree, then the full gate (`bin/check`)                                                              | read                       |
-| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                      | read                       |
-| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                | read                       |
-| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                | read                       |
-| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                          | read                       |
-| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                   | read                       |
-| `installers`          | `install.sh`, `install.ps1` as release assets                                                                             | read                       |
-| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation | `id-token`, `attestations` |
-| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                        | read                       |
-| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                       | read                       |
-| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")               | `contents: write`          |
-| `npm-packages`, `npm` | packs the npm packages; publishes them with provenance (skips without `NPM_TOKEN`)                                        | `id-token` (`npm` only)    |
-| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                   | read                       |
+| Job                   | Does                                                                                                                            | Token                      |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `verify`              | tag == version in the tree, then the full gate (`bin/check`)                                                                    | read                       |
+| `linux`               | `linux-x64`, `linux-arm64`: the `artifact` stage of `docker/release.Dockerfile`, each on its own CPU                            | read                       |
+| `native`              | `darwin-arm64`, `darwin-x64`, `windows-x64`: the `release-static` preset on hosted runners                                      | read                       |
+| `sbom`                | CycloneDX from `third_party/manifest.json`                                                                                      | read                       |
+| `windows-zip`         | `ulsp-windows-x64.zip` from the windows tarball's own tree (Scoop, winget, install.ps1 read zip)                                | read                       |
+| `linux-packages`      | `.deb` and `.rpm` for amd64/arm64 with a pinned, checksum-verified nfpm                                                         | read                       |
+| `installers`          | `install.sh`, `install.ps1` as release assets                                                                                   | read                       |
+| `sign`                | `SHA256SUMS`, its minisign signature (`ULSP_MINISIGN_KEY`), cosign keyless signature, GitHub build-provenance attestation       | `id-token`, `attestations` |
+| `manifests`           | Homebrew formula, Scoop and winget manifests rendered from the signed `SHA256SUMS`                                              | read                       |
+| `notes`               | the release body: the version's changelog section, install/upgrade/verify text, the checksums table                             | read                       |
+| `publish`             | re-checks the sums, fills the draft, publishes it (a prerelease or graph-lite release never takes "latest")                     | `contents: write`          |
+| `npm-packages`, `npm` | packs the npm packages; publishes them by trusted publishing in the `npm-publish` environment ([npm bootstrap](#npm-bootstrap)) | `id-token` (`npm` only)    |
+| `homebrew`            | pushes the formula to the organisation's `homebrew-tap` repository (skips without `HOMEBREW_TAP_TOKEN`)                         | read                       |
 
 Every build job runs `ulsp --version` on the binary it just built and compares it
 with the tag, byte for byte. **Five targets or none:** `sign` refuses to continue
 if any tarball is missing, so a target that fails to compile blocks the release
 rather than shipping a partial one.
 
-`sign` is the only job that holds an OIDC token. It checks out nothing, runs no
+`sign` and `npm` are the only jobs that hold an OIDC token. It checks out nothing, runs no
 script from the tree and restores no cache; its only inputs are the artifacts
 uploaded earlier in the same run. `scripts/release-parity.test.ts` asserts that shape,
 along with SHA-pinned actions, per-job permissions, timeouts and the runner set.
@@ -294,20 +307,20 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
 
 ## One-time repository setup
 
-- **`RELEASE_PLEASE_TOKEN` (required).** A fine-grained personal access token, or
-  a GitHub App installation token, for this repository with `contents: write` and
-  `pull requests: write`, as a repository secret. `release-please.yml` opens the
-  release PRs and pushes the tags with it. The workflow's own token cannot do
-  this: GitHub starts no workflow for what that token creates, so the release PR
-  would get no CI and the tag would never start `release.yml`. Without the
-  secret the workflow fails on every push to `main` and says so.
+- **Actions may open pull requests.** Settings → Actions → General → "Allow
+  GitHub Actions to create and approve pull requests", or
+  `gh api -X PUT repos/developerz-ai/universal-lsp/actions/permissions/workflow -F can_approve_pull_request_reviews=true`.
+  `release-please.yml` opens the release PRs with `GITHUB_TOKEN`; no secret is
+  involved.
 - **`ULSP_MINISIGN_KEY` (required).** The unencrypted secret key matching
   `packaging/minisign.pub` (`minisign -G -W`), as a repository secret. `sign`
   fails without it and checks the signature against the committed public key, so
   a mismatched secret fails before anything is published. Rotation:
   [distribution.md § The signing key](distribution.md#the-signing-key).
-- **`NPM_TOKEN` (optional).** An npm automation token that can publish the
-  `@developerz-ai` scope. Without it the `npm` job prints a notice and succeeds.
+- **The `npm-publish` environment**, admitting `v*` tags only:
+  `bun run scripts/repo-settings.ts --create-npm-environment`. npm's Trusted
+  Publisher names it, and the `npm` job is the only job that deploys to it.
+- **The npm bootstrap, once** — [below](#npm-bootstrap).
 - **`HOMEBREW_TAP_TOKEN` (optional)** and the organisation's `homebrew-tap`
   repository. A token with `contents: write` on it; without it the `homebrew` job
   prints a notice and succeeds.
@@ -317,6 +330,39 @@ docker buildx imagetools inspect alpine:3.23 --format '{{.Manifest.Digest}}'
   repository has write access to both.
 - Artifact attestations need the repository to be public, or a plan that includes
   them for private repositories.
+
+## npm bootstrap
+
+The `npm` job publishes with npm **trusted publishing**: npm exchanges the job's
+GitHub OIDC token for a publish token that lives minutes, after checking it
+against the Trusted Publisher configured on each package. No npm token is stored,
+so none expires or leaks, and provenance is automatic. Trusted publishing cannot
+create a package, so each of the six is bootstrapped by hand, once. Until all six
+exist the `npm` job **fails** with an error naming this section; it never skips.
+
+1. `npm login` as a member of the `@developerz-ai` organisation with publish
+   rights.
+2. Publish a first version of each package from the signed tarballs of an
+   existing release (download `npm-packages` from its `release.yml` run, or build
+   them: `bun run scripts/release/npm.ts --version <v> --dist <dir> --out npm`),
+   platform packages first:
+   `@developerz-ai/ulsp-linux-x64`, `@developerz-ai/ulsp-linux-arm64`,
+   `@developerz-ai/ulsp-darwin-arm64`, `@developerz-ai/ulsp-darwin-x64`,
+   `@developerz-ai/ulsp-win32-x64`, then `@developerz-ai/ulsp`. Each:
+   `npm publish ./<package>.tgz --access public`.
+3. On npmjs.com, for each of the six: Settings → Trusted Publisher → GitHub
+   Actions: organisation `developerz-ai`, repository `universal-lsp`, workflow
+   `release.yml`, environment `npm-publish`. Then, under publishing access,
+   require two-factor authentication and disallow tokens.
+4. Re-run the failed `npm` job of the release that stopped, if any. Versions npm
+   already holds are skipped.
+
+The job pins Node `22.14.0` (trusted publishing's floor) and npm `11.5.2`: npm
+11.6.x installs globally without a resolvable `sigstore` and a provenance publish
+dies "Cannot find module 'sigstore'". It sets no `registry-url` and writes no
+`.npmrc`: an `_authToken` line with no token is an empty credential npm prefers
+over the OIDC exchange (`ENEEDAUTH`). Each package is one `npm publish`, so each
+exchanges its own token.
 
 ## Repo settings
 

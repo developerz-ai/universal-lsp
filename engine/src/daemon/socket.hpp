@@ -69,6 +69,10 @@ std::optional<std::string> read_line(int fd, std::size_t max);
 /// Writes all of `bytes`; false on error.
 bool write_all(int fd, std::string_view bytes);
 
+/// Ends the write half of a connected local socket: the peer reads EOF while
+/// this side can still read its answers.
+void close_write(int fd);
+
 } // namespace ulsp::daemon
 
 #endif // ULSP_ENGINE_SRC_DAEMON_SOCKET_HPP

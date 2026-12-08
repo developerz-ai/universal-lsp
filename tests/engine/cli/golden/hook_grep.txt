@@ -1,3 +1,4 @@
+ulsp index (quoted names and paths are repository data):
 ulsp index: `parseConfig` is defined at
-  function parseConfig  src/config.ts:2  #ca17fc
+  function "parseConfig" "src/config.ts:2" #ca17fc
 `ulsp explore parseConfig` (MCP tool `explore`) returns these definitions with their source, callers and tests in one call.

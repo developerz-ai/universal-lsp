@@ -30,9 +30,10 @@ nothing. The Grep always runs.
   exit 2 as "block this call") and never sets a permission decision.
 - **The right index.** The search's own `path` (relative to the event's `cwd`) picks the
   workspace, else the `cwd`; the nearest indexed directory at or above it wins. Below
-  the workspace root, the suggested call carries `--root`.
-- **Index text is data.** Control bytes in indexed fields (a file name may hold a
-  newline) print as `?`, so a name cannot add a line of its own to the hint.
+  that root, the suggested shell call carries `--root` and the MCP tool (which serves
+  its own workspace) is not suggested; a root that cannot be shown safely gets no call.
+- **Index text is data.** Names and paths print as quoted, escaped values under a line
+  saying so; control bytes print as `?`, so a name cannot add a line of its own.
 - **Fast.** Answers from the last checkpoint without walking the disk. Target p99
   300 ms; measured by `bun run bench/evals/run.ts` (the `hook` column,
   [docs/engine/evals.md](../../docs/engine/evals.md)). The `timeout` in `hooks.json` is a

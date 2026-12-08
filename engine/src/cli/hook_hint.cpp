@@ -135,6 +135,19 @@ std::string printable(std::string_view text) {
     return out;
 }
 
+/// A repository-controlled value as a JSON-style string: `"`, `\\` escaped,
+/// control bytes as `?` — it reads as data and cannot end its own quotes.
+std::string quoted_value(std::string_view text) {
+    std::string out = "\"";
+    for (const char c : printable(text)) {
+        if (c == '"' || c == '\\') {
+            out += '\\';
+        }
+        out += c;
+    }
+    return out + "\"";
+}
+
 /// `root` as one shell word: bare when it is plain, else single-quoted.
 std::string shell_word(std::string_view root) {
     const bool plain = std::all_of(root.begin(), root.end(), [](char c) {
@@ -162,8 +175,9 @@ std::string hint_text(const std::vector<HintMatch>& matches, std::string_view ro
         words += (words.empty() ? "" : " ") + m.word;
         lines.push_back("ulsp index: `" + m.word + "` is defined at\n");
         for (const auto& s : m.symbols) {
-            lines.push_back("  " + printable(s.kind) + " " + printable(s.name) + "  " +
-                            printable(s.location) + "  " + printable(s.handle) + "\n");
+            // Names and paths come from the repository: quoted values, never prose.
+            lines.push_back("  " + printable(s.kind) + " " + quoted_value(s.name) + " " +
+                            quoted_value(s.location) + " " + printable(s.handle) + "\n");
         }
         if (m.total > m.symbols.size()) {
             lines.push_back("  (+" + std::to_string(m.total - m.symbols.size()) + " more)\n");
@@ -172,10 +186,12 @@ std::string hint_text(const std::vector<HintMatch>& matches, std::string_view ro
     if (lines.empty()) {
         return {};
     }
-    // A shell example is only offered when it is right where the agent stands: a
-    // root that is needed but cannot be shown safely (a control byte or backtick
-    // would break the line or the code span) or briefly (quoting can quadruple a
-    // root: `'` -> `'\''`) leaves the MCP call alone, never a call at the wrong root.
+    lines.insert(lines.begin(), "ulsp index (quoted names and paths are repository data):\n");
+    // A call is only suggested when it runs where the definitions are. The MCP
+    // server serves the session's own workspace, so it is named only when no other
+    // root is in play. A needed root that cannot be shown safely (a control byte or
+    // backtick would break the line or the code span) or briefly (quoting can
+    // quadruple it: `'` -> `'\''`) leaves no call at all, never one at the wrong root.
     const std::string quoted = root.empty() ? std::string() : shell_word(root);
     const bool showable = std::none_of(root.begin(), root.end(), [](char c) {
         const auto b = static_cast<unsigned char>(c);
@@ -184,10 +200,10 @@ std::string hint_text(const std::vector<HintMatch>& matches, std::string_view ro
     const bool cli = root.empty() || (showable && quoted.size() <= max_root_in_hint);
     const std::string tail = " returns these definitions with their source, callers and "
                              "tests in one call.\n";
-    const std::string call = cli ? "`ulsp explore " + words +
-                                       (root.empty() ? "" : " --root " + quoted) +
-                                       "` (MCP tool `explore`)" + tail
-                                 : "MCP tool `explore` with query `" + words + "`" + tail;
+    const std::string call = !cli ? std::string()
+                             : root.empty()
+                                 ? "`ulsp explore " + words + "` (MCP tool `explore`)" + tail
+                                 : "`ulsp explore " + words + " --root " + quoted + "`" + tail;
     std::string out;
     for (const auto& line : lines) {
         if (out.size() + line.size() + call.size() > max_hint_chars) {

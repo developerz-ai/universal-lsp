@@ -33,6 +33,7 @@ import {
   filesToRead,
   grepEvent,
   missingFacts,
+  parseRgCount,
   readLines,
   readView,
   repoRelative,
@@ -185,16 +186,17 @@ async function grepRead(
   readFiles: number,
 ): Promise<ArmResult> {
   const started = performance.now();
-  const list = await timed(['rg', '--count', '--no-messages', '-e', task.grep, '.'], {
+  const list = await timed(['rg', '--count', '--null', '--no-messages', '-e', task.grep, '.'], {
     cwd: root,
     scratch,
     timeoutMs: CALL_TIMEOUT_MS,
   });
   const failed = rgFailure(list.code, list.stderr, task.grep);
   if (failed) throw new QaError(`grep-read ${task.id}: ${failed}`);
-  const files = filesToRead(list.stdout, readFiles);
+  const rows = parseRgCount(list.stdout);
+  const files = filesToRead(rows, readFiles);
   // The Grep result an agent sees (files_with_matches), then one Read per file.
-  let output = `${list.stdout.replace(/:\d+$/gm, '')}`;
+  let output = rows.map((r) => `${r.path}\n`).join('');
   for (const f of files) output += readView(f, readPrefix(join(root, f)));
   return {
     set,

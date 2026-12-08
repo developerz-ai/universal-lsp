@@ -53,8 +53,9 @@ TEST_F(CliHook, GrepForADefinedNameGetsTheDefinitionsAndTheOneCall) {
 TEST_F(CliHook, GlobUsesTheFileNameWords) {
     const auto r = hook(event("Glob", "**/open_store*", repo()));
     EXPECT_EQ(r.exit, Exit::ok);
-    EXPECT_NE(context(r).find("`open_store` is defined at\n  function open_store  pkg/store.py:"),
-              std::string::npos);
+    EXPECT_NE(
+        context(r).find("`open_store` is defined at\n  function \"open_store\" \"pkg/store.py:"),
+        std::string::npos);
 }
 
 TEST_F(CliHook, AWorkspaceSubdirectoryFindsTheIndexAbove) {

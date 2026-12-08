@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { readdirSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/paths.ts';
@@ -10,6 +10,7 @@ import {
   filesToRead,
   grepEvent,
   missingFacts,
+  parseRgCount,
   READ_LINE_CHARS,
   readLines,
   readView,
@@ -37,12 +38,12 @@ describe('task sets', () => {
       set({
         name: 'Bad Name',
         tasks: [
-          { id: 'x', kind: 'nope' as 'definition', query: 'q', grep: '(', expect: ['a'] },
+          { id: 'x', kind: 'nope' as 'definition', query: 'q', grep: '(?i)ok', expect: ['a'] },
           { id: 'x', kind: 'concept', query: ' ', grep: 'g', expect: [''] },
         ],
       }),
     ).join('\n');
-    for (const needle of ['name must', 'kind must', 'not a regex', 'duplicate', 'empty query']) {
+    for (const needle of ['name must', 'kind must', 'duplicate', 'empty query']) {
       expect(errs).toContain(needle);
     }
     expect(errs).toContain('non-empty fact');
@@ -57,6 +58,37 @@ describe('task sets', () => {
       expect(validateTaskSet(s)).toEqual([]);
       expect(s.tasks.length).toBeGreaterThanOrEqual(8);
     }
+  });
+  it('every fact of the self set is still true of this tree', () => {
+    // Code moves; a stale fact scores every arm wrong. A path fact must exist, a
+    // text fact must occur in a tracked file outside the answer key.
+    const self = JSON.parse(readFileSync(join(REPO_ROOT, 'bench/evals/tasks/self.json'), 'utf8'));
+    const stale: string[] = [];
+    for (const t of (self as TaskSet).tasks) {
+      for (const fact of t.expect) {
+        if (/^[\w./-]+\.\w+$/.test(fact)) {
+          if (!existsSync(join(REPO_ROOT, fact))) stale.push(`${t.id}: no file ${fact}`);
+          continue;
+        }
+        const r = Bun.spawnSync(
+          [
+            'git',
+            'grep',
+            '-F',
+            '-q',
+            '-e',
+            fact,
+            '--',
+            '.',
+            ':!bench/evals',
+            ':!docs/engine/evals.md',
+          ],
+          { cwd: REPO_ROOT },
+        );
+        if (r.exitCode !== 0) stale.push(`${t.id}: no file contains ${JSON.stringify(fact)}`);
+      }
+    }
+    expect(stale).toEqual([]);
   });
 });
 
@@ -74,12 +106,15 @@ describe('scoring', () => {
 
 describe('the grep-read agent', () => {
   it('reads the files with the most matches first, ties in path order', () => {
-    const rg = './b.ts:2\n./a.ts:2\n./c.ts:9\nnoise\n./d.ts:1\n';
-    expect(filesToRead(rg, 3)).toEqual(['c.ts', 'a.ts', 'b.ts']);
-    expect(filesToRead('', 5)).toEqual([]);
+    const rg = './b.ts\x002\n./a.ts\x002\n./c.ts\x009\n./d.ts\x001\n';
+    expect(filesToRead(parseRgCount(rg), 3)).toEqual(['c.ts', 'a.ts', 'b.ts']);
+    expect(filesToRead(parseRgCount(''), 5)).toEqual([]);
   });
-  it('keeps a colon inside a path', () => {
-    expect(filesToRead('x:y.ts:4\n', 1)).toEqual(['x:y.ts']);
+  it('keeps a colon or a newline inside a path', () => {
+    expect(parseRgCount('x:y.ts\x004\n./two\nlines.ts\x001\n')).toEqual([
+      { path: 'x:y.ts', count: 4 },
+      { path: 'two\nlines.ts', count: 1 },
+    ]);
   });
   it('sees what Read shows: numbered lines, capped', () => {
     expect(readView('a.ts', 'one\ntwo\n')).toBe('a.ts\n     1\tone\n     2\ttwo\n');

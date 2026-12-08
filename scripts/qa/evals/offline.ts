@@ -55,14 +55,8 @@ export function validateTaskSet(s: TaskSet): string[] {
     seen.add(t.id);
     if (!KINDS.has(t.kind)) out.push(`${where}: kind must be one of ${[...KINDS].join(', ')}`);
     if (!t.query?.trim()) out.push(`${where}: empty query`);
+    // ripgrep judges its own syntax at run time (rgFailure): its dialect is not JavaScript's.
     if (!t.grep?.trim()) out.push(`${where}: empty grep`);
-    else {
-      try {
-        new RegExp(t.grep);
-      } catch {
-        out.push(`${where}: grep is not a regex: ${t.grep}`);
-      }
-    }
     if (!Array.isArray(t.expect) || t.expect.length === 0 || t.expect.some((e) => !e?.trim()))
       out.push(`${where}: expect needs at least one non-empty fact`);
   }
@@ -78,18 +72,29 @@ export function missingFacts(answer: string, expect: string[]): string[] {
   return expect.filter((fact) => !answer.includes(fact));
 }
 
+export interface RgCount {
+  path: string;
+  count: number;
+}
+
 /**
- * `rg --count` output (`path:count` per line) → the files a grep-read agent opens:
- * most matches first, then path order, at most `limit`.
+ * `rg --count --null` output (`path\0count\n` per file; a path may hold `\n` or `:`)
+ * → one row per file, `./` dropped.
  */
-export function filesToRead(rgCount: string, limit: number): string[] {
-  const rows: Array<{ path: string; count: number }> = [];
-  for (const line of rgCount.split('\n')) {
-    const m = /^(.*):(\d+)$/.exec(line.trim());
-    if (m) rows.push({ path: (m[1] as string).replace(/^\.\//, ''), count: Number(m[2]) });
+export function parseRgCount(out: string): RgCount[] {
+  const rows: RgCount[] = [];
+  for (const m of out.matchAll(/([^\0]*)\0(\d+)\n/g)) {
+    rows.push({ path: (m[1] as string).replace(/^\.\//, ''), count: Number(m[2]) });
   }
-  rows.sort((a, b) => b.count - a.count || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-  return rows.slice(0, limit).map((r) => r.path);
+  return rows;
+}
+
+/** The files a grep-read agent opens: most matches first, then path order, at most `limit`. */
+export function filesToRead(rows: RgCount[], limit: number): string[] {
+  return [...rows]
+    .sort((a, b) => b.count - a.count || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+    .slice(0, limit)
+    .map((r) => r.path);
 }
 
 /** Read shows at most this many characters of one line. */

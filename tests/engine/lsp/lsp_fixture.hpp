@@ -1,6 +1,8 @@
 // The LSP front-end end to end, in-process: a real LspServer with the index
 // backend over a scratch copy of the polyglot fixture and a scratch cache,
-// driven through the dispatcher exactly as the transport would. The watcher
+// its folders leased from a real session and workspace registry (what the
+// daemon and runner mode serve), driven through the dispatcher exactly as the
+// transport would. The watcher
 // is a NullWatcher (the kernel is the outside); the diagnostics debounce runs
 // on a FakeClock the test advances. Waits are on condition variables over
 // the messages the session sends — never on sleep.
@@ -9,6 +11,7 @@
 
 #include "../index/index_fixture.hpp"
 #include "../rpc/harness.hpp"
+#include "analysis/parse/language_registry.hpp"
 #include "engine/lsp/index_backend.hpp"
 #include "engine/lsp/server.hpp"
 #include "engine/lsp/uri.hpp"
@@ -91,7 +94,11 @@ class LspFixture : public testing::Test {
 protected:
     LspFixture() { copy_tree(ULSP_POLYGLOT_FIXTURE, repo()); }
 
-    ~LspFixture() override { server_.reset(); }
+    ~LspFixture() override {
+        server_.reset();
+        session_.reset();
+        registry_.reset();
+    }
 
     LspFixture(const LspFixture&) = delete;
     LspFixture& operator=(const LspFixture&) = delete;
@@ -110,11 +117,19 @@ protected:
     }
 
     lsp::IndexBackendOptions backend_options() {
+        session::RegistryOptions registry;
+        registry.host.registry = &analysis::parse::LanguageRegistry::builtin();
+        registry.host.clock = &clock_;
+        registry.host.cache_env = cache_env();
+        registry.host.threads = index_threads_;
+        registry.host.watcher = [](const fs::path&) {
+            return std::make_unique<watch::NullWatcher>();
+        };
+        registry_.emplace(std::move(registry));
+        session_.emplace(*registry_, repo(), process_);
         lsp::IndexBackendOptions options;
         options.clock = &clock_;
-        options.cache_env = cache_env();
-        options.index_threads = index_threads_;
-        options.watcher = [](const fs::path&) { return std::make_unique<watch::NullWatcher>(); };
+        options.workspaces = &*session_;
         options.on_request = on_request_;
         return options;
     }
@@ -242,6 +257,9 @@ protected:
     rpc::Dispatcher dispatcher_{rpc::Protocol::lsp, pool_, log_.sink(), logger_};
     std::function<void(std::string_view, const std::stop_token&)> on_request_;
     std::size_t index_threads_ = 2;
+    session::ProcessInfo process_{"runner", 0, clock_.now(), &clock_};
+    std::optional<session::WorkspaceRegistry> registry_;
+    std::optional<session::Session> session_;
     std::optional<lsp::LspServer> server_; // after the dispatcher: drained first
     Reply init_;
     std::vector<std::shared_ptr<rpc::JsonDoc>> replies_;

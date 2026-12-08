@@ -153,8 +153,9 @@ target_link_libraries(ulsp_install
 # ulsp_index — the integration core over engine + analysis: the per-workspace
 # indexer (index/), its persistent cache (cache/), the answer renderers MCP
 # and the CLI share (render/), the batch CLI verbs (cli/), the LSP backend
-# (lsp/ past lifecycle and text sync), the MCP code tools
-# (mcp/ beyond server + status) and the write tools' edit layer (edit/). A library of its
+# (lsp/ past lifecycle and text sync), the MCP code tools (mcp/ beyond server
+# + status), the write tools' edit layer (edit/), and the workspace registry
+# and hosts those answer from (session/, ADR 0015). A library of its
 # own because analysis already depends on ulsp_engine: this is where the two
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
@@ -208,7 +209,6 @@ add_library(ulsp_index
     src/lsp/syntax.cpp
     src/lsp/wire.cpp
     src/mcp/code_tools.cpp
-    src/mcp/index_host.cpp
     src/mcp/tool_args.cpp
     src/mcp/tool_env.cpp
     src/mcp/tools/common.cpp
@@ -227,9 +227,33 @@ add_library(ulsp_index
     src/render/answers.cpp
     src/render/budget.cpp
     src/render/source_block.cpp
-    src/render/text_frame.cpp)
+    src/render/text_frame.cpp
+    src/session/cache_writer.cpp
+    src/session/demand.cpp
+    src/session/federation.cpp
+    src/session/memory_budget.cpp
+    src/session/session.cpp
+    src/session/workspace_host.cpp
+    src/session/workspace_registry.cpp)
 add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
     PRIVATE ulsp_warnings ulsp_sanitizers)
+
+# ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
+# a connection's protocol front-end (session/front_end), and the shared per-user
+# daemon, its shim and the `ulsp` entry (daemon/). Both binaries link it.
+add_library(ulsp_daemon
+    src/daemon/entry.cpp
+    src/daemon/protocol.cpp
+    src/daemon/server.cpp
+    src/daemon/shim.cpp
+    src/daemon/socket.cpp
+    src/daemon/spawn.cpp
+    src/session/front_end.cpp)
+add_library(ulsp::daemon ALIAS ulsp_daemon)
+target_include_directories(ulsp_daemon PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(ulsp_daemon
+    PUBLIC  ulsp::index
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::asio)

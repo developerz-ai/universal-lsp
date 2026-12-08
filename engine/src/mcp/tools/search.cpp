@@ -81,6 +81,7 @@ ToolSpec search_tool(const ToolContext& ctx) {
             R"j("path":{"type":"string","description":"Only paths starting with this prefix"},)j"
             R"j("limit":{"type":"integer","minimum":1,"maximum":100},)j"
             R"j("cursor":{"type":"string","description":"From a previous answer's next: line"},)j"
+            R"j("federated":{"type":"boolean","description":"Also search every other workspace this server has loaded (default false)"},)j"
             R"j("projectPath":{"type":"string"}},)j"
             R"j("required":["query"],"additionalProperties":false})j",
         .read_only = true,
@@ -88,8 +89,9 @@ ToolSpec search_tool(const ToolContext& ctx) {
         .handler =
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "search",
-                                        {"query", "kind", "lang", "path", "limit", "cursor"});
+                    const ToolArgs args(
+                        arguments, "search",
+                        {"query", "kind", "lang", "path", "limit", "cursor", "federated"});
                     SearchParams p;
                     p.query = args.require_string("query", 2000);
                     p.kind = args.string("kind", 64).value_or("");
@@ -97,7 +99,12 @@ ToolSpec search_tool(const ToolContext& ctx) {
                     p.path = args.string("path", 4096).value_or("");
                     p.limit = static_cast<std::size_t>(args.integer("limit", 1, 100).value_or(20));
                     p.offset = args.cursor();
-                    return search(env, p);
+                    render::Frame f = search(env, p);
+                    if (args.boolean("federated", false)) {
+                        federate(ctx, request, env, f,
+                                 [&p](const ToolEnv& other) { return search(other, p); });
+                    }
+                    return f;
                 });
             },
         .meta = {},

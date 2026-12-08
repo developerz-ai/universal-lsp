@@ -1,14 +1,16 @@
 // The session's workspace folders (multi-root from day one, spec §11), each
-// with its own index host: the index is opened from the cache — or built,
-// when nobody ran `ulsp init` — on the host's owner thread, kept fresh by the
-// host's watcher (out-of-editor writes are the default case), and read here
-// only through published snapshots, never waited for: a request answers from
-// the open documents alone while a folder's index is still loading.
+// leased from the connection's session (ADR 0015): the same WorkspaceHost the
+// MCP tools and every other session naming that root use. Adding a folder
+// starts its load — from the cache, or indexed in the background when nobody
+// ran `ulsp init` — kept fresh by the host's watcher (out-of-editor writes are
+// the default case), and read here only through published snapshots, never
+// waited for: a request answers from the open documents alone while a
+// folder's index is still loading.
 #ifndef ULSP_ENGINE_SRC_LSP_FOLDERS_HPP
 #define ULSP_ENGINE_SRC_LSP_FOLDERS_HPP
 
 #include "engine/lsp/server.hpp"
-#include "engine/mcp/index_host.hpp"
+#include "engine/session/session.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -23,8 +25,9 @@ namespace ulsp::lsp::detail {
 struct Folder {
     std::string uri;
     std::filesystem::path root; // canonical
-    /// Null when the folder could not be opened; `problem` says why.
-    std::unique_ptr<mcp::IndexHost> host;
+    /// Null when the folder could not be opened; `problem` says why. Leased
+    /// by the session, which outlives the backend.
+    session::WorkspaceHost* host = nullptr;
     std::string problem;
 
     /// The newest published snapshot; null while loading or unavailable.
@@ -36,8 +39,7 @@ using FolderPtr = std::shared_ptr<const Folder>;
 
 class Folders {
 public:
-    /// `host` is the template every folder's IndexHostOptions starts from.
-    explicit Folders(mcp::IndexHostOptions host) : template_(std::move(host)) {}
+    explicit Folders(session::Session& workspaces) : workspaces_(workspaces) {}
 
     void add(const WorkspaceFolder& folder);
     void remove(std::string_view uri);
@@ -53,7 +55,7 @@ public:
     std::vector<FolderPtr> all() const;
 
 private:
-    mcp::IndexHostOptions template_;
+    session::Session& workspaces_;
     mutable std::mutex mutex_;
     std::vector<FolderPtr> folders_;
 };

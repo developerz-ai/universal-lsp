@@ -55,9 +55,13 @@ through its watcher; editors and agents that write files see changes without any
 
 ## Workspace folders
 
-Every folder gets its own index host: opened from the engine cache, or built when
-nobody ran `ulsp init`. A request never waits for an index: while one loads, a
-method answers from the open documents alone, and `ulsp/status` says `loading`.
+Every folder is a workspace leased from the connection's session
+([ADR 0015](../architecture/decisions/0015-lazy-workspaces-and-cross-process-sharing.md)):
+the same `session::WorkspaceHost` an agent's MCP session on that root uses, so an
+editor and an agent share one index per process. Adding a folder starts its load,
+from the engine cache or, when nobody ran `ulsp init`, indexed in the background. A
+request never waits for an index: until it is complete, a method answers from the
+open documents and what is integrated so far, and `ulsp/status` says `loading`.
 `workspace/didChangeWorkspaceFolders` adds and removes folders.
 
 ## Methods
@@ -95,12 +99,12 @@ switch.
 The same engine calls as the MCP tools ([mcp.md](mcp.md)), for agents that speak
 LSP only. Listed under `capabilities.experimental.ulsp.methods`.
 
-| Method         | Params                                                                                        | Result                                                                                                                                   |
-| -------------- | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                         | `{settled, folders:[{uri, finished, changed, epoch, problem?}]}`                                                                         |
-| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, truncated}`                                               |
-| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                   | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                  |
-| `ulsp/status`  | `{}`                                                                                          | `{positionEncoding, folders:[{uri, root, state, problem?, epoch, files, symbols, pending}], documents:[{uri, version, language, tier}]}` |
+| Method         | Params                                                                                        | Result                                                                                                                                                                                                             |
+| -------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `ulsp/settle`  | `{timeoutMs?}` (8000)                                                                         | `{settled, folders:[{uri, finished, changed, epoch, problem?}]}`                                                                                                                                                   |
+| `ulsp/impact`  | `{textDocument, position}` \| `{symbol}` \| `{diff}`, `depth?` (3), `limit?` (200), `folder?` | `{seeds, items:[{name, kind, uri, line, depth, via, heuristic}], files, tests, truncated}`                                                                                                                         |
+| `ulsp/explore` | `{query, maxFiles?, budgetChars?, folder?}`                                                   | `{status, text}` — the `explore` answer text (ADR 0012)                                                                                                                                                            |
+| `ulsp/status`  | `{}`                                                                                          | `{positionEncoding, folders:[{uri, root, state, problem?, epoch, files, symbols, pending}], documents:[{uri, version, language, tier}], text}`; `text` is the MCP `status` view of the process and every workspace |
 
 `ulsp/impact` lines are 0-based and encoding-free (no columns). A request that
 needs an index while none is ready answers `ContentModified` with the fix.

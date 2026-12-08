@@ -2,6 +2,7 @@
 // body and the signatures of what it calls, one hop out, so reading it needs
 // no second call. With only `file`: the file's outline, signatures only.
 #include "engine/mcp/code_tools.hpp"
+#include "engine/session/federation.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
@@ -157,15 +158,16 @@ ToolSpec symbol_tool(const ToolContext& ctx) {
             R"j("include_code":{"type":"boolean","description":"Default true"},)j"
             R"j("callee_signatures":{"type":"boolean","description":"Default true"},)j"
             R"j("dedup":{"type":"boolean","description":"Reference source already sent this session (default true)"},)j"
+            R"j("federated":{"type":"boolean","description":"Add its uses in the other loaded workspaces that import this one's package (default false)"},)j"
             R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
         .read_only = true,
         .destructive = false,
         .handler =
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(
-                        arguments, "symbol",
-                        {"handle", "name", "file", "include_code", "callee_signatures", "dedup"});
+                    const ToolArgs args(arguments, "symbol",
+                                        {"handle", "name", "file", "include_code",
+                                         "callee_signatures", "dedup", "federated"});
                     SymbolParams p;
                     p.spec = args.string("handle", 1000)
                                  .value_or(args.string("name", 1000).value_or(""));
@@ -177,7 +179,20 @@ ToolSpec symbol_tool(const ToolContext& ctx) {
                     p.include_code = args.boolean("include_code", true);
                     p.callee_signatures = args.boolean("callee_signatures", true);
                     p.dedup = args.boolean("dedup", true);
-                    return symbol(env, p);
+                    render::Frame f = symbol(env, p);
+                    if (args.boolean("federated", false) && !p.spec.empty()) {
+                        const auto rows = detail::lookup(
+                            *env.snap, p.file.empty() ? p.spec : p.file + ":" + p.spec);
+                        if (!rows.empty()) {
+                            f.body +=
+                                "\n" +
+                                session::federated_uses(
+                                    ctx.workspaces->registry(), *env.host,
+                                    std::string(env.snap->symbols().qualified_name(rows.front())),
+                                    request.stop(), ctx.deadline);
+                        }
+                    }
+                    return f;
                 });
             },
         .meta = {},

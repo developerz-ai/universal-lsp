@@ -10,7 +10,7 @@
 namespace ulsp::indexer {
 
 std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
-    if (!options_.cache_dir || !dirty_) {
+    if (!options_.cache_dir || !options_.write_cache || !dirty_) {
         return std::nullopt;
     }
     load_answers(); // a base-started index writes its own copy of the records

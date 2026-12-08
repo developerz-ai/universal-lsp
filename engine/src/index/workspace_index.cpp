@@ -332,12 +332,26 @@ void WorkspaceIndex::pump(std::chrono::milliseconds max_wait) {
     }
 }
 
+SettleReport WorkspaceIndex::integrate_first(const std::set<std::string, std::less<>>& wanted) {
+    reconcile();
+    return integrate(&wanted);
+}
+
+void WorkspaceIndex::pump_events(std::chrono::milliseconds max_wait) {
+    reconcile();
+    const workspace::Epoch before = ws_->epoch();
+    ws_->pump(max_wait);
+    if (ws_->epoch() != before) {
+        publish(false);
+    }
+}
+
 void WorkspaceIndex::set_interactive(const std::string& path, bool interactive) {
     reconcile();
     ws_->set_interactive(path, interactive);
 }
 
-SettleReport WorkspaceIndex::integrate() {
+SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>* only) {
     if (needs_body_) {
         load_answers(); // may queue stale files into forced_
     }
@@ -355,6 +369,15 @@ SettleReport WorkspaceIndex::integrate() {
         }
         for (const auto& record : live_.records()) {
             paths.insert(record->path);
+        }
+    }
+    if (only != nullptr) { // demand: the rest stays pending, integrated later
+        for (auto it = paths.begin(); it != paths.end();) {
+            if (only->contains(*it)) {
+                ++it;
+            } else {
+                forced_.insert(paths.extract(it++));
+            }
         }
     }
     std::vector<ExtractRequest> requests;

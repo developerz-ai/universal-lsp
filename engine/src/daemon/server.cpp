@@ -19,11 +19,13 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <atomic>
 #include <csignal>
 #include <istream>
 #include <map>
 #include <optional>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -93,9 +95,22 @@ private:
 
     /// The cache sweep (engine/cache/sweep.hpp): at start, then at most once a
     /// day, on a session arriving — an event, never a timer of its own, so the
-    /// daemon at rest still has nothing to wake for.
+    /// daemon at rest still has nothing to wake for. It runs on a thread of its
+    /// own, never on the I/O thread: the daemon is listening before it starts,
+    /// and no handshake waits for it however many caches it deletes.
     void sweep_caches() {
         next_sweep_ = process_.clock->now() + cache::sweep_interval;
+        if (sweeper_.joinable()) {
+            sweeper_.join(); // the previous one, a day old
+        }
+        sweeping_ = true;
+        sweeper_ = std::jthread([this] {
+            sweep_now();
+            sweeping_ = false;
+        });
+    }
+
+    void sweep_now() {
         try {
             cache::SweepPolicy policy;
             policy.ttl = config_.cache_ttl;
@@ -309,6 +324,9 @@ private:
             return;
         }
         at_rest_ = true;
+        if (!sweeping_ && sweeper_.joinable()) {
+            sweeper_.join(); // finished: hand its stack back too
+        }
         // Pools and indexes just went, and nothing parses until a session
         // comes: drop the compiled queries too, then hand the heap back.
         if (const auto* languages = config_.registry.host.registry) {
@@ -379,6 +397,8 @@ private:
     bool draining_ = false;
     bool maintaining_ = false;
     bool at_rest_ = false;
+    std::atomic<bool> sweeping_{false};
+    std::jthread sweeper_; // last: joined before anything it reads dies
 };
 
 } // namespace

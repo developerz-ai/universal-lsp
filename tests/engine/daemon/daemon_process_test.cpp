@@ -14,6 +14,8 @@
 #include <sys/un.h>
 
 #include <atomic>
+#include <fstream>
+#include <iterator>
 #include <set>
 #include <thread>
 #include <vector>
@@ -302,9 +304,20 @@ TEST_F(DaemonProcessTest, ADaemonSweepsUnusedCachesWhenItStarts) {
                        std::chrono::system_clock::now() - std::chrono::days{30});
     test::make_chain_repo(repo("a"), "alpha", 2);
     const auto session = mcp(repo("a"));
-    EXPECT_FALSE(fs::exists(stale)) << "swept before the first session was served";
+    EXPECT_TRUE(test::wait_until([&] { return !fs::exists(stale); }))
+        << "the daemon's start-up sweep removes it";
     EXPECT_TRUE(fs::exists(cache::cache_base(env) / cache::sweep_stamp_file));
     EXPECT_TRUE(fs::exists(old_root)) << "a sweep deletes caches, never workspaces";
+    // The sweep is off the start-up path: the daemon listened before it began.
+    std::string log;
+    EXPECT_TRUE(test::wait_until([&] {
+        std::ifstream in(cache::cache_base(env) / "daemon.log");
+        log.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        return log.find("cache sweep: removed") != std::string::npos;
+    }));
+    const auto listening = log.find("listening on");
+    ASSERT_NE(listening, std::string::npos) << log;
+    EXPECT_LT(listening, log.find("cache sweep")) << log;
 }
 
 TEST_F(DaemonProcessTest, AMalformedCacheTtlIsAUsageError) {

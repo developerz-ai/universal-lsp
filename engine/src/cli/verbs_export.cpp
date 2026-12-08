@@ -5,6 +5,7 @@
 // profiler (ADR 0017).
 #include "cli/verbs.hpp"
 #include "engine/edit/text_edit.hpp"
+#include "engine/export/sqlite_export.hpp"
 #include "engine/index/export.hpp"
 #include "engine/index/history.hpp"
 #include "engine/index/scip_import.hpp"
@@ -31,15 +32,31 @@ Answer verb_export(Session& s) {
     const bool jsonl = s.args().has("--jsonl");
     const bool graphml = s.args().has("--graphml");
     const bool scip = s.args().has("--scip");
-    if (static_cast<int>(jsonl) + static_cast<int>(graphml) + static_cast<int>(scip) != 1) {
+    const bool sqlite = s.args().has("--sqlite");
+    if (static_cast<int>(jsonl) + static_cast<int>(graphml) + static_cast<int>(scip) +
+            static_cast<int>(sqlite) !=
+        1) {
         throw UsageError("`export` takes exactly one format",
-                         "pass --jsonl, --graphml or --scip, then the output file (- for stdout)");
+                         "pass --jsonl, --graphml, --scip or --sqlite, then the output file");
     }
     if (s.args().positional.size() != 1) {
         throw UsageError("`export` needs one output file", "pass a path, or - for stdout");
     }
+    const std::string& out = s.args().positional.front();
+    if (sqlite && out == "-") {
+        throw UsageError("a SQLite database cannot go to stdout", "pass a file path");
+    }
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
+    if (sqlite) {
+        const fs::path path = output_path(s, out);
+        fs::create_directories(path.parent_path());
+        const auto counts = exporter::export_sqlite(*snap, s.root(), path);
+        Answer a;
+        a.summary = "sqlite: " + std::to_string(counts.nodes) + " nodes, " +
+                    std::to_string(counts.edges) + " edges written to " + path.string();
+        return a;
+    }
     std::ostringstream bytes;
     indexer::ExportCounts counts;
     std::string format;
@@ -53,7 +70,6 @@ Answer verb_export(Session& s) {
         counts = indexer::export_scip(*snap, s.root(), bytes);
         format = "scip";
     }
-    const std::string& out = s.args().positional.front();
     Answer a;
     a.summary = scip ? "scip: " + std::to_string(counts.nodes) + " documents, " +
                            std::to_string(counts.edges) + " occurrences"

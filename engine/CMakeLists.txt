@@ -196,6 +196,7 @@ add_library(ulsp_index
     src/cli/verbs_query.cpp
     src/cli/verbs_sg.cpp
     src/edit/structural_rewrite.cpp
+    src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
     src/index/architecture.cpp
     src/index/doc_mentions.cpp
@@ -274,7 +275,7 @@ add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
-    PRIVATE ulsp_warnings ulsp_sanitizers)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::sqlite)
 
 # ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
 # a connection's protocol front-end (session/front_end), and the shared per-user

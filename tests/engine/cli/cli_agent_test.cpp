@@ -127,7 +127,7 @@ TEST_F(CliAgent, MapUnreferencedAndGitRangeRefusal) {
 
 TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     const auto out = scratch_.path() / "out";
-    for (const char* format : {"--jsonl", "--graphml", "--scip"}) {
+    for (const char* format : {"--jsonl", "--graphml", "--scip", "--sqlite"}) {
         const auto file = out / (std::string(format + 2) + ".out");
         const auto r = run({"export", format, file.string()});
         EXPECT_EQ(r.exit, Exit::ok) << format << r.err;
@@ -136,6 +136,8 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     const auto stdout_jsonl = run({"export", "--jsonl", "-"});
     EXPECT_EQ(stdout_jsonl.out, slurp(out / "jsonl.out"));
     EXPECT_EQ(run({"export", "--jsonl", "--scip", "x"}).exit, Exit::usage);
+    EXPECT_EQ(run({"export", "--sqlite", "-"}).exit, Exit::usage);
+    EXPECT_TRUE(slurp(out / "sqlite.out").starts_with(std::string("SQLite format 3\0", 16)));
 
     const auto cmp = run({"import", "--scip", (out / "scip.out").string()});
     EXPECT_EQ(cmp.exit, Exit::ok) << cmp.err;

@@ -69,3 +69,12 @@ ulsp_add_test(engine_cli_agent_test
 target_compile_definitions(engine_cli_agent_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# docs/engine/cli.md's `## Examples` replayed against the polyglot fixture.
+ulsp_add_test(engine_cli_doc_examples_test
+    SOURCES doc_examples_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_doc_examples_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    ULSP_CLI_DOC="${PROJECT_SOURCE_DIR}/docs/engine/cli.md")

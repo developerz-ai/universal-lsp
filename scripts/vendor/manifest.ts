@@ -16,6 +16,8 @@ export const SPDX_ALLOWLIST = [
   'BSL-1.0',
   'CC0-1.0',
   'Zlib',
+  // SQLite's public-domain dedication (ADR 0011 amendment): the export command only.
+  'blessing',
 ] as const;
 
 /** License location inside the extracted archive: a file, or a comment block in a source. */

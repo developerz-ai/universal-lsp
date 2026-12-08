@@ -25,6 +25,9 @@ namespace ulsp::test {
 class DaemonWorld : public testing::Test {
 protected:
     DaemonWorld() {
+        // A child that died makes a write fail (EPIPE) instead of killing the
+        // test before it can report — and print the daemon log below.
+        ::signal(SIGPIPE, SIG_IGN);
         std::string pattern = (std::filesystem::temp_directory_path() / "ulsp-rt-XXXXXX").string();
         EXPECT_NE(::mkdtemp(pattern.data()), nullptr);
         runtime_ = pattern;

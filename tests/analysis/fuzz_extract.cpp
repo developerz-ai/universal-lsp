@@ -5,11 +5,14 @@
 //         -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address
 //   cmake --build build/fuzz --target fuzz_extract
 //   build/fuzz/tests/analysis/fuzz_extract -max_total_time=120 -timeout=10 <corpus-dir>
-// ASan only: clang's UBSan `function` check fires inside the vendored
-// tree-sitter runtime (scanner entry points called through `void *(*)(void)`),
-// which is upstream's ABI, not a bug here; the GCC asan preset runs UBSan on
-// this code. With a newer libstdc++ than clang supports, add
-// `--gcc-install-dir=<older gcc>` to CMAKE_CXX_FLAGS and CMAKE_EXE_LINKER_FLAGS.
+// Clang ASan+UBSan is intentional here: vendored scanner.c files define
+// create/destroy/scan/serialize/deserialize with empty `()`, an unprototyped C
+// function type distinct from tree-sitter's prototyped callbacks such as
+// `void *(*create)(void)`. The generated prototype header conforms them before
+// the call through parser.c; an unprototyped callback makes -fsanitize=function
+// report a call through an incorrect function type.
+// With a newer libstdc++ than clang supports, add `--gcc-install-dir=<older gcc>`
+// to CMAKE_CXX_FLAGS and CMAKE_EXE_LINKER_FLAGS.
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/arena.hpp"

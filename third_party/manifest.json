@@ -1201,11 +1201,11 @@
     },
     {
       "name": "grammar-astro",
-      "url": "https://github.com/virchau13/tree-sitter-astro",
-      "tag": "master",
-      "commit": "213f6e6973d9b456c6e50e86f19f66877e7ef0ee",
-      "archive": "https://github.com/virchau13/tree-sitter-astro/archive/213f6e6973d9b456c6e50e86f19f66877e7ef0ee.tar.gz",
-      "sha256": "0876aab720967ec051622593f558030ccc64ecc3c862707a41f89c8f197d9357",
+      "url": "https://github.com/SegaraRai/tree-sitter-astro",
+      "tag": "0cf129d28626013f2d2cbf24c23cfd913e29fc3b",
+      "commit": "0cf129d28626013f2d2cbf24c23cfd913e29fc3b",
+      "archive": "https://github.com/SegaraRai/tree-sitter-astro/archive/0cf129d28626013f2d2cbf24c23cfd913e29fc3b.tar.gz",
+      "sha256": "7f826a262c661371529c4ae8588690a0f45d931cf4dae5ba411fdf5f3445afd0",
       "spdx": "MIT",
       "license": "LICENSE",
       "languages": [

@@ -2,6 +2,10 @@ ulsp_add_test(analysis_grammar_registry_test
     SOURCES grammar_registry_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_grammar_scanner_test
+    SOURCES grammar_scanner_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_file_facts_golden_test
     SOURCES file_facts_golden_test.cpp
     LINK    ulsp::analysis)

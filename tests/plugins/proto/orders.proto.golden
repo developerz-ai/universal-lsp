@@ -41,10 +41,10 @@ def interface OrderService @34:1-37:2 name@34:9-34:21 sig="service OrderService 
   def method OrderService.WatchOrders @36:3-36:59 name@36:7-36:18 sig="rpc WatchOrders(GetOrderRequest) returns (stream Order);"
 ref type OrderStatus @19:3-19:14 in=Order.status
 ref type common @20:8-20:14 in=Order.total recv=shop
-ref type Money @20:15-20:20 in=Order.total recv=common
+ref type Money @20:15-20:20 in=Order.total recv=shop.common
 ref type LineItem @21:12-21:20 in=Order.items
 ref type protobuf @22:10-22:18 in=Order.created_at recv=google
-ref type Timestamp @22:19-22:28 in=Order.created_at recv=protobuf
+ref type Timestamp @22:19-22:28 in=Order.created_at recv=google.protobuf
 ref type GetOrderRequest @35:16-35:31 in=OrderService.GetOrder
 ref type Order @35:42-35:47 in=OrderService.GetOrder
 ref type GetOrderRequest @36:19-36:34 in=OrderService.WatchOrders

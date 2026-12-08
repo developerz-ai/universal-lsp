@@ -48,6 +48,8 @@ return {
 
   imports = { nodes = { "preproc_include" } },
 
+  receivers = { member_access = { "arrow" }, declarations = "type_name" },
+
   -- Unity / cmocka / Criterion conventions.
   test_markers = {
     files = { "test/**/*.c", "tests/**/*.c", "**/test_*.c", "**/*_test.c" },

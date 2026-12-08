@@ -36,6 +36,8 @@ return {
     },
   },
 
+  receivers = { implicit_self = true, directory_package = true },
+
   -- JUnit / kotlin.test.
   test_markers = {
     files = { "src/test/**/*.kt", "**/src/*Test/**/*.kt", "**/*Test.kt" },

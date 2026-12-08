@@ -130,6 +130,44 @@ ImportResolver resolver(const Table& table, std::string_view source, const std::
     return out;
 }
 
+template <std::size_t N>
+std::uint8_t mask_of(const std::array<std::string_view, N>& names,
+                     const std::vector<std::string>& values) {
+    std::uint8_t out = 0;
+    for (const std::string& v : values) {
+        out |= static_cast<std::uint8_t>(1U << index_of(names, v));
+    }
+    return out;
+}
+
+ReceiverTable receivers(const Table& root, std::string_view source) {
+    ReceiverTable out;
+    const Table* table = table_at(root, "receivers");
+    if (table == nullptr) {
+        return out;
+    }
+    out.member_access = mask_of(member_access_names, strings_at(*table, "member_access"));
+    out.constructions = mask_of(construction_names, strings_at(*table, "constructions"));
+    const auto bit = [](std::string_view name) {
+        return static_cast<std::uint8_t>(1U << index_of(construction_names, std::string(name)));
+    };
+    if ((out.constructions & bit("any_case_literal")) != 0 &&
+        (out.constructions & bit("literal")) == 0) {
+        fail_at(source, "receivers.constructions", "has \"any_case_literal\" without \"literal\"",
+                "add \"literal\": any_case_literal only widens which names a literal accepts");
+    }
+    if (const std::string* d = string_at(*table, "declarations")) {
+        out.declarations = index_of(declaration_order_names, *d);
+    }
+    if (const Tree* b = table->find("implicit_self")) {
+        out.implicit_self = std::get<bool>(b->value);
+    }
+    if (const Tree* b = table->find("directory_package")) {
+        out.directory_package = std::get<bool>(b->value);
+    }
+    return out;
+}
+
 ImportRules imports(const Table& root, std::string_view source) {
     ImportRules out;
     const Table* table = table_at(root, "imports");
@@ -281,6 +319,7 @@ Rules compile_rules(const Table& root, std::string_view source) {
     rules.extraction = extraction(root, source);
     rules.scopes = scopes(root);
     rules.imports = imports(root, source);
+    rules.receivers = receivers(root, source);
     if (const Table* t = table_at(root, "test_markers")) {
         rules.test_markers = {.files = strings_at(*t, "files"),
                               .calls = strings_at(*t, "calls"),

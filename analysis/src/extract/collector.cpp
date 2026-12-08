@@ -94,7 +94,7 @@ private:
 };
 
 bool is_self(std::string_view receiver) {
-    return receiver == "self" || receiver == "this" || receiver == "@";
+    return receiver == "self" || receiver == "this" || receiver == "$this" || receiver == "@";
 }
 
 bool class_like(DefKind kind) {
@@ -104,10 +104,12 @@ bool class_like(DefKind kind) {
 
 // Lexical type bindings (lexical_hints.hpp) for every reference that has one.
 template <class Intern>
-void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
-    const bool declarator_first =
-        f.language == "java" || f.language == "c" || f.language == "cpp" || f.language == "c_sharp";
-    const auto construction = construction_syntax(f.language);
+void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
+                   Intern& intern) {
+    const ConstructionSyntax construction{.type_call = rules.type_call,
+                                          .literal = rules.literal,
+                                          .any_case_literal = rules.any_case_literal,
+                                          .new_method = rules.new_method};
     auto add = [&](std::string_view name, std::string_view type, std::uint32_t scope) {
         // Inside a field or variable definition the binding IS that member:
         // it is visible where the member is, one level up.
@@ -179,9 +181,9 @@ void bindings_into(FileFacts& f, std::string_view source, Intern& intern) {
             if (receiver.empty()) {
                 add(annotated_name_before(source, range.begin), type, scope);
             }
-            if (declarator_first) {
+            if (rules.declarations == DeclarationOrder::type_name) {
                 add(declared_name_after(source, range.end), type, scope);
-            } else if (f.language == "go") {
+            } else if (rules.declarations == DeclarationOrder::name_type) {
                 add(go_declared_name_before(source, range.begin), type, scope);
             }
             break;
@@ -303,7 +305,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     }
 }
 
-FileFacts Collector::finalize(std::string language) && {
+FileFacts Collector::finalize(std::string language, const ReceiverRules& receivers) && {
     FileFacts f;
     f.language = std::move(language);
     Interner intern(f.strings, scratch_);
@@ -396,8 +398,7 @@ FileFacts Collector::finalize(std::string language) && {
                                -ref_context_rank(b.context));
     });
     stack.clear();
-    const MemberSyntax syntax{.arrow = f.language == "c" || f.language == "cpp",
-                              .colon = f.language == "lua"};
+    const MemberSyntax syntax{.arrow = receivers.arrow, .colon = receivers.colon};
     std::uint32_t next_def = 0;
     std::uint64_t previous = ~std::uint64_t{0};
     for (const auto& r : refs_) {
@@ -423,7 +424,7 @@ FileFacts Collector::finalize(std::string language) && {
         f.refs.receiver_type.emplace_back();
         f.refs.receiver_via.push_back(TypeVia::none);
     }
-    bindings_into(f, source_, intern);
+    bindings_into(f, source_, receivers, intern);
 
     // ---- imports: pieces grouped by statement.
     std::ranges::stable_sort(imports_, {},

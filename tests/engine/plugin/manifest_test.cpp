@@ -134,6 +134,45 @@ TEST(EnginePluginManifest, AKeywordThatSetsNothingIsRefused) {
     }
 }
 
+TEST(EnginePluginManifest, ReceiverTableCompilesToBitsAndIndexes) {
+    const Plugin p = test::from_source(test::manifest(
+        "x",
+        "  receivers = { member_access = { 'colon' },\n"
+        "    constructions = { 'literal', 'any_case_literal', 'new_method' },\n"
+        "    declarations = 'name_type', implicit_self = true, directory_package = true },\n"));
+    const ReceiverTable& r = p.rules.receivers;
+    EXPECT_EQ(r.member_access, 0b10U);   // colon = bit 1
+    EXPECT_EQ(r.constructions, 0b1110U); // literal, any_case_literal, new_method = bits 1-3
+    EXPECT_EQ(r.declarations, 1U);
+    EXPECT_TRUE(r.implicit_self);
+    EXPECT_TRUE(r.directory_package);
+
+    const ReceiverTable none = test::from_source(test::manifest("x", "")).rules.receivers;
+    EXPECT_EQ(none.member_access, 0U);
+    EXPECT_EQ(none.constructions, 0U);
+    EXPECT_FALSE(none.declarations.has_value());
+    EXPECT_FALSE(none.implicit_self);
+    EXPECT_FALSE(none.directory_package);
+}
+
+TEST(EnginePluginManifest, AnyCaseLiteralWithoutLiteralIsRefused) {
+    try {
+        (void)test::from_source(
+            test::manifest("x", "  receivers = { constructions = { 'any_case_literal' } },\n"));
+        FAIL() << "expected PluginError";
+    } catch (const core::PluginError& e) {
+        EXPECT_NE(std::string(e.what()).find("receivers.constructions' has \"any_case_literal\""),
+                  std::string::npos)
+            << e.what();
+    }
+}
+
+TEST(EnginePluginManifest, AnUnknownReceiverSpellingIsRefused) {
+    EXPECT_THROW((void)test::from_source(
+                     test::manifest("x", "  receivers = { member_access = { 'dot' } },\n")),
+                 core::PluginError);
+}
+
 TEST(EnginePluginManifest, RootedResolverDefaultsToTheWorkspaceRoot) {
     const Plugin p = test::from_source(
         test::manifest("x", "  imports = { resolvers = { { kind = 'rooted' } } },\n"));

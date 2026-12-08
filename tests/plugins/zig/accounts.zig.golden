@@ -39,14 +39,14 @@ ref type Account @19:24-19:31 in=Account.greet
 ref call print @20:20-20:25 in=Account.greet recv=writer
 ref call displayName @20:40-20:51 in=Account.greet
 ref type Account @29:25-29:32 in=displayName
-ref call getenv @34:22-34:28 in=region recv=posix
+ref call getenv @34:22-34:28 in=region recv=std.posix
 ref call init @38:29-38:33 in=main recv=Account
 ref call greet @39:17-39:22 in=main recv=account
-ref call getStdOut @39:30-39:39 in=main recv=io
+ref call getStdOut @39:30-39:39 in=main recv=std.io
 ref call writer @39:42-39:48 in=main recv=?
 ref call find @40:14-40:18 in=main recv=repo
 ref call init @44:29-44:33 recv=Account
-ref call expectEqualStrings @45:21-45:39 recv=testing
+ref call expectEqualStrings @45:21-45:39 recv=std.testing
 ref call displayName @45:47-45:58
 bind self: Account in=Account.greet
 bind account: Account in=displayName

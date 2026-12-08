@@ -11,6 +11,15 @@ static_assert(plugin::modifier_names.size() == modifier::count);
 static_assert(plugin::visibility_names.size() == static_cast<std::size_t>(Visibility::internal));
 static_assert(plugin::name_visibility_names.size() ==
               static_cast<std::size_t>(NameVisibility::underscore_is_private));
+static_assert(plugin::declaration_order_names.size() ==
+              static_cast<std::size_t>(DeclarationOrder::name_type));
+// The receiver masks map by bit position: pin the spellings to the bits read below.
+static_assert(plugin::member_access_names[0] == "arrow" &&
+              plugin::member_access_names[1] == "colon");
+static_assert(plugin::construction_names[0] == "type_call" &&
+              plugin::construction_names[1] == "literal" &&
+              plugin::construction_names[2] == "any_case_literal" &&
+              plugin::construction_names[3] == "new_method");
 
 Visibility visibility(std::uint8_t index) {
     return static_cast<Visibility>(index + 1);
@@ -37,6 +46,19 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     if (table.name_visibility) {
         r.name_visibility = static_cast<NameVisibility>(*table.name_visibility + 1);
     }
+    const auto& rt = plugin.rules.receivers;
+    const auto has = [](std::uint8_t mask, std::size_t bit) { return (mask & (1U << bit)) != 0; };
+    r.receivers = {.arrow = has(rt.member_access, 0),
+                   .colon = has(rt.member_access, 1),
+                   .type_call = has(rt.constructions, 0),
+                   .literal = has(rt.constructions, 1),
+                   .any_case_literal = has(rt.constructions, 2),
+                   .new_method = has(rt.constructions, 3),
+                   .declarations = rt.declarations
+                                       ? static_cast<DeclarationOrder>(*rt.declarations + 1)
+                                       : DeclarationOrder::none,
+                   .implicit_self = rt.implicit_self,
+                   .directory_package = rt.directory_package};
     return r;
 }
 

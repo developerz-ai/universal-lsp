@@ -28,7 +28,7 @@ ref import os @1:8-1:10
 ref import APIRouter @2:21-2:30
 ref import ModelBase @3:29-3:38
 ref call APIRouter @5:10-5:19 in=router
-ref call get @7:20-7:23 in=DEBUG recv=environ
+ref call get @7:20-7:23 in=DEBUG recv=os.environ
 ref inherit ModelBase @10:12-10:21 in=User
 ref write __tablename__ @13:5-13:18 in=User
 ref decorate get @19:9-19:12 recv=@router

@@ -95,6 +95,38 @@ TEST(RulesFromPlugin, PluginSpellingsMatchTheExtractionVocabulary) {
     }
 }
 
+TEST(RulesFromPlugin, MapsTheReceiverTable) {
+    const Plugin p = plugin_from({{"plugin.lua", R"lua(return {
+  name = "x", version = "0.1.0", engine = ">=0.0",
+  languages = { { id = "x", extensions = { ".x" } } },
+  grammar = { official = "json" },
+  receivers = {
+    member_access = { "arrow", "colon" },
+    constructions = { "type_call", "literal", "any_case_literal", "new_method" },
+    declarations = "type_name",
+    implicit_self = true,
+    directory_package = true,
+  },
+})lua"}});
+    const auto r = extract::rules_from_plugin(p).receivers;
+    EXPECT_TRUE(r.arrow && r.colon);
+    EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
+    EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
+    EXPECT_TRUE(r.implicit_self && r.directory_package);
+
+    const Plugin go = plugin_from({{"plugin.lua", R"lua(return {
+  name = "x", version = "0.1.0", engine = ">=0.0",
+  languages = { { id = "x", extensions = { ".x" } } },
+  grammar = { official = "json" },
+  receivers = { constructions = { "new_method" }, declarations = "name_type" },
+})lua"}});
+    const auto g = extract::rules_from_plugin(go).receivers;
+    EXPECT_FALSE(g.arrow || g.colon || g.type_call || g.literal || g.any_case_literal);
+    EXPECT_TRUE(g.new_method);
+    EXPECT_EQ(g.declarations, extract::DeclarationOrder::name_type);
+    EXPECT_FALSE(g.implicit_self || g.directory_package);
+}
+
 TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
     const auto& registry = parse::LanguageRegistry::builtin();
     for (const auto& lang : registry.languages()) {

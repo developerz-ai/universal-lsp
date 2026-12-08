@@ -44,6 +44,12 @@ return {
 
   imports = { nodes = { "import_spec" } },
 
+  receivers = {
+    constructions = { "literal", "any_case_literal" },
+    declarations = "name_type",
+    directory_package = true,
+  },
+
   test_markers = {
     files = { "**/*_test.go" },
     function_prefixes = { "Test", "Benchmark", "Fuzz", "Example" },

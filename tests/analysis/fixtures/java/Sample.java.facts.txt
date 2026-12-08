@@ -8,8 +8,8 @@ def class Circle @10:1-27:2 name@10:14-10:20 vis=public sig="public class Circle
   def method Circle.many @22:5-26:6 name@22:31-22:35 vis=public mods=static sig="public static List<Shape> many()"
 def class CircleTest @29:1-34:2 name@29:7-29:17 sig="class CircleTest"
   def method CircleTest.areaIsPositive @30:5-33:6 name@31:10-31:24 sig="@Test void areaIsPositive()"
-ref import List @3:18-3:22 recv=util
-ref import ArrayList @4:18-4:27 recv=util
+ref import List @3:18-3:22 recv=java.util
+ref import ArrayList @4:18-4:27 recv=java.util
 ref inherit Base @10:29-10:33 in=Circle
 ref inherit Shape @10:45-10:50 in=Circle
 ref decorate Override @17:6-17:14 in=Circle.area

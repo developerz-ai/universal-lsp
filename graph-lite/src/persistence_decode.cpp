@@ -135,15 +135,21 @@ private:
             return status_;                                                                        \
     } while (0)
 
+// The array checks below run on every load over every element, so each first
+// decides with a branch-free scan the compiler vectorizes, and only a file
+// that fails goes back for the first offending element.
 graph_lite_status Decoder::ascending_ids(Kind kind, uint64_t next, size_t next_offset) {
     const std::span<const uint64_t> ids = array<uint64_t>(kind);
-    uint64_t previous = 0;
-    for (size_t i = 0; i < ids.size(); ++i) {
-        if (ids[i] <= previous) // 0 is never an id; ascending, no duplicates
-            return corrupt(where(kind, i));
-        previous = ids[i];
-    }
-    return next > previous ? GRAPH_LITE_OK : corrupt(next_offset);
+    if (ids.empty())
+        return next > 0 ? GRAPH_LITE_OK : corrupt(next_offset);
+    bool descends = ids[0] == 0; // 0 is never an id; ascending, no duplicates
+    for (size_t i = 1; i < ids.size(); ++i)
+        descends |= ids[i] <= ids[i - 1];
+    if (descends)
+        for (size_t i = 0; i < ids.size(); ++i)
+            if (ids[i] <= (i == 0 ? 0 : ids[i - 1]))
+                return corrupt(where(kind, i));
+    return next > ids.back() ? GRAPH_LITE_OK : corrupt(next_offset);
 }
 
 // Tag codes are numbered in order of first use, entity by entity, and every
@@ -164,10 +170,14 @@ graph_lite_status Decoder::first_use_order(Kind codes, Kind values) {
 
 graph_lite_status Decoder::below(Kind kind, uint64_t limit) {
     const std::span<const uint32_t> values = array<uint32_t>(kind);
-    for (size_t i = 0; i < values.size(); ++i)
+    uint32_t highest = 0;
+    for (const uint32_t value : values)
+        highest = std::max(highest, value);
+    if (values.empty() || highest < limit)
+        return GRAPH_LITE_OK;
+    for (size_t i = 0;; ++i)
         if (values[i] >= limit)
             return corrupt(where(kind, i));
-    return GRAPH_LITE_OK;
 }
 
 // A CSR direction is exactly the counting sort of the edges by `owner`:

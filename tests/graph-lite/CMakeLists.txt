@@ -145,12 +145,12 @@ ulsp_add_test(graph_lite_offset_save_test SOURCES persistence_offset_save_test.c
     LINK graph_lite_internal)
 endif()
 
-# libFuzzer targets (tests/graph-lite/fuzz/). Off by default: they need Clang,
-# and a fuzz build is its own build tree.
-option(GRAPH_LITE_FUZZ "Build the graph-lite libFuzzer targets (Clang only)" OFF)
-if(GRAPH_LITE_FUZZ)
+# libFuzzer targets (tests/graph-lite/fuzz/), under the repo's one fuzz switch:
+# the build that makes every other fuzzer makes these too. Off by default:
+# they need Clang, and a fuzz build is its own build tree.
+if(ULSP_BUILD_FUZZ)
     if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-        message(FATAL_ERROR "GRAPH_LITE_FUZZ=ON needs Clang for libFuzzer, but the compiler "
+        message(FATAL_ERROR "ULSP_BUILD_FUZZ=ON needs Clang for libFuzzer, but the compiler "
             "is ${CMAKE_CXX_COMPILER_ID}. Configure with -DCMAKE_CXX_COMPILER=clang++.")
     endif()
     add_subdirectory(fuzz)

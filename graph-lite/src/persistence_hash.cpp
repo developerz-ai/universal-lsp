@@ -41,45 +41,32 @@ private:
     XXH3_state_t* const state_ = &storage_;
 };
 
-// One pass per block: the block is hashed from memory, then fed to the
-// section stream while it is still in cache.
-template <typename Fn>
-uint64_t walk_blocks(const unsigned char* data, uint64_t length, Fn&& per_block) noexcept {
-    Stream section;
-    for (uint64_t block = 0, at = 0; at < length; ++block, at += kBlockBytes) {
-        const auto n = static_cast<size_t>(std::min<uint64_t>(kBlockBytes, length - at));
-        if (!per_block(block, XXH3_64bits(data + at, n)))
-            return kSectionIntact; // the caller already knows the answer
-        section.update(data + at, n);
-    }
-    return section.digest();
-}
-
 } // namespace
 
 uint64_t hash_bytes(const unsigned char* data, size_t length) noexcept {
     return XXH3_64bits(data, length);
 }
 
+// One pass per block: the block is hashed from memory, then fed to the
+// section stream while it is still in cache.
 uint64_t hash_section(const unsigned char* data, uint64_t length, unsigned char* blocks) noexcept {
-    return walk_blocks(data, length, [&](uint64_t block, uint64_t hash) {
-        store64(blocks + 8 * block, hash);
-        return true;
-    });
+    Stream section;
+    for (uint64_t block = 0, at = 0; at < length; ++block, at += kBlockBytes) {
+        const auto n = static_cast<size_t>(std::min<uint64_t>(kBlockBytes, length - at));
+        store64(blocks + 8 * block, XXH3_64bits(data + at, n));
+        section.update(data + at, n);
+    }
+    return section.digest();
 }
 
 uint64_t verify_section(const unsigned char* data, uint64_t length,
-                        const unsigned char* stored_blocks, uint64_t section_hash) noexcept {
-    uint64_t bad = kSectionIntact;
-    const uint64_t digest = walk_blocks(data, length, [&](uint64_t block, uint64_t hash) {
-        if (hash == load64(stored_blocks + 8 * block))
-            return true;
-        bad = block;
-        return false;
-    });
-    if (bad != kSectionIntact)
-        return bad;
-    return digest == section_hash ? kSectionIntact : kSectionHashOnly;
+                        const unsigned char* stored_blocks) noexcept {
+    for (uint64_t block = 0, at = 0; at < length; ++block, at += kBlockBytes) {
+        const auto n = static_cast<size_t>(std::min<uint64_t>(kBlockBytes, length - at));
+        if (XXH3_64bits(data + at, n) != load64(stored_blocks + 8 * block))
+            return block;
+    }
+    return kSectionIntact;
 }
 
 } // namespace graph_lite::internal

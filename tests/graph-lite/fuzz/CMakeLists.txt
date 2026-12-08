@@ -1,7 +1,7 @@
-# libFuzzer targets for the persistence reader. Built only when GRAPH_LITE_FUZZ
+# libFuzzer targets for the persistence reader. Built only when ULSP_BUILD_FUZZ
 # is ON, with Clang; configure with the sanitizers too:
 #   cmake -S . -B build/fuzz -G Ninja -DCMAKE_C_COMPILER=clang \
-#     -DCMAKE_CXX_COMPILER=clang++ -DGRAPH_LITE_FUZZ=ON -DULSP_SANITIZE=address,undefined
+#     -DCMAKE_CXX_COMPILER=clang++ -DULSP_BUILD_FUZZ=ON -DULSP_SANITIZE=address,undefined
 #   build/fuzz/tests/graph-lite/fuzz/fuzz_load -max_total_time=60 \
 #     tests/graph-lite/fuzz/corpus/fuzz_load
 #

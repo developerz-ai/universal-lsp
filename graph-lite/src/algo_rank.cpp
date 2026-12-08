@@ -19,14 +19,25 @@ namespace {
 
 using namespace graph_lite::internal;
 
-// Teleport distribution: uniform over all nodes, or over the seeds.
+// Teleport distribution: uniform over all nodes — one value, so a round
+// streams no array for it — or over the seeds.
+struct Teleport {
+    double uniform = 0;
+    std::vector<double> weights; // personalized: per node; empty when uniform
+
+    [[nodiscard]] double at(uint32_t v) const noexcept {
+        return weights.empty() ? uniform : weights[v];
+    }
+};
+
 graph_lite_status teleport(const Store& store, const Subgraph& graph, const graph_lite_id* seeds,
-                           uint64_t seed_count, std::vector<double>& out) {
+                           uint64_t seed_count, Teleport& tele) {
     const uint32_t n = graph.size();
     if (seed_count == 0) {
-        out.assign(n, n == 0 ? 0.0 : 1.0 / static_cast<double>(n));
+        tele.uniform = n == 0 ? 0.0 : 1.0 / static_cast<double>(n);
         return GRAPH_LITE_OK;
     }
+    std::vector<double>& out = tele.weights;
     out.assign(n, 0.0);
     uint64_t distinct = 0;
     for (uint64_t i = 0; i < seed_count; ++i) {
@@ -45,29 +56,50 @@ graph_lite_status teleport(const Store& store, const Subgraph& graph, const grap
     return GRAPH_LITE_OK;
 }
 
-void iterate(const Subgraph& graph, const std::vector<double>& tele, double damping,
-             uint32_t max_iterations, double tolerance, std::vector<double>& rank) {
+// What a node passes along each out-edge next round: its rank split evenly,
+// or nothing from a node with no out-edges — that rank is `dangling`,
+// redistributed by the teleport distribution instead.
+inline double share_of(const Subgraph& graph, uint32_t v, double rank, double& dangling) {
+    const uint32_t degree = graph.out_off[v + 1] - graph.out_off[v];
+    if (degree == 0) {
+        dangling += rank;
+        return 0.0;
+    }
+    return rank / static_cast<double>(degree);
+}
+
+// One pass per round: node v's new rank is pulled, and its share for the
+// next round computed while v is in cache. Shares are double-buffered, since
+// later nodes of this round still read v's current one. Every sum runs over
+// the same terms in the same order as a separate share pass would.
+void iterate(const Subgraph& graph, const Teleport& tele, double damping, uint32_t max_iterations,
+             double tolerance, std::vector<double>& rank) {
     const uint32_t n = graph.size();
     std::vector<double> next(n);
-    std::vector<double> contribution(n);
-    rank = tele;
+    std::vector<double> share(n);
+    std::vector<double> next_share(n);
+    rank.resize(n);
+    for (uint32_t v = 0; v < n; ++v)
+        rank[v] = tele.at(v);
+    double dangling = 0;
+    for (uint32_t v = 0; v < n; ++v)
+        share[v] = share_of(graph, v, rank[v], dangling);
     for (uint32_t round = 0; round < max_iterations; ++round) {
-        double dangling = 0;
-        for (uint32_t u = 0; u < n; ++u) {
-            const uint64_t degree = graph.out_off[u + 1] - graph.out_off[u];
-            if (degree == 0)
-                dangling += rank[u];
-            contribution[u] = degree == 0 ? 0.0 : rank[u] / static_cast<double>(degree);
-        }
         double change = 0;
+        double next_dangling = 0;
         for (uint32_t v = 0; v < n; ++v) {
             double pulled = 0;
             for (const uint32_t u : graph.in(v))
-                pulled += contribution[u];
-            next[v] = (1.0 - damping) * tele[v] + damping * (pulled + dangling * tele[v]);
-            change += std::fabs(next[v] - rank[v]);
+                pulled += share[u];
+            const double t = tele.at(v);
+            const double ranked = (1.0 - damping) * t + damping * (pulled + dangling * t);
+            change += std::fabs(ranked - rank[v]);
+            next[v] = ranked;
+            next_share[v] = share_of(graph, v, ranked, next_dangling);
         }
         rank.swap(next);
+        share.swap(next_share);
+        dangling = next_dangling;
         if (change <= tolerance)
             break;
     }
@@ -99,7 +131,7 @@ graph_lite_status graph_lite_pagerank(const graph_lite_graph* graph,
         if (!sized(store, compiled, capacity, out_count, &answer))
             return answer;
         Subgraph sub = admitted_nodes(store, compiled);
-        std::vector<double> tele;
+        Teleport tele;
         const graph_lite_status seeded = teleport(store, sub, seeds, seed_count, tele);
         if (seeded != GRAPH_LITE_OK)
             return seeded;

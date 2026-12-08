@@ -164,14 +164,13 @@ uint64_t hash_bytes(const unsigned char* data, size_t length) noexcept;
 // read.
 uint64_t hash_section(const unsigned char* data, uint64_t length, unsigned char* blocks) noexcept;
 
-// Verifies one section against its stored block hashes (little-endian u64s)
-// and its section hash in one read. Returns the index of the first block whose
-// hash differs, kSectionHashOnly when every block matches but the section hash
-// does not, or kSectionIntact.
+// Verifies one section against its stored block hashes (little-endian u64s).
+// Returns the index of the first block whose hash differs, or kSectionIntact.
+// The blocks cover every byte of the section, so the row's whole-section hash
+// would hash each byte a second time and prove nothing more: a reader skips it.
 constexpr uint64_t kSectionIntact = UINT64_MAX;
-constexpr uint64_t kSectionHashOnly = UINT64_MAX - 1;
 uint64_t verify_section(const unsigned char* data, uint64_t length,
-                        const unsigned char* stored_blocks, uint64_t section_hash) noexcept;
+                        const unsigned char* stored_blocks) noexcept;
 
 // The complete v2 image of a graph. Throws std::bad_alloc / std::length_error.
 std::vector<unsigned char> encode(const graph_lite_graph& graph);

@@ -27,6 +27,10 @@ Answer verb_explore(Session& s);
 Answer verb_map(Session& s);
 Answer verb_sg(Session& s);
 
+/// `ulsp hook pre-tool-use` (verbs_hook.cpp): outside the verb table because
+/// it must never exit 2, not even on a usage error.
+Exit run_hook(std::span<const std::string_view> args, const CliEnv& env);
+
 } // namespace ulsp::cli
 
 #endif // ULSP_ENGINE_CLI_VERBS_HPP

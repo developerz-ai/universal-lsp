@@ -175,8 +175,10 @@ add_library(ulsp_index
     src/cache/view_codec.cpp
     src/cli/args.cpp
     src/cli/cli.cpp
+    src/cli/hook_hint.cpp
     src/cli/session.cpp
     src/cli/verbs_doctor.cpp
+    src/cli/verbs_hook.cpp
     src/cli/verbs_index.cpp
     src/cli/verbs_mcp.cpp
     src/cli/verbs_query.cpp

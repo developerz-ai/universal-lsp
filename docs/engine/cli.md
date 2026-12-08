@@ -89,3 +89,11 @@ serves one session over stdio and exits on EOF or parent death.
 
 Environment, both serving modes: `ULSP_MEMORY_BUDGET` (`512M`, `2G`), `ULSP_WORKSPACE_GRACE_MS`,
 `ULSP_DAEMON_IDLE_EXIT_MS` (`0`: never exit). A malformed value is exit 2, never a silent default.
+
+`ulsp hook pre-tool-use` is the Claude Code PreToolUse hook on Grep / Glob
+([packaging/agents](../../packaging/agents/README.md)): it reads the hook event on
+stdin and, when the pattern's words name indexed definitions, prints them with the one
+`explore` call as non-blocking `additionalContext`. It answers from the last checkpoint
+without a disk walk, and fails open: every problem, a usage error included, is a
+stderr line and **exit 0** — Claude Code reads exit 2 from a PreToolUse hook as "block
+the call", so this verb sits outside the exit-code table above.

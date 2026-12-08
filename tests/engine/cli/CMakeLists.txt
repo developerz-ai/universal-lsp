@@ -28,3 +28,26 @@ ulsp_add_test(engine_cli_args_test
     SOURCES args_test.cpp
     LINK    ulsp::index)
 target_include_directories(engine_cli_args_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# `ulsp hook pre-tool-use` (plan 101 slice 21): the pure pattern/hint half
+# reaches into engine/src/cli/; the verb runs in-process like the others.
+ulsp_add_test(engine_cli_hook_hint_test
+    SOURCES hook_hint_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_cli_hook_hint_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+ulsp_add_test(engine_cli_hook_test
+    SOURCES cli_hook_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_hook_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# packaging/agents/ names only tools and verbs that exist.
+ulsp_add_test(engine_agent_packs_test
+    SOURCES agent_packs_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_agent_packs_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    ULSP_AGENT_PACKS="${PROJECT_SOURCE_DIR}/packaging/agents")

@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'bun:test';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { REPO_ROOT } from '../lib/paths.ts';
+import {
+  type ArmResult,
+  filesToRead,
+  grepEvent,
+  missingFacts,
+  readView,
+  summarize,
+  type TaskSet,
+  tokens,
+  validateTaskSet,
+} from './offline.ts';
+
+const set = (o: Partial<TaskSet> = {}): TaskSet => ({
+  name: 'self',
+  repo: 'self',
+  tasks: [{ id: 't1', kind: 'definition', query: 'Foo', grep: '\\bFoo\\b', expect: ['a.ts'] }],
+  ...o,
+});
+
+describe('task sets', () => {
+  it('accepts a well-formed set', () => {
+    expect(validateTaskSet(set())).toEqual([]);
+  });
+  it('rejects bad ids, kinds, regexes, empty facts and duplicates', () => {
+    const errs = validateTaskSet(
+      set({
+        name: 'Bad Name',
+        tasks: [
+          { id: 'x', kind: 'nope' as 'definition', query: 'q', grep: '(', expect: ['a'] },
+          { id: 'x', kind: 'concept', query: ' ', grep: 'g', expect: [''] },
+        ],
+      }),
+    ).join('\n');
+    for (const needle of ['name must', 'kind must', 'not a regex', 'duplicate', 'empty query']) {
+      expect(errs).toContain(needle);
+    }
+    expect(errs).toContain('non-empty fact');
+  });
+  it('every checked-in set under bench/evals/tasks is valid', async () => {
+    const dir = join(REPO_ROOT, 'bench/evals/tasks');
+    const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const f of files) {
+      const s = (await Bun.file(join(dir, f)).json()) as TaskSet;
+      expect(`${s.name}.json`).toBe(f);
+      expect(validateTaskSet(s)).toEqual([]);
+      expect(s.tasks.length).toBeGreaterThanOrEqual(8);
+    }
+  });
+});
+
+describe('scoring', () => {
+  it('counts tokens as bytes / 3.6, rounded up', () => {
+    expect(tokens('')).toBe(0);
+    expect(tokens('abcd')).toBe(2);
+    expect(tokens('é')).toBe(1); // two bytes
+  });
+  it('names the facts an answer lacks', () => {
+    expect(missingFacts('a.ts:3 class Foo', ['a.ts', 'class Foo'])).toEqual([]);
+    expect(missingFacts('a.ts', ['a.ts', 'class Foo'])).toEqual(['class Foo']);
+  });
+});
+
+describe('the grep-read agent', () => {
+  it('reads the files with the most matches first, ties in path order', () => {
+    const rg = './b.ts:2\n./a.ts:2\n./c.ts:9\nnoise\n./d.ts:1\n';
+    expect(filesToRead(rg, 3)).toEqual(['c.ts', 'a.ts', 'b.ts']);
+    expect(filesToRead('', 5)).toEqual([]);
+  });
+  it('keeps a colon inside a path', () => {
+    expect(filesToRead('x:y.ts:4\n', 1)).toEqual(['x:y.ts']);
+  });
+  it('sees what Read shows: numbered lines, capped', () => {
+    expect(readView('a.ts', 'one\ntwo\n')).toBe('a.ts\n     1\tone\n     2\ttwo\n');
+    expect(readView('a.ts', 'x\ny\nz', 2)).toBe('a.ts\n     1\tx\n     2\ty\n');
+  });
+});
+
+describe('summaries', () => {
+  const r = (arm: ArmResult['arm'], calls: number, output: string, missing: string[] = []) =>
+    ({ set: 's', task: 't', arm, calls, output, wallMs: 10, missing }) as ArmResult;
+  it('aggregates per arm and skips arms that did not run', () => {
+    const rows = [
+      r('grep-read', 6, 'x'.repeat(36_000)),
+      r('grep-read', 4, 'x'.repeat(3600), ['f']),
+      r('ulsp', 1, 'x'.repeat(7200)),
+      { ...r('codegraph', 0, ''), skipped: 'not installed' },
+    ];
+    const s = summarize(rows);
+    expect(s.map((x) => x.arm)).toEqual(['grep-read', 'ulsp']);
+    const grep = s[0];
+    expect(grep?.answered).toBe(1);
+    expect(grep?.meanCalls).toBe(5);
+    expect(grep?.totalTokens).toBe(11_000);
+    expect(grep?.tokensPerAnswer).toBe(11_000);
+    expect(s[1]?.tokensPerAnswer).toBe(2000);
+  });
+  it('a hook event is the PreToolUse shape', () => {
+    const e = JSON.parse(grepEvent('\\bFoo\\b', '/w'));
+    expect(e.tool_name).toBe('Grep');
+    expect(e.tool_input.pattern).toBe('\\bFoo\\b');
+    expect(e.cwd).toBe('/w');
+  });
+});

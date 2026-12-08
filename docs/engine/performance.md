@@ -250,5 +250,7 @@ Targets, honestly:
   means general-purpose compression of the facts and packs, a new vendored dependency
   (ADR 0011) — or not persisting SEARCH (26 MB) and RESOLVE (21 MB), trading warm-start
   latency for size.
-- The gate pins both corpora's numbers (`bench/baselines/`), the met latency targets as
-  `target` ceilings, and `live_anon_mb_per_mloc` / `cache_ratio` as regressions.
+- The gate pins both corpora's numbers (`bench/baselines/`) and every target a CI corpus
+  meets as a `target` ceiling: the latency targets, and ripgrep's 150 MB / 1M LOC (141 on
+  the runner). django's memory and both corpora's cache ratios are pinned as regressions
+  only — no corpus CI can fetch meets them yet; developerz.ai, which does, is private.

@@ -71,12 +71,14 @@ void Bm25Index::load(BytesIn& in) {
         std::vector<Posting> list;
         std::uint64_t row = 0;
         for (std::uint32_t i = 0; i < count; ++i) {
-            row += in.varint(); // a posting takes at least two bytes: count is bounded by them
+            const auto gap = in.varint(); // a posting takes at least two bytes: count is bounded
             const auto tf = in.varint();
-            if (row > 0xffffffffU || tf > 0xffffU) {
+            if (gap > 0xffffffffU - row || tf > 0xffffU) {
                 in.fail("a BM25 posting of '" + term + "' does not fit (row " +
-                        std::to_string(row) + ", tf " + std::to_string(tf) + ")");
+                        std::to_string(row) + " + " + std::to_string(gap) + ", tf " +
+                        std::to_string(tf) + ")");
             }
+            row += gap;
             list.push_back({static_cast<std::uint32_t>(row), static_cast<std::uint16_t>(tf)});
         }
         postings_.emplace(std::move(term), std::move(list));

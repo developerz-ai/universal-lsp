@@ -125,6 +125,17 @@ function duBytes(dir: string): number {
   return Number((r.stdout ?? '0').split('\t')[0]);
 }
 
+/**
+ * A line comment in the file's language, so an edit stays a comment-only save
+ * (a `//` in Python would time error recovery instead). Mirrors
+ * tests/engine/index/settle_bench.cpp.
+ */
+export function commentFor(file: string): string {
+  const ext = file.slice(file.lastIndexOf('.'));
+  if (['.py', '.rb', '.sh', '.yaml', '.yml', '.toml', '.pl', '.r', '.ex'].includes(ext)) return '#';
+  return ['.lua', '.sql', '.hs'].includes(ext) ? '--' : '//';
+}
+
 /** The metric names bench/baselines/*.json pin (scripts/perf/gate.ts). */
 export type Metrics = Record<string, number>;
 
@@ -171,7 +182,7 @@ function measure(args: Args, corpus: string, env: Record<string, string>, xdg: s
     const before = duBytes(xdg);
     const syncs: Run[] = [];
     for (let i = 0; i < Math.max(3, Math.min(args.runs, 5)); i++) {
-      writeFileSync(file, `${original}\n// bench edit ${i}\n`);
+      writeFileSync(file, `${original}\n${commentFor(file)} bench edit ${i}\n`);
       syncs.push(run(ulsp('sync', corpus, '--no-marker'), env));
     }
     writeFileSync(file, original);

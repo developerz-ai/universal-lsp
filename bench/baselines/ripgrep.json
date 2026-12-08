@@ -40,7 +40,8 @@
     "live_anon_mb_per_mloc": {
       "value": 140.9,
       "tolerance": 0.2,
-      "better": "lower"
+      "better": "lower",
+      "target": 150
     },
     "cold_init_ms": {
       "value": 581.9,

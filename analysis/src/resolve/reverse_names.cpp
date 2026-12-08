@@ -35,18 +35,35 @@ void ReverseNames::update(FileId file, std::span<const Sid> before, std::span<co
     for (const auto name : gone) {
         erase(names_, name, file);
     }
-    for (const auto name : after) {
+    std::vector<Sid> added;
+    std::ranges::set_difference(after, before, std::back_inserter(added));
+    for (const auto name : added) {
         insert(names_[name], file);
     }
 }
 
 void ReverseNames::update_stems(FileId file, std::span<const std::string> before,
                                 std::span<const std::string> after) {
-    for (const auto& stem : before) {
+    // Only what changed touches the postings: a stem every file imports has a
+    // posting as long as the workspace, and re-resolving them all must not
+    // shift it once per file.
+    std::vector<std::string_view> was(before.begin(), before.end());
+    std::vector<std::string_view> now(after.begin(), after.end());
+    std::ranges::sort(was);
+    std::ranges::sort(now);
+    std::vector<std::string_view> gone;
+    std::vector<std::string_view> added;
+    std::ranges::set_difference(was, now, std::back_inserter(gone));
+    std::ranges::set_difference(now, was, std::back_inserter(added));
+    for (const auto stem : gone) {
         erase(stems_, stem, file);
     }
-    for (const auto& stem : after) {
-        insert(stems_[stem], file);
+    for (const auto stem : added) {
+        if (const auto it = stems_.find(stem); it != stems_.end()) {
+            insert(it->second, file);
+        } else {
+            stems_.emplace(std::string(stem), std::vector<FileId>{file});
+        }
     }
 }
 

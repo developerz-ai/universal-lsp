@@ -87,6 +87,9 @@ public:
         std::uint64_t v = 0;
         for (unsigned shift = 0; shift < 64; shift += 7) {
             const auto byte = pod<std::uint8_t>();
+            if (shift == 63 && byte > 1U) {
+                fail("varint over 64 bits");
+            }
             v |= std::uint64_t{byte & 0x7fU} << shift;
             if ((byte & 0x80U) == 0) {
                 return v;

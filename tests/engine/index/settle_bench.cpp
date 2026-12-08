@@ -46,6 +46,18 @@ long rss_kb() {
     return status_kb();
 }
 
+/// A line comment in `file`'s language, so an edit stays a comment-only save
+/// (a `//` in Python would time error recovery instead).
+std::string_view comment_for(const std::filesystem::path& file) {
+    const auto ext = file.extension().string();
+    for (const auto* hash : {".py", ".rb", ".sh", ".yaml", ".yml", ".toml", ".pl", ".r", ".ex"}) {
+        if (ext == hash) {
+            return "#";
+        }
+    }
+    return ext == ".lua" || ext == ".sql" || ext == ".hs" ? "--" : "//";
+}
+
 /// Lines of the source files the index parsed (not configs, not files skipped
 /// as too large, minified or binary): the "LOC" of the per-1M-LOC targets.
 std::uint64_t indexed_lines(const std::filesystem::path& root,
@@ -110,7 +122,8 @@ int main(int argc, char** argv) {
     std::vector<double> samples;
     for (int i = 0; i < iterations; ++i) {
         std::ofstream(file, std::ios::binary | std::ios::trunc)
-            << original.str() << "\n// bench edit " << i << "\n";
+            << original.str() << "\n"
+            << comment_for(file) << " bench edit " << i << "\n";
         const auto start = Clock::now();
         const auto report = index.settle();
         samples.push_back(ms(Clock::now() - start));

@@ -186,11 +186,14 @@ async function grepRead(
   readFiles: number,
 ): Promise<ArmResult> {
   const started = performance.now();
-  const list = await timed(['rg', '--count', '--null', '--no-messages', '-e', task.grep, '.'], {
-    cwd: root,
-    scratch,
-    timeoutMs: CALL_TIMEOUT_MS,
-  });
+  const list = await timed(
+    ['rg', '--no-config', '--count', '--null', '--no-messages', '-e', task.grep, '.'],
+    {
+      cwd: root,
+      scratch,
+      timeoutMs: CALL_TIMEOUT_MS,
+    },
+  );
   const failed = rgFailure(list.code, list.stderr, task.grep);
   if (failed) throw new QaError(`grep-read ${task.id}: ${failed}`);
   const rows = parseRgCount(list.stdout);

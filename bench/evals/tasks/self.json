@@ -18,7 +18,9 @@
         "engine/src/cache/overlay.cpp",
         "std::optional<fs::path> default_base_dir(const fs::path& root, const CacheEnv& env)",
         "engine/src/index/workspace_index.cpp",
-        "engine/src/cli/session.cpp"
+        "engine/src/cli/session.cpp",
+        "cache::default_base_dir(root_, env_.cache)",
+        "cache::default_base_dir(root_, options_.cache_env)"
       ]
     },
     {

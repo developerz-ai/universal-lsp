@@ -300,7 +300,9 @@ jobs:
           bun-version-file: .bun-version
       # The packages are ~140 MB from a mirror that sometimes stalls for minutes.
       # The downloaded .debs are cached per runner image — they depend on what
-      # the image already has — and installed with no network at all. Restore
+      # the image already has — and installed with no network at all. They live
+      # under RUNNER_TEMP, outside the checkout: every .deb in that directory is
+      # installed as root, so no file a commit can add may land there. Restore
       # always, save on main only — see the build job.
       - id: image
         name: Runner image version
@@ -308,14 +310,14 @@ jobs:
       - id: apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .cache/apt
+          path: ${{ runner.temp }}/apt-tidy
           key: apt-tidy-${{ steps.image.outputs.version }}
       - name: Install toolchain
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
         run: |
           set -euo pipefail
-          debs="${GITHUB_WORKSPACE}/.cache/apt"
+          debs="${RUNNER_TEMP}/apt-tidy"
           if [ "$CACHED" = 'true' ]; then
             if sudo dpkg --install "$debs"/*.deb; then exit 0; fi
             # A cache miss must install, never pass or fail on a stale archive.
@@ -338,7 +340,7 @@ jobs:
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && strategy.job-index == 0
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: .cache/apt
+          path: ${{ runner.temp }}/apt-tidy
           key: ${{ steps.apt.outputs.cache-primary-key }}
 
   # The verdict over every clang-tidy shard, plus actionlint, under the one job
@@ -354,20 +356,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Grade the clang-tidy shards
-        env:
-          TIDY_RESULT: ${{ needs.tidy.result }}
-          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
-        run: |
-          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
-            echo "no shard planned: the change reaches no linted source"
-            exit 0
-          fi
-          if [ "$TIDY_RESULT" != 'success' ]; then
-            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
-            exit 1
-          fi
-          echo "every shard clean: $TIDY_SHARDS"
       # A pinned release, verified by checksum. The download script on the
       # project's main branch would run whatever that branch holds today.
       - name: actionlint
@@ -382,6 +370,23 @@ jobs:
           echo "${ACTIONLINT_SHA256}  ${RUNNER_TEMP}/${tarball}" | sha256sum --check --strict
           tar -xzf "${RUNNER_TEMP}/${tarball}" -C "${RUNNER_TEMP}" actionlint
           "${RUNNER_TEMP}/actionlint" -color
+      # Last, and `always()`: a red shard must not hide what actionlint found,
+      # and a red actionlint must not hide the shards' verdict.
+      - name: Grade the clang-tidy shards
+        if: always()
+        env:
+          TIDY_RESULT: ${{ needs.tidy.result }}
+          TIDY_SHARDS: ${{ needs.detect.outputs.tidy_shards }}
+        run: |
+          if [ "$TIDY_SHARDS" = '[]' ] && [ "$TIDY_RESULT" = 'skipped' ]; then
+            echo "no shard planned: the change reaches no linted source"
+            exit 0
+          fi
+          if [ "$TIDY_RESULT" != 'success' ]; then
+            echo "::error::the tidy shards ended '$TIDY_RESULT' (planned: '$TIDY_SHARDS'). Skipped is not green."
+            exit 1
+          fi
+          echo "every shard clean: $TIDY_SHARDS"
 
   # The one required check. `if: always()` plus an explicit grade, so a SKIPPED
   # upstream job can never be read as a pass by a status-check rule that only

@@ -15,6 +15,13 @@ import {
   tidyScope,
 } from './tidy-scope.ts';
 
+/** The repo-relative modules a TypeScript source loads, as the parser sees them. */
+const relativeImports = (source: string) =>
+  new Bun.Transpiler({ loader: 'ts' })
+    .scanImports(source.replace(/^#!.*/, ''))
+    .map((entry) => entry.path)
+    .filter((specifier) => specifier.startsWith('.'));
+
 /** A small tree shaped like the real one. Paths only: the scope never reads a file. */
 const TREE = [
   'graph-lite/include/graph-lite/graph-lite.h',
@@ -196,6 +203,8 @@ describe('tidyScope', () => {
     'scripts/lib/prereqs.ts',
     // Installs the binary and invokes the driver.
     '.github/workflows/ci.yml',
+    // Can preload any module into the driver's process.
+    'bunfig.toml',
   ])('runs everything when %s changes', (path) => {
     const s = scope(['engine/src/core/arena.cpp', path]);
     expect(s.full).toBe(true);
@@ -236,13 +245,32 @@ describe('tidyScope', () => {
     const walk = async (path: string) => {
       if (seen.has(path)) return;
       seen.add(path);
-      const source = await Bun.file(`${REPO_ROOT}/${path}`).text();
-      for (const [, specifier] of source.matchAll(/from '(\.[^']+)'/g)) {
-        await walk(join(dirname(path), specifier as string));
+      for (const specifier of relativeImports(await Bun.file(`${REPO_ROOT}/${path}`).text())) {
+        await walk(join(dirname(path), specifier));
       }
     };
     await walk('scripts/tidy.ts');
     expect([...seen].sort()).toEqual([...TIDY_DRIVER].sort());
+  });
+
+  it('finds every form of import when it walks the driver', () => {
+    // A text search for `from '…'` misses a side-effect import: a module the
+    // driver runs, exempt from the list.
+    const source = [
+      "import './side-effect.ts';",
+      "import { a } from './named.ts';",
+      "import type { T } from './type-only.ts';",
+      "export { b } from './re-export.ts';",
+      "const c = await import('./dynamic.ts');",
+      "import { existsSync } from 'node:fs';",
+      'console.log(a, b, c, existsSync);',
+    ].join('\n');
+    expect(relativeImports(source).sort()).toEqual([
+      './dynamic.ts',
+      './named.ts',
+      './re-export.ts',
+      './side-effect.ts',
+    ]);
   });
 });
 

@@ -64,6 +64,8 @@ const REACHES_EVERYTHING = [
   '.clang-tidy',
   'third_party/',
   '.github/workflows/ci.yml',
+  // A preload here is code Bun runs inside the driver, from any path.
+  'bunfig.toml',
   ...TIDY_DRIVER,
 ];
 /**
@@ -74,7 +76,7 @@ const REACHES_EVERYTHING = [
  * `.def`, a generator's input) can be included.
  */
 const INERT =
-  /(?:^(?:docs|scripts|bin|\.github|\.claude)\/|\.(?:md|rst)$|(?:^|\/)(?:LICENSE|NOTICE|COPYING)[^/]*$|^(?:package\.json|bun\.lock|bunfig\.toml|biome\.json|\.bun-version)$)/;
+  /(?:^(?:docs|scripts|bin|\.github|\.claude)\/|\.(?:md|rst)$|(?:^|\/)(?:LICENSE|NOTICE|COPYING)[^/]*$|^(?:package\.json|bun\.lock|biome\.json|\.bun-version)$)/;
 const vendored = (path: string) => path.includes('third_party/');
 /**
  * graph-lite/include/graph-lite/*.hpp are fragments of graph-lite.hpp: they

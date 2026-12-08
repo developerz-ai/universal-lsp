@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { chmod, mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
@@ -302,23 +305,54 @@ describe('CI parity', () => {
     }
     // detect failed: no plan at all, and the shards were skipped with it.
     expect(await exitCode('skipped', '')).toBe(1);
-    expect(job?.steps.some((s) => s.name === 'actionlint' && s.if === undefined)).toBe(true);
+    // actionlint runs before the grade, and the grade runs whatever it found:
+    // neither verdict can hide the other.
+    const names = job?.steps.map((s) => s.name) ?? [];
+    expect(job?.steps.find((s) => s.name === 'actionlint')?.if).toBeUndefined();
+    expect(names.indexOf('actionlint')).toBeGreaterThan(-1);
+    expect(names.indexOf('actionlint')).toBeLessThan(names.indexOf(grade?.name));
+    expect(grade?.if).toBe('always()');
   });
 
-  it('the clang-tidy packages install from cached .debs, with apt as the miss path', () => {
+  it('the clang-tidy packages install from cached .debs, with apt as the miss path', async () => {
     // apt stalled for 9 minutes on a mirror; a cache hit touches no network.
     const steps = ciJobs.tidy?.steps ?? [];
     const restore = steps.find((s) => s.uses?.startsWith('actions/cache/restore@'));
     expect(restore?.id).toBe('apt');
-    expect(restore?.with?.path).toBe('.cache/apt');
+    // Outside the checkout: every .deb in there is installed as root.
+    const debs = '$' + '{{ runner.temp }}/apt-tidy';
+    expect(restore?.with?.path).toBe(debs);
     // What a .deb depends on is what the image already holds: key on the image.
     expect(restore?.with?.key).toBe('apt-tidy-$' + '{{ steps.image.outputs.version }}');
     const install = steps.find((s) => s.name === 'Install toolchain');
     expect(install?.env?.CACHED).toBe('$' + '{{ steps.apt.outputs.cache-hit }}');
-    expect(install?.run).toContain('dpkg --install "$debs"/*.deb');
-    expect(install?.run).toContain('-o Dir::Cache::archives="$debs"');
+    expect(install?.run).toContain('debs="${RUNNER_TEMP}/apt-tidy"');
     const save = steps.find((s) => s.uses?.startsWith('actions/cache/save@'));
-    expect(save?.with?.path).toBe('.cache/apt');
+    expect(save?.with?.path).toBe(debs);
+
+    // Run the install script itself against a stub `sudo` that records what it
+    // was asked to do: the command strings being present proves no control flow.
+    const installed = async (cached: string, dpkgExit: number) => {
+      const temp = await mkdtemp(join(tmpdir(), 'ulsp-apt-'));
+      const log = join(temp, 'sudo.log');
+      await Bun.write(
+        join(temp, 'bin/sudo'),
+        `#!/bin/sh\necho "$1 $2" >> "${log}"\n[ "$1" = dpkg ] && exit ${dpkgExit}\nexit 0\n`,
+      );
+      await chmod(join(temp, 'bin/sudo'), 0o755);
+      const code = await Bun.spawn(['bash', '-c', install?.run ?? 'exit 99'], {
+        env: { PATH: `${temp}/bin:${process.env.PATH}`, RUNNER_TEMP: temp, CACHED: cached },
+        stdout: 'ignore',
+        stderr: 'ignore',
+      }).exited;
+      const calls = (await Bun.file(log).text()).trim().split('\n');
+      await rm(temp, { recursive: true });
+      return { code, calls: calls.map((call) => call.split(' ').slice(0, 2).join(' ')) };
+    };
+    const apt = ['apt-get update', 'apt-get install', 'rm -rf', 'chown -R'];
+    expect(await installed('true', 0)).toEqual({ code: 0, calls: ['dpkg --install'] });
+    expect(await installed('true', 1)).toEqual({ code: 0, calls: ['dpkg --install', ...apt] });
+    expect(await installed('', 0)).toEqual({ code: 0, calls: apt });
     expect(save?.if).toEndWith(
       " && steps.apt.outputs.cache-hit != 'true' && strategy.job-index == 0",
     );

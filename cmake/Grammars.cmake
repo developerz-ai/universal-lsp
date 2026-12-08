@@ -16,6 +16,19 @@
 # corrupts the heap. The flag changes codegen semantics; it silences no warning.
 # MSVC is excluded: it has no type-based alias analysis to turn off.
 # Guard: scripts/lint/grammar-array-aliasing.ts.
+#
+# The sanitized scanner is also built -fno-sanitize=function under clang (UBSan's
+# `undefined` group includes it for C since clang 17). Most upstream scanners
+# define `void *tree_sitter_<lang>_external_scanner_create()` with an empty,
+# unprototyped parameter list; tree-sitter calls it through `void *(*)(void)`.
+# C17 6.7.6.3p15 makes those types compatible (no parameter-type mismatch, no
+# default-promotion change), so the call is defined — but clang hashes the K&R
+# type differently and reports "call through pointer to incorrect function type"
+# on the first parse (nightly fuzz_types). Only the scanner object skips the
+# check: without the callee's type-hash prologue the caller's check is a no-op,
+# so tree-sitter's runtime and all our code keep full -fsanitize=function. GCC has
+# no such sanitizer and rejects the flag. parser.c is uninstrumented (above).
+# Guard: scripts/lint/grammar-sanitize-function.ts.
 
 # Ids in manifest order; per id: ULSP_GRAMMAR_<id>_SYMBOL / _TAGS / _HIGHLIGHTS.
 set(ULSP_GRAMMAR_IDS "")
@@ -38,6 +51,10 @@ function(_ulsp_add_grammar id src_dir)
         target_compile_options(ts_grammar_${id}_scanner PRIVATE
             $<$<NOT:$<C_COMPILER_ID:MSVC>>:-fno-strict-aliasing>)
         target_link_libraries(ts_grammar_${id}_scanner PRIVATE ulsp_sanitizers)
+        # A source option, not a target one: it must come after the -fsanitize=… that
+        # ulsp_sanitizers adds, and clang applies sanitizer flags left to right.
+        set_source_files_properties("${src_dir}/scanner.c" PROPERTIES COMPILE_OPTIONS
+            "$<$<C_COMPILER_ID:Clang,AppleClang>:-fno-sanitize=function>")
         ulsp_third_party_target(ts_grammar_${id}_scanner)
         target_sources(ts_grammar_${id} PRIVATE $<TARGET_OBJECTS:ts_grammar_${id}_scanner>)
     endif()

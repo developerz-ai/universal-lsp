@@ -177,7 +177,11 @@ bool notify_service(std::string_view state) {
     sockaddr_un to{};
     to.sun_family = AF_UNIX;
     address->copy(static_cast<char*>(to.sun_path), address->size());
+#if defined(SOCK_CLOEXEC)
     const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+#else // macOS has no SOCK_CLOEXEC; the descriptor lives for this one send
+    const int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+#endif
     if (fd < 0) {
         return false;
     }

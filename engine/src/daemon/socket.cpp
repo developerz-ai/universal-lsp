@@ -24,10 +24,6 @@ namespace {
 
 namespace fs = std::filesystem;
 
-std::string os_error() {
-    return std::system_category().message(errno);
-}
-
 } // namespace
 
 #if defined(_WIN32)
@@ -107,6 +103,10 @@ void close_write(int /*fd*/) {}
 #else
 
 namespace {
+
+std::string os_error() {
+    return std::system_category().message(errno);
+}
 
 int open_lock_file(const fs::path& file) {
     const int fd = ::open(file.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
@@ -245,7 +245,17 @@ void Listener::close() {
 
 std::optional<int> connect_local(const fs::path& path) {
     const sockaddr_un address = address_of(path);
+#if defined(SOCK_CLOEXEC)
     const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+#else // macOS has no SOCK_CLOEXEC: set it right after (not atomic against a fork)
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd >= 0 && ::fcntl(fd, F_SETFD, FD_CLOEXEC) != 0) {
+        const std::string error = os_error();
+        ::close(fd);
+        throw core::IoError("daemon::connect_local", "fcntl(FD_CLOEXEC) failed: " + error,
+                            "report the platform");
+    }
+#endif
     if (fd < 0) {
         throw core::IoError("daemon::connect_local", "socket() failed: " + os_error(),
                             "raise the descriptor limit");

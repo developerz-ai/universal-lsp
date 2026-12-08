@@ -130,7 +130,7 @@ int Lifecycle::exit_code() const noexcept {
 }
 
 std::string_view negotiate_mcp_version(std::string_view requested) noexcept {
-    const auto* match = std::ranges::find(mcp_protocol_versions, requested);
+    const auto match = std::ranges::find(mcp_protocol_versions, requested);
     return match != mcp_protocol_versions.end() ? *match : mcp_protocol_versions.front();
 }
 

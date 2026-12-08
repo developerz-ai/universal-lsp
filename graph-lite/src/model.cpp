@@ -37,6 +37,7 @@ namespace {
 
 using graph_lite::internal::Cell;
 using graph_lite::internal::kNoIndex;
+using graph_lite::internal::Store;
 using graph_lite::internal::WriteScope;
 
 bool valid_kind(graph_lite_kind kind) {
@@ -65,6 +66,21 @@ graph_lite_status write(graph_lite_graph* g, Fn&& fn) {
         return GRAPH_LITE_ERR_READ_ONLY;
     const WriteScope scope(*g);
     return guarded(fn);
+}
+
+// The C seam counts buffer entries in size_t, the store in uint64_t. Those are
+// distinct types wherever size_t is `unsigned long` and uint64_t `unsigned long
+// long` (macOS), so the count crosses by value, never through a pointer cast.
+// Seeded from *count so a NOT_FOUND, which the store leaves unwritten, leaves the
+// caller's value unwritten too.
+graph_lite_status list_edges(const Store& store,
+                             graph_lite_status (Store::*list)(graph_lite_id, graph_lite_id*,
+                                                              uint64_t, uint64_t*) const noexcept,
+                             graph_lite_id node, graph_lite_id* buf, size_t cap, size_t* count) {
+    uint64_t required = *count;
+    const graph_lite_status status = (store.*list)(node, buf, cap, &required);
+    *count = static_cast<size_t>(required);
+    return status;
 }
 
 graph_lite_status set_property(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,
@@ -228,14 +244,14 @@ graph_lite_status graph_lite_out_edges(const graph_lite_graph* g, graph_lite_id 
                                        graph_lite_id* buf, size_t cap, size_t* count) {
     if (!g || !count || (!buf && cap != 0))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return g->store.out_edge_ids(node, buf, cap, count);
+    return list_edges(g->store, &Store::out_edge_ids, node, buf, cap, count);
 }
 
 graph_lite_status graph_lite_in_edges(const graph_lite_graph* g, graph_lite_id node,
                                       graph_lite_id* buf, size_t cap, size_t* count) {
     if (!g || !count || (!buf && cap != 0))
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-    return g->store.in_edge_ids(node, buf, cap, count);
+    return list_edges(g->store, &Store::in_edge_ids, node, buf, cap, count);
 }
 
 graph_lite_status graph_lite_set_int(graph_lite_graph* g, graph_lite_kind kind, graph_lite_id id,

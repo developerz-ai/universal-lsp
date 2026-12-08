@@ -18,6 +18,13 @@
 #include <string>
 #include <vector>
 
+// The Windows SDK's winternl.h declares NtCreateFile but not NtSetInformationFile;
+// ntdll exports it, with this signature (documented in the WDK's wdm.h, which
+// cannot be included from user-mode C++).
+extern "C" NTSTATUS NTAPI NtSetInformationFile(HANDLE file, PIO_STATUS_BLOCK io_status,
+                                               PVOID information, ULONG length,
+                                               FILE_INFORMATION_CLASS information_class);
+
 namespace graph_lite::internal {
 namespace {
 

@@ -13,7 +13,7 @@ namespace {
 template <class Enum, std::size_t N>
 Enum parse(const std::array<std::string_view, N>& names, const std::string& text,
            std::string_view what) {
-    const auto* it = std::find(names.begin(), names.end(), text);
+    const auto it = std::find(names.begin(), names.end(), text);
     if (it == names.end()) {
         throw core::ConfigError("types::from_plugin",
                                 std::string(what) + " \"" + text +

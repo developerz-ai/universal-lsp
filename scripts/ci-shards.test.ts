@@ -104,12 +104,16 @@ describe('ASan + UBSan shards', () => {
 });
 
 describe('the job budget', () => {
-  it('a full PR run stays within ~13 jobs, so other runs do not queue behind it', () => {
+  it('a full PR run stays within ~15 jobs, so other runs do not queue behind it', () => {
     // The org's free plan runs 20 jobs at once across every PR and release.
     // At 19 jobs per PR run another PR's CI sat pending until this one ended.
+    // 13 plus the two portability cells (macOS, Windows), which run only when
+    // the diff reaches graph-lite: a release tag was the first build off Linux,
+    // and it failed on both.
     const width = (job: Job) => {
       const matrix = job.strategy?.matrix ?? {};
       if (Array.isArray(matrix.shard)) return matrix.shard.length;
+      if (Array.isArray(matrix.runner)) return matrix.runner.length;
       if (job === jobs.tidy) return MAX_TIDY_SHARDS;
       // The build cell list is chosen per event; a PR gets clang alone.
       if (job === jobs.build) return 1;
@@ -117,7 +121,7 @@ describe('the job budget', () => {
       return 1;
     };
     const total = Object.values(jobs).reduce((sum, job) => sum + width(job), 0);
-    expect(total).toBeLessThanOrEqual(13);
+    expect(total).toBeLessThanOrEqual(15);
   });
 });
 

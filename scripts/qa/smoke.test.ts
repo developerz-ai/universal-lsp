@@ -48,6 +48,7 @@ describe('smoke checks', () => {
     indexMs: 1051,
     rssMib: 133,
     indexToSource: 2.46,
+    samples: [],
   });
 
   const check = (m: SmokeMeasure, name: string, b?: SmokeBaseline) =>
@@ -75,6 +76,23 @@ describe('smoke checks', () => {
       ...m.init.data,
       checkpoint_bytes: Math.round(b.indexToSource * 1.2 * 400_000),
     };
+    expect(check(m, 'full index', b)).toBe('fail');
+    expect(check(m, 'init peak RSS', b)).toBe('fail');
+    expect(check(m, 'on-disk index', b)).toBe('fail');
+  });
+
+  it('fails baseline regressions even when the absolute targets are met', () => {
+    const m = good();
+    const b: SmokeBaseline = {
+      pin: 'test',
+      indexMs: 500,
+      rssMib: 32,
+      indexToSource: 0.25,
+      samples: [],
+    };
+    m.init.ms = 700;
+    m.init.rssKib = 43 * 1024;
+    m.init.data = { ...m.init.data, checkpoint_bytes: 112_000 };
     expect(check(m, 'full index', b)).toBe('fail');
     expect(check(m, 'init peak RSS', b)).toBe('fail');
     expect(check(m, 'on-disk index', b)).toBe('fail');

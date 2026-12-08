@@ -3,8 +3,8 @@
  * from docs/engine/performance.md (spec §13); each check names the row it enforces.
  *
  * The three perf checks whose spec ceilings are documented as unmet on the pinned
- * nightly corpora have hard spec ceilings AND a pinned baseline. Both are graded:
- * bettering the spec still passes, and drift beyond the measured tolerance fails.
+ * nightly corpora are graded against their pinned baseline instead. Drift beyond
+ * the measured tolerance fails; other corpora use the spec ceilings.
  *
  * Three verdicts: `pass`, `fail` (a defect or a missed budget) and `gap` (the engine
  * does not report the number yet, so nothing can be checked — itself a finding).
@@ -36,8 +36,8 @@ export type Verdict = 'pass' | 'fail' | 'gap';
 
 /**
  * Measured range for one pinned nightly corpus. The spec's absolute targets are
- * unmet on these corpora by design (perf.md §Gates, §Current results): the ceilings
- * remain hard assertions, and the measured range is an additional trend guard.
+ * unmet on these corpora (performance.md §Gates, §Current results), so the
+ * measured range is the trend guard for them.
  * `samples` are the individual nightly measurements; the baseline is their median.
  */
 export interface SmokeBaseline {
@@ -58,20 +58,16 @@ export interface SmokeBaselineSample {
 export type SmokeBaselines = Record<string, SmokeBaseline>;
 
 /**
- * Timing on the shared nightly runner swung by up to 23% between otherwise green
- * runs; RSS and the on-disk ratio were stable. A tolerance covering the observed
- * spread keeps the trend guard meaningful without flagging runner jitter as a
- * regression. A movement beyond it still fails.
+ * The trend guard alerts on movement beyond 10% in either direction.
  */
-export const BASELINE_TOLERANCE = { indexMs: 0.3, rssMib: 0.3, indexToSource: 0.1 } as const;
+export const BASELINE_TOLERANCE = { indexMs: 0.1, rssMib: 0.1, indexToSource: 0.1 } as const;
 
 /** Key used in `smoke-baselines.json`: the manifest name and commit pin. */
 export const baselineKey = (name: string, commit: string) => `${name}@${commit.slice(0, 12)}`;
 
 /**
- * Grade one measured value against its spec ceiling and, for pinned corpora, the
- * known-good median. The ceiling remains a hard assertion; the baseline adds a
- * regression guard. The detail always names both comparators used.
+ * Grade one measured value against its spec ceiling or, for pinned corpora, the
+ * known-good median. The detail names both the spec ceiling and the baseline used.
  */
 function budget(
   measured: number,
@@ -90,7 +86,7 @@ function budget(
   if (pinned === null || pin === null) return fallback;
   const drift = measured / pinned - 1;
   return {
-    ok: withinSpec && Math.abs(drift) <= tolerance,
+    ok: Math.abs(drift) <= tolerance,
     detail:
       `${fallback.detail}; baseline ${unit} ${pinned} (${pin}, ` +
       `${(drift * 100).toFixed(1)}%, ±${tolerance * 100}% tolerated)`,

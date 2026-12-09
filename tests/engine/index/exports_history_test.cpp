@@ -118,16 +118,24 @@ TEST_F(ExportsHistory, ScipExportComparesCleanAgainstItself) {
 /// A SCIP index built by hand, as a compiler-backed indexer would: one
 /// occurrence per (line, column, symbol, roles).
 std::string scip_index(const std::string& path,
-                       const std::vector<std::tuple<int, int, std::string, int>>& occurrences) {
+                       const std::vector<std::tuple<int, int, std::string, int>>& occurrences,
+                       int encoding = 1, bool unpacked = false) {
     proto::Writer doc;
     doc.bytes(1, path);
     for (const auto& [line, column, symbol, roles] : occurrences) {
         proto::Writer occ;
-        occ.packed(1, {line, column, column + 1});
+        if (unpacked) {
+            for (const int v : {line, column, column + 1}) {
+                occ.varint(1, static_cast<std::uint64_t>(v));
+            }
+        } else {
+            occ.packed(1, {line, column, column + 1});
+        }
         occ.bytes(2, symbol);
         occ.varint(3, static_cast<std::uint64_t>(roles));
         doc.bytes(2, occ.data());
     }
+    doc.varint(6, static_cast<std::uint64_t>(encoding));
     proto::Writer index;
     index.bytes(2, doc.data());
     return index.data();
@@ -168,6 +176,31 @@ TEST_F(ExportsHistory, ScipComparisonUsesColumnsAndCountsEveryOccurrence) {
 
     const auto none = indexer::compare_scip(*snap_, repo(), scip_index("not/indexed.ts", {}));
     EXPECT_EQ(none.references, 0U);
+
+    // The same occurrences with the range unpacked: nothing is dropped.
+    const auto unpacked = indexer::compare_scip(
+        *snap_, repo(),
+        scip_index("one/line.ts",
+                   {{0, col(line0, "f("), "s f.", 1}, {2, col(line2, "f()"), "s f.", 8}}, 1, true));
+    EXPECT_EQ(unpacked.definitions_matched, 1U);
+    EXPECT_EQ(unpacked.confirmed, 1U);
+}
+
+TEST_F(ExportsHistory, ScipColumnsHonorTheDocumentPositionEncoding) {
+    // 20 emoji before `g` on its line: UTF-16 columns are 2 per emoji, bytes 4.
+    const std::string emoji = "/*🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂*/ ";
+    const std::string line0 = emoji + "export function g(): number { return 2; }";
+    spit(repo() / "one/wide.ts", line0 + "\nexport function use(): number { return g(); }\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const int utf16_g = 2 + 20 * 2 + 3 + 16; // "/*", emoji, "*/ ", "export function "
+    const int use_call =
+        static_cast<int>(std::string("export function use(): number { return ").size());
+    const auto c = indexer::compare_scip(
+        *snap_, repo(),
+        scip_index("one/wide.ts", {{0, utf16_g, "s g.", 1}, {1, use_call, "s g.", 8}}, 2));
+    EXPECT_EQ(c.definitions_matched, 1U);
+    EXPECT_EQ(c.confirmed, 1U) << "the definition is found past the emoji, not inside the comment";
 }
 
 TEST_F(ExportsHistory, ScipSymbolsKeepOverloadsApart) {
@@ -208,6 +241,30 @@ TEST_F(ExportsHistory, CoChangeFromGitLog) {
     ASSERT_EQ(with.size(), 2U);
     EXPECT_EQ(with[0], (std::pair<std::string, std::uint32_t>{"src/main.ts", 2}));
     EXPECT_TRUE(h.cochanges("go/main.go", 5).empty());
+}
+
+TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
+    // Default `git log --name-only`: headers, an indented message naming two
+    // indexed files (not a change), then the files, C-quoted when not ASCII.
+    spit(repo() / "src/café.ts", "export const x = 1;\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto log = indexer::parse_cochange(
+        "commit aaaaaaa\nAuthor: A <a@x>\nDate:   Mon\n\n    fix\n\n    src/config.ts\n"
+        "    src/main.ts\n\n\"src/caf\\303\\251.ts\"\nsrc/log.ts\n",
+        *snap_, "");
+    EXPECT_EQ(log.commits, 1U);
+    ASSERT_EQ(log.pairs.size(), 1U) << "the message lines are not changed files";
+    EXPECT_EQ((log.pairs.at({"src/café.ts", "src/log.ts"})), 1U);
+
+    // A commit over the cap counts every changed path, indexed or not.
+    std::string big = "commit bbbbbbb\n\nsrc/config.ts\nsrc/main.ts\n";
+    for (int i = 0; i < 70; ++i) {
+        big += "gen/f" + std::to_string(i) + ".ts\n";
+    }
+    const auto skipped = indexer::parse_cochange(big, *snap_, "");
+    EXPECT_EQ(skipped.skipped_commits, 1U);
+    EXPECT_TRUE(skipped.pairs.empty());
 }
 
 TEST_F(ExportsHistory, CoChangePathsAreRepositoryRelative) {
@@ -282,6 +339,17 @@ TEST_F(ExportsHistory, ACorruptHistoryFileNamesTheIngestThatRewritesIt) {
         EXPECT_NE(std::string(e.what()).find("ulsp ingest-profile"), std::string::npos);
     }
     EXPECT_TRUE(indexer::History::load(scratch_.path() / "nowhere").empty());
+
+    // Re-ingesting repairs a corrupt blame.tsv and keeps the other files' valid rows.
+    spit(cache() / "history" / "blame.tsv",
+         "#keep\t5\tc0ffee\tAnn\tpkg/service.py\tserve\nbroken row\n");
+    EXPECT_THROW(static_cast<void>(indexer::History::load(cache(), indexer::History::Part::blame)),
+                 core::ConfigError);
+    indexer::History::save(cache(), {{"#new", "pkg/store.py", "open_store", "Bo", 9, "beef"}},
+                           "pkg/store.py");
+    const auto repaired = indexer::History::load(cache(), indexer::History::Part::blame);
+    ASSERT_NE(repaired.blame("#keep"), nullptr);
+    ASSERT_NE(repaired.blame("#new"), nullptr);
 }
 
 } // namespace

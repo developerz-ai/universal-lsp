@@ -125,16 +125,64 @@ std::optional<Row> frame_row(const IndexSnapshot& snap, std::string_view frame) 
     return rows.front();
 }
 
+/// A path as git prints it: C-quoted (`"caf\303\251.ts"`) when it holds
+/// bytes outside printable ASCII (core.quotePath, the default), else as is.
+std::string git_path(std::string_view text) {
+    if (text.size() < 2 || text.front() != '"' || text.back() != '"') {
+        return std::string(text);
+    }
+    text = text.substr(1, text.size() - 2);
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '\\' || i + 1 == text.size()) {
+            out += text[i];
+            continue;
+        }
+        const char c = text[++i];
+        if (c >= '0' && c <= '7' && i + 2 < text.size()) {
+            out += static_cast<char>(((c - '0') << 6) | ((text[i + 1] - '0') << 3) |
+                                     (text[i + 2] - '0'));
+            i += 2;
+            continue;
+        }
+        out += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c;
+    }
+    return out;
+}
+
+/// One blame.tsv row; nullopt when malformed.
+std::optional<Blame> blame_row(std::string_view line) {
+    const auto c = cells(line);
+    const auto time = c.size() == 6 ? number<std::int64_t>(c[1]) : std::nullopt;
+    if (!time) {
+        return std::nullopt;
+    }
+    return Blame{std::string(c[0]), std::string(c[4]), std::string(c[5]), std::string(c[3]), *time,
+                 std::string(c[2])};
+}
+
+/// A `git log` header line other than `commit` (medium and fuller formats).
+bool header_line(std::string_view line) {
+    for (const std::string_view h :
+         {"Author:", "AuthorDate:", "Commit:", "CommitDate:", "Date:", "Merge:"}) {
+        if (line.starts_with(h)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
                            std::string_view repo_prefix) {
     CoChangeLog log;
     std::set<std::string> files;
+    std::size_t changed = 0; // every path of the commit, indexed or not
     bool open = false;
     const auto close = [&] {
         if (open) {
-            if (files.size() > max_commit_files) {
+            if (changed > max_commit_files) {
                 ++log.skipped_commits;
             } else {
                 ++log.commits;
@@ -146,23 +194,32 @@ CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
             }
         }
         files.clear();
+        changed = 0;
         open = false;
     };
     each_line(git_log, [&](std::string_view line) {
-        const std::string_view t = trim(line);
-        if (t.empty()) {
-            if (!files.empty()) {
+        if (line.ends_with('\r')) {
+            line.remove_suffix(1);
+        }
+        if (trim(line).empty()) {
+            if (changed != 0) {
                 close();
             }
             return;
         }
-        if (t.starts_with("commit ") || (t.size() >= 7 && t.size() <= 64 && hex(t))) {
+        if (line.starts_with("commit ") || (line.size() >= 7 && line.size() <= 64 && hex(line))) {
             close();
             open = true;
             return;
         }
+        // Message lines are indented (git indents them by four spaces); only a
+        // line at column 0 that is not a header names a changed file.
+        if (line.front() == ' ' || line.front() == '\t' || header_line(line)) {
+            return;
+        }
         open = true;
-        if (const auto f = indexed(snap, t, repo_prefix)) {
+        ++changed;
+        if (const auto f = indexed(snap, git_path(line), repo_prefix)) {
             files.insert(snap.files()[*f]->path);
         }
     });
@@ -290,12 +347,16 @@ void History::save(const fs::path& cache_dir, const CoChangeLog& log) {
 
 void History::save(const fs::path& cache_dir, const std::vector<Blame>& blame,
                    std::string_view path) {
-    // One file's blame replaces that file's rows; the other files' stay.
+    // One file's blame replaces that file's rows; the other files' valid rows
+    // stay. A malformed row is dropped here (load() would refuse the file):
+    // ingesting is how a corrupt blame.tsv gets repaired.
     std::vector<Blame> all;
-    for (auto& [handle, b] : load(cache_dir, Part::blame).blame_) {
-        if (b.path != path) {
-            all.push_back(std::move(b));
-        }
+    if (const auto old = workspace::read_text_if_exists(cache_dir / "history" / blame_file)) {
+        each_line(*old, [&](std::string_view line) {
+            if (auto b = blame_row(line); b && b->path != path) {
+                all.push_back(std::move(*b));
+            }
+        });
     }
     all.insert(all.end(), blame.begin(), blame.end());
     std::string text;
@@ -337,14 +398,12 @@ History History::load(const fs::path& cache_dir, Part parts) {
     if (const auto text =
             wants(Part::blame) ? workspace::read_text_if_exists(dir / blame_file) : std::nullopt) {
         each_line(*text, [&](std::string_view line) {
-            const auto c = cells(line);
-            const auto time = c.size() == 6 ? number<std::int64_t>(c[1]) : std::nullopt;
-            if (!time) {
+            auto b = blame_row(line);
+            if (!b) {
                 corrupt(dir / blame_file, "ingest-blame");
             }
-            h.blame_[std::string(c[0])] = {
-                std::string(c[0]), std::string(c[4]), std::string(c[5]), std::string(c[3]), *time,
-                std::string(c[2])};
+            const std::string handle = b->handle;
+            h.blame_[handle] = std::move(*b);
         });
     }
     if (const auto text = wants(Part::samples) ? workspace::read_text_if_exists(dir / samples_file)

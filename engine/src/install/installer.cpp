@@ -1,6 +1,7 @@
 #include "engine/install/installer.hpp"
 
 #include "engine/core/handles.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/install/diff.hpp"
 #include "engine/update/verify.hpp"
 
@@ -51,7 +52,13 @@ std::optional<std::string> read_file(const fs::path& path) {
 /// cannot be read fails: treating it as absent would overwrite it unsaved.
 core::Result<std::optional<std::string>> read_config(const fs::path& path) {
     std::error_code ec;
-    if (!fs::exists(path, ec) && !ec) {
+    const fs::file_status link = fs::symlink_status(path, ec);
+    if (fs::is_symlink(link)) {
+        // Writing would replace the link with a file; uninstall could not undo that.
+        return core::fail(io_error(path, "is a symbolic link; install edits regular files only "
+                                         "(edit the file it points at by hand)"));
+    }
+    if (!fs::exists(link)) {
         return std::optional<std::string>{};
     }
     std::optional<std::string> text =
@@ -62,25 +69,24 @@ core::Result<std::optional<std::string>> read_config(const fs::path& path) {
     return text;
 }
 
-/// Written beside, then renamed over; keeps an existing file's permissions
-/// (~/.claude.json is often 0600, and must stay so).
+/// Staged in a private directory beside `path` (never a fixed name that may
+/// already hold someone's file), then renamed over it; an existing file keeps
+/// its permissions (~/.claude.json is often 0600, and must stay so).
 core::Result<std::monostate> write_file(const fs::path& path, std::string_view bytes) {
-    std::error_code error;
-    const fs::path staging = path.parent_path() / (path.filename().string() + ".ulsp-new");
-    {
-        std::ofstream out(staging, std::ios::binary | std::ios::trunc);
-        out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        if (!out) {
-            return core::fail(io_error(staging, "cannot write"));
+    try {
+        const core::PrivateDir staging(path.parent_path(), ".ulsp-install-");
+        const fs::path staged = staging.path() / path.filename();
+        {
+            std::ofstream out(staged, std::ios::binary | std::ios::trunc);
+            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+            out.flush();
+            if (!out) {
+                return core::fail(io_error(staged, "cannot write"));
+            }
         }
-    }
-    if (const fs::file_status status = fs::status(path, error); fs::exists(status)) {
-        fs::permissions(staging, status.permissions(), error);
-    }
-    fs::rename(staging, path, error);
-    if (error) {
-        fs::remove(staging, error);
-        return core::fail(io_error(path, "cannot replace"));
+        core::replace_file(staged, path);
+    } catch (const core::IoError& e) {
+        return core::fail(io_error(path, e.problem()));
     }
     return std::monostate{};
 }
@@ -184,8 +190,9 @@ core::Result<std::string> apply_edit(const FileEdit& edit, std::string_view text
     return append_block(text, block.markers, block.body);
 }
 
-/// A RawJson member still present but no longer what install wrote: compared
-/// with the digest recorded at install, else (no record) with this plan's value.
+/// A RawJson member (a hook list) present and not provably ours: its digest
+/// differs from the one recorded at install, or there is no record at all —
+/// a list that merely equals what install would write may be the user's.
 bool kept_raw(const FileEdit& edit, std::string_view text, std::string_view recorded_sha256) {
     const auto* json = std::get_if<JsonEdit>(&edit.edit);
     const auto* raw = json == nullptr ? nullptr : std::get_if<RawJson>(&json->value);
@@ -200,8 +207,7 @@ bool kept_raw(const FileEdit& edit, std::string_view text, std::string_view reco
     if (!value) {
         return false;
     }
-    return recorded_sha256.empty() ? *value != raw->text
-                                   : update::sha256_hex(*value) != recorded_sha256;
+    return recorded_sha256.empty() || update::sha256_hex(*value) != recorded_sha256;
 }
 
 /// Removes only the ulsp entry, for a file that changed after install.

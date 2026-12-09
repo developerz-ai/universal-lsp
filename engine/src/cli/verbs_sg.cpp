@@ -4,6 +4,7 @@
 // `--rules <file>` runs a set of named patterns as a lint gate (exit 1 on
 // any match). Both read the files as they are on disk now.
 #include "cli/verbs.hpp"
+#include "engine/core/shell_word.hpp"
 #include "engine/edit/structural_rewrite.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/render/source_block.hpp"
@@ -44,10 +45,15 @@ std::string join(const Parts&... parts) {
     return out;
 }
 
-/// `path` is `prefix` or inside it: `src` covers `src/a.ts`, never `src-old/a.ts`.
-bool inside(std::string_view path, std::string_view prefix) {
+/// `path` is `prefix` or inside it: `src` covers `src/a.ts`, never
+/// `src-old/a.ts`; `./src/` and `src` are the same prefix.
+bool inside(std::string_view path, std::string_view given) {
+    std::string prefix = fs::path(given).lexically_normal().generic_string();
     while (prefix.ends_with('/')) {
-        prefix.remove_suffix(1);
+        prefix.pop_back();
+    }
+    if (prefix == ".") {
+        prefix.clear();
     }
     return prefix.empty() || path == prefix ||
            (path.starts_with(prefix) && path[prefix.size()] == '/');
@@ -56,19 +62,6 @@ bool inside(std::string_view path, std::string_view prefix) {
 bool under(std::string_view path, const std::vector<std::string>& prefixes) {
     return prefixes.empty() || std::any_of(prefixes.begin(), prefixes.end(),
                                            [&](const auto& p) { return inside(path, p); });
-}
-
-/// Rewrites and lint verdicts read every file of the language: a file the
-/// index has not seen yet would be skipped silently, so a stale index refuses.
-void require_fresh(const indexer::IndexSnapshot& snap) {
-    const auto pending = snap.status().pending.size();
-    if (pending != 0) {
-        throw VerbFailure(Exit::unusable,
-                          std::to_string(pending) +
-                              " files changed on disk since the last sync; this answer would miss "
-                              "them",
-                          "run `ulsp sync` first");
-    }
 }
 
 /// Indexed files of `lang` under `prefixes`, with their text on disk now.
@@ -152,7 +145,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     const auto pattern = compile(lang, params.pattern);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    require_fresh(*snap);
+    Session::require_fresh(*snap);
     const bool dry_run = s.args().has("--dry-run");
     std::string diff;
     std::size_t replaced = 0;
@@ -173,10 +166,6 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                           refused.push_back(path);
                           return;
                       }
-                      replaced += edits.size();
-                      ++files;
-                      diff += edit::unified_diff(path, text, edits);
-                      d.push(changed, d.string(path));
                       if (!dry_run) {
                           // An editor may have saved since the read: never write over it.
                           if (workspace::read_text_if_exists(s.root() / path) != text) {
@@ -185,6 +174,11 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                           }
                           edit::atomic_write(s.root() / path, after);
                       }
+                      // Reported only once written (or previewed in a dry run).
+                      replaced += edits.size();
+                      ++files;
+                      diff += edit::unified_diff(path, text, edits);
+                      d.push(changed, d.string(path));
                   });
     } catch (const indexer::PatternError& e) {
         throw UsageError(e.problem(), e.fix());
@@ -209,7 +203,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
         a.next.push_back("rerun without --dry-run to write");
     }
     if (!dry_run && replaced != 0) {
-        a.next.push_back("ulsp sync " + s.root().string());
+        a.next.push_back("ulsp sync " + core::shell_word(s.root().string()));
     }
     return a;
 }
@@ -223,7 +217,7 @@ Answer sg_rules(Session& s, const std::string& file) {
     }
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    require_fresh(*snap);
+    Session::require_fresh(*snap);
     auto& d = s.doc();
     const auto list = d.array();
     std::string text;

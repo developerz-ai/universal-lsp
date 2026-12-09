@@ -25,30 +25,37 @@ struct Occ {
     bool valid = false; // a 3- or 4-element range of non-negative numbers
 };
 
+/// SCIP's Document.position_encoding: what a range's columns count.
+enum class Encoding : std::uint8_t { utf8 = 1, utf16 = 2, utf32 = 3 };
+
 struct Doc {
     std::string path;
     std::vector<Occ> occurrences;
+    Encoding encoding = Encoding::utf8; // unspecified (0) reads as UTF-8
 };
 
 Occ read_occurrence(std::string_view bytes) {
     Occ o;
+    // Protobuf lets a repeated field arrive packed, unpacked, or split across
+    // several packed runs: the range is every value, in order.
+    std::vector<std::int32_t> range;
     proto::Reader r(bytes);
     proto::Field f;
     while (r.next(f)) {
         if (f.number == 1) {
-            const auto range = proto::Reader::int32s(f);
-            o.valid =
-                (range.size() == 3 || range.size() == 4) &&
-                std::all_of(range.begin(), range.end(), [](std::int32_t v) { return v >= 0; });
-            if (o.valid) {
-                o.line = range[0];
-                o.column = range[1];
-            }
+            const auto part = proto::Reader::int32s(f);
+            range.insert(range.end(), part.begin(), part.end());
         } else if (f.number == 2 && f.wire == proto::Wire::bytes) {
             o.symbol = std::string(f.bytes);
         } else if (f.number == 3 && f.wire == proto::Wire::varint) {
             o.roles = static_cast<std::int32_t>(f.value);
         }
+    }
+    o.valid = (range.size() == 3 || range.size() == 4) &&
+              std::all_of(range.begin(), range.end(), [](std::int32_t v) { return v >= 0; });
+    if (o.valid) {
+        o.line = range[0];
+        o.column = range[1];
     }
     return o;
 }
@@ -69,6 +76,10 @@ std::vector<Doc> read_documents(std::string_view scip) {
                 doc.path = std::string(g.bytes);
             } else if (g.number == 2 && g.wire == proto::Wire::bytes) {
                 doc.occurrences.push_back(read_occurrence(g.bytes));
+            } else if (g.number == 6 && g.wire == proto::Wire::varint) {
+                doc.encoding = g.value == 2   ? Encoding::utf16
+                               : g.value == 3 ? Encoding::utf32
+                                              : Encoding::utf8;
             }
         }
         docs.push_back(std::move(doc));
@@ -85,11 +96,30 @@ std::string where(const IndexSnapshot& snap, std::uint32_t node) {
 /// when the file drifted (byte positions would be wrong).
 struct Located {
     std::uint32_t file = 0;
+    std::string text;
     std::vector<std::uint32_t> starts;
+    Encoding encoding = Encoding::utf8;
 };
 
+/// The byte offset, within `line`, of column `column` counted in `encoding`
+/// (UTF-16 counts an astral character as two). Past the end: the line's end.
+std::uint64_t column_bytes(std::string_view line, std::uint64_t column, Encoding encoding) {
+    if (encoding == Encoding::utf8) {
+        return column;
+    }
+    std::uint64_t units = 0;
+    std::size_t i = 0;
+    while (i < line.size() && units < column) {
+        const auto lead = static_cast<unsigned char>(line[i]);
+        const std::size_t width = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
+        units += encoding == Encoding::utf16 && width == 4 ? 2 : 1;
+        i += width;
+    }
+    return std::min(i, line.size());
+}
+
 std::optional<Located> locate(const IndexSnapshot& snap, const std::filesystem::path& root,
-                              const std::string& path) {
+                              const std::string& path, Encoding encoding) {
     const auto file = snap.file_index(path);
     if (!file) {
         return std::nullopt;
@@ -98,8 +128,8 @@ std::optional<Located> locate(const IndexSnapshot& snap, const std::filesystem::
     if (source.state() != render::SourceFile::State::fresh) {
         return std::nullopt;
     }
-    Located out{*file, {0}};
-    const std::string_view text = source.text();
+    Located out{*file, source.text(), {0}, encoding};
+    const std::string_view text = out.text;
     for (std::uint32_t i = 0; i < text.size(); ++i) {
         if (text[i] == '\n') {
             out.starts.push_back(i + 1);
@@ -116,8 +146,12 @@ std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located&
     if (line >= doc.starts.size()) {
         return std::nullopt;
     }
+    const std::size_t end = line + 1 < doc.starts.size() ? doc.starts[line + 1] : doc.text.size();
+    const std::string_view text =
+        std::string_view(doc.text).substr(doc.starts[line], end - doc.starts[line]);
     const std::uint64_t byte =
-        std::uint64_t{doc.starts[line]} + static_cast<std::uint64_t>(o.column);
+        std::uint64_t{doc.starts[line]} +
+        column_bytes(text, static_cast<std::uint64_t>(o.column), doc.encoding);
     const auto& t = snap.symbols();
     std::optional<analysis::index::Row> best;
     for (const auto r : snap.rows_of_file(doc.file)) {
@@ -142,7 +176,7 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
     // ULSP node is absent when our index has no definition there.
     std::map<std::string, std::optional<std::uint32_t>, std::less<>> defined;
     for (const auto& doc : docs) {
-        located.push_back(locate(snap, root, doc.path));
+        located.push_back(locate(snap, root, doc.path, doc.encoding));
         const auto& here = located.back();
         out.documents_indexed += here ? 1U : 0U;
         for (const auto& o : doc.occurrences) {

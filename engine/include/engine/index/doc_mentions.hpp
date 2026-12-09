@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -39,9 +40,14 @@ struct DocMention {
 /// The code spans of every indexed Markdown file, read once per answer.
 struct DocSpans {
     std::vector<std::pair<std::string, std::vector<CodeSpan>>> files;
+    /// false when `expired` stopped the scan before every Markdown file.
+    bool complete = true;
 };
 
-DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root);
+/// Reads every indexed Markdown file, checking `expired` before each one (an
+/// MCP deadline): an answer built from an incomplete scan says it is partial.
+DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root,
+                        const std::function<bool()>& expired = {});
 
 /// Spans of `docs` that name `row`, at most `limit` (stops there).
 std::vector<DocMention> doc_mentions(const DocSpans& docs, const IndexSnapshot& snap,
@@ -59,7 +65,7 @@ struct DocDrift {
 /// Spans shaped like a reference into this code — a qualified `A.b`, `A::b`
 /// or `A#b()` whose first part is a defined name — that name no definition.
 /// (A bare `printf()` may be a library's: never reported.) Sorted by path and line.
-std::vector<DocDrift> doc_drift(const IndexSnapshot& snap, const std::filesystem::path& root);
+std::vector<DocDrift> doc_drift(const DocSpans& docs, const IndexSnapshot& snap);
 
 } // namespace ulsp::indexer
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <filesystem>
 #include <unordered_map>
 
 namespace ulsp::indexer {
@@ -17,6 +18,28 @@ bool digit(char c) {
 bool path_char(char c) {
     constexpr std::string_view stop = " \t\"'()<>[]{},;`";
     return stop.find(c) == std::string_view::npos;
+}
+
+/// A file URL's path, percent-decoded (`my%20dir` is `my dir`); a malformed
+/// escape stays as written.
+std::string percent_decoded(std::string_view text) {
+    const auto hex = [](char c) {
+        return c >= '0' && c <= '9'   ? c - '0'
+               : c >= 'a' && c <= 'f' ? c - 'a' + 10
+               : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                      : -1;
+    };
+    std::string out;
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '%' && i + 2 < text.size() && hex(text[i + 1]) >= 0 &&
+            hex(text[i + 2]) >= 0) {
+            out += static_cast<char>((hex(text[i + 1]) << 4) | hex(text[i + 2]));
+            i += 2;
+        } else {
+            out += text[i];
+        }
+    }
+    return out;
 }
 
 std::optional<std::uint32_t> number(std::string_view text) {
@@ -82,7 +105,8 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
         std::string_view token = line.substr(i, end - i);
         i = end;
         constexpr std::string_view file_scheme = "file://";
-        if (token.starts_with(file_scheme)) {
+        const bool url = token.starts_with(file_scheme);
+        if (url) {
             token.remove_prefix(file_scheme.size());
         } else if (token.find("://") != std::string_view::npos) {
             continue;
@@ -104,7 +128,7 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
             const std::string_view path = token.substr(0, colon);
             const auto num = number(token.substr(colon + 1, n - colon - 1));
             if (num && has_extension(path)) {
-                return TraceFrame{std::string(path), *num, 0};
+                return TraceFrame{url ? percent_decoded(path) : std::string(path), *num, 0};
             }
             break;
         }
@@ -233,10 +257,13 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         }
         ResolvedFrame r{frame, std::nullopt, false, std::nullopt};
         const std::size_t given = segments(frame.path);
-        // Rank: the whole indexed path matched (an exact or absolute frame),
-        // then the most trailing segments. A frame with directories must match
-        // all of them or the whole indexed path: `/usr/lib/service.py` is not
-        // `pkg/service.py`. A bare file name may match any namesake.
+        // Rank: the exact workspace-relative path, then the most trailing
+        // segments matched (`pkg/store.py` is `vendor/pkg/store.py` before
+        // `store.py`). A frame with directories must match all of them or the
+        // whole indexed path: `/usr/lib/service.py` is not `pkg/service.py`. A
+        // bare file name may match any namesake.
+        const std::string exact =
+            std::filesystem::path(frame.path).lexically_normal().generic_string();
         std::pair<bool, std::size_t> best{false, 0};
         const auto it = by_name.find(basename(frame.path));
         for (const std::uint32_t f :
@@ -247,7 +274,7 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             if (score == 0 || (!whole && score < given)) {
                 continue;
             }
-            const std::pair<bool, std::size_t> rank{whole, score};
+            const std::pair<bool, std::size_t> rank{path == exact, score};
             if (rank < best) {
                 continue;
             }

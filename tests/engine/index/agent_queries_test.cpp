@@ -92,6 +92,9 @@ TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
     EXPECT_EQ(spans("> ```ts\n> `quoted code`\n> ```\n> `quoted prose`\n"),
               std::vector<std::string>{"4:quoted prose@"})
         << "a fence inside a blockquote is still a fence";
+    EXPECT_EQ(spans("> ```\n> `in code`\n\n`after the quote`\n"),
+              std::vector<std::string>{"4:after the quote@"})
+        << "an unclosed quoted fence ends with its blockquote";
     EXPECT_EQ(spans("```a``` then `b`\n`c`\n"), (std::vector<std::string>{"1:a@", "1:b@", "2:c@"}))
         << "a backtick run with a backtick after it is an inline span, not a fence";
 }
@@ -148,6 +151,21 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
 
     EXPECT_TRUE(
         indexer::resolve_trace(*snap_, parse_trace("a.py:1\n"), [] { return true; }).empty());
+
+    // The longest suffix wins over a shorter whole path; file URLs are decoded.
+    spit(repo() / "store.py", "def top():\n    pass\n");
+    spit(repo() / "third/pkg/store.py", "def vendored():\n    pass\n");
+    spit(repo() / "my dir/main.js", "function f() {\n  return 1;\n}\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto more = indexer::resolve_trace(
+        *snap_, parse_trace("  File \"/x/third/pkg/store.py\", line 1, in vendored\n"
+                            "    at f (file:///repo/my%20dir/main.js:2:7)\n"));
+    ASSERT_EQ(more.size(), 2U);
+    ASSERT_TRUE(more[0].file.has_value());
+    EXPECT_EQ(snap_->files()[*more[0].file]->path, "third/pkg/store.py");
+    ASSERT_TRUE(more[1].file.has_value());
+    EXPECT_EQ(snap_->files()[*more[1].file]->path, "my dir/main.js");
 }
 
 TEST_F(AgentQueries, DeclaredLayersReportCertainViolationsOnly) {
@@ -201,7 +219,7 @@ TEST_F(AgentQueries, DocsMentionDefinitionsAndDriftShows) {
     EXPECT_EQ(mentions[0].path, "docs/guide.md");
     EXPECT_EQ(mentions[0].line, 3U);
     EXPECT_EQ(mentions[0].section, "# Guide");
-    const auto drift = indexer::doc_drift(*snap_, repo());
+    const auto drift = indexer::doc_drift(indexer::load_doc_spans(*snap_, repo()), *snap_);
     ASSERT_EQ(drift.size(), 1U);
     EXPECT_EQ(drift[0].span, "Store.fetch");
     EXPECT_EQ(drift[0].line, 6U);
@@ -254,6 +272,22 @@ TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {
     EXPECT_EQ(since->size(), 4U);
     EXPECT_TRUE(log.since(e + 2, e + 3).value().empty());
     EXPECT_FALSE(log.since(e + 4, e + 3).has_value()) << "past the answer's own epoch";
+    EXPECT_FALSE(log.since(e, e + 1).has_value()) << "a partial epoch is no endpoint";
+
+    // Changed, then only moved: the composed answer has the current line.
+    const auto moved_down = [&] {
+        spit(repo() / "src/log.ts", "\n\n\n" + slurp(repo() / "src/log.ts"));
+        index_ = open();
+        return index_->settle().snapshot;
+    }();
+    EXPECT_TRUE(indexer::symbol_diff(*after, *moved_down).empty()) << "a move is no change";
+    const auto moves = indexer::symbol_diff(*after, *moved_down, indexer::Moves::keep);
+    ASSERT_FALSE(moves.empty());
+    const auto composed = indexer::compose(indexer::symbol_diff(*before, *after), moves);
+    const auto fresh = std::find_if(composed.begin(), composed.end(),
+                                    [](const auto& d) { return d.name == "fresh"; });
+    ASSERT_NE(fresh, composed.end());
+    EXPECT_EQ(fresh->after->line, 12U) << "line 9 before the three blank lines";
     EXPECT_FALSE(log.since(e - 1, e + 3).has_value()) << "older than the history";
 }
 

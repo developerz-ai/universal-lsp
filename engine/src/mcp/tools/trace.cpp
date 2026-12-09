@@ -8,6 +8,7 @@
 #include "mcp/tools/common.hpp"
 
 #include <set>
+#include <vector>
 
 namespace ulsp::mcp {
 namespace {
@@ -58,6 +59,7 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     std::size_t in_workspace = 0;
     std::size_t listed = 0;
     std::set<std::uint32_t> symbols;
+    std::vector<std::string> unlisted; // definitions only frames past the cap reach
     std::string first_handle;
     for (std::size_t i = 0; i < resolved.size(); ++i) {
         const auto& r = resolved[i];
@@ -67,6 +69,13 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
         }
         ++in_workspace;
         if (listed++ >= max_frames) {
+            // Past the display cap: counted, and named in the "more" line.
+            if (!r.ambiguous && r.symbol) {
+                const std::uint32_t node = snap.row_node(*r.symbol);
+                if (symbols.insert(node).second) {
+                    unlisted.push_back(indexer::symbol_handle(snap, *r.symbol));
+                }
+            }
             continue;
         }
         const auto& path = snap.files()[*r.file]->path;
@@ -94,7 +103,11 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
         }
     }
     if (listed > max_frames) {
-        f.body += "... " + std::to_string(listed - max_frames) + " more workspace frames\n";
+        f.body += "... " + std::to_string(listed - max_frames) + " more workspace frames";
+        for (std::size_t i = 0; i < unlisted.size(); ++i) {
+            f.body += (i == 0 ? "; new definitions there: " : ", ") + unlisted[i];
+        }
+        f.body += "\n";
     }
     if (outside != 0) {
         f.body += std::to_string(outside) + " frames outside the workspace (runtime, libraries)\n";

@@ -90,6 +90,11 @@ public:
     /// file is a VerbFailure with Exit::usage.
     std::string read_input(const std::string& path) const;
 
+    /// A gate (a lint verdict, a rewrite of every match) must see every file:
+    /// one changed on disk since the last sync would be missed silently, so a
+    /// snapshot with pending files throws VerbFailure (Exit::unusable).
+    static void require_fresh(const indexer::IndexSnapshot& snap);
+
     /// `data.index`: epoch, pending files, the cache directory; with
     /// `counts`, the files and symbols the snapshot holds; with `stats`,
     /// also edges and, overall and per language, files, symbols, parse

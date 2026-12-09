@@ -129,12 +129,15 @@ bool names(std::string_view span, std::string_view name, std::string_view qualif
 }
 
 /// Blockquote markers (`> `, nested) removed: a quoted fence is still a fence.
-std::string_view unquote(std::string_view line) {
+/// `depth` is how many were removed.
+std::string_view unquote(std::string_view line, std::size_t& depth) {
+    depth = 0;
     while (true) {
         const std::size_t indent = indent_of(line);
         if (indent > 3 || indent >= line.size() || line[indent] != '>') {
             return line;
         }
+        ++depth;
         line.remove_prefix(indent + 1);
         if (!line.empty() && line.front() == ' ') {
             line.remove_prefix(1);
@@ -150,6 +153,7 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
     std::uint32_t number = 0;
     char open_marker = 0;
     std::size_t open_length = 0;
+    std::size_t open_depth = 0; // blockquote depth the open fence lives in
     bool blank_before = true;
     bool indented_code = false;
     while (!markdown.empty()) {
@@ -160,7 +164,11 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
         if (line.ends_with('\r')) {
             line.remove_suffix(1);
         }
-        line = unquote(line);
+        std::size_t depth = 0;
+        line = unquote(line, depth);
+        if (open_length != 0 && depth < open_depth) {
+            open_length = 0; // the blockquote ended, and an unclosed fence with it
+        }
         char marker = 0;
         const std::size_t length = fence(line, marker);
         if (open_length != 0) {
@@ -173,6 +181,7 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
         if (length != 0) {
             open_marker = marker;
             open_length = length;
+            open_depth = depth;
             continue;
         }
         const bool blank = trim(line).empty();
@@ -200,11 +209,16 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
     return out;
 }
 
-DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root) {
+DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root,
+                        const std::function<bool()>& expired) {
     DocSpans out;
     for (const auto& rec : snap.files()) {
         if (!rec->extracted || rec->extracted->facts.language != "markdown") {
             continue;
+        }
+        if (expired && expired()) {
+            out.complete = false;
+            break;
         }
         if (const auto text = workspace::read_text_if_exists(root / rec->path)) {
             out.files.emplace_back(rec->path, code_spans(*text));
@@ -245,9 +259,9 @@ std::string describe_mentions(const std::vector<DocMention>& mentions, std::stri
     return out + "\n";
 }
 
-std::vector<DocDrift> doc_drift(const IndexSnapshot& snap, const std::filesystem::path& root) {
+std::vector<DocDrift> doc_drift(const DocSpans& docs, const IndexSnapshot& snap) {
     std::vector<DocDrift> out;
-    for (const auto& [path, spans] : load_doc_spans(snap, root).files) {
+    for (const auto& [path, spans] : docs.files) {
         for (const auto& span : spans) {
             const std::string s = normalized(span.text);
             if (!identifier_path(s)) {

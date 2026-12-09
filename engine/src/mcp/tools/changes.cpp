@@ -93,6 +93,17 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                     // Bound to the answer's own snapshot: a publish racing this call
                     // is not reported under an older epoch label.
                     const auto now = env.snap->status().epoch;
+                    if (const auto pending = env.snap->status().pending.size(); pending != 0) {
+                        // A partial snapshot is no endpoint: its edits land in the
+                        // next complete epoch, and would read as "no change" now.
+                        render::Frame f;
+                        f.status = "partial";
+                        f.retry_after_s = 1;
+                        f.summary = "the index is integrating " + std::to_string(pending) +
+                                    " changed files; changes are answered between complete epochs";
+                        f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
+                        return f;
+                    }
                     const auto deltas = env.host->changes().since(since, now);
                     if (!deltas) {
                         render::Frame f;

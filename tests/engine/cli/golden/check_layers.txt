@@ -1,4 +1,3 @@
 src/log.ts: util may not use app: `src/log.ts` imports `src/main.ts` (src/main.ts)
 src/log.ts:7: util may not use app: `restart` calls `main` (src/main.ts:4)
 2 layer violations across 2 declared layers
-note: 1 files changed on disk since the last sync (run `ulsp sync`)

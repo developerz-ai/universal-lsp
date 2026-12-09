@@ -71,7 +71,13 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         rows.resize(max_overloads);
     }
     std::size_t remaining = f.cap > 1000 ? f.cap - 1000 : 0;
-    const auto docs = indexer::load_doc_spans(snap, env.root); // once for every overload
+    // Once for every overload; the deadline stops it (docs lines are then partial).
+    const auto docs =
+        indexer::load_doc_spans(snap, env.root, [&] { return env.deadline.passed(); });
+    if (!docs.complete) {
+        f.status = "partial";
+        f.retry_after_s = 1;
+    }
     for (const auto row : rows) {
         const auto node = snap.row_node(row);
         const auto v = indexer::view(snap, node);

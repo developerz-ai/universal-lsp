@@ -106,7 +106,7 @@ std::string repo_map(const ToolEnv& env, const std::vector<std::string>& focus, 
     return render_top(lo);
 }
 
-std::string architecture(const ToolEnv& env, std::string& summary) {
+std::string architecture(const ToolEnv& env, std::string& summary, bool& partial) {
     const auto& snap = *env.snap;
     const auto communities = indexer::file_communities(snap);
     const auto fan = indexer::fan_in(snap);
@@ -178,9 +178,15 @@ std::string architecture(const ToolEnv& env, std::string& summary) {
         out += "- " + v.from_layer + " → " + v.to_layer + ": " + detail::node_line(snap, v.from) +
                " → " + detail::node_line(snap, v.to) + "\n";
     }
-    const auto drift = indexer::doc_drift(snap, env.root);
+    const auto docs =
+        indexer::load_doc_spans(snap, env.root, [&] { return env.deadline.passed(); });
+    partial = partial || !docs.complete;
+    const auto drift = indexer::doc_drift(docs, snap);
     out +=
         "\n## docs drift: code spans naming no definition (" + std::to_string(drift.size()) + ")\n";
+    if (!docs.complete) {
+        out += "- (the deadline stopped the docs scan: retry for the rest)\n";
+    }
     for (std::size_t i = 0; i < drift.size() && i < shown; ++i) {
         out += "- " + drift[i].path + ":" + std::to_string(drift[i].line) + " `" + drift[i].span +
                "`\n";
@@ -260,7 +266,12 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
         focus = indexer::History::load(env.cache_dir, indexer::History::Part::samples).hottest(20);
     }
     if (params.mode == "architecture") {
-        f.body = architecture(env, f.summary);
+        bool partial = false;
+        f.body = architecture(env, f.summary, partial);
+        if (partial) {
+            f.status = "partial";
+            f.retry_after_s = 1;
+        }
     } else if (params.mode == "file_tree") {
         f.body = file_tree(env, params.focus, f.summary);
     } else if (params.mode == "unreferenced") {

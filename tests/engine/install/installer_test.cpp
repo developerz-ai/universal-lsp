@@ -259,6 +259,47 @@ TEST_F(InstallTest, AnUnreadableConfigAbortsInsteadOfBeingReplaced) {
     EXPECT_TRUE(fs::is_directory(env_.home / ".claude.json"));
 }
 
+TEST_F(InstallTest, StagingNeverTouchesAFileOfTheUsers) {
+    spit(env_.home / ".claude" / "settings.json", "{}\n");
+    spit(env_.home / ".claude" / "settings.json.ulsp-new", "mine");
+    ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                              records_, false));
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json.ulsp-new"), "mine");
+    const auto entries =
+        std::distance(fs::directory_iterator(env_.home / ".claude"), fs::directory_iterator{});
+    std::string names;
+    for (const auto& e : fs::directory_iterator(env_.home / ".claude")) {
+        names += e.path().filename().string() + " ";
+    }
+    EXPECT_EQ(entries, 3) << "settings.json, CLAUDE.md and the user's file, no staging left: "
+                          << names;
+}
+
+TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
+    spit(env_.home / "real-settings.json", "{}\n");
+    fs::create_directories(env_.home / ".claude");
+    fs::create_symlink(env_.home / "real-settings.json", env_.home / ".claude" / "settings.json");
+    const auto done = ulsp::install::install_client(
+        plan_client("claude", env_, launch_, true).value(), records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("symbolic link"), std::string::npos)
+        << done.error().what();
+    EXPECT_TRUE(fs::is_symlink(env_.home / ".claude" / "settings.json"));
+    EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
+}
+
+TEST_F(InstallTest, WithoutARecordAHookListIsNeverRemoved) {
+    // Byte-identical to what install would write, but no install recorded it.
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    spit(env_.home / ".claude" / "settings.json", "{}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    fs::remove_all(records_);
+    const auto done = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(done);
+    EXPECT_NE(slurp(env_.home / ".claude" / "settings.json").find("PreToolUse"), std::string::npos)
+        << "a list nobody recorded may be the user's";
+}
+
 TEST_F(InstallTest, HooksRefuseAnExistingPreToolUseList) {
     const std::string mine = "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\"}]}}";
     spit(env_.home / ".claude" / "settings.json", mine);

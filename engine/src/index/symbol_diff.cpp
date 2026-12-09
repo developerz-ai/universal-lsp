@@ -50,7 +50,7 @@ SymbolDelta describe(const IndexSnapshot& snap, Row r, const std::string& key) {
 
 /// Appends the deltas of one file present in either version (index or nullopt).
 void diff_file(const IndexSnapshot& before, std::optional<std::uint32_t> old_file,
-               const IndexSnapshot& after, std::optional<std::uint32_t> new_file,
+               const IndexSnapshot& after, std::optional<std::uint32_t> new_file, Moves moves,
                std::vector<SymbolDelta>& out) {
     const auto old_rows = old_file ? rows_by_key(before, *old_file) : std::map<std::string, Row>{};
     const auto new_rows = new_file ? rows_by_key(after, *new_file) : std::map<std::string, Row>{};
@@ -62,7 +62,8 @@ void diff_file(const IndexSnapshot& before, std::optional<std::uint32_t> old_fil
         if (it != new_rows.end()) {
             d.after = state(after, it->second);
         }
-        if (d.change()) {
+        const bool moved = d.after && d.before->line != d.after->line;
+        if (d.change() || (moves == Moves::keep && moved)) {
             out.push_back(std::move(d));
         }
     }
@@ -110,7 +111,8 @@ std::optional<SymbolChangeKind> SymbolDelta::change() const {
     return std::nullopt;
 }
 
-std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after) {
+std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after,
+                                     Moves moves) {
     std::vector<SymbolDelta> out;
     for (std::uint32_t f = 0; f < after.files().size(); ++f) {
         const auto& rec = *after.files()[f];
@@ -118,11 +120,11 @@ std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSna
         if (old && before.files()[*old]->content == rec.content) {
             continue;
         }
-        diff_file(before, old, after, f, out);
+        diff_file(before, old, after, f, moves, out);
     }
     for (std::uint32_t f = 0; f < before.files().size(); ++f) {
         if (!after.file_index(before.files()[f]->path)) {
-            diff_file(before, f, after, std::nullopt, out);
+            diff_file(before, f, after, std::nullopt, moves, out);
         }
     }
     sort_deltas(out);

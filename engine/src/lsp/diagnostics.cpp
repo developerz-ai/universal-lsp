@@ -99,6 +99,34 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
     return params;
 }
 
+namespace {
+
+/// `spec`, imported from `from`, names `target` (workspace-relative): a
+/// relative spec resolved against `from`'s directory, or a module path
+/// (`pkg.store`, `crate::store`) ending in the target's extensionless path.
+bool names_file(std::string_view from, std::string_view spec, std::string_view target) {
+    namespace fs = std::filesystem;
+    fs::path stem(target);
+    stem.replace_extension();
+    const std::string want = stem.generic_string();
+    if (spec.starts_with('.')) {
+        const std::string got =
+            (fs::path(from).parent_path() / fs::path(spec)).lexically_normal().generic_string();
+        fs::path got_stem(got);
+        got_stem.replace_extension(); // `./main.js` naming main.ts
+        return got == want || got_stem.generic_string() == want || got + "/index" == want;
+    }
+    std::string path(spec);
+    for (const std::string_view sep : {"::", "."}) {
+        for (auto at = path.find(sep); at != std::string::npos; at = path.find(sep, at + 1)) {
+            path.replace(at, sep.size(), "/");
+        }
+    }
+    return want == path || want.ends_with("/" + path);
+}
+
+} // namespace
+
 std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
                                                const indexer::IndexSnapshot& snap,
                                                const std::filesystem::path& root,
@@ -128,14 +156,14 @@ std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
         std::size_t begin = 0;
         std::size_t end = 0;
         if (!from.row && facts) {
-            // A file-level import: the import statement naming the target file.
+            // A file-level import: the statement whose spec resolves to the
+            // target file — `./app/main` for src/app/main.ts, never the
+            // allowed `./util/main` that shares its stem.
             const auto& imports = facts->facts.imports;
-            const std::string stem = std::filesystem::path(to.path).stem().string();
             for (std::size_t i = 0; i < imports.size(); ++i) {
                 const auto spec = std::string_view(facts->facts.strings)
                                       .substr(imports.spec[i].offset, imports.spec[i].length);
-                const auto tail = spec.substr(spec.find_last_of("/.:") + 1);
-                if (tail == stem || spec.ends_with(stem)) {
+                if (names_file(relative, spec, to.path)) {
                     begin = imports.range[i].bytes.begin;
                     end = imports.range[i].bytes.end;
                     break;

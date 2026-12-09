@@ -77,8 +77,10 @@ Answer verb_bench(Session& s) {
             samples.push_back(ms(clock.now() - start));
         }
         std::sort(samples.begin(), samples.end());
+        const std::size_t mid = samples.size() / 2; // even: the mean of the middle two
         rows.emplace_back(name + " (median of " + std::to_string(runs) + ")",
-                          samples[samples.size() / 2]);
+                          samples.size() % 2 == 1 ? samples[mid]
+                                                  : (samples[mid - 1] + samples[mid]) / 2.0);
     };
     median("search `" + probe + "`", [&] { static_cast<void>(indexer::search(*snap, probe, 20)); });
     median("explore `" + probe + "`", [&] {

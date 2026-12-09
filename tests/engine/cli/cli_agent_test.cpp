@@ -26,6 +26,9 @@ TEST_F(CliAgent, CheckLayersIsAGate) {
     EXPECT_NE(none.err.find("[layers.<name>]"), std::string::npos) << none.err;
 
     spit(repo() / "ulsp.toml", kLayers);
+    // A gate answers from a synced index only (ulsp.toml is itself indexed).
+    EXPECT_EQ(run({"check-layers"}).exit, Exit::unusable);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto r = run({"check-layers"});
     EXPECT_EQ(r.exit, Exit::verdict_false);
     expect_golden("check_layers.txt", r.out);
@@ -33,6 +36,7 @@ TEST_F(CliAgent, CheckLayersIsAGate) {
     EXPECT_EQ(json.root().require("data").require("violations").elements().size(), 2U);
 
     spit(repo() / "ulsp.toml", std::string(kLayers) + "may_use = [\"app\"]\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     EXPECT_EQ(run({"check-layers"}).exit, Exit::ok);
 }
 
@@ -124,6 +128,12 @@ TEST_F(CliAgent, SgRulesIsALintGate) {
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto fresh = run({"sg", "--rules", (scratch_.path() / "rules.toml").string()});
     EXPECT_NE(fresh.out.find("src/late.ts:1: no-console"), std::string::npos) << fresh.out;
+    // A scope written `./src` is the workspace's `src`.
+    spit(scratch_.path() / "scoped.toml", "[rule.no-console]\nlang = \"typescript\"\n"
+                                          "pattern = \"console.log($X)\"\npaths = [\"./src\"]\n");
+    const auto scoped = run({"sg", "--rules", (scratch_.path() / "scoped.toml").string()});
+    EXPECT_EQ(scoped.exit, Exit::verdict_false) << scoped.out;
+    EXPECT_NE(scoped.out.find("src/late.ts:1: no-console"), std::string::npos) << scoped.out;
     spit(scratch_.path() / "bad.toml",
          "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
     const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
@@ -165,6 +175,16 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(slurp(out / "jsonl.out.ulsp-new"), "sentinel");
     const auto entries = std::distance(fs::directory_iterator(out), fs::directory_iterator{});
     EXPECT_EQ(entries, 6) << "four exports, two sentinels: no staging left behind";
+
+    // Re-exporting over a private file keeps it private.
+    fs::permissions(out / "jsonl.out", fs::perms::owner_read | fs::perms::owner_write);
+    ASSERT_EQ(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::ok);
+    EXPECT_EQ(fs::status(out / "jsonl.out").permissions() & fs::perms::all,
+              fs::perms::owner_read | fs::perms::owner_write);
+    // A database with a live journal is in use: never replaced under it.
+    spit(out / "sqlite.out-journal", "hot");
+    EXPECT_NE(run({"export", "--sqlite", (out / "sqlite.out").string()}).exit, Exit::ok);
+    EXPECT_TRUE(slurp(out / "sqlite.out").starts_with(std::string("SQLite format 3\0", 16)));
 
     const auto cmp = run({"import", "--scip", (out / "scip.out").string()});
     EXPECT_EQ(cmp.exit, Exit::ok) << cmp.err;
@@ -217,6 +237,9 @@ TEST_F(CliAgent, CheckDocsAndDocMentions) {
     EXPECT_NE(sym.out.find("  docs: docs/api.md:3 (# API)\n"), std::string::npos) << sym.out;
     EXPECT_NE(run({"symbol", "parseConfig", "--json"}).out.find("\"docs\":[\"docs/api.md:3\"]"),
               std::string::npos);
+    // A doc written since the last sync would be unchecked: the gate refuses.
+    spit(repo() / "docs/new.md", "`Store.fetch`\n");
+    EXPECT_EQ(run({"check-docs"}).exit, Exit::unusable);
 }
 
 TEST_F(CliAgent, BenchLeavesTheUsersIndexAlone) {

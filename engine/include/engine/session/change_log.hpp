@@ -33,8 +33,8 @@ public:
 
     /// Every definition changed after `epoch` up to and including `until`
     /// (the epoch of the snapshot the answer is labelled with), one delta per
-    /// symbol, sorted like symbol_diff. nullopt when `epoch` is older than the
-    /// retained history (`oldest()`) or newer than `until`.
+    /// symbol at its latest line, sorted like symbol_diff. nullopt unless both
+    /// are complete epochs within the retained history (`oldest()` on), in order.
     std::optional<std::vector<indexer::SymbolDelta>> since(std::uint64_t epoch,
                                                            std::uint64_t until) const;
 
@@ -58,7 +58,6 @@ private:
     indexer::SnapshotPtr last_complete_;
     mutable std::mutex mutex_;
     std::optional<std::uint64_t> oldest_;
-    std::uint64_t newest_ = 0;
     std::deque<Entry> entries_;
     std::size_t retained_ = 0;
 };

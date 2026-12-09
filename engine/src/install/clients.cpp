@@ -1,5 +1,7 @@
 #include "engine/install/clients.hpp"
 
+#include "engine/core/shell_word.hpp"
+
 #include <array>
 
 namespace ulsp::install {
@@ -57,29 +59,15 @@ fs::path app_config(const Environment& env, std::string_view windows_name,
     return env.config / xdg_name;
 }
 
-/// POSIX shell quoting, only when needed: Claude Code runs the hook through a shell.
-std::string shell_word(std::string_view word) {
-    constexpr std::string_view safe = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
-                                      "0123456789/._-@+:=,";
-    if (!word.empty() && word.find_first_not_of(safe) == std::string_view::npos) {
-        return std::string(word);
-    }
-    std::string out = "'";
-    for (const char c : word) {
-        out += c == '\'' ? std::string("'\\''") : std::string(1, c);
-    }
-    return out + "'";
-}
-
 } // namespace
 
 std::string hook_command(const LaunchCommand& launch) {
-    std::string out = shell_word(launch.command);
+    std::string out = core::shell_word(launch.command);
     for (const std::string& arg : launch.args) {
         if (arg == "serve") {
             break;
         }
-        out += " " + shell_word(arg);
+        out += " " + core::shell_word(arg);
     }
     return out + " hook pre-tool-use";
 }

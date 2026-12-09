@@ -12,7 +12,7 @@ same renderers (`engine/render/answers.hpp`) the MCP tools use.
 | 0    | ok                                                                                                                                                                                                                                                     |
 | 1    | verdict false: `status --strict` stale, `cycles` / `check-layers` / `check-docs` / `sg --rules` found something, no such symbol / no path, `sg --rewrite` refused a file, an `ingest-*` that mapped nothing, `cache prune` left a cache that should go |
 | 2    | usage: unknown verb or flag, bad value, missing operand, not a directory                                                                                                                                                                               |
-| 3    | index unusable: none built, or the checkpoint was rejected (run `ulsp init`)                                                                                                                                                                           |
+| 3    | index unusable: none built, the checkpoint was rejected (run `ulsp init`), or a gate (`check-layers`, `check-docs`, `sg --rules`/`--rewrite`) saw files changed since the last sync (run `ulsp sync`)                                                  |
 | 4    | internal error (a bug: report it)                                                                                                                                                                                                                      |
 
 Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.

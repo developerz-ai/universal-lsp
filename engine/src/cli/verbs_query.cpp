@@ -185,7 +185,8 @@ Answer verb_cycles(Session& s) {
 
 Answer verb_check_docs(Session& s) {
     auto q = open(s);
-    const auto drift = indexer::doc_drift(*q.snap, s.root());
+    Session::require_fresh(*q.snap);
+    const auto drift = indexer::doc_drift(indexer::load_doc_spans(*q.snap, s.root()), *q.snap);
     auto& d = s.doc();
     const auto list = d.array();
     std::string text;
@@ -214,6 +215,7 @@ Answer verb_check_layers(Session& s) {
                           "(docs/engine/config.md)");
     }
     auto q = open(s);
+    Session::require_fresh(*q.snap);
     const auto violations = indexer::layer_violations(*q.snap, config);
     auto& d = s.doc();
     const auto list = d.array();

@@ -44,10 +44,16 @@ struct SymbolDelta {
     std::optional<SymbolChangeKind> change() const;
 };
 
+/// What a diff keeps: changes only (an answer), or moves too — a definition
+/// whose hashes are equal but whose line moved — so that composing diffs
+/// reports where a changed definition is NOW, not where an earlier step left it.
+enum class Moves : std::uint8_t { drop, keep };
+
 /// The definitions that differ between `before` and `after`, sorted by
 /// path, then line, then key. Files whose content hash is equal in both are
 /// skipped without looking at their rows.
-std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after);
+std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after,
+                                     Moves moves = Moves::drop);
 
 /// `later` applied on top of `earlier` (both sorted by key-independent
 /// order): per key the first `before` and the last `after`; keys whose

@@ -203,8 +203,11 @@ TEST_F(LspSyntax, MissingTokensAreNamed) {
 TEST_F(LspSyntax, DeclaredLayerViolationsAreWarnings) {
     spit(repo() / "ulsp.toml", "[layers.app]\npaths = [\"src/main.ts\"]\nmay_use = [\"util\"]\n"
                                "[layers.util]\npaths = [\"src/log.ts\", \"src/config.ts\"]\n");
-    // The forbidden import below line 1: the warning sits on it, not on line 1.
-    spit(repo() / "src/log.ts", "// logging\n" + slurp(repo() / "src/log.ts"));
+    // The forbidden import below line 1, after an allowed import sharing its
+    // stem: the warning sits on the forbidden one.
+    spit(repo() / "lib/main.ts", "export const allowed = 1;\n");
+    spit(repo() / "src/log.ts",
+         "import { allowed } from \"../lib/main\";\n" + slurp(repo() / "src/log.ts"));
     settle_index();
     const auto u = doc("src/log.ts");
     open(u, slurp(repo() / "src/log.ts"), "typescript");

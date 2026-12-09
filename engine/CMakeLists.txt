@@ -12,6 +12,7 @@ add_library(ulsp_engine
     src/core/log.cpp
     src/core/mapped_file.cpp
     src/core/private_dir.cpp
+    src/core/shell_word.cpp
     src/core/metrics.cpp
     src/core/stdio.cpp
     src/core/strand.cpp

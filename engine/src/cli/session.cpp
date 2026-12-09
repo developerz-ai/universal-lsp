@@ -129,6 +129,17 @@ std::unique_ptr<indexer::WorkspaceIndex> Session::open_baseline(const fs::path& 
     return index;
 }
 
+void Session::require_fresh(const indexer::IndexSnapshot& snap) {
+    const auto pending = snap.status().pending.size();
+    if (pending != 0) {
+        throw VerbFailure(Exit::unusable,
+                          std::to_string(pending) +
+                              " files changed on disk since the last sync; this answer would miss "
+                              "them",
+                          "run `ulsp sync` first");
+    }
+}
+
 std::string Session::read_input(const std::string& path) const {
     if (path == "-") {
         return {std::istreambuf_iterator<char>(env_.in), std::istreambuf_iterator<char>()};

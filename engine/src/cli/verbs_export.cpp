@@ -12,7 +12,6 @@
 #include "engine/index/scip_import.hpp"
 
 #include <fstream>
-#include <system_error>
 
 namespace ulsp::cli {
 namespace {
@@ -88,6 +87,11 @@ Answer verb_export(Session& s) {
     Answer a;
     if (out == "-") {
         const auto counts = write_to(s.env().out);
+        s.env().out.flush();
+        if (!s.env().out) {
+            throw core::IoError("ulsp export", "cannot write the export to stdout",
+                                "check where stdout goes (a full disk, a closed pipe)");
+        }
         a.raw = true; // the export is the whole of stdout
         a.summary = format + " written to stdout: " + std::to_string(counts.nodes) + " / " +
                     std::to_string(counts.edges);
@@ -107,12 +111,7 @@ Answer verb_export(Session& s) {
                                 "check the disk has space");
         }
     }
-    std::error_code ec;
-    fs::rename(staged, path, ec);
-    if (ec) {
-        throw core::IoError("ulsp export", path.string() + ": cannot replace it",
-                            "check the directory is writable");
-    }
+    core::replace_file(staged, path); // keeps an existing file's mode
     a.summary = scip ? "scip: " + std::to_string(counts.nodes) + " documents, " +
                            std::to_string(counts.edges) + " occurrences"
                      : format + ": " + std::to_string(counts.nodes) + " nodes, " +

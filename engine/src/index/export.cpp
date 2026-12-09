@@ -2,6 +2,7 @@
 
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
+#include "engine/lsp/uri.hpp"
 #include "engine/render/source_block.hpp"
 #include "engine/render/text_frame.hpp"
 #include "engine/version.h"
@@ -272,8 +273,8 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
         proto::Writer metadata;
         metadata.varint(1, 0); // UnspecifiedProtocolVersion: the only one defined
         metadata.bytes(2, tool.data());
-        metadata.bytes(3, "file://" + root.generic_string());
-        metadata.varint(4, 1); // UTF8
+        metadata.bytes(3, lsp::path_to_uri(root)); // percent-encoded: `#` is no fragment
+        metadata.varint(4, 1);                     // UTF8
         proto::Writer field;
         field.bytes(1, metadata.data());
         out << field.data();

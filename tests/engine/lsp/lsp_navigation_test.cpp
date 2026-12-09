@@ -154,13 +154,15 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     const auto caller = uri("keyword_caller.py");
     const auto callee = uri("keyword_owner.py");
     open(caller, slurp(repo() / "keyword_caller.py"), "python");
+    EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
+              (std::vector<Loc>{{"keyword_owner.py", 0, 6}}));
     EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 4, 22))).empty());
     const auto refs = request("textDocument/references",
                               R"({"textDocument":{"uri":")" + callee + R"("},"position":)" +
                                   position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
     ASSERT_EQ(refs.error(), 0) << refs.message();
     const auto found = locations(refs);
-    EXPECT_EQ(std::ranges::find(found, Loc{"keyword_caller.py", 4, 21}), found.end());
+    EXPECT_EQ(found, (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
 }
 
 TEST_F(LspNavigation, DefinitionCrossesFiles) {

@@ -104,6 +104,48 @@ TEST(Resolve, ElixirListImplementationsOwnTheSameBodyCalls) {
     }
 }
 
+TEST(Resolve, JavaOwnerWildcardImportsOnlyNestedTypes) {
+    CodeGraph g;
+    test::load(
+        g, {{"src/p/Outer.java", "package p; public class Outer { "
+                                 "public static class Nested {} public void run() {} }"},
+            {"src/p/Tools.java", "package p; public class Tools { public static void run() {} }"},
+            {"src/app/Main.java", "package app; import p.Outer.*; import static p.Tools.*; "
+                                  "class Main { void go() { new Nested(); run(); } }"}});
+    EXPECT_TRUE(has_edge(
+        g, "src/app/Main.java:Main.go -instantiates[resolved]-> src/p/Outer.java:Outer.Nested"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(
+        has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> src/p/Tools.java:Tools.run"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(
+        has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> src/p/Outer.java:Outer.run"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, JavaNamedStaticImportsFindInheritedMembers) {
+    CodeGraph g;
+    test::load(g,
+               {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
+                {"src/p/Child.java", "package p; public class Child extends Base {}"},
+                {"src/app/Main.java", "package app; import static p.Child.run; "
+                                      "class Main { void go() { run(); } }"}});
+    const std::string call =
+        "src/app/Main.java:Main.go -calls[resolved]-> src/p/Base.java:Base.run";
+    EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
+    test::load(g, {{"src/p/Base.java", "package p; public class Base { public void run() {} }"}});
+    EXPECT_FALSE(has_edge(g, call)) << test::reference_edges(g);
+}
+
+TEST(Resolve, KotlinQualifiedReceiverFindsLexicalNestedType) {
+    CodeGraph g;
+    test::load(g, {{"src/p/Outer.kt", "package p\nclass Outer { class Nested { fun run() {} } }"},
+                   {"src/p/Main.kt", "package p\nfun use(x: Outer.Nested) = x.run()"}});
+    EXPECT_TRUE(
+        has_edge(g, "src/p/Main.kt:use -calls[heuristic]-> src/p/Outer.kt:Outer.Nested.run"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
     CodeGraph g;
     test::load(g, {{"src/acme/Shape.kt", "package acme\nclass Shape { fun area() = 1 }\n"},

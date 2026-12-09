@@ -101,14 +101,12 @@ std::vector<FileId> visible_files(const Workspace& ws, const Roots& roots,
     return out;
 }
 
-std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool must_be_type,
-                                    bool must_be_static) {
+std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool must_be_type) {
     std::vector<FileId> out;
     for (const auto& entry : ws.names.by_name(ws.strings.intern(last_segment(spec)))) {
         const auto& target = ws.records[entry.ref.file];
         if (entry.global && jvm_file(target) &&
             (!must_be_type || accepts(extract::RefContext::type, entry.kind)) &&
-            (!must_be_static || target.is_static(entry.ref.def)) &&
             target.declares_import(spec, entry.ref.def)) {
             out.push_back(entry.ref.file);
         }
@@ -137,18 +135,18 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
             out.targets = visible_files(ws, roots, std::move(jvm), false);
         }
         if (out.targets.empty()) {
-            out.targets = visible_files(ws, roots, declaring_files(ws, spec, true, false),
-                                        r.language == "java");
+            out.targets =
+                visible_files(ws, roots, declaring_files(ws, spec, true), r.language == "java");
             // An owner wildcard resolves member names using its complete path.
             out.original = spec;
         }
     } else {
         out.original = last_segment(spec);
-        out.declaring_only = true;
-        out.targets = visible_files(
-            ws, roots,
-            declaring_files(ws, spec, r.language == "java" && !static_import, static_import),
-            r.language == "java");
+        out.declaring_only = !static_import;
+        const auto declaration = static_import ? spec.substr(0, spec.rfind('.')) : spec;
+        out.targets =
+            visible_files(ws, roots, declaring_files(ws, declaration, r.language == "java"),
+                          r.language == "java");
     }
     out.external = out.targets.empty();
     return out;

@@ -38,6 +38,7 @@ add_library(ulsp_analysis STATIC
     src/rank/score.cpp
     src/resolve/file_set.cpp
     src/resolve/imports.cpp
+    src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/imports_native.cpp
     src/resolve/lookup.cpp

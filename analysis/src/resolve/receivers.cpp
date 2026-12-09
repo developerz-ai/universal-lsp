@@ -114,7 +114,7 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 }
 
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
-                                      int depth) {
+                                      int depth, bool static_only) {
     // Inheritance chains deeper than this are rare, and a cycle in broken
     // code must not recurse forever.
     constexpr int kMaxDepth = 4;
@@ -127,7 +127,8 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         const auto& defs = o.facts().defs;
         for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
-            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row])) {
+            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
+                (!static_only || o.is_static(row))) {
                 found.push_back({owner.file, row});
             }
         }
@@ -166,6 +167,7 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     }
     // Not declared here: the bases, resolved from the owner's own file.
     Lookup there(ws_, owner.file, consulted_, stems_);
+    there.member_depth_ = depth + 1;
     const auto& refs = o.facts().refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
@@ -176,7 +178,7 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
             if (*base == owner) {
                 continue;
             }
-            auto inherited = member_of(*base, name, context, depth + 1);
+            auto inherited = member_of(*base, name, context, depth + 1, static_only);
             if (!inherited.empty()) {
                 return inherited;
             }
@@ -236,7 +238,32 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
 }
 
 Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
-                                        RefContext context) {
+                                        RefContext context, std::uint32_t enclosing) {
+    const auto first_dot = type.find('.');
+    const auto first = type.substr(0, first_dot);
+    const auto lexical = by_name(first, RefContext::type, enclosing);
+    if (lexical.certain() && lexical.provenance == Provenance::resolved) {
+        auto owner = lexical.targets.front();
+        for (auto rest = type.substr(first_dot + 1); !rest.empty();) {
+            const auto dot = rest.find('.');
+            const auto nested = member_of(owner, rest.substr(0, dot), RefContext::type, 0);
+            if (nested.size() != 1) {
+                Outcome parked;
+                parked.kind = Outcome::Kind::parked;
+                return parked;
+            }
+            owner = nested.front();
+            if (dot == std::string_view::npos) {
+                break;
+            }
+            rest.remove_prefix(dot + 1);
+        }
+        auto result = Outcome::of(member_of(owner, member, context, 0), Provenance::heuristic);
+        if (result.kind == Outcome::Kind::none) {
+            result.kind = Outcome::Kind::parked;
+        }
+        return result;
+    }
     // Use the same source-root search and declaration check as Kotlin imports.
     // A qualified annotation cannot be satisfied by the bound short name.
     const auto resolution = resolve_import(
@@ -401,7 +428,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         Provenance p = Provenance::resolved;
         const auto type = self_.facts().str(self_.facts().bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
-            return kotlin_qualified_member(type, name, context);
+            return kotlin_qualified_member(type, name, context, enclosing);
         }
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {

@@ -1,6 +1,7 @@
 #include "collector.hpp"
 
 #include "def_attributes.hpp"
+#include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 
 #include <algorithm>
@@ -401,6 +402,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     const MemberSyntax syntax{.arrow = receivers.arrow, .colon = receivers.colon};
     std::uint32_t next_def = 0;
     std::uint64_t previous = ~std::uint64_t{0};
+    std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     for (const auto& r : refs_) {
         const auto key = span_key(r.name);
         if (key == previous || by_name_span.contains(key)) {
@@ -418,6 +420,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
         f.refs.range.push_back(range_of(r.name));
         f.refs.enclosing.push_back(stack.empty() ? kNone : stack.back());
+        record_keyword_owner(f.refs, f.language, r.name, call_refs);
+        if (r.context == RefContext::call) {
+            call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
+        }
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);

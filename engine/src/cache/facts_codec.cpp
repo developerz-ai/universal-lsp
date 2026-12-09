@@ -89,6 +89,8 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     columns::put_column(out, r.name);
     columns::put_column(out, r.range);
     columns::put_column(out, r.enclosing);
+    columns::put_column(out, r.keyword_call);
+    columns::put_column(out, r.keyword_label);
     columns::put_column(out, r.receiver);
     columns::put_column(out, r.receiver_type);
 
@@ -156,6 +158,16 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
+    read_column(in, r.keyword_call, refs, "refs.keyword_call");
+    read_column(in, r.keyword_label, refs, "refs.keyword_label");
+    for (std::size_t k = 0; k < refs; ++k) {
+        const auto call = r.keyword_call[k];
+        if (r.keyword_label[k] > 1 || (call != analysis::extract::kNone &&
+                                       (r.keyword_label[k] == 0 || call >= refs ||
+                                        r.context[call] != analysis::extract::RefContext::call))) {
+            in.fail("invalid keyword call reference");
+        }
+    }
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
 

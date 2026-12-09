@@ -73,6 +73,24 @@ export function compareScip(fixture: ScipFixture, candidates: string[][]): ScipC
   };
 }
 
+export function validateScipBaseline(
+  baseline: unknown,
+  result: Pick<ScipComparison, 'corpus' | 'revision'>,
+  path: string,
+): asserts baseline is ScipComparison {
+  if (typeof baseline !== 'object' || baseline === null)
+    throw new QaError(`${path}: expected a baseline object`);
+  if (!('corpus' in baseline) || baseline.corpus !== result.corpus)
+    throw new QaError(`${path}: baseline corpus does not match ${result.corpus}`);
+  if (!('revision' in baseline) || baseline.revision !== result.revision || baseline.revision === 'unmeasured')
+    throw new QaError(`${path}: baseline revision does not match measured revision ${result.revision}`);
+  for (const key of ['precision', 'recall'] as const) {
+    if (!(key in baseline) || typeof baseline[key] !== 'number' ||
+        !Number.isFinite(baseline[key]) || baseline[key] < 0 || baseline[key] > 1)
+      throw new QaError(`${path}: baseline requires finite ${key} in [0, 1]`);
+  }
+}
+
 /**
  * `bin/qa scip <corpus>` compares ulsp candidate sets from a JSON file against an
  * offline SCIP fixture. Both inputs are data; no indexer, network or model is run.
@@ -106,13 +124,8 @@ function scipMain(args: string[]): number {
       `fp ${result.falsePositives}, fn ${result.falseNegatives}, n ${result.total})`,
   );
   if (baselinePath === undefined) return 0;
-  const baseline = readJson<ScipComparison>(baselinePath, 'SCIP baseline');
-  if (baseline.corpus !== result.corpus)
-    throw new QaError(`${baselinePath}: baseline is for "${baseline.corpus}"`);
-  if (baseline.revision === 'unmeasured')
-    throw new QaError(
-      `${baselinePath}: baseline is unmeasured; generate the fixture and ulsp candidates, then pin real numbers`,
-    );
+  const baseline = readJson<unknown>(baselinePath, 'SCIP baseline');
+  validateScipBaseline(baseline, result, baselinePath);
   const drift =
     Math.abs(baseline.precision - result.precision) > 0.01 ||
     Math.abs(baseline.recall - result.recall) > 0.01;

@@ -19,6 +19,7 @@ index: epoch 1 · pending 0 files
 - function parseConfig (src/config.ts:2) #ca17fc — 2
 - interface Config (src/config.ts:10) #6439e3 — 2
 - function greet (go/main.go:3) #96a723 — 1
+- constant tags (pkg/routing.py:4) #d475e1 — 1
 - function route (pkg/routing.py:8) #0a8e64 — 1
 - class Store (pkg/store.py:1) #c23a49 — 1
 - method Store.get (pkg/store.py:2) #d4ad72 — 1

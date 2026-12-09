@@ -155,6 +155,9 @@ private:
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
+    /// Parameter definitions indexed once per target file during this lookup batch.
+    std::map<FileId, std::map<std::pair<std::uint32_t, std::string>, std::vector<SymRef>>>
+        keyword_params_;
 };
 
 } // namespace ulsp::analysis::resolve

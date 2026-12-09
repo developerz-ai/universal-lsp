@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { QaError } from './lib/stats.ts';
-import { COMMANDS, compareScip, type ScipFixture } from './main.ts';
+import { COMMANDS, compareScip, validateScipBaseline, type ScipFixture } from './main.ts';
 
 describe('bin/qa catalog', () => {
   it('every listed command is dispatched, and every dispatched command is listed', async () => {
@@ -71,5 +71,22 @@ describe('compareScip', () => {
     expect(() =>
       compareScip(fixture([symbol('FastAPI')]), [['fastapi/applications.py#FastAPI'], []]),
     ).toThrow(/candidate sets/);
+  });
+});
+
+describe('SCIP baseline validation', () => {
+  it('rejects missing, nonnumeric, out-of-range and mismatched baseline values', () => {
+    const result = { corpus: 'example', revision: 'abc' };
+    for (const baseline of [
+      { ...result },
+      { ...result, revision: 'other', precision: 1, recall: 1 },
+      { ...result, precision: '1', recall: 1 },
+      { ...result, precision: -0.1, recall: 1 },
+      { ...result, precision: 1, recall: 1.1 },
+      { ...result, precision: Number.NaN, recall: 1 },
+    ]) {
+      expect(() => validateScipBaseline(baseline, result, 'baseline.json')).toThrow(QaError);
+    }
+    expect(() => validateScipBaseline({ ...result, precision: 0, recall: 1 }, result, 'baseline.json')).not.toThrow();
   });
 });

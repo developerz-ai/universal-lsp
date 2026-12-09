@@ -90,3 +90,4 @@
 ; `f(tags=...)` names a parameter of the callee: it is a read ref, not a
 ; definition or a lexical local. This is what lands in FileFacts::refs.
 (keyword_argument name: (identifier) @reference.read)
+(keyword_argument value: (identifier) @reference.read)

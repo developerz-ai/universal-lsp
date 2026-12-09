@@ -90,6 +90,10 @@ struct Refs {
     std::vector<Range> range;
     /// Innermost definition containing the reference, or kNone.
     std::vector<std::uint32_t> enclosing;
+    /// Syntactically owning call reference for a keyword label, or kNone.
+    std::vector<std::uint32_t> keyword_call;
+    /// True for a keyword label, including when its call has no resolvable callee.
+    std::vector<std::uint8_t> keyword_label;
     /// What a member access hangs off (`obj` in `obj.m()`, `Mod` in `Mod::m`),
     /// read lexically; `?` for an expression receiver, empty for none.
     std::vector<StrRef> receiver;

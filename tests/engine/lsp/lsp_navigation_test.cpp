@@ -60,6 +60,25 @@ protected:
     std::string main_;
 };
 
+class LspCrossFamilyFallback : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/cross_family.py", "family_collision = 1\n");
+        spit(repo() / "pkg/routing.py", "def source():\n    return family_collision\n");
+        spit(repo() / "config/questions.yml", "family_collision: yaml\n");
+        spit(repo() / "pyproject.toml", "family_collision = 'toml'\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    const Reply r = request("textDocument/definition", at(routing, 1, 14));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/cross_family.py", 0, 0}})) << dump(r);
+}
+
 TEST_F(LspNavigation, DefinitionCrossesFiles) {
     EXPECT_EQ(locations(request("textDocument/definition", at(main_, 4, 18))),
               (std::vector<Loc>{{"src/config.ts", 1, 16}}));

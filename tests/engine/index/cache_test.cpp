@@ -89,6 +89,10 @@ TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
     EXPECT_EQ(symbols(*report.snapshot), before);
 }
 
+TEST(EngineCheckpointCompatibility, ChangedRecordLayoutHasNewContainerVersion) {
+    EXPECT_GT(cache::ulix_format, 5U);
+}
+
 TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
     const std::string before = first_checkpoint();
     {

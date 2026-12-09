@@ -277,6 +277,8 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     EXPECT_TRUE(r.done());
     EXPECT_EQ(back->facts.refs.context, refs.context);
     EXPECT_EQ(back->facts.refs.enclosing, refs.enclosing);
+    EXPECT_EQ(back->facts.refs.keyword_call, refs.keyword_call);
+    EXPECT_EQ(back->facts.refs.keyword_label, refs.keyword_label);
     EXPECT_EQ(back->facts.refs.receiver_is_path, refs.receiver_is_path);
     EXPECT_EQ(back->facts.refs.receiver_via, refs.receiver_via);
 }

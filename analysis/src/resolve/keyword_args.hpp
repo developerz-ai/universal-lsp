@@ -9,7 +9,7 @@
 
 namespace ulsp::analysis::resolve {
 
-/// The parameter `text` of the function called just before reference `ref`,
+/// The parameter `text` of the syntactically owning call of reference `ref`,
 /// or an empty outcome when `ref` is not a keyword argument (or cannot be
 /// tied to a callee with that parameter).
 std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::string_view text);

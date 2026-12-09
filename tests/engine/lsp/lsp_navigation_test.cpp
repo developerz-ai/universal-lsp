@@ -376,9 +376,20 @@ protected:
         }
         spit(repo() / "src/qualified.ts", "namespace wanted { export class Widget {} }\n");
         spit(repo() / "src/jump.ts", "function test(value: wanted.Widget) { return value; }\n");
-        spit(repo() / "jvm/Widget.kt", "class Widget\n");
+        spit(repo() / "jvm/PlainType.kt", "class PlainType\n");
         spit(repo() / "jvm/Source.java",
-             "class Source { void use(Widget value) { value.toString(); } }\n");
+             "class Source { void use(PlainType value) { value.toString(); } }\n");
+        spit(repo() / "src/alias.ts",
+             "import Alias = wanted;\nfunction test(value: Alias.Widget) { return value; }\n");
+        spit(repo() / "src/widget.ts", "export class Widget {}\n");
+        spit(repo() / "src/module-type.ts", "import * as pkg from './widget';\nfunction "
+                                            "test(value: pkg.Widget) { return value; }\n");
+        for (int i = 0; i < 50; ++i) {
+            spit(repo() / ("jvm/decoy" + std::to_string(i) + "/Widget.java"), "class Widget {}\n");
+        }
+        spit(repo() / "jvm/sampletypes/Widget.kt", "package sampletypes\nclass Widget\n");
+        spit(repo() / "jvm/Imported.java", "import sampletypes.Widget;\nclass Imported { void "
+                                           "use(Widget value) { value.toString(); } }\n");
         LspNavigation::SetUp();
     }
 };
@@ -393,8 +404,29 @@ TEST_F(LspTypeTargets, QualifiedTypeMatchesBeforeApplyingTheResultCap) {
 TEST_F(LspTypeTargets, JavaBindingsMayNameKotlinTypes) {
     const auto source = uri("jvm/Source.java");
     open(source, slurp(repo() / "jvm/Source.java"), "java");
-    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 41))),
-              (std::vector<Loc>{{"jvm/Widget.kt", 0, 6}}));
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 44))),
+              (std::vector<Loc>{{"jvm/PlainType.kt", 0, 6}}));
+}
+
+TEST_F(LspTypeTargets, ResolvesATypeThroughALocalNamespaceAlias) {
+    const auto source = uri("src/alias.ts");
+    open(source, slurp(repo() / "src/alias.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 47))),
+              (std::vector<Loc>{{"src/qualified.ts", 0, 32}}));
+}
+
+TEST_F(LspTypeTargets, ResolvesATypeThroughAnImportedModuleAlias) {
+    const auto source = uri("src/module-type.ts");
+    open(source, slurp(repo() / "src/module-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
+              (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, ExplicitJvmImportWinsBeforeTheCap) {
+    const auto source = uri("jvm/Imported.java");
+    open(source, slurp(repo() / "jvm/Imported.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 43))),
+              (std::vector<Loc>{{"jvm/sampletypes/Widget.kt", 1, 6}}));
 }
 
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {

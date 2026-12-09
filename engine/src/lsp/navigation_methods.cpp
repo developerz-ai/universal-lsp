@@ -5,6 +5,7 @@
 #include "lsp/navigation.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <set>
 
 namespace ulsp::lsp::detail {
@@ -60,6 +61,84 @@ bool type_kind(NodeKind kind) noexcept {
            kind == NodeKind::type;
 }
 
+bool jvm(std::string_view language) {
+    return language == "java" || language == "kotlin";
+}
+
+struct TypeImport {
+    std::string path;
+    std::vector<std::uint32_t> files;
+    bool local_alias = false;
+};
+
+/// Select among the import graph's resolved files using the statement's path.
+bool matches_import_file(std::string_view file, std::string_view module, bool is_jvm) {
+    const auto stem = file.substr(0, file.rfind('.'));
+    if (is_jvm) {
+        return stem == module || (stem.size() > module.size() && stem.ends_with(module) &&
+                                  stem[stem.size() - module.size() - 1] == '/');
+    }
+    return file == module || stem == module ||
+           (stem.ends_with("/index") && stem.substr(0, stem.size() - 6) == module);
+}
+
+std::optional<TypeImport> type_import(const FileFacts& facts, std::string_view spelled,
+                                      const Context& ctx) {
+    const bool is_jvm = jvm(facts.language);
+    const auto dot = spelled.find('.');
+    if (is_jvm == (dot != std::string_view::npos)) {
+        return std::nullopt;
+    }
+    if (!is_jvm && facts.language != "typescript" && facts.language != "tsx") {
+        return std::nullopt;
+    }
+    const auto bound = spelled.substr(0, dot);
+    const auto& im = facts.imports;
+    for (std::size_t i = 0; i < im.size(); ++i) {
+        bool matches = false;
+        for (std::size_t k = im.first_bound[i]; k < im.first_bound[i] + im.bound_count[i]; ++k) {
+            matches = matches || facts.str(im.bound_names[k]) == bound;
+        }
+        if (!matches) {
+            continue;
+        }
+        const auto spec = facts.str(im.spec[i]);
+        if (!is_jvm && spec.starts_with("namespace ")) {
+            return TypeImport{.path =
+                                  std::string(spec.substr(10)) + std::string(spelled.substr(dot)),
+                              .files = {},
+                              .local_alias = true};
+        }
+        TypeImport found{.path = std::string(is_jvm ? spelled : spelled.substr(dot + 1)),
+                         .files = {}};
+        if (!ctx.snap || !ctx.file ||
+            (!is_jvm && !spec.starts_with("./") && !spec.starts_with("../"))) {
+            return found;
+        }
+        std::string module(spec);
+        if (is_jvm) {
+            std::ranges::replace(module, '.', '/');
+        } else {
+            module = (std::filesystem::path(ctx.relative).parent_path() / module)
+                         .lexically_normal()
+                         .generic_string();
+        }
+        const auto& snap = *ctx.snap;
+        for (const auto& edge : snap.graph().out(snap.file_node(*ctx.file))) {
+            if (edge.kind != EdgeKind::imports) {
+                continue;
+            }
+            const auto& target = snap.graph().ref(edge.node);
+            if (target.row == kNoRow &&
+                matches_import_file(snap.files()[target.file]->path, module, is_jvm)) {
+                found.files.push_back(target.file);
+            }
+        }
+        return found;
+    }
+    return std::nullopt;
+}
+
 rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
     const auto cursor = request_cursor(context, view, service.encoding());
     if (!cursor) {
@@ -82,6 +161,12 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             }
         }
     }
+    const Context ctx = context_of(service, *view);
+    const auto imported = type_import(facts, path, ctx);
+    const bool local_alias = imported && imported->local_alias;
+    if (local_alias) {
+        path = imported->path;
+    }
     const auto separator = path.find_last_of(".:");
     const auto type = separator == std::string_view::npos ? path : path.substr(separator + 1);
     if (type.empty()) {
@@ -96,7 +181,6 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             symbols.push_back({nullptr, nullptr, kNoRow, view, d, true, std::string(type)});
         }
     }
-    const Context ctx = context_of(service, *view);
     Places places(service);
     if (symbols.empty() && ctx.snap) {
         // Filter, resolve and deduplicate first, then cap: the cap counts
@@ -105,8 +189,9 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         std::set<std::pair<std::string, std::uint32_t>> kept;
         const auto keep = [&](Row row) {
             const auto& table = ctx.snap->symbols();
-            if (!type_kind(table.kind[row]) ||
-                (type != path && table.qualified_name(row) != path)) {
+            const auto expected = imported ? std::string_view(imported->path) : path;
+            if (!type_kind(table.kind[row]) || table.name(row) != type ||
+                (type != expected && table.qualified_name(row) != expected)) {
                 return true;
             }
             Symbol symbol =
@@ -117,13 +202,20 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             }
             return symbols.size() < kMaxGuesses;
         };
-        for_same_name_rows(*ctx.snap, type, facts.language, keep);
-        // Java and Kotlin types can be used on either side of a JVM project.
-        if (symbols.size() < kMaxGuesses) {
-            if (facts.language == "kotlin") {
-                for_same_name_rows(*ctx.snap, type, "java", keep);
-            } else if (facts.language == "java") {
-                for_same_name_rows(*ctx.snap, type, "kotlin", keep);
+        if (imported && !local_alias) {
+            for (const auto file : imported->files) {
+                for (const Row row : ctx.snap->rows_of_file(file)) {
+                    if (!keep(row)) {
+                        return locations(context.out(), places, symbols, service.encoding(),
+                                         context.stop());
+                    }
+                }
+            }
+        } else {
+            for_same_name_rows(*ctx.snap, type, facts.language, keep);
+            if (symbols.size() < kMaxGuesses && jvm(facts.language)) {
+                for_same_name_rows(*ctx.snap, type, facts.language == "java" ? "kotlin" : "java",
+                                   keep);
             }
         }
     }

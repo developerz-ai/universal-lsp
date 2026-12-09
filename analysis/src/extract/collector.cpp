@@ -445,7 +445,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                 f.imports.bound_names.push_back(intern(parse::node_text(p.name, source_)));
             }
         }
-        f.imports.spec.push_back(intern(spec));
+        const bool namespace_alias =
+            std::string_view(ts_node_type(imports_[i - 1].statement)) == "import_alias";
+        f.imports.spec.push_back(namespace_alias ? intern("namespace " + std::string(spec))
+                                                 : intern(spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.range.push_back(range_of(imports_[i - 1].statement));
         f.imports.first_bound.push_back(first);

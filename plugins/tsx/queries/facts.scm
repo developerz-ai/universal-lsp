@@ -17,6 +17,7 @@
   (import_clause (named_imports [
     (import_specifier alias: (identifier) @import.name)
     (import_specifier name: (identifier) @import.name !alias)]))) @import
+(import_alias . (identifier) @import.name . [(identifier) (nested_identifier)] @import.source) @import
 ; Re-exports (`export * from`, `export { a, b as c } from`, `export * as ns from`):
 ; the names a barrel file exports from another module. No names: all of them.
 (export_statement source: (string) @import.source) @import.reexport

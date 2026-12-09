@@ -123,18 +123,22 @@ TEST(Resolve, JavaOwnerWildcardImportsOnlyNestedTypes) {
         << test::reference_edges(g);
 }
 
-TEST(Resolve, JavaNamedStaticImportsFindInheritedMembers) {
-    CodeGraph g;
-    test::load(g,
-               {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
+TEST(Resolve, JavaStaticImportsFindInheritedMembers) {
+    for (const auto* imported : {"run", "*"}) {
+        SCOPED_TRACE(imported);
+        CodeGraph g;
+        test::load(
+            g, {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
                 {"src/p/Child.java", "package p; public class Child extends Base {}"},
-                {"src/app/Main.java", "package app; import static p.Child.run; "
-                                      "class Main { void go() { run(); } }"}});
-    const std::string call =
-        "src/app/Main.java:Main.go -calls[resolved]-> src/p/Base.java:Base.run";
-    EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
-    test::load(g, {{"src/p/Base.java", "package p; public class Base { public void run() {} }"}});
-    EXPECT_FALSE(has_edge(g, call)) << test::reference_edges(g);
+                {"src/app/Main.java", std::string("package app; import static p.Child.") +
+                                          imported + "; class Main { void go() { run(); } }"}});
+        const std::string call =
+            "src/app/Main.java:Main.go -calls[resolved]-> src/p/Base.java:Base.run";
+        EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
+        test::load(g,
+                   {{"src/p/Base.java", "package p; public class Base { public void run() {} }"}});
+        EXPECT_FALSE(has_edge(g, call)) << test::reference_edges(g);
+    }
 }
 
 TEST(Resolve, KotlinQualifiedReceiverFindsLexicalNestedType) {

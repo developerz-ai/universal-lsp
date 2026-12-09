@@ -256,6 +256,25 @@ void index_namespace_import_scopes(FileRecord& record) {
     }
 }
 
+std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
+                                                std::string_view type, std::string_view name,
+                                                extract::RefContext context) {
+    const auto owner = consult(type.substr(type.rfind('.') + 1));
+    std::vector<SymRef> found;
+    for (const auto file : files) {
+        const auto& target = rec(file);
+        for (const auto row : target.by_name.find(owner)) {
+            ++ws_.candidates_examined;
+            if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
+                target.declares_import(type, row)) {
+                const auto matching = member_of({file, row}, name, context, member_depth_, true);
+                found.insert(found.end(), matching.begin(), matching.end());
+            }
+        }
+    }
+    return found;
+}
+
 Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) {
     const auto rows = self_.imports_by_name.find(name);
@@ -300,20 +319,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 const auto type = spec.substr(7, spec.rfind('.') - 7);
-                const auto owner = consult(type.substr(type.rfind('.') + 1));
-                std::vector<SymRef> found;
-                for (const auto file : imp.targets) {
-                    const auto& target = rec(file);
-                    for (const auto row : target.by_name.find(owner)) {
-                        ++ws_.candidates_examined;
-                        if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
-                            target.declares_import(type, row)) {
-                            auto matching =
-                                member_of({file, row}, text, context, member_depth_, true);
-                            found.insert(found.end(), matching.begin(), matching.end());
-                        }
-                    }
-                }
+                auto found = java_static_members(imp.targets, type, text, context);
                 if (!found.empty()) {
                     return Outcome::of(std::move(found), graph::Provenance::resolved);
                 }
@@ -355,16 +361,20 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         const auto& imp = self_.imports[i];
         if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+            if (self_.language == "java" && spec.starts_with("static ")) {
+                const auto inherited =
+                    java_static_members(imp.targets, imp.original, text, context);
+                members.insert(members.end(), inherited.begin(), inherited.end());
+                continue;
+            }
             const auto request = imp.original + "." + std::string(text);
             for (const auto file : imp.targets) {
                 const auto& target = rec(file);
                 for (const auto row : target.by_name.find(name)) {
                     ++ws_.candidates_examined;
                     const auto kind = target.surface().defs.kind[row];
-                    const bool imported = spec.starts_with("static ") ? target.is_static(row)
-                                          : self_.language == "java"
-                                              ? accepts(extract::RefContext::type, kind)
-                                              : true;
+                    const bool imported =
+                        self_.language != "java" || accepts(extract::RefContext::type, kind);
                     if (imported && accepts(context, kind) &&
                         target.declares_import(request, row)) {
                         members.push_back({file, row});

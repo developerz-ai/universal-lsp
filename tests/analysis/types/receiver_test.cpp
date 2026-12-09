@@ -279,6 +279,34 @@ TEST(TypedReceivers, ADepthFirstPythonDiamondIsNotACertainMember) {
         << test::reference_edges(g);
 }
 
+TEST(TypedReceivers, SuperDoesNotUseDepthFirstOrderInAPythonDiamond) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    auto facts = test::extract("python", "class A:\n    def run(self): pass\n"
+                                         "class B(A): pass\n"
+                                         "class D(A):\n    def run(self): pass\n"
+                                         "class C(B, D):\n    def test(self): super().run()\n"
+                                         "class S(A):\n    def test(self): super().run()\n");
+    // Pin the resolver's explicit super receiver. Python's extractor currently
+    // records the call expression as an unknown receiver.
+    const auto super = std::ranges::find_if(
+        facts.refs.name, [&](extract::StrRef ref) { return facts.str(ref) == "super"; });
+    ASSERT_NE(super, facts.refs.name.end());
+    for (std::size_t r = 0; r < facts.refs.size(); ++r) {
+        if (facts.str(facts.refs.name[r]) == "run") {
+            facts.refs.receiver[r] = *super;
+        }
+    }
+    g.upsert("diamond.py", std::make_shared<const extract::FileFacts>(std::move(facts)));
+    g.settle();
+    const auto edges = test::reference_edges(g);
+    EXPECT_EQ(edges.find("diamond.py:C.test -calls[resolved]-> diamond.py:A.run"),
+              std::string::npos)
+        << edges;
+    EXPECT_NE(edges.find("diamond.py:S.test -calls[resolved]-> diamond.py:A.run"),
+              std::string::npos)
+        << edges;
+}
+
 TEST(TypedReceivers, AnUnresolvedEarlierAncestorDoesNotProveALaterBaseMember) {
     graph::CodeGraph g(test::kFixtureRoot);
     test::load(g, {{"shelf.py", "class First(Missing): pass\n"

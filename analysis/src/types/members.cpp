@@ -340,12 +340,17 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
                                 : store_.unknown();
     }
     if (builtins_.then != kNoId) {
-        const bool named = shape.kind == TermKind::nominal &&
-                           member_owner(shape.name, builtins_.then, false) != kNoId;
+        const bool maybe_thenable =
+            shape.kind == TermKind::nominal &&
+            (member_owner(shape.name, builtins_.then, false) != kNoId ||
+             std::ranges::any_of(searched_, [&](const auto& entry) {
+                 const auto* type = find_class(entry.first);
+                 return type == nullptr || (entry.second >= kMaxBaseDepth && !type->bases.empty());
+             }));
         const auto labels =
             shape.kind == TermKind::record ? store_.labels(resolved) : std::span<const Sym>{};
         const bool structural = std::ranges::find(labels, builtins_.then) != labels.end();
-        if (named || structural) {
+        if (maybe_thenable || structural) {
             // An await may call a structural thenable's callback. Without an
             // adopted result signature it cannot return the receiver's type.
             return store_.unknown();
@@ -367,7 +372,24 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     switch (c.kind) {
     case ConstraintKind::call:
         if (term.kind == TermKind::statics) {
-            unify(c.b, instance(term.name, {}), index); // Python: `Store()`
+            if (builtins_.python_mro) {
+                bool local = false;
+                Sym owner = kNoId;
+                const auto create =
+                    find_member(term.name, store_.intern("__new__"), 0, local, owner);
+                if (create != kNoId) {
+                    const auto signature = store_.shallow(create);
+                    const auto kind = store_.term(signature).kind;
+                    if (kind == TermKind::var) {
+                        return false;
+                    }
+                    const auto result = kind == TermKind::function ? store_.args(signature).back()
+                                                                   : store_.unknown();
+                    unify(c.b, result, index);
+                    return true;
+                }
+            }
+            unify(c.b, instance(term.name, {}), index);
         } else if (term.kind == TermKind::foreign && !store_.name(term.name).ends_with(")")) {
             // `repo.find()`, Repo from another file: what `find` returns.
             const auto called = std::string(store_.name(term.name)) + "()";

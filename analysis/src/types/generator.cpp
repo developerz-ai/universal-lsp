@@ -191,14 +191,13 @@ std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const Te
     const auto parameters = named(type_params);
     for (const auto p : parameters) {
         const auto name = field(p, "name");
-        // `T extends Base`, `T = Default`: bounded, so unknown (a first pass
-        // never guesses which subtype a use picks). Otherwise a variable at
-        // this level: a function's are generalized with it, a class's are
-        // substituted by each use's type arguments.
-        bool bounded = false;
-        for (const auto c : named(p)) {
-            bounded = bounded || (!ts_node_is_null(name) && !ts_node_eq(c, name));
-        }
+        // A default still permits explicit substitution. Preserve the
+        // variable unless a real constraint bounds it.
+        const auto fallback = field(p, "value");
+        const auto children = named(p);
+        const bool bounded = !ts_node_is_null(name) && std::ranges::any_of(children, [&](TSNode c) {
+            return !ts_node_eq(c, name) && !ts_node_eq(c, fallback);
+        });
         auto t = store_.unknown();
         if (canonical.size() == parameters.size()) {
             t = canonical[out.size()];

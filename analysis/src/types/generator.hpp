@@ -100,6 +100,7 @@ private:
         TermId result = 0;
         bool annotated = false;
         bool adopt_promise = false;
+        bool ignore_returns = false;
     };
 
     // generator.cpp: statements, declarations, functions, classes.

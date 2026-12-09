@@ -193,22 +193,25 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
             return std::nullopt; // an unknown earlier base could supply this member
         }
         if (!inherited->empty()) {
-            if (o.language == "python" && parents.size() > 1) {
-                const auto& parent = rec(base->file);
-                const auto qualified =
-                    std::string(parent.facts().str(parent.facts().defs.qualified_name[base->def])) +
-                    parent.sep + std::string(name);
-                if (std::ranges::any_of(*inherited, [&](SymRef member) {
-                        const auto& facts = rec(member.file).facts();
-                        return facts.str(facts.defs.qualified_name[member.def]) != qualified;
-                    })) {
-                    return std::nullopt; // the remaining bases can precede a grandparent in C3
-                }
+            if (!ordered_python_member(o.language, parents.size(), *base, *inherited)) {
+                return std::nullopt;
             }
             return inherited;
         }
     }
     return std::vector<SymRef>{};
+}
+
+bool Lookup::ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
+                                   std::span<const SymRef> inherited) const {
+    if (language != "python" || parent_count <= 1) {
+        return true;
+    }
+    // A later direct base can precede a grandparent in Python's C3 order.
+    return std::ranges::all_of(inherited, [&](SymRef member) {
+        return member.file == base.file &&
+               rec(member.file).facts().defs.parent[member.def] == base.def;
+    });
 }
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
@@ -386,7 +389,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             } else {
                 Lookup there(ws_, owner->file, consulted_, stems_);
                 const auto& o = rec(owner->file);
-                for (const auto r : o.bases.find(owner->def)) {
+                const auto parents = o.bases.find(owner->def);
+                for (const auto r : parents) {
                     const auto base = there.proven_base(r);
                     if (!base) {
                         break;
@@ -396,7 +400,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                         break;
                     }
                     if (!inherited->empty()) {
-                        found = std::move(*inherited);
+                        if (ordered_python_member(o.language, parents.size(), *base, *inherited)) {
+                            found = std::move(*inherited);
+                        }
                         break;
                     }
                 }

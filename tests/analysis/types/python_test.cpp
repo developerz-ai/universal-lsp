@@ -75,8 +75,9 @@ TEST(TypesPython, AnEarlierUnknownBaseCanOverrideALaterMethod) {
                              "class Local:\n    def run(self) -> int: return 1\n"
                              "class Uncertain(External, Local): pass\n"
                              "class Certain(Local, External): pass\n"
-                             "unknown_result = Uncertain().run()\n"
-                             "certain_result = Certain().run()\n";
+                             "def use(unknown: Uncertain, certain: Certain):\n"
+                             "    unknown_result = unknown.run()\n"
+                             "    certain_result = certain.run()\n";
     const auto in = test::infer_text("python", text);
     EXPECT_EQ(test::type_at(in, text, "unknown_result"), "<none>");
     EXPECT_EQ(test::type_at(in, text, "certain_result"), "int");
@@ -228,6 +229,24 @@ TEST(TypesPython, AnnotatedAsyncGeneratorsReturnTheIterator) {
                              "result = values()\n";
     const auto in = test::infer_text("python", text);
     EXPECT_EQ(test::type_at(in, text, "result ="), "AsyncIterator[int]");
+}
+
+TEST(TypesPython, AGeneratorCompletionValueDoesNotTypeTheCall) {
+    const std::string text = "def values():\n    yield 1\n    return 2\n"
+                             "plain_result = values()\n"
+                             "def typed() -> Iterator[int]:\n    yield 1\n    return 2\n"
+                             "typed_result = typed()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "plain_result ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "typed_result ="), "Iterator[int]");
+}
+
+TEST(TypesPython, ConstructorFollowsProvenNewResultInsteadOfCalleeName) {
+    const std::string text = "class Other: pass\n"
+                             "class C:\n    def __new__(cls) -> Other: return Other()\n"
+                             "result = C()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "Other");
 }
 
 } // namespace

@@ -174,6 +174,9 @@ bool Generator::yields(TSNode body) {
 
 void Generator::return_value(TermId value, TSNode n) {
     const auto& fn = fns_.back();
+    if (fn.ignore_returns) {
+        return;
+    }
     if (fn.adopt_promise) {
         const auto out = store_.fresh_var(solver_.level());
         solver_.add({.kind = ConstraintKind::await_,
@@ -229,6 +232,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
             generator = generator || text(c) == "*";
         }
     }
+    const auto body = field(n, r.body);
+    const bool python_generator = rules_.style == Style::python && yields(body);
+    generator = generator || python_generator;
     const bool wrap_async = is_async && !generator;
     const auto promise = rules_.promise_type.empty() ? kNoId : store_.intern(rules_.promise_type);
     const bool adopt_promise = wrap_async && rules_.promise_type == "Promise";
@@ -241,8 +247,10 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         }
         equal(ret, declared, note, "result");
     }
-    fns_.push_back({.result = ret, .annotated = annotated, .adopt_promise = adopt_promise});
-    const auto body = field(n, r.body);
+    fns_.push_back({.result = ret,
+                    .annotated = annotated,
+                    .adopt_promise = adopt_promise,
+                    .ignore_returns = python_generator});
     const auto* br = rule(body);
     if (br != nullptr && br->role == Role::scope) {
         push_scope({});
@@ -260,12 +268,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     TermId out = generator && !annotated ? store_.unknown() : ret;
     if (wrap_async) {
         const std::vector<TermId> value{ret};
-        const bool async_generator = rules_.promise_type == "Coroutine" && yields(body);
-        if (async_generator) {
-            out = annotated ? ret : store_.unknown();
-        } else {
-            out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
-        }
+        out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
     }
     if (result != nullptr) {
         *result = out;
@@ -331,9 +334,15 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
                         applied = store_.nominal(base_symbol(text(base)), types);
                     }
                     if (!ts_node_is_null(base)) {
+                        if (applied == kNoId && rules_.style == Style::typescript) {
+                            applied = named_type(text(base), 0);
+                        }
+                        const auto nominal =
+                            applied != kNoId && store_.term(applied).kind == TermKind::nominal;
                         auto& info = solver_.klass(sym);
-                        info.bases.push_back(base_symbol(text(base)));
-                        info.base_types.push_back(applied);
+                        info.bases.push_back(nominal ? store_.term(applied).name
+                                                     : base_symbol(text(base)));
+                        info.base_types.push_back(nominal ? applied : kNoId);
                     }
                 }
             }

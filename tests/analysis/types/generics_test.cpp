@@ -314,4 +314,31 @@ TEST(TypesInterfaces, AwaitDoesNotTreatStructuralThenablesAsPlainValues) {
     EXPECT_EQ(test::type_at(in, text, "awaited ="), "<none>");
 }
 
+TEST(TypesInterfaces, ExplicitArgumentsBindDefaultedTypeParameters) {
+    const std::string text = "class Box<T = string> { value!: T }\n"
+                             "const result = new Box<number>().value;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "number");
+}
+
+TEST(TypesInterfaces, AnInheritedTypeAliasKeepsTheBaseArguments) {
+    const std::string text = "interface Box<T> { get(): T }\n"
+                             "type Base = Box<boolean>;\n"
+                             "interface Child extends Base {}\n"
+                             "declare const child: Child; const result = child.get();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "boolean");
+}
+
+TEST(TypesInterfaces, AnImportedOrInheritedThenableCannotBeRuledOutLocally) {
+    const std::string text = "import { Task } from './task';\n"
+                             "class Local extends Task {}\n"
+                             "async function f(a: Task, b: Local) {\n"
+                             "  const imported = await a; const inherited = await b;\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "imported ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "inherited ="), "<none>");
+}
+
 } // namespace

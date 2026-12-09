@@ -254,11 +254,13 @@ void Generator::hoist(TSNode block, int depth) {
             // generalized when its body is done (named_function).
             declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
                                  .annotated = false,
-                                 .scheme = std::nullopt, .arity = std::nullopt});
+                                 .scheme = std::nullopt,
+                                 .arity = std::nullopt});
         } else if (r->role == Role::class_ && !alias(c, *r, depth)) {
             declare(text(name), {.type = store_.statics(store_.intern(text(name))),
                                  .annotated = true,
-                                 .scheme = std::nullopt, .arity = std::nullopt});
+                                 .scheme = std::nullopt,
+                                 .arity = std::nullopt});
         }
     }
 }

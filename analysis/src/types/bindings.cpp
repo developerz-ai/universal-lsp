@@ -13,8 +13,10 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
     if ((r != nullptr && r->role == Role::identifier) ||
         type.find("identifier") != std::string_view::npos) {
         if (ts_node_named_child_count(pattern) == 0) {
-            declare(text(pattern),
-                    {.type = store_.unknown(), .annotated = true, .scheme = std::nullopt, .arity = std::nullopt});
+            declare(text(pattern), {.type = store_.unknown(),
+                                    .annotated = true,
+                                    .scheme = std::nullopt,
+                                    .arity = std::nullopt});
             return;
         }
     }
@@ -113,8 +115,10 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
         } else if (value != kNoId) {
             equal(x, value, target, "binding");
         }
-        const Binding b{
-            .type = x, .annotated = annotated != kNoId, .scheme = std::nullopt, .arity = std::nullopt};
+        const Binding b{.type = x,
+                        .annotated = annotated != kNoId,
+                        .scheme = std::nullopt,
+                        .arity = std::nullopt};
         if (declare_it || !global) {
             declare(name, b);
         } else {

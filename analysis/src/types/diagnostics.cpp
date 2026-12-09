@@ -15,8 +15,8 @@ bool closed(const Solver& solver, const Checks& checks, Sym klass, int depth) {
         depth > kMaxBaseDepth) {
         return false; // from another file, a Lua table, open, or too deep to know
     }
-    return std::ranges::all_of(
-        info->bases, [&](Sym base) { return closed(solver, checks, base, depth + 1); });
+    return std::ranges::all_of(info->bases,
+                               [&](Sym base) { return closed(solver, checks, base, depth + 1); });
 }
 
 std::string plural(std::uint32_t n) {

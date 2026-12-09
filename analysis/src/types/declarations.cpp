@@ -70,8 +70,8 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
             // A method's `self`: the instance, never an argument a call passes.
             equal(p, receiver, c, "self");
             const auto self_name = r != nullptr && r->role == Role::parameter && !r->name.empty()
-                                        ? field(c, r->name)
-                                        : c;
+                                       ? field(c, r->name)
+                                       : c;
             declare(text(self_name),
                     {.type = p, .annotated = true, .scheme = std::nullopt, .arity = std::nullopt});
             site(self_name, SiteKind::name, p);
@@ -251,8 +251,10 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         bases(n, r, sym);
     }
     if (!lookup(text(name))) {
-        declare(text(name),
-                {.type = store_.statics(sym), .annotated = true, .scheme = std::nullopt, .arity = std::nullopt});
+        declare(text(name), {.type = store_.statics(sym),
+                             .annotated = true,
+                             .scheme = std::nullopt,
+                             .arity = std::nullopt});
     }
     site(name, SiteKind::name, store_.statics(sym));
     const auto params = push_scope(field(n, r.type_parameters));

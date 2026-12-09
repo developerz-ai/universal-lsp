@@ -82,7 +82,6 @@ private:
         bool annotated = false;
     };
 
-
     // generator.cpp: statements, declarations, functions, classes.
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);

@@ -14,8 +14,9 @@ std::vector<std::string> diagnostics(std::string_view language, const std::strin
     const auto in = test::infer_text(language, text);
     std::vector<std::string> out;
     for (const auto& d : in.types->diagnostics()) {
-        out.push_back(d.code + " " + std::string(text.substr(d.span.begin, d.span.end - d.span.begin)) +
-                      ": " + d.message);
+        out.push_back(d.code + " " +
+                      std::string(text.substr(d.span.begin, d.span.end - d.span.begin)) + ": " +
+                      d.message);
     }
     return out;
 }

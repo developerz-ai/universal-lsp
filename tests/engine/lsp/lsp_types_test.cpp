@@ -86,13 +86,13 @@ TEST_F(LspTypes, CertainTypeDiagnosticsArePublished) {
     std::vector<std::string> got;
     for (const auto& item : d->root().require("params").require("diagnostics").elements()) {
         EXPECT_EQ(item.require("severity").as_int(), 2);
-        got.push_back(std::to_string(item.require("range").require("start").require("line").as_uint32()) +
-                      " " + std::string(item.require("code").as_string()) + " " +
-                      std::string(item.require("message").as_string()));
+        got.push_back(
+            std::to_string(item.require("range").require("start").require("line").as_uint32()) +
+            " " + std::string(item.require("code").as_string()) + " " +
+            std::string(item.require("message").as_string()));
     }
-    EXPECT_EQ(got, (std::vector<std::string>{
-                       "2 type.arity `put` takes 1 argument, 2 given",
-                       "3 type.member `Store` has no member `missing`"}));
+    EXPECT_EQ(got, (std::vector<std::string>{"2 type.arity `put` takes 1 argument, 2 given",
+                                             "3 type.member `Store` has no member `missing`"}));
 }
 
 } // namespace

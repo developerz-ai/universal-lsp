@@ -32,9 +32,7 @@ function occ(range: number[], symbol: string, roles: number): number[] {
 function index(docs: Array<[string, number[][]]>): Uint8Array {
   const out: number[] = [...str(1, 'metadata is skipped')];
   for (const [path, occurrences] of docs) {
-    out.push(
-      ...bytesField(2, [...str(1, path), ...occurrences.flatMap((o) => bytesField(2, o))]),
-    );
+    out.push(...bytesField(2, [...str(1, path), ...occurrences.flatMap((o) => bytesField(2, o))]));
   }
   return new Uint8Array(out);
 }
@@ -44,7 +42,10 @@ describe('scip-truth', () => {
     const scip = index([
       [
         'src/store.ts',
-        [occ([0, 13, 18], 'npm . . src/store.ts/Store#', 1), occ([1, 2, 5], 'npm . . Store#get().', 1)],
+        [
+          occ([0, 13, 18], 'npm . . src/store.ts/Store#', 1),
+          occ([1, 2, 5], 'npm . . Store#get().', 1),
+        ],
       ],
       [
         'src/app.ts',

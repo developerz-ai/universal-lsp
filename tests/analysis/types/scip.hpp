@@ -48,11 +48,10 @@ struct ScipReport {
             return s.str();
         };
         return "tier2 precision " + pct(tier2.precision()) + " (" +
-               std::to_string(tier2.confirmed) + "/" + std::to_string(tier2.certain) +
-               ") recall " + pct(tier2.recall()) + "; tier3 precision " +
-               pct(tier3.precision()) + " (" + std::to_string(tier3.confirmed) + "/" +
-               std::to_string(tier3.certain) + ") recall " + pct(tier3.recall()) +
-               "; tier3 gained " + std::to_string(gained) + ", confirmed " +
+               std::to_string(tier2.confirmed) + "/" + std::to_string(tier2.certain) + ") recall " +
+               pct(tier2.recall()) + "; tier3 precision " + pct(tier3.precision()) + " (" +
+               std::to_string(tier3.confirmed) + "/" + std::to_string(tier3.certain) + ") recall " +
+               pct(tier3.recall()) + "; tier3 gained " + std::to_string(gained) + ", confirmed " +
                std::to_string(gained_confirmed);
     }
 };
@@ -66,9 +65,11 @@ inline std::set<EdgeKey> scip_edges(const std::map<std::string, std::string>& fi
     struct Defs {
         extract::FileFacts facts;
     };
+
     std::map<std::string, Defs> by_path;
     for (const auto& [path, text] : files) {
-        if (const auto* lang = detect(path, text); lang != nullptr && !resolve::Resolver::is_config(path)) {
+        if (const auto* lang = detect(path, text);
+            lang != nullptr && !resolve::Resolver::is_config(path)) {
             by_path.emplace(path, Defs{extract(lang->id(), text)});
         }
     }
@@ -89,9 +90,9 @@ inline std::set<EdgeKey> scip_edges(const std::map<std::string, std::string>& fi
             }
         }
         return std::optional<std::string>(
-            best == extract::kNone ? path
-                                   : path + ":" + std::string(it->second.facts.str(
-                                                      d.qualified_name[best])));
+            best == extract::kNone
+                ? path
+                : path + ":" + std::string(it->second.facts.str(d.qualified_name[best])));
     };
     auto defined = [&](const std::string& path, std::uint32_t line, std::uint32_t col) {
         const auto it = by_path.find(path);

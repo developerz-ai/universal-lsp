@@ -363,8 +363,8 @@ TermId Generator::annotation(TSNode n, int depth) {
     case AnnotationForm::generic: {
         // Absent fields: the first named child names it, the last holds the
         // arguments (Python `list[int]`).
-        const auto name = r->name.empty() ? (inner.empty() ? TSNode{} : inner.front())
-                                          : field(n, r->name);
+        const auto name =
+            r->name.empty() ? (inner.empty() ? TSNode{} : inner.front()) : field(n, r->name);
         const auto list = r->arguments.empty() ? (inner.empty() ? TSNode{} : inner.back())
                                                : field(n, r->arguments);
         std::vector<TermId> args;

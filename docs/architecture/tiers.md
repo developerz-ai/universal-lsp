@@ -96,7 +96,17 @@ edges (enclosing definition → definition), with and without the Tier 3 columns
 (`tests/analysis/types/scip.hpp`; `analysis_types_precision <root> <list>
 <truth.tsv>` for a checkout outside the repository).
 
-| Corpus                                  | Tier 2 precision | Tier 3 precision | Tier 3 edges added (SCIP-confirmed) |
-| --------------------------------------- | ---------------- | ---------------- | ----------------------------------- |
-| `tests/analysis/types/projects/typescript` | TIER2_LOCAL      | TIER3_LOCAL      | GAINED_LOCAL                        |
-| EXTERNAL_ROW |
+| Corpus                                                      | Tier 2 precision   | Tier 3 precision   | Recall 2 → 3    | Edges Tier 3 added (SCIP-confirmed) |
+| ----------------------------------------------------------- | ------------------ | ------------------ | --------------- | ----------------------------------- |
+| `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (19/19)       | 100% (26/26)       | 51.4% → 70.3%   | 7 (7)                               |
+| nestjs/nest v10.4.15 (`d0fb875e`), 1,778 files              | 93.64% (3889/4153) | 93.83% (4047/4313) | 28.59% → 29.75% | 160 (158)                           |
+
+On nest, Tier 3 also turns 210 candidate edges and 20 unresolved references
+into certain ones and 1,549 `heuristic` edges into `resolved`, losing no Tier 2
+certain edge. The two added edges SCIP does not confirm are
+`this.producer.connect()` / `.disconnect()` on `type Producer = Sender & {...}`:
+correct, but scip-typescript emits no occurrence for a member of an
+intersection type. The precision below 100% is Tier 2's (name-unique and
+lexical guesses SCIP disagrees with), not the type engine's. Recall is low
+because the graph has no edges for most of what SCIP indexes (locals,
+parameters, external packages).

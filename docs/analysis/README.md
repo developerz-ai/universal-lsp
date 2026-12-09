@@ -96,7 +96,9 @@ files and rewrites only their edges.
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
   `_test.go`); Java/Kotlin package path → class file, `.*` → directory, a Kotlin
-  top-level `a.b.f` → the files of package `a/b`; PHP
+  top-level `a.b.f` → the files of package `a/b`, all under the importer's
+  visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
+  its nearest ancestor holding the name); PHP
   `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++

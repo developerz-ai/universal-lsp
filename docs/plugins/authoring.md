@@ -174,7 +174,9 @@ Languages whose resolution needs project semantics resolve natively in
 `analysis/src/resolve` (JS/TS: tsconfig and package.json; Python: packages and
 relative dots; Rust: crates and module files; Go: go.mod; Java: package dirs;
 C/C++: include dirs). Their plugins declare the import forms only; declaring
-`resolvers` there is refused at resolution time.
+`resolvers` there is refused at resolution time. PHP is split: a `use`
+namespace resolves natively by composer.json PSR-4, a `require` path by the
+plugin's resolvers.
 
 | `kind`     | Resolves `spec` as                                                             | Keys                             |
 | ---------- | ------------------------------------------------------------------------------ | -------------------------------- |

@@ -1,0 +1,87 @@
+## outline
+L4 class UserRepo
+L5 func find
+L10 struct User
+L11 let id
+L14 class UserController
+L15 let repo
+L17 init
+L21 func show
+L27 func audit
+L34 func routes
+L42 func showsAUser
+
+## facts
+language swift
+def class UserRepo @4:1-8:2 name@4:13-4:21 mods=final sig="final class UserRepo"
+  def method UserRepo.find @5:5-7:6 name@5:10-5:14 sig="func find(_ id: Int) -> User"
+def type User @10:1-12:2 name@10:8-10:12 sig="struct User"
+  def field User.id @11:5-11:16 name@11:9-11:11 sig="let id: Int"
+def class UserController @14:1-32:2 name@14:13-14:27 mods=final sig="final class UserController"
+  def field UserController.repo @15:5-15:31 name@15:17-15:21 vis=private sig="private let repo: UserRepo"
+  def method UserController.init @17:5-19:6 name@17:5-17:9 sig="init(repo: UserRepo)"
+  def method UserController.show @21:5-25:6 name@21:10-21:14 sig="func show(_ id: Int) -> User"
+  def method UserController.audit @27:5-31:6 name@27:10-27:15 sig="func audit(_ user: User)"
+def function routes @34:1-40:2 name@34:6-34:12 sig="func routes(_ app: Application) throws"
+def function showsAUser @42:1-45:2 name@42:12-42:22 sig="@Test func showsAUser()"
+ref type Int @5:21-5:24 in=UserRepo.find
+ref type User @5:29-5:33 in=UserRepo.find
+ref call User @6:16-6:20 in=UserRepo.find
+ref type Int @11:13-11:16 in=User.id
+ref type UserRepo @15:23-15:31 in=UserController.repo
+ref type UserRepo @17:16-17:24 in=UserController.init
+ref write repo @18:14-18:18 in=UserController.init recv=self
+ref type Int @21:21-21:24 in=UserController.show
+ref type User @21:29-21:33 in=UserController.show
+ref call UserRepo @22:21-22:29 in=UserController.show
+ref call find @23:19-23:23 in=UserController.show recv=fresh
+ref call find @24:21-24:25 in=UserController.show recv=repo
+ref type User @27:24-27:28 in=UserController.audit
+ref write count @29:9-29:14 in=UserController.audit
+ref call show @30:13-30:17 in=UserController.audit
+ref type Application @34:20-34:31 in=routes
+ref call UserController @35:17-35:31 in=routes
+ref call UserRepo @35:38-35:46 in=routes
+ref call get @36:9-36:12 in=routes recv=app
+ref call get @37:9-37:12 in=routes recv=app
+ref call post @38:9-38:13 in=routes recv=app
+ref call show @38:45-38:49 in=routes recv=users
+ref call get @39:9-39:12 in=routes recv=app
+ref decorate Test @42:2-42:6 in=showsAUser
+ref call UserController @43:22-43:36 in=showsAUser
+ref call UserRepo @43:43-43:51 in=showsAUser
+ref call show @44:24-44:28 in=showsAUser recv=controller
+bind id: Int in=UserRepo.find
+bind id: Int in=User
+bind repo: UserRepo in=UserController
+bind repo: UserRepo in=UserController.init
+bind repo: UserRepo in=UserController
+bind id: Int in=UserController.show
+bind fresh: UserRepo in=UserController.show
+bind user: User in=UserController.audit
+bind app: Application in=routes
+bind users: UserController in=routes
+bind controller: UserController in=showsAUser
+import "Vapor" @1:1-1:13
+import "Testing" @2:1-2:15
+test test "showsAUser" @42:1-45:2 def=showsAUser
+literal route "health" @36:13-36:21
+literal route "status" @37:13-37:21
+
+## edges
+Routes.swift:UserController.audit -calls[resolved]-> Routes.swift:UserController.show
+Routes.swift:UserController.audit -references[resolved]-> Routes.swift:User
+Routes.swift:UserController.init -references[resolved]-> Routes.swift:UserRepo
+Routes.swift:UserController.init -writes[resolved]-> Routes.swift:UserController.repo
+Routes.swift:UserController.repo -references[resolved]-> Routes.swift:UserRepo
+Routes.swift:UserController.show -calls[heuristic]-> Routes.swift:UserRepo.find
+Routes.swift:UserController.show -calls[resolved]-> Routes.swift:UserRepo
+Routes.swift:UserController.show -references[resolved]-> Routes.swift:User
+Routes.swift:UserRepo.find -calls[resolved]-> Routes.swift:User
+Routes.swift:UserRepo.find -references[resolved]-> Routes.swift:User
+Routes.swift:routes -calls[heuristic]-> Routes.swift:UserController.show
+Routes.swift:routes -calls[resolved]-> Routes.swift:UserController
+Routes.swift:routes -calls[resolved]-> Routes.swift:UserRepo
+Routes.swift:showsAUser -calls[heuristic]-> Routes.swift:UserController.show
+Routes.swift:showsAUser -calls[resolved]-> Routes.swift:UserController
+Routes.swift:showsAUser -calls[resolved]-> Routes.swift:UserRepo

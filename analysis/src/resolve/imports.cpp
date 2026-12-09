@@ -11,6 +11,17 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
+Outcome static_import_outcome(std::vector<SymRef> members, bool external, Outcome::Kind missing) {
+    auto result = Outcome::of(std::move(members), graph::Provenance::resolved);
+    if (result.kind == Outcome::Kind::none) {
+        result.kind = external ? Outcome::Kind::external : missing;
+    } else if (external && result.certain()) {
+        result.kind = Outcome::Kind::candidates;
+        result.provenance = graph::Provenance::heuristic;
+    }
+    return result;
+}
+
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
     if (const auto id = files.find(path); id && std::ranges::find(out, *id) == out.end()) {
         out.push_back(*id);
@@ -148,8 +159,9 @@ std::string underscore(std::string_view camel) {
 
 } // namespace
 
-ImportResolution resolve_import(const ImportRequest& request, const FileSet& files,
-                                const ProjectConfig& config) {
+ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
+    const auto& files = ws.files;
+    const auto& config = ws.config;
     const auto lang = request.language;
     const auto* language = parse::LanguageRegistry::builtin().find(lang);
     const auto native = [&](auto&& resolve) {
@@ -176,10 +188,16 @@ ImportResolution resolve_import(const ImportRequest& request, const FileSet& fil
         return native([&] { return detail::resolve_go(request, files, config); });
     }
     if (lang == "java" || lang == "kotlin") {
-        return native([&] { return detail::resolve_jvm(request, files); });
+        return native([&] { return detail::resolve_jvm(request, ws); });
     }
     if (lang == "c" || lang == "cpp") {
         return native([&] { return detail::resolve_c(request, files, config); });
+    }
+    if (lang == "php" && !request.bound.empty()) {
+        // `use A\B\C` (or `use Foo`) binds a name: a class, found through
+        // composer's PSR-4 rules only. A require binds none: a path, the
+        // plugin's resolvers only.
+        return detail::resolve_psr4(request, files, config);
     }
     if (language == nullptr) {
         return {.targets = {},
@@ -189,6 +207,198 @@ ImportResolution resolve_import(const ImportRequest& request, const FileSet& fil
                 .implicit_binding = {}};
     }
     return resolve_with_rules(request, files, language->spec().imports);
+}
+
+void detail::watch_import(Workspace& ws, std::string_view language, std::string_view spec,
+                          ImportResolution& imp, FlatSet<Sid>& consulted) {
+    if ((language == "kotlin" || language == "java") && imp.wildcard) {
+        auto owner = spec.substr(0, spec.size() - 2);
+        if (owner.starts_with("static ")) {
+            owner.remove_prefix(7);
+        } else {
+            consulted.insert(ws.strings.intern(owner));
+        }
+        consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
+    }
+    if (language == "java" && spec.starts_with("static ") && !imp.wildcard) {
+        const auto owner = spec.substr(7, spec.rfind('.') - 7);
+        consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
+    }
+    if (imp.declaring_only) {
+        const auto declared = ws.strings.intern(imp.original);
+        // A declaration added to a candidate invalidates even an import
+        // that currently has no matching target.
+        consulted.insert(declared);
+        if (language == "csharp") {
+            return;
+        }
+        std::erase_if(imp.targets, [&](FileId t) {
+            const auto& target = ws.records[t];
+            return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
+                return (!spec.starts_with("static ") || target.is_static(row)) &&
+                       (language != "php" ||
+                        accepts(extract::RefContext::type, target.surface().defs.kind[row])) &&
+                       target.declares_import(spec, row);
+            });
+        });
+    }
+}
+
+void index_namespace_import_scopes(FileRecord& record) {
+    if (record.language != "csharp" && record.language != "php") {
+        return;
+    }
+    const auto& facts = record.surface();
+    std::vector<std::uint32_t> namespaces;
+    for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
+        if (facts.defs.kind[row] == extract::DefKind::module) {
+            namespaces.push_back(row);
+        }
+    }
+    record.import_scopes.assign(facts.imports.size(), extract::kNone);
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        const auto span = facts.imports.range[i].bytes;
+        for (const auto row : namespaces) {
+            const auto scope = facts.defs.range[row].bytes;
+            if (scope.begin <= span.begin && span.end <= scope.end) {
+                record.import_scopes[i] = row;
+            }
+        }
+    }
+}
+
+Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
+                         std::uint32_t enclosing) {
+    const auto rows = self_.imports_by_name.find(name);
+    auto scope = extract::kNone;
+    const auto in_scope = [&](std::uint32_t row) {
+        return self_.import_scopes.empty() || self_.import_scopes[row] == scope;
+    };
+    if (!rows.empty() && !self_.import_scopes.empty()) {
+        const auto& defs = self_.surface().defs;
+        for (auto row = enclosing; row != extract::kNone; row = defs.parent[row]) {
+            if (defs.kind[row] == extract::DefKind::module) {
+                scope = row;
+                if (self_.language == "php" || std::ranges::any_of(rows, in_scope)) {
+                    break;
+                }
+                scope = extract::kNone;
+            }
+        }
+    }
+    std::vector<SymRef> members;
+    bool external_static = false;
+    bool named_static = false;
+    const bool java_call = self_.language == "java" && context == extract::RefContext::call;
+    if (std::ranges::any_of(rows, in_scope)) {
+        for (const auto i : rows) {
+            if (!in_scope(i)) {
+                continue;
+            }
+            const auto& imp = self_.imports[i];
+            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+            if (self_.language == "java" && spec.starts_with("static ")) {
+                named_static = true;
+                if (imp.external) {
+                    external_static = true;
+                } else {
+                    const auto type = spec.substr(7, spec.rfind('.') - 7);
+                    const auto matching = java_static_members(imp.targets, type, text, context);
+                    members.insert(members.end(), matching.begin(), matching.end());
+                }
+                continue;
+            }
+            if (imp.external) {
+                Outcome o;
+                o.kind = Outcome::Kind::external;
+                return o;
+            }
+            if (imp.declaring_only && self_.language == "csharp") {
+                auto matches =
+                    detail::csharp_alias_declarations(ws_, self_, i, consult(imp.original));
+                std::erase_if(matches, [&](SymRef ref) {
+                    return !accepts(context, rec(ref.file).surface().defs.kind[ref.def]);
+                });
+                if (!matches.empty()) {
+                    return Outcome::of(std::move(matches), graph::Provenance::resolved);
+                }
+                continue;
+            }
+            if (imp.declaring_only) {
+                const auto declared = consult(imp.original);
+                std::vector<SymRef> found;
+                for (const auto file : imp.targets) {
+                    const auto& target = rec(file);
+                    for (const auto row : target.by_name.find(declared)) {
+                        ++ws_.candidates_examined;
+                        if (accepts(context, target.surface().defs.kind[row]) &&
+                            (!spec.starts_with("static ") || target.is_static(row)) &&
+                            target.declares_import(spec, row)) {
+                            found.push_back({file, row});
+                        }
+                    }
+                }
+                if (!found.empty()) {
+                    return Outcome::of(std::move(found), graph::Provenance::resolved);
+                }
+                continue;
+            }
+            auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
+            if (o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
+        // Calls can pass to on-demand imports when named imports are inapplicable.
+        // The extracted call facts do not prove applicability.
+        if (!java_call || !named_static) {
+            return static_import_outcome(std::move(members), external_static,
+                                         Outcome::Kind::parked);
+        }
+    }
+    const auto named_members = members.size();
+    std::vector<FileId> wild;
+    for (const auto i : self_.wildcard_imports) {
+        const auto& imp = self_.imports[i];
+        if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
+            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+            if (self_.language == "java" && spec.starts_with("static ")) {
+                external_static = external_static || (java_call && imp.external);
+                auto on_demand = java_static_members(imp.targets, imp.original, text, context);
+                remove_shadowed_java_imports(std::span(members).first(named_members), on_demand);
+                members.insert(members.end(), on_demand.begin(), on_demand.end());
+                continue;
+            }
+            if (named_static) {
+                continue;
+            }
+            const auto request = imp.original + "." + std::string(text);
+            for (const auto file : imp.targets) {
+                const auto& target = rec(file);
+                for (const auto row : target.by_name.find(name)) {
+                    ++ws_.candidates_examined;
+                    const auto kind = target.surface().defs.kind[row];
+                    const bool imported =
+                        self_.language != "java" || accepts(extract::RefContext::type, kind);
+                    if (imported && accepts(context, kind) &&
+                        target.declares_import(request, row)) {
+                        members.push_back({file, row});
+                    }
+                }
+            }
+        } else if (!named_static) {
+            wild.insert(wild.end(), imp.targets.begin(), imp.targets.end());
+        }
+    }
+    if (named_static || external_static) {
+        const auto missing = named_static ? Outcome::Kind::parked : Outcome::Kind::none;
+        return static_import_outcome(std::move(members), external_static, missing);
+    }
+    auto exported = in_exports(wild, text, context);
+    if (members.empty() || exported.kind == Outcome::Kind::over_cap) {
+        return exported;
+    }
+    members.insert(members.end(), exported.targets.begin(), exported.targets.end());
+    return Outcome::of(std::move(members), graph::Provenance::resolved);
 }
 
 std::vector<std::string> import_stems(std::string_view spec) {
@@ -202,7 +412,8 @@ std::vector<std::string> import_stems(std::string_view spec) {
         cur.clear();
     };
     for (const char c : spec) {
-        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ') {
+        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ' ||
+            c == '\\') {
             flush();
         } else {
             cur += c;
@@ -278,33 +489,6 @@ Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::Re
         }
     }
     return {};
-}
-
-std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
-    const auto& facts = self_.surface();
-    const auto& refs = facts.refs;
-    const auto name = facts.str(refs.name[ref]);
-    const auto enclosing = refs.enclosing[ref];
-    const auto qualifier = facts.str(refs.receiver[ref]);
-    if (qualifier.empty()) {
-        auto provenance = graph::Provenance::resolved;
-        const auto base = type_named(name, enclosing, provenance);
-        return provenance == graph::Provenance::resolved ? base : std::nullopt;
-    }
-    if (self_.language != "python") {
-        return std::nullopt;
-    }
-    const auto receiver = consult(qualifier);
-    const auto scope = enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing];
-    if (local(receiver, extract::RefContext::read, scope).kind != Outcome::Kind::none ||
-        self_.imports_by_name.find(receiver).size() != 1) {
-        return std::nullopt;
-    }
-    const auto base = imported_member(receiver, name, extract::RefContext::type);
-    if (!base.certain() || base.provenance != graph::Provenance::resolved) {
-        return std::nullopt;
-    }
-    return base.targets.front();
 }
 
 } // namespace ulsp::analysis::resolve

@@ -18,6 +18,10 @@
 //                                         re-exports (`export * from`); its
 //                                         names are exported, not bound
 //   @test | @test.suite [+ @name]         a test or a test group
+//   @scope.file                           a region whose definitions are seen
+//                                         by this file alone (C++ anonymous
+//                                         namespace, `static` function):
+//                                         Visibility::file
 //   @literal.<kind>                       a string worth linking; kind: one of
 //                                         plugin::literal_kind_names
 // Captures starting with `_` are predicate helpers. A `definition.`,
@@ -34,7 +38,9 @@
 
 namespace ulsp::analysis::extract {
 
-enum class Visibility : std::uint8_t { unspecified, public_, protected_, private_, internal };
+/// `file`: visible in its own file only (internal linkage); set by a
+/// `@scope.file` capture, never by a keyword rule.
+enum class Visibility : std::uint8_t { unspecified, public_, protected_, private_, internal, file };
 
 /// Modifier bits on a definition.
 namespace modifier {
@@ -93,6 +99,8 @@ struct ReceiverRules {
     bool implicit_self = false;
     /// A directory's files share one namespace (Go, JVM packages).
     bool directory_package = false;
+    /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
+    bool members_only = false;
 };
 
 struct ExtractionRules {

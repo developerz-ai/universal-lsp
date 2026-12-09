@@ -95,6 +95,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"receivers.declarations", string, false, "A typed declaration beyond `x: Foo`: `type_name` is `Foo x` (Java, C#, C), `name_type` is `x Foo` (Go).", declaration_order_names},
     {"receivers.implicit_self", boolean, false, "A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.", {}},
     {"receivers.directory_package", boolean, false, "Files in one directory share a namespace without importing each other (Go, JVM packages); default false.", {}},
+    {"receivers.members_only", boolean, false, "A value's member (`x.f()`, `x->f()`) is never a free function (C, C++); default false.", {}},
 
     {"test_markers", record, false, "What makes a file or function a test.", {}},
     {"test_markers.files", list, false, "Globs over workspace-relative paths, e.g. `spec/**/*_spec.lua`.", {}},

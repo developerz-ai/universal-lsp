@@ -58,7 +58,8 @@ ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
                                        ? static_cast<DeclarationOrder>(*rt.declarations + 1)
                                        : DeclarationOrder::none,
                    .implicit_self = rt.implicit_self,
-                   .directory_package = rt.directory_package};
+                   .directory_package = rt.directory_package,
+                   .members_only = rt.members_only};
     return r;
 }
 

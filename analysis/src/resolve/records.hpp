@@ -19,11 +19,12 @@ const extract::ExtractionRules& rules_of(std::string_view lang);
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool>;
 
 std::vector<Entry> entries(const FileRecord& r);
 
-FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts);
+FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts,
+                        std::string_view path);
 
 /// The names import `i` binds.
 std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i);

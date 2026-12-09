@@ -68,7 +68,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
     }
-    auto next = build_record(ws, std::move(facts));
+    auto next = build_record(ws, std::move(facts), path);
     next.consulted = std::move(ws.records[id].consulted);
     next.import_stems = std::move(ws.records[id].import_stems);
     ws.records[id] = std::move(next);
@@ -169,7 +169,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const extract::F
         ws.records.resize(id + 1);
     }
     auto& rec = ws.records[id];
-    rec = build_record(ws, std::move(facts));
+    rec = build_record(ws, std::move(facts), path);
     ws.names.add(id, rec);
     rec.imports = std::move(resolution.imports);
     index_imports(id);

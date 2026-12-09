@@ -1,6 +1,7 @@
 #include "records.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "paths.hpp"
 
 #include <algorithm>
 
@@ -16,14 +17,17 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
 
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
+    out.reserve(r.def_name.size());
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
+        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d],
+                         !r.header && r.facts().defs.visibility[d] == extract::Visibility::file);
     }
     std::ranges::sort(out);
     return out;
 }
 
-FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts) {
+FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts,
+                        std::string_view path) {
     FileRecord r;
     r.live = true;
     r.language = facts->language;
@@ -32,6 +36,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.sep = rules.qualifier;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
+    r.members_only = rules.receivers.members_only;
+    r.header = paths::c_header(path);
     r.facts_owner = std::move(facts);
     const auto& defs = r.facts().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;

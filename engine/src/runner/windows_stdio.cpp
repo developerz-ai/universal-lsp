@@ -8,10 +8,10 @@
 #include <asio/post.hpp>
 #include <windows.h>
 // The security helpers need Windows types.
+#include <bcrypt.h>
 #include <sddl.h>
 
 #include <array>
-#include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <system_error>
@@ -37,12 +37,25 @@ struct Bridge {
     Handle synchronous;
 };
 
-Bridge bridge(bool input) {
-    static std::atomic<unsigned> next{0};
-    const std::wstring name = L"\\\\.\\pipe\\ulsp-stdio-" +
-                              std::to_wstring(::GetCurrentProcessId()) + L"-" +
-                              std::to_wstring(next.fetch_add(1));
+std::wstring bridge_name() {
+    std::array<unsigned char, 16> random{};
+    const auto status = ::BCryptGenRandom(nullptr, random.data(), static_cast<ULONG>(random.size()),
+                                          BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (status < 0) {
+        throw core::IoError("runner::WindowsStdio",
+                            "BCryptGenRandom failed: " + std::to_string(status),
+                            "check the Windows system random provider");
+    }
+    std::wstring name = L"\\\\.\\pipe\\ulsp-stdio-";
+    constexpr std::wstring_view hex = L"0123456789abcdef";
+    for (const auto byte : random) {
+        name += hex[byte >> 4U];
+        name += hex[byte & 0x0FU];
+    }
+    return name;
+}
 
+Bridge bridge(bool input) {
     PSECURITY_DESCRIPTOR security = nullptr;
     if (::ConvertStringSecurityDescriptorToSecurityDescriptorW(L"D:P(A;;GA;;;OW)", SDDL_REVISION_1,
                                                                &security, nullptr) == 0) {
@@ -51,12 +64,26 @@ Bridge bridge(bool input) {
     const core::Handle<void, ::LocalFree> owner(security);
     SECURITY_ATTRIBUTES attributes{sizeof(attributes), security, FALSE};
     const DWORD direction = input ? PIPE_ACCESS_INBOUND : PIPE_ACCESS_OUTBOUND;
-    const HANDLE server = ::CreateNamedPipeW(
-        name.c_str(), direction | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-        PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, static_cast<DWORD>(transport::read_chunk),
-        static_cast<DWORD>(transport::read_chunk), 0, &attributes);
+    std::wstring name;
+    HANDLE server = INVALID_HANDLE_VALUE;
+    for (unsigned attempt = 0; attempt < 8; ++attempt) {
+        name = bridge_name();
+        server = ::CreateNamedPipeW(
+            name.c_str(), direction | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1,
+            static_cast<DWORD>(transport::read_chunk), static_cast<DWORD>(transport::read_chunk), 0,
+            &attributes);
+        if (server != INVALID_HANDLE_VALUE) {
+            break;
+        }
+        const DWORD error = ::GetLastError();
+        // First-instance collisions report access denied.
+        if (error != ERROR_ACCESS_DENIED) {
+            failed("CreateNamedPipeW", error);
+        }
+    }
     if (server == INVALID_HANDLE_VALUE) {
-        failed("CreateNamedPipeW");
+        failed("CreateNamedPipeW could not claim a private name", ERROR_ACCESS_DENIED);
     }
     Handle asynchronous(server);
     const HANDLE client = ::CreateFileW(name.c_str(), input ? GENERIC_WRITE : GENERIC_READ, 0,

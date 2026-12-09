@@ -61,7 +61,7 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 if(WIN32)
     target_sources(ulsp_engine PRIVATE src/runner/windows_stdio.cpp src/watch/rdcw.cpp
         src/workspace/dir_reader_win.cpp)
-    target_link_libraries(ulsp_engine PRIVATE advapi32)
+    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt)
 elseif(APPLE)
     target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")

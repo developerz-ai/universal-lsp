@@ -391,7 +391,10 @@ describe('answerLocations', () => {
       { uri: 'file:///usr/lib/python3/os.py', range: at },
       { uri: `${pathToFileURL(root).href}-other/x.py`, range: at },
     ]);
-    expect(got).toHaveLength(2);
+    expect(got).toEqual([
+      'file:///usr/lib/python3/os.py:3:4',
+      `${pathToFileURL(root).href}-other/x.py:3:4`, // a bare-prefix slice would leave '-other/x.py'
+    ]);
     const truth = groundTruth(sample);
     const ref = truth.references[0] as TruthRef;
     const s = score(truth, { definitions: [], references: [{ ref, answers: got }] });

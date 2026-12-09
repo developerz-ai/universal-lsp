@@ -42,7 +42,9 @@ function symbolStarts(syms: DocSymbol[], out: string[] = []): string[] {
 /**
  * Each location as `path:line:character`, the path relative to `root`. A
  * location outside the scratch tree stays an answer under its full URI: it can
- * match no definition site, so it counts against precision instead of vanishing.
+ * match no definition site, so a reply of only such locations counts against
+ * precision instead of vanishing. Precision is per reply: a reply holding any
+ * correct target earns credit, extra locations included (scripts/qa/scip-score.ts).
  */
 export function answerLocations(root: string, locs: LspLocation[]): string[] {
   const prefix = `${Bun.pathToFileURL(root).href}/`;

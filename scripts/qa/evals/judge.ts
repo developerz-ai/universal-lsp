@@ -7,18 +7,19 @@
  * JSON-encoded data block, so text in an answer cannot pose as instructions. The exact checks already ran in `evals`;
  * this is the quality half of slice 22's "≥ codegraph on answer quality".
  *
- * Writes `<dir>/judged.json` beside the input and prints the mean score per
+ * Writes `tmp/qa/<date>/judged.json` in this checkout (never beside the
+ * input, which may sit in another checkout) and prints the mean score per
  * arm over every case, normalized to 0..1 so rubrics with different scales
  * average. A failed run scores 0; an arm that skipped a case is "incomplete".
  */
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { has } from '../../lib/cmd.ts';
 import { ok, step, warn } from '../../lib/log.ts';
 import { parseArgs } from '../lib/args.ts';
-import { REPO_ROOT } from '../lib/paths.ts';
+import { REPO_ROOT, reportDir } from '../lib/paths.ts';
 import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable } from '../lib/table.ts';
@@ -172,9 +173,20 @@ function latestEvals(): string {
   throw new QaError('no tmp/qa/<date>/evals.json yet: run `bin/qa evals` first, or pass a path');
 }
 
+/** Grades one answer: the reply text of the judge model. */
+export type Judge = (
+  rubric: string,
+  question: string,
+  answer: string,
+  priv: { dir: string; mcp: string },
+  model: string | undefined,
+) => Promise<string>;
+
 export async function judgeMain(
   args: string[],
   hasCli: (bin: string) => Promise<boolean> = has,
+  judge: Judge = claudeJudge,
+  outDir: () => string = () => reportDir(new Date()),
 ): Promise<number> {
   const p = parseArgs(args, ['--model']);
   // First: a run that judged nothing must never look like one that judged.
@@ -189,16 +201,31 @@ export async function judgeMain(
   // read as a fresh judgment of nothing.
   if (!Array.isArray(rows) || !rows.some((r) => r.record))
     throw new QaError(
-      `${input} has nothing to judge (no row with a recorded run): judged.json is left as it was. Run \`bin/qa evals\` first`,
+      `${input} has nothing to judge (no row with a recorded run): no verdict written. Run \`bin/qa evals\` first`,
     );
   const { suites } = await loadSuites();
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
   const allCases = [...new Set(rows.map(key))];
   const allArms = [...new Set(rows.map((r) => r.arm))];
-  const judged = await withPrivateDir((priv) =>
-    judgeRows(rows, suites, input, priv, p.values['--model']),
-  );
-  await Bun.write(join(dirname(input), 'judged.json'), `${JSON.stringify(judged, null, 2)}\n`);
+  // Every row is checked before the first (paid) judge call.
+  const plan = await planJudging(rows, suites, input);
+  const judged = await withPrivateDir(async (priv) => {
+    const out: Judged[] = [];
+    for (const { row, record, c, rubric, max } of plan) {
+      if (record.isError) {
+        out.push({ ...row, max, score: 0, why: 'the run failed: no answer to judge' });
+        continue;
+      }
+      step(`judging ${key(row)} (${out.length + 1})`);
+      const reply = await judge(rubric, c.question, record.answer, priv, p.values['--model']);
+      out.push({ ...row, max, ...parseVerdict(reply, max) });
+    }
+    return out;
+  });
+  // Into this checkout's own report dir: the input's directory may be another
+  // checkout's, where a planted `judged.json` link would redirect the write.
+  const report = join(outDir(), 'judged.json');
+  await Bun.write(report, `${JSON.stringify(judged, null, 2)}\n`);
   const summary = summarize(
     judged.map((j) => ({ arm: j.arm, case: key(j), score: j.score, max: j.max })),
     allCases,
@@ -212,44 +239,60 @@ export async function judgeMain(
   );
   if (summary.some((s) => !s.complete))
     warn('an arm skipped cases: its mean is not comparable with a complete arm');
-  ok(`verdicts in ${join(dirname(input), 'judged.json')}`);
+  ok(`verdicts of ${input} in ${report}`);
   return 0;
 }
 
 type Judged = EvalRow & { score: number; max: number; why: string };
 
-async function judgeRows(
+interface Planned {
+  row: EvalRow;
+  record: RunRecord;
+  c: EvalCase;
+  rubric: string;
+  max: number;
+}
+
+/** Each recorded row with its case and current rubric; throws on the first that cannot be graded. */
+async function planJudging(
   rows: EvalRow[],
   suites: Awaited<ReturnType<typeof loadSuites>>['suites'],
   input: string,
+): Promise<Planned[]> {
+  const rubrics = new Map<string, string>();
+  const plan: Planned[] = [];
+  for (const row of rows) {
+    const { record } = row;
+    if (!record) continue; // a skipped arm: no row, so the summary marks it incomplete
+    const where = `${row.suite}/${row.case}`;
+    const c = suites.find((s) => s.name === row.suite)?.cases.find((x) => x.id === row.case);
+    if (!c) throw new QaError(`${input}: ${where} is in no current suite`);
+    let rubric = rubrics.get(c.rubric);
+    if (rubric === undefined) {
+      rubric = await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text();
+      rubrics.set(c.rubric, rubric);
+    }
+    const stale = staleGrading(row, c, rubric);
+    if (stale) throw new QaError(`${input}: ${where} cannot be graded: ${stale}`);
+    plan.push({ row, record, c, rubric, max: maxScore(rubric) });
+  }
+  return plan;
+}
+
+/** The blind `claude -p` judge, run from the private directory. */
+async function claudeJudge(
+  rubric: string,
+  question: string,
+  answer: string,
   priv: { dir: string; mcp: string },
   model: string | undefined,
-): Promise<Judged[]> {
-  const key = (r: EvalRow) => `${r.suite}/${r.case}`;
-  const judged: Judged[] = [];
-  for (const r of rows) {
-    if (!r.record) continue; // a skipped arm: no row, so the summary marks it incomplete
-    const c = suites.find((s) => s.name === r.suite)?.cases.find((x) => x.id === r.case);
-    if (!c) throw new QaError(`${input}: ${key(r)} is in no current suite`);
-    const rubric = await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text();
-    const stale = staleGrading(r, c, rubric);
-    if (stale) throw new QaError(`${input}: ${key(r)} cannot be graded: ${stale}`);
-    const max = maxScore(rubric);
-    if (r.record.isError) {
-      judged.push({ ...r, max, score: 0, why: 'the run failed: no answer to judge' });
-      continue;
-    }
-    step(`judging ${key(r)} (${judged.length + 1})`);
-    const argv = judgeArgv(judgeInstructions(rubric), priv.mcp, model);
-    const t = await timed(argv, {
-      cwd: priv.dir,
-      scratch: priv.dir,
-      stdin: judgeUserMessage(c.question, r.record.answer),
-      timeoutMs: 300_000,
-    });
-    if (t.code !== 0) throw new QaError(`claude -p exited ${t.code}: ${t.stderr.slice(0, 300)}`);
-    const reply = (JSON.parse(t.stdout) as { result?: string }).result ?? '';
-    judged.push({ ...r, max, ...parseVerdict(reply, max) });
-  }
-  return judged;
+): Promise<string> {
+  const t = await timed(judgeArgv(judgeInstructions(rubric), priv.mcp, model), {
+    cwd: priv.dir,
+    scratch: priv.dir,
+    stdin: judgeUserMessage(question, answer),
+    timeoutMs: 300_000,
+  });
+  if (t.code !== 0) throw new QaError(`claude -p exited ${t.code}: ${t.stderr.slice(0, 300)}`);
+  return (JSON.parse(t.stdout) as { result?: string }).result ?? '';
 }

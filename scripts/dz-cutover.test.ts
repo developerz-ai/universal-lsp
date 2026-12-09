@@ -47,15 +47,20 @@ function live(path: string, src: string): string {
   return path.endsWith('.cpp') ? withoutIfZero(uncommented) : uncommented;
 }
 
-/** C++ with every `#if 0 ... #endif` block dropped (nested conditionals counted). */
+/**
+ * C++ with every `#if 0` arm dropped (nested conditionals counted). Its
+ * `#else`/`#elif` arm is kept: that is the one that compiles, or may.
+ */
 function withoutIfZero(src: string): string {
   const out: string[] = [];
-  let depth = 0; // > 0 while inside an `#if 0`
+  let depth = 0; // > 0 while inside an `#if 0` arm
   for (const line of src.split('\n')) {
-    const directive = /^\s*#\s*(if|ifdef|ifndef|endif)\b(.*)$/.exec(line);
+    const directive = /^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$/.exec(line);
     if (depth > 0) {
-      if (directive?.[1]?.startsWith('if')) depth++;
-      else if (directive?.[1] === 'endif') depth--;
+      const kind = directive?.[1];
+      if (kind === 'if' || kind === 'ifdef' || kind === 'ifndef') depth++;
+      else if (kind === 'endif') depth--;
+      else if (depth === 1 && (kind === 'else' || kind === 'elif')) depth = 0;
       continue;
     }
     if (directive?.[1] === 'if' && /^\s*0\s*$/.test(directive[2] ?? '')) {
@@ -129,6 +134,11 @@ describe('reference checks', () => {
       refProblem('a.cpp', 'S.T', '#if 0\n#ifdef X\n#endif\nTEST(S, T) {}\n#endif\n'),
     ).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '#if 0\nold\n#endif\nTEST(S, T) {}\n')).toBeNull();
+    // The `#else` arm of an `#if 0` is the one that compiles; a nested one is not.
+    expect(refProblem('a.cpp', 'S.T', '#if 0\nold\n#else\nTEST(S, T) {}\n#endif\n')).toBeNull();
+    expect(
+      refProblem('a.cpp', 'S.T', '#if 0\n#if X\n#else\nTEST(S, T) {}\n#endif\n#endif\n'),
+    ).not.toBeNull();
     expect(refProblem('a.test.ts', 'passes~it', "// it('passes it', () => {});\n")).not.toBeNull();
     expect(refProblem('a.test.ts', 'passes~it', "  it('passes it', () => {});\n")).toBeNull();
     // A title only mentioned in a string elsewhere is not a test.

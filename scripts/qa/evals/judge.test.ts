@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
@@ -211,6 +211,74 @@ describe('the LLM judge', () => {
       }
     });
   }
+});
+
+describe('judgeMain against the checked-in suites', () => {
+  const suite = 'navigation-self';
+  const c = {
+    id: 'cli-exit-codes',
+    question:
+      'Where does the `ulsp` CLI map its verdicts to process exit codes, and which code means the index is unusable?',
+    rubric: 'rubrics/navigation.md',
+    exact: [],
+  };
+  const record = { answer: 'engine/src/cli/, code 3', isError: false };
+  async function row(arm: string, rubricText?: string) {
+    const text =
+      rubricText ?? (await Bun.file(`${import.meta.dir}/../../../evals/${c.rubric}`).text());
+    return { suite, case: c.id, arm, record, ...gradingInputs(c as never, text) };
+  }
+
+  // A rubric changed under the LAST row must stop the run before any judge call.
+  it('checks every row before the first judge call', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-plan-'));
+    try {
+      writeFileSync(
+        join(dir, 'evals.json'),
+        JSON.stringify([await row('ulsp'), await row('codegraph', 'an older rubric')]),
+      );
+      let calls = 0;
+      const judge = async () => {
+        calls++;
+        return '{"score": 3, "why": "ok"}';
+      };
+      await expect(
+        judgeMain(
+          [join(dir, 'evals.json')],
+          async () => true,
+          judge,
+          () => dir,
+        ),
+      ).rejects.toThrow(/rubric changed/);
+      expect(calls).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // The input may sit in another checkout: a `judged.json` beside it is never written.
+  it('writes the verdicts to its own report dir, never beside the input', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-out-'));
+    try {
+      const input = join(dir, 'in');
+      const out = join(dir, 'out');
+      mkdirSync(input);
+      mkdirSync(out);
+      writeFileSync(join(input, 'evals.json'), JSON.stringify([await row('ulsp')]));
+      const judge = async () => '{"score": 3, "why": "ok"}';
+      await judgeMain(
+        [join(input, 'evals.json')],
+        async () => true,
+        judge,
+        () => out,
+      );
+      expect(existsSync(join(input, 'judged.json'))).toBe(false);
+      const judged = JSON.parse(readFileSync(join(out, 'judged.json'), 'utf8'));
+      expect(judged[0].score).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('the checked-in rubrics', () => {

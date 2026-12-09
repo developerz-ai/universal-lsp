@@ -7,13 +7,23 @@ export interface RunResult {
   stderr: string;
 }
 
-/** Run a command, capture output, never throw. `env` replaces the inherited environment. */
+/**
+ * Run a command, capture output, never throw. `env` replaces the inherited
+ * environment; `stdin` is written to the command's standard input.
+ */
 export async function run(
   argv: string[],
   cwd?: string,
   env?: Record<string, string | undefined>,
+  stdin?: string,
 ): Promise<RunResult> {
-  const proc = Bun.spawn(argv, { cwd, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn(argv, {
+    cwd,
+    env,
+    stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
   const [stdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),

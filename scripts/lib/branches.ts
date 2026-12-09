@@ -12,6 +12,8 @@
  * both stay. An upstream that is gone with no merge to prove it is reported
  * with the command to run, never deleted.
  */
+import { resolve } from 'node:path';
+
 import { run } from './cmd.ts';
 import { MAIN_REF, type MergedPr, mainCommit, mergedPrOf } from './worktrees.ts';
 
@@ -191,26 +193,53 @@ export async function deleteBranchAt(
 /**
  * Deleting a branch deletes its reflog, and commits only that reflog still
  * reaches (work reset away after the merge) become garbage. Each such commit
- * gets `refs/recovered/<name>/<short sha>` first. Returns the refs written.
+ * gets `refs/recovered/<name>/<short sha>` first. Both sides of every entry
+ * count: once the entry that moved to a commit expires, the later entry that
+ * moved away from it is the only one naming it. Three git processes however
+ * long the reflog. Returns the refs written.
  */
 async function keepReflogOnly(repoRoot: string, name: string): Promise<string[]> {
   const ref = `refs/heads/${name}`;
-  const log = await run(['git', 'reflog', 'show', '--format=%H', ref], repoRoot);
-  if (log.code !== 0) return [];
-  const kept: string[] = [];
-  for (const sha of [...new Set(log.stdout.split('\n').filter(Boolean))]) {
-    // Reachable from any other ref (this branch excluded) means nothing to keep.
-    const orphan = await run(
-      ['git', 'rev-list', '--max-count=1', sha, '--not', `--exclude=${ref}`, '--all'],
-      repoRoot,
-    );
-    if (orphan.code !== 0 || orphan.stdout.trim() === '') continue;
-    const keep = `refs/recovered/${name}/${sha.slice(0, 12)}`;
-    const res = await run(['git', 'update-ref', keep, sha], repoRoot);
-    if (res.code !== 0) throw new BranchError(`keeping ${sha} as ${keep}: ${res.stderr.trim()}`);
-    kept.push(keep);
-  }
-  return kept;
+  const path = await run(['git', 'rev-parse', '--git-path', `logs/${ref}`], repoRoot);
+  if (path.code !== 0)
+    throw new BranchError(`locating the reflog of ${ref}: ${path.stderr.trim()}`);
+  const file = Bun.file(resolve(repoRoot, path.stdout.trim()));
+  if (!(await file.exists())) return [];
+  const named = new Set<string>();
+  for (const line of (await file.text()).split('\n'))
+    for (const sha of line.split(' ', 2))
+      if (/^[0-9a-f]{40,64}$/.test(sha) && !/^0+$/.test(sha)) named.add(sha);
+  if (!named.size) return [];
+  // Commits gc already took cannot be kept, and would make rev-list fail.
+  const probe = await run(
+    ['git', 'cat-file', '--batch-check=%(objectname) %(objecttype)'],
+    repoRoot,
+    undefined,
+    `${[...named].join('\n')}\n`,
+  );
+  if (probe.code !== 0)
+    throw new BranchError(`probing the reflog of ${ref}: ${probe.stderr.trim()}`);
+  const present = probe.stdout
+    .split('\n')
+    .map((l) => l.split(' '))
+    .filter(([, type]) => type === 'commit')
+    .map(([sha]) => sha as string);
+  if (!present.length) return [];
+  // Reachable from any other ref (this branch excluded) means nothing to keep.
+  const orphans = await run(
+    ['git', 'rev-list', ...present, '--not', `--exclude=${ref}`, '--all'],
+    repoRoot,
+  );
+  if (orphans.code !== 0)
+    throw new BranchError(`walking the reflog of ${ref}: ${orphans.stderr.trim()}`);
+  const unreached = new Set(orphans.stdout.split('\n').filter(Boolean));
+  const keep = present.filter((sha) => unreached.has(sha));
+  if (!keep.length) return [];
+  const refs = keep.map((sha) => `refs/recovered/${name}/${sha.slice(0, 12)}`);
+  const tx = keep.map((sha, i) => `update ${refs[i]} ${sha}\n`).join('');
+  const res = await run(['git', 'update-ref', '--stdin'], repoRoot, undefined, tx);
+  if (res.code !== 0) throw new BranchError(`keeping ${keep.join(', ')}: ${res.stderr.trim()}`);
+  return refs;
 }
 
 export interface Pruned {

@@ -132,6 +132,29 @@ describe('deleteBranchAt', () => {
     }
   });
 
+  // An expired entry leaves the commit named only as the old side of a later
+  // reset entry: `%H` (the new side) misses it, so both sides are read.
+  it('keeps a commit only the old side of a reflog entry names', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('checkout', '--quiet', '-b', 'topic');
+      const merged = await git('rev-parse', 'HEAD');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'later local work');
+      const later = await git('rev-parse', 'HEAD');
+      await git('reset', '--quiet', '--hard', merged);
+      await git('checkout', '--quiet', 'main');
+      const log = await git('rev-parse', '--git-path', 'logs/refs/heads/topic');
+      const lines = (await Bun.file(join(root, log)).text()).trimEnd().split('\n');
+      await Bun.write(join(root, log), `${lines.at(-1)}\n`); // only the reset entry survives
+      const res = await deleteBranchAt(root, 'topic', merged);
+      expect(res.deleted).toBe(true);
+      const kept = await git('for-each-ref', '--format=%(objectname)', 'refs/recovered/topic/');
+      expect(kept.split('\n')).toContain(later);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('never deletes a branch an in-progress rebase is rewriting', async () => {
     const { root, git } = await repo();
     try {

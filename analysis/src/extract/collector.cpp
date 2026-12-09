@@ -1,11 +1,11 @@
 #include "collector.hpp"
 
 #include "def_attributes.hpp"
+#include "interner.hpp"
 #include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -65,34 +65,6 @@ RefContext class_ref_context(TSNode node) {
     }
     return RefContext::type;
 }
-
-struct ViewHash {
-    using is_transparent = void;
-
-    std::size_t operator()(std::string_view s) const noexcept {
-        return std::hash<std::string_view>{}(s);
-    }
-};
-
-class Interner {
-public:
-    Interner(std::string& out, std::pmr::memory_resource* scratch) : out_(out), map_(scratch) {}
-
-    StrRef operator()(std::string_view s) {
-        if (const auto it = map_.find(s); it != map_.end()) {
-            return it->second;
-        }
-        const StrRef ref{static_cast<std::uint32_t>(out_.size()),
-                         static_cast<std::uint32_t>(s.size())};
-        out_.append(s);
-        map_.emplace(std::pmr::string(s, map_.get_allocator()), ref);
-        return ref;
-    }
-
-private:
-    std::string& out_;
-    std::pmr::unordered_map<std::pmr::string, StrRef, ViewHash, std::equal_to<>> map_;
-};
 
 bool is_self(std::string_view receiver) {
     return receiver == "self" || receiver == "this" || receiver == "$this" || receiver == "@";

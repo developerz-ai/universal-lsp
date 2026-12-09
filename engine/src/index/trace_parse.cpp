@@ -47,10 +47,10 @@ std::string percent_decoded(std::string_view text) {
     return out;
 }
 
-std::optional<std::uint32_t> number(std::string_view text) {
+std::optional<std::uint32_t> number(std::string_view text, bool allow_zero = false) {
     std::uint32_t n = 0;
     const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), n);
-    if (ec != std::errc{} || end != text.data() + text.size() || n == 0) {
+    if (ec != std::errc{} || end != text.data() + text.size() || (!allow_zero && n == 0)) {
         return std::nullopt;
     }
     return n;
@@ -103,9 +103,20 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     if (line.starts_with("--> ")) {
         line.remove_prefix(4);
     }
-    constexpr std::string_view panic = "' panicked at ";
-    const auto panic_start =
-        line.starts_with("thread '") ? line.find(panic, 8) : std::string_view::npos;
+    constexpr std::string_view panic = " panicked at ";
+    auto panic_start = std::string_view::npos;
+    if (line.starts_with("thread '")) {
+        const auto plain = line.find("' panicked at ", 8);
+        if (plain != std::string_view::npos) {
+            panic_start = plain + 1;
+        } else if (const auto id = line.find("' (", 8); id != std::string_view::npos) {
+            const auto digits = line.find_first_not_of("0123456789", id + 3);
+            if (digits != id + 3 && digits != std::string_view::npos &&
+                line.substr(digits).starts_with(") panicked at ")) {
+                panic_start = digits + 1;
+            }
+        }
+    }
     const bool rust = line.starts_with("at ") || panic_start != std::string_view::npos;
     if (rust) {
         line.remove_prefix(panic_start == std::string_view::npos ? 3 : panic_start + panic.size());
@@ -147,6 +158,35 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
         return std::nullopt; // a diagnostic wrapper, not part of the path
     }
     return TraceFrame{std::string(path), line_number, 0, column};
+}
+
+// Plain symbols end at the first space. Demangled signatures can contain
+// multiword names and nested parameter lists.
+std::string_view after_asan_symbol(std::string_view frame) {
+    const auto space = frame.find(' ');
+    const bool named_operator = frame.substr(0, space) == "operator";
+    const auto scope = frame.find("::");
+    std::size_t depth = 0;
+    for (std::size_t i = 0; i < frame.size(); ++i) {
+        const auto c = frame[i];
+        if (depth == 0 && (c == '/' || c == '\\')) {
+            break;
+        }
+        if (c == '(' && (depth != 0 || i < space || named_operator || scope < i)) {
+            ++depth;
+        } else if (c == ')' && depth != 0 && --depth == 0 && frame.substr(i + 1).starts_with(' ')) {
+            auto rest = frame.substr(i + 2);
+            for (auto end = rest.find(' '); end != std::string_view::npos; end = rest.find(' ')) {
+                const auto word = rest.substr(0, end);
+                if (word != "const" && word != "volatile" && word != "&" && word != "&&") {
+                    break;
+                }
+                rest.remove_prefix(end + 1);
+            }
+            return rest;
+        }
+    }
+    return space == std::string_view::npos ? std::string_view{} : frame.substr(space + 1);
 }
 
 /// An ASan stack frame starts with its frame number and instruction address.
@@ -203,10 +243,7 @@ std::optional<TraceFrame> asan_frame(std::string_view line) {
     }
     const auto address_end = line.find(' ', space + 1);
     if (address_end != missing && line.substr(address_end).starts_with(" in ")) {
-        const auto symbol_end = line.find(' ', address_end + 4);
-        if (symbol_end != missing) {
-            return location_frame(line.substr(symbol_end + 1));
-        }
+        return location_frame(after_asan_symbol(line.substr(address_end + 4)));
     }
     return std::nullopt;
 }
@@ -230,10 +267,11 @@ std::optional<TraceFrame> file_url_frame(std::string_view token, std::string_vie
     if (colon == std::string_view::npos) {
         return std::nullopt;
     }
-    auto line_number = number(token.substr(colon + 1)).value_or(0);
-    if (line_number == 0) {
+    const auto last = number(token.substr(colon + 1), /*allow_zero=*/true);
+    if (!last) {
         return std::nullopt;
     }
+    auto line_number = *last;
     std::uint32_t column = 0;
     const auto prefix = token.substr(0, colon);
     const auto previous = prefix.rfind(':');
@@ -247,7 +285,7 @@ std::optional<TraceFrame> file_url_frame(std::string_view token, std::string_vie
     }
     auto path = token.substr(0, colon);
     path = path.substr(0, path.find_first_of("?#"));
-    if (!has_extension(path)) {
+    if (line_number == 0 || !has_extension(path)) {
         return std::nullopt;
     }
     std::string decoded = percent_decoded(path);

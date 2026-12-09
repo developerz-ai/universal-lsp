@@ -127,6 +127,29 @@ TEST(EngineTraceParse, PanicAndRelativeAsanLocationsPreservePaths) {
     EXPECT_EQ(parsed[2].column, 6U);
 }
 
+TEST(EngineTraceParse, RustPanicWithThreadIdKeepsTheWholePath) {
+    EXPECT_EQ(frames("thread 'main' (1234) panicked at my repo/src/lib.rs:7:5:\n"),
+              std::vector<std::string>{"my repo/src/lib.rs:7@1"});
+}
+
+TEST(EngineTraceParse, RelativeAsanLocationsFollowTheDemangledSignature) {
+    EXPECT_EQ(
+        frames("#0 0x123 in Foo::run(unsigned int) src/app.cc:7:4\n"
+               "#1 0x123 in operator new(unsigned long) src/app.cc:8:5\n"
+               "#2 0x123 in Foo::operator()(int (*)(unsigned int)) const my repo/src/app.cc:9:6\n"),
+        (std::vector<std::string>{"src/app.cc:7@1", "src/app.cc:8@2", "my repo/src/app.cc:9@3"}));
+}
+
+TEST(EngineTraceParse, FileUrlAcceptsZeroColumnWithoutAcceptingZeroLine) {
+    const auto parsed = parse_trace("  at file:///repo/main.js:5:0\n"
+                                    "  at file:///repo/main.js:0\n");
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].path, "/repo/main.js");
+    EXPECT_EQ(parsed[0].line, 5U);
+    EXPECT_EQ(parsed[0].column, 0U);
+    EXPECT_TRUE(parsed[0].v8_column);
+}
+
 TEST(EngineTraceParse, FileUrlUsesTrailingLineAndColumnAfterQueryFields) {
     const auto parsed = parse_trace("  at file:///repo/main.js?version=1:2:3:17:19\n");
     ASSERT_EQ(parsed.size(), 1U);

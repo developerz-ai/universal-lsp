@@ -17,6 +17,7 @@
 #include "store.hpp"
 
 #include <algorithm>
+#include <cassert>
 #include <cstdint>
 #include <memory>
 #include <mutex>
@@ -61,6 +62,26 @@ public:
         IdRanges out;
         out.ranges_.reserve(count);
         split(used, [&out](uint64_t first, uint64_t end) { out.ranges_.emplace_back(first, end); });
+        return out;
+    }
+
+    // Remove a validated consecutive run without rescanning its individual IDs.
+    [[nodiscard]] IdRanges without_run(uint64_t first, uint64_t last) const {
+        const auto after = std::upper_bound(ranges_.begin(), ranges_.end(), first,
+                                            [](uint64_t v, const auto& r) { return v < r.first; });
+        assert(after != ranges_.begin());
+        const auto range = std::prev(after);
+        const auto end = last + 1;
+        assert(first <= last && last < range->second);
+        IdRanges out;
+        out.ranges_.reserve((ranges_.size() - 1) + static_cast<size_t>(range->first < first) +
+                            static_cast<size_t>(end < range->second));
+        out.ranges_.insert(out.ranges_.end(), ranges_.begin(), range);
+        if (range->first < first)
+            out.ranges_.emplace_back(range->first, first);
+        if (end < range->second)
+            out.ranges_.emplace_back(end, range->second);
+        out.ranges_.insert(out.ranges_.end(), after, ranges_.end());
         return out;
     }
 

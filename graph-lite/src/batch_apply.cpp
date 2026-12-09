@@ -75,8 +75,8 @@ public:
 
     void apply_bulk() {
         // The consecutive build can move the IDs into its final segment.
-        std::optional<IdRanges> nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
-        std::optional<IdRanges> edges = remaining(coord_.reserved_edges, rows_.edge_ids);
+        auto nodes = remaining(coord_.reserved_nodes, rows_.node_ids, direct_.has_value());
+        auto edges = remaining(coord_.reserved_edges, rows_.edge_ids, direct_.has_value());
         BulkBuild built = store_.build_bulk(rows_, direct_ ? &*direct_ : nullptr);
         // Properties are rebuilt aside, on a copy: owners the batch removes
         // drop their cells (strings released), survivors move to their new
@@ -418,9 +418,12 @@ private:
     // a batch that adds nothing never copies the ranges. Batches usually add
     // ids in ascending order; only an unordered one pays for a sorted copy.
     static std::optional<IdRanges> remaining(const IdRanges& reserved,
-                                             const std::vector<graph_lite_id>& used) {
+                                             const std::vector<graph_lite_id>& used,
+                                             bool consecutive = false) {
         if (used.empty())
             return std::nullopt;
+        if (consecutive)
+            return reserved.without_run(used.front(), used.back());
         if (std::is_sorted(used.begin(), used.end()))
             return reserved.without(used);
         std::vector<graph_lite_id> sorted = used;

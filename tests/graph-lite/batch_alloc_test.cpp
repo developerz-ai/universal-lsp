@@ -161,6 +161,49 @@ TEST(GraphLiteBatchAlloc, ConsecutiveFreshRunsPreserveReservationsOnRefusal) {
         true);
 }
 
+TEST(GraphLiteBatchAlloc, ConsecutiveApplyKeepsBothSidesOfTheReservation) {
+    auto graph = make_graph();
+    graph_lite_id first = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(graph.get(), 5, &first), GRAPH_LITE_OK);
+    ASSERT_EQ(first, 1U);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(graph.get(), 3, &first), GRAPH_LITE_OK);
+    ASSERT_EQ(first, 1U);
+    graph_lite_batch* raw = nullptr;
+    ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+    const BatchPtr crossing(raw);
+    ASSERT_EQ(graph_lite_batch_add_node(crossing.get(), 4, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_node(crossing.get(), 5, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_edge(crossing.get(), 2, 4, 5, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_node(crossing.get(), 6, 0), GRAPH_LITE_OK);
+    uint64_t error = 99;
+    EXPECT_EQ(graph_lite_batch_apply(graph.get(), crossing.get(), &error),
+              GRAPH_LITE_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(error, 3U);
+    EXPECT_EQ(graph_lite_node_count(graph.get()), 0U);
+    EXPECT_EQ(graph_lite_edge_count(graph.get()), 0U);
+
+    ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+    const BatchPtr middle(raw);
+    ASSERT_EQ(graph_lite_batch_add_node(middle.get(), 2, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_node(middle.get(), 3, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_edge(middle.get(), 2, 2, 3, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(graph.get(), middle.get(), nullptr), GRAPH_LITE_OK);
+    error = 99;
+    EXPECT_EQ(graph_lite_batch_apply(graph.get(), middle.get(), &error),
+              GRAPH_LITE_ERR_INVALID_ARGUMENT);
+    EXPECT_EQ(error, 0U);
+
+    ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+    const BatchPtr sides(raw);
+    for (const auto id : {1U, 4U, 5U})
+        ASSERT_EQ(graph_lite_batch_add_node(sides.get(), id, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_edge(sides.get(), 1, 1, 2, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_edge(sides.get(), 3, 4, 5, 0), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_apply(graph.get(), sides.get(), nullptr), GRAPH_LITE_OK);
+    EXPECT_EQ(graph_lite_node_count(graph.get()), 5U);
+    EXPECT_EQ(graph_lite_edge_count(graph.get()), 3U);
+}
+
 // A refused compaction leaves the graph as it was; a refused install at the
 // next write discards the compaction and still runs the write.
 TEST(GraphLiteBatchAlloc, CompactAndInstallSurviveRefusal) {

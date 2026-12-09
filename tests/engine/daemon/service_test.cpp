@@ -13,16 +13,47 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 namespace {
 
 using namespace ulsp;
 namespace fs = std::filesystem;
+
+// sockaddr_un::sun_path is 108 bytes on Linux: never derive a socket path from
+// TMPDIR or the test name. This one lives directly under /tmp and is removed
+// on scope exit, whether the test passes or fails.
+class NotifySocketDir {
+public:
+    NotifySocketDir() {
+        std::string pattern = "/tmp/ulsp-notify-XXXXXX";
+        char* dir = ::mkdtemp(pattern.data());
+        if (dir == nullptr) {
+            throw std::system_error(errno, std::generic_category(), "mkdtemp " + pattern);
+        }
+        path_ = fs::path(dir);
+    }
+
+    ~NotifySocketDir() {
+        std::error_code ec;
+        fs::remove_all(path_, ec);
+    }
+
+    NotifySocketDir(const NotifySocketDir&) = delete;
+    NotifySocketDir& operator=(const NotifySocketDir&) = delete;
+
+    fs::path path() const { return path_; }
+
+private:
+    fs::path path_;
+};
 
 std::string slurp(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -185,8 +216,29 @@ TEST(EngineDaemonActivation, NotifySocketIsAnAbsolutePathOrAnAbstractName) {
 }
 
 TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
-    const test::TempDir dir;
+    const NotifySocketDir temp_root;
+    const fs::path long_tmp = temp_root.path() / std::string(sizeof(sockaddr_un{}.sun_path), 'x');
+    ASSERT_TRUE(fs::create_directory(long_tmp));
+    ASSERT_GT(long_tmp.string().size(), sizeof(sockaddr_un{}.sun_path));
+
+    struct RestoreTmpdir {
+        std::optional<std::string> original;
+
+        ~RestoreTmpdir() {
+            if (original) {
+                ::setenv("TMPDIR", original->c_str(), 1);
+            } else {
+                ::unsetenv("TMPDIR");
+            }
+        }
+    };
+
+    const char* original = ::getenv("TMPDIR");
+    const RestoreTmpdir restore{original ? std::optional<std::string>(original) : std::nullopt};
+    ASSERT_EQ(::setenv("TMPDIR", long_tmp.c_str(), 1), 0);
+    const NotifySocketDir dir;
     const fs::path path = dir.path() / "notify";
+    ASSERT_LT(path.string().size(), sizeof(sockaddr_un{}.sun_path));
     const int receiver = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
@@ -198,6 +250,8 @@ TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
     std::array<char, 64> got{};
     const ssize_t n = ::recv(receiver, got.data(), got.size(), MSG_DONTWAIT);
     EXPECT_EQ(std::string(got.data(), n > 0 ? static_cast<std::size_t>(n) : 0), "READY=1");
+    EXPECT_EQ(::recv(receiver, got.data(), got.size(), MSG_DONTWAIT), -1) << "exactly one";
+    EXPECT_EQ(errno, EAGAIN);
 
     ASSERT_EQ(::unsetenv("NOTIFY_SOCKET"), 0);
     EXPECT_TRUE(daemon::notify_service("READY=1")) << "no manager: nothing to tell";

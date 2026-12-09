@@ -64,16 +64,15 @@ class LspCrossFamilyFallback : public LspNavigation {
 protected:
     void SetUp() override {
         spit(repo() / "pkg/cross_family.py", "family_collision = 1\n");
-        spit(repo() / "pkg/routing.py", "def source():\n    return family_collision\n");
-        spit(repo() / "config/questions.yml", "family_collision: yaml\n");
-        spit(repo() / "pyproject.toml", "family_collision = 'toml'\n");
+        spit(repo() / "pkg/cross_family_source.py", "def source():\n    return family_collision\n");
+        copy_tree(fs::path(ULSP_POLYGLOT_FIXTURE).parent_path() / "python-navigation", repo());
         LspNavigation::SetUp();
     }
 };
 
 TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
-    const auto routing = uri("pkg/routing.py");
-    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    const auto routing = uri("pkg/cross_family_source.py");
+    open(routing, slurp(repo() / "pkg/cross_family_source.py"), "python");
     const Reply r = request("textDocument/definition", at(routing, 1, 14));
     ASSERT_EQ(r.error(), 0) << r.message();
     EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/cross_family.py", 0, 0}})) << dump(r);
@@ -451,7 +450,7 @@ TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
     EXPECT_EQ(status.result().require("documents").elements().size(), 1U);
 }
 
-TEST_F(LspNavigation, PythonDefinitionIgnoresSameNameInOtherLanguages) {
+TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameInOtherLanguages) {
     const auto routing = uri("pkg/routing.py");
     open(routing, slurp(repo() / "pkg/routing.py"), "python");
     // `tags` at line 13, column 23. YAML, a Markdown heading and TOML all
@@ -461,7 +460,7 @@ TEST_F(LspNavigation, PythonDefinitionIgnoresSameNameInOtherLanguages) {
     EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 3, 0}})) << dump(r);
 }
 
-TEST_F(LspNavigation, PythonDefinitionIgnoresSameNameFromYamlAndMarkdown) {
+TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameFromYamlAndMarkdown) {
     const auto routing = uri("pkg/routing.py");
     open(routing, slurp(repo() / "pkg/routing.py"), "python");
     // `API_TOKEN` is a Python constant, a YAML env key and a Markdown heading.
@@ -472,7 +471,7 @@ TEST_F(LspNavigation, PythonDefinitionIgnoresSameNameFromYamlAndMarkdown) {
     EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 4, 0}})) << dump(r);
 }
 
-TEST_F(LspNavigation, UnresolvedPythonReferenceDoesNotFallBackToOtherLanguages) {
+TEST_F(LspCrossFamilyFallback, UnresolvedPythonReferenceDoesNotFallBackToOtherLanguages) {
     const auto routing = uri("pkg/routing.py");
     open(routing, slurp(repo() / "pkg/routing.py"), "python");
     // `missing_symbol` has no Python definition, but a Markdown heading of

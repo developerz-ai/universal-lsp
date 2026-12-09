@@ -1,5 +1,5 @@
 status: ok
-summary: 10 communities, 1 import cycles, 0 layer violations
+summary: 6 communities, 1 import cycles, 0 layer violations
 index: epoch 1 · pending 0 files
 
 ## communities
@@ -7,26 +7,21 @@ index: epoch 1 · pending 0 files
 - 2 files, 4 internal / 2 external edges: src/log.ts, src/main.ts
 - 2 files, 3 internal / 2 external edges: src/config.ts, test/config.test.ts
 - 1 files, 0 internal / 0 external edges: README.md
-- 1 files, 0 internal / 0 external edges: config/questions.yml
-- 1 files, 0 internal / 0 external edges: docs/guide.md
 - 1 files, 0 internal / 0 external edges: go/main.go
 - 1 files, 0 internal / 0 external edges: pkg/__init__.py
-- 1 files, 0 internal / 0 external edges: pkg/routing.py
-- 1 files, 0 internal / 0 external edges: pyproject.toml
 
 ## hubs (fan-in)
 - function serve (pkg/service.py:4) #8491ac — 2
 - function parseConfig (src/config.ts:2) #ca17fc — 2
 - interface Config (src/config.ts:10) #6439e3 — 2
 - function greet (go/main.go:3) #96a723 — 1
-- constant tags (pkg/routing.py:4) #d475e1 — 1
-- function route (pkg/routing.py:8) #0a8e64 — 1
-- variable route.selection (pkg/routing.py:8) #d6ab9e — 1
 - class Store (pkg/store.py:1) #c23a49 — 1
 - method Store.get (pkg/store.py:2) #d4ad72 — 1
 - variable Store.get.key (pkg/store.py:2) #514f2f — 1
 - function open_store (pkg/store.py:6) #698d88 — 1
 - function defaults (src/config.ts:6) #4db975 — 1
+- function log (src/log.ts:3) #c014ab — 1
+- function main (src/main.ts:4) #3fd5ab — 1
 
 ## import cycles (1)
 - src/log.ts ↔ src/main.ts

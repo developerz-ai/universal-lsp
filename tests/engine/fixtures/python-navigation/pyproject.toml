@@ -1,3 +1,4 @@
 [project]
 name = "polyglot"
 tags = ["toml"]
+family_collision = 'toml'

@@ -389,7 +389,11 @@ protected:
         }
         spit(repo() / "jvm/sampletypes/Widget.kt", "package sampletypes\nclass Widget\n");
         spit(repo() / "jvm/Imported.java", "import sampletypes.Widget;\nclass Imported { void "
-                                           "use(Widget value) { value.toString(); } }\n");
+                                           "use(Widget value) { value.toString(); } }\n"
+                                           "class Other { static class Widget {} }\n");
+        spit(repo() / "jvm/Member.java", "import sampletypes.Widget;\n"
+                                         "class Member { static class Widget {}\n"
+                                         "void use(Widget value) { value.toString(); } }\n");
         LspNavigation::SetUp();
     }
 };
@@ -427,6 +431,13 @@ TEST_F(LspTypeTargets, ExplicitJvmImportWinsBeforeTheCap) {
     open(source, slurp(repo() / "jvm/Imported.java"), "java");
     EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 43))),
               (std::vector<Loc>{{"jvm/sampletypes/Widget.kt", 1, 6}}));
+}
+
+TEST_F(LspTypeTargets, AVisibleJvmMemberTypeShadowsTheImport) {
+    const auto source = uri("jvm/Member.java");
+    open(source, slurp(repo() / "jvm/Member.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 2, 26))),
+              (std::vector<Loc>{{"jvm/Member.java", 1, 28}}));
 }
 
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {

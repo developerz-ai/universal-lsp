@@ -174,13 +174,34 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         return context.out().null(); // the type is not known: unknown, never a guess
     }
     std::vector<Symbol> symbols;
+    const bool jvm_short_type = jvm(facts.language) && type == path;
+    std::uint32_t nearest_scope = kNone;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         const DefKind kind = facts.defs.kind[d];
-        if (facts.str(facts.defs.name[d]) == type &&
-            (type == path || facts.str(facts.defs.qualified_name[d]) == path) &&
-            (kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type)) {
-            symbols.push_back({nullptr, nullptr, kNoRow, view, d, true, std::string(type)});
+        if (facts.str(facts.defs.name[d]) != type ||
+            (type != path && facts.str(facts.defs.qualified_name[d]) != path) ||
+            (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
+            continue;
         }
+        if (jvm_short_type) {
+            // A member type in an enclosing scope can shadow an import. A
+            // member of an unrelated class in the same file cannot.
+            const auto scope = facts.defs.parent[d];
+            auto enclosing = cursor->enclosing;
+            std::uint32_t distance = 0;
+            while (enclosing != scope && enclosing != kNone) {
+                enclosing = facts.defs.parent[enclosing];
+                ++distance;
+            }
+            if (enclosing != scope || (imported && scope == kNone) || distance > nearest_scope) {
+                continue;
+            }
+            if (distance < nearest_scope) {
+                nearest_scope = distance;
+                symbols.clear();
+            }
+        }
+        symbols.push_back({nullptr, nullptr, kNoRow, view, d, true, std::string(type)});
     }
     Places places(service);
     if (symbols.empty() && ctx.snap) {

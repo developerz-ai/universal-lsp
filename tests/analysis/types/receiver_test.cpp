@@ -51,10 +51,11 @@ TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
     // pick(..).put (a local function's return), alias.put (an alias): each a
     // candidate set over Store/Cache/Repo before; s.get was a lexical
     // `heuristic` edge and is `resolved` now. Members of types from other
-    // files (chain.ts, and repo.find(..).get in app.ts) follow a member path:
+    // files (chain.ts, one function per case, and repo.find(..).get in app.ts)
+    // follow a member path:
     // Shelf.top() -> Store, Shelf.cache -> Cache, makeRepo().find() -> Store.
-    EXPECT_EQ(p.candidate_to_certain, 7U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 3U) << p.report();
+    EXPECT_EQ(p.candidate_to_certain, 9U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 4U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     EXPECT_GE(p.typed_receivers, 5U) << p.report();
 }
@@ -71,10 +72,21 @@ TEST(TypedReceivers, EveryTier3EdgeIsConfirmedBySCIP) {
         ADD_FAILURE() << "not in SCIP: " << w;
     }
     EXPECT_EQ(r.gained_confirmed, r.gained) << r.report();
-    EXPECT_GE(r.gained, 5U) << r.report();
+    EXPECT_GE(r.gained, 9U) << r.report();
     EXPECT_GE(r.tier3.precision(), r.tier2.precision()) << r.report();
     EXPECT_GE(r.tier3.precision(), 0.95) << r.report();
     EXPECT_GT(r.tier3.recall(), r.tier2.recall()) << r.report();
+}
+
+TEST(TypedReceivers, ScipTruthIsReadByTabsAndNeverScoresEmpty) {
+    const auto row = test::parse_truth("src/my app.ts\t3\t4\tsrc/a b.ts\t1\t2");
+    EXPECT_EQ(row.ref_path, "src/my app.ts");
+    EXPECT_EQ(row.def_path, "src/a b.ts");
+    EXPECT_EQ(row.def_col, 2U);
+    EXPECT_THROW((void)test::parse_truth("src/a.ts 3 4 src/b.ts 1 2"), ulsp::core::InvariantError);
+    const std::map<std::string, std::string> files{{"src/a.ts", "export function a() {}\n"}};
+    EXPECT_THROW((void)test::scip_measure(files, ""), ulsp::core::InvariantError)
+        << "no ground truth is unscored, never 100%";
 }
 
 TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
@@ -83,12 +95,13 @@ TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
     // definition of repo.ts, yet app.ts's edge must follow it.
     graph::CodeGraph g(test::kFixtureRoot);
     const std::string store = "export class Store {\n  get(): void {}\n}\n";
-    test::load(g, {{"src/a.ts", store},
-                   {"src/b.ts", store},
-                   {"src/repo.ts", "import { Store } from \"./a\";\n"
-                                   "export class Repo {\n  find(): Store { return new Store(); }\n}\n"},
-                   {"src/app.ts", "import { Repo } from \"./repo\";\n"
-                                  "export function main(repo: Repo) {\n  repo.find().get();\n}\n"}});
+    test::load(
+        g, {{"src/a.ts", store},
+            {"src/b.ts", store},
+            {"src/repo.ts", "import { Store } from \"./a\";\n"
+                            "export class Repo {\n  find(): Store { return new Store(); }\n}\n"},
+            {"src/app.ts", "import { Repo } from \"./repo\";\n"
+                           "export function main(repo: Repo) {\n  repo.find().get();\n}\n"}});
     const auto to_a = "src/app.ts:main -calls[resolved]-> src/a.ts:Store.get";
     const auto to_b = "src/app.ts:main -calls[resolved]-> src/b.ts:Store.get";
     ASSERT_NE(test::reference_edges(g).find(to_a), std::string::npos) << test::reference_edges(g);
@@ -97,7 +110,8 @@ TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
                "export class Repo {\n  find(): Store { return new Store(); }\n}\n");
     g.settle();
     const auto edges = test::reference_edges(g);
-    EXPECT_EQ(edges.find(to_a), std::string::npos) << "stale edge through the old import\n" << edges;
+    EXPECT_EQ(edges.find(to_a), std::string::npos) << "stale edge through the old import\n"
+                                                   << edges;
     EXPECT_NE(edges.find(to_b), std::string::npos) << edges;
 }
 

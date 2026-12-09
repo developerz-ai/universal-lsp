@@ -98,7 +98,7 @@ edges (enclosing definition → definition), with and without the Tier 3 columns
 
 | Corpus                                                      | Tier 2 precision   | Tier 3 precision   | Recall 2 → 3    | Edges Tier 3 added (SCIP-confirmed) |
 | ----------------------------------------------------------- | ------------------ | ------------------ | --------------- | ----------------------------------- |
-| `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (19/19)       | 100% (26/26)       | 51.4% → 70.3%   | 7 (7)                               |
+| `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (23/23)       | 100% (32/32)       | 52.3% → 72.7%   | 9 (9)                               |
 | nestjs/nest v10.4.15 (`d0fb875e`), 1,778 files              | 93.64% (3889/4153) | 93.83% (4047/4313) | 28.59% → 29.75% | 160 (158)                           |
 
 On nest, Tier 3 also turns 210 candidate edges and 20 unresolved references

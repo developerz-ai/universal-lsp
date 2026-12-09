@@ -369,9 +369,11 @@ Rules of thumb:
 - **Every binding form needs a row**, or a `declares` row that names its names
   with no type. A binding the rules miss would read as an outer variable of the
   same spelling — a confidently wrong type.
-- Only `operator` rows may share a node type (one row per result type), plus
-  one `annotation` row beside any other: Python's `identifier` is a name read
-  in an expression and a type in an annotation.
+- Only `operator` rows may share a node type (one row per result type),
+  `literal` rows too (`operators` lists the prefixes before the quote that
+  give that row's type: Python's `b'x'` is `bytes`; the row without them is
+  the default), plus one `annotation` row beside any other: Python's
+  `identifier` is a name read in an expression and a type in an annotation.
 - An annotation `form` says how to read a type node: `wrapper`, `primitive`,
   `named`, `generic`, `array`, `union`, `literal`. Type parameters are
   variables (a generic function is instantiated per call, a generic class's

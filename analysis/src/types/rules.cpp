@@ -23,14 +23,16 @@ Enum parse(const std::array<std::string_view, N>& names, const std::string& text
 }
 
 // One row per node type; `operator` rows may share one (each gives its
-// operators' type), and one `annotation` row may sit beside another (what the
-// node means inside a type annotation).
+// operators' type), `literal` rows too (each gives its prefixes' type), and
+// one `annotation` row may sit beside another (what the node means inside a
+// type annotation).
 void check(const TypeRules& rules, std::string_view origin) {
     for (std::size_t i = 0; i < rules.nodes.size(); ++i) {
         for (std::size_t k = 0; k < i; ++k) {
             const auto& a = rules.nodes[i];
             const auto& b = rules.nodes[k];
-            const bool operators = a.role == Role::operator_ && b.role == Role::operator_;
+            const bool operators = (a.role == Role::operator_ && b.role == Role::operator_) ||
+                                   (a.role == Role::literal && b.role == Role::literal);
             const bool annotation = (a.role == Role::annotation) != (b.role == Role::annotation);
             if (a.node == b.node && !operators && !annotation) {
                 throw core::ConfigError("types::builtin_type_rules",

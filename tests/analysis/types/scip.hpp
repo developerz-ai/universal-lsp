@@ -9,6 +9,7 @@
 
 #include "precision.hpp"
 
+#include <charconv>
 #include <set>
 #include <sstream>
 
@@ -58,21 +59,76 @@ struct ScipReport {
 
 using EdgeKey = std::pair<std::string, std::string>; // from, to as dump_edges spells them
 
+/// One truth line: `ref_path ref_line ref_col def_path def_line def_col`,
+/// tab-separated (a path may hold a space).
+struct TruthRow {
+    std::string ref_path;
+    std::uint32_t ref_line = 0;
+    std::uint32_t ref_col = 0;
+    std::string def_path;
+    std::uint32_t def_line = 0;
+    std::uint32_t def_col = 0;
+};
+
+inline TruthRow parse_truth(const std::string& line) {
+    std::vector<std::string> cells;
+    std::size_t at = 0;
+    for (auto tab = line.find('\t'); tab != std::string::npos; tab = line.find('\t', at)) {
+        cells.push_back(line.substr(at, tab - at));
+        at = tab + 1;
+    }
+    cells.push_back(line.substr(at));
+    auto number = [&](std::size_t i) {
+        const auto& c = cells[i];
+        std::uint32_t v = 0;
+        const auto [end, ec] = std::from_chars(c.data(), c.data() + c.size(), v);
+        if (ec != std::errc{} || end != c.data() + c.size()) {
+            throw core::InvariantError("test::parse_truth", "malformed truth line: " + line,
+                                       "regenerate it with scripts/fixtures/scip-truth.ts");
+        }
+        return v;
+    };
+    if (cells.size() != 6) {
+        throw core::InvariantError("test::parse_truth",
+                                   "a truth line has " + std::to_string(cells.size()) +
+                                       " tab-separated cells, not 6: " + line,
+                                   "regenerate it with scripts/fixtures/scip-truth.ts");
+    }
+    return {.ref_path = cells[0],
+            .ref_line = number(1),
+            .ref_col = number(2),
+            .def_path = cells[3],
+            .def_line = number(4),
+            .def_col = number(5)};
+}
+
 /// `truth`: scip-truth.ts output. Lines naming a definition the extractor
 /// has no def for (a module, a local) are not edges of the graph: skipped.
+/// A truth that yields no edge at all is an error, never a perfect score.
 inline std::set<EdgeKey> scip_edges(const std::map<std::string, std::string>& files,
                                     const std::string& truth) {
     struct Defs {
         extract::FileFacts facts;
+        /// (line << 32 | column) of a definition's name -> its key.
+        std::map<std::uint64_t, std::string> by_start;
     };
 
     std::map<std::string, Defs> by_path;
     for (const auto& [path, text] : files) {
         if (const auto* lang = detect(path, text);
             lang != nullptr && !resolve::Resolver::is_config(path)) {
-            by_path.emplace(path, Defs{extract(lang->id(), text)});
+            Defs d{.facts = extract(lang->id(), text), .by_start = {}};
+            const auto& defs = d.facts.defs;
+            for (std::uint32_t i = 0; i < defs.size(); ++i) {
+                d.by_start.emplace((std::uint64_t{defs.name_range[i].start_line} << 32U) |
+                                       defs.name_range[i].start_col,
+                                   path + ":" + std::string(d.facts.str(defs.qualified_name[i])));
+            }
+            by_path.emplace(path, std::move(d));
         }
     }
+    // The innermost definition containing a position: a linear scan of the
+    // file's definitions, which a test corpus keeps small.
     auto enclosing = [&](const std::string& path, std::uint32_t line, std::uint32_t col) {
         const auto it = by_path.find(path);
         if (it == by_path.end()) {
@@ -99,34 +155,27 @@ inline std::set<EdgeKey> scip_edges(const std::map<std::string, std::string>& fi
         if (it == by_path.end()) {
             return std::optional<std::string>{};
         }
-        const auto& d = it->second.facts.defs;
-        for (std::uint32_t i = 0; i < d.size(); ++i) {
-            if (d.name_range[i].start_line == line && d.name_range[i].start_col == col) {
-                return std::optional<std::string>(
-                    path + ":" + std::string(it->second.facts.str(d.qualified_name[i])));
-            }
-        }
-        return std::optional<std::string>{};
+        const auto found = it->second.by_start.find((std::uint64_t{line} << 32U) | col);
+        return found == it->second.by_start.end() ? std::optional<std::string>{}
+                                                  : std::optional<std::string>(found->second);
     };
     std::set<EdgeKey> out;
     std::istringstream in(truth);
     for (std::string line; std::getline(in, line);) {
-        std::istringstream row(line);
-        std::string ref_path;
-        std::string def_path;
-        std::uint32_t rl = 0;
-        std::uint32_t rc = 0;
-        std::uint32_t dl = 0;
-        std::uint32_t dc = 0;
-        if (!(row >> ref_path >> rl >> rc >> def_path >> dl >> dc)) {
-            throw core::InvariantError("test::scip_edges", "malformed truth line: " + line,
-                                       "regenerate it with scripts/fixtures/scip-truth.ts");
+        if (line.empty()) {
+            continue;
         }
-        const auto from = enclosing(ref_path, rl, rc);
-        const auto to = defined(def_path, dl, dc);
+        const auto row = parse_truth(line);
+        const auto from = enclosing(row.ref_path, row.ref_line, row.ref_col);
+        const auto to = defined(row.def_path, row.def_line, row.def_col);
         if (from && to && *from != *to) {
             out.emplace(*from, *to);
         }
+    }
+    if (out.empty()) {
+        throw core::InvariantError("test::scip_edges",
+                                   "the ground truth names no definition of these files",
+                                   "pass the scip-truth.ts output for this same checkout");
     }
     return out;
 }
@@ -158,7 +207,9 @@ inline ScipReport scip_measure(const std::map<std::string, std::string>& files,
     std::set<std::string> indexed;
     std::istringstream rows(truth);
     for (std::string line; std::getline(rows, line);) {
-        indexed.insert(line.substr(0, line.find('\t')));
+        if (!line.empty()) {
+            indexed.insert(parse_truth(line).ref_path);
+        }
     }
     auto certain = [&](bool typed) {
         std::set<EdgeKey> out;

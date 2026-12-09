@@ -121,6 +121,32 @@ TEST(TypesInterfaces, AGenericInterfaceSubstitutesItsArguments) {
     EXPECT_EQ(test::type_at(in, text, "v ="), "boolean");
 }
 
+TEST(TypesInterfaces, AGenericBaseKeepsItsArguments) {
+    const std::string text = "interface Holder<T> { held(): T; }\n"
+                             "interface Child extends Holder<boolean> {}\n"
+                             "class Box<U> { value: U; }\n"
+                             "class Shelf<V> extends Box<V[]> {}\n"
+                             "function open(c: Child, s: Shelf<number>) {\n"
+                             "  const v = c.held();\n"
+                             "  const w = s.value;\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "v ="), "boolean");
+    EXPECT_EQ(test::type_at(in, text, "w ="), "number[]");
+}
+
+TEST(TypesInterfaces, AnAliasIsScopedLikeAName) {
+    const std::string text = "type X = number;\n"
+                             "function f() {\n"
+                             "  type X = string;\n"
+                             "  const inner: X = 's';\n"
+                             "}\n"
+                             "const outer: X = 1;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "inner"), "string");
+    EXPECT_EQ(test::type_at(in, text, "outer"), "number");
+}
+
 TEST(TypesInterfaces, AnObjectTypeAliasIsNominalWithMembers) {
     const std::string text = "type Point = { x: number; label(): string };\n"
                              "function show(p: Point) {\n"

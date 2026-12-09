@@ -25,6 +25,15 @@ struct Arity {
     bool known = true;
 };
 
+/// `f(a, b)`: checked, once the walk is done, against the arity `f`'s
+/// binding still has (a later rebinding leaves it unknown).
+struct FunctionCall {
+    std::uint32_t function = 0;
+    std::uint32_t argc = 0;
+    extract::Span span;
+    std::string name;
+};
+
 /// `x.m(a, b)`: checked against m's arity once x's type is solved.
 struct MethodCall {
     TermId receiver = 0;
@@ -35,7 +44,10 @@ struct MethodCall {
 
 /// What the walk leaves for diagnostics (diagnostics.cpp).
 struct Checks {
-    std::vector<TypeDiagnostic> found;
+    /// One per declared function binding; `known` false once it is rebound
+    /// or declared again.
+    std::vector<Arity> functions;
+    std::vector<FunctionCall> function_calls;
     std::vector<MethodCall> method_calls;
     /// (class << 33 | static << 32 | member) -> the method's arity.
     FlatMap<std::uint64_t, Arity> methods;
@@ -67,14 +79,16 @@ private:
         TermId type = 0;
         bool annotated = false;
         std::optional<Scheme> scheme;
-        /// A declared function's: what a call is checked against.
-        std::optional<Arity> arity;
+        /// A declared function's arity, in Checks::functions, or kNoId.
+        std::uint32_t arity = kNoId;
     };
 
     struct Scope {
         StringMap<Binding> names;
         /// A type parameter: a variable, or unknown when bounded.
         StringMap<TermId> type_params;
+        /// `type A = B`: A's type, hoisted; unknown for a generic alias.
+        StringMap<TermId> aliases;
     };
 
     struct Fn {
@@ -104,8 +118,8 @@ private:
     void member_value(TermId slot, TSNode note, TSNode value, int depth);
     /// `constructor(private repo: Repo)`: `repo` is a member too.
     void parameter_properties(TSNode m, const NodeRule& r, Sym klass, TermId f);
-    /// A call `x(args)` of a function declared with `arity`.
-    void check_arity(const Arity& arity, std::uint32_t argc, TSNode call, std::string_view name);
+    /// A new entry in Checks::functions.
+    std::uint32_t declare_arity(const Arity& arity);
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r, int depth);
@@ -118,6 +132,8 @@ private:
     TermId expr(TSNode n, int depth);
     TermId annotation(TSNode n, int depth);
     TermId identifier(TSNode n);
+    /// The primitive a literal is: the row its prefix picks, else the default.
+    std::string_view literal(TSNode n) const;
     TermId member(TSNode n, const NodeRule& r, int depth, TermId* object);
     TermId call(TSNode n, const NodeRule& r, int depth);
     TermId construct(TSNode n, const NodeRule& r, int depth);
@@ -142,6 +158,8 @@ private:
     Binding* lookup(std::string_view name);
     /// The innermost type parameter named `name`, or null.
     const TermId* type_param(std::string_view name) const;
+    /// The innermost alias named `name`, or null.
+    const TermId* type_alias(std::string_view name) const;
     void declare(std::string_view name, Binding b);
     /// Opens a scope declaring `type_params`; returns their terms in order.
     std::vector<TermId> push_scope(TSNode type_params);
@@ -170,8 +188,6 @@ private:
 
     StringMap<std::vector<const NodeRule*>> by_node_;
     StringMap<bool> metatable_classes_;
-    /// `type A = B`: A's type, hoisted; unknown for a generic alias.
-    StringMap<TermId> aliases_;
     std::vector<Scope> scopes_;
     std::vector<Fn> fns_;
     /// The `this` of the innermost class member being generated, or kNoId.

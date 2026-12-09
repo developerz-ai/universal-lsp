@@ -3,6 +3,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace ulsp::analysis::types::detail {
 namespace {
@@ -16,6 +17,22 @@ TermId slot(Solver& solver, Sym klass, Sym member, bool is_static) {
     const auto fresh = solver.store().fresh_var(0); // a member slot outlives any function
     slots.emplace(member, fresh);
     return fresh;
+}
+
+/// A member's name as reads spell it: `run` for `run`, `'run'` and
+/// `['run']`; empty for a computed name (`[Symbol.iterator]`).
+std::string_view member_name(std::string_view spelled) {
+    if (spelled.size() >= 2 && spelled.front() == '[' && spelled.back() == ']') {
+        spelled = spelled.substr(1, spelled.size() - 2);
+    }
+    if (spelled.size() >= 2 && (spelled.front() == '\'' || spelled.front() == '"') &&
+        spelled.back() == spelled.front()) {
+        spelled = spelled.substr(1, spelled.size() - 2);
+    }
+    const bool plain = !spelled.empty() && std::ranges::all_of(spelled, [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_' || c == '$' || c == '#';
+    });
+    return plain ? spelled : std::string_view{};
 }
 
 } // namespace
@@ -40,8 +57,8 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         }
     }
     const auto name = r == nullptr ? TSNode{} : field(m, r->name);
-    if (r == nullptr || (r->role != Role::field && r->role != Role::function) ||
-        ts_node_is_null(name)) {
+    const auto spelled = member_name(text(name));
+    if (r == nullptr || (r->role != Role::field && r->role != Role::function) || spelled.empty()) {
         // An index signature, a static block, a computed name: any member
         // may exist, so a missing one is never a diagnostic.
         checks_.open_classes.insert(klass);
@@ -57,7 +74,7 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
             accessor = text(c); // `get size()`: reading `size` calls it
         }
     }
-    const auto member = store_.intern(text(name));
+    const auto member = store_.intern(spelled);
     self_.push_back(is_static ? store_.statics(klass) : self);
     if (r->role == Role::field) {
         const auto s = slot(solver_, klass, member, is_static);
@@ -72,12 +89,14 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
         receiver_first_ = self; // Python: `def find(self, ...)`
     }
     const auto f = function(m, *r, kNoId, depth, &result);
-    const bool constructor = text(name) == "constructor";
+    const bool constructor = spelled == "constructor";
     if (constructor) {
         parameter_properties(m, *r, klass, f);
     } else if (accessor == "get") {
         equal(slot(solver_, klass, member, is_static), result, name, "class.getter");
-    } else if (accessor.empty()) {
+    } else if (accessor == "set") {
+        (void)slot(solver_, klass, member, is_static); // a member, its type the getter's
+    } else {
         equal(slot(solver_, klass, member, is_static), f, name, "class.method");
     }
     if (!constructor && accessor.empty()) {

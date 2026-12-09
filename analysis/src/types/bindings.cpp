@@ -16,7 +16,7 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
             declare(text(pattern), {.type = store_.unknown(),
                                     .annotated = true,
                                     .scheme = std::nullopt,
-                                    .arity = std::nullopt});
+                                    .arity = kNoId});
             return;
         }
     }
@@ -77,7 +77,7 @@ void Generator::binding(TSNode n, const NodeRule& r, int depth) {
                  .annotated = false,
                  .scheme = scheme.quantified.empty() ? std::nullopt
                                                      : std::optional<Scheme>(std::move(scheme)),
-                 .arity = last_arity_});
+                 .arity = declare_arity(last_arity_)});
         site(target, SiteKind::name, x);
         site(target, SiteKind::def_type, result);
         return;
@@ -95,7 +95,11 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
         const auto name = text(target);
         auto* existing = declare_it ? nullptr : lookup(name);
         if (existing != nullptr) {
-            existing->arity.reset(); // reassigned: a call may reach another function
+            if (existing->arity != kNoId) {
+                // Rebound: a call may reach another function, even one made
+                // before (Python runs a function's body when it is called).
+                checks_.functions[existing->arity].known = false;
+            }
             if (value != kNoId) {
                 if (existing->annotated) {
                     flows(value, existing->type, target, "assignment");
@@ -115,10 +119,8 @@ void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool 
         } else if (value != kNoId) {
             equal(x, value, target, "binding");
         }
-        const Binding b{.type = x,
-                        .annotated = annotated != kNoId,
-                        .scheme = std::nullopt,
-                        .arity = std::nullopt};
+        const Binding b{
+            .type = x, .annotated = annotated != kNoId, .scheme = std::nullopt, .arity = kNoId};
         if (declare_it || !global) {
             declare(name, b);
         } else {

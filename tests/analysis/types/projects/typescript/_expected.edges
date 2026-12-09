@@ -18,14 +18,20 @@ src/app.ts:main.viaParam -references[resolved]-> src/store.ts:Store
 src/app.ts:pick -references[resolved]-> src/store.ts:Cache
 src/chain.ts -imports[resolved]-> src/repo.ts
 src/chain.ts -imports[resolved]-> src/shelf.ts
-src/chain.ts:chain -calls[resolved]-> src/repo.ts:Repo.find
-src/chain.ts:chain -calls[resolved]-> src/repo.ts:makeRepo
-src/chain.ts:chain -calls[resolved]-> src/shelf.ts:Shelf.top
-src/chain.ts:chain -calls[resolved]-> src/store.ts:Cache.put
-src/chain.ts:chain -calls[resolved]-> src/store.ts:Store.put
-src/chain.ts:chain -calls_candidate[heuristic of 2]-> src/store.ts:Cache.put
-src/chain.ts:chain -calls_candidate[heuristic of 2]-> src/store.ts:Store.put
-src/chain.ts:chain -references[resolved]-> src/shelf.ts:Shelf
+src/chain.ts:cachePut -calls[resolved]-> src/store.ts:Cache.put
+src/chain.ts:cachePut -references[resolved]-> src/shelf.ts:Shelf
+src/chain.ts:factoryPut -calls[resolved]-> src/repo.ts:Repo.find
+src/chain.ts:factoryPut -calls[resolved]-> src/repo.ts:makeRepo
+src/chain.ts:factoryPut -calls[resolved]-> src/store.ts:Store.put
+src/chain.ts:keptPut -calls[resolved]-> src/shelf.ts:Shelf.top
+src/chain.ts:keptPut -calls[resolved]-> src/store.ts:Store.put
+src/chain.ts:keptPut -references[resolved]-> src/shelf.ts:Shelf
+src/chain.ts:methodValuePut -calls_candidate[heuristic of 2]-> src/store.ts:Cache.put
+src/chain.ts:methodValuePut -calls_candidate[heuristic of 2]-> src/store.ts:Store.put
+src/chain.ts:methodValuePut -references[resolved]-> src/shelf.ts:Shelf
+src/chain.ts:topPut -calls[resolved]-> src/shelf.ts:Shelf.top
+src/chain.ts:topPut -calls[resolved]-> src/store.ts:Store.put
+src/chain.ts:topPut -references[resolved]-> src/shelf.ts:Shelf
 src/repo.ts -imports[resolved]-> src/store.ts
 src/repo.ts:Repo.find -references[resolved]-> src/store.ts:Store
 src/repo.ts:Repo.store -instantiates[resolved]-> src/store.ts:Store

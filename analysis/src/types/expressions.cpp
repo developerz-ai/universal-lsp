@@ -2,6 +2,7 @@
 #include "generator.hpp"
 
 #include <algorithm>
+#include <cctype>
 
 namespace ulsp::analysis::types::detail {
 
@@ -16,7 +17,10 @@ TermId Generator::expr(TSNode n, int depth) {
     }
     switch (r->role) {
     case Role::literal:
-        return store_.prim(r->type);
+        if (const auto type = literal(n); !type.empty()) {
+            return store_.prim(type);
+        }
+        return store_.unknown(); // a prefix no row lists, and no default row
     case Role::identifier:
         return identifier(n);
     case Role::self:
@@ -104,6 +108,27 @@ TermId Generator::expr(TSNode n, int depth) {
     return store_.unknown();
 }
 
+std::string_view Generator::literal(TSNode n) const {
+    // `b'x'`: the prefix before the quote picks the row (Python bytes); a
+    // row listing no prefixes is the default.
+    const auto spelled = text(n);
+    std::string prefix(spelled.substr(0, std::min(spelled.find_first_of("'\"`"), spelled.size())));
+    std::ranges::transform(prefix, prefix.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    const NodeRule* fallback = nullptr;
+    for (const auto* r : by_node_.find(std::string_view(ts_node_type(n)))->second) {
+        if (r->role != Role::literal) {
+            continue;
+        }
+        if (r->operators.empty()) {
+            fallback = fallback == nullptr ? r : fallback;
+        } else if (std::ranges::find(r->operators, prefix) != r->operators.end()) {
+            return r->type;
+        }
+    }
+    return fallback == nullptr ? std::string_view{} : std::string_view(fallback->type);
+}
+
 TermId Generator::identifier(TSNode n) {
     auto* b = lookup(text(n));
     if (b == nullptr) {
@@ -182,8 +207,12 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
         }
     }
     if (bare && counted) {
-        if (const auto* b = lookup(text(callee)); b != nullptr && b->arity) {
-            check_arity(*b->arity, static_cast<std::uint32_t>(arg_nodes.size()), n, text(callee));
+        if (const auto* b = lookup(text(callee)); b != nullptr && b->arity != kNoId) {
+            checks_.function_calls.push_back(
+                {.function = b->arity,
+                 .argc = static_cast<std::uint32_t>(arg_nodes.size()),
+                 .span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)},
+                 .name = std::string(text(callee))});
         }
     }
     if (bare && lookup(text(callee)) == nullptr) {
@@ -203,17 +232,6 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     const auto out = store_.fresh_var(solver_.level());
     solver_.add_call(callee_type, args, out, why(n, "call"));
     return out;
-}
-
-void Generator::check_arity(const Arity& arity, std::uint32_t argc, TSNode call,
-                            std::string_view name) {
-    if (!arity.known || (argc >= arity.min && argc <= arity.max)) {
-        return;
-    }
-    checks_.found.push_back(
-        {.span = {.begin = ts_node_start_byte(call), .end = ts_node_end_byte(call)},
-         .code = "type.arity",
-         .message = arity_message(name, arity, argc)});
 }
 
 TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
@@ -331,8 +349,8 @@ TermId Generator::annotation(TSNode n, int depth) {
         if (const auto* p = type_param(name)) {
             return *p;
         }
-        if (const auto a = aliases_.find(name); a != aliases_.end()) {
-            return a->second;
+        if (const auto* a = type_alias(name)) {
+            return *a;
         }
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
             return store_.unknown();

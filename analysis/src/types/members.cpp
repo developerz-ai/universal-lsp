@@ -38,6 +38,14 @@ Sym Solver::member_owner(Sym klass, Sym member, bool statics) {
 }
 
 TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& owner) {
+    if (depth == 0) {
+        searched_.clear();
+    }
+    // A diamond's shared base is searched once, and every class searched
+    // spends the budget: no hierarchy makes a lookup unbounded.
+    if (!searched_.insert(klass).second || !step()) {
+        return kNoId;
+    }
     const auto it = classes_.find(klass);
     if (it == classes_.end()) {
         return kNoId;
@@ -146,6 +154,49 @@ TermId Solver::foreign(TermId receiver, Sym member) {
     return store_.foreign(member, receiver);
 }
 
+FlatMap<VarId, TermId> Solver::substitution(Sym klass, std::span<const TermId> args) {
+    // A parameter the use gives no argument for (a raw `Box`) is a fresh
+    // variable: unknown, never the class's own, shared by every use.
+    FlatMap<VarId, TermId> out;
+    const auto& params = classes_[klass].params;
+    for (std::size_t i = 0; i < params.size(); ++i) {
+        if (const auto p = store_.shallow(params[i]); store_.term(p).kind == TermKind::var) {
+            out.insert_or_assign(store_.term(p).name,
+                                 args.size() == params.size() ? args[i] : store_.fresh_var(level_));
+        }
+    }
+    return out;
+}
+
+bool Solver::owner_args(Sym klass, std::span<const TermId> args, Sym owner, int depth,
+                        std::vector<TermId>& out) {
+    if (klass == owner) {
+        out.assign(args.begin(), args.end());
+        return true;
+    }
+    const auto* info = find_class(klass);
+    if (info == nullptr || depth >= kMaxBaseDepth || !step()) {
+        return false;
+    }
+    auto replace = substitution(klass, args);
+    const auto bases = info->bases;
+    const auto applied = info->base_types;
+    for (std::size_t k = 0; k < bases.size(); ++k) {
+        // `interface Child extends Holder<boolean>`: Holder's arguments, as
+        // this use of Child sees them.
+        std::vector<TermId> base_args;
+        if (k < applied.size() && applied[k] != kNoId) {
+            const auto t = instantiate_at(applied[k], replace, 0);
+            const auto a = store_.args(t);
+            base_args.assign(a.begin(), a.end());
+        }
+        if (owner_args(bases[k], base_args, owner, depth + 1, out)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
                           std::uint32_t index) {
     const auto& params = classes_[owner].params;
@@ -158,17 +209,13 @@ bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint&
     if (!generic_reads_) {
         return false; // the member's type is copied once it is complete
     }
-    // Each parameter replaced by the use's argument; a raw `Box`, or a base
-    // reached through a subclass, gets fresh (unknown) ones.
-    FlatMap<VarId, TermId> replace;
-    for (std::size_t i = 0; i < params.size(); ++i) {
-        const auto p = store_.shallow(params[i]);
-        if (store_.term(p).kind == TermKind::var) {
-            replace.insert_or_assign(store_.term(p).name, own && args.size() == params.size()
-                                                              ? args[i]
-                                                              : store_.fresh_var(level_));
-        }
+    // Each parameter replaced by the use's argument, through the bases when
+    // the member is inherited (`Shelf<number>` reads Box<number[]>'s).
+    std::vector<TermId> seen;
+    if (!owner_args(store_.term(obj).name, args, owner, 0, seen)) {
+        seen.clear();
     }
+    auto replace = substitution(owner, seen);
     if (const auto f = store_.shallow(found);
         store_.term(f).kind == TermKind::var && !replace.contains(store_.term(f).name)) {
         return true; // a member nothing typed: unknown, never a shared variable
@@ -212,7 +259,12 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     }
     case TermKind::nominal:
         if (const auto it = classes_.find(term.name); it != classes_.end()) {
-            slot(it->second.members, it->second.table == kNoId);
+            // A write through `Box<string>` must not decide what T is for
+            // every Box: only the class's own `this` writes its slots.
+            const bool own = std::ranges::equal(store_.args(obj), it->second.params);
+            if (it->second.params.empty() || own) {
+                slot(it->second.members, it->second.table == kNoId);
+            }
         }
         return true;
     case TermKind::statics:

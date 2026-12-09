@@ -130,7 +130,9 @@ return {
     nodes = {
       { node = "integer", role = "literal", type = "int" },
       { node = "float", role = "literal", type = "float" },
+      { node = "string", role = "literal", type = "bytes", operators = { "b", "rb", "br" } },
       { node = "string", role = "literal", type = "str" },
+      { node = "concatenated_string", role = "literal", type = "bytes", operators = { "b", "rb", "br" } },
       { node = "concatenated_string", role = "literal", type = "str" },
       { node = "true", role = "literal", type = "bool" },
       { node = "false", role = "literal", type = "bool" },

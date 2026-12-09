@@ -9,14 +9,22 @@
 namespace ulsp::analysis::types::detail {
 namespace {
 
-bool closed(const Solver& solver, const Checks& checks, Sym klass, int depth) {
-    const auto* info = solver.find_class(klass);
-    if (info == nullptr || info->table != kNoId || checks.open_classes.contains(klass) ||
-        depth > kMaxBaseDepth) {
-        return false; // from another file, a Lua table, open, or too deep to know
+/// Closedness by (class, depth): a diamond's shared base is decided once.
+using Closed = FlatMap<std::uint64_t, bool>;
+
+bool closed(const Solver& solver, const Checks& checks, Sym klass, int depth, Closed& memo) {
+    const auto key = (std::uint64_t{klass} << 8U) | static_cast<std::uint64_t>(depth);
+    if (const auto it = memo.find(key); it != memo.end()) {
+        return it->second;
     }
-    return std::ranges::all_of(info->bases,
-                               [&](Sym base) { return closed(solver, checks, base, depth + 1); });
+    const auto* info = solver.find_class(klass);
+    bool out = info != nullptr && info->table == kNoId && !checks.open_classes.contains(klass) &&
+               depth <= kMaxBaseDepth; // not from another file, a Lua table, open, too deep
+    for (std::size_t i = 0; out && i < info->bases.size(); ++i) {
+        out = closed(solver, checks, info->bases[i], depth + 1, memo);
+    }
+    memo.emplace(key, out);
+    return out;
 }
 
 std::string plural(std::uint32_t n) {
@@ -34,9 +42,18 @@ std::string arity_message(std::string_view name, const Arity& arity, std::uint32
 
 void check(const Checks& checks, Solver& solver, const TypeRules& rules,
            std::vector<TypeDiagnostic>& out) {
-    out = checks.found;
+    out.clear();
+    for (const auto& call : checks.function_calls) {
+        const auto& arity = checks.functions[call.function];
+        if (arity.known && (call.argc < arity.min || call.argc > arity.max)) {
+            out.push_back({.span = call.span,
+                           .code = "type.arity",
+                           .message = arity_message(call.name, arity, call.argc)});
+        }
+    }
     auto& store = solver.store();
     const std::vector<std::uint32_t> no_reads;
+    Closed memo;
     for (const auto& call : checks.method_calls) {
         const auto receiver = solver.subject(solver.zonk(call.receiver));
         const auto& t = store.term(receiver);
@@ -65,7 +82,7 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         const auto receiver = solver.subject(solver.zonk(c.a));
         const auto& t = store.term(receiver);
         const auto member = store.name(c.member);
-        if (t.kind != TermKind::nominal || !closed(solver, checks, t.name, 0) ||
+        if (t.kind != TermKind::nominal || !closed(solver, checks, t.name, 0, memo) ||
             std::ranges::find(rules.object_members, member) != rules.object_members.end()) {
             continue;
         }

@@ -43,6 +43,9 @@ struct ClassInfo {
     /// Base class names as the file spells them; searched depth-first,
     /// at most kMaxBaseDepth deep.
     std::vector<Sym> bases;
+    /// Each base as applied (`Holder<boolean>`, over this class's
+    /// parameters), or kNoId when it takes no arguments.
+    std::vector<TermId> base_types;
     /// Lua: the class table, whose fields are the shared methods.
     TermId table = kNoId;
     /// Type parameters, in order: a member read through `C<A, B>` sees them
@@ -186,6 +189,11 @@ private:
     TermId foreign(TermId receiver, Sym member);
     /// `owner`: the class (`klass` or a base) declaring the member found.
     TermId find_member(Sym klass, Sym member, int depth, bool& local, Sym& owner);
+    /// `klass`'s parameters mapped to `args` (fresh variables when absent).
+    FlatMap<VarId, TermId> substitution(Sym klass, std::span<const TermId> args);
+    /// `owner`'s arguments, as `klass<args>` reaches it through its bases.
+    bool owner_args(Sym klass, std::span<const TermId> args, Sym owner, int depth,
+                    std::vector<TermId>& out);
     /// A member of generic `owner` read through `obj`'s type arguments.
     bool read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
                       std::uint32_t index);
@@ -219,6 +227,8 @@ private:
     std::vector<Pair> pairs_;
     std::vector<TermId> stack_;
     FlatSet<TermId> seen_;
+    /// Classes one find_member() call has searched.
+    FlatSet<Sym> searched_;
 };
 
 } // namespace ulsp::analysis::types

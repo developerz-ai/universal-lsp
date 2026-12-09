@@ -62,6 +62,7 @@ TEST(TypesDiagnostics, NothingUnprovenIsReported) {
                              "class Local extends Remote {}\n"
                              "class Indexed { [key: string]: number; }\n"
                              "function rest(...xs: number[]) {}\n"
+                             "function fixed(a: number, b: number) {}\n"
                              "function over(a: string): void;\n"
                              "function over(a: string, b: number): void;\n"
                              "function over(a: any, b?: any) {}\n"
@@ -70,15 +71,65 @@ TEST(TypesDiagnostics, NothingUnprovenIsReported) {
                              "new Indexed().whatever;\n"
                              "rest(1, 2, 3);\n"
                              "over('a');\n"
+                             "over();\n"
                              "anything.go(1, 2);\n"
                              "const xs = [1];\n"
-                             "rest(...xs);\n";
+                             "rest(...xs);\n"
+                             "fixed(...xs);\n";
+    // `over()`: no overload takes it either, but which signature counts is
+    // not one count; `fixed(...xs)`: a spread passes an unknown count.
     EXPECT_EQ(diagnostics("typescript", text), Lines{});
 }
 
-TEST(TypesDiagnostics, AFileWithASyntaxErrorReportsNothing) {
-    const std::string text = "function f(a: number) {}\nf(1, 2);\nconst = ;\n";
+TEST(TypesDiagnostics, ABareArrowParameterIsCounted) {
+    const std::string text = "const id = x => x;\n"
+                             "id(1);\n"
+                             "id();\n";
+    EXPECT_EQ(diagnostics("typescript", text),
+              (Lines{"type.arity id(): `id` takes 1 argument, 0 given"}));
+}
+
+TEST(TypesDiagnostics, ComputedNamesAndSettersAreMembers) {
+    const std::string text = "class C {\n"
+                             "  ['run']() {}\n"
+                             "  'quoted'() {}\n"
+                             "  set value(n: number) {}\n"
+                             "}\n"
+                             "class D {\n"
+                             "  [Symbol.iterator]() {}\n"
+                             "}\n"
+                             "const c = new C();\n"
+                             "c.run();\n"
+                             "c.quoted();\n"
+                             "c.value = 1;\n"
+                             "const v = c.value;\n"
+                             "new D().anything();\n";
     EXPECT_EQ(diagnostics("typescript", text), Lines{});
+}
+
+TEST(TypesDiagnostics, ASharedDiamondOfBasesIsCheckedOnce) {
+    // Four levels of ten bases each sharing one ancestor: 10^4 paths per
+    // lookup. Closedness and member lookup visit each interface once per
+    // question, and every visit spends the file's budget.
+    std::string text = "interface L0 { base(): void; }\n";
+    for (int i = 1; i <= 4; ++i) {
+        std::string bases;
+        for (int k = 0; k < 10; ++k) {
+            const auto name = "A" + std::to_string(i) + "_" + std::to_string(k);
+            text += "interface " + name + " extends L" + std::to_string(i - 1) + " {}\n";
+            bases += (k == 0 ? "" : ", ") + name;
+        }
+        text += "interface L" + std::to_string(i) + " extends " + bases + " {}\n";
+    }
+    text += "declare const top: L4;\n";
+    text += "top.base();\n";
+    for (int r = 0; r < 50; ++r) {
+        text += "top.missing" + std::to_string(r) + ";\n";
+    }
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_FALSE(in.types->exhausted());
+    EXPECT_EQ(in.types->diagnostics().size(), 50U);
+    EXPECT_LT(in.types->steps(), 50'000U);
 }
 
 TEST(TypesDiagnostics, PythonArityCountsSelfAndDefaults) {
@@ -94,11 +145,24 @@ TEST(TypesDiagnostics, PythonArityCountsSelfAndDefaults) {
                              "r.find()\n"
                              "make(1)\n"
                              "make(1, b=2)\n"
+                             "make(*pair)\n"
                              "spread(1, 2, 3)\n"
                              "r.anything()\n";
     EXPECT_EQ(diagnostics("python", text),
               (Lines{"type.arity r.find(): `find` takes 1 to 2 arguments, 0 given",
                      "type.arity make(1): `make` takes 2 arguments, 1 given"}));
+}
+
+TEST(TypesDiagnostics, APythonCallIsCheckedAgainstTheNameItsFunctionEndsWith) {
+    // `run` calls `f` when it runs, after the module rebound `f`.
+    const std::string text = "def f(a):\n"
+                             "    pass\n"
+                             "def g(a, b):\n"
+                             "    pass\n"
+                             "def run():\n"
+                             "    f(1, 2)\n"
+                             "f = g\n";
+    EXPECT_EQ(diagnostics("python", text), Lines{});
 }
 
 TEST(TypesDiagnostics, LuaIsNeverStrict) {

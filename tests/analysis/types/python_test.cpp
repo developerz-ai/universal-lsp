@@ -61,6 +61,16 @@ TEST(TypesPython, LiteralsHaveTheirBuiltinTypes) {
     EXPECT_EQ(test::type_at(in, text, "g ="), "bool");
 }
 
+TEST(TypesPython, BytesLiteralsAreBytes) {
+    const std::string text = "a = b'x'\nb = B\"x\" b'y'\nc = rb'\\d'\nd = f'{a}'\nr = r'x'\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "bytes");
+    EXPECT_EQ(test::type_at(in, text, "b ="), "bytes");
+    EXPECT_EQ(test::type_at(in, text, "c ="), "bytes");
+    EXPECT_EQ(test::type_at(in, text, "d ="), "str");
+    EXPECT_EQ(test::type_at(in, text, "r ="), "str");
+}
+
 TEST(TypesPython, OptionalUnionAndGenericAnnotations) {
     const std::string text = "from typing import Optional, Union\n"
                              "class Store:\n"

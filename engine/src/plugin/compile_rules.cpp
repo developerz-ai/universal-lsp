@@ -300,14 +300,15 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .method = flag_at(n, "method")};
         for (std::size_t k = 0; k < i; ++k) {
             const auto& other = out.nodes[k];
-            const bool operators = other.role == "operator" && rule.role == "operator";
+            const bool operators = (other.role == "operator" && rule.role == "operator") ||
+                                   (other.role == "literal" && rule.role == "literal");
             const bool annotation = (other.role == "annotation") != (rule.role == "annotation");
             if (other.node == rule.node && !operators && !annotation) {
                 fail_at(source, item_key("types.nodes", i) + ".node",
                         "repeats node type \"" + rule.node + "\" (also " +
                             item_key("types.nodes", k) + ")",
-                        "give each node type one row (`operator` rows may share one, and one "
-                        "`annotation` row may sit beside another)");
+                        "give each node type one row (`operator` and `literal` rows may share "
+                        "one, and one `annotation` row may sit beside another)");
             }
         }
         out.nodes.push_back(std::move(rule));

@@ -150,6 +150,15 @@ const TermId* Generator::type_param(std::string_view name) const {
     return nullptr;
 }
 
+const TermId* Generator::type_alias(std::string_view name) const {
+    for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
+        if (const auto it = s->aliases.find(name); it != s->aliases.end()) {
+            return &it->second;
+        }
+    }
+    return nullptr;
+}
+
 void Generator::declare(std::string_view name, Binding b) {
     scopes_.back().names.insert_or_assign(std::string(name), std::move(b));
 }
@@ -255,12 +264,12 @@ void Generator::hoist(TSNode block, int depth) {
             declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
                                  .annotated = false,
                                  .scheme = std::nullopt,
-                                 .arity = std::nullopt});
+                                 .arity = kNoId});
         } else if (r->role == Role::class_ && !alias(c, *r, depth)) {
             declare(text(name), {.type = store_.statics(store_.intern(text(name))),
                                  .annotated = true,
                                  .scheme = std::nullopt,
-                                 .arity = std::nullopt});
+                                 .arity = kNoId});
         }
     }
 }

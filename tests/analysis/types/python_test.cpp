@@ -83,6 +83,25 @@ TEST(TypesPython, AnEarlierUnknownBaseCanOverrideALaterMethod) {
     EXPECT_EQ(test::type_at(in, text, "certain_result"), "int");
 }
 
+TEST(TypesPython, MetaclassKeywordIsNotAPositionalBase) {
+    const std::string text = "class Root:\n    def get(self) -> int: return 1\n"
+                             "class Base(Root): pass\n"
+                             "class Child(Base, metaclass=type): pass\n"
+                             "result = Child().get()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "int");
+}
+
+TEST(TypesPython, AComprehensionEvaluatesItsFirstIterableOutsideItsOwnScope) {
+    const std::string text = "class Repo:\n    def items(self) -> list[int]: return [1]\n"
+                             "repo = Repo()\n"
+                             "items = [repo for repo in repo.items() for child in repo.items()]\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "repo in repo.items", 8), "Repo");
+    EXPECT_EQ(test::type_at(in, text, "child in repo.items", 9), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "[repo for", 1), "<none>");
+}
+
 TEST(TypesPython, AnAsyncFunctionReturnsACoroutine) {
     const std::string text = "class Store:\n"
                              "    pass\n"

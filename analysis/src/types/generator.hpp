@@ -106,6 +106,7 @@ private:
     // generator.cpp: statements, declarations, functions, classes.
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
+    void comprehension(TSNode n, const NodeRule& r, int depth);
     void hoist(TSNode block, int depth);
     Sym declare_nominal(TSNode name);
     void binding(TSNode n, const NodeRule& r, int depth);
@@ -132,7 +133,7 @@ private:
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
     bool alias(TSNode n, const NodeRule& r);
-    void bases(TSNode n, const NodeRule& r, Sym sym);
+    void bases(TSNode n, const NodeRule& r, Sym sym, int depth);
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
     void find_metatable_classes(TSNode root);

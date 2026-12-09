@@ -82,6 +82,9 @@ public:
     std::uint32_t add_call(TermId callee, std::span<const TermId> args, TermId result,
                            const Provenance& why, ConstraintKind kind = ConstraintKind::call);
 
+    /// Resolve bindings already equated during a walk without deciding member
+    /// reads or calls before the rest of the class declarations are known.
+    void solve_equalities();
     /// Solves everything queued, in passes, until nothing moves.
     void solve();
     /// The last solve, once every constraint is generated: member reads

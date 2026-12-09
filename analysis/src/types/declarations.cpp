@@ -300,7 +300,7 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
     return true;
 }
 
-void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
+void Generator::bases(TSNode n, const NodeRule& r, Sym sym, int depth) {
     const auto base_symbol = [this](std::string_view name) {
         for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
             if (const auto base = scope->nominals.find(name); base != scope->nominals.end()) {
@@ -321,7 +321,34 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
                     continue;
                 }
                 const auto value = field(c, "value");
+                if (rules_.style == Style::typescript && r.extends == "extends_clause" &&
+                    !ts_node_is_null(value)) {
+                    // Class heritage evaluates a value, even if a type alias
+                    // with the same spelling exists in the type namespace.
+                    const auto* value_rule = rule(value);
+                    const auto* bound =
+                        value_rule != nullptr && value_rule->role == Role::identifier
+                            ? lookup(text(value))
+                            : nullptr;
+                    const auto base = bound != nullptr ? bound->type : expr(value, depth + 1);
+                    solver_.solve_equalities();
+                    const auto constructor = store_.term(store_.shallow(base));
+                    std::vector<TermId> args;
+                    for (const auto a : named(field(c, "type_arguments"))) {
+                        args.push_back(annotation(a, depth + 1));
+                    }
+                    const auto known = constructor.kind == TermKind::statics;
+                    auto& info = solver_.klass(sym);
+                    info.bases.push_back(known ? constructor.name : kNoId);
+                    info.base_types.push_back(known ? store_.nominal(constructor.name, args)
+                                                    : kNoId);
+                    continue;
+                }
                 for (auto base : ts_node_is_null(value) ? named(c) : std::vector<TSNode>{value}) {
+                    if (rules_.style == Style::python &&
+                        std::string_view(ts_node_type(base)) == "keyword_argument") {
+                        continue; // metaclass and class options are not bases
+                    }
                     // `Holder<boolean>`: the base's name, and the base as
                     // applied, so its members see the arguments.
                     TermId applied = kNoId;
@@ -329,13 +356,6 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
                         gr != nullptr && gr->form == AnnotationForm::generic) {
                         applied = annotation(base, 0);
                         base = field(base, gr->name);
-                    } else if (const auto args = field(c, "type_arguments");
-                               !ts_node_is_null(args) && !ts_node_is_null(value)) {
-                        std::vector<TermId> types; // `extends Box<V[]>`
-                        for (const auto a : named(args)) {
-                            types.push_back(annotation(a, 0));
-                        }
-                        applied = store_.nominal(base_symbol(text(base)), types);
                     }
                     if (!ts_node_is_null(base)) {
                         if (applied == kNoId && rules_.style == Style::typescript) {
@@ -381,7 +401,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         info.params = params; // a merged redeclaration keeps the first's
     }
     if (!r.extends.empty()) {
-        bases(n, r, sym); // in the parameters' scope: `extends Box<T[]>`
+        bases(n, r, sym, depth); // in the parameters' scope: `extends Box<T[]>`
     }
     auto& info = solver_.klass(sym);
     const auto self = store_.nominal(sym, info.params);

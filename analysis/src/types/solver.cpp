@@ -195,14 +195,19 @@ void Solver::flows(TermId a, TermId b, std::uint32_t reason) {
     // flows into, and a slot's type is never guessed from a value's.
 }
 
+void Solver::solve_equalities() {
+    zonked_.clear();
+    while (!equalities_.empty() && !exhausted_) {
+        const auto i = equalities_.back();
+        equalities_.pop_back();
+        unify(log_[i].a, log_[i].b, i);
+    }
+}
+
 void Solver::solve() {
     zonked_.clear();
     while (!exhausted_) {
-        while (!equalities_.empty() && !exhausted_) {
-            const auto i = equalities_.back();
-            equalities_.pop_back();
-            unify(log_[i].a, log_[i].b, i);
-        }
+        solve_equalities();
         bool moved = false;
         std::vector<std::uint32_t> still;
         const auto pass = std::move(waiting_);

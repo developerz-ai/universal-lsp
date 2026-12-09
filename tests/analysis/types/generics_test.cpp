@@ -138,6 +138,20 @@ TEST(TypesInterfaces, AnInterfaceTypesItsMembers) {
     EXPECT_EQ(test::type_at(in, text, "o ="), "Store");
 }
 
+TEST(TypesInterfaces, ClassHeritageUsesValuesAndInterfaceHeritageUsesTypes) {
+    const std::string text = "interface Wrong { get(): string }\n"
+                             "class Right { get(): number { return 1; } }\n"
+                             "type Base = Wrong;\n"
+                             "const Base = Right;\n"
+                             "class Child extends Base {}\n"
+                             "interface Shape extends Base {}\n"
+                             "const valueResult = new Child().get();\n"
+                             "function read(value: Shape) { const typeResult = value.get(); }\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "valueResult ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "typeResult ="), "string");
+}
+
 TEST(TypesInterfaces, AnInterfaceInheritsThroughExtends) {
     const std::string text = "interface Named { name(): string; }\n"
                              "interface Sized { size(): number; }\n"

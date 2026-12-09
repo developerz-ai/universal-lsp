@@ -316,6 +316,36 @@ void Generator::hoist(TSNode block, int depth) {
     }
 }
 
+void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
+    const auto body = field(n, "body");
+    bool scoped = false;
+    for (const auto clause : named(n)) {
+        if (ts_node_eq(clause, body)) {
+            continue; // evaluated after all clauses
+        }
+        if (std::string_view(ts_node_type(clause)) == r.names) {
+            const auto binding = field(clause, r.name);
+            for (const auto part : named(clause)) {
+                if (!ts_node_eq(part, binding)) {
+                    visit(part, depth + 2);
+                }
+            }
+            // Only the first iterable evaluates in the enclosing scope.
+            if (!scoped) {
+                push_scope({});
+                scoped = true;
+            }
+            declare_unknown(binding, depth + 1);
+        } else if (scoped) {
+            visit(clause, depth + 1); // an if-clause sees preceding bindings
+        }
+    }
+    visit(body, depth + 1);
+    if (scoped) {
+        pop_scope();
+    }
+}
+
 void Generator::visit(TSNode n, int depth) {
     if (depth > kMaxNodeDepth || cancelled()) {
         return;
@@ -344,9 +374,11 @@ void Generator::visit(TSNode n, int depth) {
         return;
     }
     case Role::scope:
+        if (rules_.style == Style::python && !r->names.empty()) {
+            comprehension(n, *r, depth);
+            return;
+        }
         push_scope({});
-        // `[s.x for s in items]`: the clause's names are declared before the
-        // body that reads them is.
         for (const auto c : named(n)) {
             if (!r->names.empty() && std::string_view(ts_node_type(c)) == r->names) {
                 declare_unknown(field(c, r->name), depth);

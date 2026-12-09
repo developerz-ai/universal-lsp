@@ -406,6 +406,7 @@ std::string History::describe(std::string_view handle, std::string_view path,
 
 std::vector<std::string> History::hottest(std::size_t limit) const {
     std::vector<const Samples*> all;
+    all.reserve(samples_.size());
     for (const auto& [handle, s] : samples_) {
         all.push_back(&s);
     }

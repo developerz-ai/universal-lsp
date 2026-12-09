@@ -171,7 +171,11 @@ bool kept_raw(const FileEdit& edit, std::string_view text) {
         return false;
     }
     core::Result<std::optional<std::string>> now = member_value(text, json->path, json->name);
-    return now && now.value() && *now.value() != raw->text;
+    if (!now) {
+        return false;
+    }
+    const std::optional<std::string>& value = now.value();
+    return value.has_value() && *value != raw->text;
 }
 
 /// Removes only the ulsp entry, for a file that changed after install.

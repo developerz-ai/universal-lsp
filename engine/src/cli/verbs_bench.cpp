@@ -7,6 +7,7 @@
 #include "engine/mcp/code_tools.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <random>
 #include <system_error>
 
@@ -46,7 +47,7 @@ double ms(Clock::duration d) {
 }
 
 std::string fixed(double v) {
-    const auto tenths = static_cast<long long>(v * 10.0 + 0.5);
+    const long long tenths = std::llround(v * 10.0);
     return std::to_string(tenths / 10) + "." + std::to_string(tenths % 10);
 }
 

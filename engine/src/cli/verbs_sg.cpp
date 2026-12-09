@@ -36,6 +36,14 @@ std::unique_ptr<indexer::StructuralPattern> compile(const analysis::parse::Langu
     }
 }
 
+/// Concatenation without temporaries.
+template <class... Parts>
+std::string join(const Parts&... parts) {
+    std::string out;
+    (out += ... += parts);
+    return out;
+}
+
 bool under(std::string_view path, const std::vector<std::string>& prefixes) {
     return prefixes.empty() || std::any_of(prefixes.begin(), prefixes.end(),
                                            [&](const auto& p) { return path.starts_with(p); });
@@ -73,31 +81,31 @@ std::vector<Rule> read_rules(const std::string& text, const std::string& source)
             continue;
         }
         if (!name.starts_with("rule.")) {
-            throw UsageError(source + ":" + std::to_string(table.line) + ": unknown table [" +
-                                 name + "]",
-                             "declare each rule as [rule.<id>] with lang, pattern, message");
+            throw UsageError(
+                join(source, ":", std::to_string(table.line), ": unknown table [", name, "]"),
+                "declare each rule as [rule.<id>] with lang, pattern, message");
         }
         Rule rule{name.substr(5), {}, {}, {}, {}};
         for (const auto& [key, entry] : table.entries) {
-            const std::string at = source + ":" + std::to_string(entry.line) + ": ";
+            const std::string at = join(source, ":", std::to_string(entry.line), ": ");
             const auto* str = std::get_if<std::string>(&entry.value);
             if (key == "paths") {
                 const auto* list = std::get_if<std::vector<std::string>>(&entry.value);
                 if (list == nullptr) {
-                    throw UsageError(at + name + ".paths is not an array of strings",
+                    throw UsageError(join(at, name, ".paths is not an array of strings"),
                                      "write paths = [\"src/\"]");
                 }
                 rule.paths = *list;
             } else if ((key == "lang" || key == "pattern" || key == "message") && str != nullptr) {
                 (key == "lang" ? rule.lang : key == "pattern" ? rule.pattern : rule.message) = *str;
             } else {
-                throw UsageError(at + "unknown or mistyped key '" + name + "." + key + "'",
+                throw UsageError(join(at, "unknown or mistyped key '", name, ".", key, "'"),
                                  "a rule takes lang, pattern, message (strings) and paths");
             }
         }
         if (rule.lang.empty() || rule.pattern.empty()) {
-            throw UsageError(source + ":" + std::to_string(table.line) + ": [" + name +
-                                 "] needs lang and pattern",
+            throw UsageError(join(source, ":", std::to_string(table.line), ": [", name,
+                                  "] needs lang and pattern"),
                              "add lang = \"typescript\" and pattern = \"console.log($X)\"");
         }
         rules.emplace_back(table.line, std::move(rule));
@@ -105,6 +113,7 @@ std::vector<Rule> read_rules(const std::string& text, const std::string& source)
     std::sort(rules.begin(), rules.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<Rule> out;
+    out.reserve(rules.size());
     for (auto& [line, rule] : rules) {
         out.push_back(std::move(rule));
     }
@@ -179,6 +188,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
 Answer sg_rules(Session& s, const std::string& file) {
     const auto rules = read_rules(s.read_input(file), file);
     std::vector<std::pair<const Rule*, std::unique_ptr<indexer::StructuralPattern>>> compiled;
+    compiled.reserve(rules.size());
     for (const auto& rule : rules) {
         compiled.emplace_back(&rule, compile(language(rule.lang), rule.pattern));
     }
@@ -188,11 +198,13 @@ Answer sg_rules(Session& s, const std::string& file) {
     const auto list = d.array();
     std::string text;
     std::size_t matches = 0;
-    for (const auto& [rule, pattern] : compiled) {
+    for (const auto& entry : compiled) {
+        const Rule* rule = entry.first;
+        const indexer::StructuralPattern& pattern = *entry.second;
         each_file(*snap, s.root(), language(rule->lang), rule->paths,
                   [&](const std::string& path, const std::string& source) {
                       const auto src = render::SourceFile::from_text(source);
-                      for (const auto& m : pattern->find(source, SIZE_MAX, {})) {
+                      for (const auto& m : pattern.find(source, SIZE_MAX, {})) {
                           ++matches;
                           const auto line = m.start_line + 1;
                           text += path + ":" + std::to_string(line) + ": " + rule->id +

@@ -181,7 +181,10 @@ std::vector<Layer> read_layers(const Reader& reader) {
             auto pattern = PathPattern::parse(text, "");
             if (!pattern || pattern->negated()) {
                 reader.error(reader.line(table, "paths"),
-                             table + ".paths entry '" + text + "' is not a positive pattern",
+                             std::string(table)
+                                 .append(".paths entry '")
+                                 .append(text)
+                                 .append("' is not a positive pattern"),
                              "use gitignore syntax without '!' or '#'");
             }
             layer.paths.push_back(std::move(*pattern));
@@ -197,7 +200,10 @@ std::vector<Layer> read_layers(const Reader& reader) {
                              [&](const Layer& l) { return l.name == used; })) {
                 const std::string table = "layers." + layer.name;
                 reader.error(reader.line(table, "may_use"),
-                             table + ".may_use names '" + used + "', which is not a declared layer",
+                             std::string(table)
+                                 .append(".may_use names '")
+                                 .append(used)
+                                 .append("', which is not a declared layer"),
                              "declare [layers." + used + "] or remove it from may_use");
             }
         }

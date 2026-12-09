@@ -10,7 +10,8 @@ namespace {
 using analysis::index::Row;
 
 std::uint32_t line_of(const SymbolDelta& d) {
-    return d.after ? d.after->line : d.before->line;
+    // One of the two always exists: a delta with neither is never made.
+    return d.after.value_or(d.before.value_or(SymbolState{})).line;
 }
 
 void sort_deltas(std::vector<SymbolDelta>& deltas) {

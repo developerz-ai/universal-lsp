@@ -151,9 +151,7 @@ std::string scip_symbol(const IndexSnapshot& snap, analysis::index::Row row) {
     const auto parts = name_parts(t.qualified_name(row));
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const bool last = i + 1 == parts.size();
-        if (!last) {
-            out += escaped(parts[i]) + "#";
-        } else if (type_like(t.kind[row])) {
+        if (!last || type_like(t.kind[row])) {
             out += escaped(parts[i]) + "#";
         } else if (t.kind[row] == NodeKind::function || t.kind[row] == NodeKind::method) {
             out += escaped(parts[i]) + "().";

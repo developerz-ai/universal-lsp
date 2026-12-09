@@ -16,7 +16,7 @@ using indexer::SymbolChangeKind;
 constexpr std::size_t max_listed = 200;
 
 std::string line_of(const indexer::SymbolDelta& d) {
-    const auto& s = d.after ? *d.after : *d.before;
+    const auto s = d.after.value_or(d.before.value_or(indexer::SymbolState{}));
     return d.path + ":" + std::to_string(s.line);
 }
 
@@ -30,7 +30,11 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
     std::vector<std::string> signature_handles;
     for (std::size_t i = 0; i < deltas.size(); ++i) {
         const auto& d = deltas[i];
-        const auto change = *d.change();
+        const auto changed = d.change();
+        if (!changed) {
+            continue; // symbol_diff and compose never return one; nothing to say if they did
+        }
+        const auto change = *changed;
         ++counts[static_cast<std::size_t>(change)];
         if (change == SymbolChangeKind::signature && signature_handles.size() < 8) {
             signature_handles.push_back(render::quote(d.handle));

@@ -170,9 +170,11 @@ private:
         }
         std::vector<detail::IndexDiagnostic> extra;
         if (const auto& path = view.path()) {
-            const auto hit = service_.folders().locate(*path);
-            if (const auto snap = hit ? hit->folder->snapshot() : nullptr) {
-                extra = detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
+            if (const auto hit = service_.folders().locate(*path)) {
+                if (const auto snap = hit->folder->snapshot()) {
+                    extra =
+                        detail::layer_diagnostics(view, *snap, hit->folder->root, hit->relative);
+                }
             }
         }
         rpc::MutDoc out;

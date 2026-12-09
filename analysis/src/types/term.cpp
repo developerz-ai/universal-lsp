@@ -155,8 +155,7 @@ TermId TypeStore::union_of(std::span<const TermId> members) {
         }
     }
     std::ranges::sort(flat);
-    const auto dup = std::ranges::unique(flat);
-    flat.erase(dup.begin(), dup.end());
+    flat.erase(std::unique(flat.begin(), flat.end()), flat.end());
     if (std::ranges::find(flat, unknown()) != flat.end()) {
         return unknown();
     }

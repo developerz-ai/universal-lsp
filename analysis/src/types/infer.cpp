@@ -83,14 +83,18 @@ std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::strin
     for (auto& s : out->sites_) {
         s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);
     }
+    if (out->sites_.size() < 2) {
+        return out;
+    }
     auto key = [](const Site& s) {
         return std::tuple{s.span.begin, ~s.span.end, s.kind, s.type, s.origin};
     };
     std::ranges::sort(out->sites_, {}, key);
-    const auto dup = std::ranges::unique(out->sites_, [](const Site& a, const Site& b) {
-        return a.span == b.span && a.kind == b.kind && a.type == b.type;
-    });
-    out->sites_.erase(dup.begin(), dup.end());
+    const auto end =
+        std::unique(out->sites_.begin(), out->sites_.end(), [](const Site& a, const Site& b) {
+            return a.span == b.span && a.kind == b.kind && a.type == b.type;
+        });
+    out->sites_.erase(end, out->sites_.end());
     return out;
 }
 

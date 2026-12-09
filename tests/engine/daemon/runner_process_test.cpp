@@ -93,27 +93,32 @@ TEST_F(RunnerProcessTest, LspExitStopsWhileTheClientKeepsStdinOpen) {
 }
 
 #if defined(_WIN32)
-TEST_F(RunnerProcessTest, OverlappedMessageStdioDeliversAFrameLargerThanTheReadBuffer) {
+void expect_frame_on_overlapped_stdio(test::Process& client) {
+    // JSON allows leading whitespace. Send one 96 KiB message to force a
+    // partial ReadFile while preserving the exact ordinary MCP request.
+    client.write(
+        std::string(96 * 1024, ' ') +
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}})"
+        "\n");
+    const auto response = client.read_line(10s);
+    ASSERT_TRUE(response);
+    EXPECT_NE(response->find(R"("protocolVersion")"), std::string::npos) << *response;
+    client.close_input();
+    EXPECT_EQ(client.wait(10s), 0);
+}
+
+TEST_F(RunnerProcessTest, RunnerOverlappedStdioDeliversLargeMessages) {
     fs::create_directories(repo("a"));
-    for (const bool direct : {false, true}) {
-        SCOPED_TRACE(direct);
-        std::vector<std::string> args{ULSP_BINARY, "serve", "--mcp"};
-        if (direct) {
-            args.emplace_back("--no-daemon");
-        }
-        test::Process client(args, repo("a"), env(), test::ChildStdio::overlapped_messages);
-        // JSON allows leading whitespace. Send one 96 KiB message to force a
-        // partial ReadFile while preserving the exact ordinary MCP request.
-        client.write(
-            std::string(96 * 1024, ' ') +
-            R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}})"
-            "\n");
-        const auto response = client.read_line(10s);
-        ASSERT_TRUE(response);
-        EXPECT_NE(response->find(R"("protocolVersion")"), std::string::npos) << *response;
-        client.close_input();
-        EXPECT_EQ(client.wait(10s), 0);
-    }
+    test::Process client({ULSP_BINARY, "serve", "--mcp", "--no-daemon"}, repo("a"), env(),
+                         test::ChildStdio::overlapped_messages);
+    expect_frame_on_overlapped_stdio(client);
+}
+
+TEST_F(RunnerProcessTest, DaemonShimOverlappedStdioDeliversLargeMessages) {
+    fs::create_directories(repo("a"));
+    test::Process client({ULSP_BINARY, "serve", "--mcp"}, repo("a"), env(),
+                         test::ChildStdio::overlapped_messages);
+    expect_frame_on_overlapped_stdio(client);
 }
 
 TEST_F(RunnerProcessTest, LspExitBoundsTheDrainWhenTheClientStopsReading) {

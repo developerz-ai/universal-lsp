@@ -1,3 +1,5 @@
+#ifdef _WIN32
+
 #include "cache/marker_files.hpp"
 #include "engine/core/handles.hpp"
 
@@ -166,3 +168,5 @@ void write_marker_files(const std::filesystem::path& root, std::string_view json
 }
 
 } // namespace ulsp::cache::detail
+
+#endif

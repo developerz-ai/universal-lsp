@@ -17,7 +17,7 @@ using graph::GraphId;
 std::map<std::string, GraphId> node_ids(const CodeGraph& g, const std::string& path) {
     std::map<std::string, GraphId> out;
     const auto id = g.resolver().find(path);
-    const auto& f = g.resolver().facts(*id);
+    const auto& f = g.resolver().surface(*id);
     for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
         out[std::string(f.str(f.defs.qualified_name[d]))] = g.materializer().node({*id, d});
     }
@@ -158,7 +158,7 @@ TEST(Resolve, AnEdgeStoresNoPropertyForItsProvenanceOrCandidates) {
     const auto* raw = g.sink().raw();
     std::size_t candidate_edges = 0;
     for (resolve::FileId f = 0; f < g.resolver().file_end(); ++f) {
-        const auto& facts = g.resolver().facts(f);
+        const auto& facts = g.resolver().surface(f);
         for (std::uint32_t d = 0; d <= facts.defs.size(); ++d) {
             const auto node =
                 g.materializer().node({f, d == facts.defs.size() ? extract::kNone : d});

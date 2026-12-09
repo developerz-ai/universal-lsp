@@ -55,6 +55,13 @@ TEST_F(IncrementalTest, RenamingADefinitionReResolvesItsDependentsOnly) {
     // `parseConfig` or `readConfig`: main.ts and the config test. Not the
     // Python, Go or the other TypeScript files.
     EXPECT_EQ(report.apply.files_resolved, 3U);
+    // The dependents' references were read from the cache for their
+    // resolution alone: only the parsed file's facts stay in memory.
+    std::size_t decoded = 0;
+    for (const auto& record : report.snapshot->files()) {
+        decoded += !record->is_config() && record->extracted->decoded() ? 1U : 0U;
+    }
+    EXPECT_EQ(decoded, 1U);
     const auto [e, s] = fresh();
     EXPECT_EQ(edges(*report.snapshot), e);
     EXPECT_EQ(symbols(*report.snapshot), s);

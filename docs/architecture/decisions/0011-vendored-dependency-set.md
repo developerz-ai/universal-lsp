@@ -31,6 +31,7 @@ and below (fetched at configure time, not committed)
 | mbedTLS 3.6 LTS (0016)                              | Apache-2.0             | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
 | Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0 | `ulsp_update` only                                                  |
 | tinf (0016)                                         | Zlib                   | `ulsp_update` only                                                  |
+| Zstandard                                           | BSD-3-Clause           | `ulsp_index` cold cache sections                                    |
 | google-benchmark                                    | Apache-2.0             | bench targets only                                                  |
 | GoogleTest (existing)                               | BSD-3                  | tests only                                                          |
 

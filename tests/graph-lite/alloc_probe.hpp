@@ -15,6 +15,11 @@
 #include <limits>
 #include <new>
 
+#ifdef _MSVC_STL_VERSION
+static_assert(_ITERATOR_DEBUG_LEVEL == 0,
+              "graph-lite allocation probes require the release STL ABI");
+#endif
+
 #ifdef _WIN32
 #include <malloc.h>
 #endif

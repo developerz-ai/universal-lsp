@@ -82,15 +82,27 @@ export function markdownTrend(corpus: string, history: Point[], rows: TrendRow[]
   return out.join('\n');
 }
 
-/** The earlier runs' results for `corpus` under `dir`; a run without one is skipped. */
-export function readHistory(dir: string, corpus: string): Point[] {
+/**
+ * The earlier runs' results for `corpus` under `dir`. A run without one, or
+ * with one that does not parse as a result (another run's artifact: outside
+ * data), is skipped and reported in `skipped`, never fatal: the trend must not
+ * stop the gate.
+ */
+export function readHistory(dir: string, corpus: string, skipped: string[] = []): Point[] {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir)
-    .filter((run) => existsSync(join(dir, run, `${corpus}.json`)))
-    .map((run) => {
-      const r = JSON.parse(readFileSync(join(dir, run, `${corpus}.json`), 'utf8')) as Result;
-      return { run, metrics: r.metrics };
-    });
+  const out: Point[] = [];
+  for (const run of readdirSync(dir)) {
+    const file = join(dir, run, `${corpus}.json`);
+    if (!existsSync(file)) continue;
+    try {
+      const r = JSON.parse(readFileSync(file, 'utf8')) as Result;
+      if (!r || typeof r.metrics !== 'object' || r.metrics === null) throw new Error('no metrics');
+      out.push({ run, metrics: r.metrics });
+    } catch (e) {
+      skipped.push(`${run}: ${(e as Error).message}`);
+    }
+  }
+  return out;
 }
 
 async function main(argv: string[]): Promise<number> {
@@ -100,7 +112,9 @@ async function main(argv: string[]): Promise<number> {
   }
   const [resultFile, historyDir, outFile] = argv as [string, string, string];
   const result = (await Bun.file(resultFile).json()) as Result;
-  const history = readHistory(historyDir, result.corpus);
+  const skipped: string[] = [];
+  const history = readHistory(historyDir, result.corpus, skipped);
+  for (const s of skipped) console.log(`::notice title=perf trend::skipped history ${s}`);
   const rows = trend(history, { run: 'this run', metrics: result.metrics });
   const table = markdownTrend(result.corpus, history, rows);
   console.log(table);

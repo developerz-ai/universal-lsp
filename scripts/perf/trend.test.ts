@@ -49,7 +49,14 @@ describe('perf trend', () => {
         JSON.stringify({ corpus: 'django', metrics: { a: 1 } }),
       );
       mkdirSync(join(dir, '2026-12-02_bbb')); // its artifact expired
-      expect(readHistory(dir, 'django')).toEqual([{ run: '2026-12-01_aaa', metrics: { a: 1 } }]);
+      mkdirSync(join(dir, '2026-12-03_ccc'));
+      writeFileSync(join(dir, '2026-12-03_ccc', 'django.json'), '{ not json');
+      const skipped: string[] = [];
+      expect(readHistory(dir, 'django', skipped)).toEqual([
+        { run: '2026-12-01_aaa', metrics: { a: 1 } },
+      ]);
+      expect(skipped.length).toBe(1);
+      expect(skipped[0]).toStartWith('2026-12-03_ccc');
       expect(readHistory(join(dir, 'none'), 'django')).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

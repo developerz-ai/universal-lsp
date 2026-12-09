@@ -22,6 +22,8 @@ on:
       - analysis/include/analysis/index/**
       - analysis/include/analysis/extract/**
       - tests/engine/perf/**
+      - tests/engine/CMakeLists.txt
+      - tests/CMakeLists.txt
       - scripts/perf/**
       - bench/baselines/micro.json
       - CMakePresets.json

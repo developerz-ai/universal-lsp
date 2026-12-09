@@ -433,7 +433,9 @@ bool WorkspaceHost::background_step() {
             const PathSet chunk(ordered.begin(),
                                 ordered.begin() +
                                     static_cast<std::ptrdiff_t>(std::min(chunk_, ordered.size())));
+            integrations_begun_.fetch_add(1);
             index.integrate_first(chunk);
+            integrations_finished_.fetch_add(1);
             chunk_ = std::min(chunk_ * 2, options_.max_chunk);
             publish_status();
             return true;

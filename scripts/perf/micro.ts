@@ -58,6 +58,8 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
 export const GLOBAL_SOURCES = [
   '.github/workflows/micro.yml',
   'tests/engine/perf/',
+  'tests/engine/CMakeLists.txt',
+  'tests/CMakeLists.txt',
   'scripts/perf/micro.ts',
   'scripts/perf/gate.ts',
   'bench/baselines/micro.json',

@@ -328,18 +328,17 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
             }
         }
     });
-    // A sample counts only if `a` was integrating while it ran: files pending
-    // when it started, or a new version of `a` published before it ended.
+    // A sample counts only if a background integration of `a` was in flight
+    // at some point while it ran: begun by its end, not finished by its start.
     // Pooling the samples taken between bursts would let a slow overlap hide
     // under the p99 of fast ones.
-    const auto a_status = [&] { return a.host().latest()->status(); };
     const StopOnExit stopper{stop};
     std::vector<std::chrono::nanoseconds> stormy;
     std::size_t taken = 0;
     for (int i = 0; stormy.size() < 300; ++i) {
-        const auto before = a_status();
+        const auto before = a.host().integrations();
         const auto took = query(i);
-        if (!before.pending.empty() || a_status().epoch != before.epoch) {
+        if (a.host().integrations().begun > before.finished) {
             stormy.push_back(took);
         }
         ASSERT_LT(++taken, 2'000'000U) << "a's integration never overlapped b's queries";

@@ -18,11 +18,14 @@ import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import {
   BUDGET_SECONDS,
+  type Measurement,
+  measureCommand,
   overBudget,
   overBudgetAlone,
   parseLastTestLog,
   registeredCommand,
   type TestCommand,
+  WALL_GUARD_SECONDS,
 } from './lib/test-budget.ts';
 
 const build = `${REPO_ROOT}/build/dev`;
@@ -51,32 +54,35 @@ async function registered(name: string): Promise<TestCommand> {
   }
 }
 
-/** Wall seconds of one test run again by itself, with its registered command. It must pass. */
-async function aloneSeconds(name: string): Promise<number> {
+/** One test run again by itself, with its registered command: wall and CPU time. It must pass. */
+async function alone(name: string): Promise<Measurement> {
   const command = await registered(name);
   step(`re-running alone: ${name}`);
-  const started = performance.now();
-  const result = await run(command.argv, command.cwd);
-  const seconds = (performance.now() - started) / 1000;
+  const result = await measureCommand(command.argv, command.cwd);
   if (result.code !== 0) {
     throw new Error(
       `'${name}' did not pass when re-run alone (exit ${result.code}):\n${result.stdout}`,
     );
   }
-  return seconds;
+  return result;
 }
 
-const over = await overBudgetAlone(times, aloneSeconds);
+const over = await overBudgetAlone(times, alone);
 if (over.length === 0) {
   const slowest = Math.max(...times.values());
   const rerun = overBudget(times).length;
-  const note = rerun > 0 ? `; ${rerun} over it in the run were within it alone` : '';
+  const note = rerun > 0 ? `; ${rerun} over it in wall time were within it in CPU alone` : '';
   ok(`${times.size} tests within ${BUDGET_SECONDS}s each (slowest ${slowest.toFixed(2)}s${note})`);
   process.exit(0);
 }
-fail(`${over.length} test(s) over the ${BUDGET_SECONDS}s per-test budget, in the run and alone:`);
-for (const { name, seconds, alone } of over) {
-  console.error(`   ${seconds.toFixed(2)}s (alone ${alone.toFixed(2)}s)  ${name}`);
+fail(
+  `${over.length} test(s) over the ${BUDGET_SECONDS}s per-test CPU budget, or the ` +
+    `${WALL_GUARD_SECONDS}s wall hang guard, when run alone:`,
+);
+for (const { name, seconds, wall, cpu } of over) {
+  console.error(
+    `   ${cpu.toFixed(2)}s CPU, ${wall.toFixed(2)}s wall alone (${seconds.toFixed(2)}s in the run)  ${name}`,
+  );
 }
 console.error(
   '\nMake it cheaper (fake clock, shared fixture, smaller input), or split it. Only when its ' +

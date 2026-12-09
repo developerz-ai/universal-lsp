@@ -3,10 +3,12 @@ import { describe, expect, it } from 'bun:test';
 import {
   BUDGET_SECONDS,
   EXEMPT,
+  measureCommand,
   overBudget,
   overBudgetAlone,
   parseLastTestLog,
   registeredCommand,
+  WALL_GUARD_SECONDS,
 } from './test-budget.ts';
 
 /** The shape `ctest` writes to Testing/Temporary/LastTest.log, trimmed. */
@@ -74,21 +76,47 @@ describe('test budget', () => {
     }
   });
 
-  it('re-measures an overrun alone: a busy machine is not a slow test', async () => {
+  it('judges an overrun by its CPU time alone: blocked I/O is not a slow test', async () => {
     const times = new Map([
-      ['loaded.L.onlySlowUnderLoad', 10.31],
-      ['slow.S.slowAlone', 14],
+      ['io.T.blockedOnFsync', 10.06],
+      ['cpu.T.burnsTheCore', 14],
+      ['hang.T.wallOverTheGuard', 70],
       ['fast.F.fast', 0.2],
     ]);
     const measured: string[] = [];
-    const alone = { 'loaded.L.onlySlowUnderLoad': 3.5, 'slow.S.slowAlone': 12.5 };
+    const alone: Record<string, { wall: number; cpu: number }> = {
+      'io.T.blockedOnFsync': { wall: 9.9, cpu: 0.04 },
+      'cpu.T.burnsTheCore': { wall: 12.6, cpu: 12.5 },
+      'hang.T.wallOverTheGuard': { wall: WALL_GUARD_SECONDS + 5, cpu: 0.1 },
+    };
     const over = await overBudgetAlone(times, async (name) => {
       measured.push(name);
-      return alone[name as keyof typeof alone] ?? 0;
+      return alone[name] ?? { wall: 0, cpu: 0 };
     });
-    // Only the overruns cost a second run; only the one slow on its own fails.
-    expect(measured.sort()).toEqual(['loaded.L.onlySlowUnderLoad', 'slow.S.slowAlone']);
-    expect(over).toEqual([{ name: 'slow.S.slowAlone', seconds: 14, alone: 12.5 }]);
+    // Only suite overruns are re-run; CPU decides, wall only past the hang guard.
+    expect(measured.sort()).toEqual([
+      'cpu.T.burnsTheCore',
+      'hang.T.wallOverTheGuard',
+      'io.T.blockedOnFsync',
+    ]);
+    expect(over).toEqual([
+      { name: 'hang.T.wallOverTheGuard', seconds: 70, wall: WALL_GUARD_SECONDS + 5, cpu: 0.1 },
+      { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5 },
+    ]);
+  });
+
+  it('measures a real process: a blocking wait is wall time, a busy loop is CPU time', async () => {
+    // Real children, short: the property is the split between the two clocks.
+    const blocked = await measureCommand(['sleep', '0.6'], process.cwd());
+    expect(blocked.code).toBe(0);
+    expect(blocked.wall).toBeGreaterThanOrEqual(0.55);
+    expect(blocked.cpu).toBeLessThan(0.2);
+    const busy = await measureCommand(
+      [process.execPath, '-e', 'const end = Date.now() + 600; while (Date.now() < end) {}'],
+      process.cwd(),
+    );
+    expect(busy.code).toBe(0);
+    expect(busy.cpu).toBeGreaterThanOrEqual(0.45);
   });
 
   it('never re-measures an exempt test', async () => {

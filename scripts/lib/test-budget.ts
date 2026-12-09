@@ -10,12 +10,15 @@
  * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
  * times of the last run.
  *
- * MEASURED ALONE: a suite run's wall time is the test's cost plus whatever else
- * held the cores — its siblings at -j nproc, another checkout's build. Each
- * test over the budget there is run again by itself, and only that time is
- * judged. A test slow on its own still fails, every time; one that only
- * looked slow beside a loaded machine (10.3 s in a parallel gate, 3.5 s
- * alone) no longer fails a gate for the machine's sake.
+ * JUDGED ON CPU TIME: a suite run's wall time is the test's own work plus
+ * whatever it waited on — cores its siblings held at -j nproc, another
+ * checkout's build, a disk journal stalled by a neighbour's fsyncs. The
+ * evidence: the eight identical TruncationSweep shards (#157) took 2-10 s when
+ * they started first and 0.04-0.3 s after, the same work 100x apart. So a test
+ * over the budget in the suite is run again by itself and judged by the CPU
+ * time it burned (user + system, from rusage): what the test COSTS. Wall time
+ * stays only as a hang guard, WALL_GUARD_SECONDS, far looser. A test that
+ * burns the core fails every time; one that only waited never does.
  */
 
 /**
@@ -97,27 +100,57 @@ export interface Overrun {
   seconds: number;
 }
 
-export interface AloneOverrun extends Overrun {
-  /** Wall seconds of the test run again with nothing else from the suite. */
-  alone: number;
+/**
+ * Wall seconds a re-run alone may take, whatever its CPU time: a hang guard,
+ * not a cost. A test this slow waits on something it should not.
+ */
+export const WALL_GUARD_SECONDS = 60;
+
+/** One run of a test by itself: wall seconds, and CPU seconds (user + system). */
+export interface Measurement {
+  wall: number;
+  cpu: number;
 }
 
+export interface AloneOverrun extends Overrun, Measurement {}
+
 /**
- * Every unexempt test over the budget in the suite run AND again when
- * `measure` runs it alone, slowest first. Only suite overruns are re-run.
+ * Every unexempt test over the budget in the suite run AND, run alone by
+ * `measure`, over it in CPU time or over the wall hang guard. Slowest in the
+ * suite first. Only suite overruns are re-run: a single-threaded test cannot
+ * burn more CPU than wall time, so a test within the budget in wall time is
+ * within it in CPU too.
  */
 export async function overBudgetAlone(
   times: Map<string, number>,
-  measure: (name: string) => Promise<number>,
+  measure: (name: string) => Promise<Measurement>,
   exempt: Record<string, string> = EXEMPT,
 ): Promise<AloneOverrun[]> {
   const over: AloneOverrun[] = [];
   // One at a time: two re-runs side by side would be the load again.
   for (const { name, seconds } of overBudget(times, exempt)) {
-    const alone = await measure(name);
-    if (alone > BUDGET_SECONDS) over.push({ name, seconds, alone });
+    const { wall, cpu } = await measure(name);
+    if (cpu > BUDGET_SECONDS || wall > WALL_GUARD_SECONDS) over.push({ name, seconds, wall, cpu });
   }
   return over;
+}
+
+/**
+ * Run `argv` in `cwd` and measure it: wall seconds, and the CPU seconds the
+ * process (all its threads) used, from its rusage.
+ */
+export async function measureCommand(
+  argv: string[],
+  cwd: string,
+): Promise<Measurement & { code: number; stdout: string }> {
+  const started = performance.now();
+  const proc = Bun.spawn(argv, { cwd, stdout: 'pipe', stderr: 'pipe' });
+  const [stdout] = await Promise.all([new Response(proc.stdout).text(), proc.stderr.text()]);
+  const code = await proc.exited;
+  const wall = (performance.now() - started) / 1000;
+  const usage = proc.resourceUsage();
+  if (usage === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
+  return { wall, cpu: Number(usage.cpuTime.total) / 1e6, code, stdout };
 }
 
 /** Every unexempt test over the budget, slowest first. */

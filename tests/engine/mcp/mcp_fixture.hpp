@@ -105,7 +105,7 @@ protected:
         const auto id = ++sent_;
         harness_.send(R"({"jsonrpc":"2.0","id":)" + std::to_string(id) + R"(,"method":")" + method +
                       R"(","params":)" + params_json + "}");
-        return harness_.out.wait_for(id)[id - 1];
+        return harness_.out.message(id);
     }
 
     ToolCall call(const std::string& tool, const std::string& arguments_json = "{}") {

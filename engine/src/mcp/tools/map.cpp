@@ -44,9 +44,11 @@ std::string repo_map(const ToolEnv& env, const std::vector<std::string>& focus, 
     const auto& snap = *env.snap;
     const auto nodes = focus_nodes(snap, focus);
     const auto rank = indexer::personalized_pagerank(snap, nodes);
-    std::vector<indexer::Row> rows(snap.symbol_count());
+    // Every row, tombstones included (an edit appends a file's new rows and
+    // tombstones its old ones until compaction), then the live ones.
+    std::vector<indexer::Row> rows(snap.symbols().size());
     std::iota(rows.begin(), rows.end(), 0U);
-    std::erase_if(rows, [&](indexer::Row r) { return snap.row_node(r) == indexer::kNoIndex; });
+    std::erase_if(rows, [&](indexer::Row r) { return !snap.symbols().live(r); });
     std::stable_sort(rows.begin(), rows.end(), [&](indexer::Row a, indexer::Row b) {
         return rank[snap.row_node(a)] > rank[snap.row_node(b)];
     });

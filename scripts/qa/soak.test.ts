@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'bun:test';
 
-import { mulberry32, type SoakMeasure, soakChecks } from './soak.ts';
+import { QaError, slope } from './lib/stats.ts';
+import { mulberry32, type SoakMeasure, settleVerdict, soakChecks } from './soak.ts';
 
+const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]);
+// The run ends one 5 s sample period after the last sample unless a test says when.
 const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
-  rss: Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]),
+  rss: flat,
+  anon: flat,
   callMs: Array.from({ length: 100 }, () => 10),
   protocolErrors: [],
   syncProblems: [],
   edits: 10,
   syncs: 2,
   exitedEarly: false,
+  minutes: Math.max(...(o.anon ?? flat).map(([t]) => t)) + 1 / 12,
   ...o,
 });
 
@@ -22,15 +27,54 @@ describe('soak verdicts', () => {
   });
 
   it('fails a leak but forgives warm-up growth', () => {
-    const leak = measure({ rss: Array.from({ length: 20 }, (_, i) => [i, 50 + 5 * i]) });
-    expect(verdict(leak, 'RSS flat')).toBe('fail');
+    const leak = measure({ anon: Array.from({ length: 20 }, (_, i) => [i, 50 + 5 * i]) });
+    expect(verdict(leak, 'anon RSS floor')).toBe('fail');
     // Growth confined to the first 20% of samples is warm-up.
-    const warm = measure({ rss: Array.from({ length: 20 }, (_, i) => [i, i < 4 ? 10 * i : 40]) });
-    expect(verdict(warm, 'RSS flat')).toBe('pass');
+    const warm = measure({ anon: Array.from({ length: 20 }, (_, i) => [i, i < 4 ? 10 * i : 40]) });
+    expect(verdict(warm, 'anon RSS floor')).toBe('pass');
   });
 
-  it('needs at least two steady samples', () => {
-    expect(verdict(measure({ rss: [[0, 1]] }), 'RSS flat')).toBe('fail');
+  it('fails a slow leak under transient peaks', () => {
+    // 1.5 MiB/min of resting growth, a 60 MiB transient every 4th sample.
+    const anon = Array.from({ length: 120 }, (_, i): [number, number] => [
+      i / 12,
+      200 + (1.5 * i) / 12 + (i % 4 === 3 ? 60 : 0),
+    ]);
+    expect(verdict(measure({ anon }), 'anon RSS floor')).toBe('fail');
+  });
+
+  it('passes a flat heap whose transients land late, and ignores file-backed growth', () => {
+    // The resting level is flat; the spikes cluster in the second half (a raw
+    // least-squares slope reads them as growth), and VmRSS climbs with pages of
+    // the mapped binary and cache.
+    const anon = Array.from({ length: 120 }, (_, i): [number, number] => [
+      i / 12,
+      i > 60 && i % 3 === 0 ? 290 : 250,
+    ]);
+    const rss = anon.map(([t, a]): [number, number] => [t, a + 30 + 2 * t]);
+    expect(slope(anon.slice(24))).toBeGreaterThan(1);
+    expect(verdict(measure({ anon, rss }), 'anon RSS floor')).toBe('pass');
+  });
+
+  it('fits only whole windows inside the run: a sample past the deadline is no window', () => {
+    // Flat for 10 min; a call still in flight keeps the sampler going for one
+    // transient sample just after the deadline, alone in its window.
+    const anon = Array.from({ length: 120 }, (_, i): [number, number] => [i / 12, 250]);
+    anon.push([10.02, 310]);
+    expect(verdict(measure({ anon, minutes: 10 }), 'anon RSS floor')).toBe('pass');
+  });
+
+  it('counts warm-up over the run only: post-deadline samples do not move the cutoff', () => {
+    // 1.6 min flat, sampled every 5 s: warm-up ends at 0.33 min, leaving the floor
+    // windows at 0.5 and 1.0. A call stuck past the deadline adds 15 more samples;
+    // counted, they would push the cutoff past 0.5 and leave one window.
+    const anon = Array.from({ length: 20 }, (_, i): [number, number] => [i / 12, 250]);
+    for (let i = 0; i < 15; i++) anon.push([1.6 + i / 12, 250]);
+    expect(verdict(measure({ anon, minutes: 1.6 }), 'anon RSS floor')).toBe('pass');
+  });
+
+  it('needs at least two steady floor windows', () => {
+    expect(verdict(measure({ anon: [[0, 1]] }), 'anon RSS floor')).toBe('fail');
   });
 
   it('fails on p99, protocol errors, sync problems and an early exit', () => {
@@ -39,6 +83,29 @@ describe('soak verdicts', () => {
     expect(verdict(measure({ protocolErrors: ['x'] }), 'zero protocol')).toBe('fail');
     expect(verdict(measure({ syncProblems: ['x'] }), 'every sync')).toBe('fail');
     expect(verdict(measure({ exitedEarly: true }), 'server alive')).toBe('fail');
+  });
+});
+
+describe('warm-up settle', () => {
+  const reply = (text: string, isError = false) => ({
+    jsonrpc: '2.0',
+    id: 7,
+    result: { content: [{ type: 'text', text }], isError },
+  });
+
+  it('reads ok and partial from the frame status', () => {
+    expect(settleVerdict(reply('status: ok\nsummary: epoch 3, 1 files changed\n'), 7)).toBe('ok');
+    expect(settleVerdict(reply('status: partial\nsummary: still integrating\n'), 7)).toBe(
+      'partial',
+    );
+  });
+
+  it('refuses a JSON-RPC error, a tool error and an unknown status', () => {
+    const rpcError = { jsonrpc: '2.0', id: 7, error: { code: -32603, message: 'boom' } };
+    expect(() => settleVerdict(rpcError, 7)).toThrow(QaError);
+    expect(() => settleVerdict(reply('status: error\nsummary: x\n', true), 7)).toThrow(QaError);
+    expect(() => settleVerdict(reply('no frame at all'), 7)).toThrow(QaError);
+    expect(() => settleVerdict(reply('status: ok\n'), 8)).toThrow(QaError);
   });
 });
 

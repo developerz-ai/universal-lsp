@@ -164,7 +164,12 @@ public:
     /// bytes written, nullopt when nothing was written.
     std::optional<std::uint64_t> checkpoint();
 
-    /// `checkpoint()` when dirty and `checkpoint_interval` passed since the last.
+    /// The checkpoint cadence of a long-lived process (docs/engine/cache.md):
+    /// `checkpoint()` when dirty and either the index is complete while the
+    /// cache on disk is not (readers and reloads start from here), or
+    /// `checkpoint_interval` passed since the last checkpoint written or
+    /// loaded. Never per edit: a checkpoint rebuilds the search and encodes a
+    /// pack, and an agent's edit storm would pay that for every write.
     std::optional<std::uint64_t> maybe_checkpoint();
 
     const LoadReport& load_report() const noexcept { return load_; }
@@ -235,7 +240,10 @@ private:
     std::vector<cache::FactsSegment> segments_;
     cache::PackIndex packs_;
     cache::Written last_written_;
+    /// When the cache on disk last matched this index: written, or loaded warm.
     std::optional<std::chrono::steady_clock::time_point> last_checkpoint_;
+    /// The cache on disk is a complete, current checkpoint of this workspace.
+    bool cache_complete_ = false;
     LoadReport load_;
     ExtractCounters counters_;
     core::Published<IndexSnapshot> published_;

@@ -57,8 +57,15 @@ counts live in the edge's tag (`analysis/graph/vocabulary.hpp`), not in properti
 
 ## Checkpoint — incremental
 
-After `init`/`sync`/`settle`, every 5 minutes while dirty (`maybe_checkpoint`), and on
-shutdown. A checkpoint writes:
+The CLI verbs `init`/`sync`/`settle` checkpoint when they finish. A long-lived process
+(daemon, runner mode) follows one cadence, `WorkspaceIndex::maybe_checkpoint`, whether
+the trigger is background indexing or a `settle` request: at once when the index first
+becomes complete while the cache on disk is not (readers and reloads start from there),
+otherwise at most every 5 minutes while dirty — counted from the last checkpoint written
+or loaded warm — and on eviction and shutdown. Never per edit: a checkpoint rebuilds the
+search and encodes a pack, and an agent's edit storm paid that for every write (the
+nightly soak's RSS slope; `engine_mcp_memory_test` holds it). Readers lose nothing by
+it: they integrate disk changes themselves (ADR 0015). A checkpoint writes:
 
 - **facts**: only facts no segment named by the previous checkpoint holds, as one new
   `facts-<seq>.ulf` (a 1-file edit: ~10 KB). Once more than half the named keys are

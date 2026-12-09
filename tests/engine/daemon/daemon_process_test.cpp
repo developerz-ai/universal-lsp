@@ -1,6 +1,7 @@
-// The shared daemon as processes (ADR 0013, plan 101 slice 16): the spawn
-// race, version hand-off in both directions, kill -9 recovery, drain and idle
-// exit, and two teams of agents on two repos through one daemon.
+// The shared daemon as processes (ADR 0013, plan 101 slice 16): version
+// hand-off in both directions, kill -9 recovery, drain and idle exit, and two
+// teams of agents on two repos through one daemon (the spawn race:
+// spawn_race_test.cpp).
 #include "daemon_fixture.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/sweep.hpp"
@@ -16,7 +17,6 @@
 #include <atomic>
 #include <fstream>
 #include <iterator>
-#include <set>
 #include <thread>
 #include <vector>
 
@@ -28,28 +28,6 @@ namespace fs = std::filesystem;
 using test::field;
 
 class DaemonProcessTest : public test::DaemonWorld {};
-
-TEST_F(DaemonProcessTest, SixteenShimsStartedAtOnceStartExactlyOneDaemon) {
-    test::make_chain_repo(repo("a"), "alpha", 5);
-    std::vector<std::unique_ptr<test::Process>> shims;
-    shims.reserve(16);
-    for (int i = 0; i < 16; ++i) {
-        shims.push_back(ulsp({"serve", "--mcp"}, repo("a")));
-    }
-    std::set<std::string> pids;
-    for (auto& shim : shims) {
-        test::McpClient client(*shim);
-        client.initialize();
-        pids.insert(field(client.tool("status"), "pid"));
-    }
-    EXPECT_EQ(pids.size(), 1U) << "every shim reached the same daemon";
-    EXPECT_FALSE(pids.begin()->empty());
-    for (auto& shim : shims) {
-        shim->close_input();
-        EXPECT_EQ(shim->wait(), 0);
-    }
-    EXPECT_EQ(std::to_string(daemon_pid()), *pids.begin());
-}
 
 /// Connects to the daemon socket and says hello as `version`; the reply line.
 std::string hello_as(const fs::path& socket, const std::string& version) {

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { intFlag, parseArgs } from './args.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
-import { parseTimeFile, type Timed } from './proc.ts';
+import { parseProcStatus, parseTimeFile, type Timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
 import { argvFor, at, classify, list, num, parseEnvelope } from './ulsp.ts';
 import { census, countLines, languageOf, listFiles, shouldSkipDir } from './workspace.ts';
@@ -34,6 +34,17 @@ describe('GNU time side file', () => {
       signal: 'SIG11',
     });
     expect(parseTimeFile('')).toEqual({ rssKib: null, signal: null });
+  });
+});
+
+describe('/proc status', () => {
+  it('reads VmRSS and RssAnon', () => {
+    const text = 'Name:\tulsp\nVmRSS:\t  245760 kB\nRssAnon:\t  204800 kB\nRssFile:\t   40960 kB\n';
+    expect(parseProcStatus(text)).toEqual({ rssKib: 245760, anonKib: 204800 });
+  });
+
+  it('is null when a field is missing (a kernel thread, another OS)', () => {
+    expect(parseProcStatus('Name:\tkthreadd\nVmRSS:\t 0 kB\n')).toBeNull();
   });
 });
 

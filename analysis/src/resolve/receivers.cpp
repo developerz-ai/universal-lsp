@@ -1,18 +1,4 @@
-// Receiver typing: resolve `x.m()` from what is known about `x`:
-//   self / this / $this / @ / Self -> the enclosing class (or the qualified owner of
-//                              an `impl` / Go receiver method);
-//   a Tier 3 type           -> the type engine proved `x: T` (types/annotate),
-//                              or `x` is what a function returns whose
-//                              declared type is T: `T.m`, provenance resolved;
-//   a lexical binding       -> `x = new Foo()`, `x: Foo`, `Foo x` (extract's
-//                              Bindings), provenance `heuristic`; bound to a
-//                              type no file defines: parked;
-//   an import binding       -> the module's export table;
-//   a qualified path        -> `Mod::m`, `M.add` in the qualified-name table;
-//   a type name             -> static access, `Foo.create()`.
-// Anything else is an untyped receiver: candidate edges only, never certain —
-// unless it names a type or is spelled as a path (`T::m`), when a miss is
-// parked: unknown, never a candidate on another type.
+// Resolve members through proven types, lexical bindings, or qualified paths.
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -110,84 +96,6 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         }
     }
     return std::nullopt;
-}
-
-std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
-                                      int depth, bool static_only) {
-    // Inheritance chains deeper than this are rare, and a cycle in broken
-    // code must not recurse forever.
-    constexpr int kMaxDepth = 4;
-    if (depth > kMaxDepth) {
-        return {};
-    }
-    const auto& o = rec(owner.file);
-    std::vector<SymRef> found;
-    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp")) {
-        const auto& defs = o.surface().defs;
-        for (const auto row : o.by_name.find(consult(name))) {
-            ++ws_.candidates_examined;
-            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
-                (!static_only || o.is_static(row))) {
-                found.push_back({owner.file, row});
-            }
-        }
-    } else {
-        std::string q(o.surface().str(o.surface().defs.qualified_name[owner.def]));
-        q += o.sep;
-        q += name;
-        if (const auto qsid = ws_.strings.find(q)) {
-            for (const auto& e : ws_.names.by_qname(*qsid)) {
-                ++ws_.candidates_examined;
-                if (e.family != o.family || (e.file_local && e.ref.file != owner.file) ||
-                    !accepts(context, e.kind)) {
-                    continue;
-                }
-                if (o.members_only) {
-                    const auto& facts = rec(e.ref.file).surface();
-                    // In-class declarations belong to that class, even when a
-                    // different class has the same qualified spelling.
-                    if (in_class(facts, e.ref.def)) {
-                        if (SymRef{e.ref.file, facts.defs.parent[e.ref.def]} != owner) {
-                            continue;
-                        }
-                    } else if (e.kind != DefKind::method ||
-                               (e.ref.file != owner.file &&
-                                o.surface().defs.visibility[owner.def] ==
-                                    extract::Visibility::file)) {
-                        continue;
-                    }
-                }
-                found.push_back(e.ref);
-            }
-        }
-    }
-    prefer_file(found, owner.file);
-    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
-    if (!found.empty() && !java_overloads) {
-        return found;
-    }
-    // Resolve bases in the owner's file, including inherited static overloads.
-    Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
-    there.member_depth_ = depth + 1;
-    const auto& refs = o.surface().refs;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
-            continue;
-        }
-        Provenance ignored = Provenance::resolved;
-        if (const auto base = there.type_named(o.surface().str(refs.name[r]), owner.def, ignored)) {
-            if (*base == owner) {
-                continue;
-            }
-            auto inherited = member_of(*base, name, context, depth + 1, static_only);
-            if (java_overloads) {
-                found.insert(found.end(), inherited.begin(), inherited.end());
-            } else if (!inherited.empty()) {
-                return inherited;
-            }
-        }
-    }
-    return found;
 }
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
@@ -310,27 +218,92 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     return {};
 }
 
+std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
+    if (target.def == extract::kNone) {
+        return std::nullopt;
+    }
+    const auto& called = rec(target.file);
+    if (called.language == "python" && called.surface().defs.kind[target.def] == DefKind::class_) {
+        consult("__new__");
+        const auto constructors = find_member(target, "__new__", RefContext::call, 0);
+        if (!constructors || constructors->size() > 1) {
+            return std::nullopt;
+        }
+        if (!constructors->empty()) {
+            target = constructors->front();
+            if (rec(target.file).surface().defs.kind[target.def] != DefKind::method) {
+                return std::nullopt;
+            }
+        }
+    }
+    const auto& facts = rec(target.file).surface();
+    // A class called (`Store()`, Python) makes an instance of itself.
+    const auto type = class_like(facts.defs.kind[target.def])
+                          ? facts.str(facts.defs.name[target.def])
+                          : facts.str(facts.defs.type[target.def]);
+    if (type.empty()) {
+        return std::nullopt;
+    }
+    return TypeIn{.type = type, .file = target.file, .enclosing = target.def};
+}
+
+std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
+    // `find()`: what the method returns; `store`: the field's type.
+    const bool called = member.ends_with("()");
+    const auto name = called ? member.substr(0, member.size() - 2) : member;
+    Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
+    const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
+                                        in.enclosing);
+    if (!o.certain() || o.provenance != Provenance::resolved) {
+        return std::nullopt;
+    }
+    const auto target = o.targets.front();
+    if (target.def == extract::kNone) {
+        return std::nullopt;
+    }
+    const auto kind = rec(target.file).surface().defs.kind[target.def];
+    const bool callable = kind == DefKind::function || kind == DefKind::method;
+    if (callable != called) {
+        return std::nullopt; // a method's value, or a field called: not a type read here
+    }
+    return type_of(target);
+}
+
 Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,
                       std::uint32_t enclosing) {
     if (hint.via == extract::TypeVia::type) {
         return member_of_type(hint.text, name, context, enclosing);
     }
-    // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared type.
-    const auto callee = by_name(hint.text, RefContext::call, enclosing);
-    if (!callee.certain() || callee.provenance != Provenance::resolved) {
+    // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
+    // type. A path (`makeRepo() find()`, `Repo store`) then walks members of
+    // types from other files, each hop certain or the whole path unknown.
+    auto path = hint.text;
+    const auto space = path.find(' ');
+    auto base = path.substr(0, space);
+    path = space == std::string_view::npos ? std::string_view{} : path.substr(space + 1);
+    std::optional<TypeIn> at;
+    if (hint.via == extract::TypeVia::call_result || base.ends_with("()")) {
+        if (base.ends_with("()")) {
+            base.remove_suffix(2);
+        }
+        const auto callee = by_name(base, RefContext::call, enclosing);
+        if (!callee.certain() || callee.provenance != Provenance::resolved) {
+            return {};
+        }
+        at = type_of(callee.targets.front());
+    } else {
+        at = TypeIn{.type = base, .file = file_, .enclosing = enclosing};
+    }
+    while (at && !path.empty()) {
+        const auto next = path.find(' ');
+        at = step(*at, path.substr(0, next));
+        path = next == std::string_view::npos ? std::string_view{} : path.substr(next + 1);
+    }
+    if (!at) {
         return {};
     }
-    const auto target = callee.targets.front();
-    if (target.def == extract::kNone) {
-        return {};
-    }
-    const auto& facts = rec(target.file).surface();
-    const auto type = facts.str(facts.defs.type[target.def]);
-    if (type.empty()) {
-        return {};
-    }
-    Lookup there(ws_, target.file, facts, consulted_, stems_);
-    return there.member_of_type(type, name, context, target.def);
+    Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
+    return there.member_of_type(at->type, name, context, at->enclosing);
 }
 
 Outcome Lookup::members(Outcome o) const {
@@ -371,14 +344,21 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             } else {
                 const auto& o = rec(owner->file);
                 Lookup there(ws_, owner->file, o.surface(), consulted_, stems_);
-                for (std::uint32_t r = 0; r < o.surface().refs.size() && found.empty(); ++r) {
-                    if (o.surface().refs.context[r] == RefContext::inherit &&
-                        o.surface().refs.enclosing[r] == owner->def) {
-                        Provenance p = Provenance::resolved;
-                        if (const auto base = there.type_named(
-                                o.surface().str(o.surface().refs.name[r]), owner->def, p)) {
-                            found = member_of(*base, name, context, 1);
+                const auto parents = o.bases.find(owner->def);
+                for (const auto r : parents) {
+                    const auto base = there.proven_base(r);
+                    if (!base) {
+                        break;
+                    }
+                    auto inherited = find_member(*base, name, context, 1);
+                    if (!inherited) {
+                        break;
+                    }
+                    if (!inherited->empty()) {
+                        if (ordered_python_member(o.language, parents.size(), *base, *inherited)) {
+                            found = std::move(*inherited);
                         }
+                        break;
                     }
                 }
             }
@@ -400,18 +380,10 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true);
     }
     const auto receiver_sid = consult(receiver);
-    if (const auto rows = self_.imports_by_name.find(receiver_sid);
-        self_.language != "csharp" && !rows.empty()) {
-        for (const auto i : rows) {
-            const auto& imp = self_.imports[i];
-            if (imp.external) {
-                Outcome o;
-                o.kind = Outcome::Kind::external;
-                return o;
-            }
-            if (auto o = in_exports(imp.targets, name, context); o.found()) {
-                return o;
-            }
+    if (self_.language != "csharp") {
+        if (auto imported = imported_member(receiver_sid, name, context);
+            imported.kind != Outcome::Kind::none) {
+            return imported;
         }
     }
     // A path (`plugin::Plugin`) names a scope, never a value: a variable of

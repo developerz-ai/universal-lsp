@@ -1,5 +1,5 @@
 status: ok
-summary: 13 symbols across 6 files; source for 2, ≈382 tokens
+summary: 13 symbols across 6 files; source for 2, ≈384 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: parseConfig open_store**
@@ -18,7 +18,7 @@ Found 13 symbols across 6 files.
 
 **Uses of `open_store`** (1)
 
-- pkg/service.py:5 in `serve`: `store = open_store()`
+- pkg/service.py:5 in `serve`: `store = open_store() or None`
 
 `parseConfig` calls `defaults` src/config.ts:6
 `open_store` calls `Store` pkg/store.py:1

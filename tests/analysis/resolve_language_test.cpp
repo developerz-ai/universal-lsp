@@ -208,6 +208,39 @@ TEST(Resolve, JavaStaticImportIncludesInheritedOverloads) {
     }
 }
 
+TEST(Resolve, JavaStaticImportsHideOnlyMatchingInheritedSignatures) {
+    for (const auto* imported : {"run", "*"}) {
+        SCOPED_TRACE(imported);
+        CodeGraph g;
+        const auto caller = [imported](std::string_view args) {
+            return std::string("package app; import static p.Child.") + imported +
+                   "; class Main { void go() { run(" + std::string(args) + "); } }";
+        };
+        test::load(g, {{"src/p/Base.java", "package p; class Base { public static void run() {} }"},
+                       {"src/p/Child.java", "package p; public class Child extends Base { "
+                                            "public static void run() {} }"},
+                       {"src/app/Main.java", caller("")}});
+        const std::string resolved =
+            "src/app/Main.java:Main.go -calls[resolved]-> src/p/Child.java:Child.run";
+        EXPECT_TRUE(has_edge(g, resolved)) << test::reference_edges(g);
+        EXPECT_FALSE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
+                                 "src/p/Base.java:Base.run"))
+            << test::reference_edges(g);
+
+        test::load(g, {{"src/p/Base.java", "package p; class Base { "
+                                           "public static void run(int original) {} }"},
+                       {"src/p/Child.java", "package p; public class Child extends Base { "
+                                            "public static void run(int renamed) {} }"},
+                       {"src/app/Main.java", caller("1")}});
+        EXPECT_TRUE(has_edge(g, resolved)) << test::reference_edges(g);
+        test::load(g, {{"src/p/Child.java", "package p; public class Child extends Base { "
+                                            "public static void run(long different) {} }"}});
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
+                                "src/p/Base.java:Base.run"))
+            << test::reference_edges(g);
+    }
+}
+
 TEST(Resolve, ChangingAJavaOwnersBaseRetargetsExistingStaticImports) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);

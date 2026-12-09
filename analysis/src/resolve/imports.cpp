@@ -458,4 +458,19 @@ std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& fil
     return out;
 }
 
+Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::RefContext context) {
+    for (const auto row : self_.imports_by_name.find(receiver)) {
+        const auto& imp = self_.imports[row];
+        if (imp.external) {
+            Outcome out;
+            out.kind = Outcome::Kind::external;
+            return out;
+        }
+        if (auto out = in_exports(imp.targets, name, context); out.found()) {
+            return out;
+        }
+    }
+    return {};
+}
+
 } // namespace ulsp::analysis::resolve

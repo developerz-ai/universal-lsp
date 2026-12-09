@@ -1,10 +1,10 @@
 status: ok
-summary: 11 symbols across 6 files; source for 1, ≈230 tokens
+summary: 13 symbols across 6 files; source for 1, ≈244 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: src/log.ts Store.get**
 
-Found 11 symbols across 6 files.
+Found 13 symbols across 6 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
@@ -28,11 +28,11 @@ Found 11 symbols across 6 files.
 **Not shown above — explore these names for their source**
 
 - src/log.ts: log:3, restart:7
-- pkg/service.py: serve:4
 - src/main.ts: main:4
-- pkg/store.py: Store:1, open_store:6
-- tests/test_service.py: test_serve:4
+- pkg/service.py: serve:4
+- pkg/store.py: Store:1, Store.get.self:2, Store.get.key:2, open_store:6
+- src/config.ts: parseConfig:2, defaults:6, Config:10
 - ... and 1 more files
 
-next: explore {"query":"log restart serve main Store open_store"}
+next: explore {"query":"log restart main serve Store Store.get.self"}
 next: impact {"handles":["#d4ad72"]}

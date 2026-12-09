@@ -1,5 +1,5 @@
 status: ok
-summary: repo map: top 16 of 16 symbols by PageRank around the focus
+summary: repo map: top 34 of 34 symbols by PageRank around the focus
 index: epoch 1 · pending 0 files
 
 pkg/service.py:
@@ -7,12 +7,34 @@ pkg/service.py:
 pkg/store.py:
   1  class Store:  #c23a49
   2  def get(self, key):  #d4ad72
+  2  self  #3d1d76
+  2  key  #514f2f
   6  def open_store():  #698d88
 README.md:
   1  # polyglot  #62dfac
+config/questions.yml:
+  1  tags:  #1bedfe
+  3  env:  #cb196e
+  4  API_TOKEN: yaml  #ac9056
+docs/guide.md:
+  1  # tags  #032bf3
+  5  # API_TOKEN  #4f6a93
+  9  # missing_symbol  #92cc37
 go/main.go:
   3  func greet(name string) string  #96a723
   7  func main()  #84d0a1
+pkg/routing.py:
+  4  tags = ["python"]  #d475e1
+  5  API_TOKEN = "python"  #980b34
+  8  def route(selection):  #0a8e64
+  8  selection  #d6ab9e
+  12  def missing_route():  #5fcd0b
+  16  def use_token():  #e78223
+  20  def unresolved_name():  #12924e
+pyproject.toml:
+  1  [project]  #485355
+  2  name = "polyglot"  #295635
+  3  tags = ["toml"]  #ccae7e
 src/config.ts:
   2  function parseConfig(path: string): Config  #ca17fc
   6  function defaults(): Config  #4db975

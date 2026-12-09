@@ -38,6 +38,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/file_set.cpp
     src/resolve/imports.cpp
     src/resolve/imports_native.cpp
+    src/resolve/keyword_args.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp

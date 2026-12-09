@@ -300,6 +300,37 @@ TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
     EXPECT_EQ(status.result().require("documents").elements().size(), 1U);
 }
 
+TEST_F(LspNavigation, PythonDefinitionIgnoresSameNameInOtherLanguages) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    // `tags` at line 13, column 23. YAML, a Markdown heading and TOML all
+    // define `tags`; only the Python def may answer.
+    const Reply r = request("textDocument/definition", at(routing, 12, 23));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 3, 0}})) << dump(r);
+}
+
+TEST_F(LspNavigation, PythonDefinitionIgnoresSameNameFromYamlAndMarkdown) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    // `API_TOKEN` is a Python constant, a YAML env key and a Markdown heading.
+    // A Python definition request must not return either non-Python location.
+    const Reply r = request("textDocument/definition", at(routing, 16, 11));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    ASSERT_TRUE(r.result().is_array()) << dump(r);
+    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 4, 0}})) << dump(r);
+}
+
+TEST_F(LspNavigation, UnresolvedPythonReferenceDoesNotFallBackToOtherLanguages) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    // `missing_symbol` has no Python definition, but a Markdown heading of
+    // that name is indexed. The exact-name fallback must not guess it.
+    const Reply r = request("textDocument/definition", at(routing, 20, 11));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(r.result().elements().empty()) << dump(r);
+}
+
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {
     const auto notes = uri("notes.txt");
     open(notes, "parseConfig here", "plaintext");

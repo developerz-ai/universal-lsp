@@ -145,10 +145,10 @@ TEST_F(CacheTest, APluginVersionBumpReExtractsOnlyThatLanguage) {
     index->load_answers();
     EXPECT_EQ(index->load_report().source, LoadReport::Source::own);
     EXPECT_EQ(index->load_report().invalidated_languages, std::vector<std::string>{"python"});
-    EXPECT_EQ(index->load_report().stale_files, 4U); // pkg/{__init__,store,service}, tests/
+    EXPECT_EQ(index->load_report().stale_files, 5U); // pkg/{__init__,store,service,routing}, tests/
     const auto report = index->settle();
-    EXPECT_EQ(report.parsed, 4U);
-    EXPECT_EQ(report.changed, 4U);
+    EXPECT_EQ(report.parsed, 5U);
+    EXPECT_EQ(report.changed, 5U);
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "open_store").size(), 1U);
 }
 

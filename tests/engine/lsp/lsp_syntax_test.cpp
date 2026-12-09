@@ -59,7 +59,7 @@ TEST_F(LspFlatSymbols, ForAClientWithoutHierarchy) {
     const auto symbols =
         request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + u + R"("}})")
             .result();
-    ASSERT_EQ(symbols.elements().size(), 3U);
+    ASSERT_EQ(symbols.elements().size(), 5U);
     EXPECT_EQ(symbols.elements()[1].require("containerName").as_string(), "Store");
     EXPECT_TRUE(symbols.elements()[1].require("location").is_object());
 }

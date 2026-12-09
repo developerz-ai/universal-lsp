@@ -10,6 +10,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
 #include "file_set.hpp"
+#include "keyword_args_fwd.hpp"
 #include "project_config.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
@@ -141,6 +142,9 @@ private:
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
     Sid consult(std::string_view text);
+
+    friend std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref,
+                                                   std::string_view text);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
 

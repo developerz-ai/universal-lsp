@@ -40,6 +40,10 @@ struct Extracted {
 struct FileRecord {
     std::string path;
     core::Hash128 content;
+    /// Language id of a source file, empty for a config record. Lets LSP
+    /// navigation reject a same-name match from an unrelated language without
+    /// opening the indexed file. Mirrors StoredFile::language.
+    std::string language;
     /// Null for a resolver config file (tsconfig.json, go.mod, ...).
     std::shared_ptr<const Extracted> extracted;
     /// The config document's text; empty for a source file.

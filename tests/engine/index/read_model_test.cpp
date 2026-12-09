@@ -148,10 +148,17 @@ TEST_F(ReadModelTest, SegmentsCompactOnceMostOfTheirFactsAreDead) {
     auto index = open_live();
     index->settle();
     index->checkpoint();
-    // Rewrite most files: the cold segment's facts die.
-    for (const auto* path : {"src/config.ts", "src/main.ts", "src/log.ts", "pkg/store.py",
-                             "pkg/service.py", "go/main.go", "tests/test_service.py"}) {
-        edit(path, slurp(repo() / path) + "\n\n");
+    // Rewrite every file: the cold segment's facts die.
+    std::vector<fs::path> edited;
+    for (const auto& entry : fs::recursive_directory_iterator(repo())) {
+        if (entry.is_regular_file()) {
+            edited.push_back(entry.path());
+        }
+    }
+    ASSERT_FALSE(edited.empty());
+    for (const auto& file : edited) {
+        spit(file, slurp(file) + "\n\n");
+        kernel_.path(fs::relative(file, repo()).generic_string());
     }
     index->settle();
     index->checkpoint();

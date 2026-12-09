@@ -84,6 +84,17 @@ std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFa
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
 
+/// Same language or same resolver family. `source` comes from the requesting
+/// document, `target` from the indexed file of a candidate row. An empty target
+/// (a config file, or a warm cache from before language was recorded) is
+/// incompatible: it cannot justify a cross-file guess.
+bool language_compatible(std::string_view source, std::string_view target) noexcept;
+
+/// Gate for the global exact-name fallbacks. Markdown section headings are
+/// navigable from a Markdown document or a document link only; a Python
+/// reference must not land on a heading that shares its name.
+bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const DocView& view);
+
 /// The definitions the cursor means, best first.
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);

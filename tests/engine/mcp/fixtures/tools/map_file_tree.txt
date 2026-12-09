@@ -1,15 +1,22 @@
 status: ok
-summary: 10 indexed files
+summary: 14 indexed files
 index: epoch 1 · pending 0 files
 
 ./
   README.md  markdown  1 symbols
+config/
+  questions.yml  yaml  3 symbols
+docs/
+  guide.md  markdown  3 symbols
 go/
   main.go  go  2 symbols
 pkg/
   __init__.py  python  0 symbols
+  routing.py  python  7 symbols
   service.py  python  1 symbols
-  store.py  python  3 symbols
+  store.py  python  5 symbols
+./
+  pyproject.toml  toml  3 symbols
 src/
   config.ts  typescript  5 symbols
   log.ts  typescript  2 symbols

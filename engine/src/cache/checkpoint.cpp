@@ -96,6 +96,7 @@ std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     for (const auto& rec : records) {
         w.str(rec->path);
         w.pod(rec->content);
+        w.str(rec->language);
         w.u8(rec->is_config() ? 1 : 0);
         if (rec->is_config()) {
             w.str(rec->config);
@@ -351,6 +352,7 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
             rec->content = r.pod<core::Hash128>();
+            rec->language = std::string(r.str());
             const bool config = r.u8() != 0;
             bool found = true;
             if (config) {

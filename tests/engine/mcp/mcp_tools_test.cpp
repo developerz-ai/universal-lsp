@@ -133,7 +133,7 @@ TEST_F(EngineMcpTools, StructuralSearchPython) {
 TEST_F(EngineMcpTools, StatusReportsTheIndex) {
     const auto r = call("status");
     EXPECT_FALSE(r.is_error) << r.text;
-    EXPECT_NE(r.text.find("files_done: 10\n"), std::string::npos) << r.text;
+    EXPECT_NE(r.text.find("files_done: 14\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("  failed: 0\n"), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("  python: "), std::string::npos) << r.text;
     EXPECT_NE(r.text.find("index: epoch "), std::string::npos) << r.text;

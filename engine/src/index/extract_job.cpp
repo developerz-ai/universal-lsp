@@ -114,6 +114,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     auto record = std::make_shared<FileRecord>();
     record->path = req.path;
     record->content = req.content;
+    record->language = std::string(language->id());
     analysis::extract::FactsKey key{req.content, language->extractor_version()};
     if (auto hit = lookup(key)) {
         record->extracted = std::move(hit);

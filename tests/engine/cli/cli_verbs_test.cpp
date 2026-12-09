@@ -19,7 +19,7 @@ TEST_F(CliVerbs, InitIndexesAndPrintsASummary) {
     const auto doc = r.json();
     const auto root = doc.root();
     EXPECT_EQ(root.require("status").as_string(), "ok");
-    EXPECT_NE(root.require("summary").as_string().find("indexed 10 files"), std::string::npos);
+    EXPECT_NE(root.require("summary").as_string().find("indexed 14 files"), std::string::npos);
     EXPECT_EQ(root.require("data").require("changed").as_int(), 0); // init over a fresh index
     EXPECT_EQ(root.require("data").require("index").require("pending_files").as_int(), 0);
     EXPECT_TRUE(root.require("next").is_array());
@@ -117,7 +117,7 @@ TEST_F(CliVerbs, StatusJsonCountsEdgesLanguagesAndProblemFiles) {
     run({"sync"});
     const auto doc = run({"status", "--json"}).json();
     const auto index = doc.root().require("data").require("index");
-    EXPECT_EQ(index.require("files").as_int(), 11);
+    EXPECT_EQ(index.require("files").as_int(), 15);
     EXPECT_GT(index.require("symbols").as_int(), 0);
     EXPECT_GT(index.require("edges").as_int(), 0);
     EXPECT_EQ(index.require("parse_errors").as_int(), 1);
@@ -125,7 +125,7 @@ TEST_F(CliVerbs, StatusJsonCountsEdgesLanguagesAndProblemFiles) {
     EXPECT_EQ(index.require("failed").as_int(), 0);
     EXPECT_TRUE(index.require("failures").elements().empty());
     const auto python = index.require("languages").require("python");
-    EXPECT_EQ(python.require("files").as_int(), 5);
+    EXPECT_EQ(python.require("files").as_int(), 6);
     EXPECT_GT(python.require("symbols").as_int(), 0);
     EXPECT_EQ(python.require("parse_errors").as_int(), 1);
     EXPECT_EQ(python.require("unparsed").as_int(), 0);

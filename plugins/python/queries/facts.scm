@@ -69,3 +69,24 @@
       (assignment
         left: (identifier) @_t (#any-of? @_t "__tablename__" "db_table")
         right: (string) @literal.sql_table))))
+
+; Parameter declarations. There is no DefKind::parameter, so index them as
+; variables, the same tag other languages use for local bindings. Each pattern
+; captures the name twice: the collector drops a definition without @name.
+; Covers plain, default, typed, typed-default and splat parameters.
+(parameters (identifier) @name @definition.variable)
+(parameters (default_parameter name: (identifier) @name @definition.variable))
+(parameters (typed_parameter (identifier) @name @definition.variable))
+(parameters (typed_parameter (list_splat_pattern (identifier) @name @definition.variable)))
+(parameters (typed_parameter (dictionary_splat_pattern (identifier) @name @definition.variable)))
+(parameters (typed_default_parameter name: (identifier) @name @definition.variable))
+(parameters (list_splat_pattern (identifier) @name @definition.variable))
+(parameters (dictionary_splat_pattern (identifier) @name @definition.variable))
+(lambda_parameters (identifier) @name @definition.variable)
+(lambda_parameters (default_parameter name: (identifier) @name @definition.variable))
+(lambda_parameters (list_splat_pattern (identifier) @name @definition.variable))
+(lambda_parameters (dictionary_splat_pattern (identifier) @name @definition.variable))
+
+; `f(tags=...)` names a parameter of the callee: it is a read ref, not a
+; definition or a lexical local. This is what lands in FileFacts::refs.
+(keyword_argument name: (identifier) @reference.read)

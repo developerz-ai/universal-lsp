@@ -1,10 +1,13 @@
 #include "lsp/navigation.hpp"
 
+#include "../../analysis/src/resolve/imports.hpp"
+#include "analysis/extract/vocabulary.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/index/reference_sites.hpp"
 
 #include <algorithm>
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace ulsp::lsp::detail {
@@ -44,6 +47,40 @@ bool proven(const indexer::QueryEdge& edge) noexcept {
     return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
            edge.provenance == Provenance::resolved;
 }
+
+} // namespace
+
+bool language_compatible(std::string_view source, std::string_view target) noexcept {
+    if (target.empty()) {
+        return false;
+    }
+    if (source == target) {
+        return true;
+    }
+    return analysis::resolve::family(source) == analysis::resolve::family(target);
+}
+
+bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const DocView& view) {
+    const auto& file = snap.files()[snap.row_file(row)];
+    const analysis::parse::Language* source = view.language();
+    const std::string_view target = file->language;
+    if (source == nullptr || !language_compatible(source->id(), target)) {
+        return false;
+    }
+    // A Markdown heading is a document section, not a program symbol. Only
+    // Markdown/doc-link navigation may guess one by name.
+    if (!file->is_config() && snap.row_def(row) != kNone) {
+        const auto* facts = snapshot_facts(snap, snap.row_file(row));
+        if (facts != nullptr &&
+            facts->defs.kind[snap.row_def(row)] == analysis::extract::DefKind::section &&
+            analysis::resolve::family(source->id()) != "markdown") {
+            return false;
+        }
+    }
+    return true;
+}
+
+namespace {
 
 /// True when definition `def`'s scope (its parent) contains `at` (a def index or kNone).
 bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
@@ -240,7 +277,8 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
             if (out.size() >= 50) {
                 break;
             }
-            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == cursor.name) {
+            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == cursor.name &&
+                fallback_language_ok(*ctx.snap, row, *view)) {
                 out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
             }
         }

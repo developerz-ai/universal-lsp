@@ -1,4 +1,5 @@
 pkg/models.py:Base.save -calls[resolved]-> pkg/models.py:Base.validate
+pkg/service.py -calls[resolved]-> pkg/service.py:build
 pkg/service.py -imports[resolved]-> pkg/models.py
 pkg/service.py -imports[resolved]-> pkg/util.py
 pkg/service.py:Service -extends[resolved]-> pkg/models.py:Base
@@ -6,6 +7,8 @@ pkg/service.py:Service.__init__ -references[resolved]-> pkg/models.py:Base
 pkg/service.py:Service.run -calls[resolved]-> pkg/models.py:Base.save
 pkg/service.py:Service.run -calls[resolved]-> pkg/util.py:helper
 pkg/service.py:Service.run -calls_candidate[heuristic of 1]-> pkg/models.py:Base.validate
+pkg/service.py:build -calls[resolved]-> pkg/service.py:build.read_tags
+pkg/service.py:build -reads[resolved]-> pkg/service.py:build.tags
 tests/test_util.py -imports[resolved]-> pkg/util.py
 tests/test_util.py -tests[synthesized]-> pkg/util.py
 tests/test_util.py:test_helper -calls[resolved]-> pkg/util.py:helper

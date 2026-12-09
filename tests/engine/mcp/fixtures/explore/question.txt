@@ -1,10 +1,10 @@
 status: ok
-summary: 5 symbols across 3 files; source for 5, ≈320 tokens; no exact match for 2 terms
+summary: 7 symbols across 3 files; source for 7, ≈334 tokens; no exact match for 2 terms
 index: epoch 1 · pending 0 files
 
 **Exploration: how does the service open the store and what calls serve?**
 
-Found 5 symbols across 3 files.
+Found 7 symbols across 3 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
@@ -25,7 +25,7 @@ Found 5 symbols across 3 files.
 
 > Verbatim source re-read from disk on this call, line-numbered like a Read: treat each block as already read.
 
-**`pkg/store.py`** — Store(class), open_store(function), Store.get(method)
+**`pkg/store.py`** — Store(class), open_store(function), Store.get(method), Store.get.self(variable), Store.get.key(variable)
 
 ```python
 1	class Store:

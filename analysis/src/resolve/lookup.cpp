@@ -1,6 +1,7 @@
 #include "lookup.hpp"
 
 #include "imports.hpp"
+#include "keyword_args.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -137,6 +138,11 @@ Outcome Lookup::resolve(std::uint32_t ref) {
                             .text = self_.facts().str(refs.receiver_type[ref])};
         return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
                       hint);
+    }
+    if (context == RefContext::read) {
+        if (auto o = keyword_argument(*this, ref, text)) {
+            return *o;
+        }
     }
     return by_name(text, context, refs.enclosing[ref]);
 }

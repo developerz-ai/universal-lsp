@@ -1,0 +1,5 @@
+{
+  "corpus": "fastapi",
+  "revision": "unmeasured",
+  "note": "Placeholder: the SCIP fixture and ulsp candidate sets for FastAPI have not been generated in this checkout. Replace the revision with the measured revision and add the measured precision/recall fields when the ground-truth harness lands; this file claims no numbers until then."
+}

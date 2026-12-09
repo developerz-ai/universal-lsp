@@ -3,6 +3,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "records.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
@@ -14,75 +15,6 @@ namespace {
 using extract::kNone;
 using graph::EdgeKind;
 using graph::Provenance;
-
-const extract::ExtractionRules& rules_of(std::string_view lang) {
-    static const extract::ExtractionRules none;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
-    return language == nullptr ? none : language->rules();
-}
-
-// What a file's definitions look like to every other file's resolution:
-// their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
-
-std::vector<Entry> entries(const FileRecord& r) {
-    std::vector<Entry> out;
-    for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
-    }
-    std::ranges::sort(out);
-    return out;
-}
-
-FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts) {
-    FileRecord r;
-    r.live = true;
-    r.language = facts->language;
-    r.family = ws.strings.intern(family(r.language));
-    const auto& rules = rules_of(r.language);
-    r.sep = rules.qualifier;
-    r.implicit_self = rules.receivers.implicit_self;
-    r.directory_package = rules.receivers.directory_package;
-    r.facts_owner = std::move(facts);
-    const auto& defs = r.facts().defs;
-    std::vector<std::pair<Sid, std::uint32_t>> by_name;
-    std::vector<std::pair<Sid, std::uint32_t>> exports;
-    r.def_name.reserve(defs.size());
-    r.def_qname.reserve(defs.size());
-    r.def_type.reserve(defs.size());
-    by_name.reserve(defs.size());
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto name = ws.strings.intern(r.facts().str(defs.name[d]));
-        r.def_name.push_back(name);
-        r.def_qname.push_back(ws.strings.intern(r.facts().str(defs.qualified_name[d])));
-        r.def_type.push_back(ws.strings.intern(r.facts().str(defs.type[d])));
-        by_name.emplace_back(name, d);
-        if (defs.parent[d] == kNone) {
-            exports.emplace_back(name, d);
-        }
-    }
-    r.by_name = Index(std::move(by_name));
-    r.exports = Index(std::move(exports));
-    r.reexports =
-        std::ranges::any_of(r.facts().imports.reexport, [](std::uint8_t x) { return x != 0; });
-    const auto& b = r.facts().bindings;
-    std::vector<std::pair<Sid, std::uint32_t>> bindings;
-    bindings.reserve(b.size());
-    for (std::uint32_t i = 0; i < b.size(); ++i) {
-        bindings.emplace_back(ws.strings.intern(r.facts().str(b.name[i])), i);
-    }
-    r.bindings = Index(std::move(bindings));
-    return r;
-}
-
-std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i) {
-    const auto& im = facts.imports;
-    std::vector<std::string_view> bound;
-    for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-        bound.push_back(facts.str(im.bound_names[im.first_bound[i] + k]));
-    }
-    return bound;
-}
 
 core::InvariantError not_live(const char* seam, FileId file) {
     return {seam, "file id " + std::to_string(file) + " is not a live file",
@@ -123,11 +55,13 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     }
     std::vector<Entry> before;
     std::vector<std::string> reexports_before;
+    std::vector<std::pair<std::string, std::string>> imports_before;
     std::shared_ptr<const extract::FileFacts> facts_before;
     std::string language_before;
     if (ws.records[id].live) {
         before = entries(ws.records[id]);
         reexports_before = reexports_of(ws.records[id].facts());
+        imports_before = import_bindings(ws.records[id].facts());
         facts_before = ws.records[id].facts_owner;
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
@@ -144,6 +78,17 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     FlatSet<FileId> dirty;
     for (const auto& e : changed) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+    }
+    // A name it imports now comes from elsewhere: a lookup made through this
+    // file's scope (a Tier 3 member path, a callee's declared type) named
+    // it, so whoever consulted that name resolves again.
+    std::vector<std::pair<std::string, std::string>> moved;
+    std::ranges::set_symmetric_difference(imports_before, import_bindings(ws.records[id].facts()),
+                                          std::back_inserter(moved));
+    for (const auto& [name, spec] : moved) {
+        if (const auto sid = ws.strings.find(name)) {
+            ws.reverse.dependents_of_name(*sid, dirty);
+        }
     }
     if (reexports_of(ws.records[id].facts()) != reexports_before) {
         // Its export surface moved: whoever looked up a name it re-exports,

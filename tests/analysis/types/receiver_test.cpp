@@ -77,6 +77,30 @@ TEST(TypedReceivers, EveryTier3EdgeIsConfirmedBySCIP) {
     EXPECT_GT(r.tier3.recall(), r.tier2.recall()) << r.report();
 }
 
+TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
+    // app.ts reads `repo.find().get()`: a path through repo.ts, whose `Store`
+    // is imported. Pointing that import at another module changes no
+    // definition of repo.ts, yet app.ts's edge must follow it.
+    graph::CodeGraph g(test::kFixtureRoot);
+    const std::string store = "export class Store {\n  get(): void {}\n}\n";
+    test::load(g, {{"src/a.ts", store},
+                   {"src/b.ts", store},
+                   {"src/repo.ts", "import { Store } from \"./a\";\n"
+                                   "export class Repo {\n  find(): Store { return new Store(); }\n}\n"},
+                   {"src/app.ts", "import { Repo } from \"./repo\";\n"
+                                  "export function main(repo: Repo) {\n  repo.find().get();\n}\n"}});
+    const auto to_a = "src/app.ts:main -calls[resolved]-> src/a.ts:Store.get";
+    const auto to_b = "src/app.ts:main -calls[resolved]-> src/b.ts:Store.get";
+    ASSERT_NE(test::reference_edges(g).find(to_a), std::string::npos) << test::reference_edges(g);
+    test::feed(g, "src/repo.ts",
+               "import { Store } from \"./b\";\n"
+               "export class Repo {\n  find(): Store { return new Store(); }\n}\n");
+    g.settle();
+    const auto edges = test::reference_edges(g);
+    EXPECT_EQ(edges.find(to_a), std::string::npos) << "stale edge through the old import\n" << edges;
+    EXPECT_NE(edges.find(to_b), std::string::npos) << edges;
+}
+
 TEST(TypedReceivers, TheResolveFixturesGainAndLoseNothing) {
     for (const auto* language : {"typescript", "lua"}) {
         const auto dir = fs::path(ULSP_ANALYSIS_FIXTURES) / language / "resolve";

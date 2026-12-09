@@ -37,8 +37,7 @@ TEST(EngineTraceParse, ReadsEveryCommonFrameShape) {
                      "    at parseConfig (/ci/repo/src/config.ts:3:10)\n"
                      "    at file:///ci/repo/src/main.ts:5:18\n"
                      "    at node:internal/main:1:1\n"),
-              (std::vector<std::string>{"/ci/repo/src/config.ts:3@2",
-                                        "/ci/repo/src/main.ts:5@3"}));
+              (std::vector<std::string>{"/ci/repo/src/config.ts:3@2", "/ci/repo/src/main.ts:5@3"}));
     EXPECT_EQ(frames("goroutine 1 [running]:\n"
                      "main.greet(...)\n"
                      "\t/go/src/app/go/main.go:4 +0x1d\n"),

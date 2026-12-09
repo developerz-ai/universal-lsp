@@ -382,8 +382,22 @@ protected:
         spit(repo() / "src/alias.ts",
              "import Alias = wanted;\nfunction test(value: Alias.Widget) { return value; }\n");
         spit(repo() / "src/widget.ts", "export class Widget {}\n");
-        spit(repo() / "src/module-type.ts", "import * as pkg from './widget';\nfunction "
+        spit(repo() / "src/module-type.ts", "import * as pkg from './widget.js';\nfunction "
                                             "test(value: pkg.Widget) { return value; }\n");
+        spit(repo() / "src/barrel.ts", "export { Widget } from './widget.js';\n");
+        spit(repo() / "src/barrel-type.ts", "import * as pkg from './barrel';\n"
+                                            "function test(value: pkg.Widget) { return value; }\n");
+        spit(repo() / "src/named.ts", "export class Widget {}\n"
+                                      "export namespace Outer { export class Widget {} }\n");
+        spit(repo() / "src/named-type.ts",
+             "import { Outer as Renamed } from './named';\n"
+             "function test(value: Renamed.Widget) { return value; }\n");
+        spit(repo() / "src/scoped-alias.ts",
+             "namespace First { export class Widget {} }\n"
+             "namespace Second { export class Widget {} }\n"
+             "namespace A { import Alias = First; function test(a: Alias.Widget) { return a; } }\n"
+             "namespace B { import Alias = Second; function test(value: Alias.Widget) { return "
+             "value; } }\n");
         for (int i = 0; i < 50; ++i) {
             spit(repo() / ("jvm/decoy" + std::to_string(i) + "/Widget.java"), "class Widget {}\n");
         }
@@ -424,6 +438,27 @@ TEST_F(LspTypeTargets, ResolvesATypeThroughAnImportedModuleAlias) {
     open(source, slurp(repo() / "src/module-type.ts"), "typescript");
     EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
               (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, ImportedModuleFollowsNamedReexports) {
+    const auto source = uri("src/barrel-type.ts");
+    open(source, slurp(repo() / "src/barrel-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
+              (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, NamedModuleBindingRetainsItsOriginalQualifiedName) {
+    const auto source = uri("src/named-type.ts");
+    open(source, slurp(repo() / "src/named-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 48))),
+              (std::vector<Loc>{{"src/named.ts", 1, 38}}));
+}
+
+TEST_F(LspTypeTargets, NamespaceAliasUsesTheNearestVisibleBinding) {
+    const auto source = uri("src/scoped-alias.ts");
+    open(source, slurp(repo() / "src/scoped-alias.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 3, 83))),
+              (std::vector<Loc>{{"src/scoped-alias.ts", 1, 32}}));
 }
 
 TEST_F(LspTypeTargets, ExplicitJvmImportWinsBeforeTheCap) {

@@ -1,6 +1,7 @@
 // Import rules for the module systems that need build-file data or a module
 // tree: TS/JS (tsconfig, package.json), Rust (crate/mod tree), Go (go.mod),
 // Java/Kotlin (package directories), C/C++ (include paths).
+#include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
 
@@ -27,32 +28,34 @@ constexpr std::array kJsExtensions{
 
 // The file a module path names: as is, with an extension, as a directory
 // index; TS ESM's `./x.js` that is really `./x.ts` included.
-std::vector<FileId> js_file(const FileSet& files, std::string_view base) {
-    std::vector<FileId> out;
-    if (!paths::extension(base).empty()) {
-        add_if(files, base, out);
-        if (!out.empty()) {
-            return out;
+std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLookup& lookup) {
+    const auto ext = paths::extension(base);
+    if (!ext.empty()) {
+        if (const auto found = lookup(base)) {
+            return found;
         }
     }
     std::string stripped(base);
-    const auto ext = paths::extension(base);
     if (ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs") {
         stripped = paths::without_extension(base);
     }
     for (const auto e : kJsExtensions) {
-        add_if(files, stripped + std::string(e), out);
-        if (!out.empty()) {
-            return out;
+        if (const auto found = lookup(stripped + std::string(e))) {
+            return found;
         }
     }
+    const auto index = stripped.empty() ? std::string("index") : stripped + "/index";
     for (const auto e : kJsExtensions) {
-        add_if(files, (stripped.empty() ? "index" : stripped + "/index") + std::string(e), out);
-        if (!out.empty()) {
-            return out;
+        if (const auto found = lookup(index + std::string(e))) {
+            return found;
         }
     }
-    return out;
+    return std::nullopt;
+}
+
+std::vector<FileId> js_file(const FileSet& files, std::string_view base) {
+    const auto first = first_js_file(base, [&](std::string_view path) { return files.find(path); });
+    return first ? std::vector{*first} : std::vector<FileId>{};
 }
 
 // A package.json target in the package's build output (`dist/index.js`,
@@ -185,13 +188,33 @@ std::vector<std::string_view> split(std::string_view s, std::string_view sep) {
 
 } // namespace
 
+} // namespace ulsp::analysis::resolve::detail
+
+namespace ulsp::analysis::resolve {
+
+std::optional<FileId> js_relative_module(std::string_view importer, std::string_view spec,
+                                         const ModuleFileLookup& lookup) {
+    if (spec.starts_with('.')) {
+        if (const auto base = paths::join(paths::dirname(importer), spec)) {
+            return detail::first_js_file(*base, lookup);
+        }
+    }
+    return std::nullopt;
+}
+
+} // namespace ulsp::analysis::resolve
+
+namespace ulsp::analysis::resolve::detail {
+
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config) {
     ImportResolution out;
     const auto spec = r.spec;
     if (spec.starts_with('.')) {
-        if (const auto base = paths::join(paths::dirname(r.importer), spec)) {
-            out.targets = js_file(files, *base);
+        const auto file = js_relative_module(
+            r.importer, spec, [&](std::string_view path) { return files.find(path); });
+        if (file) {
+            out.targets.push_back(*file);
         }
         out.external = false; // a relative import that misses is unresolved, not external
         return out;

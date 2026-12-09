@@ -94,13 +94,13 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->method && !is_static) {
         receiver_first_ = self; // Python: `def find(self, ...)`
     }
-    auto f = function(m, *r, kNoId, depth, &result);
+    auto f = function(m, *r, kNoId, depth, &result, true);
     if (r->method && !is_static) {
         // `c.pick(1, 's')`: the call passes `c` itself; arguments bind from
         // the second parameter.
         const auto all = store_.args(f);
         const std::vector<TermId> rest(all.begin() + (all.size() > 1 ? 1 : 0), all.end() - 1);
-        f = store_.function(rest, all.back());
+        f = store_.function(rest, all.back(), store_.term(f).name);
     }
     const bool constructor = spelled == "constructor";
     if (constructor) {

@@ -313,7 +313,11 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             const auto called = std::string(store_.name(term.name)) + "()";
             unify(c.b, store_.foreign(store_.intern(called), store_.args(callee)[0]), index);
         } else if (term.kind == TermKind::function) {
-            const auto sig = store_.args(callee);
+            const auto signature = instantiate_method(callee);
+            if (signature == store_.unknown()) {
+                return true;
+            }
+            const auto sig = store_.args(signature);
             const std::vector<TermId> params(sig.begin(), sig.end() - 1);
             const auto result = sig.back();
             for (std::uint32_t i = 0; i < c.count && i < params.size(); ++i) {

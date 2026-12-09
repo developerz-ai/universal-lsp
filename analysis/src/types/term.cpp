@@ -93,10 +93,10 @@ TermId TypeStore::statics(Sym name) {
     return cons(TermKind::statics, name, {}, {});
 }
 
-TermId TypeStore::function(std::span<const TermId> params, TermId result) {
+TermId TypeStore::function(std::span<const TermId> params, TermId result, std::uint32_t scheme) {
     std::vector<TermId> all(params.begin(), params.end());
     all.push_back(result);
-    return cons(TermKind::function, 0, all, {});
+    return cons(TermKind::function, scheme, all, {});
 }
 
 TermId TypeStore::record(std::span<const Sym> labels, std::span<const TermId> types) {

@@ -65,6 +65,31 @@ TEST(TypesGenerics, AGenericClassSubstitutesItsArguments) {
     EXPECT_EQ(test::type_at(in, text, "box:"), "Box<Store>");
 }
 
+TEST(TypesGenerics, AGenericMethodIsInstantiatedPerCall) {
+    const std::string text = "class Box<T> {\n"
+                             "  value: T;\n"
+                             "  id<U>(u: U): U { return u; }\n"
+                             "  keep<U>(u: U): T { return this.value; }\n"
+                             "}\n"
+                             "const words = new Box<string>();\n"
+                             "const nums = new Box<number>();\n"
+                             "const first = words.id(1);\n"
+                             "const second = words.id('s');\n"
+                             "const word = words.keep(1);\n"
+                             "const num = nums.keep('s');\n"
+                             "const detached = words.id;\n"
+                             "const third = detached(2);\n"
+                             "const fourth = detached('t');\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "first ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "second ="), "string");
+    EXPECT_EQ(test::type_at(in, text, "word ="), "string");
+    EXPECT_EQ(test::type_at(in, text, "num ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "third ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "fourth ="), "string");
+    EXPECT_EQ(in.types->error_count(), 0U);
+}
+
 TEST(TypesGenerics, ARawGenericClassReadsUnknownMembers) {
     const std::string text = "class Box<T> { value: T; }\n"
                              "const raw = new Box();\n"

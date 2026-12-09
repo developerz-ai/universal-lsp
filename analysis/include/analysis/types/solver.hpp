@@ -98,6 +98,8 @@ public:
     /// the current level that no waiting constraint still mentions.
     Scheme generalize(TermId type);
     TermId instantiate(const Scheme& scheme);
+    TermId method(std::span<const TermId> params, TermId result,
+                  std::span<const TermId> type_params);
 
     /// A class the file declares, created on first use.
     ClassInfo& klass(Sym name) { return classes_[name]; }
@@ -201,6 +203,7 @@ private:
                       std::uint32_t index);
     TermId zonk_at(TermId t, int depth);
     TermId instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth);
+    TermId instantiate_method(TermId callee);
 
     TypeStore& store_;
     std::uint64_t budget_;
@@ -223,6 +226,7 @@ private:
     std::vector<TypeError> errors_;
 
     FlatMap<Sym, ClassInfo> classes_;
+    std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;
     // Scratch reused across calls: no allocation per unification.

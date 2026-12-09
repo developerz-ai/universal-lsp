@@ -86,7 +86,7 @@ TermId Solver::instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth
         if (term.kind == TermKind::function) {
             const auto result = args.back();
             args.pop_back();
-            return store_.function(args, result);
+            return store_.function(args, result, term.name);
         }
         if (term.kind == TermKind::record) {
             const auto labels = store_.labels(t);
@@ -114,6 +114,36 @@ TermId Solver::instantiate(const Scheme& scheme) {
         fresh.emplace(q, store_.fresh_var(level_));
     }
     return instantiate_at(scheme.body, fresh, 0);
+}
+
+TermId Solver::method(std::span<const TermId> params, TermId result,
+                      std::span<const TermId> type_params) {
+    std::vector<VarId> vars;
+    for (const auto p : type_params) {
+        if (const auto& term = store_.term(p); term.kind == TermKind::var) {
+            vars.push_back(term.name);
+        }
+    }
+    if (vars.empty()) {
+        return store_.function(params, result);
+    }
+    method_params_.push_back(std::move(vars));
+    return store_.function(params, result, static_cast<std::uint32_t>(method_params_.size()));
+}
+
+TermId Solver::instantiate_method(TermId callee) {
+    const auto scheme = store_.term(callee).name;
+    if (scheme == 0) {
+        return callee;
+    }
+    FlatMap<VarId, TermId> fresh;
+    for (const auto var : method_params_[scheme - 1]) {
+        const auto root = store_.find(var);
+        if (!fresh.contains(root)) {
+            fresh.emplace(root, store_.fresh_var(level_));
+        }
+    }
+    return instantiate_at(callee, fresh, 0);
 }
 
 TermId Solver::zonk_at(TermId t, int depth) {

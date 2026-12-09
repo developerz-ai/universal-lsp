@@ -61,7 +61,7 @@ enum class TermKind : std::uint8_t {
 struct Term {
     TermKind kind = TermKind::unknown;
     /// prim / nominal / statics / external: the name; foreign: the member;
-    /// var: the VarId; table: the table id.
+    /// var: the VarId; table: the table id; function: the method scheme or zero.
     std::uint32_t name = 0;
     /// Arguments (and, for a record, labels) at [first, first + count).
     std::uint32_t first = 0;
@@ -99,7 +99,8 @@ public:
     TermId prim(std::string_view name);
     TermId nominal(Sym name, std::span<const TermId> args = {});
     TermId statics(Sym name);
-    TermId function(std::span<const TermId> params, TermId result);
+    // A nonzero scheme identifies a method's own type parameters.
+    TermId function(std::span<const TermId> params, TermId result, std::uint32_t scheme = 0);
     /// Labels need not be sorted; a duplicate label keeps the last type.
     TermId record(std::span<const Sym> labels, std::span<const TermId> types);
     TermId table(std::uint32_t id);

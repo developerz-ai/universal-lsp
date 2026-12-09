@@ -190,9 +190,10 @@ void Generator::return_value(TermId value, TSNode n) {
     }
 }
 
-TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result) {
+TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
+                           bool method) {
     solver_.enter();
-    push_scope(field(n, r.type_parameters));
+    const auto type_params = push_scope(field(n, r.type_parameters));
     std::vector<TermId> params;
     if (self != kNoId) {
         params.push_back(self);
@@ -265,7 +266,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         *result = out;
     }
     last_arity_ = counted;
-    return store_.function(params, out);
+    return method ? solver_.method(params, out, type_params) : store_.function(params, out);
 }
 
 bool Generator::alias(TSNode n, const NodeRule& r) {

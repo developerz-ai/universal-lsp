@@ -111,7 +111,8 @@ private:
                      int depth);
     void declare_unknown(TSNode pattern, int depth);
     void named_function(TSNode n, const NodeRule& r, int depth);
-    TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result);
+    TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result,
+                    bool method = false);
     /// Declares the parameters; returns how many arguments they take.
     Arity parameters(TSNode list, std::vector<TermId>& out, int depth);
     /// One `class_member` read through a wrapper no row describes (Python's

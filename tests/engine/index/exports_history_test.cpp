@@ -270,6 +270,25 @@ TEST_F(ExportsHistory, ScipMatchesEachCallSiteAndRejectsStaleLocalExports) {
     EXPECT_EQ(stale.documents_stale, 1U);
 }
 
+TEST_F(ExportsHistory, ScipConsidersEveryVerifiedDefinitionForASymbol) {
+    const std::string declaration = "export function f() {}\n";
+    const std::string second = declaration + "export function use() { f(); }\n";
+    spit(repo() / "one/first.ts", declaration);
+    spit(repo() / "one/second.ts", second);
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto first = scip_index("one/first.ts", {{0, 16, "s f.", 1}}, 1, false, declaration);
+    const auto last =
+        scip_index("one/second.ts", {{0, 16, "s f.", 1}, {1, 24, "s f.", 8}}, 1, false, second);
+    for (const auto& documents : {first + last, last + first}) {
+        const auto c = indexer::compare_scip(*snap_, repo(), documents);
+        EXPECT_EQ(c.definitions_matched, 2U);
+        EXPECT_EQ(c.references, 1U);
+        EXPECT_EQ(c.confirmed, 1U);
+        EXPECT_EQ(c.missing, 0U);
+    }
+}
+
 TEST_F(ExportsHistory, TextlessScipCannotProveReferencesAfterSameWidthRename) {
     const auto path = repo() / "one/rename.ts";
     spit(path, "export function f() {}\nexport function use() { f(); }\n");

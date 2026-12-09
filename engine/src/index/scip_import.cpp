@@ -209,9 +209,9 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
     located.reserve(docs.size());
 
     // Every symbol SCIP defines in an indexed, fresh document is in scope; its
-    // ULSP node is absent when our index has no definition there.
+    // ULSP nodes are absent when our index has no definition at those sites.
     struct Definition {
-        std::optional<std::uint32_t> node;
+        std::vector<std::uint32_t> nodes;
         bool verified = false;
     };
 
@@ -242,10 +242,22 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             out.definitions_matched += row ? 1U : 0U;
             auto& target = defined[o.symbol];
             const bool verified = doc.text.has_value();
-            if ((verified && !target.verified) || (verified == target.verified && !target.node)) {
-                target = {row ? std::optional(snap.row_node(*row)) : std::nullopt, verified};
+            if (!verified && target.verified) {
+                continue;
+            }
+            if (verified && !target.verified) {
+                target.nodes.clear();
+                target.verified = true;
+            }
+            if (row) {
+                target.nodes.push_back(snap.row_node(*row));
             }
         }
+    }
+    for (auto& [symbol, target] : defined) {
+        std::ranges::sort(target.nodes);
+        const auto duplicates = std::ranges::unique(target.nodes);
+        target.nodes.erase(duplicates.begin(), duplicates.end());
     }
     std::unordered_map<std::uint32_t, std::vector<ReferenceSite>> sites;
     for (std::size_t d = 0; d < docs.size(); ++d) {
@@ -266,52 +278,59 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             if (!range) {
                 continue;
             }
-            const auto& [node, verified] = target->second;
+            const auto& [nodes, verified] = target->second;
             const auto row = at(snap, *here, *range, false);
             const std::uint32_t source = row ? snap.row_node(*row) : snap.file_node(here->file);
-            if (source == kNoIndex || (node && source == *node)) {
-                continue; // recursion: the definition referring to itself
+            if (source == kNoIndex || (nodes.size() == 1 && nodes.front() == source)) {
+                continue; // a reference whose only target is itself
             }
             ++out.references;
             if (!doc.text || !verified) {
                 ++out.unverified;
                 continue;
             }
-            const std::string example =
-                doc.path + ":" + std::to_string(std::int64_t{o.line} + 1) + " " +
-                where(snap, source) + " -> " +
-                (node ? where(snap, *node) : o.symbol + " (no ulsp definition)");
-            if (!node) {
-                ++out.missing;
-                if (out.missing_examples.size() < max_examples) {
-                    out.missing_examples.push_back(example);
+            std::optional<std::uint32_t> matched;
+            bool certain = false;
+            for (const auto node : nodes) {
+                if (node == source) {
+                    continue;
                 }
+                auto [entry, inserted] = sites.try_emplace(node);
+                if (inserted) {
+                    entry->second = reference_sites(snap, node);
+                }
+                const auto& named_sites = entry->second;
+                const auto key = std::pair{here->file, range->begin};
+                const auto site =
+                    std::ranges::lower_bound(named_sites, key, {}, [](const ReferenceSite& r) {
+                        return std::pair{r.file, std::uint64_t{r.begin}};
+                    });
+                if (site != named_sites.end() && site->file == here->file &&
+                    site->begin == range->begin && site->end == range->end) {
+                    matched = node;
+                    certain = site->certain;
+                    if (certain) {
+                        break;
+                    }
+                }
+            }
+            if (certain) {
+                ++out.confirmed;
                 continue;
             }
-            auto [entry, inserted] = sites.try_emplace(*node);
-            if (inserted) {
-                entry->second = reference_sites(snap, entry->first);
-            }
-            const auto& named_sites = entry->second;
-            const auto key = std::pair{here->file, range->begin};
-            const auto site =
-                std::ranges::lower_bound(named_sites, key, {}, [](const ReferenceSite& r) {
-                    return std::pair{r.file, std::uint64_t{r.begin}};
-                });
-            const bool matches = site != named_sites.end() && site->file == here->file &&
-                                 site->begin == range->begin && site->end == range->end;
-            if (matches && site->certain) {
-                ++out.confirmed;
-            } else if (matches) {
+            if (matched) {
                 ++out.settled;
-                if (out.settled_examples.size() < max_examples) {
-                    out.settled_examples.push_back(example);
-                }
             } else {
                 ++out.missing;
-                if (out.missing_examples.size() < max_examples) {
-                    out.missing_examples.push_back(example);
-                }
+            }
+            auto& examples = matched ? out.settled_examples : out.missing_examples;
+            if (examples.size() < max_examples) {
+                const auto label = matched             ? where(snap, *matched)
+                                   : nodes.empty()     ? o.symbol + " (no ulsp definition)"
+                                   : nodes.size() == 1 ? where(snap, nodes.front())
+                                                       : o.symbol;
+                examples.push_back(doc.path + ":" + std::to_string(std::int64_t{o.line} + 1) + " " +
+                                   where(snap, source) + " -> " + label);
             }
         }
     }

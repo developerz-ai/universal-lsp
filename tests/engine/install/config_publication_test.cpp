@@ -1,0 +1,72 @@
+// Config publication with a real filesystem and a save in the capture gap.
+#include "../core/temp_dir.hpp"
+#include "install/config_publication.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+std::string slurp(const fs::path& path) {
+    std::ifstream input(path, std::ios::binary);
+    std::stringstream bytes;
+    bytes << input.rdbuf();
+    return bytes.str();
+}
+
+TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverReplaced) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "before");
+    ulsp::install::ConfigPublication save(file, "installed");
+    ASSERT_TRUE(save.capture("before"));
+
+    const auto editor = temp.write("editor.tmp", "concurrent settings");
+    fs::rename(editor, file);
+
+    const auto done = save.finish();
+    ASSERT_FALSE(done);
+    EXPECT_EQ(slurp(file), "concurrent settings");
+    EXPECT_EQ(slurp(save.backup()), "before");
+}
+
+TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverDeleted) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "installed");
+    ulsp::install::ConfigPublication removal(file, std::nullopt);
+    ASSERT_TRUE(removal.capture("installed"));
+    temp.write("settings.json", "concurrent settings");
+
+    ASSERT_TRUE(removal.finish());
+    EXPECT_EQ(slurp(file), "concurrent settings");
+}
+
+TEST(ConfigPublicationTest, AConflictCapturedBeforePublicationIsRestored) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "concurrent settings");
+    ulsp::install::ConfigPublication save(file, "installed");
+
+    const auto captured = save.capture("before");
+    ASSERT_FALSE(captured);
+    EXPECT_EQ(slurp(file), "concurrent settings");
+}
+
+#ifndef _WIN32
+TEST(ConfigPublicationTest, ConfigPublicationKeepsTheOriginalMode) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "before");
+    const auto mode = fs::perms::owner_read | fs::perms::owner_write;
+    fs::permissions(file, mode);
+    ulsp::install::ConfigPublication save(file, "installed");
+    ASSERT_TRUE(save.capture("before"));
+    ASSERT_TRUE(save.finish());
+    EXPECT_EQ(fs::status(file).permissions(), mode);
+    EXPECT_EQ(slurp(file), "installed");
+}
+#endif
+
+} // namespace

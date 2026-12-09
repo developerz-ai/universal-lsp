@@ -292,70 +292,41 @@ TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
     EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
 }
 
-TEST_F(InstallTest, AConcurrentSaveAfterCaptureIsNeverReplaced) {
-    const auto file = env_.home / "settings.json";
-    spit(file, "before");
-    ulsp::install::ConfigPublication save(file, "installed");
-    ASSERT_TRUE(save.capture("before"));
+TEST_F(InstallTest, UninstallDoesNotRecoverAnActiveCapture) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    spit(file, "{}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    const auto installed = slurp(file);
+    ulsp::install::ConfigPublication change(file, "{}\n");
+    ASSERT_TRUE(change.capture(installed));
 
-    const auto editor = file.parent_path() / "editor.tmp";
-    spit(editor, "concurrent settings");
-    fs::rename(editor, file);
-
-    const auto done = save.finish();
-    ASSERT_FALSE(done);
-    EXPECT_EQ(slurp(file), "concurrent settings");
-    EXPECT_EQ(slurp(save.backup()), "before");
+    const auto undo = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_FALSE(undo);
+    EXPECT_FALSE(fs::exists(file));
+    EXPECT_EQ(slurp(change.backup()), installed);
+    ASSERT_TRUE(change.finish());
 }
 
-TEST_F(InstallTest, AConcurrentSaveAfterCaptureIsNeverDeleted) {
-    const auto file = env_.home / "settings.json";
-    spit(file, "installed");
-    ulsp::install::ConfigPublication removal(file, std::nullopt);
-    ASSERT_TRUE(removal.capture("installed"));
-    spit(file, "concurrent settings");
-
-    ASSERT_TRUE(removal.finish());
-    EXPECT_EQ(slurp(file), "concurrent settings");
-}
-
-TEST_F(InstallTest, AConflictCapturedBeforePublicationIsRestored) {
-    const auto file = env_.home / "settings.json";
-    spit(file, "concurrent settings");
-    ulsp::install::ConfigPublication save(file, "installed");
-
-    const auto captured = save.capture("before");
-    ASSERT_FALSE(captured);
-    EXPECT_EQ(slurp(file), "concurrent settings");
-}
-
-TEST_F(InstallTest, AnInterruptedCaptureLeavesPrivateRecoveryData) {
-    const auto file = env_.home / "settings.json";
-    spit(file, "before");
+TEST_F(InstallTest, UninstallRestoresAnInterruptedConfigCapture) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    const std::string original = "{\n  \"model\": \"opus\"\n}\n";
+    spit(file, original);
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    const auto installed = slurp(file);
     fs::path backup;
     {
-        ulsp::install::ConfigPublication save(file, "installed");
-        ASSERT_TRUE(save.capture("before"));
-        backup = save.backup();
+        ulsp::install::ConfigPublication change(file, original);
+        ASSERT_TRUE(change.capture(installed));
+        backup = change.backup();
     }
     EXPECT_FALSE(fs::exists(file));
-    EXPECT_EQ(slurp(backup), "before");
+    EXPECT_EQ(slurp(backup), installed);
     EXPECT_EQ(slurp(backup.parent_path() / "destination"), "settings.json\n");
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(slurp(file), original);
 }
-
-#ifndef _WIN32
-TEST_F(InstallTest, ConfigPublicationKeepsTheOriginalMode) {
-    const auto file = env_.home / "settings.json";
-    spit(file, "before");
-    const auto mode = fs::perms::owner_read | fs::perms::owner_write;
-    fs::permissions(file, mode);
-    ulsp::install::ConfigPublication save(file, "installed");
-    ASSERT_TRUE(save.capture("before"));
-    ASSERT_TRUE(save.finish());
-    EXPECT_EQ(fs::status(file).permissions(), mode);
-    EXPECT_EQ(slurp(file), "installed");
-}
-#endif
 
 TEST_F(InstallTest, UninstallRecoversPublishedEditsFromAPendingRecord) {
     const auto hooked = plan_client("claude", env_, launch_, true).value();

@@ -4,10 +4,19 @@
 #include "engine/core/error.hpp"
 #include "engine/core/private_dir.hpp"
 
+#include <memory>
 #include <optional>
 #include <string_view>
 
 namespace ulsp::install {
+
+class ConfigLease;
+
+/// Recover a recorded capture when the live name is vacant. An active
+/// capture and a competing save both take precedence over recovery.
+core::Result<std::monostate> recover_config(const std::filesystem::path& file,
+                                            std::string_view installed_sha256,
+                                            const std::filesystem::path& original);
 
 /// A staged config change. Capturing moves the actual destination into recovery
 /// storage before checking its contents. Publication only creates a vacant
@@ -15,6 +24,7 @@ namespace ulsp::install {
 class ConfigPublication {
 public:
     ConfigPublication(const std::filesystem::path& file, std::optional<std::string_view> bytes);
+    ~ConfigPublication();
 
     core::Result<std::monostate> capture(std::string_view expected);
     core::Result<std::monostate> finish();
@@ -29,6 +39,7 @@ private:
     std::filesystem::path backup_;
     std::filesystem::path replacement_;
     bool captured_ = false;
+    std::unique_ptr<ConfigLease> lease_;
 };
 
 } // namespace ulsp::install

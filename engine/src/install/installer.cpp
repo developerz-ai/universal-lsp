@@ -386,7 +386,19 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         if (!read) {
             return core::fail(read.error());
         }
-        const std::optional<std::string> current = std::move(read).value();
+        std::optional<std::string> current = std::move(read).value();
+        if (!current && recorded && !dry_run) {
+            const auto original = entry.existed ? dir / (std::to_string(i) + ".orig") : fs::path{};
+            if (auto recovered = recover_config(entry.file, entry.installed_sha256, original);
+                !recovered) {
+                return core::fail(recovered.error());
+            }
+            read = read_config(entry.file);
+            if (!read) {
+                return core::fail(read.error());
+            }
+            current = std::move(read).value();
+        }
         if (!current) {
             continue; // already gone
         }

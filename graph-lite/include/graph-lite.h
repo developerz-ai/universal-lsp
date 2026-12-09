@@ -57,9 +57,9 @@
 #define GRAPH_LITE_VERSION_MINOR 2
 /* x-release-please-end */
 /* x-release-please-start-patch */
-#define GRAPH_LITE_VERSION_PATCH 0
+#define GRAPH_LITE_VERSION_PATCH 1
 /* x-release-please-end */
-#define GRAPH_LITE_VERSION_STRING "0.2.0" /* x-release-please-version */
+#define GRAPH_LITE_VERSION_STRING "0.2.1" /* x-release-please-version */
 
 /* The ABI, by area. This is the only header an embedder includes. */
 #include "graph-lite/algo.h"

@@ -83,32 +83,54 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         rank_rows(snap.symbols(), rows);
         return rows;
     }
-    std::string qualified = dotted(spec);
-    std::string file;
-    if (const auto colon = spec.rfind(':'); colon != std::string_view::npos && colon > 0 &&
-                                            spec[colon - 1] != ':' &&
-                                            snap.file_index(spec.substr(0, colon))) {
-        file = std::string(spec.substr(0, colon));
-        qualified = dotted(spec.substr(colon + 1));
+    std::string_view written = spec; // the name part, as typed
+    std::string_view file;
+    // `path:A.b`: the last lone `:` whose prefix is an indexed file, so the
+    // longest such path wins (`lib:x.cpp:A.b` over `lib`). A `::` is a
+    // qualifier. In `file:::A::b`, the file separator precedes a global `::`.
+    for (auto colon = spec.find(':'); colon != std::string_view::npos;
+         colon = spec.find(':', colon + 1)) {
+        const auto prefix = spec.substr(0, colon);
+        if (colon > 0 && (spec.substr(colon, 2) != "::" || spec.substr(colon, 3) == ":::") &&
+            snap.file_index(prefix)) {
+            file = prefix;
+            written = spec.substr(colon + 1);
+        } else if (spec.substr(colon, 2) == "::") {
+            ++colon;
+        }
     }
+    const bool globally_qualified = written.starts_with("::");
+    if (globally_qualified) {
+        written.remove_prefix(2);
+    }
+    std::string exact(written);
+    std::ranges::replace(exact, '#', '.'); // Ruby / Java docs: Class#method
+    const std::string qualified = dotted(exact);
     const std::string name = last_segment(qualified);
-    const bool is_qualified = qualified != name;
+    const bool is_qualified = globally_qualified || qualified != name;
+    // Best first: the exact name after spec normalization; then the other spelling
+    // of the qualifier (`app.Store` for a stored `app::Store`); then, for a
+    // bare name, a case-insensitive match.
+    std::vector<Row> respelled;
     std::vector<Row> loose;
     for (const Row r : snap.exact(name)) {
         if (!file.empty() && t.path(r) != file) {
             continue;
         }
-        const bool same = is_qualified ? t.qualified_name(r) == qualified
-                                       : t.name(r) == name || t.qualified_name(r) == name;
-        if (same) {
+        if (is_qualified) {
+            if (t.qualified_name(r) == exact) {
+                rows.push_back(r);
+            } else if (dotted(t.qualified_name(r)) == qualified) {
+                respelled.push_back(r);
+            }
+        } else if (t.name(r) == name || t.qualified_name(r) == name) {
             rows.push_back(r);
-        } else if (!is_qualified &&
-                   analysis::search::normalize(t.name(r)) == analysis::search::normalize(name)) {
+        } else if (analysis::search::normalize(t.name(r)) == analysis::search::normalize(name)) {
             loose.push_back(r);
         }
     }
     if (rows.empty()) {
-        rows = std::move(loose);
+        rows = respelled.empty() ? std::move(loose) : std::move(respelled);
     }
     rank_rows(snap.symbols(), rows);
     return rows;

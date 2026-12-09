@@ -26,6 +26,10 @@ std::optional<std::string> join(std::string_view dir, std::string_view rel);
 /// `path` without its extension.
 std::string_view without_extension(std::string_view path) noexcept;
 
+/// A C/C++ header (`.h`, `.hpp`, `.inl`, ...): included, never a translation
+/// unit of its own.
+bool c_header(std::string_view path) noexcept;
+
 } // namespace ulsp::analysis::resolve::paths
 
 #endif // ULSP_ANALYSIS_SRC_RESOLVE_PATHS_HPP

@@ -124,6 +124,7 @@ Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.
 | `receivers.declarations`      | string: one of `type_name`, `name_type`                                         | no       | A typed declaration beyond `x: Foo`: `type_name` is `Foo x` (Java, C#, C), `name_type` is `x Foo` (Go).  |
 | `receivers.implicit_self`     | boolean                                                                         | no       | A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.               |
 | `receivers.directory_package` | boolean                                                                         | no       | Files in one directory share a namespace without importing each other (Go, JVM packages); default false. |
+| `receivers.members_only`      | boolean                                                                         | no       | A value's member (`x.f()`, `x->f()`) is never a free function (C, C++); default false.                   |
 
 ## `test_markers`
 

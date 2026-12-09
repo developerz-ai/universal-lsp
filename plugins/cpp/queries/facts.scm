@@ -29,6 +29,14 @@
 (base_class_clause (type_identifier) @name) @reference.inherit
 (using_declaration (qualified_identifier) @import.source) @import
 
+; Internal linkage: an anonymous namespace, a `static` function at namespace
+; scope. What they define is seen by this file alone.
+(namespace_definition !name body: (declaration_list) @scope.file)
+(translation_unit
+  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
+(declaration_list
+  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
+
 ; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
 (function_definition
   declarator: (function_declarator

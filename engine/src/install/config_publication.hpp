@@ -22,6 +22,7 @@ private:
 };
 
 std::string config_operation_id();
+std::string hook_digest(std::string_view value);
 
 /// Recover a recorded capture when the live name is vacant. An active
 /// capture and a competing save both take precedence over recovery.

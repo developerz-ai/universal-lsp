@@ -20,7 +20,6 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// One file as install found and left it.
 struct RecordEntry {
     fs::path file;
     bool existed = false;
@@ -235,10 +234,11 @@ RawOwner raw_owner(const FileEdit& edit, std::string_view text, std::string_view
     if (!value) {
         return RawOwner::absent;
     }
-    return update::sha256_hex(*value) == recorded_sha256 ? RawOwner::ours : RawOwner::other;
+    const bool matches =
+        hook_digest(*value) == recorded_sha256 || update::sha256_hex(*value) == recorded_sha256;
+    return matches ? RawOwner::ours : RawOwner::other;
 }
 
-/// Removes only the ulsp entry, for a file that changed after install.
 core::Result<std::string> unapply_edit(const FileEdit& edit, std::string_view text,
                                        bool created_container, std::string_view raw_sha256) {
     if (const auto* json = std::get_if<JsonEdit>(&edit.edit)) {
@@ -313,7 +313,7 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
                            update::sha256_hex(after.value()),
                            !had_container.value(),
                            missing_dirs(edit.file),
-                           raw == nullptr ? "" : update::sha256_hex(raw->text),
+                           raw == nullptr ? "" : hook_digest(raw->text),
                            false,
                            {}});
         originals.push_back(before);

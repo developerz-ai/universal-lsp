@@ -148,6 +148,55 @@ TEST_F(InstallTest, APreviousInstallCaptureCannotReappearDuringALaterUninstall) 
     EXPECT_TRUE(fs::exists(previous));
 }
 
+TEST_F(InstallTest, AConflictBackupDoesNotInterfereWithAnInterruptedRetry) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    const auto record = records_ / "claude" / "record.json";
+    spit(file, "{\"model\":\"old\"}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    const auto id = operation(record);
+    ASSERT_FALSE(id.empty());
+    const auto installed = slurp(file);
+    auto edited = installed;
+    ASSERT_NE(edited.find("old"), std::string::npos);
+    edited.replace(edited.find("old"), 3, "new");
+    fs::path previous;
+    {
+        ulsp::install::ConfigPublication removal(file, std::nullopt, {}, id);
+        ASSERT_TRUE(removal.capture(installed));
+        spit(file, edited);
+        ASSERT_FALSE(removal.finish());
+        previous = removal.backup();
+    }
+    {
+        ulsp::install::ConfigPublication retry(file, "{\"model\":\"new\"}\n", {}, id);
+        ASSERT_TRUE(retry.capture(edited));
+    }
+    EXPECT_FALSE(fs::exists(file));
+
+    const auto done = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(done) << done.error().what();
+    EXPECT_EQ(slurp(file), "{\"model\":\"new\"}\n");
+    EXPECT_EQ(slurp(previous), installed);
+}
+
+TEST_F(InstallTest, ReindentingAnOwnedHookDoesNotChangeItsOwnership) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    spit(file, "{\"model\":\"existing\"}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    auto edited = slurp(file);
+    const auto hook = edited.find("PreToolUse");
+    ASSERT_NE(hook, std::string::npos);
+    const auto start = edited.find('[', hook);
+    ASSERT_NE(start, std::string::npos);
+    edited.insert(start + 1, "\n    ");
+    spit(file, edited);
+
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(slurp(file), "{\"model\":\"existing\"}\n");
+}
+
 TEST_F(InstallTest, ClientOperationsUseTheSameLeaseFromStartThroughCleanup) {
     const auto claude = plan("claude");
     const auto record = records_ / "claude" / "record.json";

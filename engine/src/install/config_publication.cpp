@@ -5,6 +5,7 @@
 #include "engine/update/verify.hpp"
 
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <random>
 #include <utility>
@@ -185,6 +186,16 @@ std::string config_operation_id() {
     return id;
 }
 
+std::string hook_digest(std::string_view value) {
+    const core::YyjsonDoc doc(
+        yyjson_read(value.data(), value.size(),
+                    YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS));
+    std::size_t length = 0;
+    const core::Handle<char, std::free> compact(doc ? yyjson_write(doc.get(), 0, &length)
+                                                    : nullptr);
+    return update::sha256_hex(compact ? std::string_view(compact.get(), length) : value);
+}
+
 ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::string_view> bytes,
                                      fs::path retention, std::string_view operation)
     : file_(file), staging_(file.parent_path(), ".ulsp-edit-"),
@@ -312,6 +323,18 @@ core::Result<std::monostate> ConfigPublication::rollback(core::IoError failure) 
             core::publish_new(backup_, file_);
             staging_.keep_contents(false);
         } catch (const core::IoError&) {
+            std::error_code error;
+            const auto live = fs::symlink_status(file_, error);
+            if (!error && fs::exists(live)) {
+                // The live name belongs to the editor. Keep the previous bytes for
+                // manual reconciliation without letting a later retry restore them.
+                fs::rename(staging_.path() / "destination", staging_.path() / "conflict", error);
+                if (error) {
+                    failure = failed(file_, failure.problem() +
+                                                "; could not retire the conflicted journal (" +
+                                                error.message() + ")");
+                }
+            }
             return core::fail(core::IoError(
                 "install",
                 failure.problem() + "; the captured configuration is at " + backup_.string(),

@@ -430,7 +430,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.refs.receiver_via.push_back(TypeVia::none);
     }
     bindings_into(f, source_, receivers, intern);
-
     // ---- imports: pieces grouped by statement.
     std::ranges::stable_sort(imports_, {},
                              [](const RawImportPiece& p) { return span_key(p.statement); });

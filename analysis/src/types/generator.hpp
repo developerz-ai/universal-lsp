@@ -85,6 +85,7 @@ private:
 
     struct Scope {
         StringMap<Binding> names;
+        StringMap<Sym> nominals;
         /// A type parameter: a variable, or unknown when bounded.
         StringMap<TermId> type_params;
         /// `type A = B`: A's type once read; unknown for a generic alias,
@@ -105,6 +106,7 @@ private:
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
     void hoist(TSNode block, int depth);
+    Sym declare_nominal(TSNode name);
     void binding(TSNode n, const NodeRule& r, int depth);
     /// `global`: a new name an assignment binds is a global, not a local.
     void bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,

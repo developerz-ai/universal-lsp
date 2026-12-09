@@ -94,6 +94,11 @@ public:
 
     std::string_view name(Sym sym) const { return names_.str(sym); }
 
+    Sym scoped_name(std::string_view spelling, std::uint32_t declaration);
+    std::string_view display_name(Sym sym) const;
+
+    bool is_scoped(Sym sym) const { return scoped_names_.contains(sym); }
+
     TermId unknown() const noexcept { return 0; }
 
     TermId prim(std::string_view name);
@@ -144,6 +149,7 @@ private:
     // monotonic arena, never a per-term free (plan 101 slice 20).
     std::pmr::monotonic_buffer_resource arena_;
     StringPool names_;
+    FlatMap<Sym, Sym> scoped_names_;
     std::pmr::vector<Term> terms_{&arena_};
     std::pmr::vector<TermId> args_{&arena_};
     std::pmr::vector<Sym> labels_{&arena_};

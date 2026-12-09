@@ -272,6 +272,19 @@ TEST(TypesInterfaces, MergedInterfacesShareTheirTypeParameters) {
     EXPECT_EQ(test::type_at(in, text, "result ="), "number");
 }
 
+TEST(TypesInterfaces, ShadowedGenericInterfacesKeepSeparateMembers) {
+    const std::string text = "interface Box<T> { get(): T; }\n"
+                             "function f(box: Box<number>) {\n"
+                             "  { const inner: Box<string> = null as any;\n"
+                             "    interface Box<T> { get(): T[]; }\n"
+                             "    const scopedResult = inner.get(); }\n"
+                             "  const outerResult = box.get();\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "scopedResult"), "string[]");
+    EXPECT_EQ(test::type_at(in, text, "outerResult"), "number");
+}
+
 TEST(TypesInterfaces, AShorterBasePathCanReachMoreAncestors) {
     std::string text = "interface Leaf { get(): number }\ninterface Shared extends Leaf {}\n";
     for (int i = 0; i < 7; ++i) {

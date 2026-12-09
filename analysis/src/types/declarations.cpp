@@ -294,6 +294,14 @@ bool Generator::alias(TSNode n, const NodeRule& r) {
 }
 
 void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
+    const auto base_symbol = [this](std::string_view name) {
+        for (auto scope = scopes_.rbegin(); scope != scopes_.rend(); ++scope) {
+            if (const auto base = scope->nominals.find(name); base != scope->nominals.end()) {
+                return base->second;
+            }
+        }
+        return store_.intern(name);
+    };
     // The base clause sits at most two levels down (`class_heritage >
     // extends_clause`); its `value`, or else each named child, is a base.
     std::vector<TSNode> frontier{n};
@@ -320,11 +328,11 @@ void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
                         for (const auto a : named(args)) {
                             types.push_back(annotation(a, 0));
                         }
-                        applied = store_.nominal(store_.intern(text(base)), types);
+                        applied = store_.nominal(base_symbol(text(base)), types);
                     }
                     if (!ts_node_is_null(base)) {
                         auto& info = solver_.klass(sym);
-                        info.bases.push_back(store_.intern(text(base)));
+                        info.bases.push_back(base_symbol(text(base)));
                         info.base_types.push_back(applied);
                     }
                 }
@@ -343,12 +351,12 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
     if (alias(n, r)) {
         return;
     }
-    const auto sym = store_.intern(text(name));
+    const auto sym = declare_nominal(name);
     if (std::string_view(ts_node_type(n)) == "interface_declaration") {
         checks_.open_classes.insert(sym); // other files can augment an interface
     }
     (void)solver_.klass(sym);
-    if (!lookup(text(name))) {
+    if (!scopes_.back().names.contains(text(name))) {
         declare(text(name), {.type = store_.statics(sym),
                              .annotated = true,
                              .scheme = std::nullopt,

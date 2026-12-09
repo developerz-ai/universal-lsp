@@ -43,7 +43,7 @@ private:
         const Term& term = store_.term(t);
         if (term.kind == TermKind::prim || term.kind == TermKind::statics ||
             term.kind == TermKind::nominal) {
-            if (!consume(store_.name(term.name).size())) {
+            if (!consume(store_.display_name(term.name).size())) {
                 return {};
             }
         }
@@ -61,7 +61,7 @@ private:
             if (py) {
                 return "type[" + std::string(store_.name(term.name)) + "]";
             }
-            return (ts ? "typeof " : "") + std::string(store_.name(term.name));
+            return (ts ? "typeof " : "") + std::string(store_.display_name(term.name));
         case TermKind::nominal:
             return nominal(t, depth);
         case TermKind::function: {
@@ -136,7 +136,7 @@ private:
     std::string nominal(TermId t, int depth) {
         const Term& term = store_.term(t);
         const auto args = store_.args(t);
-        std::string name(store_.name(term.name));
+        std::string name(store_.display_name(term.name));
         if (args.empty()) {
             return name;
         }
@@ -210,7 +210,9 @@ std::string_view FileTypes::nominal_name(TermId type) const {
         type = kept;
     }
     const auto& t = store_.term(type);
-    return t.kind == TermKind::nominal ? store_.name(t.name) : std::string_view{};
+    // Persisted receiver facts do not carry a local type's lexical identity.
+    return t.kind == TermKind::nominal && !store_.is_scoped(t.name) ? store_.name(t.name)
+                                                                    : std::string_view{};
 }
 
 std::string FileTypes::foreign_path(TermId type) const {

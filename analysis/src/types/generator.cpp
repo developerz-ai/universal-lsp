@@ -149,6 +149,10 @@ TermId Generator::named_type(std::string_view name, int depth) {
         if (const auto it = scopes_[i].aliases.find(name); it != scopes_[i].aliases.end()) {
             return it->second;
         }
+        if (const auto nominal = scopes_[i].nominals.find(name);
+            nominal != scopes_[i].nominals.end()) {
+            return store_.nominal(nominal->second);
+        }
         const auto pending = scopes_[i].pending_aliases.find(name);
         if (pending == scopes_[i].pending_aliases.end()) {
             continue;
@@ -267,6 +271,20 @@ void Generator::children(TSNode n, int depth) {
     }
 }
 
+Sym Generator::declare_nominal(TSNode name) {
+    const auto spelling = text(name);
+    if (rules_.style != Style::typescript || scopes_.size() == 1) {
+        return store_.intern(spelling);
+    }
+    auto& declarations = scopes_.back().nominals;
+    if (const auto existing = declarations.find(spelling); existing != declarations.end()) {
+        return existing->second; // interface fragments in this scope merge
+    }
+    const auto scoped = store_.scoped_name(spelling, ts_node_start_byte(name));
+    declarations.emplace(std::string(spelling), scoped);
+    return scoped;
+}
+
 void Generator::hoist(TSNode block, int depth) {
     if (depth > 2) {
         return;
@@ -290,7 +308,7 @@ void Generator::hoist(TSNode block, int depth) {
                                  .scheme = std::nullopt,
                                  .arity = kNoId});
         } else if (r->role == Role::class_ && !alias(c, *r)) {
-            declare(text(name), {.type = store_.statics(store_.intern(text(name))),
+            declare(text(name), {.type = store_.statics(declare_nominal(name)),
                                  .annotated = true,
                                  .scheme = std::nullopt,
                                  .arity = kNoId});

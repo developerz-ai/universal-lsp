@@ -70,6 +70,18 @@ TEST(TypesPython, ABoundMethodCallSkipsSelf) {
     EXPECT_EQ(test::type_at(in, text, "got ="), "int");
 }
 
+TEST(TypesPython, AnEarlierUnknownBaseCanOverrideALaterMethod) {
+    const std::string text = "from other import External\n"
+                             "class Local:\n    def run(self) -> int: return 1\n"
+                             "class Uncertain(External, Local): pass\n"
+                             "class Certain(Local, External): pass\n"
+                             "unknown_result = Uncertain().run()\n"
+                             "certain_result = Certain().run()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "unknown_result"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "certain_result"), "int");
+}
+
 TEST(TypesPython, AnAsyncFunctionReturnsACoroutine) {
     const std::string text = "class Store:\n"
                              "    pass\n"

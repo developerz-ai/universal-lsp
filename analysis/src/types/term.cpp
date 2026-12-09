@@ -24,6 +24,21 @@ TypeStore::TypeStore() {
     chain_.push_back(kNoId);
 }
 
+Sym TypeStore::scoped_name(std::string_view spelling, std::uint32_t declaration) {
+    const auto public_name = intern(spelling);
+    auto key = std::to_string(declaration);
+    key += ' ';
+    key += spelling;
+    const auto scoped = intern(key);
+    scoped_names_.insert_or_assign(scoped, public_name);
+    return scoped;
+}
+
+std::string_view TypeStore::display_name(Sym sym) const {
+    const auto scoped = scoped_names_.find(sym);
+    return name(scoped == scoped_names_.end() ? sym : scoped->second);
+}
+
 TermId TypeStore::cons(TermKind kind, std::uint32_t name, std::span<const TermId> args,
                        std::span<const Sym> labels) {
     std::uint64_t h = mix(static_cast<std::uint64_t>(kind), name);

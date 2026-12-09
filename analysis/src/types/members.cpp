@@ -49,6 +49,10 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
     searched_.insert_or_assign(klass, depth);
     const auto it = classes_.find(klass);
     if (it == classes_.end()) {
+        if (builtins_.python_mro && depth > 0) {
+            owner = kNoId;
+            return store_.unknown(); // a base outside this file may define the member
+        }
         return kNoId;
     }
     local = true;

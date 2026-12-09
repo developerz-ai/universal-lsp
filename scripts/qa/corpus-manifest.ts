@@ -97,7 +97,7 @@ export function tarballUrl(r: CorpusRepo): string {
   return `https://codeload.github.com/${owner}/${repo}/tar.gz/${r.commit}`;
 }
 
-/** Extracted tree location under the corpus cache: one directory per pinned commit. */
+/** Stable cache key for a pin and the path used by pre-generation checkouts. */
 export const fetchedDir = (corpus: string, r: CorpusRepo) =>
   `${corpus}/${r.name}@${(r.commit ?? '').slice(0, 12)}`;
 

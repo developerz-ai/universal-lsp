@@ -153,12 +153,16 @@ describe('reference checks', () => {
       command: ['/build/fixture', '--gtest_filter=S.T'],
     };
     expect(inventoryProblems(doc, { backtraceGraph, tests: [] }, '/repo')).toHaveLength(1);
-    expect(inventoryProblems(doc, { backtraceGraph, tests: [test] }, '/repo')).toEqual([]);
+    const compiled = new Map([['/build/fixture', new Set(['tests/example.cpp'])]]);
+    expect(inventoryProblems(doc, { backtraceGraph, tests: [test] }, '/repo', compiled)).toEqual(
+      [],
+    );
     expect(
       inventoryProblems(
         doc,
         { backtraceGraph, tests: [{ ...test, command: ['/build/fixture'] }] },
         '/repo',
+        compiled,
       ),
     ).toHaveLength(1);
     expect(
@@ -166,8 +170,41 @@ describe('reference checks', () => {
         doc,
         { backtraceGraph, tests: [{ ...test, properties: [{ name: 'DISABLED', value: true }] }] },
         '/repo',
+        compiled,
       ),
     ).toHaveLength(1);
+  });
+
+  it('rejects the same gtest name from an executable built without the mapped source', () => {
+    const doc = '## Contract\n| 1 | `tests/example.cpp::S.T` |';
+    const test = {
+      name: 'elsewhere.S.T',
+      backtrace: null,
+      command: ['/repo/build/dev/tests/elsewhere', '--gtest_filter=S.T'],
+    };
+    const inventory = { backtraceGraph: { files: [], nodes: [] }, tests: [test] };
+    const compiled = new Map([
+      ['/repo/build/dev/tests/mapped', new Set(['tests/example.cpp'])],
+      ['/repo/build/dev/tests/elsewhere', new Set(['tests/elsewhere.cpp'])],
+    ]);
+    expect(inventoryProblems(doc, inventory, '/repo', compiled)).toHaveLength(1);
+    expect(
+      inventoryProblems(
+        doc,
+        {
+          ...inventory,
+          tests: [
+            {
+              ...test,
+              name: 'mapped.S.T',
+              command: ['/repo/build/dev/tests/mapped', '--gtest_filter=S.T'],
+            },
+          ],
+        },
+        '/repo',
+        compiled,
+      ),
+    ).toEqual([]);
   });
 
   it('requires an enabled mapped CTest', () => {

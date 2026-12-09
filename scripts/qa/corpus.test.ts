@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { fetchOne } from './corpus.ts';
+import { activeCheckout, fetchOne } from './corpus.ts';
 import { type CorpusRepo, fetchedDir } from './corpus-manifest.ts';
 import { Scratch } from './lib/paths.ts';
 
@@ -47,12 +47,13 @@ test.each([false, true])(
     ]);
     expect(downloads.size).toBe(2);
     expect(runs.map((run) => run.status)).toEqual(['fulfilled', 'fulfilled']);
-    expect(readdirSync(cache).filter((name) => !name.startsWith('.'))).toEqual([
-      `fixture@${row.commit?.slice(0, 12)}`,
-    ]);
-    expect(readdirSync(checkout).sort()).toEqual(['.complete', 'hello.ts']);
-    expect(readFileSync(join(checkout, '.complete'), 'utf8')).toBe(`${row.commit}\n`);
-    expect(readFileSync(join(checkout, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
+    const ready = activeCheckout(checkout);
+    expect(
+      readdirSync(join(cache, '.publish')).filter((name) => name.startsWith('gen-')),
+    ).toHaveLength(1);
+    expect(readdirSync(ready).sort()).toEqual(['.complete', 'hello.ts']);
+    expect(readFileSync(join(ready, '.complete'), 'utf8')).toBe(`${row.commit}\n`);
+    expect(readFileSync(join(ready, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
   },
 );
 
@@ -107,9 +108,73 @@ test('an explicit repin refreshes an edited cache even when the commit is unchan
   writeFileSync(join(checkout, 'hello.ts'), 'an edited cache file\n');
   writeFileSync(join(checkout, '.complete'), `${commit}\n`);
 
+  const previous = activeCheckout(checkout);
   await fetchOne(row, cache, true, async (_url, path) => {
+    expect(activeCheckout(checkout)).toBe(previous);
+    expect(readFileSync(join(previous, '.complete'), 'utf8')).toBe(`${commit}\n`);
     writeFileSync(path, archive.stdout);
   });
-  expect(readFileSync(join(checkout, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
-  expect(readFileSync(join(checkout, '.complete'), 'utf8')).toBe(`${commit}\n`);
+  expect(readFileSync(join(previous, 'hello.ts'), 'utf8')).toBe('an edited cache file\n');
+  expect(readFileSync(join(previous, '.complete'), 'utf8')).toBe(`${commit}\n`);
+  const ready = activeCheckout(checkout);
+  expect(ready).not.toBe(previous);
+  expect(readFileSync(join(ready, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
+  expect(readFileSync(join(ready, '.complete'), 'utf8')).toBe(`${commit}\n`);
+
+  // A reader resolved the first generation before a second same-pin refresh.
+  writeFileSync(join(ready, 'hello.ts'), 'another edited generation\n');
+  await fetchOne(row, cache, true, async (_url, path) => {
+    expect(activeCheckout(checkout)).toBe(ready);
+    writeFileSync(path, archive.stdout);
+  });
+  const latest = activeCheckout(checkout);
+  expect(latest).not.toBe(ready);
+  expect(readFileSync(join(ready, 'hello.ts'), 'utf8')).toBe('another edited generation\n');
+  expect(readFileSync(join(latest, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
+
+  const priorPin = { commit: row.commit, sha256: row.sha256 };
+  writeFileSync(join(source, '.complete'), 'ordinary preexisting marker\n');
+  const badArchive = Bun.spawnSync([
+    'tar',
+    '--exclude=.git',
+    '-czf',
+    '-',
+    '-C',
+    scratch.dir,
+    'source',
+  ]);
+  expect(badArchive.exitCode).toBe(0);
+  await expect(
+    fetchOne(row, cache, true, async (_url, path) => {
+      writeFileSync(path, badArchive.stdout);
+    }),
+  ).rejects.toThrow(/\.complete/);
+  expect({ commit: row.commit, sha256: row.sha256 }).toEqual(priorPin);
+  expect(activeCheckout(checkout)).toBe(latest);
+});
+
+test('rejects a completion marker supplied by an extracted archive', async () => {
+  using scratch = new Scratch('reserved-completion-marker');
+  const original = join(scratch.dir, 'source');
+  const cache = join(scratch.dir, 'corpus');
+  mkdirSync(original);
+  mkdirSync(cache);
+  writeFileSync(join(original, '.complete'), 'ordinary preexisting marker\n');
+  const archive = Bun.spawnSync(['tar', '-czf', '-', '-C', scratch.dir, 'source']);
+  expect(archive.exitCode).toBe(0);
+  const row: CorpusRepo = {
+    name: 'fixture',
+    url: 'https://github.com/example/fixture',
+    tag: 'v1',
+    commit: '1'.repeat(40),
+    sha256: new Bun.CryptoHasher('sha256').update(archive.stdout).digest('hex'),
+    languages: ['typescript'],
+  };
+
+  await expect(
+    fetchOne(row, cache, false, async (_url, path) => {
+      writeFileSync(path, archive.stdout);
+    }),
+  ).rejects.toThrow(/\.complete/);
+  expect(existsSync(activeCheckout(fetchedDir(cache, row)))).toBe(false);
 });

@@ -10,7 +10,11 @@
 # Prefer a system GoogleTest so a distro package works with no download; fall
 # back to a pinned fetch. Pin, never float: an unpinned test framework makes a
 # red run ambiguous between "my change" and "their release".
-find_package(GTest QUIET)
+# The MSVC allocation probes also build GoogleTest with the production
+# iterator ABI, which requires its sources even when a prebuilt copy exists.
+if(NOT MSVC)
+    find_package(GTest QUIET)
+endif()
 
 if(NOT GTest_FOUND)
     ulsp_fetch(googletest

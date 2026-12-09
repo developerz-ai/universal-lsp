@@ -12,7 +12,12 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdlib>
+#include <limits>
 #include <new>
+
+#ifdef _WIN32
+#include <malloc.h>
+#endif
 
 namespace graph_lite_test {
 
@@ -137,6 +142,70 @@ void operator delete(void* p, const std::nothrow_t&) noexcept {
 
 void operator delete[](void* p, const std::nothrow_t&) noexcept {
     std::free(p);
+}
+
+void* operator new(std::size_t size, std::align_val_t align) {
+    if (graph_lite_test::AllocProbe::refuse_next(size)) {
+        throw std::bad_alloc();
+    }
+    const auto alignment = static_cast<std::size_t>(align);
+#ifdef _WIN32
+    void* p = _aligned_malloc(size == 0 ? 1 : size, alignment);
+#else
+    if (size > std::numeric_limits<std::size_t>::max() - (alignment - 1)) {
+        throw std::bad_alloc();
+    }
+    const auto rounded = size == 0 ? alignment : (size + alignment - 1) & ~(alignment - 1);
+    void* p = std::aligned_alloc(alignment, rounded);
+#endif
+    if (p == nullptr) {
+        throw std::bad_alloc();
+    }
+    return p;
+}
+
+void* operator new[](std::size_t size, std::align_val_t align) {
+    return ::operator new(size, align);
+}
+
+void* operator new(std::size_t size, std::align_val_t align, const std::nothrow_t&) noexcept {
+    try {
+        return ::operator new(size, align);
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+void* operator new[](std::size_t size, std::align_val_t align, const std::nothrow_t& tag) noexcept {
+    return ::operator new(size, align, tag);
+}
+
+void operator delete(void* p, std::align_val_t) noexcept {
+#ifdef _WIN32
+    _aligned_free(p);
+#else
+    std::free(p);
+#endif
+}
+
+void operator delete[](void* p, std::align_val_t align) noexcept {
+    ::operator delete(p, align);
+}
+
+void operator delete(void* p, std::size_t, std::align_val_t align) noexcept {
+    ::operator delete(p, align);
+}
+
+void operator delete[](void* p, std::size_t, std::align_val_t align) noexcept {
+    ::operator delete(p, align);
+}
+
+void operator delete(void* p, std::align_val_t align, const std::nothrow_t&) noexcept {
+    ::operator delete(p, align);
+}
+
+void operator delete[](void* p, std::align_val_t align, const std::nothrow_t&) noexcept {
+    ::operator delete(p, align);
 }
 
 #endif // GRAPH_LITE_TESTS_ALLOC_PROBE_HPP

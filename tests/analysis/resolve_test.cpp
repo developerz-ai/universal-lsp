@@ -371,6 +371,20 @@ TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {
     expect_no_orphans(g);
 }
 
+TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
+    CodeGraph g;
+    test::load(g, {{"public.hpp", "namespace net { struct Box { int f() { return 1; } }; }\n"},
+                   {"local.cpp", "namespace net { namespace {\n"
+                                 "struct Base { int f() { return 2; } };\n"
+                                 "struct Box : Base {};\n"
+                                 "int run(Box& box) { return box.f(); }\n"
+                                 "} }\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "local.cpp:net::run -calls[heuristic]-> local.cpp:net::Base::f"))
+        << edges;
+    EXPECT_EQ(edges.find("public.hpp:net::Box::f"), std::string::npos) << edges;
+}
+
 TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
     CodeGraph g;
     test::load(g, {{"main.cpp", "namespace a { int f(); }\n"

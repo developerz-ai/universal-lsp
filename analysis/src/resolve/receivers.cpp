@@ -122,12 +122,25 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     if (const auto qsid = ws_.strings.find(q)) {
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
-            // Seen from the owner's file: another file's private class of the
-            // same name is not this one.
-            if (e.family == o.family && (!e.file_local || e.ref.file == owner.file) &&
-                accepts(context, e.kind)) {
-                found.push_back(e.ref);
+            if (e.family != o.family || (e.file_local && e.ref.file != owner.file) ||
+                !accepts(context, e.kind)) {
+                continue;
             }
+            if (o.members_only) {
+                const auto& facts = rec(e.ref.file).facts();
+                // In-class declarations belong to that class, even when a
+                // different class has the same qualified spelling.
+                if (in_class(facts, e.ref.def)) {
+                    if (SymRef{e.ref.file, facts.defs.parent[e.ref.def]} != owner) {
+                        continue;
+                    }
+                } else if (e.kind != DefKind::method ||
+                           (e.ref.file != owner.file &&
+                            o.facts().defs.visibility[owner.def] == extract::Visibility::file)) {
+                    continue;
+                }
+            }
+            found.push_back(e.ref);
         }
     }
     prefer_file(found, owner.file);

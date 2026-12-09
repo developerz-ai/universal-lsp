@@ -56,16 +56,24 @@ TEST_F(IndexFixture, ASymbolSpecTakesTheLanguagesOwnQualifier) {
 // An exact stored name wins over the other spelling of the qualifier: with a
 // Python `app.Vault` beside the C++ `app::Vault`, each spec names its own.
 TEST_F(IndexFixture, AnExactQualifiedNameWinsOverTheOtherSpelling) {
-    spit(repo() / "native/store.cpp", "namespace app {\nclass Vault {};\n} // namespace app\n");
+    spit(repo() / "native/store.cpp",
+         "class Vault {};\nnamespace app {\nclass Vault {};\n} // namespace app\n");
     spit(repo() / "pkg/vaults.py", "class app:\n    class Vault:\n        pass\n");
     auto index = open();
     const auto& snap = *index->settle().snapshot;
-    const auto dotted = indexer::resolve_symbol(snap, "app.Vault");
-    ASSERT_EQ(dotted.size(), 1U);
-    EXPECT_EQ(snap.symbols().path(dotted.front()), "pkg/vaults.py");
-    const auto colons = indexer::resolve_symbol(snap, "app::Vault");
-    ASSERT_EQ(colons.size(), 1U);
-    EXPECT_EQ(snap.symbols().path(colons.front()), "native/store.cpp");
+    for (const auto* spec : {"app.Vault", "app#Vault"}) {
+        const auto rows = indexer::resolve_symbol(snap, spec);
+        ASSERT_EQ(rows.size(), 1U) << spec;
+        EXPECT_EQ(snap.symbols().path(rows.front()), "pkg/vaults.py") << spec;
+    }
+    for (const auto* spec : {"app::Vault", "::app::Vault", "native/store.cpp:::app::Vault"}) {
+        const auto rows = indexer::resolve_symbol(snap, spec);
+        ASSERT_EQ(rows.size(), 1U) << spec;
+        EXPECT_EQ(snap.symbols().path(rows.front()), "native/store.cpp") << spec;
+    }
+    const auto global = indexer::resolve_symbol(snap, "::Vault");
+    ASSERT_EQ(global.size(), 1U);
+    EXPECT_EQ(snap.symbols().qualified_name(global.front()), "Vault");
 }
 
 TEST_F(IndexFixture, ASymbolSpecTakesTheLongestIndexedPathPrefix) {

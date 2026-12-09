@@ -5,7 +5,7 @@ created_by: sebi
 worked_by: "agent fleet (PRs #55-#136)"
 owner: sebi
 percent: 78
-current_focus: "M5 — parity + cutover: SCIP precision (10/18/20, #137), differential 'ours wrong' fixes (#135, #136), graph-lite perf targets (02-05), dz cutover (26, sibling repo)"
+current_focus: "M5 — parity + cutover: SCIP precision (10/18/20; Python parameters #146), graph-lite perf targets (02-05), dz cutover (26, sibling repo)"
 milestones:
   - { id: M0, name: Ground, slices: [01, 06, 07, 25, 24, 23], status: done }
   - { id: M1, name: graph-lite v2, slices: [02, 03, 04, 05], status: in_progress }
@@ -48,9 +48,10 @@ slices:
     percent: 100
     evidence: "#60 vendored the set, then #63 replaced vendored sources with configure-time CPM fetches pinned by sha256 (cmake/ThirdParty.cmake, cmake/deps/<name>.cmake per shipped dep, third_party/manifest.json + scripts/lint/vendored-licenses.ts, `bin/dev deps --offline-check` proves the cache alone builds). scripts/lint/binary-size.ts reads the cap from ADR 0011 and runs on the packaged binary in release.yml. GoogleTest stays in cmake/Dependencies.cmake by design: test-only, never shipped, so not a manifest row."
   - file: 07-runtime-core.md
-    status: done
-    percent: 100
-    evidence: "#59: engine/include/engine/core (error, arena, cancel, strand, snapshot, thread_pool + cgroup sizing, handles, mapped_file, hash, clock, log, metrics, string_store in place of the planned interner) + text/{position,line_index}; presets dev-lite/tsan/fuzz/bench (#57); code-style 'Ownership and concurrency'. This PR: nightly `tsan` job runs every `concurrency`-labelled suite under the tsan preset (scripts/ci-parity.test.ts pins it)."
+    status: in_progress
+    percent: 95
+    evidence: "#59: engine/include/engine/core (error, arena, cancel, strand, snapshot, thread_pool + cgroup sizing, handles, mapped_file, hash, clock, log, metrics, string_store in place of the planned interner) + text/{position,line_index}; presets dev-lite/tsan/fuzz/bench (#57); code-style 'Ownership and concurrency'. This PR: nightly `tsan` job runs every `concurrency`-labelled suite under the tsan preset (scripts/ci-parity.test.ts pins it); a local run of all 324 found zero ThreadSanitizer reports; 6-7 suites failed only on fixture waits sized for a plain build (handed to the test-speed work, perf/fast-tests-full-hw: fake clocks instead of real waits)."
+    open: "done-when needs tsan green for engine_: the nightly lane exists; its fixture-timeout failures go away with the fake-clock test work"
   - file: 08-workspace-walk-watch.md
     status: done
     percent: 95
@@ -65,7 +66,7 @@ slices:
     status: in_progress
     percent: 70
     evidence: "#66, #74, #110: imports for the deep languages, lexical receivers, candidate edges (ADR 0010), dependents-only re-resolution on edit. SCIP harness (this PR, bin/qa scip): fastapi types ref precision 99.5% / recall 97.1%, functions 92.8% / 92.8%. Differential (this PR, tests/qa/differential/universal-lsp.json): 2 'ours wrong' — receiver-blind member calls (#135) and namespace-blind C++ type refs (#136)."
-    open: "precision >= 0.95 per language: SCIP harness shipped (22) and fastapi measures reference precision 56.4% / recall 26.4% — wrong-language answers (#137), parameters unresolved; P2 partial paths; #135; #136"
+    open: "precision >= 0.95 per language: SCIP harness shipped (22) and fastapi measures reference precision 56.4% / recall 26.4% — wrong-language answers fixed in this PR (#137), parameters unresolved (#146); P2 partial paths; #135/#136 land in PR #147"
   - file: 11-symbol-index-search.md
     status: done
     percent: 95
@@ -109,7 +110,7 @@ slices:
     percent: 65
     note: in flight (languages agent) — coordinator updates after
     evidence: "#69, #110: 11 languages at T2 with goldens; C++ nested namespaces (#110)."
-    open: "no language at T2+T4 yet; precision >= 0.95 measured for Python only (bin/qa scip fastapi: ref precision 56.4%, #137); kotlin/swift/elixir/csharp/php still T1+tags"
+    open: "no language at T2+T4 yet; precision >= 0.95 measured for Python only (bin/qa scip fastapi: ref precision 56.4%; #137 fixed here, parameters #146); kotlin/swift/elixir/csharp/php still T1+tags"
     languages:
       {
         lua: t2_goldens,
@@ -167,8 +168,8 @@ slices:
   - file: 22-qa-strategy.md
     status: in_progress
     percent: 75
-    evidence: "#72: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals, nightly smoke+fuzz+soak. Crash consistency shipped: graph-lite saves killed at every fs step via the failure-injection shim (tests/graph-lite/persistence_crash_test.cpp) and engine checkpoints crashed at every step (tests/engine/index/cache_test.cpp). This PR: nightly TSan lane; differential triage records checked in + validated (tests/qa/differential/, scripts/qa/triage.ts) — universal-lsp vs codegraph 1.6.7: callers J 0.30, callees 0.83, impact 0.19, search 0.50; 4 'ours wrong' records -> #135, #136; ulsp init 8.0 s vs 38.4 s, RSS 268 vs 1311 MiB. SCIP ground truth: `bin/qa scip` (protobuf decoder + LSP client, scripts/qa/scip.ts) vs pinned scip-python 0.6.8 on fastapi, nightly, gated 1 pt under tests/corpus/scip/baseline.json — defs recall 16.6% / precision 92.6%, refs recall 26.4% / precision 56.4% (parameters 0%: #137)."
-    open: "SCIP ground truth covers only Python (fastapi) — add a pinned indexer per deep language; LLM judge for evals; 7 consecutive green nightlies (nightly red: #121, #123); 'ours wrong' #135, #136 open (cutover gate)"
+    evidence: "#72: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals, nightly smoke+fuzz+soak. Crash consistency shipped: graph-lite saves killed at every fs step via the failure-injection shim (tests/graph-lite/persistence_crash_test.cpp) and engine checkpoints crashed at every step (tests/engine/index/cache_test.cpp). This PR: nightly TSan lane; differential triage records checked in + validated (tests/qa/differential/, scripts/qa/triage.ts) — universal-lsp vs codegraph 1.6.7: callers J 0.30, callees 0.83, impact 0.19, search 0.50; 4 'ours wrong' records -> #135, #136; ulsp init 8.0 s vs 38.4 s, RSS 268 vs 1311 MiB. SCIP ground truth: `bin/qa scip` (protobuf decoder + LSP client, scripts/qa/scip.ts) vs pinned scip-python 0.6.8 on fastapi, nightly, gated 1 pt under tests/corpus/scip/baseline.json — defs recall 16.6% / precision 92.6%, refs recall 26.4% / precision 56.4% (parameters 0%: #146; wrong-language answers #137 fixed here). LLM judge: `bin/qa judge` (blind claude -p per answer vs its rubric, 0..1 per arm), run end to end on navigation-self."
+    open: "SCIP ground truth covers only Python (fastapi) — add a pinned indexer per deep language; 7 consecutive green nightlies (nightly red: #121, #123); 'ours wrong' #135, #136 fixed by PR #147 (a re-run with it reproduces none)"
   - file: 23-perf-benchmarks.md
     status: in_progress
     percent: 80
@@ -179,12 +180,12 @@ slices:
     status: in_progress
     percent: 90
     evidence: "#57, #68, #76, #78, #90, #104, #114, #118, #124: ulsp-ci toolchain image (images.yml), ccache saved on main only, merge_group + workflow_dispatch, fail-closed aggregator, pinned actionlint, scoped/sharded clang-tidy, 5 release targets (static musl linux x64/arm64, darwin arm64/x64, windows x64) + SHA256SUMS + CycloneDX SBOM + cosign + attestations, multi-arch GHCR image, graph-lite-v* tags, release-please changelogs, version-sync guard, nightly native release rehearsal. This PR: daily `CI minutes` job summary (scripts/ci-minutes.ts) — 11,060 billed minutes on 2026-12-08, clang-tidy + ASan the top two."
-    open: "PR CI p50 ~10 min over the last 16 green PR runs vs <= 3 min target (C++ build + tidy + ASan dominate); full TSan weekly folded into the nightly concurrency lane"
+    open: "PR CI p50 ~10 min over the last 16 green PR runs vs <= 3 min target (C++ build + tidy + ASan dominate; 13-job budget held, scripts/ci-shards.test.ts); Human-only: npm Trusted Publisher on the six @developerz.ai/ulsp* packages (v0.2.1's npm job died ENEEDAUTH; the job now names releasing.md § npm bootstrap step 3), then re-run that job"
   - file: 25-devex-agent-config.md
     status: done
     percent: 95
-    evidence: "#57: presets, shared ccache, clangd, doctor, build-times, bin/stop, `bin/dev golden`; scripts/format.ts resolves clang-format-18 first (resolveClangFormat, prereqs.test.ts); .env.example; .mcp.json dogfoods `ulsp serve --mcp --no-daemon`; hook-free .claude/. This PR: .devcontainer builds docker/ci.Dockerfile (pinned by release-parity.test.ts)."
-    open: "`bin/dev doctor --timings` budget table on a 4-core/8 GB box; `bin/dev profile|fuzz` shims (fuzz runs via the fuzz preset/nightly)"
+    evidence: "#57: presets, shared ccache, clangd, doctor, build-times, bin/stop, `bin/dev golden`; scripts/format.ts resolves clang-format-18 first (resolveClangFormat, prereqs.test.ts); .env.example; .mcp.json dogfoods `ulsp serve --mcp --no-daemon`; hook-free .claude/. This PR: .devcontainer builds docker/ci.Dockerfile (pinned by release-parity.test.ts); `bin/dev doctor` detects squash-merged worktrees and local branches (HEAD == a merged PR's head, via gh) and --fix cleans them (82 branches deleted on this box, 24 kept for review); `bin/dev doctor --timings` judges the inner loops against the dev-loop table; `bin/check --files` narrows clang-format and script tests to the given files (100 s -> 1.5 s); the gate pins the lockfile's biome (bunx --no-install) and installs node_modules when missing."
+    open: "`bin/dev profile|fuzz` shims (fuzz runs via the fuzz preset and the nightly); cold-setup budget unmeasured on a 4-core/8 GB box"
   - file: 26-dz-cutover.md
     status: in_progress
     percent: 30

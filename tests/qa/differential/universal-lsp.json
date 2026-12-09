@@ -5,10 +5,26 @@
   "symbols": 8,
   "command": "ULSP_BIN=build/release/ulsp bin/qa diff-codegraph universal-lsp --symbols 8",
   "summary": {
-    "callers": { "symbolJaccard": 0.3, "oursOnly": 117, "theirsOnly": 4 },
-    "callees": { "symbolJaccard": 0.83, "oursOnly": 2, "theirsOnly": 6 },
-    "impact": { "symbolJaccard": 0.19, "oursOnly": 466, "theirsOnly": 381 },
-    "search": { "symbolJaccard": 0.5, "oursOnly": 22, "theirsOnly": 22 }
+    "callers": {
+      "symbolJaccard": 0.3,
+      "oursOnly": 117,
+      "theirsOnly": 4
+    },
+    "callees": {
+      "symbolJaccard": 0.83,
+      "oursOnly": 2,
+      "theirsOnly": 6
+    },
+    "impact": {
+      "symbolJaccard": 0.19,
+      "oursOnly": 466,
+      "theirsOnly": 381
+    },
+    "search": {
+      "symbolJaccard": 0.5,
+      "oursOnly": 22,
+      "theirsOnly": 22
+    }
   },
   "records": [
     {
@@ -22,7 +38,7 @@
       ],
       "side": "ours-only",
       "verdict": "ours_wrong",
-      "reason": "`stop.stop_requested()` on a std::stop_token becomes a calls_candidate to a free function in an anonymous namespace of another file: a member call bound to a free function, and internal linkage ignored",
+      "reason": "`stop.stop_requested()` on a std::stop_token becomes a calls_candidate to a free function in an anonymous namespace of another file: a member call bound to a free function, and internal linkage ignored — fix: PR #147",
       "fix": "https://github.com/developerz-ai/universal-lsp/issues/135"
     },
     {
@@ -35,7 +51,7 @@
       ],
       "side": "ours-only",
       "verdict": "ours_wrong",
-      "reason": "`map.get(k)` on a Map is a candidate caller of the fixture's Store.get, so impact walks into unrelated scripts: same receiver-blind binding as the C++ case",
+      "reason": "`map.get(k)` on a Map is a candidate caller of the fixture's Store.get, so impact walks into unrelated scripts: same receiver-blind binding as the C++ case — fix: PR #147",
       "fix": "https://github.com/developerz-ai/universal-lsp/issues/135"
     },
     {
@@ -49,7 +65,7 @@
       ],
       "side": "ours-only",
       "verdict": "ours_wrong",
-      "reason": "`Store` inside namespace graph_lite::internal is a two-way references_candidate (its own Store and a test fixture's app::Store); C++ lookup finds the enclosing namespace's Store, so the edge should be certain and single",
+      "reason": "`Store` inside namespace graph_lite::internal is a two-way references_candidate (its own Store and a test fixture's app::Store); C++ lookup finds the enclosing namespace's Store, so the edge should be certain and single — fix: PR #147",
       "fix": "https://github.com/developerz-ai/universal-lsp/issues/136"
     },
     {
@@ -62,7 +78,7 @@
       ],
       "side": "ours-only",
       "verdict": "ours_wrong",
-      "reason": "impact follows the namespace-blind Store candidates of the app::Store record out of graph-lite into the engine cache",
+      "reason": "impact follows the namespace-blind Store candidates of the app::Store record out of graph-lite into the engine cache — fix: PR #147",
       "fix": "https://github.com/developerz-ai/universal-lsp/issues/136"
     },
     {
@@ -145,5 +161,28 @@
       "verdict": "both_acceptable",
       "reason": "the other side of the same ranking difference: fixtures that ulsp ranks below the top 10"
     }
-  ]
+  ],
+  "afterFixes": {
+    "note": "re-run with PR #147 (the #135/#136 fix) applied: app::Store callers are its own file only; no ours-wrong item reproduces",
+    "callers": {
+      "symbolJaccard": 0.3,
+      "oursOnly": 93,
+      "theirsOnly": 4
+    },
+    "callees": {
+      "symbolJaccard": 0.83,
+      "oursOnly": 2,
+      "theirsOnly": 6
+    },
+    "impact": {
+      "symbolJaccard": 0.23,
+      "oursOnly": 218,
+      "theirsOnly": 375
+    },
+    "search": {
+      "symbolJaccard": 0.43,
+      "oursOnly": 26,
+      "theirsOnly": 26
+    }
+  }
 }

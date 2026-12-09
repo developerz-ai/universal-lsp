@@ -351,10 +351,10 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     // kill the test before ReapOnExit runs: ignore it here, so EPIPE fails the
     // assertion instead and scope cleanup reaps the helper.
     struct IgnoreSigpipe {
-        struct sigaction previous{};
+        struct sigaction previous {};
 
         IgnoreSigpipe() {
-            struct sigaction ignore{};
+            struct sigaction ignore {};
 
             ignore.sa_handler = SIG_IGN;
             ::sigemptyset(&ignore.sa_mask);

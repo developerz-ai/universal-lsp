@@ -417,7 +417,7 @@ SettleReport WorkspaceIndex::integrate(const std::set<std::string, std::less<>>*
             core::JobTicket ticket = ws_->generations().begin(*id);
             requests.push_back({path, table.hash(*id), table.stat(*id).size,
                                 (table.flags(*id) & workspace::file_node_only) != 0,
-                                std::string(table.language(*id)), ticket.stop, live_.holds(path)});
+                                std::string(table.language(*id)), ticket.stop, live_.record(path)});
             tickets.push_back(std::move(ticket));
         } else if (live_.holds(path)) {
             removals.push_back(path);

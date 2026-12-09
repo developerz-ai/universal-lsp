@@ -39,9 +39,9 @@ struct ExtractRequest {
     bool node_only = false; // too large / generated: a file node, never parsed
     std::string language;   // config override, "" for detection
     std::stop_token stop;   // the file's generation ticket
-    /// The file is already indexed: this is an edit, so its tree is worth
-    /// retaining for the next one (RecentTrees).
-    bool edit = false;
+    /// The existing record of an edited path. Its tree is worth retaining and
+    /// only this record can provide the path's previous facts for a tail edit.
+    RecordPtr previous;
 };
 
 struct ExtractOutcome {
@@ -55,7 +55,7 @@ struct ExtractOutcome {
 
     Kind kind = Kind::no_language;
     std::shared_ptr<FileRecord> record;
-    /// The facts came from a lookup, not a parse.
+    /// The facts were reused instead of extracting them again.
     bool reused = false;
     /// Why a read or an override failed (logged; the file is skipped), or
     /// why extraction failed (logged; the record carries it as `failure`).

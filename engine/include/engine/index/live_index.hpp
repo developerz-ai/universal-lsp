@@ -80,6 +80,11 @@ public:
 
     std::span<const RecordPtr> records() const noexcept { return model_->records; }
 
+    RecordPtr record(std::string_view path) const {
+        const auto index = model_->file_index(path);
+        return index ? model_->records[*index] : nullptr;
+    }
+
     bool holds(std::string_view path) const { return model_->file_index(path).has_value(); }
 
     const std::shared_ptr<const ReadModel>& model() const noexcept { return model_; }

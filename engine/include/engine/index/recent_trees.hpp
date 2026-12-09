@@ -21,6 +21,7 @@
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/error.hpp"
+#include "engine/index/file_record.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -50,6 +51,7 @@ public:
         core::Result<analysis::extract::FileFacts> facts;
         /// The tree came from the retained one, reparsed incrementally.
         bool incremental = false;
+        bool reused = false;
     };
 
     /// extract_file_facts(language, bytes, context), reparsing against the
@@ -57,7 +59,8 @@ public:
     /// across paths; one call per path at a time (an extract batch holds a path
     /// once). Throws what extraction throws; the path's tree is then dropped.
     Extraction extract(const std::string& path, const analysis::parse::Language& language,
-                       std::string_view bytes, const analysis::extract::ExtractContext& context);
+                       std::string_view bytes, const analysis::extract::ExtractContext& context,
+                       const RecordPtr& previous = {});
 
     std::size_t size() const;
 

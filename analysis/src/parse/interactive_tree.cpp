@@ -22,10 +22,18 @@ TSPoint point_at(std::string_view text, std::uint32_t byte) {
     return p;
 }
 
+bool same_point(TSPoint a, TSPoint b) {
+    return a.row == b.row && a.column == b.column;
+}
+
 bool same_node(TSNode a, TSNode b) {
     return ts_node_symbol(a) == ts_node_symbol(b) &&
            ts_node_start_byte(a) == ts_node_start_byte(b) &&
            ts_node_end_byte(a) == ts_node_end_byte(b) &&
+           same_point(ts_node_start_point(a), ts_node_start_point(b)) &&
+           same_point(ts_node_end_point(a), ts_node_end_point(b)) &&
+           ts_node_is_extra(a) == ts_node_is_extra(b) &&
+           ts_node_is_named(a) == ts_node_is_named(b) &&
            ts_node_is_missing(a) == ts_node_is_missing(b) &&
            ts_node_is_error(a) == ts_node_is_error(b) &&
            ts_node_child_count(a) == ts_node_child_count(b);
@@ -42,7 +50,8 @@ bool trees_equal(TSNode a, TSNode b) {
     TreeCursor ca(a);
     TreeCursor cb(b);
     for (;;) {
-        if (!same_node(ca.node(), cb.node())) {
+        if (!same_node(ca.node(), cb.node()) || ts_tree_cursor_current_field_id(ca.get()) !=
+                                                    ts_tree_cursor_current_field_id(cb.get())) {
             return false;
         }
         if (ts_tree_cursor_goto_first_child(ca.get())) {

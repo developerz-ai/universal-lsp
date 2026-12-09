@@ -72,7 +72,7 @@ ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
 
 /// Parses and extracts `bytes`. Throws whatever extraction throws; the caller
 /// is the seam that turns it into a failed file.
-core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
+RecentTrees::Extraction parse_and_extract(const ExtractRequest& req,
                                           const analysis::parse::Language& language,
                                           const analysis::parse::LanguageRegistry& registry,
                                           std::string_view bytes,
@@ -85,22 +85,19 @@ core::Result<FileFacts> parse_and_extract(const ExtractRequest& req,
                                                     .stop = req.stop,
                                                     .scratch = scratch,
                                                     .skip = skip_policy_for(language)};
-    auto facts = [&] {
-        if (!req.edit || trees == nullptr) {
-            return analysis::extract::extract_file_facts(language, bytes, context);
-        }
-        auto extraction = trees->extract(req.path, language, bytes, context);
-        if (extraction.incremental) {
-            counters.incremental.fetch_add(1, std::memory_order_relaxed);
-        }
-        return std::move(extraction.facts);
-    }();
-    if (facts) {
+    auto result = req.previous && trees != nullptr
+                      ? trees->extract(req.path, language, bytes, context, req.previous)
+                      : RecentTrees::Extraction{
+                            analysis::extract::extract_file_facts(language, bytes, context)};
+    if (result.incremental) {
+        counters.incremental.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (result.facts) {
         // The materializer keys every definition; a fact it would refuse must
         // fail this file here, not the whole commit later.
-        static_cast<void>(analysis::extract::symbol_keys(req.path, facts.value()));
+        static_cast<void>(analysis::extract::symbol_keys(req.path, result.facts.value()));
     }
-    return facts;
+    return result;
 }
 
 ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
@@ -134,6 +131,7 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
 
     FileFacts facts;
     std::vector<DefDigest> digests;
+    bool reused = false;
     if (req.node_only) {
         facts.language = std::string(language->id());
         facts.unparsed = true;
@@ -149,8 +147,10 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
         record->content = key.content;
         try {
-            auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
-                                            trees, counters, fault);
+            auto extraction = parse_and_extract(req, *language, registry, bytes, scope.resource(),
+                                                trees, counters, fault);
+            auto& parsed = extraction.facts;
+            reused = extraction.reused;
             if (!parsed) {
                 if (parsed.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
@@ -180,8 +180,9 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         }
     }
     record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests));
-    counters.parsed.fetch_add(1, std::memory_order_relaxed);
-    return {ExtractOutcome::Kind::source, std::move(record), false, {}};
+    auto& counter = reused ? counters.reused : counters.parsed;
+    counter.fetch_add(1, std::memory_order_relaxed);
+    return {ExtractOutcome::Kind::source, std::move(record), reused, {}};
 }
 
 } // namespace

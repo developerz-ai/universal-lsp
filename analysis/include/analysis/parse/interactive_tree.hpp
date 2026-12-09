@@ -32,7 +32,7 @@ struct TextEdit {
 
 enum class ReparseKind : std::uint8_t { incremental, full };
 
-/// Structural equality: same node types, byte ranges, missing/error flags.
+/// Structural equality, including field identities, ranges and syntax flags.
 bool trees_equal(TSNode a, TSNode b);
 
 class InteractiveTree {

@@ -139,4 +139,90 @@ TEST(EngineRecentTrees, BytesTheSkipPolicyRefusesAreNotParsedNorRetained) {
     EXPECT_EQ(trees.size(), 0U);
 }
 
+indexer::RecordPtr indexed_facts(const analysis::parse::Language& lang, std::string_view path,
+                                 std::string_view bytes) {
+    auto record = std::make_shared<indexer::FileRecord>();
+    record->path = path;
+    const auto key = analysis::extract::facts_key(lang, bytes);
+    record->content = key.content;
+    auto facts = analysis::extract::extract_file_facts(lang, bytes, context()).value();
+    const auto defs = facts.defs.size();
+    record->extracted = std::make_shared<indexer::Extracted>(key, std::move(facts),
+                                                             std::vector<indexer::DefDigest>(defs));
+    return record;
+}
+
+TEST(EngineRecentTrees, RejectsDirectivesAndChangesOutsideOrdinaryTailTrivia) {
+    const auto& py = language("python");
+    const std::string before = "def f(*, value):\n    return value\n";
+    const auto prior = indexed_facts(py, "file.py", before);
+    for (const auto* suffix : {"# type: ignore\n", "# noqa F841\n", "# pragma no cover\n",
+                               "f(value=42)\n", "    # Indented tail comment\n"}) {
+        SCOPED_TRACE(suffix);
+        indexer::RecentTrees trees;
+        (void)trees.extract("file.py", py, before, context());
+        const auto after = before + suffix;
+        const auto updated = trees.extract("file.py", py, after, context(), prior);
+        EXPECT_FALSE(updated.reused);
+        EXPECT_EQ(encoded(updated.facts.value()), fresh(py, after));
+    }
+}
+
+TEST(EngineRecentTrees, OnlyTheSamePathAndExactBuiltinPythonCanReuseFacts) {
+    const auto& py = language("python");
+    const std::string before = "def f(*, value):\n    return value\n";
+    const std::string after = before + "\n# Plain tail comment\n";
+    const analysis::parse::Language custom(py.spec());
+    const auto verify = [&](const auto& lang, const indexer::RecordPtr& record) {
+        indexer::RecentTrees trees;
+        (void)trees.extract("file.py", lang, before, context());
+        const auto updated = trees.extract("file.py", lang, after, context(), record);
+        EXPECT_FALSE(updated.reused);
+        EXPECT_EQ(encoded(updated.facts.value()), fresh(lang, after));
+    };
+    verify(py, indexed_facts(py, "other.py", before));
+    verify(py, indexed_facts(py, "file.py", before + "# Another indexed body\n"));
+    verify(custom, indexed_facts(custom, "file.py", before));
+}
+
+TEST(EngineRecentTrees, ABlankTailEditRequiresCompletePriorFacts) {
+    const auto& py = language("python");
+    const std::string before = "def f(*, value):\n    return value\n";
+    const std::string after = before + "\n \t\n";
+    const auto complete = indexed_facts(py, "file.py", before);
+    const auto verify = [&](const indexer::RecordPtr& record, bool should_reuse) {
+        indexer::RecentTrees trees;
+        (void)trees.extract("file.py", py, before, context());
+        const auto updated = trees.extract("file.py", py, after, context(), record);
+        EXPECT_EQ(updated.reused, should_reuse);
+        EXPECT_EQ(encoded(updated.facts.value()), fresh(py, after));
+    };
+    verify(complete, true);
+    auto facts = complete->extracted->facts();
+    facts.partial = true;
+    auto incomplete = std::make_shared<indexer::FileRecord>(*complete);
+    incomplete->extracted = std::make_shared<indexer::Extracted>(
+        complete->extracted->key, std::move(facts), complete->extracted->digests());
+    verify(incomplete, false);
+}
+
+TEST(EngineRecentTrees, AnOrdinaryTailEditStillPerformsPeriodicFullExtraction) {
+    const auto& py = language("python");
+    indexer::RecentTrees trees;
+    const std::string source = "def f(*, value):\n    return value\n";
+    (void)trees.extract("file.py", py, source, context());
+    auto prior = indexed_facts(py, "file.py", source);
+    for (std::uint32_t i = 1; i <= analysis::parse::InteractiveTree::kDefaultFullReparseEvery;
+         ++i) {
+        SCOPED_TRACE(i);
+        const auto after = source + "# Plain note " + std::to_string(i) + '\n';
+        const auto updated = trees.extract("file.py", py, after, context(), prior);
+        const bool periodic = i == analysis::parse::InteractiveTree::kDefaultFullReparseEvery;
+        EXPECT_EQ(updated.incremental, !periodic);
+        EXPECT_EQ(updated.reused, !periodic);
+        EXPECT_EQ(encoded(updated.facts.value()), fresh(py, after));
+        prior = indexed_facts(py, "file.py", after);
+    }
+}
+
 } // namespace

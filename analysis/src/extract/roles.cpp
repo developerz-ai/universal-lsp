@@ -33,6 +33,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::import;
         } else if (name == "import.reexport") {
             r.kind = RoleKind::import_reexport;
+        } else if (name == "import.namespace") {
+            r.kind = RoleKind::import_namespace;
         } else if (name == "import.source") {
             r.kind = RoleKind::import_source;
         } else if (name == "import.name") {

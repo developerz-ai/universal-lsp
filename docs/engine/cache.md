@@ -101,7 +101,7 @@ No WAL: the source tree is the log.
    SEARCH, and read each facts entry's header only — key, `FactsSummary` (language,
    definition count, unparsed / syntax-error flags) and failure. The facts themselves
    stay encoded in the mapped segment until a consumer calls `Extracted::facts()`
-   (`ulix_format` 6; `engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
+   (`ulix_format` 10; `engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
    `ulsp search` on developerz.ai went from 0.54 s CPU / 600 MB to 0.20 s / 445 MB, and
    a daemon's answers-only heap from 272 MB to 60 MB. A checkpoint copies an undecoded
    entry's bytes as they are. Nothing is

@@ -172,7 +172,7 @@ slices:
     status: in_progress
     percent: 80
     note: in flight (cache/perf agent) — coordinator updates after
-    evidence: "#74, #96, #111: benches emit JSON, scripts/perf/gate.ts vs pinned baselines, perf.yml (ripgrep, django), binary-size guard in release.yml."
+    evidence: "#74, #96, #111: benches emit JSON, scripts/perf/gate.ts vs pinned baselines, perf.yml (ripgrep, django), binary-size guard in release.yml. A paired Django run measured 44,150 additional Python parameter graph nodes after #159. Of those, 40,515 have only containment edges. The published graph view accounts for 6.94 MB of the 9.34 MB cache increase."
     open: "Main Perf run 48386773315 passed ripgrep and failed Django at 24.91 ms settle p50, 0.645x cache/source and 197.2 MB/MLOC live anonymous memory. Restore the existing limits of 20 ms, 0.50x and 150 MB/MLOC. Graph-lite targets remain in slices 02-05."
   - file: 24-ci-release-packaging.md
     status: in_progress

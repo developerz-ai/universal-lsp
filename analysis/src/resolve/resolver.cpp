@@ -195,6 +195,10 @@ void Resolver::index_imports(FileId file) {
     rec.imports_by_name = Index(std::move(by_name));
 }
 
+void Resolver::reserve_for_restore(std::size_t files) {
+    ws_->records.reserve(files);
+}
+
 FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
                          FileResolution resolution) {
     auto& ws = *ws_;

@@ -63,6 +63,8 @@ struct Builtins {
     Sym promise = kNoId;
     /// `null`, `undefined`, `nil`: dropped from a union before a member read.
     std::vector<TermId> nullish;
+    /// JavaScript recursively unwraps promises and accepts plain values.
+    bool javascript_await = false;
 };
 
 class Solver {

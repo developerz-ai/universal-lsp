@@ -14,6 +14,7 @@ Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     }
     if (!rules.promise_type.empty()) {
         b.promise = store.intern(rules.promise_type);
+        b.javascript_await = rules.promise_type == "Promise";
     }
     for (const auto& n : rules.nullish) {
         b.nullish.push_back(store.prim(n));

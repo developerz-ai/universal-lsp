@@ -177,6 +177,14 @@ TEST(TypesInterfaces, AnAsyncFunctionAdoptsTheReturnedPromise) {
     EXPECT_EQ(test::type_at(in, text, "result ="), "Promise<number>");
 }
 
+TEST(TypesInterfaces, AnAsyncFunctionUnwrapsNestedThenables) {
+    const std::string text = "function nested(): Promise<Promise<number>> { throw 0; }\n"
+                             "async function forward() { return nested(); }\n"
+                             "const result = forward();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "Promise<number>");
+}
+
 TEST(TypesInterfaces, AnAliasIsScopedLikeAName) {
     const std::string text = "type X = number;\n"
                              "function f() {\n"

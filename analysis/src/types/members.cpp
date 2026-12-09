@@ -333,15 +333,32 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             unify(c.b, instance(term.name, c), index);
         }
         return true;
-    case ConstraintKind::await_:
-        if (term.kind == TermKind::nominal && term.name == builtins_.promise && term.count == 1) {
-            unify(c.b, store_.args(callee)[0], index);
-        } else if (term.kind == TermKind::prim || term.kind == TermKind::record ||
-                   term.kind == TermKind::table || term.kind == TermKind::function ||
-                   (term.kind == TermKind::nominal && term.name != builtins_.promise)) {
-            unify(c.b, callee, index); // awaiting a non-promise is the value itself
+    case ConstraintKind::await_: {
+        auto value = callee;
+        auto shape = term;
+        while (shape.kind == TermKind::nominal && shape.name == builtins_.promise &&
+               shape.count == 1) {
+            value = store_.shallow(store_.args(value)[0]);
+            if (!builtins_.javascript_await) {
+                unify(c.b, value, index);
+                return true;
+            }
+            if (!step()) {
+                return true;
+            }
+            shape = store_.term(value);
+        }
+        if (builtins_.javascript_await && shape.kind == TermKind::var) {
+            return false;
+        }
+        if (builtins_.javascript_await &&
+            (shape.kind == TermKind::prim || shape.kind == TermKind::record ||
+             shape.kind == TermKind::table || shape.kind == TermKind::function ||
+             (shape.kind == TermKind::nominal && shape.name != builtins_.promise))) {
+            unify(c.b, value, index);
         }
         return true;
+    }
     case ConstraintKind::element:
         if (term.kind == TermKind::nominal && term.name == builtins_.array && term.count == 1) {
             unify(c.b, store_.args(callee)[0], index);

@@ -90,6 +90,21 @@ TEST(TypesPython, AnAsyncGeneratorIsNotACoroutine) {
     EXPECT_EQ(test::type_at(in, text, "stream ="), "<none>");
 }
 
+TEST(TypesPython, AGeneratorLambdaDoesNotMakeItsEnclosingCoroutineAGenerator) {
+    const std::string text = "async def values():\n"
+                             "    make = lambda: (yield 1)\n"
+                             "    return 2\n"
+                             "result = values()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "Coroutine[int]");
+}
+
+TEST(TypesPython, AwaitingANonCoroutineIsUnknown) {
+    const std::string text = "async def f():\n    result = await 1\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "<none>");
+}
+
 TEST(TypesPython, ComplexLiteralsAndOverloadableComparisons) {
     const std::string text =
         "a = 1j\nb = 1.5J\nc = 1\nd = x == 0\ne = x is None\nf = k in s\ng = x is y == z\n";

@@ -326,9 +326,9 @@ std::optional<std::string> local_type_path(const FileFacts& facts, std::string_v
                                            const std::stop_token& stop) {
     const auto& defs = facts.defs;
     for (; !stop.stop_requested(); scope = defs.parent[scope]) {
-        const auto qualified = scope == kNone ? std::string(path)
-                                              : std::string(facts.str(defs.qualified_name[scope])) +
-                                                    "." + std::string(path);
+        auto qualified = scope == kNone ? std::string(path)
+                                        : std::string(facts.str(defs.qualified_name[scope])) + "." +
+                                              std::string(path);
         for (std::uint32_t d = 0; d < defs.size(); ++d) {
             const auto kind = defs.kind[d];
             if ((kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type) &&

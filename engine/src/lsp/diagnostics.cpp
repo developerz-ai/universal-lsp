@@ -130,7 +130,7 @@ std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
         if (!from.row && facts) {
             // A file-level import: the import statement naming the target file.
             const auto& imports = facts->facts.imports;
-            const std::string_view stem = std::filesystem::path(to.path).stem().native();
+            const std::string stem = std::filesystem::path(to.path).stem().string();
             for (std::size_t i = 0; i < imports.size(); ++i) {
                 const auto spec = std::string_view(facts->facts.strings)
                                       .substr(imports.spec[i].offset, imports.spec[i].length);

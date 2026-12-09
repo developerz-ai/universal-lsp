@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import { existsSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { Glob } from 'bun';
 /**
  * The gate. Three tiers — run the tightest one that answers your question:
@@ -67,20 +67,33 @@ if (!existsSync(`${REPO_ROOT}/node_modules/.bin/biome`)) {
 
 step(`${selection} ${dim(`${steps.length} steps`)}`);
 
+// Every run keeps its full output in its own file under this checkout:
+// tmp/check/<start>-<pid>.log. Agents sharing one scratch directory used to
+// redirect the gate into the same fixed-name file and read each other's verdicts.
+mkdirSync(`${REPO_ROOT}/tmp/check`, { recursive: true });
+const logPath = `tmp/check/${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`;
+const record = (text: string) => appendFileSync(`${REPO_ROOT}/${logPath}`, `${text}\n`);
+record(`${selection}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
+console.log(dim(`full output: ${logPath}`));
+
 const started = Date.now();
 for (const s of steps) {
   const at = Date.now();
   const result = await run(s.argv, REPO_ROOT);
   const secs = ((Date.now() - at) / 1000).toFixed(1);
+  record(
+    `\n== ${stepCommand(s)} (exit ${result.code}, ${secs}s)\n${result.stdout}${result.stderr}`,
+  );
 
   if (result.code !== 0) {
     fail(`${s.label} ${dim(`${secs}s`)}`);
     console.error(result.stdout.trimEnd());
     console.error(result.stderr.trimEnd());
-    console.error(`\nRe-run just this step: ${stepCommand(s)}`);
+    console.error(`\nRe-run just this step: ${stepCommand(s)}\nFull output: ${logPath}`);
     process.exit(result.code);
   }
   ok(`${s.label} ${dim(`${secs}s`)}`);
 }
 
-ok(`gate green ${dim(`${((Date.now() - started) / 1000).toFixed(1)}s`)}`);
+ok(`gate green ${dim(`${((Date.now() - started) / 1000).toFixed(1)}s`)} ${dim(logPath)}`);
+record('gate green');

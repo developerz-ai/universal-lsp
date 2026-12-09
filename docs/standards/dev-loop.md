@@ -13,6 +13,11 @@ an agent pays it on **every edit**.
 `bin/check` configures four build trees (dev, graph-lite standalone, release,
 asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
+Every `bin/check` run writes its full output to its own file,
+`tmp/check/<start>-<pid>.log` in this checkout, and prints the path. Read that,
+not a redirect into a shared directory: several agents redirecting into one
+fixed-name file read each other's verdicts.
+
 ## First 5 minutes
 
 ```bash

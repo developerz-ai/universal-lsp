@@ -142,7 +142,9 @@ void Session::require_fresh(const indexer::IndexSnapshot& snap) {
 
 std::string Session::read_input(const std::string& path) const {
     if (path == "-") {
-        return {std::istreambuf_iterator<char>(env_.in), std::istreambuf_iterator<char>()};
+        std::ostringstream text;
+        text << env_.in.rdbuf();
+        return text.str();
     }
     fs::path file = path;
     if (file.is_relative()) {

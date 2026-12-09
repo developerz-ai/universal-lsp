@@ -38,6 +38,13 @@ describe('scriptTestsFor', () => {
     ]);
   });
 
+  it('picks the cutover guard for a path named by the contract', () => {
+    const contract = '## Contract\n| 1 | `tests/engine/cli/serve_smoke_test.cpp::Smoke.Parents` |';
+    expect(scriptTestsFor(['tests/engine/cli/serve_smoke_test.cpp'], tests, contract)).toEqual([
+      'scripts/dz-cutover.test.ts',
+    ]);
+  });
+
   it('picks nothing for a file no script test reads', () => {
     expect(scriptTestsFor(['engine/src/core/error.cpp'], tests)).toEqual([]);
   });
@@ -49,6 +56,7 @@ describe('narrowToFiles', () => {
       GATE_STEPS.filter((s) => s.scope === 'always'),
       files,
       tests,
+      '',
     ).map((s) => s.argv.join(' '));
 
   it('formats only the given C/C++ files and runs only the script tests that read them', () => {

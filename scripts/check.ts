@@ -19,6 +19,7 @@ import { Glob } from 'bun';
 import { computeAffected } from './lib/affected.ts';
 import { run } from './lib/cmd.ts';
 
+import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
@@ -49,7 +50,8 @@ if (files.length > 0) {
   const tests = new Map<string, string>();
   for await (const t of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT }))
     tests.set(t, await Bun.file(`${REPO_ROOT}/${t}`).text());
-  steps = narrowToFiles(steps, files, tests);
+  const contract = await Bun.file(`${REPO_ROOT}/${CUTOVER_DOC}`).text();
+  steps = narrowToFiles(steps, files, tests, contract);
 } else if (scoped) {
   const changed = await changedFiles();
   const affected = computeAffected(changed);

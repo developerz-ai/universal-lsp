@@ -16,6 +16,7 @@
 import { isAbsolute, relative, resolve } from 'node:path';
 
 import { TRIAGE_DIR } from '../qa/triage.ts';
+import { CUTOVER_DOC, cutoverRows, referencesIn } from './dz-cutover.ts';
 import type { GateStep } from './gate.ts';
 
 export class NarrowError extends Error {}
@@ -39,10 +40,21 @@ const CXX = /\.(?:c|cc|cpp|h|hpp)$/;
 const FORMATTED_DIRS = /^(?:graph-lite|engine|analysis|daemon|cli|tests|plugins)\//;
 
 /** Script tests that cover `files`, sorted. `tests`: test path → its source text. */
-export function scriptTestsFor(files: string[], tests: Map<string, string>): string[] {
+export function scriptTestsFor(
+  files: string[],
+  tests: Map<string, string>,
+  cutoverDoc = '',
+): string[] {
+  const cutoverPaths = new Set([
+    CUTOVER_DOC,
+    ...[...cutoverRows(cutoverDoc)].flatMap(([item, text]) =>
+      referencesIn(item, text).map(({ path }) => path),
+    ),
+  ]);
   const picked = new Set<string>();
   for (const file of files) {
     if (tests.has(file)) picked.add(file);
+    if (cutoverPaths.has(file)) picked.add('scripts/dz-cutover.test.ts');
     if (file.startsWith(`${TRIAGE_DIR}/`)) picked.add('scripts/qa/triage.test.ts');
     const sibling = file.replace(/\.ts$/, '.test.ts');
     if (file.startsWith('scripts/') && tests.has(sibling)) picked.add(sibling);
@@ -59,6 +71,7 @@ export function narrowToFiles(
   steps: GateStep[],
   files: string[],
   tests: Map<string, string>,
+  cutoverDoc: string,
 ): GateStep[] {
   const out: GateStep[] = [];
   for (const s of steps) {
@@ -67,7 +80,7 @@ export function narrowToFiles(
       if (files.includes('.clang-format')) out.push(s);
       else if (sources.length > 0) out.push({ ...s, argv: [...s.argv, ...sources] });
     } else if (s.id === 'script-tests') {
-      const picked = scriptTestsFor(files, tests);
+      const picked = scriptTestsFor(files, tests, cutoverDoc);
       if (picked.length > 0) out.push({ ...s, argv: ['bun', 'test', ...picked] });
     } else out.push(s);
   }

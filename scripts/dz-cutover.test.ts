@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
 
+import { CUTOVER_DOC, cutoverRows, referencesIn } from './lib/dz-cutover.ts';
 import { REPO_ROOT } from './lib/git.ts';
 
 /**
@@ -15,28 +16,7 @@ import { REPO_ROOT } from './lib/git.ts';
  *   `path`                   the file must exist
  * A row with no test says GAP.
  */
-const DOC = 'docs/engine/dz-cutover.md';
-const doc = await Bun.file(`${REPO_ROOT}/${DOC}`).text();
-
-const section = doc.split(/^## /m).find((s) => s.startsWith('Contract'));
-const rows = new Map<number, string>();
-for (const line of (section ?? '').split('\n')) {
-  const m = /^\|\s*(\d+)\s*\|(.*)\|\s*$/.exec(line);
-  if (m) rows.set(Number(m[1]), m[2] as string);
-}
-
-function referencesIn(item: number, text: string) {
-  return [...text.matchAll(/`([^`\n]+)`/g)].flatMap(([, token]) => {
-    if (!token) return [];
-    const separator = token.indexOf('::');
-    if (separator >= 0)
-      return [{ item, path: token.slice(0, separator), name: token.slice(separator + 2) }];
-    return /^[\w./-]+\.(?:cpp|ts|yml|md|txt)$/.test(token)
-      ? [{ item, path: token, name: undefined }]
-      : [];
-  });
-}
-
+const rows = cutoverRows(await Bun.file(`${REPO_ROOT}/${CUTOVER_DOC}`).text());
 const refs = [...rows.entries()].flatMap(([item, text]) => referencesIn(item, text));
 
 /**

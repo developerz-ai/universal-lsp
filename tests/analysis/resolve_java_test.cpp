@@ -107,4 +107,57 @@ TEST(Resolve, JavaStaticImportsDoNotRecoverPackageMembersAcrossAPackageBoundary)
     }
 }
 
+TEST(Resolve, JavaStaticImportsCheckTheOwnerAndItsEnclosingTypes) {
+    for (const auto* imported : {"run", "*"}) {
+        SCOPED_TRACE(imported);
+        CodeGraph g;
+        const auto caller = [imported](std::string_view package, std::string_view owner) {
+            return "package " + std::string(package) + "; import static p." + std::string(owner) +
+                   "." + imported + "; class Main { void go() { run(); } }";
+        };
+        test::load(g,
+                   {{"src/p/Tools.java", "package p; class Tools { public static void run() {} }"},
+                    {"src/p/Outer.java", "package p; class Outer { public static class Nested { "
+                                         "public static void run() {} } }"},
+                    {"src/p/Main.java", caller("p", "Tools")},
+                    {"src/app/Main.java", caller("app", "Tools")}});
+        EXPECT_TRUE(
+            has_edge(g, "src/p/Main.java:Main.go -calls[resolved]-> src/p/Tools.java:Tools.run"))
+            << test::reference_edges(g);
+        EXPECT_FALSE(
+            has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> src/p/Tools.java:Tools.run"))
+            << test::reference_edges(g);
+        test::load(g, {{"src/app/Main.java", caller("app", "Outer.Nested")}});
+        const std::string nested =
+            "src/app/Main.java:Main.go -calls[resolved]-> src/p/Outer.java:Outer.Nested.run";
+        EXPECT_FALSE(has_edge(g, nested)) << test::reference_edges(g);
+        test::load(
+            g, {{"src/p/Outer.java", "package p; public class Outer { public static class Nested { "
+                                     "public static void run() {} } }"}});
+        EXPECT_TRUE(has_edge(g, nested)) << test::reference_edges(g);
+        test::load(g, {{"src/p/Outer.java",
+                        "package p; public class Outer { private static class Nested { "
+                        "public static void run() {} } }"}});
+        EXPECT_FALSE(has_edge(g, nested)) << test::reference_edges(g);
+    }
+}
+
+TEST(Resolve, JavaNamedStaticImportsKeepIndexedCandidatesAlongsideExternalOverloads) {
+    for (const bool indexed_first : {false, true}) {
+        SCOPED_TRACE(indexed_first);
+        CodeGraph g;
+        const std::string indexed = "import static p.Tools.max; ";
+        const std::string external = "import static java.lang.Math.max; ";
+        test::load(g,
+                   {{"src/p/Tools.java", "package p; public class Tools { "
+                                         "public static void max(String value) {} }"},
+                    {"src/app/Main.java",
+                     "package app; " + (indexed_first ? indexed + external : external + indexed) +
+                         "class Main { void go() { max(\"x\"); } }"}});
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 1]-> "
+                                "src/p/Tools.java:Tools.max"))
+            << test::reference_edges(g);
+    }
+}
+
 } // namespace

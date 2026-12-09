@@ -46,6 +46,7 @@ ref type int @20:30-20:33 in=show_user
 ref type User @20:38-20:42 in=show_user
 ref call load @21:12-21:16 in=show_user
 ref call User @25:12-25:16 in=load
+ref read tags @30:16-30:20 in=build.read_tags
 ref call read_tags @32:12-32:21 in=build
 ref read tags @32:22-32:26 in=build
 ref read tags @32:27-32:31 in=build
@@ -76,6 +77,7 @@ views.py:TestViews.test_show_user -tests[synthesized]-> views.py:show_user
 views.py:build -calls[resolved]-> views.py:build.read_tags
 views.py:build -reads[resolved]-> views.py:build.read_tags.tags
 views.py:build -reads[resolved]-> views.py:build.tags
+views.py:build.read_tags -reads[resolved]-> views.py:build.read_tags.tags
 views.py:load -calls[resolved]-> views.py:User
 views.py:show_user -calls[resolved]-> views.py:load
 views.py:show_user -references[resolved]-> views.py:User

@@ -87,3 +87,6 @@
 ; definition or a lexical local. This is what lands in FileFacts::refs.
 (keyword_argument name: (identifier) @reference.read)
 (keyword_argument value: (identifier) @reference.read)
+
+; Match only a bare return operand in the function's own block.
+(function_definition body: (block (return_statement . (identifier) @reference.parameter_read .)))

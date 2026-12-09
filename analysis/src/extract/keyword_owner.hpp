@@ -2,6 +2,7 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_KEYWORD_OWNER_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/query_runner.hpp"
 
 #include <tree_sitter/api.h>
 
@@ -40,6 +41,37 @@ inline bool is_keyword_parameter(TSNode name,
         }
     }
     return ts_node_start_byte(name) >= cutoff->second;
+}
+
+/// An identifier directly returned from a function is a parameter read only
+/// if that exact function declares it. A nested expression has its own rules.
+inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
+    const auto body = ts_node_parent(ts_node_parent(name));
+    const auto function = ts_node_parent(body);
+    if (ts_node_is_null(function) ||
+        std::string_view(ts_node_type(function)) != "function_definition") {
+        return {};
+    }
+    const auto parameters = ts_node_child_by_field_name(function, "parameters", 10);
+    if (ts_node_is_null(parameters)) {
+        return {};
+    }
+    const auto text = parse::node_text(name, source);
+    const auto count = ts_node_named_child_count(parameters);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        auto param = ts_node_named_child(parameters, i);
+        const std::string_view kind = ts_node_type(param);
+        if (kind == "default_parameter" || kind == "typed_default_parameter") {
+            param = ts_node_child_by_field_name(param, "name", 4);
+        } else if (kind == "typed_parameter") {
+            param = ts_node_named_child(param, 0);
+        }
+        if (!ts_node_is_null(param) && std::string_view(ts_node_type(param)) == "identifier" &&
+            parse::node_text(param, source) == text) {
+            return name;
+        }
+    }
+    return {};
 }
 
 inline void

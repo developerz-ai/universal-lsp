@@ -13,10 +13,18 @@ src/config.ts:
   12  verbose: boolean  #ec0778
 pkg/store.py:
   1  class Store:  #c23a49
+  2  key  #514f2f
   2  def get(self, key):  #d4ad72
   2  self  #3d1d76
-  2  key  #514f2f
   6  def open_store():  #698d88
+pkg/routing.py:
+  4  tags = ["python"]  #d475e1
+  5  API_TOKEN = "python"  #980b34
+  8  selection  #d6ab9e
+  8  def route(selection):  #0a8e64
+  12  def missing_route():  #5fcd0b
+  16  def use_token():  #e78223
+  20  def unresolved_name():  #12924e
 go/main.go:
   3  func greet(name string) string  #96a723
   7  func main()  #84d0a1
@@ -24,14 +32,6 @@ pkg/service.py:
   4  def serve():  #8491ac
 src/main.ts:
   4  function main(): void  #3fd5ab
-pkg/routing.py:
-  4  tags = ["python"]  #d475e1
-  5  API_TOKEN = "python"  #980b34
-  8  def route(selection):  #0a8e64
-  8  selection  #d6ab9e
-  12  def missing_route():  #5fcd0b
-  16  def use_token():  #e78223
-  20  def unresolved_name():  #12924e
 README.md:
   1  # polyglot  #62dfac
 config/questions.yml:

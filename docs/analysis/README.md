@@ -108,7 +108,8 @@ files and rewrites only their edges.
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
 - **Python parameters**: definition and reference lookups recognize keyword
-  labels when their caller and parameter are identified. LSP and MCP refuse
+  labels when their caller and parameter are identified, and bare returns of a
+  parameter in its own function body. LSP and MCP refuse
   parameter renames because the index can miss reads in the function body.
 
 - **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the

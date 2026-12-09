@@ -242,7 +242,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::ref:
         case RoleKind::ref_class:
-            ref = c.node;
+        case RoleKind::ref_parameter_read:
+            ref = role.kind == RoleKind::ref_parameter_read ? direct_parameter_read(c.node, source_)
+                                                            : c.node;
             ref_role = role;
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);

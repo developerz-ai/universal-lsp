@@ -67,6 +67,22 @@ TEST(ResolveFixtures, PythonKeywordLabelDoesNotProveANameOnlyCallee) {
         << edges;
 }
 
+TEST(ResolveFixtures, PythonBareReturnsReadParametersOfTheirOwnFunction) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"returns.py", "external = 1\n"
+                                  "def plain(tags):\n    return tags\n"
+                                  "def typed(tags: str = 'default'):\n    return tags\n"
+                                  "def other(tags):\n    return external\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_NE(edges.find("returns.py:plain -reads[resolved]-> returns.py:plain.tags"),
+              std::string::npos)
+        << edges;
+    EXPECT_NE(edges.find("returns.py:typed -reads[resolved]-> returns.py:typed.tags"),
+              std::string::npos)
+        << edges;
+    EXPECT_EQ(edges.find("returns.py:other -reads"), std::string::npos) << edges;
+}
+
 TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     constexpr std::string_view source = "def build(tags):\n"
                                         "    def outer(tags):\n"
@@ -95,9 +111,11 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     resolve::Resolver resolver;
     const auto file = resolver.upsert("sample.py", facts);
     resolver.resolve([](auto, auto) {});
+    const auto caller = facts->refs.enclosing[label];
     std::vector<std::string> reads;
     for (const auto& edge : resolver.edges(file)) {
-        if (edge.kind == graph::EdgeKind::reads && edge.to.file == file) {
+        if (edge.kind == graph::EdgeKind::reads && edge.to.file == file &&
+            edge.from_def == caller) {
             reads.emplace_back(facts->str(facts->defs.qualified_name[edge.to.def]));
         }
     }
@@ -115,7 +133,8 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
         only.resolve([](auto, auto) {});
         std::vector<std::string> targets;
         for (const auto& edge : only.edges(id)) {
-            if (edge.kind == graph::EdgeKind::reads && edge.to.file == id) {
+            if (edge.kind == graph::EdgeKind::reads && edge.to.file == id &&
+                edge.from_def == caller) {
                 targets.emplace_back(isolated->str(isolated->defs.qualified_name[edge.to.def]));
             }
         }

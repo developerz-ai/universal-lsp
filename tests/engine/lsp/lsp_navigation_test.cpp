@@ -106,7 +106,8 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
                               R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
                                   position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
     ASSERT_EQ(refs.error(), 0) << refs.message();
-    EXPECT_EQ(locations(refs), (std::vector<Loc>{{"pkg/keyword_calls.py", 6, 6}}));
+    EXPECT_EQ(locations(refs),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 1, 11}, {"pkg/keyword_calls.py", 6, 6}}));
 
     const auto rename =
         request("textDocument/rename", R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +

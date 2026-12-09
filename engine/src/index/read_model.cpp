@@ -45,7 +45,7 @@ public:
     }
 
     std::shared_ptr<const EdgeBlock> finish() {
-        block_->edges = block_->owned;
+        block_->edges = QueryEdges(block_->owned);
         return std::move(block_);
     }
 

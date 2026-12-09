@@ -29,7 +29,7 @@ public:
 
     /// A finished index as bytes, and back (what a cache persists).
     void save(BytesOut& out) const;
-    void load(BytesIn& in);
+    void load(BytesIn& in, std::size_t table_rows);
 
 private:
     struct Entry {

@@ -3,9 +3,32 @@
 #include "engine/core/error.hpp"
 
 #include <algorithm>
+#include <array>
 #include <string>
 
 namespace ulsp::indexer {
+namespace {
+
+core::InvariantError invalid_graph(const std::string& problem) {
+    return {"indexer::QueryGraph", problem, "adopt the columns flatten() wrote together"};
+}
+
+core::CowArray<QueryGraph::Adj> checkpoint_adjacency(std::size_t nodes) {
+    using Rows = core::CowArray<QueryGraph::Adj>;
+    if (nodes == 0) {
+        return {};
+    }
+    // Every row initially refers to its mapped offsets. Alias one immutable
+    // page of that marker so only edited pages allocate writable rows.
+    const auto shared = std::make_shared<const std::vector<QueryGraph::Adj>>(
+        std::min(nodes, Rows::segment_size), QueryGraph::Adj{kNoIndex, 0, 0});
+    const std::span<const QueryGraph::Adj> page(*shared);
+    std::vector<std::span<const QueryGraph::Adj>> parts(1 + (nodes - 1) / Rows::segment_size, page);
+    parts.back() = page.first(1 + (nodes - 1) % Rows::segment_size);
+    return Rows::adopt_segments(parts, shared);
+}
+
+} // namespace
 
 std::optional<std::uint32_t> QueryGraph::dense(std::uint64_t id) const {
     if (id == 0 || id >= dense_of_.size() || dense_of_[id] == kNoIndex) {
@@ -64,29 +87,31 @@ void QueryGraph::account(const Adj& before, const Adj& after, bool out) {
 }
 
 void QueryGraph::set_out(std::uint32_t node, Adj adj) {
-    account(out_.at(node), adj, true);
+    account(out_adj(node), adj, true);
     out_.set(node, adj);
 }
 
 void QueryGraph::set_in(std::uint32_t node, Adj adj) {
-    account(in_.at(node), adj, false);
+    account(in_adj(node), adj, false);
     in_.set(node, adj);
 }
 
 QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>& keep) {
     const auto n = c.ids.size();
-    if (c.refs.size() != n || c.out.size() != n || c.in.size() != n) {
-        throw core::InvariantError(
-            "indexer::QueryGraph::adopt",
-            "columns of " + std::to_string(n) + ", " + std::to_string(c.refs.size()) + ", " +
-                std::to_string(c.out.size()) + " and " + std::to_string(c.in.size()) + " nodes",
-            "adopt the columns flatten() wrote together");
+    if (n > kNoIndex || c.refs.size() != n || c.out.size() != n + 1 || c.in.size() != n + 1 ||
+        c.out.front() != 0 || c.in.front() != 0 || c.out.back() != c.out_edges.size() ||
+        c.in.back() != c.in_edges.size() || c.out_edges.size() != c.in_edges.size()) {
+        throw invalid_graph("checkpoint adjacency size or endpoints do not match " +
+                            std::to_string(n) + " nodes and " + std::to_string(c.out_edges.size()) +
+                            " edges");
     }
     QueryGraph g;
     g.ids_ = c.ids;
     g.refs_ = c.refs;
-    g.out_ = core::CowArray<Adj>::adopt(c.out, keep);
-    g.in_ = core::CowArray<Adj>::adopt(c.in, keep);
+    g.out_ = checkpoint_adjacency(n);
+    g.in_ = g.out_;
+    g.base_out_ = c.out;
+    g.base_in_ = c.in;
     g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.out_edges, keep}));
     g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.in_edges, keep}));
     std::uint64_t max_id = 0;
@@ -95,55 +120,52 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
     }
     g.dense_of_.resize(max_id + 1, kNoIndex);
     for (std::uint32_t v = 0; v < n; ++v) {
-        const auto check = [&](const Adj& a, std::uint32_t block, std::size_t edges) {
-            if (a.size != 0 && (a.block != block || std::size_t{a.offset} + a.size > edges)) {
-                throw core::InvariantError("indexer::QueryGraph::adopt",
-                                           "node " + std::to_string(v) +
-                                               " has edges outside its block",
-                                           "adopt the columns flatten() wrote together");
-            }
-        };
-        check(c.out[v], 0, c.out_edges.size());
-        check(c.in[v], 1, c.in_edges.size());
+        if (c.out[v] > c.out[v + 1] || c.in[v] > c.in[v + 1]) {
+            throw invalid_graph("node " + std::to_string(v) + " has descending edge offsets");
+        }
         if (c.ids[v] == 0) {
+            if (c.out[v] != c.out[v + 1] || c.in[v] != c.in[v + 1]) {
+                throw invalid_graph("tombstoned node " + std::to_string(v) + " has edges");
+            }
             continue;
         }
         if (g.dense_of_[c.ids[v]] != kNoIndex) {
-            throw core::InvariantError("indexer::QueryGraph::adopt",
-                                       "node id " + std::to_string(c.ids[v]) + " twice",
-                                       "adopt the columns flatten() wrote together");
+            throw invalid_graph("node id " + std::to_string(c.ids[v]) + " twice");
         }
         g.dense_of_.set(c.ids[v], v);
         ++g.live_;
-        g.edges_ += c.out[v].size;
     }
-    for (const auto& e : c.out_edges) {
-        if (e.node >= n || c.ids[e.node] == 0) {
-            throw core::InvariantError("indexer::QueryGraph::adopt",
-                                       "an edge ends at node " + std::to_string(e.node) +
-                                           ", which is not live",
-                                       "adopt the columns flatten() wrote together");
+    for (const auto direction : std::array{c.out_edges, c.in_edges}) {
+        for (const QueryEdge edge : direction) {
+            if (edge.node >= n || c.ids[edge.node] == 0 ||
+                edge.kind > analysis::graph::EdgeKind::co_changes ||
+                edge.provenance > analysis::graph::Provenance::synthesized) {
+                throw invalid_graph("invalid edge naming node " + std::to_string(edge.node));
+            }
         }
     }
+    g.edges_ = c.out_edges.size();
     return g;
 }
 
 QueryGraph::Flat QueryGraph::flatten() const {
     Flat f;
     const auto n = ids_.size();
-    f.out.resize(n);
-    f.in.resize(n);
+    if (edges_ > kNoIndex) {
+        throw invalid_graph("checkpoint edge count " + std::to_string(edges_) +
+                            " does not fit the offset column");
+    }
+    f.out.resize(n + 1);
+    f.in.resize(n + 1);
     f.out_edges.reserve(edges_);
     f.in_edges.reserve(edges_);
     for (std::uint32_t v = 0; v < n; ++v) {
         const auto o = out(v);
-        f.out[v] = {0, static_cast<std::uint32_t>(f.out_edges.size()),
-                    static_cast<std::uint32_t>(o.size())};
         f.out_edges.insert(f.out_edges.end(), o.begin(), o.end());
+        f.out[v + 1] = static_cast<std::uint32_t>(f.out_edges.size());
         const auto i = in(v);
-        f.in[v] = {1, static_cast<std::uint32_t>(f.in_edges.size()),
-                   static_cast<std::uint32_t>(i.size())};
         f.in_edges.insert(f.in_edges.end(), i.begin(), i.end());
+        f.in[v + 1] = static_cast<std::uint32_t>(f.in_edges.size());
     }
     return f;
 }

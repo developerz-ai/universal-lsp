@@ -45,8 +45,9 @@ public:
 
     void u64(std::uint64_t v) { pod(v); }
 
+    /// Its length as a varint, then the bytes.
     void str(std::string_view s) {
-        u32(static_cast<std::uint32_t>(s.size()));
+        varint(s.size());
         out_.append(s);
     }
 
@@ -100,7 +101,7 @@ public:
     std::uint64_t u64() { return pod<std::uint64_t>(); }
 
     std::string_view str() {
-        const std::uint32_t n = u32();
+        const auto n = varint();
         need(n);
         const auto out = bytes_.substr(at_, n);
         at_ += n;
@@ -145,6 +146,16 @@ public:
         const std::uint32_t n = u32();
         need(std::uint64_t{n} * min_bytes);
         return n;
+    }
+
+    /// count(), written as a varint (ByteWriter::varint).
+    std::uint32_t varcount(std::size_t min_bytes) {
+        const auto n = varint();
+        if (n > 0xffffffffULL) {
+            fail("count " + std::to_string(n) + " does not fit 32 bits");
+        }
+        need(n * min_bytes);
+        return static_cast<std::uint32_t>(n);
     }
 
     bool done() const noexcept { return at_ == bytes_.size(); }

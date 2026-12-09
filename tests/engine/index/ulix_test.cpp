@@ -2,6 +2,7 @@
 // codec, FileFacts round trips, the Merkle tree and the in-repo marker.
 #include "../core/temp_dir.hpp"
 #include "analysis/extract/file_facts.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "engine/cache/marker.hpp"
@@ -95,6 +96,24 @@ TEST(EngineUlix, WriteAtomicLeavesTheOldFileOnACrash) {
     EXPECT_EQ(read_all(p), "new");
 }
 
+TEST(EngineColdBlock, CompactAndRawBlocksRoundTripAndRejectATruncatedFrame) {
+    std::string input;
+    for (int i = 0; i < 100; ++i) {
+        input += "A stored section repeats a similar symbol and path ";
+        input += std::to_string(i);
+    }
+    std::string scratch;
+    const auto packed = cache::encode_cold_block(input);
+    EXPECT_LT(packed.size(), input.size() / 2);
+    EXPECT_EQ(cache::decode_cold_block(packed, scratch), input);
+    EXPECT_THROW(
+        cache::decode_cold_block(std::string_view(packed).substr(0, packed.size() - 1), scratch),
+        cache::CacheRejected);
+    const auto raw = cache::encode_cold_block("abc");
+    EXPECT_EQ(raw.size(), 4U);
+    EXPECT_EQ(cache::decode_cold_block(raw, scratch), "abc");
+}
+
 TEST(EngineByteCodec, ReaderIsBoundsChecked) {
     cache::ByteWriter w;
     w.u32(7);
@@ -171,14 +190,14 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
     EXPECT_TRUE(r.done());
 
     cache::ByteWriter bad;
-    bad.u32(1);
+    bad.varint(1);
     bad.varint(0x10001); // a u16 column value of 0x10000
     const std::string b = bad.take();
     cache::ByteReader too_wide(b, "C");
     EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint16_t>(too_wide)),
                  cache::CacheRejected);
     cache::ByteWriter negative;
-    negative.u32(1);
+    negative.varint(1);
     negative.varint(1);
     negative.varint(cache::columns::zigzag(-1)); // an offset before the first byte
     const std::string n = negative.take();
@@ -188,19 +207,23 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
 }
 
 // Most references have no receiver and no receiver type, and most ranges are
-// one line of ASCII: those cost a byte less each, the bulk of the facts.
+// one line of ASCII: those cost a byte less each, the bulk of the facts. A
+// column's row count is a varint: a file's facts are ~30 short columns.
 TEST(EngineColumnCodec, EmptyStringsAndOneLineRangesCostLess) {
     using analysis::extract::Range;
     using analysis::extract::StrRef;
+    cache::ByteWriter empty;
+    cache::columns::put_column(empty, std::vector<std::uint32_t>{});
+    EXPECT_EQ(empty.size(), 1U);
     cache::ByteWriter strings;
     cache::columns::put_column(strings, std::vector<StrRef>(100));
-    EXPECT_EQ(strings.size(), 4U + 100U);
+    EXPECT_EQ(strings.size(), 1U + 100U);
     // begin +0, length 5, line +0, column 4, "one line, end column implied".
     const Range one_line{{10, 15}, 3, 4, 3, 9};
     std::vector<Range> ranges(100, one_line);
     cache::ByteWriter w;
     cache::columns::put_column(w, ranges);
-    EXPECT_EQ(w.size(), 4U + 100U * 5U);
+    EXPECT_EQ(w.size(), 1U + 100U * 5U);
     const std::string bytes = w.take();
     cache::ByteReader r(bytes, "C");
     const auto back = cache::columns::get_column<Range>(r);
@@ -266,6 +289,74 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         cache::ByteReader t(std::string_view(*bytes).substr(0, cut), "EXTRACTED");
         EXPECT_THROW(static_cast<void>(cache::decode_extracted(t)), cache::CacheRejected) << cut;
     }
+}
+
+// The resolver's view of a cached entry (resolve::FactsSource): a surface
+// that stays, references lent for one resolution and never kept.
+TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* ts = registry.find("typescript");
+    ASSERT_NE(ts, nullptr);
+    const std::string text = "import { A, helper } from './a';\n"
+                             "export class B extends A { run(x: number) { return helper(x); } }\n"
+                             "const label = 'text';\n";
+    const core::ArenaScope scope;
+    auto parsed = analysis::extract::extract_file_facts(
+        *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    const auto defs = parsed.value().defs.size();
+    const auto ex = std::make_shared<const indexer::Extracted>(
+        analysis::extract::facts_key(*ts, text), std::move(parsed).value(),
+        std::vector<indexer::DefDigest>(defs));
+    const auto& want = ex->facts();
+    const auto inherits =
+        static_cast<std::size_t>(std::count(want.refs.context.begin(), want.refs.context.end(),
+                                            analysis::extract::RefContext::inherit));
+    ASSERT_EQ(inherits, 1U);
+    ASSERT_GT(want.refs.size(), inherits);
+    EXPECT_EQ(&ex->surface(), &want) << "parsed: the surface is the facts";
+    EXPECT_EQ(ex->full().get(), &want);
+    cache::ByteWriter w;
+    cache::encode_extracted(w, *ex);
+    const auto bytes = std::make_shared<const std::string>(w.take());
+
+    const auto lazy = [&] {
+        cache::ByteReader r(*bytes, "EXTRACTED");
+        return cache::decode_extracted(r, bytes);
+    };
+    const auto back = lazy();
+    const auto& surface = back->surface();
+    EXPECT_FALSE(back->decoded()) << "a surface is not the facts";
+    EXPECT_EQ(&back->surface(), &surface) << "decoded once";
+    EXPECT_EQ(surface.language, want.language);
+    EXPECT_EQ(surface.strings, want.strings);
+    EXPECT_EQ(surface.defs.kind, want.defs.kind);
+    EXPECT_EQ(surface.defs.parent, want.defs.parent);
+    EXPECT_EQ(surface.defs.range.size(), defs);
+    EXPECT_EQ(surface.imports.size(), want.imports.size());
+    EXPECT_EQ(surface.imports.bound_names.size(), want.imports.bound_names.size());
+    EXPECT_EQ(surface.bindings.size(), want.bindings.size());
+    EXPECT_EQ(surface.tests.size(), want.tests.size());
+    EXPECT_TRUE(surface.literals.label.empty());
+    // A class's bases are what another file's member lookup reads: kept, in
+    // order, every column; nothing else.
+    ASSERT_EQ(surface.refs.size(), inherits);
+    EXPECT_EQ(surface.refs.context[0], analysis::extract::RefContext::inherit);
+    EXPECT_EQ(surface.str(surface.refs.name[0]), "A");
+    EXPECT_EQ(surface.refs.enclosing.size(), inherits);
+    EXPECT_EQ(surface.refs.receiver_via.size(), inherits);
+
+    const auto full = back->full();
+    EXPECT_EQ(full->refs.context, want.refs.context);
+    EXPECT_EQ(full->refs.enclosing, want.refs.enclosing);
+    EXPECT_EQ(full->literals.label.size(), want.literals.label.size());
+    EXPECT_FALSE(back->decoded()) << "lent, not kept";
+    EXPECT_NE(back->full().get(), full.get());
+
+    // Decoded for an answer first, the facts serve both.
+    const auto answered = lazy();
+    const auto& facts = answered->facts();
+    EXPECT_EQ(&answered->surface(), &facts);
+    EXPECT_EQ(answered->full().get(), &facts);
 }
 
 TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {

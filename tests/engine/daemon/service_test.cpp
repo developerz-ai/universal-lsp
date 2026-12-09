@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <system_error>
@@ -215,6 +216,26 @@ TEST(EngineDaemonActivation, NotifySocketIsAnAbsolutePathOrAnAbstractName) {
 }
 
 TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
+    const NotifySocketDir temp_root;
+    const fs::path long_tmp = temp_root.path() / std::string(sizeof(sockaddr_un{}.sun_path), 'x');
+    ASSERT_TRUE(fs::create_directory(long_tmp));
+    ASSERT_GT(long_tmp.string().size(), sizeof(sockaddr_un{}.sun_path));
+
+    struct RestoreTmpdir {
+        std::optional<std::string> original;
+
+        ~RestoreTmpdir() {
+            if (original) {
+                ::setenv("TMPDIR", original->c_str(), 1);
+            } else {
+                ::unsetenv("TMPDIR");
+            }
+        }
+    };
+
+    const char* original = ::getenv("TMPDIR");
+    const RestoreTmpdir restore{original ? std::optional<std::string>(original) : std::nullopt};
+    ASSERT_EQ(::setenv("TMPDIR", long_tmp.c_str(), 1), 0);
     const NotifySocketDir dir;
     const fs::path path = dir.path() / "notify";
     ASSERT_LT(path.string().size(), sizeof(sockaddr_un{}.sun_path));

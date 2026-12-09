@@ -269,6 +269,71 @@ TEST_F(ReadModelTest, ThePersistedSearchAnswersLikeTheBuiltOne) {
     EXPECT_EQ(hits, cold);
 }
 
+TEST_F(ReadModelTest, CheckpointKeepsResolutionOrderAcrossSourceOrdinalChanges) {
+    using analysis::graph::EdgeKind;
+    using analysis::graph::Provenance;
+    constexpr auto target = "def fan_target(): return 1\n";
+    auto index = open_live();
+    edit("m_first.py", target);
+    edit("tsconfig.json", "{}");
+    edit("z_second.py", target);
+    edit("m_caller.py", "def use(): return fan_target()\n");
+    const auto before = index->settle().snapshot;
+    const auto before_answers = answers(*before);
+
+    // Resolver FileIds append, while the checkpoint's source ordinals follow
+    // path order and leave out the config between m_first and z_second.
+    edit("a_added.py", target);
+    const auto after = index->settle().snapshot;
+    const auto after_answers = answers(*after);
+    EXPECT_EQ(answers(*before), before_answers);
+    ASSERT_TRUE(index->checkpoint().has_value());
+    index.reset();
+
+    const auto loaded = cache::load_checkpoint(cache(), {});
+    ASSERT_TRUE(loaded.resolutions);
+    const auto resolutions = loaded.resolutions();
+    std::vector<std::string_view> sources;
+    for (const auto& record : loaded.state.records) {
+        if (!record->is_config()) {
+            sources.push_back(record->path);
+        }
+    }
+    ASSERT_EQ(sources.size(), resolutions.size());
+    const auto caller = std::ranges::find(sources, "m_caller.py");
+    ASSERT_NE(caller, sources.end());
+    const auto& edges = resolutions[static_cast<std::size_t>(caller - sources.begin())].edges;
+    std::vector<std::string_view> targets;
+    for (const auto& edge : edges) {
+        if (edge.kind == EdgeKind::calls_candidate) {
+            ASSERT_LT(edge.to.file, sources.size());
+            EXPECT_EQ(edge.from_def, 0U);
+            EXPECT_EQ(edge.to.def, 0U);
+            EXPECT_EQ(edge.provenance, Provenance::heuristic);
+            EXPECT_EQ(edge.candidates, 3U);
+            targets.push_back(sources[edge.to.file]);
+        }
+    }
+    EXPECT_EQ(targets, (std::vector<std::string_view>{"a_added.py", "m_first.py", "z_second.py"}));
+    ASSERT_FALSE(edges.empty());
+    EXPECT_EQ(edges.back().kind, EdgeKind::contains);
+    EXPECT_EQ(edges.back().from_def, analysis::extract::kNone);
+
+    spit(repo() / "go/main.go", slurp(repo() / "go/main.go") + "\n// warm edit\n");
+    auto warm = open_live();
+    const auto restored = warm->settle();
+    EXPECT_TRUE(restored.apply.restored);
+    EXPECT_EQ(restored.apply.files_resolved, 1U);
+    EXPECT_EQ(answers(*restored.snapshot), after_answers);
+    ASSERT_TRUE(warm->checkpoint().has_value());
+    const auto saved_again = cache::load_checkpoint(cache(), {});
+    ASSERT_TRUE(saved_again.resolutions);
+    EXPECT_EQ(saved_again.resolutions(), resolutions);
+    edit("z_second.py", "def renamed(): return 1\n");
+    EXPECT_EQ(answers(*warm->settle().snapshot), fresh_answers());
+    EXPECT_EQ(answers(*after), after_answers);
+}
+
 TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
     auto index = open();
     index->settle();

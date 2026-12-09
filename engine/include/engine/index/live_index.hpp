@@ -119,7 +119,8 @@ private:
     RecordPtr with_nodes(const FileRecord& record) const;
     std::vector<KeywordTarget> keyword_targets(analysis::resolve::FileId file) const;
     /// Every out-edge of a resolver file, in graph-lite ids.
-    std::vector<GraphEdge> edges_of(analysis::resolve::FileId file) const;
+    std::vector<GraphEdge> edges_of(analysis::resolve::FileId file,
+                                    std::span<const analysis::resolve::ResolvedEdge> edges) const;
     std::uint64_t graph_changes() const noexcept;
 
     std::string root_;

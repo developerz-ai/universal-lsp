@@ -31,13 +31,8 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
 
 // Every edge in the graph is one some live file owns, and vice versa.
 void expect_no_orphans(const CodeGraph& g) {
-    std::size_t owned = 0;
-    for (resolve::FileId f = 0; f < g.resolver().file_end(); ++f) {
-        if (g.resolver().live(f)) {
-            owned += g.resolver().edges(f).size();
-        }
-    }
-    EXPECT_EQ(g.sink().edge_count(), owned);
+    const auto stats = g.resolver().stats();
+    EXPECT_EQ(g.sink().edge_count(), stats.certain_edges + stats.candidate_edges);
 }
 
 const std::string kA = "def f():\n    return 1\n\n\ndef g():\n    return 2\n\n\n"

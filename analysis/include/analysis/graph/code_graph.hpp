@@ -43,12 +43,12 @@ public:
     /// The file's facts, its persisted resolution and the node ids it had.
     resolve::FileId restore(std::string_view path,
                             std::shared_ptr<const resolve::FactsSource> facts,
-                            resolve::FileResolution resolution, GraphId file_node,
+                            resolve::FileResolution&& resolution, GraphId file_node,
                             std::span<const GraphId> def_nodes);
 
     /// Once every file is restored: `file`'s resolved edges.
-    void restore_edges(resolve::FileId file) {
-        materializer_.restore_edges(file, resolver_.edges(file));
+    void restore_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges) {
+        materializer_.restore_edges(file, edges);
     }
 
     void finish_restore() { materializer_.finish_restore(); }
@@ -59,8 +59,9 @@ public:
 
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
-    /// Re-resolves the dirty files; returns them (their edges were rewritten).
-    std::vector<resolve::FileId> settle();
+    /// Resolves dirty files. The optional sink sees each file just after its
+    /// edges have been materialized, while the resolver's edge list is alive.
+    void settle(const resolve::Resolver::EdgeSink& sink = {});
 
     const GraphSink& sink() const noexcept { return sink_; }
 

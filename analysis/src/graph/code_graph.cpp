@@ -11,7 +11,7 @@ void CodeGraph::upsert(std::string_view path, std::shared_ptr<const resolve::Fac
 
 resolve::FileId CodeGraph::restore(std::string_view path,
                                    std::shared_ptr<const resolve::FactsSource> facts,
-                                   resolve::FileResolution resolution, GraphId file_node,
+                                   resolve::FileResolution&& resolution, GraphId file_node,
                                    std::span<const GraphId> def_nodes) {
     const auto id = resolver_.restore(path, std::move(facts), std::move(resolution));
     materializer_.restore_nodes(id, path, resolver_.surface(id), file_node, def_nodes);
@@ -29,17 +29,16 @@ void CodeGraph::remove(std::string_view path) {
     resolver_.remove(path);
 }
 
-std::vector<resolve::FileId> CodeGraph::settle() {
+void CodeGraph::settle(const resolve::Resolver::EdgeSink& sink) {
     for (const auto f : materializer_.take_cut_owners()) {
         resolver_.mark_dirty(f);
     }
-    std::vector<resolve::FileId> resolved;
-    resolver_.resolve(
-        [this, &resolved](resolve::FileId file, std::span<const resolve::ResolvedEdge> edges) {
-            materializer_.sync_edges(file, edges);
-            resolved.push_back(file);
-        });
-    return resolved;
+    resolver_.resolve([&](resolve::FileId file, std::span<const resolve::ResolvedEdge> edges) {
+        materializer_.sync_edges(file, edges);
+        if (sink) {
+            sink(file, edges);
+        }
+    });
 }
 
 std::optional<GraphId> CodeGraph::node(std::string_view path,

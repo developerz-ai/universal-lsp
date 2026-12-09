@@ -165,7 +165,7 @@ void Resolver::reserve_for_restore(std::size_t files) {
 }
 
 FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
-                         FileResolution resolution) {
+                         FileResolution&& resolution) {
     auto& ws = *ws_;
     if (facts == nullptr || ws.files.contains(path) ||
         resolution.imports.size() != facts->surface().imports.size()) {
@@ -198,7 +198,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
     const auto dup = std::ranges::unique(rec.consulted);
     rec.consulted.erase(dup.begin(), dup.end());
     ws.reverse.update(id, {}, rec.consulted);
-    rec.edges = std::move(resolution.edges);
+    rec.count_edges(resolution.edges);
     rec.parked = resolution.parked;
     rec.over_cap = resolution.over_cap;
     rec.external = resolution.external;
@@ -209,14 +209,13 @@ core::Result<bool> Resolver::restore_config(std::string_view path, std::string_v
     return ws_->config.set(path, content);
 }
 
-FileResolution Resolver::resolution(FileId file) const {
+FileResolution Resolver::resolution_metadata(FileId file) const {
     if (!live(file)) {
-        throw not_live("resolve::Resolver::resolution", file);
+        throw not_live("resolve::Resolver::resolution_metadata", file);
     }
     const auto& rec = ws_->records[file];
     FileResolution out;
     out.imports = rec.imports;
-    out.edges = rec.edges;
     out.consulted.reserve(rec.consulted.size());
     for (const auto sid : rec.consulted) {
         out.consulted.emplace_back(ws_->strings.str(sid));
@@ -295,8 +294,8 @@ void Resolver::resolve(const EdgeSink& sink) {
     }
     for (std::size_t i = 0; i < files.size(); ++i) {
         if (live(files[i])) {
-            resolve_file(files[i], std::move(stems[i]));
-            sink(files[i], ws_->records[files[i]].edges);
+            const auto edges = resolve_file(files[i], std::move(stems[i]));
+            sink(files[i], edges);
         }
     }
 }
@@ -341,7 +340,7 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
     return stems;
 }
 
-void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
+std::vector<ResolvedEdge> Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
     const auto full = rec.source->full();
@@ -407,10 +406,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     }
     synthesize_tests(ws, file, lookup, edges);
 
-    auto key = [](const ResolvedEdge& e) {
-        return std::tuple{e.from_def, e.to.file, e.to.def, e.kind, e.provenance, e.candidates};
-    };
-    std::ranges::sort(edges, {}, key);
+    std::ranges::sort(edges);
     const auto dup = std::ranges::unique(edges);
     edges.erase(dup.begin(), dup.end());
     std::vector<Sid> sorted(consulted.begin(), consulted.end());
@@ -420,7 +416,8 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     // Stems of this file's imports and of the re-exports its lookups followed.
     ws.reverse.update_stems(file, rec.import_stems, stems);
     rec.import_stems = std::move(stems);
-    rec.edges = std::move(edges);
+    rec.count_edges(edges);
+    return edges;
 }
 
 ResolveStats Resolver::stats() const {
@@ -435,9 +432,8 @@ ResolveStats Resolver::stats() const {
         s.parked += r.parked;
         s.over_cap += r.over_cap;
         s.external += r.external;
-        for (const auto& e : r.edges) {
-            (graph::is_candidate(e.kind) ? s.candidate_edges : s.certain_edges) += 1;
-        }
+        s.candidate_edges += r.candidate_edges;
+        s.certain_edges += r.certain_edges;
     }
     return s;
 }
@@ -463,13 +459,6 @@ const extract::FileFacts& Resolver::surface(FileId file) const {
         throw not_live("resolve::Resolver::surface", file);
     }
     return ws_->records[file].surface();
-}
-
-std::span<const ResolvedEdge> Resolver::edges(FileId file) const {
-    if (!live(file)) {
-        throw not_live("resolve::Resolver::edges", file);
-    }
-    return ws_->records[file].edges;
 }
 
 std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {

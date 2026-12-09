@@ -7,6 +7,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/graph/vocabulary.hpp"
 
+#include <compare>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -27,7 +28,7 @@ struct SymRef {
     FileId file = kNoFile;
     std::uint32_t def = extract::kNone;
 
-    friend constexpr bool operator==(SymRef, SymRef) noexcept = default;
+    friend constexpr auto operator<=>(SymRef, SymRef) noexcept = default;
 };
 
 /// A keyword label occurrence with a uniquely resolved parameter.
@@ -45,7 +46,7 @@ struct ResolvedEdge {
     /// Candidate count for a `*_candidate` edge; 0 on a certain edge.
     std::uint32_t candidates = 0;
 
-    friend constexpr bool operator==(const ResolvedEdge&, const ResolvedEdge&) noexcept = default;
+    friend constexpr auto operator<=>(const ResolvedEdge&, const ResolvedEdge&) noexcept = default;
 };
 
 /// What one import statement resolved to.

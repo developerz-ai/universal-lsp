@@ -54,12 +54,14 @@ public:
     /// marking nothing dirty — the restored workspace answers exactly as the
     /// one that was saved. Files are restored in FileId order (the ids
     /// `resolution` names); a config restored with restore_config.
+    /// Takes the metadata; edges remain available to restore the graph once
+    /// all files have nodes.
     FileId restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
-                   FileResolution resolution);
+                   FileResolution&& resolution);
     /// set_config without re-resolving every file (warm start).
     core::Result<bool> restore_config(std::string_view path, std::string_view content);
-    /// What restore() takes back. Throws InvariantError for a dead file.
-    FileResolution resolution(FileId file) const;
+    /// What restore() takes back, except edges (held by the published graph).
+    FileResolution resolution_metadata(FileId file) const;
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
     /// Forces `file` to re-resolve (its edges were cut by a removal elsewhere).
@@ -84,13 +86,12 @@ public:
     /// The file's surface (FactsSource): `refs` and `literals` may be empty.
     /// Throws InvariantError for a dead file.
     const extract::FileFacts& surface(FileId file) const;
-    std::span<const ResolvedEdge> edges(FileId file) const;
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:
     /// A file's imports, resolved and indexed; returns their spec stems.
     std::vector<std::string> resolve_imports(FileId file);
-    void resolve_file(FileId file, std::vector<std::string> stems);
+    std::vector<ResolvedEdge> resolve_file(FileId file, std::vector<std::string> stems);
     /// Rebuilds the per-import lookup tables from rec.imports.
     void index_imports(FileId file);
 

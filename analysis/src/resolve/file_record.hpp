@@ -143,7 +143,15 @@ struct FileRecord {
 
     /// Names the last resolution consulted, sorted: the reverse index's input.
     std::vector<Sid> consulted;
-    std::vector<ResolvedEdge> edges;
+    std::uint64_t certain_edges = 0;
+    std::uint64_t candidate_edges = 0;
+
+    void count_edges(std::span<const ResolvedEdge> edges) {
+        candidate_edges = static_cast<std::uint64_t>(std::ranges::count_if(
+            edges, [](const ResolvedEdge& edge) { return graph::is_candidate(edge.kind); }));
+        certain_edges = edges.size() - candidate_edges;
+    }
+
     std::vector<KeywordTarget> keyword_targets;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;

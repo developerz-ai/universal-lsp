@@ -110,15 +110,17 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     EXPECT_EQ(facts->str(facts->refs.name[facts->refs.keyword_calls.front()]), "outer");
     resolve::Resolver resolver;
     const auto file = resolver.upsert("sample.py", resolve::in_memory(facts));
-    resolver.resolve([](auto, auto) {});
     const auto caller = facts->refs.enclosing[label];
     std::vector<std::string> reads;
-    for (const auto& edge : resolver.edges(file)) {
-        if (edge.kind == graph::EdgeKind::reads && edge.to.file == file &&
-            edge.from_def == caller) {
-            reads.emplace_back(facts->str(facts->defs.qualified_name[edge.to.def]));
+    resolver.resolve([&](resolve::FileId owner, std::span<const resolve::ResolvedEdge> edges) {
+        EXPECT_EQ(owner, file);
+        for (const auto& edge : edges) {
+            if (edge.kind == graph::EdgeKind::reads && edge.to.file == file &&
+                edge.from_def == caller) {
+                reads.emplace_back(facts->str(facts->defs.qualified_name[edge.to.def]));
+            }
         }
-    }
+    });
     EXPECT_NE(std::ranges::find(reads, "build.outer.tags"), reads.end());
     EXPECT_NE(std::ranges::find(reads, "build.tags"), reads.end());
     EXPECT_EQ(std::ranges::find(reads, "build.inner.tags"), reads.end());
@@ -130,14 +132,16 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
         auto isolated = std::make_shared<const extract::FileFacts>(test::extract("python", edited));
         resolve::Resolver only;
         const auto id = only.upsert("sample.py", resolve::in_memory(isolated));
-        only.resolve([](auto, auto) {});
         std::vector<std::string> targets;
-        for (const auto& edge : only.edges(id)) {
-            if (edge.kind == graph::EdgeKind::reads && edge.to.file == id &&
-                edge.from_def == caller) {
-                targets.emplace_back(isolated->str(isolated->defs.qualified_name[edge.to.def]));
+        only.resolve([&](resolve::FileId owner, std::span<const resolve::ResolvedEdge> edges) {
+            EXPECT_EQ(owner, id);
+            for (const auto& edge : edges) {
+                if (edge.kind == graph::EdgeKind::reads && edge.to.file == id &&
+                    edge.from_def == caller) {
+                    targets.emplace_back(isolated->str(isolated->defs.qualified_name[edge.to.def]));
+                }
             }
-        }
+        });
         return targets;
     };
     const auto label_targets = targets_with_other_span_renamed(value_at);

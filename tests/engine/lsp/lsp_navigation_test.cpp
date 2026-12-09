@@ -86,7 +86,13 @@ protected:
                                                 "    print(response_field)\n"
                                                 "    print(obj . response_field)\n"
                                                 "def clone(obj):\n"
-                                                "    return obj.response_field\n");
+                                                "    return obj.response_field\n"
+                                                "import missing_module\n"
+                                                "def recurse(tags, obj):\n"
+                                                "    recurse(tags=1)\n"
+                                                "    missing_module.tags()\n"
+                                                "    obj.tags()\n"
+                                                "    return tags\n");
         spit(repo() / "pkg/another_scope.py", "def unrelated(response_field):\n    pass\n");
         LspNavigation::SetUp();
     }
@@ -99,6 +105,15 @@ TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindParametersByName) {
               (std::vector<Loc>{{"pkg/parameter_scope.py", 0, 11}}));
     EXPECT_TRUE(locations(request("textDocument/definition", at(source, 2, 19))).empty());
     EXPECT_TRUE(locations(request("textDocument/definition", at(source, 4, 16))).empty());
+    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 8, 20))).empty());
+    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 9, 9))).empty());
+}
+
+TEST_F(LspNavigation, UnindexedPythonUsesTheNearestParameter) {
+    const std::string source = "untitled:shadowed.py";
+    open(source, "def outer(x):\n    def inner(x):\n        return x\n", "python");
+    EXPECT_EQ(locations(request("textDocument/definition", at(source, 2, 15))),
+              (std::vector<Loc>{{source, 1, 14}}));
 }
 
 class LspKeywordArguments : public LspNavigation {
@@ -165,6 +180,8 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     ASSERT_EQ(refs.error(), 0) << refs.message();
     const auto found = locations(refs);
     EXPECT_EQ(found, (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
+    open(callee, "def f(tags=0, /, **kw):\n    return tags\n", "python");
+    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
 }
 
 TEST_F(LspNavigation, DefinitionCrossesFiles) {

@@ -426,7 +426,7 @@ TEST_F(CliAgent, BlameRejectsUnsyncedIndexAndOutdatedPorcelain) {
     EXPECT_NE(stale_blame.err.find("porcelain"), std::string::npos) << stale_blame.err;
 }
 
-TEST_F(CliAgent, BlameAcceptsAnAliasOfTheWorkspace) {
+TEST_F(CliAgent, SymbolReadsBlameOnlyForMatchingFiles) {
     auto alias = scratch_.path() / "alias";
 #ifdef _WIN32
     const auto native = repo().wstring();
@@ -438,17 +438,10 @@ TEST_F(CliAgent, BlameAcceptsAnAliasOfTheWorkspace) {
 #else
     fs::create_directory_symlink(repo(), alias);
 #endif
-    const auto blame = run({"ingest-blame", "pkg/store.py"},
+    const auto store = run({"ingest-blame", "pkg/store.py"},
                            "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
                            "author-time 1765152000\n\tdef open_store():\n",
                            alias);
-    EXPECT_EQ(blame.exit, Exit::ok) << blame.err;
-}
-
-TEST_F(CliAgent, SymbolReadsBlameOnlyForMatchingFiles) {
-    const auto store = run({"ingest-blame", "pkg/store.py"},
-                           "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
-                           "author-time 1765152000\n\tdef open_store():\n");
     ASSERT_EQ(store.exit, Exit::ok) << store.err;
     const auto service = run({"ingest-blame", "pkg/service.py"},
                              "2222222222222222222222222222222222222222 4 4 1\nauthor Bob\n"

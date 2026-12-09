@@ -76,6 +76,12 @@ ulsp_add_test(analysis_incremental_test
     SOURCES incremental_test.cpp
     LINK    ulsp::analysis)
 
+# Compiling queries on many workers at once: the tsan lane's subject.
+ulsp_add_test(analysis_query_concurrency_test
+    SOURCES query_concurrency_test.cpp
+    LINK    ulsp::analysis
+    LABELS  concurrency)
+
 ulsp_add_test(analysis_cancellation_test
     SERIAL
     SOURCES cancellation_test.cpp

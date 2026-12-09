@@ -8,6 +8,19 @@ commit subjects that touched `graph-lite/` since the previous release; do not
 edit one by hand.
 Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.0...graph-lite-v0.2.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* build the release on macOS and Windows, and rehearse it nightly ([#124](https://github.com/developerz-ai/universal-lsp/issues/124)) ([4b4d5a0](https://github.com/developerz-ai/universal-lsp/commit/4b4d5a017899ed38ef896946dcdf9ee95d1a6734))
+* restore Nightly QA — prototyped grammar scanners, clang asan, baseline-graded smoke ([#139](https://github.com/developerz-ai/universal-lsp/issues/139)) ([0ff058f](https://github.com/developerz-ai/universal-lsp/commit/0ff058f7d3ff05a1f9d4364b5916db89f5f60dbd))
+
+
+### Performance
+
+* **graph-lite:** finish M1 v2 — lazy tag filters, leaner algorithm copies, single-pass load hashing ([#144](https://github.com/developerz-ai/universal-lsp/issues/144)) ([de76fcb](https://github.com/developerz-ai/universal-lsp/commit/de76fcb3ba9c1ffd8b4a6aebca86d3e0648e06ce))
+
 ## [0.2.0](https://github.com/developerz-ai/universal-lsp/compare/graph-lite-v0.2.0...graph-lite-v0.2.0) (2026-12-08)
 
 

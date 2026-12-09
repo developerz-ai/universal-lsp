@@ -226,13 +226,22 @@ async function buildGraphLite(): Promise<void> {
   ok(`graph-lite standalone builds on ${process.platform}/${process.arch}`);
 }
 
+export function windowsDevEnvironment(
+  env: Record<string, string>,
+  workers: number,
+): Record<string, string> {
+  // CMake places the graph-lite DLL in its target's subdirectory. Both
+  // GoogleTest discovery during the build and CTest need it on the DLL path.
+  return {
+    ...prependPath(env, join(REPO_ROOT, 'build', 'dev', 'graph-lite')),
+    CTEST_PARALLEL_LEVEL: String(workers),
+  };
+}
+
 async function windowsDev(): Promise<void> {
   const problem = hostProblem('windows-x64', process.platform, process.arch);
   if (problem) throw new Error(problem);
-  const env = {
-    ...(await windowsToolchain()),
-    CTEST_PARALLEL_LEVEL: String(availableParallelism()),
-  };
+  const env = windowsDevEnvironment(await windowsToolchain(), availableParallelism());
   await stream(['cmake', '--preset', 'dev'], env);
   await stream(['cmake', '--build', '--preset', 'dev'], env);
   // Fail if the Windows persistence tests were never registered. Exclude

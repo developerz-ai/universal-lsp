@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { join } from 'node:path';
+import { REPO_ROOT } from '../lib/git.ts';
 import {
   hostProblem,
   NATIVE_TARGETS,
@@ -6,6 +8,7 @@ import {
   parseSetOutput,
   prependPath,
   VS_COMPONENTS,
+  windowsDevEnvironment,
 } from './native-build.ts';
 import { TARGETS } from './package.ts';
 
@@ -57,6 +60,15 @@ describe('native release build', () => {
       X: '1',
     });
     expect(prependPath({}, 'C:\\llvm')).toEqual({ PATH: 'C:\\llvm' });
+  });
+
+  it('makes the shared graph-lite DLL visible to Windows test discovery and execution', () => {
+    const env = windowsDevEnvironment({ Path: 'C:\\Windows', INCLUDE: 'sdk' }, 4);
+    expect(env).toEqual({
+      Path: `${join(REPO_ROOT, 'build', 'dev', 'graph-lite')};C:\\Windows`,
+      INCLUDE: 'sdk',
+      CTEST_PARALLEL_LEVEL: '4',
+    });
   });
 
   it('requires the Visual Studio clang, so its STL never meets an older standalone LLVM', () => {

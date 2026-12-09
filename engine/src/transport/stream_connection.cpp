@@ -28,13 +28,21 @@ void StreamConnection::start(MessageFn on_message, EventFn on_input_end, EventFn
 }
 
 void StreamConnection::read_next() {
+    if (input_ended_) {
+        return;
+    }
+    reading_ = true;
     input_.async_read_some(
         asio::buffer(buffer_),
         [this](const std::error_code& error, std::size_t bytes) { on_read(error, bytes); });
 }
 
 void StreamConnection::on_read(const std::error_code& error, std::size_t bytes) {
+    reading_ = false;
     if (input_ended_) {
+        if (closing_ && !writing_) {
+            finish();
+        }
         return; // close() cancelled the read
     }
     if (bytes > 0) {
@@ -140,12 +148,17 @@ void StreamConnection::finish() {
     if (finished_) {
         return;
     }
-    finished_ = true;
     std::error_code ignored;
     output().close(ignored);
+    if (reading_) {
+        // The cancelled operation still owns a reference to buffer_. The
+        // close callback may destroy this connection once that read completes.
+        return;
+    }
+    finished_ = true;
     guard_.reset();
-    if (on_closed_) {
-        on_closed_();
+    if (auto on_closed = std::move(on_closed_)) {
+        on_closed();
     }
 }
 

@@ -103,6 +103,7 @@ private:
     EventFn on_closed_;
     // I/O-thread state.
     bool input_ended_ = false;
+    bool reading_ = false;
     bool writing_ = false;
     bool closing_ = false;
     bool finished_ = false;

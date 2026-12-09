@@ -1,8 +1,11 @@
 #include "daemon/socket.hpp"
 #include "endpoint_dir.hpp"
+#include "engine/core/clock.hpp"
+#include "engine/core/log.hpp"
 
 #include <gtest/gtest.h>
 
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -52,6 +55,33 @@ TEST(LocalStream, TheInstanceLockIsExclusiveAndReacquirableAfterClose) {
     EXPECT_FALSE(daemon::FileLock::try_lock(path));
     lock.reset();
     EXPECT_TRUE(daemon::FileLock::try_lock(path));
+}
+
+TEST(LocalStream, AClosedDuplexConnectionCanBeDestroyedFromItsCloseCallback) {
+    const test::EndpointDir scratch;
+    const auto path = scratch.path() / "daemon.sock";
+    asio::io_context io;
+    daemon::Listener listener(io, path);
+    const core::SystemClock clock;
+    core::Logger log({}, clock);
+    std::unique_ptr<transport::StreamConnection> connection;
+    listener.start([&](transport::NativeStream stream) {
+        connection = std::make_unique<transport::StreamConnection>(
+            io, std::move(stream), transport::Framing::newline, log);
+        connection->start([](std::string_view) {}, [] {},
+                          [&] {
+                              listener.close();
+                              connection.reset();
+                          });
+    });
+    const auto client = daemon::connect_local(path);
+    ASSERT_TRUE(client);
+    ASSERT_EQ(io.run_one(), 1U); // accept the connection
+    ASSERT_TRUE(connection);
+    ASSERT_EQ(io.run_one(), 1U); // queue a read with no bytes to receive
+    connection->close();
+    io.run();
+    EXPECT_FALSE(connection);
 }
 
 } // namespace

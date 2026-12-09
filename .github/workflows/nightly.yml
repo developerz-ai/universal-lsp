@@ -66,6 +66,10 @@ jobs:
             binary: build/fuzz/tests/analysis/fuzz_extract
           - target: fuzz_types
             binary: build/fuzz/tests/analysis/fuzz_types
+          - target: fuzz_load
+            binary: build/fuzz/tests/graph-lite/fuzz/fuzz_load
+          - target: fuzz_roundtrip
+            binary: build/fuzz/tests/graph-lite/fuzz/fuzz_roundtrip
     env:
       CC: clang
       CXX: clang++
@@ -84,9 +88,13 @@ jobs:
       - name: Fuzz for 10 minutes
         env:
           BINARY: ${{ matrix.binary }}
+          TARGET: ${{ matrix.target }}
         run: |
           mkdir -p tmp/fuzz/corpus tmp/fuzz/crashes
-          "$BINARY" -max_total_time=600 -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ tmp/fuzz/corpus
+          # A checked-in seed corpus (tests/**/fuzz/corpus/<target>) starts the run
+          # from every input that ever mattered; new finds go to tmp/fuzz/corpus.
+          seeds="$(find tests -type d -path "*/fuzz/corpus/$TARGET" | head -n1)"
+          "$BINARY" -max_total_time=600 -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ tmp/fuzz/corpus ${seeds:+"$seeds"}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:

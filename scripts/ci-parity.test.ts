@@ -442,8 +442,16 @@ describe('nightly QA parity', () => {
     const cmake = [
       await Bun.file(`${REPO_ROOT}/tests/engine/fuzz/CMakeLists.txt`).text(),
       await Bun.file(`${REPO_ROOT}/tests/analysis/CMakeLists.txt`).text(),
+      await Bun.file(`${REPO_ROOT}/tests/graph-lite/fuzz/CMakeLists.txt`).text(),
     ].join('\n');
-    const targets = [...cmake.matchAll(/add_executable\((fuzz_\w+)/g)].map((m) => m[1]);
+    // Named one by one, or in a `foreach(target fuzz_a fuzz_b)` loop (graph-lite).
+    const targets = [
+      ...[...cmake.matchAll(/add_executable\((fuzz_\w+)/g)].map((m) => m[1]),
+      ...[...cmake.matchAll(/foreach\(target ((?:fuzz_\w+\s*)+)\)/g)].flatMap((m) =>
+        (m[1] ?? '').trim().split(/\s+/),
+      ),
+    ];
+    expect(targets).toContain('fuzz_load');
     expect(targets.length).toBeGreaterThan(0);
     for (const t of targets) expect(nightly).toContain(`target: ${t}`);
   });

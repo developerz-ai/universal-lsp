@@ -41,14 +41,15 @@ case "$cmd" in
   fuzz)
     # One libFuzzer target under ASan + UBSan, as the nightly runs it:
     # bin/dev fuzz <target> [seconds]. Crashes land in tmp/fuzz/crashes/.
-    target="${1:?usage: bin/dev fuzz <fuzz_target> [seconds] (targets: tests/engine/fuzz, tests/analysis fuzz_*)}"
+    target="${1:?usage: bin/dev fuzz <fuzz_target> [seconds] (targets: tests/engine/fuzz, tests/graph-lite/fuzz, tests/analysis fuzz_*)}"
     secs="${2:-60}"
     cmake --preset fuzz >/dev/null
     cmake --build --preset fuzz --target "$target"
     bin="$(find build/fuzz/tests -type f -name "$target" -perm -u+x | head -n1)"
     [ -n "$bin" ] || { echo "bin/dev fuzz: built no executable named $target under build/fuzz/tests" >&2; exit 1; }
     mkdir -p "tmp/fuzz/$target" tmp/fuzz/crashes
-    exec "$bin" -max_total_time="$secs" -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ "tmp/fuzz/$target"
+    seeds="$(find tests -type d -path "*/fuzz/corpus/$target" | head -n1)"
+    exec "$bin" -max_total_time="$secs" -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ "tmp/fuzz/$target" ${seeds:+"$seeds"}
     ;;
   bench)
     # The bench preset builds graph_lite_bench only; arguments go to the binary.

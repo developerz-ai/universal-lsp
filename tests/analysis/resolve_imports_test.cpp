@@ -180,6 +180,23 @@ TEST(Resolve, KotlinTestSourcesSeeMainSources) {
         << test::reference_edges(g);
 }
 
+// A package only main declares: the test source set imports it from main,
+// never from another tree's copy above the project.
+TEST(Resolve, KotlinTestSourcesNeverReachAboveTheProject) {
+    CodeGraph g;
+    test::load(
+        g, {{"lib/src/main/kotlin/com/acme/shapes/Circle.kt",
+             "package com.acme.shapes\n\nclass Circle\n"},
+            {"com/acme/shapes/Foreign.kt", "package com.acme.shapes\n\nclass Foreign\n"},
+            {"lib/src/test/kotlin/app/AppTest.kt", "package app\n\nimport com.acme.shapes.*\n"}});
+    EXPECT_TRUE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
+                            "lib/src/main/kotlin/com/acme/shapes/Circle.kt"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
+                             "com/acme/shapes/Foreign.kt"))
+        << test::reference_edges(g);
+}
+
 // PSR-4 autoloads classes: `use function` / `use const` are not class imports.
 TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
     CodeGraph g;

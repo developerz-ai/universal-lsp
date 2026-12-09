@@ -59,6 +59,8 @@ ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
 ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);
 ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
+/// Appends the file at `path` to `out` when it exists and is not there yet.
+void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
 /// plugin's.

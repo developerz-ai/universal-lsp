@@ -58,7 +58,9 @@ defmodule Helpers do
 
   def quoted, do: describe("a do: b")
 
-  def empty, do: describe()
+  def empty, do: setup()
+
+  defp setup, do: :ok
 
   defp describe(kind), do: kind
 end

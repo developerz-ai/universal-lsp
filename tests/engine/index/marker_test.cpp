@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <optional>
@@ -231,18 +232,23 @@ TEST(EngineMarker, RetriesAnotherStagingParentAfterCrossDeviceRename) {
     fs::permissions(directory, fs::perms::all);
 
     std::vector<fs::path> staged;
+    int attempts = 0;
     cache::detail::write_marker_files(
         checkout.path(), "{}\n",
         {
             .next_temp_name = {},
             .staged = [&](const fs::path& file) { staged.push_back(file); },
-            .before_rename = [&](const fs::path& file) -> std::error_code {
-                return file.parent_path() == checkout.path()
-                           ? std::make_error_code(std::errc::cross_device_link)
-                           : std::error_code{};
-            },
+            .rename =
+                [&](int from, const char* source, int to, const char* destination) {
+                    if (++attempts == 1) {
+                        errno = EXDEV;
+                        return -1;
+                    }
+                    return ::renameat(from, source, to, destination);
+                },
         });
     ASSERT_EQ(staged.size(), 3U);
+    EXPECT_EQ(attempts, 3);
     EXPECT_EQ(staged[0].parent_path(), checkout.path());
     EXPECT_EQ(staged[1].parent_path(), scratch.path());
     EXPECT_EQ(staged[2].parent_path(), scratch.path());
@@ -254,7 +260,28 @@ TEST(EngineMarker, RetriesAnotherStagingParentAfterCrossDeviceRename) {
 }
 
 #if defined(__APPLE__)
-TEST(EngineMarker, SkipsAStagingParentWithAnInheritableAcl) {
+bool set_inheritable_read_acl(const fs::path& path, const uuid_t principal) {
+    acl_t acl = ::acl_init(1);
+    if (acl == nullptr) {
+        return false;
+    }
+    acl_entry_t entry{};
+    acl_permset_t permissions{};
+    acl_flagset_t flags{};
+    const bool created = ::acl_create_entry(&acl, &entry) == 0 &&
+                         ::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0 &&
+                         ::acl_set_qualifier(entry, principal) == 0 &&
+                         ::acl_get_permset(entry, &permissions) == 0 &&
+                         ::acl_add_perm(permissions, ACL_READ_DATA) == 0 &&
+                         ::acl_get_flagset_np(entry, &flags) == 0 &&
+                         ::acl_add_flag_np(flags, ACL_ENTRY_FILE_INHERIT) == 0 &&
+                         ::acl_add_flag_np(flags, ACL_ENTRY_DIRECTORY_INHERIT) == 0 &&
+                         ::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, acl) == 0;
+    ::acl_free(acl);
+    return created;
+}
+
+TEST(EngineMarker, SkipsAnInheritableAclThatGrantsAccessToAnotherPrincipal) {
     const TempDir checkout;
     const TempDir scratch;
     const TempEnvironment use_scratch(scratch.path());
@@ -264,32 +291,68 @@ TEST(EngineMarker, SkipsAStagingParentWithAnInheritableAcl) {
     fs::permissions(scratch.path(), fs::perms::owner_all);
     fs::permissions(directory, fs::perms::all);
 
-    uuid_t owner{};
-    ASSERT_EQ(::mbr_uid_to_uuid(::geteuid(), owner), 0);
-    acl_t acl = ::acl_init(1);
-    ASSERT_NE(acl, nullptr);
-    acl_entry_t entry{};
-    acl_permset_t permissions{};
-    acl_flagset_t flags{};
-    const bool created = ::acl_create_entry(&acl, &entry) == 0 &&
-                         ::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0 &&
-                         ::acl_set_qualifier(entry, owner) == 0 &&
-                         ::acl_get_permset(entry, &permissions) == 0 &&
-                         ::acl_add_perm(permissions, ACL_READ_DATA) == 0 &&
-                         ::acl_get_flagset_np(entry, &flags) == 0 &&
-                         ::acl_add_flag_np(flags, ACL_ENTRY_FILE_INHERIT) == 0 &&
-                         ::acl_set_file(checkout.path().c_str(), ACL_TYPE_EXTENDED, acl) == 0;
-    ::acl_free(acl);
-    ASSERT_TRUE(created);
+    uuid_t group{};
+    ASSERT_EQ(::mbr_gid_to_uuid(::getegid(), group), 0);
+    ASSERT_TRUE(set_inheritable_read_acl(checkout.path(), group));
     const auto paths = observed_staging(checkout.path());
     ASSERT_EQ(paths.size(), 2U);
     for (const auto& file : paths) {
         EXPECT_EQ(file.parent_path(), scratch.path());
     }
 }
+
+TEST(EngineMarker, UsesPrivateFallbackWithAnInheritedOwnerOnlyAcl) {
+    const TempDir checkout;
+    const TempDir scratch;
+    const TempEnvironment use_scratch(scratch.path());
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(checkout.path(), fs::perms::all);
+    fs::permissions(scratch.path(), fs::perms::all);
+    fs::permissions(directory, fs::perms::all);
+
+    uuid_t owner{};
+    ASSERT_EQ(::mbr_uid_to_uuid(::geteuid(), owner), 0);
+    ASSERT_TRUE(set_inheritable_read_acl(directory, owner));
+    const auto paths = observed_staging(checkout.path());
+    ASSERT_EQ(paths.size(), 2U);
+    const auto staging = paths[0].parent_path();
+    EXPECT_EQ(staging.parent_path(), directory);
+    auto acl = ::acl_get_file(staging.c_str(), ACL_TYPE_EXTENDED);
+    ASSERT_NE(acl, nullptr);
+    acl_entry_t entry{};
+    EXPECT_EQ(::acl_get_entry(acl, ACL_FIRST_ENTRY, &entry), 0);
+    ::acl_free(acl);
+}
 #endif
 
 #if defined(__linux__)
+TEST(EngineMarker, KeepsMarkerReadableWhenUmaskRemovesOwnerRead) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root can read the restrictive fixture";
+    }
+    const TempDir checkout;
+    const TempDir scratch;
+    const TempEnvironment use_scratch(scratch.path());
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(checkout.path(), fs::perms::all);
+    fs::permissions(directory, fs::perms::all);
+    fs::permissions(scratch.path(), fs::perms::all);
+
+    std::vector<fs::path> paths;
+    const auto previous = ::umask(0400);
+    EXPECT_NO_THROW(paths = observed_staging(checkout.path()));
+    const auto kept = ::umask(previous);
+    EXPECT_EQ(kept, 0400);
+    ASSERT_EQ(paths.size(), 2U);
+    EXPECT_EQ(paths[0].parent_path().parent_path(), directory);
+    EXPECT_EQ(fs::status(paths[0].parent_path()).permissions() & fs::perms::all,
+              fs::perms::owner_all);
+    EXPECT_EQ(read_all(directory / ".gitignore"), "*\n");
+    EXPECT_EQ(read_all(cache::marker_path(checkout.path())), "{}\n");
+}
+
 TEST(EngineMarker, StagesInAPrivateSameVolumeDirectoryWhenScratchIsElsewhere) {
     const TempDir checkout;
 

@@ -12,7 +12,7 @@ namespace ulsp::cache::detail {
 struct MarkerHooks {
     std::function<std::string()> next_temp_name;
     std::function<void(const std::filesystem::path&)> staged;
-    std::function<std::error_code(const std::filesystem::path&)> before_rename{};
+    std::function<int(int, const char*, int, const char*)> rename{};
 };
 
 void write_marker_files(const std::filesystem::path& root, std::string_view json,

@@ -7,8 +7,15 @@
 
 #include <cerrno>
 
-#if defined(__APPLE__)
+#if defined(__linux__)
+#include <linux/magic.h>
+#include <sys/statfs.h>
+#include <sys/syscall.h>
+#elif defined(__APPLE__)
+#include <membership.h>
 #include <sys/acl.h>
+#include <sys/mount.h>
+#include <uuid/uuid.h>
 #endif
 
 namespace ulsp::cache::detail {
@@ -37,19 +44,84 @@ struct stat directory_info(int directory, const fs::path& path) {
     return info;
 }
 
-bool has_plain_permissions(int directory) {
-#if defined(__APPLE__)
-    // Darwin extended ACLs can grant entry changes independently of mode bits,
-    // and inherited ACLs can grant access to a newly created temporary file.
-    acl_t acl = ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED);
+bool owner_only_acl(int directory, uid_t owner) {
+#if defined(__linux__)
+    (void)owner;
+
+    // These local filesystems enforce POSIX modes and ACL masks in the
+    // kernel. Remote servers and user-space filesystems may apply other ACLs.
+    struct statfs filesystem {};
+
+    if (::fstatfs(directory, &filesystem) != 0) {
+        return false;
+    }
+    switch (filesystem.f_type) {
+    case EXT4_SUPER_MAGIC:
+    case BTRFS_SUPER_MAGIC:
+    case F2FS_SUPER_MAGIC:
+    case OVERLAYFS_SUPER_MAGIC:
+    case RAMFS_MAGIC:
+    case TMPFS_MAGIC:
+    case XFS_SUPER_MAGIC:
+        return true;
+    default:
+        return false;
+    }
+#elif defined(__APPLE__)
+    struct statfs filesystem {};
+
+    if (::fstatfs(directory, &filesystem) != 0 || (filesystem.f_flags & MNT_LOCAL) == 0) {
+        return false;
+    }
+    // Include inherit-only entries: they may apply to our staging file.
+    const auto acl = ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED);
     if (acl == nullptr) {
         return errno == ENOENT; // Darwin reports an absent ACL as ENOENT.
     }
-    ::acl_free(acl);
-    return false;
+    const core::Handle<void, ::acl_free> held(acl);
+    uuid_t owner_id{};
+    if (::acl_valid(acl) != 0 || ::mbr_uid_to_uuid(owner, owner_id) != 0) {
+        return false;
+    }
+    acl_entry_t entry{};
+    for (int next = ACL_FIRST_ENTRY; ::acl_get_entry(acl, next, &entry) == 0;
+         next = ACL_NEXT_ENTRY) {
+        acl_tag_t tag{};
+        if (::acl_get_tag_type(entry, &tag) != 0) {
+            return false;
+        }
+        if (tag == ACL_EXTENDED_DENY) {
+            continue; // Denies cannot grant another account access.
+        }
+        const core::Handle<void, ::acl_free> principal(::acl_get_qualifier(entry));
+        if (tag != ACL_EXTENDED_ALLOW || !principal ||
+            ::uuid_compare(static_cast<const unsigned char*>(principal.get()), owner_id) != 0) {
+            return false;
+        }
+    }
+    return errno == EINVAL; // End of a validated Darwin ACL.
 #else
+    // A POSIX mode alone does not rule out independent ACLs on other Unix
+    // platforms (for example, NFSv4 ACLs on FreeBSD ZFS).
     (void)directory;
-    return true;
+    (void)owner;
+    return false;
+#endif
+}
+
+int make_private_searchable(int directory) {
+#if defined(__linux__) && defined(O_PATH)
+#if defined(SYS_fchmodat2)
+    const auto result = ::syscall(SYS_fchmodat2, directory, "", 0700, AT_EMPTY_PATH);
+    if (result == 0 || (errno != ENOSYS && errno != EINVAL)) {
+        return static_cast<int>(result);
+    }
+#endif
+    // Older Linux kernels can chmod the same pinned inode through procfs.
+    const auto pinned = "/proc/self/fd/" + std::to_string(directory);
+    return ::chmod(pinned.c_str(), 0700);
+#else
+    return ::fchmod(directory, 0700);
 #endif
 }
 
@@ -58,7 +130,7 @@ bool protects_staging_names(int directory, const struct stat& info) {
     // private parent's entries when access is governed by the mode bits.
     return (info.st_uid == ::geteuid() || info.st_uid == 0) &&
            ((info.st_mode & (S_IWGRP | S_IWOTH)) == 0 || (info.st_mode & S_ISVTX) != 0) &&
-           has_plain_permissions(directory);
+           owner_only_acl(directory, info.st_uid);
 }
 
 core::UniqueFd open_private_staging(int directory, const std::string& folder,
@@ -68,19 +140,19 @@ core::UniqueFd open_private_staging(int directory, const std::string& folder,
     if (::mkdirat(directory, folder.c_str(), 0700) != 0 && errno != EEXIST) {
         fail("cannot create private marker staging directory", private_path);
     }
-    // Use a descriptor that permits chmod. A creation umask of 0177 strips
-    // search permission, but still allows the owner to open and inspect it.
-    core::UniqueFd scratch(::openat(directory, folder.c_str(), O_RDONLY | dir_flags));
+    // Linux needs only a path handle here: the umask may strip owner read
+    // or search permission. Verify the pinned directory before adjusting it.
+    core::UniqueFd scratch(::openat(directory, folder.c_str(), search_flags));
     if (!scratch.valid()) {
         fail("cannot open private marker staging directory", private_path);
     }
     const auto info = directory_info(scratch.get(), private_path);
     if (info.st_uid != ::geteuid() || (info.st_mode & 0077) != 0 ||
-        !has_plain_permissions(scratch.get())) {
+        !owner_only_acl(scratch.get(), info.st_uid)) {
         marker_io_error("marker staging requires an owner-only directory at", private_path,
                         std::make_error_code(std::errc::permission_denied));
     }
-    if ((info.st_mode & 0777) != 0700 && ::fchmod(scratch.get(), 0700) != 0) {
+    if ((info.st_mode & 0777) != 0700 && make_private_searchable(scratch.get()) != 0) {
         fail("cannot make private marker staging directory searchable", private_path);
     }
     return scratch;
@@ -128,7 +200,10 @@ public:
     MarkerTemp(MarkerTemp&&) = delete;
     MarkerTemp& operator=(MarkerTemp&&) = delete;
 
-    bool publish(int directory, const char* name, std::string_view data, const fs::path& parent) {
+    bool publish(int directory, const char* name, std::string_view data) {
+        if (::fchmod(file_.get(), 0600) != 0) {
+            fail("cannot make marker readable by its owner in", path_);
+        }
         while (!data.empty()) {
             const ssize_t n = ::write(file_.get(), data.data(), data.size());
             if (n < 0) {
@@ -145,17 +220,13 @@ public:
         if (::fsync(file_.get()) != 0) {
             fail("cannot sync", path_);
         }
-        std::error_code error;
-        if (hooks_.before_rename) {
-            error = hooks_.before_rename(parent / name_);
-        }
-        if (!error && ::renameat(staging_, name_.c_str(), directory, name) != 0) {
-            error = {errno, std::generic_category()};
-        }
-        if (error == std::errc::cross_device_link) {
-            return false; // Same st_dev can still cross a mount boundary.
-        }
-        if (error) {
+        const int renamed = hooks_.rename ? hooks_.rename(staging_, name_.c_str(), directory, name)
+                                          : ::renameat(staging_, name_.c_str(), directory, name);
+        if (renamed != 0) {
+            const std::error_code error(errno, std::generic_category());
+            if (error == std::errc::cross_device_link) {
+                return false; // Same st_dev can still cross a mount boundary.
+            }
             marker_io_error("cannot publish", path_ / name, error);
         }
         name_.clear();
@@ -192,8 +263,7 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
     const auto try_file = [&](int fd, const fs::path& parent, const char* name,
                               std::string_view contents) {
         MarkerTemp temporary(path, hooks);
-        return temporary.create(fd, parent) &&
-               temporary.publish(directory.get(), name, contents, parent);
+        return temporary.create(fd, parent) && temporary.publish(directory.get(), name, contents);
     };
     bool ignore_published = false;
     const auto try_stage = [&](int fd, const fs::path& candidate) {

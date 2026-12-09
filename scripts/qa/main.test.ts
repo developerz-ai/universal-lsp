@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { QaError } from './lib/stats.ts';
-import { compareScip, COMMANDS, type ScipFixture } from './main.ts';
+import { COMMANDS, compareScip, type ScipFixture } from './main.ts';
 
 describe('bin/qa catalog', () => {
   it('every listed command is dispatched, and every dispatched command is listed', async () => {
@@ -50,10 +50,9 @@ describe('compareScip', () => {
   });
 
   it('counts every extra candidate as a false positive', () => {
-    const r = compareScip(
-      fixture([symbol('FastAPI', 'reference')]),
-      [['fastapi/applications.py#FastAPI', 'fastapi/params.py#FastAPI']],
-    );
+    const r = compareScip(fixture([symbol('FastAPI', 'reference')]), [
+      ['fastapi/applications.py#FastAPI', 'fastapi/params.py#FastAPI'],
+    ]);
     expect(r.precision).toBeCloseTo(0.5);
     expect(r.recall).toBe(1);
     expect(r.falsePositives).toBe(1);

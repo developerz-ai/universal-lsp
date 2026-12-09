@@ -1,67 +1,19 @@
 {
   "corpus": "micro",
-  "box": "local",
-  "toolchain": "gcc 16.0.1 20260315 (experimental) [trunk r16-8100-g3aca3bae8ee]",
+  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145)",
+  "toolchain": "gcc 15.2.0",
   "metrics": {
-    "position.instructions": {
-      "value": 182877080,
-      "tolerance": 0.03,
-      "better": "lower"
-    },
-    "position.allocs": {
-      "value": 12,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "position.alloc_bytes": {
-      "value": 16380,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "interner.instructions": {
-      "value": 63919017,
-      "tolerance": 0.03,
-      "better": "lower"
-    },
-    "interner.allocs": {
-      "value": 42,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "interner.alloc_bytes": {
-      "value": 5701272,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "search_build.instructions": {
-      "value": 522300022,
-      "tolerance": 0.03,
-      "better": "lower"
-    },
-    "search_build.allocs": {
-      "value": 654329,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "search_build.alloc_bytes": {
-      "value": 85603769,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "search_query.instructions": {
-      "value": 1011290333,
-      "tolerance": 0.03,
-      "better": "lower"
-    },
-    "search_query.allocs": {
-      "value": 42715,
-      "tolerance": 0.02,
-      "better": "lower"
-    },
-    "search_query.alloc_bytes": {
-      "value": 17844378,
-      "tolerance": 0.02,
-      "better": "lower"
-    }
+    "position.instructions": { "value": 211104146, "tolerance": 0.03, "better": "lower" },
+    "position.allocs": { "value": 12, "tolerance": 0.02, "better": "lower" },
+    "position.alloc_bytes": { "value": 16380, "tolerance": 0.02, "better": "lower" },
+    "interner.instructions": { "value": 62061378, "tolerance": 0.03, "better": "lower" },
+    "interner.allocs": { "value": 42, "tolerance": 0.02, "better": "lower" },
+    "interner.alloc_bytes": { "value": 5701272, "tolerance": 0.02, "better": "lower" },
+    "search_build.instructions": { "value": 467650910, "tolerance": 0.03, "better": "lower" },
+    "search_build.allocs": { "value": 654329, "tolerance": 0.02, "better": "lower" },
+    "search_build.alloc_bytes": { "value": 85603769, "tolerance": 0.02, "better": "lower" },
+    "search_query.instructions": { "value": 763264883, "tolerance": 0.03, "better": "lower" },
+    "search_query.allocs": { "value": 42715, "tolerance": 0.02, "better": "lower" },
+    "search_query.alloc_bytes": { "value": 17844378, "tolerance": 0.02, "better": "lower" }
   }
 }

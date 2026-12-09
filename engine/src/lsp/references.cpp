@@ -47,10 +47,44 @@ void scan(const FileFacts& facts, std::string_view name,
     }
 }
 
+bool live_parameter_sites(Places& places, const Symbol& symbol, const std::stop_token& stop,
+                          std::vector<Site>& out) {
+    if (!symbol.view || symbol.def == kNone) {
+        return false;
+    }
+    const auto& facts = symbol.view->facts(stop);
+    if (!indexer::is_python_parameter(facts, symbol.def)) {
+        return false;
+    }
+    const auto binding = facts.defs.name_range[symbol.def].bytes;
+    const auto function = facts.defs.range[facts.defs.parent[symbol.def]].bytes;
+    const auto text = places.doc(symbol.view);
+    for (std::uint32_t ref = 0; ref < facts.refs.size(); ++ref) {
+        const auto range = facts.refs.range[ref].bytes;
+        if (range.begin < function.begin || range.end > function.end ||
+            facts.refs.keyword_owner(ref) != nullptr ||
+            facts.str(facts.refs.name[ref]) != symbol.name) {
+            continue;
+        }
+        const auto span = identifier_in(symbol.view->text(), range, symbol.name);
+        const Cursor cursor{Cursor::Kind::reference,  ref, symbol.name, span.begin, span.end,
+                            facts.refs.enclosing[ref]};
+        if (python_local_definition(*symbol.view, facts, cursor, stop) == binding) {
+            out.push_back({text, span, true, facts.refs.context[ref] == RefContext::write, false});
+        }
+    }
+    return true;
+}
+
 void indexed_sites(Service& service, Places& places, const Symbol& symbol,
-                   const std::stop_token& stop, std::vector<Site>& out) {
+                   const std::stop_token& stop, bool live_parameter, std::vector<Site>& out) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    const auto sites = indexer::reference_sites(snap, snap.row_node(symbol.row));
+    auto sites = indexer::reference_sites(snap, snap.row_node(symbol.row));
+    if (live_parameter) {
+        const auto& indexed = snap.files()[snap.row_file(symbol.row)];
+        const bool same_callee = core::hash128(symbol.view->text()) == indexed->content;
+        std::erase_if(sites, [&](const auto& site) { return !site.keyword || !same_callee; });
+    }
     // Per file: the sources (scopes) that reference the symbol, with certainty.
     std::map<std::uint32_t, std::map<std::uint32_t, bool>>
         by_file; // file -> source node -> certain
@@ -67,6 +101,9 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         const ViewPtr open = open_view(service, *symbol.folder, path);
         if (open && open->language() != nullptr &&
             core::hash128(open->text()) != snap.files()[file]->content) {
+            if (sources.empty()) {
+                continue;
+            }
             const FileFacts& live = open->facts(stop);
             std::map<std::uint32_t, bool> scopes;
             for (const auto& [source, certain] : sources) {
@@ -86,9 +123,19 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
             continue;
         }
         const FileFacts& facts = snap.files()[file]->extracted->facts();
+        std::optional<bool> same_keyword_source;
         for (const auto& site : sites) {
             if (site.file != file) {
                 continue;
+            }
+            if (site.keyword) {
+                if (!same_keyword_source) {
+                    same_keyword_source =
+                        core::hash128(text->locator->text()) == snap.files()[file]->content;
+                }
+                if (!*same_keyword_source) {
+                    continue;
+                }
             }
             const auto ref = std::find_if(
                 facts.refs.range.begin(), facts.refs.range.end(),
@@ -116,9 +163,10 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
             out.push_back({defined->text, defined->name, true, false, true});
         }
     }
+    const bool live_parameter = live_parameter_sites(places, symbol, stop, out);
     if (symbol.snap && symbol.row != kNoRow) {
-        indexed_sites(service, places, symbol, stop, out);
-    } else if (symbol.view && symbol.def != kNone) {
+        indexed_sites(service, places, symbol, stop, live_parameter, out);
+    } else if (!live_parameter && symbol.view && symbol.def != kNone) {
         // Only in an open document: its same-name uses within the
         // definition's scope — lexical, so uncertain.
         const FileFacts& facts = symbol.view->facts(stop);

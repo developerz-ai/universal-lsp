@@ -46,6 +46,100 @@ TEST_F(LspSyntax, UnindexedPythonUsesOnlyTheNearestLexicalBinding) {
     EXPECT_TRUE(definitions(6, 12).empty());
 }
 
+TEST_F(LspSyntax, PythonClosuresUseBindingsAssignedLaterInTheirEnclosingScope) {
+    const std::string source = "untitled:closure.py";
+    open(source,
+         "def outer(x):\n    def middle():\n        def inner():\n"
+         "            return x\n        x = 1\n        return inner()\n"
+         "    return middle()\n",
+         "python");
+    const auto response = request("textDocument/definition", at(source, 3, 19));
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 4);
+}
+
+TEST_F(LspSyntax, UnindexedPythonParameterReferencesSkipShadowingParameters) {
+    const std::string source = "untitled:references.py";
+    open(source,
+         "def outer(x):\n    def inner(x):\n        return x\n    return x\n"
+         "def sibling(x):\n    return x\n",
+         "python");
+    const auto response = request(
+        "textDocument/references",
+        R"({"textDocument":{"uri":")" + source +
+            R"("},"position":{"line":0,"character":10},"context":{"includeDeclaration":false}})");
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 3);
+}
+
+TEST_F(LspSyntax, EditedPythonParameterReferencesSkipShadowingLambdaParameters) {
+    const std::string original = "def outer(x):\n    return x\n";
+    spit(repo() / "pkg/references.py", original);
+    settle_index();
+    const auto source = uri("pkg/references.py");
+    open(source, original, "python");
+    const std::string edited =
+        "def outer(x):\n    defer = lambda x: identity(arg=x)\n    return x\n";
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + source +
+                                         R"(","version":2},"contentChanges":[{"text":)" +
+                                         json_string(edited) + "}]}");
+    const auto response = request(
+        "textDocument/references",
+        R"({"textDocument":{"uri":")" + source +
+            R"("},"position":{"line":0,"character":10},"context":{"includeDeclaration":false}})");
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 2);
+}
+
+TEST_F(LspSyntax, PythonParameterReferencesRequireCurrentKeywordEvidence) {
+    const std::string owner = "def f(tags):\n    return tags\n";
+    const std::string caller = "from keyword_owner import f\nf(tags=1)\n";
+    spit(repo() / "keyword_owner.py", owner);
+    const auto call_path = repo() / "keyword_call.py";
+    spit(call_path, caller);
+    settle_index();
+    const auto source = uri("keyword_owner.py");
+    open(source, owner, "python");
+    const auto sites = [&] {
+        return request(
+                   "textDocument/references",
+                   R"({"textDocument":{"uri":")" + source +
+                       R"("},"position":{"line":0,"character":7},"context":{"includeDeclaration":false}})")
+            .result()
+            .elements();
+    };
+    const auto expect_site = [](const auto& loc, std::string_view expected_uri, std::uint32_t line,
+                                std::uint32_t column) {
+        EXPECT_EQ(loc.require("uri").as_string(), expected_uri);
+        const auto range = loc.require("range");
+        EXPECT_EQ(range.require("start").require("line").as_uint32(), line);
+        EXPECT_EQ(range.require("start").require("character").as_uint32(), column);
+        EXPECT_EQ(range.require("end").require("line").as_uint32(), line);
+        EXPECT_EQ(range.require("end").require("character").as_uint32(), column + 4);
+    };
+    const auto original = sites();
+    ASSERT_EQ(original.size(), 2U);
+    expect_site(original[0], uri("keyword_call.py"), 1, 2);
+    expect_site(original[1], source, 1, 11);
+
+    spit(call_path, "# inserted before the indexed keyword\n" + caller);
+    const auto moved_caller = sites();
+    ASSERT_EQ(moved_caller.size(), 1U);
+    expect_site(moved_caller.front(), source, 1, 11);
+    spit(call_path, caller);
+
+    const std::string edited = "def f(tags, /):\n    return tags\n";
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + source +
+                                         R"(","version":2},"contentChanges":[{"text":)" +
+                                         json_string(edited) + "}]}");
+    const auto changed_callee = sites();
+    ASSERT_EQ(changed_callee.size(), 1U);
+    expect_site(changed_callee.front(), source, 1, 11);
+}
+
 TEST_F(LspSyntax, PythonDefaultsReadBindingsFromTheEnclosingFunction) {
     const std::string source = "untitled:defaults.py";
     const std::string header = "    def inner(x, y=x, z: int=x, cb=(lambda x=x: x)):\n";

@@ -259,6 +259,12 @@ target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
     PRIVATE ulsp_warnings ulsp_sanitizers)
+if(WIN32)
+    target_sources(ulsp_index PRIVATE src/cache/marker_win.cpp)
+    target_link_libraries(ulsp_index PRIVATE ntdll)
+else()
+    target_sources(ulsp_index PRIVATE src/cache/marker_posix.cpp)
+endif()
 
 # ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
 # a connection's protocol front-end (session/front_end), and the shared per-user

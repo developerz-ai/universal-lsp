@@ -345,5 +345,53 @@ TEST(EngineMarker, RoundTripsAndIgnoresItself) {
     EXPECT_FALSE(cache::read_marker(dir.path()).marker.has_value());
 }
 
+TEST(EngineMarker, RefusesALinkedMarkerDirectory) {
+    const TempDir checkout;
+    const TempDir unrelated;
+    std::error_code error;
+    fs::create_directory_symlink(unrelated.path(), checkout.path() / ".ulsp", error);
+    if (error) {
+        GTEST_SKIP() << "directory symlinks unavailable: " << error.message();
+    }
+
+    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
+    EXPECT_TRUE(fs::is_empty(unrelated.path()));
+}
+
+TEST(EngineMarker, LeavesAliasesAloneAndReplacesTheMarkerOnRestart) {
+    const TempDir checkout;
+    const fs::path directory = checkout.path() / ".ulsp";
+    const fs::path unrelated = checkout.path() / "unrelated";
+    fs::create_directory(directory);
+    write_all(unrelated, "keep");
+    fs::create_hard_link(unrelated, directory / ".gitignore.tmp");
+    fs::create_hard_link(unrelated, directory / "index.json.tmp");
+
+    cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
+    cache::write_marker(checkout.path(), marker);
+    EXPECT_EQ(read_all(unrelated), "keep");
+    EXPECT_EQ(read_all(directory / ".gitignore"), "*\n");
+    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
+
+    ++marker.epoch;
+    cache::write_marker(checkout.path(), marker);
+    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
+    EXPECT_EQ(read_all(unrelated), "keep");
+}
+
+TEST(EngineMarker, RemovesItsTemporaryFileOnPublishFailure) {
+    const TempDir checkout;
+    const fs::path marker = cache::marker_path(checkout.path());
+    fs::create_directories(marker);
+    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
+    for (const auto& entry : fs::directory_iterator(marker.parent_path())) {
+        EXPECT_NE(entry.path().extension(), ".tmp");
+    }
+
+    ASSERT_TRUE(fs::remove(marker));
+    cache::write_marker(checkout.path(), {});
+    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+}
+
 } // namespace
 } // namespace ulsp::test

@@ -8,8 +8,9 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
+import type { Baseline } from '../perf/gate.ts';
 import { resolveTarget, type Target } from './corpus.ts';
-import { reportDir, Scratch, ulspBin } from './lib/paths.ts';
+import { REPO_ROOT, reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { sampleSymbols } from './lib/sample.ts';
 import { median } from './lib/stats.ts';
 import { markdownTable, mib, ms } from './lib/table.ts';
@@ -19,8 +20,10 @@ import {
   answered,
   type Check,
   evaluate,
+  parseSmokeBaseline,
   type QueryRun,
   type SmokeMeasure,
+  smokeCorpus,
 } from './smoke-checks.ts';
 
 export interface SmokeReport {
@@ -35,7 +38,24 @@ const DEFAULT_REPOS = ['universal-lsp'];
 /** Generous: a hung engine must end the run, but a slow one must still be measured. */
 const CALL_TIMEOUT_MS = 15 * 60_000;
 
+/** Where a corpus's smoke baseline lives; `the pinned manifest` test holds every nightly row to one. */
+export const smokeBaselineFile = (repo: string) =>
+  join(REPO_ROOT, 'bench', 'baselines', 'smoke', `${repo}.json`);
+
+/** The target's smoke baseline, or null when it has none (self, local and path targets). */
+async function smokeBaseline(target: Target): Promise<Baseline | null> {
+  const file = Bun.file(smokeBaselineFile(target.name));
+  if (!(await file.exists())) return null;
+  return parseSmokeBaseline(
+    await file.json(),
+    smokeBaselineFile(target.name),
+    smokeCorpus(target.name, target.pin),
+  );
+}
+
 export async function smokeRepo(target: Target): Promise<SmokeReport> {
+  // Read before measuring: a stale or malformed baseline fails in seconds, not after init.
+  const baseline = await smokeBaseline(target);
   using scratch = new Scratch(`smoke-${target.name}`);
   const tree = join(scratch.dir, 'tree');
   step(`${target.name}: copying ${target.root}${target.subdir ? `/${target.subdir}` : ''}`);
@@ -112,7 +132,7 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
     repo: target.name,
     pin: target.pin,
     measure,
-    checks: evaluate(measure),
+    checks: evaluate(measure, baseline),
     picked: sample.picked.map((p) => `${p.name} ${p.handle} (${p.path}:${p.line})`),
   };
 }

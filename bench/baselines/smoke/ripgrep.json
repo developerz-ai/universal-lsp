@@ -1,0 +1,21 @@
+{
+  "corpus": "ripgrep 14.1.1@4649aa970061",
+  "box": "GitHub ubuntu-latest, release preset, Nightly QA `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08",
+  "metrics": {
+    "index_ms": {
+      "value": 430,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "init_rss_mib": {
+      "value": 86,
+      "tolerance": 0.15,
+      "better": "lower"
+    },
+    "index_to_source": {
+      "value": 1.556,
+      "tolerance": 0.05,
+      "better": "lower"
+    }
+  }
+}

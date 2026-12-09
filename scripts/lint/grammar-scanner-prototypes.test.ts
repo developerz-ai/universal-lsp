@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'bun:test';
+
+import { fixture } from '../lib/fixture.ts';
+import { REPO_ROOT } from '../lib/git.ts';
+import { run } from './grammar-scanner-prototypes.ts';
+
+const HEADER = `file(CONFIGURE OUTPUT "\${_proto}"
+    CONTENT "void *\${symbol}_external_scanner_create(void);\\n")
+`;
+const FORCED = `target_compile_options(ts_grammar_\${id}_scanner PRIVATE
+    "$<IF:$<C_COMPILER_ID:MSVC>,/FI\${_proto},-include\${_proto}>")
+`;
+const CLANG = JSON.stringify({
+  configurePresets: [
+    {
+      name: 'asan',
+      cacheVariables: { CMAKE_C_COMPILER: 'clang', CMAKE_CXX_COMPILER: 'clang++' },
+    },
+  ],
+});
+
+async function check(files: Record<string, string>) {
+  const fx = await fixture(files);
+  try {
+    return await run(fx.root);
+  } finally {
+    fx.dispose();
+  }
+}
+
+const healthy = (): Record<string, string> => ({
+  'cmake/Grammars.cmake': `# not -fno-sanitize=function: see the note\n${HEADER}${FORCED}`,
+  'CMakePresets.json': CLANG,
+});
+
+describe('grammar-scanner-prototypes', () => {
+  it('passes the forced prototype under a clang asan preset, comments aside', async () => {
+    expect(await check(healthy())).toEqual([]);
+  });
+
+  it('flags scanners without the forced prototype', async () => {
+    for (const grammars of [HEADER, FORCED]) {
+      const findings = await check({ ...healthy(), 'cmake/Grammars.cmake': grammars });
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.file).toBe('cmake/Grammars.cmake');
+      expect(findings[0]?.message).toContain('forced create() prototype');
+    }
+  });
+
+  it('flags -fno-sanitize=function anywhere, the grammar scanners included', async () => {
+    const findings = await check({
+      ...healthy(),
+      'cmake/Grammars.cmake': `${HEADER}${FORCED}set_source_files_properties(s.c PROPERTIES COMPILE_OPTIONS -fno-sanitize=function)\n`,
+      'engine/CMakeLists.txt':
+        'add_library(x a.cpp)\ntarget_compile_options(x PRIVATE -fno-sanitize=function)\n',
+      'CMakePresets.json': CLANG.replace(
+        '"clang++"',
+        '"clang++","CMAKE_CXX_FLAGS":"-fno-sanitize=vptr,function"',
+      ),
+      '.github/workflows/nightly.yml': 'run: cmake -DCMAKE_C_FLAGS=-fno-sanitize=function\n',
+    });
+    expect(findings.map((f) => `${f.file}:${f.line}`).sort()).toEqual([
+      '.github/workflows/nightly.yml:1',
+      'CMakePresets.json:1',
+      'cmake/Grammars.cmake:5',
+      'engine/CMakeLists.txt:2',
+    ]);
+  });
+
+  it('flags an asan preset that is not clang', async () => {
+    const gcc = CLANG.replace('"clang"', '"gcc"');
+    const findings = await check({ ...healthy(), 'CMakePresets.json': gcc });
+    expect(findings).toHaveLength(1);
+    expect(findings[0]?.message).toContain('asan');
+  });
+
+  it('passes on this repo', async () => {
+    expect(await run(REPO_ROOT)).toEqual([]);
+  });
+});

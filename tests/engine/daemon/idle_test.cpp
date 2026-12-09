@@ -31,7 +31,9 @@ using test::field;
 
 /// Long enough that a 1 s maintenance tick or a 100 ms host tick would show.
 constexpr auto quiet_window = 10s;
+#if !ULSP_TEST_SANITIZED // only unsanitized builds check it (see its uses)
 constexpr std::uint64_t anon_budget = std::uint64_t{8} << 20;
+#endif
 /// The I/O thread — plus, under ThreadSanitizer, the runtime's own background
 /// thread, started with the process's first thread and never stopped.
 #if defined(__SANITIZE_THREAD__)

@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09",
   "metrics": {
     "cache_mb": {
       "value": 2.65,

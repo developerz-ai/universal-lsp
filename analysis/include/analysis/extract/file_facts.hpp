@@ -166,6 +166,7 @@ struct TestMarkers {
 
 struct FileFacts {
     std::string language;
+    std::string package;
     std::string strings;
     Defs defs;
     Refs refs;

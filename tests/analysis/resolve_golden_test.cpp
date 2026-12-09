@@ -39,8 +39,9 @@ TEST_P(ResolveGolden, MatchesExpectedEdges) {
         << ": resolved edges changed. If intended: `bin/dev golden`, review the diff.";
 }
 
-const std::vector<std::string> kLanguages{"c",   "cpp",    "go",   "java", "javascript",
-                                          "lua", "python", "ruby", "rust", "typescript"};
+const std::vector<std::string> kLanguages{"c",      "cpp",        "csharp", "elixir", "go",
+                                          "java",   "javascript", "kotlin", "lua",    "php",
+                                          "python", "ruby",       "rust",   "swift",  "typescript"};
 
 INSTANTIATE_TEST_SUITE_P(Languages, ResolveGolden, ::testing::ValuesIn(kLanguages),
                          [](const auto& param_info) { return param_info.param; });

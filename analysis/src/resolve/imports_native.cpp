@@ -10,13 +10,14 @@
 #include <optional>
 
 namespace ulsp::analysis::resolve::detail {
-namespace {
 
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
     if (const auto id = files.find(path); id && std::ranges::find(out, *id) == out.end()) {
         out.push_back(*id);
     }
 }
+
+namespace {
 
 // ---- TS / JS -------------------------------------------------------------
 
@@ -369,57 +370,6 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
             out.targets.push_back(id);
         }
     }
-    return out;
-}
-
-ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
-    ImportResolution out;
-    std::string_view spec = r.spec;
-    if (spec.starts_with("static ")) {
-        spec.remove_prefix(7);
-    }
-    if (spec.ends_with(".*")) {
-        out.wildcard = true;
-        spec.remove_suffix(2);
-    }
-    std::string path(spec);
-    std::ranges::replace(path, '.', '/');
-    // `a.b.C` is a class file; `a.b.C.member` (static import) is one up.
-    for (int attempt = 0; attempt < 2 && out.targets.empty(); ++attempt) {
-        for (const std::string_view ext : {".java", ".kt"}) {
-            const auto rel = path + std::string(ext);
-            for (const auto id : files.by_basename(paths::basename(rel))) {
-                const auto p = files.path(id);
-                if (p == rel || p.ends_with("/" + rel)) {
-                    out.targets.push_back(id);
-                }
-            }
-        }
-        if (out.targets.empty() && out.wildcard) {
-            // `a.b.*`: every class file in a directory ending with a/b.
-            for (FileId id = 0; id < files.end(); ++id) {
-                if (!files.live(id)) {
-                    continue;
-                }
-                const auto dir = paths::dirname(files.path(id));
-                const auto ext = paths::extension(files.path(id));
-                if ((ext == ".java" || ext == ".kt") &&
-                    (dir == path || dir.ends_with("/" + path))) {
-                    out.targets.push_back(id);
-                }
-            }
-            break;
-        }
-        if (out.targets.empty()) {
-            const auto dot = path.rfind('/');
-            if (dot == std::string::npos) {
-                break;
-            }
-            out.original = path.substr(dot + 1);
-            path.resize(dot);
-        }
-    }
-    out.external = out.targets.empty();
     return out;
 }
 

@@ -268,6 +268,14 @@ TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
     const auto resolutions = loaded.resolutions();
     EXPECT_FALSE(resolutions.empty());
     EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(resolutions)), resolutions);
+    // Every import flag survives, `declaring_only` included.
+    auto flagged = resolutions;
+    analysis::resolve::ImportResolution im;
+    im.wildcard = true;
+    im.original = "Gear";
+    im.declaring_only = true;
+    flagged.front().imports.push_back(im);
+    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(flagged)), flagged);
     EXPECT_THROW(cache::decode_resolutions("\x01\x00"), cache::CacheRejected);
 }
 

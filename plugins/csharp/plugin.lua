@@ -1,13 +1,15 @@
--- The official C# plugin. Level: T1+tags (ADR 0005): highlights, folds,
--- outline, and definitions/references from queries/tags.scm (the grammar's
--- tags.scm, widened to structs, enums, records, properties and constructors).
--- `using` names a namespace, not a file, so imports carry no resolvers.
--- Every key: docs/plugins/schema.md.
+-- The official C# plugin. Reference: plugins/lua/plugin.lua,
+-- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
+-- queries/tags.scm is the grammar's, widened to structs, enums, records,
+-- properties, constructors, parameter and return types.
+--
+-- An ordinary `using` names a namespace that can span many project files.
+-- Type aliases resolve to declarations by their qualified names.
 return {
   name = "csharp",
   version = "0.1.0",
   engine = ">=0.0",
-  description = "C#",
+  description = "C# (xUnit, NUnit, MSTest, ASP.NET Core)",
 
   languages = {
     { id = "csharp", extensions = { ".cs", ".csx" }, aliases = { "cs" } },
@@ -18,6 +20,7 @@ return {
   queries = {
     tags = "queries/tags.scm",
     facts = "queries/facts.scm",
+    locals = "queries/locals.scm",
     highlights = "queries/highlights.scm",
     folds = "queries/folds.scm",
     outline = "queries/outline.scm",
@@ -40,6 +43,36 @@ return {
     },
   },
 
+  scopes = {
+    scopes = {
+      "compilation_unit", "namespace_declaration", "declaration_list", "method_declaration",
+      "constructor_declaration", "local_function_statement", "accessor_declaration",
+      "lambda_expression", "block", "for_statement", "foreach_statement", "catch_clause",
+      "using_statement", "switch_section",
+    },
+    definitions = {
+      { node = "class_declaration", kind = "class" },
+      { node = "record_declaration", kind = "class" },
+      { node = "struct_declaration", kind = "struct" },
+      { node = "interface_declaration", kind = "interface" },
+      { node = "enum_declaration", kind = "enum" },
+      { node = "enum_member_declaration", kind = "enum_member" },
+      { node = "delegate_declaration", kind = "type_alias" },
+      { node = "method_declaration", kind = "method" },
+      { node = "constructor_declaration", kind = "method" },
+      { node = "local_function_statement", kind = "function" },
+      { node = "property_declaration", kind = "property" },
+      { node = "variable_declarator", kind = "variable" },
+      { node = "parameter", kind = "variable" },
+      { node = "foreach_statement", name = "left", kind = "variable" },
+      { node = "catch_declaration", kind = "variable" },
+    },
+    references = { "identifier" },
+  },
+
+  imports = { nodes = { "using_directive" } },
+
+  -- `UserRepo repo`, `var r = new UserRepo()`; a bare `Show()` in a class is `this.Show()`.
   receivers = { declarations = "type_name", implicit_self = true },
 
   -- xUnit, NUnit, MSTest.
@@ -49,6 +82,23 @@ return {
   },
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
+
+  frameworks = {
+    -- [HttpGet("{id}")] on the action, [Route("api/users")] on the controller;
+    -- minimal APIs: app.MapGet("/users/{id}", handler).
+    {
+      name = "aspnetcore",
+      detect = { "Program.cs", "Startup.cs" },
+      routes = {
+        { calls = { "HttpGet", "app.MapGet" }, method = "GET" },
+        { calls = { "HttpPost", "app.MapPost" }, method = "POST" },
+        { calls = { "HttpPut", "app.MapPut" }, method = "PUT" },
+        { calls = { "HttpPatch", "app.MapPatch" }, method = "PATCH" },
+        { calls = { "HttpDelete", "app.MapDelete" }, method = "DELETE" },
+        { calls = { "Route", "app.Map" } },
+      },
+    },
+  },
 
   string_literals = {
     { kind = "env_var", calls = { "Environment.GetEnvironmentVariable" } },

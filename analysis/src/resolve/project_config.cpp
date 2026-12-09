@@ -86,7 +86,29 @@ std::vector<std::string> split_command(std::string_view command) {
 bool ProjectConfig::is_config(std::string_view path) noexcept {
     const auto base = paths::basename(path);
     return base == "tsconfig.json" || base == "jsconfig.json" || base == "package.json" ||
-           base == "go.mod" || base == "compile_commands.json";
+           base == "go.mod" || base == "compile_commands.json" || base == "composer.json";
+}
+
+std::optional<std::string> ProjectConfig::workspace_dir(std::string_view dir,
+                                                        std::string_view path) const {
+    if (!path.starts_with('/')) {
+        return paths::join(dir, path);
+    }
+    if (root_.empty()) {
+        return std::nullopt;
+    }
+    std::string_view root = root_;
+    while (root.ends_with('/')) {
+        root.remove_suffix(1); // "/" itself becomes "": every absolute path is under it
+    }
+    if (!path.starts_with(root) || (path.size() > root.size() && path[root.size()] != '/')) {
+        return std::nullopt;
+    }
+    auto rest = path.substr(root.size());
+    while (rest.starts_with('/')) {
+        rest.remove_prefix(1);
+    }
+    return paths::join("", rest);
 }
 
 std::string ProjectConfig::relativize(std::string_view dir, std::string_view path) const {
@@ -114,6 +136,8 @@ void ProjectConfig::remove(std::string_view path) {
         go_modules_.erase(key);
     } else if (base == "compile_commands.json") {
         compile_dbs_.erase(key);
+    } else if (base == "composer.json") {
+        composer_.erase(key);
     }
 }
 
@@ -238,6 +262,38 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             entries.push_back(std::move(entry));
         }
         compile_dbs_[dir] = std::move(entries);
+    } else if (base == "composer.json") {
+        std::vector<Psr4> rules;
+        for (const char* section : {"autoload", "autoload-dev"}) {
+            yyjson_val* key = nullptr;
+            yyjson_obj_iter it =
+                yyjson_obj_iter_with(yyjson_obj_get(yyjson_obj_get(root, section), "psr-4"));
+            while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+                yyjson_val* v = yyjson_obj_iter_get_val(key);
+                // "Acme\\": "src/" or ["src/", "lib/"]
+                const auto add = [&](yyjson_val* d) {
+                    // A directory outside the workspace maps nothing here; the
+                    // workspace root itself ("", "../" from a subdir, the
+                    // root's absolute path) is a valid "" directory.
+                    if (auto rel = workspace_dir(dir, str(d)); yyjson_is_str(d) && rel) {
+                        rules.push_back({.prefix = std::string(str(key)), .dir = std::move(*rel)});
+                    }
+                };
+                if (yyjson_is_arr(v)) {
+                    std::size_t i = 0;
+                    std::size_t n = 0;
+                    yyjson_val* d = nullptr;
+                    yyjson_arr_foreach(v, i, n, d) {
+                        add(d);
+                    }
+                } else {
+                    add(v);
+                }
+            }
+        }
+        std::ranges::stable_sort(rules, std::greater<>{},
+                                 [](const Psr4& r) { return r.prefix.size(); });
+        composer_[dir] = std::move(rules);
     }
     return true;
 }
@@ -290,6 +346,20 @@ ProjectConfig::go_module_for(std::string_view file) const {
         }
         if (dir.empty()) {
             return {};
+        }
+        dir = paths::dirname(dir);
+    }
+}
+
+const std::vector<Psr4>& ProjectConfig::psr4_for(std::string_view file) const {
+    static const std::vector<Psr4> none;
+    std::string_view dir = paths::dirname(file);
+    while (true) {
+        if (const auto it = composer_.find(dir); it != composer_.end()) {
+            return it->second;
+        }
+        if (dir.empty()) {
+            return none;
         }
         dir = paths::dirname(dir);
     }

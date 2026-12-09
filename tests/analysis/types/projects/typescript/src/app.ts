@@ -25,9 +25,8 @@ export function main(flag: boolean): void {
   const maybe = makeAnything();
   maybe.save("b");
 
-  // Reassigned to another class: Tier 3 sees a conflict (unknown). Tier 2's
-  // lexical hint (`either = new Store()`) still gives a `heuristic` edge to
-  // Store.get: a known gap, pinned by the golden.
+  // Reassigned to another class: Tier 3 sees a conflict (unknown), and so does
+  // Tier 2 (two lexical hints, Store and Cache, in one scope): unknown.
   let either = new Store();
   either = new Cache();
   either.get("k");

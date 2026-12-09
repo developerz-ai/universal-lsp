@@ -51,6 +51,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
     const auto& b = facts_.bindings;
     std::optional<std::uint32_t> best;
     int best_depth = -1;
+    bool ambiguous = false;
     for (const auto row : rows) {
         const auto scope = b.scope[row];
         if (!visible_from(scope, enclosing)) {
@@ -63,9 +64,15 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
         if (depth > best_depth) {
             best = row;
             best_depth = depth;
+            ambiguous = false;
+        } else if (best && depth == best_depth &&
+                   self_.surface().str(b.type[row]) != self_.surface().str(b.type[*best])) {
+            // Two blocks or lambdas of one function bind the name to different
+            // types: which one the reference sees is not known here.
+            ambiguous = true;
         }
     }
-    return best;
+    return ambiguous ? std::nullopt : best;
 }
 
 std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
@@ -106,7 +113,7 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 }
 
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
-                                      int depth) {
+                                      int depth, bool static_only) {
     // Inheritance chains deeper than this are rare, and a cycle in broken
     // code must not recurse forever.
     constexpr int kMaxDepth = 4;
@@ -114,40 +121,54 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         return {};
     }
     const auto& o = rec(owner.file);
-    std::string q(o.surface().str(o.surface().defs.qualified_name[owner.def]));
-    q += o.sep;
-    q += name;
     std::vector<SymRef> found;
-    if (const auto qsid = ws_.strings.find(q)) {
-        for (const auto& e : ws_.names.by_qname(*qsid)) {
+    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp")) {
+        const auto& defs = o.surface().defs;
+        for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
-            if (e.family != o.family || (e.file_local && e.ref.file != owner.file) ||
-                !accepts(context, e.kind)) {
-                continue;
+            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row]) &&
+                (!static_only || o.is_static(row))) {
+                found.push_back({owner.file, row});
             }
-            if (o.members_only) {
-                const auto& facts = rec(e.ref.file).surface();
-                // In-class declarations belong to that class, even when a
-                // different class has the same qualified spelling.
-                if (in_class(facts, e.ref.def)) {
-                    if (SymRef{e.ref.file, facts.defs.parent[e.ref.def]} != owner) {
-                        continue;
-                    }
-                } else if (e.kind != DefKind::method ||
-                           (e.ref.file != owner.file &&
-                            o.surface().defs.visibility[owner.def] == extract::Visibility::file)) {
+        }
+    } else {
+        std::string q(o.surface().str(o.surface().defs.qualified_name[owner.def]));
+        q += o.sep;
+        q += name;
+        if (const auto qsid = ws_.strings.find(q)) {
+            for (const auto& e : ws_.names.by_qname(*qsid)) {
+                ++ws_.candidates_examined;
+                if (e.family != o.family || (e.file_local && e.ref.file != owner.file) ||
+                    !accepts(context, e.kind)) {
                     continue;
                 }
+                if (o.members_only) {
+                    const auto& facts = rec(e.ref.file).surface();
+                    // In-class declarations belong to that class, even when a
+                    // different class has the same qualified spelling.
+                    if (in_class(facts, e.ref.def)) {
+                        if (SymRef{e.ref.file, facts.defs.parent[e.ref.def]} != owner) {
+                            continue;
+                        }
+                    } else if (e.kind != DefKind::method ||
+                               (e.ref.file != owner.file &&
+                                o.surface().defs.visibility[owner.def] ==
+                                    extract::Visibility::file)) {
+                        continue;
+                    }
+                }
+                found.push_back(e.ref);
             }
-            found.push_back(e.ref);
         }
     }
     prefer_file(found, owner.file);
-    if (!found.empty()) {
+    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
+    if (!found.empty() && !java_overloads) {
         return found;
     }
-    // Not declared here: the bases, resolved from the owner's own file.
+    // Resolve bases in the owner's file, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
+    there.member_depth_ = depth + 1;
     const auto& refs = o.surface().refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
@@ -158,13 +179,15 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
             if (*base == owner) {
                 continue;
             }
-            auto inherited = member_of(*base, name, context, depth + 1);
-            if (!inherited.empty()) {
+            auto inherited = member_of(*base, name, context, depth + 1, static_only);
+            if (java_overloads) {
+                found.insert(found.end(), inherited.begin(), inherited.end());
+            } else if (!inherited.empty()) {
                 return inherited;
             }
         }
     }
-    return {};
+    return found;
 }
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
@@ -215,6 +238,63 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             scope = defs.parent[scope];
         } while (scope != extract::kNone && !class_like(defs.kind[scope]));
     }
+}
+
+Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
+                                        RefContext context, std::uint32_t enclosing) {
+    const auto first_dot = type.find('.');
+    const auto first = type.substr(0, first_dot);
+    const auto lexical = by_name(first, RefContext::type, enclosing);
+    if (lexical.certain() && lexical.provenance == Provenance::resolved) {
+        auto owner = lexical.targets.front();
+        for (auto rest = type.substr(first_dot + 1); !rest.empty();) {
+            const auto dot = rest.find('.');
+            const auto nested = member_of(owner, rest.substr(0, dot), RefContext::type, 0);
+            if (nested.size() != 1) {
+                Outcome parked;
+                parked.kind = Outcome::Kind::parked;
+                return parked;
+            }
+            owner = nested.front();
+            if (dot == std::string_view::npos) {
+                break;
+            }
+            rest.remove_prefix(dot + 1);
+        }
+        auto result = Outcome::of(member_of(owner, member, context, 0), Provenance::heuristic);
+        if (result.kind == Outcome::Kind::none) {
+            result.kind = Outcome::Kind::parked;
+        }
+        return result;
+    }
+    // Use the same source-root search and declaration check as Kotlin imports.
+    // A qualified annotation cannot be satisfied by the bound short name.
+    const auto resolution = resolve_import(
+        {.language = self_.language, .importer = ws_.files.path(file_), .spec = type, .bound = {}},
+        ws_);
+    for (auto& stem : import_stems(type)) {
+        stems_.push_back(std::move(stem));
+    }
+    const auto leaf = consult(type.substr(type.rfind('.') + 1));
+    std::vector<SymRef> owners;
+    for (const auto file : resolution.targets) {
+        const auto& target = rec(file);
+        for (const auto row : target.by_name.find(leaf)) {
+            ++ws_.candidates_examined;
+            if (class_like(target.surface().defs.kind[row]) && target.declares_import(type, row)) {
+                owners.push_back({file, row});
+            }
+        }
+    }
+    std::vector<SymRef> members;
+    if (owners.size() == 1) {
+        members = member_of(owners.front(), member, context, 0);
+    }
+    auto result = Outcome::of(std::move(members), Provenance::heuristic);
+    if (result.kind == Outcome::Kind::none) {
+        result.kind = Outcome::Kind::parked;
+    }
+    return result;
 }
 
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
@@ -320,7 +400,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true);
     }
     const auto receiver_sid = consult(receiver);
-    if (const auto rows = self_.imports_by_name.find(receiver_sid); !rows.empty()) {
+    if (const auto rows = self_.imports_by_name.find(receiver_sid);
+        self_.language != "csharp" && !rows.empty()) {
         for (const auto i : rows) {
             const auto& imp = self_.imports[i];
             if (imp.external) {
@@ -338,11 +419,18 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (const auto b = path ? std::nullopt : binding(receiver_sid, enclosing)) {
         Provenance p = Provenance::resolved;
         const auto type = facts_.str(facts_.bindings.type[*b]);
+        if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
+            return kotlin_qualified_member(type, name, context, enclosing);
+        }
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 return with(std::move(found), Provenance::heuristic);
             }
-            return global(name_sid, context, true); // typed, but no such member
+            return self_.language == "csharp" ? Outcome{} : global(name_sid, context, true);
+        }
+        if (self_.language == "csharp") {
+            // A visible value shadows the alias even if its type is unresolved.
+            return {};
         }
         const auto defined = ws_.names.by_name(consult(type));
         const auto a_type = [&](const NameEntry& e) {
@@ -358,6 +446,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             o.kind = Outcome::Kind::parked;
             return o;
         }
+    } else if (self_.language == "csharp") {
+        if (auto alias = csharp_alias_member(receiver_sid, receiver, name, context, enclosing);
+            alias.kind != Outcome::Kind::none) {
+            return alias;
+        }
     }
     if (self_.language == "rust") {
         // `util::double()` after `mod util;`: the receiver is a child module
@@ -367,7 +460,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         const auto spec = (rooted ? "" : "self::") + std::string(receiver);
         const auto mod = resolve_import(
             {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
-            ws_.files, ws_.config);
+            ws_);
         if (!mod.targets.empty() && mod.targets.front() != file_) {
             if (auto o = in_exports(mod.targets, name, context); o.found()) {
                 return o;

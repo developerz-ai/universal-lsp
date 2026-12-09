@@ -173,7 +173,7 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
             }
         }
     }
-    if (auto o = imported(name, text, context); o.kind != Outcome::Kind::none) {
+    if (auto o = imported(name, text, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
     if (auto o = same_module(name, context); o.kind != Outcome::Kind::none) {
@@ -320,7 +320,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                                            .importer = ws_.files.path(f),
                                            .spec = r.surface().str(im.spec[i]),
                                            .bound = {}},
-                                          ws_.files, ws_.config);
+                                          ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {
@@ -350,8 +350,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 continue;
             }
             const auto res = resolve_import(
-                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}},
-                ws.files, ws.config);
+                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
             for (const auto t : res.targets) {
                 const auto& target = ws.records[t];
                 if (!target.live || std::ranges::find(visited, t) != visited.end()) {
@@ -364,33 +363,6 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
         }
     };
     walk(walk, importer, language, facts, 0);
-}
-
-Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
-    if (const auto rows = self_.imports_by_name.find(name); !rows.empty()) {
-        for (const auto i : rows) {
-            const auto& imp = self_.imports[i];
-            if (imp.external) {
-                Outcome o;
-                o.kind = Outcome::Kind::external;
-                return o;
-            }
-            auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
-            if (o.kind != Outcome::Kind::none) {
-                return o;
-            }
-        }
-        // Bound by an import that names no such definition (a module alias,
-        // a missing file): never fall through to an unrelated global name.
-        Outcome o;
-        o.kind = Outcome::Kind::parked;
-        return o;
-    }
-    std::vector<FileId> wild;
-    for (const auto i : self_.wildcard_imports) {
-        wild.insert(wild.end(), self_.imports[i].targets.begin(), self_.imports[i].targets.end());
-    }
-    return wild.empty() ? Outcome{} : in_exports(wild, text, context);
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {
@@ -490,6 +462,28 @@ Outcome Lookup::global(Sid name, RefContext context, bool member) {
         o.provenance = Provenance::heuristic;
     }
     return o;
+}
+
+Outcome Lookup::csharp_alias_member(Sid receiver_sid, std::string_view receiver,
+                                    std::string_view name, RefContext context,
+                                    std::uint32_t enclosing) {
+    auto alias = imported(receiver_sid, receiver, RefContext::type, enclosing);
+    if (!alias.found()) {
+        return alias;
+    }
+    std::vector<SymRef> found;
+    for (const auto owner : alias.targets) {
+        auto members = member_of(owner, name, context, 0, true);
+        found.insert(found.end(), members.begin(), members.end());
+    }
+    auto result = Outcome::of(std::move(found), alias.provenance);
+    if (result.kind == Outcome::Kind::none) {
+        result.kind = Outcome::Kind::parked;
+    } else if (alias.kind == Outcome::Kind::candidates && result.certain()) {
+        // One surviving member cannot disambiguate the alias's owner.
+        result.kind = Outcome::Kind::candidates;
+    }
+    return result;
 }
 
 } // namespace ulsp::analysis::resolve

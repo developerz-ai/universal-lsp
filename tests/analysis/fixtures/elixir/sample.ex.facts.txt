@@ -1,0 +1,17 @@
+language elixir
+def module Example.Shapes.Circle @1:1-20:4 name@1:11-1:32 sig="defmodule Example.Shapes.Circle do"
+  def function Example.Shapes.Circle.area @11:3-11:59 name@11:7-11:11 sig="def area(%__MODULE__{radius: r}), do: :math.pi() * r * r"
+  def function Example.Shapes.Circle.many @13:3-15:6 name@13:7-13:11 sig="def many do"
+  def function Example.Shapes.Circle.new @17:3-17:67 name@17:7-17:10 sig="def new(radius) when radius > 0, do: %__MODULE__{radius: rad..."
+  def function Example.Shapes.Circle.scale @19:3-19:35 name@19:8-19:13 vis=private sig="defp scale(value), do: value * 2"
+def module Example.Shapes.CircleTest @22:1-31:4 name@22:11-22:36 sig="defmodule Example.Shapes.CircleTest do"
+ref call pi @11:47-11:49 in=Example.Shapes.Circle.area recv=math
+ref call map @14:10-14:13 in=Example.Shapes.Circle.many recv=Enum
+ref call new @14:34-14:37 in=Example.Shapes.Circle.many
+ref call new @27:33-27:36 in=Example.Shapes.CircleTest recv=Example.Shapes.Circle
+ref call assert @28:7-28:13 in=Example.Shapes.CircleTest
+ref call area @28:36-28:40 in=Example.Shapes.CircleTest recv=Example.Shapes.Circle
+import "Example.Shapes.Shape" @4:3-4:29
+import "ExUnit.Case" @23:3-23:18
+test suite "area/1" @25:3-30:6
+test test "is positive" @26:5-29:8

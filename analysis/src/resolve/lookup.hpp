@@ -112,7 +112,10 @@ public:
 private:
     // lookup.cpp
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
-    Outcome imported(Sid name, std::string_view text, extract::RefContext context);
+    Outcome imported(Sid name, std::string_view text, extract::RefContext context,
+                     std::uint32_t enclosing);
+    std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
+                                            std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member);
@@ -124,6 +127,9 @@ private:
                       std::uint32_t depth, std::vector<FileId>& visited,
                       Workspace::ExportWalk& out);
 
+    // Preserve the inheritance limit across a base type's named static imports.
+    int member_depth_ = 0;
+
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
     Outcome member(std::string_view receiver, bool path, std::string_view name,
@@ -132,10 +138,14 @@ private:
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
                   std::uint32_t enclosing);
+    Outcome csharp_alias_member(Sid receiver_sid, std::string_view receiver, std::string_view name,
+                                extract::RefContext context, std::uint32_t enclosing);
+    Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
+                                    extract::RefContext context, std::uint32_t enclosing);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
-                                  int depth);
+                                  int depth, bool static_only = false);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).

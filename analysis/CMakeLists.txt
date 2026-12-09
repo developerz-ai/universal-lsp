@@ -8,6 +8,7 @@
 # Links the tree-sitter runtime and every fetched grammar (cmake/Grammars.cmake).
 # graph-lite never links this — the dependency runs one way.
 add_library(ulsp_analysis STATIC
+    src/extract/bindings.cpp
     src/extract/collector.cpp
     src/extract/roles.cpp
     src/extract/def_attributes.cpp
@@ -38,6 +39,8 @@ add_library(ulsp_analysis STATIC
     src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
     src/resolve/imports.cpp
+    src/resolve/imports_csharp.cpp
+    src/resolve/imports_jvm_php.cpp
     src/resolve/imports_native.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp

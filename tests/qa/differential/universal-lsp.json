@@ -7,7 +7,7 @@
   "raw": "universal-lsp.diff.json",
   "note": "One verdict per item of the raw report beside this file (scripts/qa/triage.ts coverage). Measured before PR #147 merged: the #135/#136 records are what it removes; a re-run with it applied showed app::Store callers reduced to its own file.",
   "afterFixes": {
-    "note": "re-run with PR #147 (the #135/#136 fix) applied: app::Store callers are its own file only; no ours-wrong item reproduces",
+    "note": "re-run with PR #147 (the #135/#136 fix) applied: app::Store callers are its own file only; the #135/#136 cases were the scope of this rerun",
     "callers": {
       "symbolJaccard": 0.3,
       "oursOnly": 93,

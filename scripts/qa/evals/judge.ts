@@ -12,7 +12,15 @@
  * arm over every case, normalized to 0..1 so rubrics with different scales
  * average. A failed run scores 0; an arm that skipped a case is "incomplete".
  */
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -63,15 +71,20 @@ export function parseVerdict(text: string, max: number): { score: number; why: s
     .replace(/^```(?:json)?\s*\n/, '')
     .replace(/\n?```$/, '')
     .trim();
-  let v: { score?: unknown; why?: unknown };
+  let v: unknown;
   try {
-    v = JSON.parse(body) as typeof v;
+    v = JSON.parse(body);
   } catch {
     throw new QaError(`no JSON verdict in the judge's reply: ${text.slice(0, 200)}`);
   }
-  if (!Number.isInteger(v.score) || (v.score as number) < 0 || (v.score as number) > max)
-    throw new QaError(`judge score ${String(v.score)} is outside 0..${max}`);
-  return { score: v.score as number, why: typeof v.why === 'string' ? v.why : '' };
+  if (v === null || typeof v !== 'object' || Array.isArray(v))
+    throw new QaError('the judge must reply with a JSON verdict object');
+  const { score, why } = v as Record<string, unknown>;
+  if (typeof score !== 'number' || !Number.isInteger(score) || score < 0 || score > max)
+    throw new QaError(`judge score ${String(score)} is outside 0..${max}`);
+  if (typeof why !== 'string' || why.trim() === '')
+    throw new QaError('the judge verdict must include a nonempty reason');
+  return { score, why };
 }
 
 /**
@@ -199,23 +212,26 @@ export async function judgeMain(
   const rows = (await Bun.file(input).json()) as EvalRow[];
   // Before anything is written: an empty verdict over the last report would
   // read as a fresh judgment of nothing.
-  if (!Array.isArray(rows) || !rows.some((r) => r.record))
+  if (!Array.isArray(rows) || rows.every((r) => r?.record === null))
     throw new QaError(
       `${input} has nothing to judge (no row with a recorded run): no verdict written. Run \`bin/qa evals\` first`,
     );
   const { suites } = await loadSuites();
+  // Every row is checked before the first (paid) judge call.
+  const plan = await planJudging(rows, suites, input);
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
   const allCases = [...new Set(rows.map(key))];
   const allArms = [...new Set(rows.map((r) => r.arm))];
   // Into this checkout's own report dir: the input's directory may be another
   // checkout's, where a planted `judged.json` link would redirect the write.
-  const report = join(outDir(), 'judged.json');
-  if (existsSync(report) && realpathSync(report) === realpathSync(input))
+  const dir = realpathSync(outDir());
+  const report = join(dir, 'judged.json');
+  const source = statSync(input);
+  const destination = statSync(report, { throwIfNoEntry: false });
+  if (destination?.dev === source.dev && destination.ino === source.ino)
     throw new QaError(
       `${input} is the report this run would write: grade the evals.json it came from instead`,
     );
-  // Every row is checked before the first (paid) judge call.
-  const plan = await planJudging(rows, suites, input);
   const judged = await withPrivateDir(async (priv) => {
     const out: Judged[] = [];
     for (const { row, record, c, rubric, max } of plan) {
@@ -229,7 +245,15 @@ export async function judgeMain(
     }
     return out;
   });
-  await Bun.write(report, `${JSON.stringify(judged, null, 2)}\n`);
+  // Publish by rename, so an existing destination symlink is replaced.
+  const stage = mkdtempSync(join(dir, '.judge-'));
+  try {
+    const file = join(stage, 'judged.json');
+    writeFileSync(file, `${JSON.stringify(judged, null, 2)}\n`);
+    renameSync(file, report);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
   const summary = summarize(
     judged.map((j) => ({ arm: j.arm, case: key(j), score: j.score, max: j.max })),
     allCases,
@@ -264,11 +288,24 @@ async function planJudging(
   input: string,
 ): Promise<Planned[]> {
   const rubrics = new Map<string, string>();
+  const seen = new Set<string>();
   const plan: Planned[] = [];
   for (const row of rows) {
-    const { record } = row;
-    if (!record) continue; // a skipped arm: no row, so the summary marks it incomplete
+    if (
+      !row ||
+      typeof row.suite !== 'string' ||
+      typeof row.case !== 'string' ||
+      typeof row.arm !== 'string'
+    )
+      throw new QaError(`${input}: each row must name its suite, case and arm`);
     const where = `${row.suite}/${row.case}`;
+    const key = JSON.stringify([row.suite, row.case, row.arm]);
+    if (seen.has(key)) throw new QaError(`${input}: duplicate row for ${where} (${row.arm})`);
+    seen.add(key);
+    const { record } = row;
+    if (record === null) continue; // a skipped arm: no row, so the summary marks it incomplete
+    if (!record || typeof record.isError !== 'boolean')
+      throw new QaError(`${input}: ${where} (${row.arm}) has an invalid run record`);
     const c = suites.find((s) => s.name === row.suite)?.cases.find((x) => x.id === row.case);
     if (!c) throw new QaError(`${input}: ${where} is in no current suite`);
     let rubric = rubrics.get(c.rubric);

@@ -1,8 +1,14 @@
 import { describe, expect, it } from 'bun:test';
 
 import type { CorpusRepo } from '../corpus-manifest.ts';
-import { armSetup, loadSuites } from './run.ts';
-import { exactFailures, parseTranscript, type Suite, validateSuite } from './suite.ts';
+import { armSetup, loadSuites, snapshotGrading } from './run.ts';
+import {
+  exactFailures,
+  gradingInputs,
+  parseTranscript,
+  type Suite,
+  validateSuite,
+} from './suite.ts';
 
 const corpus: CorpusRepo[] = [
   {
@@ -60,6 +66,22 @@ describe('exact checks', () => {
       ]),
     ).toEqual(['missing "zzz"', 'contains "see"']);
   });
+});
+
+it('records the rubric in effect before any eval arm starts', async () => {
+  const first = suite().cases[0] as Suite['cases'][number];
+  const second = { ...first, id: 'q2', question: 'Another question' };
+  const selected = suite({ cases: [first, second] });
+  let rubric = 'rubric when the evaluation started';
+  let reads = 0;
+  const inputs = await snapshotGrading([selected], 2, async () => {
+    reads++;
+    return rubric;
+  });
+  rubric = 'rubric amended while an arm was answering';
+  expect(reads).toBe(1);
+  expect(inputs.get(first)).not.toEqual(gradingInputs(first, rubric));
+  expect(inputs.get(second)).toEqual(gradingInputs(second, 'rubric when the evaluation started'));
 });
 
 describe('transcript parsing', () => {

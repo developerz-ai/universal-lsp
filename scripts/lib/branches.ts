@@ -10,7 +10,7 @@
  * A tip that moved on after its merge holds work nowhere else, and a branch
  * checked out in any worktree is in use (scripts/lib/worktrees.ts owns those):
  * both stay. An upstream that is gone with no merge to prove it is reported
- * with the command to run, never deleted.
+ * for manual inspection and never deleted.
  */
 import { resolve } from 'node:path';
 
@@ -47,8 +47,7 @@ export function judgeBranch(b: Branch, facts: BranchFacts): BranchVerdict {
     removable: false,
     why: `upstream of ${b.name} is gone`,
     blocker:
-      'its tip is on no merged PR and not in origin/main (commits after a merge look like ' +
-      `this) — check, then: git branch -D ${b.name}`,
+      'its tip is on no merged PR and not in origin/main — review its commits before deleting it',
   };
 }
 
@@ -156,9 +155,8 @@ async function restoreIfInUse(repoRoot: string, name: string, approved: string):
 
 /**
  * Delete `name` only while its tip is still `approved` and nothing uses it.
- * `git branch -D` takes neither condition. `update-ref --no-deref -d` with the
- * old value is atomic on the tip and never follows a symbolic ref to its
- * target. Use cannot be locked against, so it is checked before and after, and
+ * The Git ref transaction locks the approved tip while reflog-only commits
+ * are preserved. Worktree use is checked before and after deletion, and
  * a checkout that raced in gets the ref back at the same commit.
  * `hooks.beforeDelete` exists for the test that drives that race.
  */
@@ -166,7 +164,7 @@ export async function deleteBranchAt(
   repoRoot: string,
   name: string,
   approved: string,
-  hooks: { beforeDelete?: () => Promise<void> } = {},
+  hooks: { beforeDelete?: () => Promise<void>; afterRecovery?: () => Promise<void> } = {},
 ): Promise<{ deleted: boolean; why: string }> {
   const ref = `refs/heads/${name}`;
   const symref = await run(['git', 'symbolic-ref', '--quiet', ref], repoRoot);
@@ -176,27 +174,79 @@ export async function deleteBranchAt(
   if (busy !== null) return { deleted: false, why: busy };
   // keepReflogOnly reads the files backend's reflog (both sides of each entry);
   // under any other backend what the reflog reaches cannot be verified.
-  const storage = await run(['git', 'config', '--get', 'extensions.refStorage'], repoRoot);
+  const storage = await run(
+    ['git', 'config', '--local', '--get', 'extensions.refStorage'],
+    repoRoot,
+  );
+  if (storage.code !== 0 && storage.code !== 1)
+    throw new BranchError(`reading the Git ref backend: ${storage.stderr.trim()}`);
   const backend = storage.stdout.trim().toLowerCase() || 'files';
   if (backend !== 'files')
     return {
       deleted: false,
-      why: `its reflog lives in the ${backend} ref backend, which doctor cannot read to keep reflog-only commits: delete it by hand after \`git reflog ${name}\``,
+      why: `its reflog lives in the ${backend} ref backend, which doctor cannot read to keep reflog-only commits`,
     };
   await hooks.beforeDelete?.();
-  const kept = await keepReflogOnly(repoRoot, name);
-  const res = await run(['git', 'update-ref', '--no-deref', '-d', ref, approved], repoRoot);
-  if (res.code !== 0)
-    return {
-      deleted: false,
-      why: `its tip is no longer ${approved.slice(0, 10)}: ${res.stderr.trim()}`,
-    };
+  const res = await deleteWithReflogLock(repoRoot, ref, approved, async () => {
+    const kept = await keepReflogOnly(repoRoot, name);
+    await hooks.afterRecovery?.();
+    return kept;
+  });
+  if (!res.deleted) return res;
   if (await restoreIfInUse(repoRoot, name, approved))
     return { deleted: false, why: 'a worktree took it while it was being deleted; restored' };
   return {
     deleted: true,
-    why: kept.length ? `commits only its reflog reached are kept: ${kept.join(', ')}` : '',
+    why: res.kept.length ? `commits only its reflog reached are kept: ${res.kept.join(', ')}` : '',
   };
+}
+
+/**
+ * A prepared update-ref transaction holds Git's own ref lock until commit or
+ * abort. Every writer of a branch reflog uses that lock, including reflog
+ * expiry. EOF without commit aborts the transaction if recovery throws.
+ */
+async function deleteWithReflogLock(
+  repoRoot: string,
+  ref: string,
+  approved: string,
+  recover: () => Promise<string[]>,
+): Promise<{ deleted: true; kept: string[] } | { deleted: false; why: string }> {
+  const git = Bun.spawn(['git', 'update-ref', '--stdin'], {
+    cwd: repoRoot,
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const stderr = new Response(git.stderr).text();
+  const stdout = git.stdout.pipeThrough(new TextDecoderStream()).getReader();
+  try {
+    git.stdin.write(`start\noption no-deref\ndelete ${ref} ${approved}\nprepare\n`);
+    await git.stdin.flush();
+    const prepared = 'start: ok\nprepare: ok\n';
+    let response = '';
+    while (response !== prepared) {
+      const chunk = await stdout.read();
+      if (chunk.done)
+        return { deleted: false, why: `Git could not lock ${ref}: ${(await stderr).trim()}` };
+      response += chunk.value;
+      if (!prepared.startsWith(response))
+        throw new BranchError(
+          `unexpected update-ref response when locking ${ref}: ${response.trim()}`,
+        );
+    }
+    const kept = await recover();
+    git.stdin.write('commit\n');
+    git.stdin.end();
+    if ((await git.exited) !== 0)
+      return { deleted: false, why: `Git could not delete ${ref}: ${(await stderr).trim()}` };
+    return { deleted: true, kept };
+  } finally {
+    git.stdin.end();
+    await git.exited;
+    await stdout.cancel();
+    await stderr;
+  }
 }
 
 /**
@@ -236,8 +286,10 @@ async function keepReflogOnly(repoRoot: string, name: string): Promise<string[]>
   if (!present.length) return [];
   // Reachable from any other ref (this branch excluded) means nothing to keep.
   const orphans = await run(
-    ['git', 'rev-list', ...present, '--not', `--exclude=${ref}`, '--all'],
+    ['git', 'rev-list', '--stdin', '--not', `--exclude=${ref}`, '--all'],
     repoRoot,
+    undefined,
+    `${present.join('\n')}\n`,
   );
   if (orphans.code !== 0)
     throw new BranchError(`walking the reflog of ${ref}: ${orphans.stderr.trim()}`);

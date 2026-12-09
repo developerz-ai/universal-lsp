@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
+import { reportDir } from '../lib/paths.ts';
 import {
   gradingInputs,
   judgeArgv,
@@ -66,6 +76,8 @@ describe('the LLM judge', () => {
     });
     expect(() => parseVerdict('{"score": 4, "why": "x"}', 3)).toThrow(/0\.\.3/);
     expect(() => parseVerdict('no json', 3)).toThrow(/no JSON verdict/);
+    expect(() => parseVerdict('null', 3)).toThrow(/JSON verdict/);
+    expect(() => parseVerdict('{"score": 2}', 3)).toThrow(/reason/);
   });
 
   it('averages each arm over every case, normalized to 0..1', () => {
@@ -223,6 +235,20 @@ describe('judgeMain against the checked-in suites', () => {
     exact: [],
   };
   const record = { answer: 'engine/src/cli/, code 3', isError: false };
+  it('refuses checkout report directories redirected outside the checkout', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-report-dir-'));
+    try {
+      const checkout = join(dir, 'checkout');
+      const elsewhere = join(dir, 'elsewhere');
+      mkdirSync(checkout);
+      mkdirSync(elsewhere);
+      symlinkSync(elsewhere, join(checkout, 'tmp'));
+      expect(() => reportDir(new Date('2026-12-09'), checkout)).toThrow(/symlink/);
+      expect(existsSync(join(elsewhere, 'qa'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   async function row(arm: string, rubricText?: string) {
     const text =
       rubricText ?? (await Bun.file(`${import.meta.dir}/../../../evals/${c.rubric}`).text());
@@ -300,6 +326,74 @@ describe('judgeMain against the checked-in suites', () => {
       ).rejects.toThrow(/report this run would write/);
       expect(calls).toBe(0);
       expect(readFileSync(join(dir, 'judged.json'), 'utf8')).toBe(prior);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects duplicate case and arm rows before making judge calls', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-duplicate-'));
+    try {
+      const first = await row('ulsp');
+      const input = join(dir, 'evals.json');
+      writeFileSync(input, JSON.stringify([first, first]));
+      let calls = 0;
+      const judge = async () => {
+        calls++;
+        return '{"score": 3, "why": "ok"}';
+      };
+      await expect(
+        judgeMain(
+          [input],
+          async () => true,
+          judge,
+          () => dir,
+        ),
+      ).rejects.toThrow(/duplicate.*ulsp/);
+      expect(calls).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses an input hard-linked to its output', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-hardlink-'));
+    try {
+      const input = join(dir, 'evals.json');
+      const prior = JSON.stringify([await row('ulsp')]);
+      writeFileSync(input, prior);
+      linkSync(input, join(dir, 'judged.json'));
+      await expect(
+        judgeMain(
+          [input],
+          async () => true,
+          async () => '{"score": 3, "why": "ok"}',
+          () => dir,
+        ),
+      ).rejects.toThrow(/report this run would write/);
+      expect(readFileSync(input, 'utf8')).toBe(prior);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('replaces the output symlink without writing through it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-symlink-'));
+    try {
+      const input = join(dir, 'evals.json');
+      const previous = join(dir, 'previous.json');
+      const report = join(dir, 'judged.json');
+      writeFileSync(input, JSON.stringify([await row('ulsp')]));
+      writeFileSync(previous, 'keep');
+      symlinkSync(previous, report);
+      await judgeMain(
+        [input],
+        async () => true,
+        async () => '{"score": 3, "why": "ok"}',
+        () => dir,
+      );
+      expect(readFileSync(previous, 'utf8')).toBe('keep');
+      expect(JSON.parse(readFileSync(report, 'utf8'))[0].score).toBe(3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

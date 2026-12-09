@@ -118,3 +118,5 @@
 (public_field_definition name: (property_identifier) @name) @definition.field
 (property_signature name: (property_identifier) @name) @definition.field
 (type_annotation (type_identifier) @name) @reference.type
+(type_annotation (nested_type_identifier) @name) @reference.type
+(internal_module name: (identifier) @name) @definition.module

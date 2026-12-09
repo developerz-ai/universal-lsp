@@ -23,6 +23,7 @@ import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/tim
 import {
   githubRepoOf,
   inspectWorktrees,
+  MERGED_PRS_LIMIT,
   type MergedPr,
   mergedPrsArgv,
   removeStale,
@@ -52,6 +53,9 @@ const { branches, problem: proofProblem } = await inspectBranches(REPO_ROOT, mer
 const staleBranches = branches.filter((b) => b.verdict.stale);
 const squashNote =
   (merged.problem ? ` (squash merges not detected: ${merged.problem} — fix: gh auth login)` : '') +
+  (merged.prs.length >= MERGED_PRS_LIMIT
+    ? ` (squash-merge lookup limited to ${MERGED_PRS_LIMIT} PRs; older PRs may be missing)`
+    : '') +
   (proofProblem ? ` (${proofProblem})` : '');
 const staleWorktrees = worktrees.filter((w) => w.verdict.stale);
 
@@ -195,7 +199,7 @@ const ROWS: Row[] = [
       return {
         good: false,
         optional: true,
-        detail: `${count}, ${staleWorktrees.length} stale — bin/dev doctor --fix${list}`,
+        detail: `${count}, ${staleWorktrees.length} stale — bin/dev doctor --fix${squashNote}${list}`,
       };
     },
   },
@@ -211,7 +215,7 @@ const ROWS: Row[] = [
       return {
         good: false,
         optional: true,
-        detail: `${count}, ${staleBranches.length} stale — bin/dev doctor --fix${list}`,
+        detail: `${count}, ${staleBranches.length} stale — bin/dev doctor --fix${squashNote}${list}`,
       };
     },
   },

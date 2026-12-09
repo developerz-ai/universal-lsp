@@ -4,7 +4,6 @@
 // own binary and nothing else — no cmake, no shell — so it runs in the
 // toolchain-free sandbox (`bin/qa sandbox`).
 #include "../core/temp_dir.hpp"
-#include "../daemon/repo_fixture.hpp"
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -12,13 +11,16 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
+
 #include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <csignal>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -230,25 +232,47 @@ struct ReapOnExit {
     ~ReapOnExit() { kill_and_reap(); }
 };
 
-/// True once `pid` is gone or a zombie: an orphan is reaped by whoever adopted
-/// it, so "exited" is either.
-bool exited(pid_t pid) {
-    if (::kill(pid, 0) != 0) {
-        return errno == ESRCH;
+/// Wait for a descriptor to become readable without extending the deadline on EINTR.
+int wait_readable(int fd, std::chrono::seconds timeout) {
+    const auto deadline = std::chrono::steady_clock::now() + timeout;
+    pollfd event{fd, POLLIN, 0};
+    for (;;) {
+        const auto remaining = std::chrono::ceil<std::chrono::milliseconds>(
+            deadline - std::chrono::steady_clock::now());
+        const auto delay = std::max(remaining, std::chrono::milliseconds::zero());
+        const int result = ::poll(&event, 1, static_cast<int>(delay.count()));
+        if (result >= 0 || errno != EINTR) {
+            return result;
+        }
     }
-    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
-    std::string line;
-    std::getline(stat, line);
-    const auto close = line.rfind(')');
-    return close != std::string::npos && close + 2 < line.size() && line[close + 2] == 'Z';
 }
+
+#if defined(__linux__)
+/// Bind the runner's identity while its helper parent still holds its PID.
+struct RunnerFd {
+    explicit RunnerFd(pid_t pid) : fd(static_cast<int>(::syscall(SYS_pidfd_open, pid, 0))) {}
+
+    ~RunnerFd() {
+        if (fd >= 0) {
+            // Safe even after the runner exits and another process takes its PID.
+            ::syscall(SYS_pidfd_send_signal, fd, SIGKILL, nullptr, 0);
+            ::close(fd);
+        }
+    }
+
+    RunnerFd(const RunnerFd&) = delete;
+    RunnerFd& operator=(const RunnerFd&) = delete;
+    RunnerFd(RunnerFd&&) = delete;
+    RunnerFd& operator=(RunnerFd&&) = delete;
+
+    const int fd;
+};
+#endif
 
 // dz contract #8: a runner whose parent dies exits even though its stdin is
 // still open — a CI sandbox killed mid-job must not leave an orphan behind.
-// The test forks a parent that starts the runner and holds the runner's stdin
-// open itself, so EOF cannot be what ends it. The parent keeps no pipe end it
-// does not need and reports the runner's pid, so the test watches the runner
-// itself: a pipe closing could also mean the runner crashed early.
+// The test holds the runner's stdin open after it kills the helper that
+// started it, so EOF cannot be what ends it.
 TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     const ulsp::test::TempDir dir;
     fs::create_directory(dir.path() / "cwd");
@@ -292,6 +316,11 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     pid_t runner = -1;
     ASSERT_EQ(::read(pids.fd[0], &runner, sizeof runner), static_cast<ssize_t>(sizeof runner));
     ASSERT_GT(runner, 0);
+#if defined(__linux__)
+    // The helper never reaps the runner and stays alive until after this open.
+    const RunnerFd process(runner);
+    ASSERT_GE(process.fd, 0) << "pidfd_open: " << std::strerror(errno);
+#endif
 
     // Reads until `until` arrives or `limit` passes.
     std::string got;
@@ -322,10 +351,10 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     // kill the test before ReapOnExit runs: ignore it here, so EPIPE fails the
     // assertion instead and scope cleanup reaps the helper.
     struct IgnoreSigpipe {
-        struct sigaction previous {};
+        struct sigaction previous{};
 
         IgnoreSigpipe() {
-            struct sigaction ignore {};
+            struct sigaction ignore{};
 
             ignore.sa_handler = SIG_IGN;
             ::sigemptyset(&ignore.sa_mask);
@@ -348,16 +377,22 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     }
     read_for(std::chrono::seconds(30), R"("id":1,"result")");
     ASSERT_NE(got.find(R"("id":1,"result")"), std::string::npos) << got;
-    ASSERT_FALSE(exited(runner)) << "the runner died before its parent did";
-
+#if defined(__linux__)
+    ASSERT_EQ(wait_readable(process.fd, std::chrono::seconds(0)), 0)
+        << "the runner died before its parent did";
+#endif
     parent.kill_and_reap();
-    // The runner is an orphan now, not ours to wait for: watch the process.
-    const bool gone =
-        ulsp::test::wait_until([&] { return exited(runner); }, std::chrono::seconds(10));
-    if (!gone) {
-        ::kill(runner, SIGKILL); // no orphan left behind by a failing run
-    }
-    EXPECT_TRUE(gone) << "the runner outlived its parent by 10 s with stdin open\n" << got;
+#if defined(__linux__)
+    EXPECT_EQ(wait_readable(process.fd, std::chrono::seconds(10)), 1)
+        << "the runner did not exit within 10 s of losing its parent\n"
+        << got;
+#else
+    // The runner owns the only stdout writer. EOF is observable without
+    // signalling a numeric PID that may now belong to a different process.
+    ASSERT_EQ(wait_readable(out.fd[0], std::chrono::seconds(10)), 1);
+    char byte = 0;
+    EXPECT_EQ(::read(out.fd[0], &byte, 1), 0);
+#endif
 }
 
 } // namespace

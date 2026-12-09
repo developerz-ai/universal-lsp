@@ -65,9 +65,9 @@ describe('differential triage records', () => {
     expect(checkTriage(file([{ ...record, items: [] }]), exists).join('\n')).toContain('items');
   });
 
-  it('flags a header without its provenance and an empty triage', () => {
+  it('flags a header without its provenance and a missing record list', () => {
     expect(checkTriage({ records: [record] }, exists).join('\n')).toContain('commit');
-    expect(checkTriage(file([]), exists).join('\n')).toContain('no records');
+    expect(checkTriage({ ...file([]), records: null }, exists).join('\n')).toContain('records');
   });
 
   it('every checked-in triage file is complete', () => {
@@ -111,6 +111,12 @@ describe('triage coverage of the raw differential', () => {
     expect(globMatch('engine/x.cpp#g', 'engine/x.cpp#g')).toBe(true);
     expect(globMatch('S (a.cpp:1)', 'S (a.cpp:1)')).toBe(true);
     expect(globMatch('a.cpp', 'abcpp')).toBe(false);
+  });
+
+  it('accepts empty verdicts exactly when the report has no differences', () => {
+    expect(checkTriage(file([]), exists)).toEqual([]);
+    expect(coverage({ triage: [] }, file([]))).toEqual([]);
+    expect(coverage(raw, file([]))).toHaveLength(3);
   });
 
   it('names every raw item no record covers', () => {

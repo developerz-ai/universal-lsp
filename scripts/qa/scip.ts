@@ -20,7 +20,7 @@
  * rest by wire type.
  */
 import { realpathSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { run } from '../lib/cmd.ts';
@@ -219,7 +219,10 @@ export function rebase(idx: ScipIndex, root: string): ScipIndex {
     throw new QaError(`SCIP project root ${idx.projectRoot} is outside ${root}`);
   return {
     ...idx,
-    documents: idx.documents.map((d) => ({ ...d, path: prefix ? join(prefix, d.path) : d.path })),
+    documents: idx.documents.map((d) => ({
+      ...d,
+      path: prefix ? posix.join(prefix.split(sep).join('/'), d.path) : d.path,
+    })),
   };
 }
 

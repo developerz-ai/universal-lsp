@@ -134,6 +134,8 @@ export interface MergedPr {
   headRefOid: string;
 }
 
+export const MERGED_PRS_LIMIT = 500;
+
 /**
  * The merged PRs doctor takes as proof that work is on main: merged INTO main,
  * in the repository `origin` points at. A PR squash-merged into another branch
@@ -152,7 +154,7 @@ export function mergedPrsArgv(repo: string): string[] {
     '--base',
     'main',
     '--limit',
-    '500',
+    String(MERGED_PRS_LIMIT),
     '--json',
     'number,headRefName,headRefOid',
   ];

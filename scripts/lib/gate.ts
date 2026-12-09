@@ -25,6 +25,12 @@ export interface GateStep {
 
 export const GATE_STEPS: GateStep[] = [
   {
+    id: 'dependencies',
+    label: 'locked script dependencies',
+    argv: ['bun', 'install', '--frozen-lockfile'],
+    scope: 'always',
+  },
+  {
     id: 'format',
     label: 'clang-format',
     argv: ['bun', 'run', 'scripts/format.ts', '--check'],

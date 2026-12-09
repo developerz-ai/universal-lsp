@@ -15,6 +15,7 @@
  */
 import { isAbsolute, relative, resolve } from 'node:path';
 
+import { TRIAGE_DIR } from '../qa/triage.ts';
 import type { GateStep } from './gate.ts';
 
 export class NarrowError extends Error {}
@@ -42,6 +43,7 @@ export function scriptTestsFor(files: string[], tests: Map<string, string>): str
   const picked = new Set<string>();
   for (const file of files) {
     if (tests.has(file)) picked.add(file);
+    if (file.startsWith(`${TRIAGE_DIR}/`)) picked.add('scripts/qa/triage.test.ts');
     const sibling = file.replace(/\.ts$/, '.test.ts');
     if (file.startsWith('scripts/') && tests.has(sibling)) picked.add(sibling);
     const base = file.split('/').at(-1) ?? file;
@@ -62,7 +64,8 @@ export function narrowToFiles(
   for (const s of steps) {
     if (s.id === 'format') {
       const sources = files.filter((f) => CXX.test(f) && FORMATTED_DIRS.test(f));
-      if (sources.length > 0) out.push({ ...s, argv: [...s.argv, ...sources] });
+      if (files.includes('.clang-format')) out.push(s);
+      else if (sources.length > 0) out.push({ ...s, argv: [...s.argv, ...sources] });
     } else if (s.id === 'script-tests') {
       const picked = scriptTestsFor(files, tests);
       if (picked.length > 0) out.push({ ...s, argv: ['bun', 'test', ...picked] });

@@ -132,6 +132,28 @@ describe('deleteBranchAt', () => {
     }
   });
 
+  it('holds the ref lock from reading its reflog through deletion', async () => {
+    const { root, git } = await repo();
+    try {
+      const approved = await git('rev-parse', 'HEAD');
+      await git('branch', 'topic');
+      const tree = await git('rev-parse', 'HEAD^{tree}');
+      const later = await git('commit-tree', tree, '-p', approved, '-m', 'concurrent work');
+      let refused = false;
+      const res = await deleteBranchAt(root, 'topic', approved, {
+        afterRecovery: async () => {
+          const write = await run(['git', 'update-ref', 'refs/heads/topic', later, approved], root);
+          refused = write.code !== 0 && write.stderr.includes('cannot lock ref');
+          if (write.code === 0) await git('update-ref', 'refs/heads/topic', approved, later);
+        },
+      });
+      expect(refused).toBe(true);
+      expect(res.deleted).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // An expired entry leaves the commit named only as the old side of a later
   // reset entry: `%H` (the new side) misses it, so both sides are read.
   it('keeps a commit only the old side of a reflog entry names', async () => {
@@ -240,10 +262,10 @@ describe('judgeBranch', () => {
     });
   });
 
-  it('upstream gone with unmerged commits: reported with the command, never deleted', () => {
+  it('upstream gone with unmerged commits: reported for manual review', () => {
     const v = judgeBranch({ ...branch, upstreamGone: true }, none);
     expect(v).toMatchObject({ stale: true, removable: false });
-    expect(v.stale && !v.removable && v.blocker).toContain('git branch -D feat/x');
+    expect(v.stale && !v.removable && v.blocker).toContain('review its commits');
   });
 });
 

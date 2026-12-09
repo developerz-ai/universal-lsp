@@ -54,7 +54,8 @@ const TIDY_PLAN_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --plan';
 const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}";
 
 describe('CI parity', () => {
-  it('CI runs every command bin/check runs', () => {
+  it('CI runs every local gate command, starting with the frozen dependency install', () => {
+    expect(GATE_STEPS[0]?.argv.join(' ')).toBe('bun install --frozen-lockfile');
     const missing = GATE_STEPS.filter((s) => !ci.includes(stepCommand(s))).map(stepCommand);
     expect(missing).toEqual([]);
   });

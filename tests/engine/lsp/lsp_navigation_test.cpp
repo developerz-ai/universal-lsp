@@ -365,6 +365,38 @@ TEST_F(LspPolyglotNames, ReferencesAndHoverShareTheLanguageBoundary) {
     EXPECT_TRUE(hover.result().is_null()) << dump(hover);
 }
 
+class LspTypeTargets : public LspNavigation {
+protected:
+    void SetUp() override {
+        // The desired class sorts after enough same-name classes to fill the cap.
+        for (int i = 0; i < 50; ++i) {
+            const std::string suffix = std::to_string(i);
+            spit(repo() / ("src/decoy" + suffix + ".ts"),
+                 "namespace decoy" + suffix + " { export class Widget {} }\n");
+        }
+        spit(repo() / "src/qualified.ts", "namespace wanted { export class Widget {} }\n");
+        spit(repo() / "src/jump.ts", "function test(value: wanted.Widget) { return value; }\n");
+        spit(repo() / "jvm/Widget.kt", "class Widget\n");
+        spit(repo() / "jvm/Source.java",
+             "class Source { void use(Widget value) { value.toString(); } }\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspTypeTargets, QualifiedTypeMatchesBeforeApplyingTheResultCap) {
+    const auto source = uri("src/jump.ts");
+    open(source, slurp(repo() / "src/jump.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 46))),
+              (std::vector<Loc>{{"src/qualified.ts", 0, 32}}));
+}
+
+TEST_F(LspTypeTargets, JavaBindingsMayNameKotlinTypes) {
+    const auto source = uri("jvm/Source.java");
+    open(source, slurp(repo() / "jvm/Source.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 41))),
+              (std::vector<Loc>{{"jvm/Widget.kt", 0, 6}}));
+}
+
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {
     const auto notes = uri("notes.txt");
     open(notes, "parseConfig here", "plaintext");

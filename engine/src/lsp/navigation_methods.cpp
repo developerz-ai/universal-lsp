@@ -43,19 +43,15 @@ rpc::MutVal definition(Service& service, rpc::RequestContext& context, const Vie
                      service.encoding(), context.stop());
 }
 
-/// `Foo<Bar>`, `*Foo`, `&mut Foo`, `Foo[]`, `pkg.Foo` -> `Foo`.
-std::string_view bare_type(std::string_view type) {
+/// `*pkg.Foo<T>`, `&mut pkg.Foo`, `pkg.Foo[]` -> `pkg.Foo`.
+std::string_view type_path(std::string_view type) {
     while (!type.empty() && (type.front() == '*' || type.front() == '&' || type.front() == ' ')) {
         type.remove_prefix(1);
     }
     if (type.starts_with("mut ")) {
         type.remove_prefix(4);
     }
-    type = type.substr(0, type.find_first_of("<[( "));
-    if (const auto dot = type.find_last_of(".:"); dot != std::string_view::npos) {
-        type.remove_prefix(dot + 1);
-    }
-    return type;
+    return type.substr(0, type.find_first_of("<[( "));
 }
 
 bool type_kind(NodeKind kind) noexcept {
@@ -70,7 +66,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         return context.out().null();
     }
     const FileFacts& facts = view->facts(context.stop());
-    std::string_view type;
+    std::string_view path;
     for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
         if (facts.str(facts.bindings.name[b]) != cursor->name) {
             continue;
@@ -78,7 +74,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         const std::uint32_t scope = facts.bindings.scope[b];
         for (std::uint32_t e = cursor->enclosing;; e = facts.defs.parent[e]) {
             if (e == scope) {
-                type = bare_type(facts.str(facts.bindings.type[b]));
+                path = type_path(facts.str(facts.bindings.type[b]));
                 break;
             }
             if (e == kNone) {
@@ -86,6 +82,8 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             }
         }
     }
+    const auto separator = path.find_last_of(".:");
+    const auto type = separator == std::string_view::npos ? path : path.substr(separator + 1);
     if (type.empty()) {
         return context.out().null(); // the type is not known: unknown, never a guess
     }
@@ -93,6 +91,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         const DefKind kind = facts.defs.kind[d];
         if (facts.str(facts.defs.name[d]) == type &&
+            (type == path || facts.str(facts.defs.qualified_name[d]) == path) &&
             (kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type)) {
             symbols.push_back({nullptr, nullptr, kNoRow, view, d, true, std::string(type)});
         }
@@ -104,8 +103,10 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         // locations the answer will hold, never non-types, rows whose
         // definition is gone from an unsaved buffer, or repeats.
         std::set<std::pair<std::string, std::uint32_t>> kept;
-        for_same_name_rows(*ctx.snap, type, facts.language, [&](Row row) {
-            if (!type_kind(ctx.snap->symbols().kind[row])) {
+        const auto keep = [&](Row row) {
+            const auto& table = ctx.snap->symbols();
+            if (!type_kind(table.kind[row]) ||
+                (type != path && table.qualified_name(row) != path)) {
                 return true;
             }
             Symbol symbol =
@@ -115,7 +116,16 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
                 symbols.push_back(std::move(symbol));
             }
             return symbols.size() < kMaxGuesses;
-        });
+        };
+        for_same_name_rows(*ctx.snap, type, facts.language, keep);
+        // Java and Kotlin types can be used on either side of a JVM project.
+        if (symbols.size() < kMaxGuesses) {
+            if (facts.language == "kotlin") {
+                for_same_name_rows(*ctx.snap, type, "java", keep);
+            } else if (facts.language == "java") {
+                for_same_name_rows(*ctx.snap, type, "kotlin", keep);
+            }
+        }
     }
     return locations(context.out(), places, symbols, service.encoding(), context.stop());
 }

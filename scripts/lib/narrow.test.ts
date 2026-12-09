@@ -20,6 +20,7 @@ describe('repoPaths', () => {
 const tests = new Map([
   ['scripts/lib/pool.test.ts', "import { runPool } from './pool.ts';"],
   ['scripts/ci-parity.test.ts', 'Bun.file(`${REPO_ROOT}/.github/workflows/nightly.yml`)'],
+  ['scripts/qa/triage.test.ts', 'readdirSync(TRIAGE_DIR)'],
   ['scripts/dz-cutover.test.ts', "const DOC = 'docs/engine/dz-cutover.md';"],
 ]);
 
@@ -52,6 +53,7 @@ describe('narrowToFiles', () => {
 
   it('formats only the given C/C++ files and runs only the script tests that read them', () => {
     expect(ids(['engine/src/core/error.cpp', 'scripts/lib/pool.ts', 'README.md'])).toEqual([
+      'bun install --frozen-lockfile',
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
       'bunx --no-install biome check .',
       'bun run scripts/lint/index.ts',
@@ -59,8 +61,21 @@ describe('narrowToFiles', () => {
     ]);
   });
 
+  it('formats the tree when the formatter configuration changes', () => {
+    expect(ids(['.clang-format', 'engine/src/core/error.cpp'])).toContain(
+      'bun run scripts/format.ts --check',
+    );
+  });
+
+  it('runs the triage tests for each differential report', () => {
+    expect(ids(['tests/qa/differential/universal-lsp.json'])).toContain(
+      'bun test scripts/qa/triage.test.ts',
+    );
+  });
+
   it('drops the format and script-test steps when nothing given is theirs', () => {
     expect(ids(['README.md'])).toEqual([
+      'bun install --frozen-lockfile',
       'bunx --no-install biome check .',
       'bun run scripts/lint/index.ts',
     ]);

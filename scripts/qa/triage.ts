@@ -42,8 +42,8 @@ export function checkTriage(doc: unknown, exists: (repoPath: string) => boolean)
   const d = (doc ?? {}) as Record<string, unknown>;
   for (const key of ['repo', 'commit', 'codegraph'])
     if (!text(d[key])) out.push(`header: "${key}" is missing — record what was compared`);
-  const records = Array.isArray(d.records) ? (d.records as Array<Record<string, unknown>>) : [];
-  if (records.length === 0) out.push('no records: triage the diff before committing the file');
+  if (!Array.isArray(d.records)) return [...out, '"records" must be an array'];
+  const records = d.records as Array<Record<string, unknown>>;
   records.forEach((r, i) => {
     const items = Array.isArray(r.items) ? r.items : [];
     const at = `record ${i} (${String(r.kind)} ${String(r.symbol)})`;

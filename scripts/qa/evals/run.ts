@@ -27,6 +27,7 @@ import { snapshotTree } from '../lib/workspace.ts';
 import {
   ARMS,
   type Arm,
+  type EvalCase,
   exactFailures,
   type GradingInputs,
   gradingInputs,
@@ -102,6 +103,27 @@ interface Row extends Partial<GradingInputs> {
   skipped?: string;
 }
 
+/** Grading metadata for each selected case, captured before any arm runs. */
+export async function snapshotGrading(
+  suites: Suite[],
+  limit: number,
+  readRubric = (path: string) => Bun.file(join(EVALS, path)).text(),
+): Promise<Map<EvalCase, GradingInputs>> {
+  const rubrics = new Map<string, string>();
+  const inputs = new Map<EvalCase, GradingInputs>();
+  for (const suite of suites) {
+    for (const c of suite.cases.slice(0, limit)) {
+      let text = rubrics.get(c.rubric);
+      if (text === undefined) {
+        text = await readRubric(c.rubric);
+        rubrics.set(c.rubric, text);
+      }
+      inputs.set(c, gradingInputs(c, text));
+    }
+  }
+  return inputs;
+}
+
 export async function evalsMain(args: string[]): Promise<number> {
   const p = parseArgs(args, ['--suite', '--arm', '--limit', '--model'], ['--dry-run']);
   const { suites, errors } = await loadSuites();
@@ -128,6 +150,7 @@ export async function evalsMain(args: string[]): Promise<number> {
     warn('evals skipped: the `claude` CLI is not installed');
     return 0;
   }
+  const inputs = await snapshotGrading(chosen, limit);
   const rows: Row[] = [];
   for (const suite of chosen) {
     const target = await resolveTarget(suite.repo.split('@')[0] as string);
@@ -186,11 +209,14 @@ export async function evalsMain(args: string[]): Promise<number> {
           timeoutMs: CALL_TIMEOUT_MS,
         });
         const record = parseTranscript(t.stdout, t.ms, setup.mcpPrefix);
+        const grading = inputs.get(c);
+        if (grading === undefined)
+          throw new QaError(`missing grading inputs for ${suite.name}/${c.id}`);
         rows.push({
           suite: suite.name,
           case: c.id,
           arm: a,
-          ...gradingInputs(c, await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text()),
+          ...grading,
           record,
           exactFailures: exactFailures(record.answer, c.exact),
         });

@@ -25,13 +25,19 @@ for (const line of (section ?? '').split('\n')) {
   if (m) rows.set(Number(m[1]), m[2] as string);
 }
 
-const refs = [...rows.entries()].flatMap(([item, text]) =>
-  [...text.matchAll(/`([\w./-]+\.(?:cpp|ts|yml|md|txt))(?:::([\w.,~-]+))?`/g)].map((m) => ({
-    item,
-    path: m[1] as string,
-    name: m[2],
-  })),
-);
+function referencesIn(item: number, text: string) {
+  return [...text.matchAll(/`([^`\n]+)`/g)].flatMap(([, token]) => {
+    if (!token) return [];
+    const separator = token.indexOf('::');
+    if (separator >= 0)
+      return [{ item, path: token.slice(0, separator), name: token.slice(separator + 2) }];
+    return /^[\w./-]+\.(?:cpp|ts|yml|md|txt)$/.test(token)
+      ? [{ item, path: token, name: undefined }]
+      : [];
+  });
+}
+
+const refs = [...rows.entries()].flatMap(([item, text]) => referencesIn(item, text));
 
 /**
  * `src` with its comments removed, so a commented-out declaration proves
@@ -44,31 +50,43 @@ function live(path: string, src: string): string {
   if (path.endsWith('CMakeLists.txt'))
     return src.replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, '').replace(/#.*$/gm, '');
   const uncommented = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  return path.endsWith('.cpp') ? withoutIfZero(uncommented) : uncommented;
+  return path.endsWith('.cpp') ? withoutInactiveArms(uncommented) : uncommented;
 }
 
 /**
- * C++ with every `#if 0` arm dropped (nested conditionals counted). Its
- * `#else`/`#elif` arm is kept: that is the one that compiles, or may.
+ * Drop statically inactive arms. Conditions other than literal 0/1 can
+ * vary by build, so keep all their possible branches.
  */
-function withoutIfZero(src: string): string {
+function withoutInactiveArms(src: string): string {
   const out: string[] = [];
-  let depth = 0; // > 0 while inside an `#if 0` arm
+  const stack: Array<{ active: boolean; parent: boolean; selected: boolean }> = [];
   for (const line of src.split('\n')) {
     const directive = /^\s*#\s*(if|ifdef|ifndef|elif|else|endif)\b(.*)$/.exec(line);
-    if (depth > 0) {
-      const kind = directive?.[1];
-      if (kind === 'if' || kind === 'ifdef' || kind === 'ifndef') depth++;
-      else if (kind === 'endif') depth--;
-      else if (depth === 1 && kind === 'else') depth = 0;
-      else if (depth === 1 && kind === 'elif' && !/^\s*0\s*$/.test(directive?.[2] ?? '')) depth = 0;
+    const current = stack.at(-1);
+    if (!directive) {
+      if (current?.active !== false) out.push(line);
       continue;
     }
-    if (directive?.[1] === 'if' && /^\s*0\s*$/.test(directive[2] ?? '')) {
-      depth = 1;
-      continue;
+    const cond = directive[2]?.trim();
+    switch (directive[1]) {
+      case 'if':
+      case 'ifdef':
+      case 'ifndef': {
+        const parent = current?.active ?? true;
+        stack.push({ active: parent && cond !== '0', parent, selected: cond === '1' });
+        break;
+      }
+      case 'elif':
+      case 'else':
+        if (current) {
+          current.active = current.parent && !current.selected && cond !== '0';
+          current.selected ||= cond === '1' || directive[1] === 'else';
+        }
+        break;
+      case 'endif':
+        stack.pop();
+        break;
     }
-    out.push(line);
   }
   return out.join('\n');
 }
@@ -84,7 +102,8 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 function refProblem(path: string, name: string, src: string): string | null {
   const code = live(path, src);
   if (path.endsWith('.cpp')) {
-    const [suite = '', test = ''] = name.split('.');
+    const [suite, test, extra] = name.split('.');
+    if (!suite || !test || extra !== undefined) return 'expected exactly Suite.Name';
     return new RegExp(
       `\\bTEST(?:_F)?\\(\\s*${escapeRegExp(suite)}\\s*,\\s*${escapeRegExp(test)}\\s*\\)`,
     ).test(code)
@@ -96,6 +115,7 @@ function refProblem(path: string, name: string, src: string): string | null {
       ? null
       : 'no add_test(NAME ...) registration with that name';
   }
+  if (!path.endsWith('.ts')) return 'unsupported named test reference';
   const title = escapeRegExp(name.replaceAll('~', ' '));
   return new RegExp(`\\b(?:it|test)\\(\\s*(['"\`])${title}\\1`).test(code)
     ? null
@@ -111,6 +131,22 @@ describe('reference checks', () => {
       refProblem('t/CMakeLists.txt', 'engine_cli_smoke.version', '# engine_cli_smoke.version\n'),
     ).not.toBeNull();
     expect(refProblem('t/CMakeLists.txt', 'engine_cli_smoke.ver', cmake)).not.toBeNull();
+  });
+
+  it('checks unsupported named references instead of dropping them', () => {
+    const [ref] = referencesIn(1, '`stdio` `tests/engine/smoke.cxx::ServeSmoke.Starts`');
+    expect(ref).toEqual({ item: 1, path: 'tests/engine/smoke.cxx', name: 'ServeSmoke.Starts' });
+    expect(refProblem('a.cxx', 'S.T', 'TEST(S, T) {}')).toContain('unsupported');
+  });
+
+  it('requires exactly the gtest suite and name', () => {
+    expect(refProblem('a.cpp', 'S.T.typo', 'TEST(S, T) {}')).not.toBeNull();
+  });
+
+  it('ignores the else arm after a certain elif branch', () => {
+    const src = '#if 0\n#elif 1\nTEST(S, Selected) {}\n#else\nTEST(S, Inactive) {}\n#endif\n';
+    expect(refProblem('a.cpp', 'S.Selected', src)).toBeNull();
+    expect(refProblem('a.cpp', 'S.Inactive', src)).not.toBeNull();
   });
 
   // A commented-out declaration proves nothing: only live code counts.
@@ -179,7 +215,7 @@ describe('dz-cutover doc', () => {
         missing.push(`${label} (no such file)`);
         continue;
       }
-      if (!name) continue;
+      if (name === undefined) continue;
       const problem = refProblem(path, name, await Bun.file(`${REPO_ROOT}/${path}`).text());
       if (problem) missing.push(`${label} (${problem})`);
     }

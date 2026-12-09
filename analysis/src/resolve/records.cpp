@@ -73,13 +73,15 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
     return bound;
 }
 
-std::vector<std::pair<std::string, std::string>> inheritance(const extract::FileFacts& facts) {
-    std::vector<std::pair<std::string, std::string>> out;
+std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
+    std::vector<BaseEntry> out;
     const auto& refs = facts.refs;
+    std::vector<std::uint32_t> positions(facts.defs.size());
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] == extract::RefContext::inherit && refs.enclosing[r] != kNone) {
-            out.emplace_back(facts.str(facts.defs.name[refs.enclosing[r]]),
-                             facts.str(refs.name[r]));
+        const auto owner = refs.enclosing[r];
+        if (refs.context[r] == extract::RefContext::inherit && owner != kNone) {
+            out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
+                             facts.str(facts.defs.qualified_name[owner]), positions[owner]++);
         }
     }
     std::ranges::sort(out);

@@ -83,8 +83,16 @@ TEST(TypesPython, AnAsyncFunctionReturnsACoroutine) {
     EXPECT_EQ(test::type_at(in, text, "w ="), "Store");
 }
 
+TEST(TypesPython, AnAsyncGeneratorIsNotACoroutine) {
+    const std::string text = "async def values():\n    yield 1\n"
+                             "async def main() -> None:\n    stream = values()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "stream ="), "<none>");
+}
+
 TEST(TypesPython, ComplexLiteralsAndOverloadableComparisons) {
-    const std::string text = "a = 1j\nb = 1.5J\nc = 1\nd = x == 0\ne = x is None\nf = k in s\n";
+    const std::string text =
+        "a = 1j\nb = 1.5J\nc = 1\nd = x == 0\ne = x is None\nf = k in s\ng = x is y == z\n";
     const auto in = test::infer_text("python", text);
     EXPECT_EQ(test::type_at(in, text, "a ="), "complex");
     EXPECT_EQ(test::type_at(in, text, "b ="), "complex");
@@ -92,6 +100,7 @@ TEST(TypesPython, ComplexLiteralsAndOverloadableComparisons) {
     EXPECT_EQ(test::type_at(in, text, "d ="), "<none>"); // `==` may be overloaded (NumPy)
     EXPECT_EQ(test::type_at(in, text, "e ="), "bool");
     EXPECT_EQ(test::type_at(in, text, "f ="), "bool");
+    EXPECT_EQ(test::type_at(in, text, "g ="), "<none>");
 }
 
 TEST(TypesPython, BytesLiteralsAreBytes) {

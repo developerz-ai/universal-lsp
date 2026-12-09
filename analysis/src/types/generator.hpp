@@ -98,6 +98,7 @@ private:
     struct Fn {
         TermId result = 0;
         bool annotated = false;
+        bool adopt_promise = false;
     };
 
     // generator.cpp: statements, declarations, functions, classes.
@@ -163,7 +164,9 @@ private:
     /// The innermost type parameter named `name`, or null.
     const TermId* type_param(std::string_view name) const;
     /// The innermost alias named `name`, read on first use, or kNoId.
-    TermId type_alias(std::string_view name);
+    TermId type_alias(std::string_view name, int depth);
+    void return_value(TermId value, TSNode n);
+    bool yields(TSNode body);
     void declare(std::string_view name, Binding b);
     /// Opens a scope declaring `type_params`; returns their terms in order.
     std::vector<TermId> push_scope(TSNode type_params);

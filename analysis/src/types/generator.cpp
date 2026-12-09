@@ -150,7 +150,7 @@ const TermId* Generator::type_param(std::string_view name) const {
     return nullptr;
 }
 
-TermId Generator::type_alias(std::string_view name) {
+TermId Generator::type_alias(std::string_view name, int depth) {
     for (auto i = scopes_.size(); i-- > 0;) {
         if (const auto it = scopes_[i].aliases.find(name); it != scopes_[i].aliases.end()) {
             return it->second;
@@ -168,7 +168,7 @@ TermId Generator::type_alias(std::string_view name) {
             std::make_move_iterator(scopes_.begin() + static_cast<long>(i) + 1),
             std::make_move_iterator(scopes_.end()));
         scopes_.resize(i + 1);
-        const auto t = annotation(body, 0);
+        const auto t = annotation(body, depth + 1);
         scopes_.insert(scopes_.end(), std::make_move_iterator(inner.begin()),
                        std::make_move_iterator(inner.end()));
         scopes_[i].aliases.insert_or_assign(std::string(name), t);
@@ -315,12 +315,7 @@ void Generator::visit(TSNode n, int depth) {
         const auto values = named(n);
         const auto v = values.empty() ? kNoId : expr(values.front(), depth + 1);
         if (v != kNoId && !fns_.empty()) {
-            const auto& fn = fns_.back();
-            if (fn.annotated) {
-                flows(v, fn.result, n, "return");
-            } else {
-                equal(fn.result, v, n, "return");
-            }
+            return_value(v, n);
         }
         return;
     }

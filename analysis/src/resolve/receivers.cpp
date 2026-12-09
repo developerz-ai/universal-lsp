@@ -118,30 +118,33 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     std::string q(owner_q);
     q += o.sep;
     q += name;
-    // A file declaring its own class of the owner's name (another `Repo`)
-    // holds that class's members, never this one's: out-of-line members
-    // (C++ `Circle::area` in a .cpp) live in files that do not.
-    FlatSet<FileId> other_owners;
-    if (const auto osid = ws_.strings.find(owner_q)) {
-        for (const auto& e : ws_.names.by_qname(*osid)) {
-            if (e.ref.file != owner.file && class_like(e.kind)) {
-                other_owners.insert(e.ref.file);
-            }
-        }
-    }
-    std::vector<SymRef> found;
     if (const auto qsid = ws_.strings.find(q)) {
+        std::vector<SymRef> local;
+        std::vector<SymRef> out_of_line;
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
-            if (e.family == o.family && accepts(context, e.kind) &&
-                !other_owners.contains(e.ref.file)) {
-                found.push_back(e.ref);
+            if (e.family == o.family && accepts(context, e.kind)) {
+                (e.ref.file == owner.file ? local : out_of_line).push_back(e.ref);
             }
         }
-    }
-    prefer_file(found, owner.file);
-    if (!found.empty()) {
-        return found;
+        if (!local.empty()) {
+            return local;
+        }
+        // A file declaring its own class of this name holds its own
+        // members, not out-of-line definitions of the selected owner.
+        std::erase_if(out_of_line, [&](SymRef member) {
+            const auto& target = rec(member.file);
+            const auto& facts = target.facts();
+            return std::ranges::any_of(target.by_name.find(o.def_name[owner.def]),
+                                       [&](std::uint32_t row) {
+                                           ++ws_.candidates_examined;
+                                           return class_like(facts.defs.kind[row]) &&
+                                                  target.def_qname[row] == o.def_qname[owner.def];
+                                       });
+        });
+        if (!out_of_line.empty()) {
+            return out_of_line;
+        }
     }
     // Not declared here: the bases, resolved from the owner's own file.
     Lookup there(ws_, owner.file, consulted_, stems_);

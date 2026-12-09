@@ -166,6 +166,25 @@ TEST(TypedReceivers, ChangingABaseReResolvesPathsThroughIt) {
         << edges;
 }
 
+TEST(TypedReceivers, ReorderingPythonBasesReResolvesTheirMembers) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"base.py", "class A:\n    def run(self) -> None: pass\n"
+                               "class B:\n    def run(self) -> None: pass\n"},
+                   {"shelf.py", "from base import A, B\nclass Shelf(A, B): pass\n"},
+                   {"app.py", "from shelf import Shelf\n"
+                              "def use(x: Shelf) -> None:\n    x.run()\n"}});
+    const auto before = test::reference_edges(g);
+    ASSERT_NE(before.find("app.py:use -calls[resolved]-> base.py:A.run"), std::string::npos)
+        << before;
+    test::feed(g, "shelf.py", "from base import A, B\nclass Shelf(B, A): pass\n");
+    g.settle();
+    const auto after = test::reference_edges(g);
+    EXPECT_NE(after.find("app.py:use -calls[resolved]-> base.py:B.run"), std::string::npos)
+        << after;
+    EXPECT_EQ(after.find("app.py:use -calls[resolved]-> base.py:A.run"), std::string::npos)
+        << after;
+}
+
 TEST(TypedReceivers, TheResolveFixturesGainAndLoseNothing) {
     for (const auto* language : {"typescript", "lua"}) {
         const auto dir = fs::path(ULSP_ANALYSIS_FIXTURES) / language / "resolve";

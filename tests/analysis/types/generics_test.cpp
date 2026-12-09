@@ -159,6 +159,24 @@ TEST(TypesInterfaces, AnAliasMayNameOneDeclaredLater) {
     EXPECT_EQ(test::type_at(in, text, "y:"), "<none>");
 }
 
+TEST(TypesInterfaces, AliasExpansionHasABoundedDepth) {
+    std::string text;
+    for (int i = 0; i < 300; ++i) {
+        text += "type Alias" + std::to_string(i) + " = Alias" + std::to_string(i + 1) + ";\n";
+    }
+    text += "type Alias300 = number;\nconst deep: Alias0 = 1;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "deep:"), "<none>");
+}
+
+TEST(TypesInterfaces, AnAsyncFunctionAdoptsTheReturnedPromise) {
+    const std::string text = "async function load() { return 1; }\n"
+                             "async function forward() { return load(); }\n"
+                             "const result = forward();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "Promise<number>");
+}
+
 TEST(TypesInterfaces, AnAliasIsScopedLikeAName) {
     const std::string text = "type X = number;\n"
                              "function f() {\n"

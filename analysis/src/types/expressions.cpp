@@ -121,12 +121,11 @@ std::string_view Generator::literal(TSNode n) const {
             continue;
         }
         // `1j`: a suffix (any case) picks the row too (Python complex).
-        if (!r->modifier.empty() && spelled.size() >= r->modifier.size()) {
-            std::string tail(spelled.substr(spelled.size() - r->modifier.size()));
-            std::ranges::transform(tail, tail.begin(), [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            if (tail == r->modifier) {
+        if (!r->modifier.empty()) {
+            const auto lower = [](unsigned char c) { return std::tolower(c); };
+            if (spelled.size() >= r->modifier.size() &&
+                std::ranges::equal(spelled.substr(spelled.size() - r->modifier.size()), r->modifier,
+                                   {}, lower, lower)) {
                 return r->type;
             }
             continue;
@@ -273,15 +272,23 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
 
 TermId Generator::operation(TSNode n, int depth) {
     const auto& rows = by_node_.find(std::string_view(ts_node_type(n)))->second;
-    const auto op = text(field(n, rule(n)->field));
+    const auto field_name = rule(n)->field;
+    std::vector<std::string_view> operators;
+    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
+        const char* child_field = ts_node_field_name_for_child(n, i);
+        if (child_field != nullptr && child_field == field_name) {
+            operators.push_back(text(ts_node_child(n, i)));
+        }
+    }
     for (const auto c : named(n)) {
         (void)expr(c, depth + 1);
     }
     for (const auto* r : rows) {
-        // No operators listed: every operator of the node gives `type`
-        // (Python's comparisons, chained or not).
         if (r->role == Role::operator_ &&
-            (r->operators.empty() || std::ranges::find(r->operators, op) != r->operators.end())) {
+            (r->operators.empty() ||
+             (!operators.empty() && std::ranges::all_of(operators, [&](std::string_view op) {
+                 return std::ranges::find(r->operators, op) != r->operators.end();
+             })))) {
             return store_.prim(r->type);
         }
     }
@@ -352,7 +359,7 @@ TermId Generator::table(TSNode n, const NodeRule& r, int depth) {
 
 TermId Generator::annotation(TSNode n, int depth) {
     const auto* r = annotation_rule(n);
-    if (r == nullptr || depth > kMaxNodeDepth) {
+    if (r == nullptr || depth > kMaxNodeDepth || cancelled()) {
         return store_.unknown();
     }
     const auto inner = named(n);
@@ -360,7 +367,7 @@ TermId Generator::annotation(TSNode n, int depth) {
         if (const auto* p = type_param(name)) {
             return *p;
         }
-        if (const auto a = type_alias(name); a != kNoId) {
+        if (const auto a = type_alias(name, depth); a != kNoId) {
             return a;
         }
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {

@@ -145,6 +145,47 @@ std::uint32_t Generator::declare_arity(const Arity& arity) {
     return static_cast<std::uint32_t>(checks_.functions.size() - 1);
 }
 
+bool Generator::yields(TSNode body) {
+    if (ts_node_is_null(body)) {
+        return false;
+    }
+    std::vector<TSNode> pending = named(body);
+    while (!pending.empty() && !cancelled()) {
+        const auto node = pending.back();
+        pending.pop_back();
+        if (std::string_view(ts_node_type(node)) == "yield") {
+            return true;
+        }
+        if (const auto* r = rule(node); r != nullptr && r->role == Role::function) {
+            continue; // a nested function's yield is its own
+        }
+        for (const auto child : named(node)) {
+            pending.push_back(child);
+        }
+    }
+    return false;
+}
+
+void Generator::return_value(TermId value, TSNode n) {
+    const auto& fn = fns_.back();
+    if (fn.adopt_promise) {
+        const auto out = store_.fresh_var(solver_.level());
+        solver_.add({.kind = ConstraintKind::await_,
+                     .a = value,
+                     .b = out,
+                     .member = 0,
+                     .first = 0,
+                     .count = 0,
+                     .why = why(n, "return")});
+        value = out;
+    }
+    if (fn.annotated) {
+        flows(value, fn.result, n, "return");
+    } else {
+        equal(fn.result, value, n, "return");
+    }
+}
+
 TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result) {
     solver_.enter();
     push_scope(field(n, r.type_parameters));
@@ -178,16 +219,17 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         is_async = is_async || (!ts_node_is_named(c) && text(c) == "async");
     }
     const auto promise = rules_.promise_type.empty() ? kNoId : store_.intern(rules_.promise_type);
+    const bool adopt_promise = is_async && rules_.promise_type == "Promise";
     if (annotated) {
         auto declared = annotation(note, depth + 1);
         // TypeScript spells the promise (`Promise<T>`), Python the value.
         if (const auto& t = store_.term(declared);
-            is_async && t.kind == TermKind::nominal && t.name == promise && t.count == 1) {
+            adopt_promise && t.kind == TermKind::nominal && t.name == promise && t.count == 1) {
             declared = store_.args(declared)[0];
         }
         equal(ret, declared, note, "result");
     }
-    fns_.push_back({.result = ret, .annotated = annotated});
+    fns_.push_back({.result = ret, .annotated = annotated, .adopt_promise = adopt_promise});
     const auto body = field(n, r.body);
     const auto* br = rule(body);
     if (br != nullptr && br->role == Role::scope) {
@@ -196,12 +238,7 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
         children(body, depth);
         pop_scope();
     } else if (!ts_node_is_null(body) && br != nullptr) {
-        const auto v = expr(body, depth + 1); // `(x) => x + 1`
-        if (annotated) {
-            flows(v, ret, body, "return");
-        } else {
-            equal(ret, v, body, "return");
-        }
+        return_value(expr(body, depth + 1), body); // `(x) => x + 1`
     } else {
         children(body, depth); // a body the rules do not name: still walked
     }
@@ -211,7 +248,9 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     TermId out = ret;
     if (is_async) {
         const std::vector<TermId> value{ret};
-        out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
+        const bool async_generator = rules_.promise_type == "Coroutine" && yields(body);
+        out =
+            promise == kNoId || async_generator ? store_.unknown() : store_.nominal(promise, value);
     }
     if (result != nullptr) {
         *result = out;

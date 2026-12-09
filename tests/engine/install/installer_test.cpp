@@ -282,7 +282,12 @@ TEST_F(InstallTest, StagingNeverTouchesAFileOfTheUsers) {
 TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
     spit(env_.home / "real-settings.json", "{}\n");
     fs::create_directories(env_.home / ".claude");
-    fs::create_symlink(env_.home / "real-settings.json", env_.home / ".claude" / "settings.json");
+    std::error_code ec;
+    fs::create_symlink(env_.home / "real-settings.json", env_.home / ".claude" / "settings.json",
+                       ec);
+    if (ec) {
+        GTEST_SKIP() << ec.message();
+    }
     const auto done = ulsp::install::install_client(
         plan_client("claude", env_, launch_, true).value(), records_, false);
     ASSERT_FALSE(done);
@@ -326,6 +331,46 @@ TEST_F(InstallTest, UninstallRestoresAnInterruptedConfigCapture) {
     EXPECT_EQ(slurp(backup.parent_path() / "destination"), "settings.json\n");
     ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
     EXPECT_EQ(slurp(file), original);
+}
+
+#if !defined(_WIN32)
+TEST_F(InstallTest, AConfigSaveFromAnOpenEditorRemainsRecoverable) {
+    const auto file = env_.home / ".claude.json";
+    spit(file, "{}\n");
+    std::ofstream editor(file, std::ios::binary | std::ios::app);
+    ASSERT_TRUE(editor);
+
+    fs::path retained;
+    {
+        ulsp::install::ConfigPublication change(file, "{\"new\":true}\n");
+        ASSERT_TRUE(change.capture("{}\n"));
+        retained = change.backup();
+        ASSERT_TRUE(change.finish());
+    }
+    editor << "// editor saved after publication\n";
+    editor.close();
+
+    EXPECT_EQ(slurp(file), "{\"new\":true}\n");
+    EXPECT_EQ(slurp(retained), "{}\n// editor saved after publication\n");
+}
+#endif
+
+TEST_F(InstallTest, UninstallResumesAnInterruptedCaptureOfEditedSettings) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    spit(file, "{\"model\":\"opus\"}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    auto edited = slurp(file);
+    edited.replace(edited.find("opus"), 4, "sonnet");
+    spit(file, edited);
+    {
+        ulsp::install::ConfigPublication change(file, "{\"model\":\"sonnet\"}\n");
+        ASSERT_TRUE(change.capture(edited));
+    }
+    ASSERT_FALSE(fs::exists(file));
+    const auto result = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(result) << result.error().what();
+    EXPECT_EQ(slurp(file), "{\"model\":\"sonnet\"}\n");
 }
 
 TEST_F(InstallTest, UninstallRecoversPublishedEditsFromAPendingRecord) {

@@ -57,6 +57,47 @@ bool read_user_sid(UserSid& data) {
     return read != 0;
 }
 
+std::vector<std::byte> file_security(const fs::path& path, SECURITY_INFORMATION flags) {
+    DWORD size = 0;
+    (void)::GetFileSecurityW(path.c_str(), flags, nullptr, 0, &size);
+    std::vector<std::byte> descriptor(size);
+    if (descriptor.empty() ||
+        !::GetFileSecurityW(path.c_str(), flags, descriptor.data(), size, &size)) {
+        return {};
+    }
+    return descriptor;
+}
+
+bool grants_only_owner_writes(ACL* dacl, PSID owner) {
+    if (dacl == nullptr) {
+        return false;
+    }
+    constexpr DWORD writes = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA |
+                             FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | FILE_DELETE_CHILD | DELETE |
+                             WRITE_DAC | WRITE_OWNER;
+    for (DWORD i = 0; i < dacl->AceCount; ++i) {
+        void* raw = nullptr;
+        if (::GetAce(dacl, i, &raw) == 0) {
+            return false;
+        }
+        const auto& header = *static_cast<ACE_HEADER*>(raw);
+        if ((header.AceFlags & INHERIT_ONLY_ACE) != 0 || header.AceType == ACCESS_DENIED_ACE_TYPE) {
+            continue;
+        }
+        if (header.AceType != ACCESS_ALLOWED_ACE_TYPE) {
+            return false;
+        }
+        auto& ace = *static_cast<ACCESS_ALLOWED_ACE*>(raw);
+        if ((ace.Mask & writes) != 0 && ::EqualSid(&ace.SidStart, owner) == 0 &&
+            ::IsWellKnownSid(&ace.SidStart, WinLocalSystemSid) == 0 &&
+            ::IsWellKnownSid(&ace.SidStart, WinBuiltinAdministratorsSid) == 0 &&
+            ::IsWellKnownSid(&ace.SidStart, WinCreatorOwnerRightsSid) == 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 /// Grant the process user full access from creation, with no inherited ACL.
 bool create_private(const fs::path& dir, PSID user) {
     LPWSTR spelling = nullptr;
@@ -213,21 +254,25 @@ void require_plain_access(const fs::path& path) {
 }
 #endif
 
-/// Gives `staged` what `dest` grants: its mode and, on POSIX, its owner and
-/// group — a new inode would otherwise hand group access to another group.
+/// Preserves the mode, owner and access rules of the file being replaced.
 void take_access(const fs::path& staged, const fs::path& dest, const fs::file_status& status) {
     std::error_code ec;
 #if defined(_WIN32)
     constexpr SECURITY_INFORMATION dacl = DACL_SECURITY_INFORMATION;
-    DWORD size = 0;
-    (void)::GetFileSecurityW(dest.c_str(), dacl, nullptr, 0, &size);
-    std::vector<std::byte> descriptor(size);
+    auto descriptor = file_security(dest, OWNER_SECURITY_INFORMATION | dacl);
+    auto replacement = file_security(staged, OWNER_SECURITY_INFORMATION);
     SECURITY_DESCRIPTOR_CONTROL control{};
     DWORD revision = 0;
-    if (descriptor.empty() ||
-        !::GetFileSecurityW(dest.c_str(), dacl, descriptor.data(), size, &size) ||
+    PSID owner = nullptr;
+    PSID staged_owner = nullptr;
+    BOOL defaulted = FALSE;
+    if (descriptor.empty() || replacement.empty() ||
+        !::GetSecurityDescriptorOwner(descriptor.data(), &owner, &defaulted) ||
+        !::GetSecurityDescriptorOwner(replacement.data(), &staged_owner, &defaulted) ||
+        owner == nullptr || staged_owner == nullptr || ::EqualSid(owner, staged_owner) == 0 ||
         !::GetSecurityDescriptorControl(descriptor.data(), &control, &revision)) {
-        throw IoError("core::replace_file", dest.string() + ": cannot read its access rules",
+        throw IoError("core::replace_file",
+                      dest.string() + ": cannot preserve its owner and access rules",
                       "edit it by hand, or run as its owner");
     }
     const SECURITY_INFORMATION inheritance = (control & SE_DACL_PROTECTED) != 0
@@ -262,6 +307,31 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
 }
 
 } // namespace
+
+#if defined(_WIN32)
+bool owner_controls_recovery(void* handle, bool directory) {
+    BY_HANDLE_FILE_INFORMATION info{};
+    alignas(TOKEN_USER) UserSid user{};
+    if (::GetFileInformationByHandle(handle, &info) == 0 ||
+        ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0) != directory ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0 || !read_user_sid(user)) {
+        return false;
+    }
+    PSID owner = nullptr;
+    ACL* dacl = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    if (::GetSecurityInfo(handle, SE_FILE_OBJECT,
+                          OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner, nullptr,
+                          &dacl, nullptr, &descriptor) != ERROR_SUCCESS) {
+        return false;
+    }
+    const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
+    const bool safe =
+        owner != nullptr && ::EqualSid(owner, sid) != 0 && grants_only_owner_writes(dacl, owner);
+    ::LocalFree(descriptor);
+    return safe;
+}
+#endif
 
 PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
     std::error_code ec;

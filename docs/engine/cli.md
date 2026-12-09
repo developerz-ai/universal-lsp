@@ -115,6 +115,8 @@ pipes. The engine runs no git and no profiler ([ADR 0017](../architecture/decisi
 | `git blame --line-porcelain f \| ulsp ingest-blame f`                                                  | Who last changed each definition of `f` (lines placed by their current number, so renames are fine; other files' blame is kept), and when: `last changed 2026-12-01 by Ann (1a2b3c4)` in `symbol` answers.                                                |
 | `ulsp ingest-profile <folded>`                                                                         | A folded-stack profile (`a;b;c 42`): samples per definition. `symbol` answers show them; `map` (repo_map) without a focus ranks around the hottest definitions.                                                                                           |
 
+File exports require a new destination. Choose another path or remove the previous export first.
+
 SCIP exports embed the indexed source text for documents with occurrences so
 comparison can detect stale positions. Blame ingest requires a fresh index and
 porcelain line contents that match the indexed file.

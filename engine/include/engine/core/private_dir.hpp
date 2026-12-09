@@ -42,6 +42,12 @@ private:
 #endif
 };
 
+#if defined(_WIN32)
+/// Verifies the owner and effective grants on a pinned directory or file
+/// opened with READ_CONTROL and FILE_READ_ATTRIBUTES.
+bool owner_controls_recovery(void* handle, bool directory);
+#endif
+
 /// Renames `staged` over `dest`, which keeps its mode when it exists. A
 /// symlinked `dest` or extended POSIX ACL is refused. Throws IoError naming
 /// the file.

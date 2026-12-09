@@ -1,5 +1,6 @@
 #include "config_publication.hpp"
 
+#include "engine/core/handles.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/update/verify.hpp"
 
@@ -22,6 +23,21 @@ class ConfigLease {
 public:
     ConfigLease(const fs::path& lock, bool create) {
 #ifdef _WIN32
+        if (!create) {
+            const HANDLE folder =
+                ::CreateFileW(lock.parent_path().c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                              FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+            if (folder != INVALID_HANDLE_VALUE) {
+                parent_ = core::Handle<void, ::CloseHandle>(folder);
+            } else {
+                busy_ = ::GetLastError() == ERROR_SHARING_VIOLATION;
+            }
+            if (!parent_ || !core::owner_controls_recovery(parent_.get(), true)) {
+                trusted_ = false;
+                return;
+            }
+        }
         handle_ = CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                               create ? CREATE_NEW : OPEN_EXISTING,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
@@ -45,6 +61,10 @@ public:
     ConfigLease(const ConfigLease&) = delete;
     ConfigLease& operator=(const ConfigLease&) = delete;
 
+    bool trusted() const noexcept { return trusted_; }
+
+    bool busy() const noexcept { return busy_; }
+
     bool valid() const noexcept {
 #ifdef _WIN32
         return handle_ != INVALID_HANDLE_VALUE;
@@ -54,7 +74,10 @@ public:
     }
 
 private:
+    bool trusted_ = true;
+    bool busy_ = false;
 #ifdef _WIN32
+    core::Handle<void, ::CloseHandle> parent_;
     HANDLE handle_ = INVALID_HANDLE_VALUE;
 #else
     core::UniqueFd fd_;
@@ -80,6 +103,23 @@ bool private_storage(const fs::path& path) {
 #endif
 }
 
+bool owned_recovery_file(const fs::path& path) {
+#ifdef _WIN32
+    const auto raw = ::CreateFileW(path.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
+                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (raw == INVALID_HANDLE_VALUE) {
+        return false;
+    }
+    const core::Handle<void, ::CloseHandle> file(raw);
+    return core::owner_controls_recovery(file.get(), false);
+#else
+    struct stat info {};
+
+    return ::lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == ::geteuid();
+#endif
+}
+
 std::optional<std::string> read_regular(const fs::path& path) {
     std::error_code error;
     if (!fs::is_regular_file(fs::symlink_status(path, error)) || error) {
@@ -91,9 +131,10 @@ std::optional<std::string> read_regular(const fs::path& path) {
 
 } // namespace
 
-ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::string_view> bytes)
+ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::string_view> bytes,
+                                     fs::path retention)
     : file_(file), staging_(file.parent_path(), ".ulsp-edit-"),
-      backup_(staging_.path() / "previous") {
+      backup_(staging_.path() / "previous"), retention_(std::move(retention)) {
     if (bytes) {
         replacement_ = staging_.path() / "replacement";
         std::ofstream out(replacement_, std::ios::binary | std::ios::trunc);
@@ -112,14 +153,21 @@ core::Result<std::monostate> ConfigPublication::capture(std::string_view expecte
     if (!lease_->valid()) {
         return core::fail(failed(file_, "could not lock its recovery directory"));
     }
-    // Keep the destination identifiable even if the process stops while its
-    // name is vacant. Only the captured file is needed for recovery.
+    // Write both the destination and expected bytes before moving its name.
     {
         std::ofstream original_name(staging_.path() / "destination", std::ios::binary);
         original_name << file_.filename().string() << '\n';
         original_name.close();
         if (!original_name) {
             return core::fail(failed(file_, "could not record its recovery destination"));
+        }
+    }
+    {
+        std::ofstream digest(staging_.path() / "expected.sha256", std::ios::binary);
+        digest << update::sha256_hex(expected);
+        digest.close();
+        if (!digest) {
+            return core::fail(failed(file_, "could not record its recovery digest"));
         }
     }
     std::error_code error;
@@ -158,9 +206,38 @@ core::Result<std::monostate> ConfigPublication::finish() {
             return core::fail(
                 failed(file_, "could not finish recovery journal " + staging_.path().string()));
         }
+        retain_capture();
     }
-    staging_.keep_contents(false);
     return std::monostate{};
+}
+
+void ConfigPublication::retain_capture() {
+    // A save through a previously opened descriptor can still reach the
+    // captured inode. Keep it linked after publication and report its path.
+    std::error_code error;
+    fs::remove(staging_.path() / "expected.sha256", error);
+    if (!replacement_.empty()) {
+        fs::remove(replacement_, error); // no-clobber hard-link fallback
+    }
+    if (retention_.empty()) {
+        return;
+    }
+    fs::create_directories(retention_, error);
+    if (error) {
+        return;
+    }
+    try {
+        core::PrivateDir saved(retention_, "config-");
+        auto retained = saved.path() / file_.filename();
+        fs::rename(backup_, retained, error);
+        if (!error) {
+            saved.keep_contents(true);
+            backup_ = std::move(retained);
+            staging_.keep_contents(false);
+        }
+    } catch (const core::IoError&) {
+        // Keep the original capture on its filesystem when relocation fails.
+    }
 }
 
 core::Result<std::monostate> ConfigPublication::rollback(core::IoError failure) {
@@ -192,22 +269,41 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
     for (fs::directory_iterator entry(file.parent_path(), error), end; !error && entry != end;
          entry.increment(error)) {
         const auto& path = entry->path();
-        if (!path.filename().native().starts_with(prefix) || !private_storage(path) ||
-            read_regular(path / "destination") != marker) {
+        if (!path.filename().native().starts_with(prefix) || !private_storage(path)) {
             continue;
         }
         auto candidate = std::make_unique<ConfigLease>(path / "lease", false);
+        if (candidate->busy()) {
+            return core::fail(
+                failed(file, "another operation holds recovery directory " + path.string()));
+        }
+        if (!candidate->trusted() || read_regular(path / "destination") != marker) {
+            continue;
+        }
         if (!candidate->valid()) {
             return core::fail(
                 failed(file, "another operation holds recovery directory " + path.string()));
         }
         const auto previous = path / "previous";
-        const auto contents = read_regular(previous);
-        if (!contents) {
+        std::error_code previous_error;
+        const auto previous_status = fs::symlink_status(previous, previous_error);
+        if (previous_error == std::errc::no_such_file_or_directory ||
+            !fs::exists(previous_status)) {
             continue;
         }
-        if (!backup.empty() ||
-            (update::sha256_hex(*contents) != installed_sha256 && contents != original_bytes)) {
+        if (previous_error || !owned_recovery_file(previous)) {
+            return core::fail(
+                failed(file, "cannot verify ownership and access of " + previous.string()));
+        }
+        const auto contents = read_regular(previous);
+        if (!contents) {
+            return core::fail(failed(file, "cannot read the retained file " + previous.string()));
+        }
+        const auto expected = read_regular(path / "expected.sha256");
+        const auto digest = update::sha256_hex(*contents);
+        const bool matches = expected ? digest == *expected
+                                      : digest == installed_sha256 || contents == original_bytes;
+        if (!backup.empty() || !matches) {
             return core::fail(
                 failed(file, "review its captured configuration at " + previous.string()));
         }
@@ -228,6 +324,7 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
     }
     const auto dir = backup.parent_path();
     fs::remove(dir / "destination", error);
+    fs::remove(dir / "expected.sha256", error);
     fs::remove(backup, error); // The hard-link publication fallback leaves this name.
     fs::remove(dir / "replacement", error);
     lease.reset();

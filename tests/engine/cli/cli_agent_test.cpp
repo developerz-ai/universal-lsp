@@ -207,9 +207,9 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(entries, 6) << "four exports, two sentinels: no staging left behind";
 
 #ifndef _WIN32
-    // Re-exporting over a private file keeps it private.
+    // A requested re-export leaves the existing private file in place.
     fs::permissions(out / "jsonl.out", fs::perms::owner_read | fs::perms::owner_write);
-    ASSERT_EQ(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::ok);
+    EXPECT_NE(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::ok);
     EXPECT_EQ(fs::status(out / "jsonl.out").permissions() & fs::perms::all,
               fs::perms::owner_read | fs::perms::owner_write);
 #endif
@@ -227,8 +227,16 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
 }
 
+TEST_F(CliAgent, ExportKeepsAnExistingDestination) {
+    const auto dest = scratch_.path() / "graph.jsonl";
+    spit(dest, "original");
+    const auto result = run({"export", "--jsonl", dest.string()});
+    EXPECT_NE(result.exit, Exit::ok);
+    EXPECT_EQ(slurp(dest), "original");
+}
+
 #if defined(_WIN32)
-TEST_F(CliAgent, ExportPreservesTheExistingWindowsDacl) {
+TEST_F(CliAgent, ExportDoesNotReplaceTheExistingWindowsDacl) {
     const auto dest = scratch_.path() / "graph.jsonl";
     spit(dest, "original");
     constexpr SECURITY_INFORMATION dacl = DACL_SECURITY_INFORMATION;
@@ -258,9 +266,9 @@ TEST_F(CliAgent, ExportPreservesTheExistingWindowsDacl) {
     const auto original = read_acl();
     ASSERT_FALSE(original.empty());
     const auto result = run({"export", "--jsonl", dest.string()});
-    ASSERT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.exit, Exit::ok);
     EXPECT_EQ(read_acl(), original);
-    EXPECT_NE(slurp(dest), "original");
+    EXPECT_EQ(slurp(dest), "original");
 }
 #else
 TEST_F(CliAgent, ExportLeavesAnExistingPipeInPlace) {
@@ -335,7 +343,7 @@ TEST_F(CliAgent, ExportRefusesToReplaceAnAccessControlledFile) {
     ASSERT_EQ(::setxattr(dest.c_str(), "system.posix_acl_access", acl, sizeof(acl), 0), 0);
     const auto result = run({"export", "--jsonl", dest.string()});
     EXPECT_NE(result.exit, Exit::ok);
-    EXPECT_NE(result.err.find("access control list"), std::string::npos) << result.err;
+    EXPECT_NE(result.err.find("already exists"), std::string::npos) << result.err;
     EXPECT_EQ(slurp(dest), "original");
     EXPECT_EQ(::getxattr(dest.c_str(), "system.posix_acl_access", nullptr, 0), sizeof(acl));
 }

@@ -23,7 +23,8 @@ core::Result<std::monostate> recover_config(const std::filesystem::path& file,
 /// name, so a save by the editor during that interval always wins the name.
 class ConfigPublication {
 public:
-    ConfigPublication(const std::filesystem::path& file, std::optional<std::string_view> bytes);
+    ConfigPublication(const std::filesystem::path& file, std::optional<std::string_view> bytes,
+                      std::filesystem::path retention = {});
     ~ConfigPublication();
 
     core::Result<std::monostate> capture(std::string_view expected);
@@ -38,7 +39,10 @@ private:
     core::PrivateDir staging_;
     std::filesystem::path backup_;
     std::filesystem::path replacement_;
+    std::filesystem::path retention_;
     bool captured_ = false;
+
+    void retain_capture();
     std::unique_ptr<ConfigLease> lease_;
 };
 

@@ -113,7 +113,7 @@ Answer verb_export(Session& s) {
                                 "check the disk has space");
         }
     }
-    core::replace_file(staged, path); // keeps an existing file's mode
+    core::publish_new(staged, path);
     a.summary = scip ? "scip: " + std::to_string(counts.nodes) + " documents, " +
                            std::to_string(counts.edges) + " occurrences"
                      : format + ": " + std::to_string(counts.nodes) + " nodes, " +

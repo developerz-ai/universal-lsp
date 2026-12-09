@@ -94,15 +94,22 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
 /// Apply a config change to the captured contents, preserving a competing save.
 core::Result<std::monostate> write_config(const fs::path& path,
                                           std::optional<std::string_view> bytes,
-                                          const std::optional<std::string>& expected) {
+                                          const std::optional<std::string>& expected,
+                                          const fs::path& recovery = {},
+                                          std::string* report = nullptr) {
     try {
-        ConfigPublication publication(path, bytes);
+        ConfigPublication publication(path, bytes, recovery);
         if (expected) {
             if (auto captured = publication.capture(*expected); !captured) {
                 return captured;
             }
         }
-        return publication.finish();
+        const auto done = publication.finish();
+        if (done && report != nullptr && expected) {
+            *report += "kept the previous " + path.string() + " at " +
+                       publication.backup().string() + "\n";
+        }
+        return done;
     } catch (const core::IoError& e) {
         return core::fail(e);
     }
@@ -343,7 +350,9 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
                                                 error.message() + ")",
                                             retry));
         }
-        if (auto ok = write_config(entries[i].file, results[i], originals[i]); !ok) {
+        if (auto ok = write_config(entries[i].file, results[i], originals[i],
+                                   records.parent_path() / "recoveries", &done);
+            !ok) {
             return core::fail(core::IoError("install", ok.error().problem(), retry));
         }
         entries[i].applied = true;
@@ -445,7 +454,9 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
             continue;
         }
         const auto bytes = target ? std::optional<std::string_view>(*target) : std::nullopt;
-        if (auto ok = write_config(entry.file, bytes, current); !ok) {
+        if (auto ok = write_config(entry.file, bytes, current, records.parent_path() / "recoveries",
+                                   &done);
+            !ok) {
             return core::fail(ok.error());
         }
         if (!target) {

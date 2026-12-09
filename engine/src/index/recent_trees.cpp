@@ -10,23 +10,6 @@ namespace ulsp::indexer {
 namespace {
 
 using analysis::parse::InteractiveTree;
-using analysis::parse::TextEdit;
-
-/// The one edit that turns `old_text` into `next`: what lies between their
-/// common prefix and their common suffix (the suffix never overlaps the prefix).
-TextEdit diff(std::string_view old_text, std::string_view next) {
-    const auto [o, n] = std::ranges::mismatch(old_text, next);
-    const auto prefix = static_cast<std::size_t>(o - old_text.begin());
-    const std::size_t room = std::min(old_text.size(), next.size()) - prefix;
-    std::size_t suffix = 0;
-    while (suffix < room &&
-           old_text[old_text.size() - 1 - suffix] == next[next.size() - 1 - suffix]) {
-        ++suffix;
-    }
-    return {static_cast<std::uint32_t>(prefix),
-            static_cast<std::uint32_t>(old_text.size() - suffix),
-            next.substr(prefix, next.size() - suffix - prefix)};
-}
 
 core::Cancelled cancelled() {
     return {"indexer::RecentTrees", "stop requested during the parse",
@@ -34,6 +17,32 @@ core::Cancelled cancelled() {
 }
 
 } // namespace
+
+analysis::parse::TextEdit edit_between(std::string_view old_text, std::string_view next) {
+    const auto inside = [](std::string_view text, std::size_t at) {
+        return at < text.size() && (static_cast<unsigned char>(text[at]) & 0xC0U) == 0x80U;
+    };
+    const auto [o, n] = std::ranges::mismatch(old_text, next);
+    auto prefix = static_cast<std::size_t>(o - old_text.begin());
+    // Both ends on character boundaries in both texts (é -> ê shares its lead
+    // byte): an internal offset never lands inside a character.
+    while (prefix > 0 && (inside(old_text, prefix) || inside(next, prefix))) {
+        --prefix;
+    }
+    const std::size_t room = std::min(old_text.size(), next.size()) - prefix;
+    std::size_t suffix = 0;
+    while (suffix < room &&
+           old_text[old_text.size() - 1 - suffix] == next[next.size() - 1 - suffix]) {
+        ++suffix;
+    }
+    while (suffix > 0 &&
+           (inside(old_text, old_text.size() - suffix) || inside(next, next.size() - suffix))) {
+        --suffix;
+    }
+    return {static_cast<std::uint32_t>(prefix),
+            static_cast<std::uint32_t>(old_text.size() - suffix),
+            next.substr(prefix, next.size() - suffix - prefix)};
+}
 
 RecentTrees::RecentTrees(std::size_t capacity, std::size_t max_bytes)
     : capacity_(capacity), max_bytes_(max_bytes) {
@@ -65,7 +74,7 @@ RecentTrees::Extraction RecentTrees::extract(const std::string& path,
     }
     bool incremental = false;
     if (held) {
-        auto reparsed = held->tree.apply(diff(held->tree.text(), bytes), context.stop);
+        auto reparsed = held->tree.apply(edit_between(held->tree.text(), bytes), context.stop);
         if (!reparsed) {
             return {core::fail(cancelled()), false};
         }

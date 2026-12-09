@@ -24,6 +24,7 @@ on:
       - scripts/perf/**
       - bench/baselines/micro.json
       - CMakePresets.json
+      - CMakeLists.txt
       - cmake/**
       - third_party/**
       - .github/workflows/micro.yml

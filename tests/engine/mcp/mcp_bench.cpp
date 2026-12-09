@@ -86,7 +86,7 @@ int main(int argc, char** argv) {
 
     // Symbols that have dependents, spread evenly over the table.
     std::vector<ulsp::indexer::Row> rows;
-    for (ulsp::indexer::Row r = 0; r < snap->symbol_count(); ++r) {
+    for (ulsp::indexer::Row r = 0; r < snap->symbols().size(); ++r) {
         if (!snap->symbols().live(r)) {
             continue; // tombstoned by an edit since the last compaction
         }

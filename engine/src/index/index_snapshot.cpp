@@ -27,6 +27,32 @@ std::unique_ptr<analysis::search::SymbolSearch> saved_search(const ReadModel& m)
     }
 }
 
+/// The index in `slot` when it covers all but at most `max_name_delta` of
+/// `rows`; else one `build(rows)` makes, installed for the next caller. The
+/// build runs outside `mutex`: `IndexSnapshot::make` takes that mutex to
+/// share the index with the next version, and a commit must never wait for a
+/// lookup's scan. Two lookups racing may both build; the second install is a
+/// harmless overwrite with an equal index.
+template <class Index, class Build>
+std::shared_ptr<const Index> shared_index(std::mutex& mutex, std::shared_ptr<const Index>& slot,
+                                          analysis::index::Row rows, Build&& build) {
+    const auto fresh = [rows](const std::shared_ptr<const Index>& index) {
+        return index != nullptr && index->upto <= rows && rows - index->upto <= max_name_delta;
+    };
+    {
+        const std::scoped_lock lock(mutex);
+        if (fresh(slot)) {
+            return slot;
+        }
+    }
+    std::shared_ptr<const Index> built = build(rows);
+    const std::scoped_lock lock(mutex);
+    if (!fresh(slot)) {
+        slot = built;
+    }
+    return slot;
+}
+
 } // namespace
 
 std::shared_ptr<const IndexSnapshot> IndexSnapshot::make(std::shared_ptr<const ReadModel> model,
@@ -80,40 +106,36 @@ const analysis::search::SymbolSearch& IndexSnapshot::search() const {
 std::shared_ptr<const IndexSnapshot::NameIndex> IndexSnapshot::names() const {
     const Body& b = *body_;
     const auto& table = b.model->table;
-    const auto rows = static_cast<analysis::index::Row>(table.size());
-    const std::scoped_lock lock(b.names_mutex);
-    if (b.names == nullptr || b.names->upto > rows || rows - b.names->upto > max_name_delta) {
-        auto names = std::make_shared<NameIndex>();
-        for (analysis::index::Row r = 0; r < rows; ++r) {
-            if (table.live(r)) {
-                names->index.add(r, table.name(r));
-            }
-        }
-        names->index.finish();
-        names->upto = rows;
-        b.names = std::move(names);
-    }
-    return b.names;
+    return shared_index(b.names_mutex, b.names, static_cast<analysis::index::Row>(table.size()),
+                        [&](analysis::index::Row rows) {
+                            auto names = std::make_shared<NameIndex>();
+                            for (analysis::index::Row r = 0; r < rows; ++r) {
+                                if (table.live(r)) {
+                                    names->index.add(r, table.name(r));
+                                }
+                            }
+                            names->index.finish();
+                            names->upto = rows;
+                            return names;
+                        });
 }
 
 std::shared_ptr<const IndexSnapshot::HandleIndex> IndexSnapshot::handles() const {
     const Body& b = *body_;
     const auto& table = b.model->table;
-    const auto rows = static_cast<analysis::index::Row>(table.size());
-    const std::scoped_lock lock(b.handles_mutex);
-    if (b.handles == nullptr || b.handles->upto > rows || rows - b.handles->upto > max_name_delta) {
-        auto handles = std::make_shared<HandleIndex>();
-        handles->entries.reserve(table.live_count());
-        for (analysis::index::Row r = 0; r < rows; ++r) {
-            if (table.live(r)) {
-                handles->entries.emplace_back(table.key(r).hash().high, r);
-            }
-        }
-        std::ranges::sort(handles->entries);
-        handles->upto = rows;
-        b.handles = std::move(handles);
-    }
-    return b.handles;
+    return shared_index(b.handles_mutex, b.handles, static_cast<analysis::index::Row>(table.size()),
+                        [&](analysis::index::Row rows) {
+                            auto handles = std::make_shared<HandleIndex>();
+                            handles->entries.reserve(table.live_count());
+                            for (analysis::index::Row r = 0; r < rows; ++r) {
+                                if (table.live(r)) {
+                                    handles->entries.emplace_back(table.key(r).hash().high, r);
+                                }
+                            }
+                            std::ranges::sort(handles->entries);
+                            handles->upto = rows;
+                            return handles;
+                        });
 }
 
 std::vector<analysis::index::Row> IndexSnapshot::with_handle(std::string_view hex) const {

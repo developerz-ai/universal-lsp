@@ -299,39 +299,47 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     for (int i = 0; i < 300; ++i) {
         quiet.push_back(query(i));
     }
-    // Every file of `a` rewritten, five rounds; the last round names a marker.
-    std::atomic<bool> written{false};
+    // Every file of `a` rewritten, round after round, until enough of b's
+    // queries overlapped a's integration work.
+    std::atomic<bool> stop{false};
     auto storm = std::async(std::launch::async, [&] {
-        for (int round = 0; round < 5; ++round) {
+        for (int round = 0; !stop.load(); ++round) {
             for (int i = 0; i < 400; ++i) {
-                const auto file = repo("a") / ("src/d" + std::to_string(i / 10)) /
-                                  ("alpha_" + std::to_string(i) + ".ts");
-                const std::string marker =
-                    round == 4 && i == 399 ? "export function stormMarker() {}\n" : "";
-                test::write_file(file, "export function alphaFn" + std::to_string(i) +
-                                           "(): number { return " + std::to_string(round) +
-                                           "; }\n" + marker);
+                test::write_file(repo("a") / ("src/d" + std::to_string(i / 10)) /
+                                     ("alpha_" + std::to_string(i) + ".ts"),
+                                 "export function alphaFn" + std::to_string(i) +
+                                     "(): number { return " + std::to_string(round) + "; }\n");
             }
         }
-        written.store(true);
     });
-    const auto caught_up = [&] {
-        const auto snap = a.host().latest();
-        return written.load() && snap && finds(*snap, "stormMarker");
-    };
+    // A sample counts only if `a` was integrating while it ran: files pending
+    // when it started, or a new version of `a` published before it ended.
+    // Pooling the samples taken between bursts would let a slow overlap hide
+    // under the p99 of fast ones.
+    const auto a_status = [&] { return a.host().latest()->status(); };
     std::vector<std::chrono::nanoseconds> stormy;
-    for (int i = 0; stormy.size() < 300 || !caught_up(); ++i) {
-        stormy.push_back(query(i));
-        ASSERT_LT(stormy.size(), 2'000'000U) << "the storm was never integrated";
+    std::size_t taken = 0;
+    for (int i = 0; stormy.size() < 300; ++i) {
+        const auto before = a_status();
+        const auto took = query(i);
+        if (!before.pending.empty() || a_status().epoch != before.epoch) {
+            stormy.push_back(took);
+        }
+        ASSERT_LT(++taken, 2'000'000U) << "a's integration never overlapped b's queries";
     }
+    stop.store(true);
     storm.get();
+    // The storm went through the watcher and the host's own background work.
+    test::write_file(repo("a") / "src/d0/alpha_0.ts", "export function stormMarker() {}\n");
+    EXPECT_TRUE(test::wait_until([&] { return finds(*a.host().latest(), "stormMarker"); },
+                                 std::chrono::seconds{60}));
     RecordProperty("quiet_p99_us", std::to_string(p99(quiet).count() / 1000));
     RecordProperty("storm_p99_us", std::to_string(p99(stormy).count() / 1000));
-    RecordProperty("storm_samples", std::to_string(stormy.size()));
+    RecordProperty("samples_taken", std::to_string(taken));
     if (timing_meaningful()) {
         EXPECT_LE(p99(stormy).count(), p99(quiet).count() * 110 / 100)
-            << "quiet " << p99(quiet).count() << "ns, during the storm " << p99(stormy).count()
-            << "ns";
+            << "quiet " << p99(quiet).count() << "ns, overlapping a's integration "
+            << p99(stormy).count() << "ns";
     }
 }
 

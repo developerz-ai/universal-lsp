@@ -239,6 +239,12 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
         EXPECT_EQ(back->key, ex.key);
         EXPECT_EQ(back->summary(), ex.summary());
         EXPECT_EQ(back->decoded(), !lazy) << "the summary is read without decoding";
+        // Re-encoded, an entry is byte-identical; a lazy one copies its bytes
+        // and stays undecoded.
+        cache::ByteWriter again;
+        cache::encode_extracted(again, *back);
+        EXPECT_EQ(again.take(), *bytes);
+        EXPECT_EQ(back->decoded(), !lazy);
         EXPECT_EQ(back->digests(), ex.digests());
         EXPECT_TRUE(back->decoded());
         const auto& f = back->facts();
@@ -254,10 +260,6 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
             EXPECT_EQ(f.str(f.defs.qualified_name[i]), want.str(want.defs.qualified_name[i]));
             EXPECT_EQ(f.defs.range[i].bytes, want.defs.range[i].bytes);
         }
-        // Re-encoded, an entry is byte-identical (a lazy one copies its bytes).
-        cache::ByteWriter again;
-        cache::encode_extracted(again, *back);
-        EXPECT_EQ(again.take(), *bytes);
     }
     // Every truncation is rejected, never a short read.
     for (std::size_t cut = 0; cut < bytes->size(); cut += 7) {

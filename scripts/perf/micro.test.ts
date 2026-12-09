@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 
-import { UNKNOWN_BASE } from '../lib/git.ts';
+import { REPO_ROOT, UNKNOWN_BASE } from '../lib/git.ts';
 import { PerfGateError } from './gate.ts';
 import {
   affectedKernels,
   benchLine,
   callgrindTotal,
+  GLOBAL_SOURCES,
   KERNEL_SOURCES,
   type Measured,
   microFailed,
@@ -31,6 +32,17 @@ describe('micro gate: which kernels a change reaches', () => {
     for (const f of ['tests/engine/perf/micro_kernels.cpp', 'CMakePresets.json', UNKNOWN_BASE]) {
       expect(affectedKernels([f], kernels)).toEqual(kernels);
     }
+  });
+
+  it('micro.yml starts on every path a kernel depends on, or the gate never runs for it', async () => {
+    const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/micro.yml`).text();
+    const block = yml.slice(yml.indexOf('pull_request:'), yml.indexOf('schedule:'));
+    const filters = [...block.matchAll(/^ {6}- (\S+)$/gm)].map((m) => m[1] ?? '');
+    expect(filters.length).toBeGreaterThan(0);
+    const covered = (source: string) =>
+      filters.some((f) => (f.endsWith('/**') ? source.startsWith(f.slice(0, -2)) : f === source));
+    const sources = [...GLOBAL_SOURCES, ...Object.values(KERNEL_SOURCES).flat()];
+    expect(sources.filter((s) => !covered(s))).toEqual([]);
   });
 
   it('refuses a kernel nobody mapped to its sources', () => {
@@ -100,6 +112,21 @@ describe('micro gate: verdicts', () => {
     expect(() => verdicts({ ...measured, toolchain: 'clang 20' }, baseline)).toThrow(
       'compare only within one toolchain',
     );
+  });
+
+  it('fails a measured count the baseline does not pin', () => {
+    const { 'position.allocs': _dropped, ...rest } = baseline.metrics;
+    const rows = verdicts(measured, { ...baseline, metrics: rest });
+    expect(rows.find((r) => r.metric === 'position.allocs')?.verdict).toBe('missing');
+    expect(microFailed(rows)).toBe(true);
+  });
+
+  it('records a scoped run over the previous pins, never across toolchains', () => {
+    const merged = record(measured, 'box', baseline);
+    expect(Object.keys(merged.metrics)).toContain('interner.instructions');
+    expect(merged.metrics['position.instructions']?.value).toBe(1000);
+    const other = record({ ...measured, toolchain: 'clang 20' }, 'box', baseline);
+    expect(Object.keys(other.metrics)).not.toContain('interner.instructions');
   });
 
   it('records instructions at ±3% and allocations at ±2%', () => {

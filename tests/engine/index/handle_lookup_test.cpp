@@ -98,7 +98,8 @@ TEST_F(HandleLookupTest, AfterAnEditNewHandlesAreFoundAndRemovedOnesAreNot) {
     const auto fresh = indexer::resolve_symbol(*after, "freshOne");
     ASSERT_EQ(fresh.size(), 1U);
     EXPECT_EQ(indexer::resolve_symbol(*after, indexer::symbol_handle(*after, fresh[0])), fresh);
-    EXPECT_EQ(sorted(indexer::resolve_symbol(*after, old_log)), scan(*after, old_log));
+    EXPECT_TRUE(indexer::resolve_symbol(*after, old_log).empty())
+        << "the renamed definition's handle names nothing after the edit";
 }
 
 } // namespace

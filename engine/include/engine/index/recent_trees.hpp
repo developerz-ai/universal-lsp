@@ -31,6 +31,11 @@
 
 namespace ulsp::indexer {
 
+/// The one edit that turns `old_text` into `next`: what lies between their
+/// common prefix and common suffix (never overlapping), both ends on UTF-8
+/// character boundaries of both texts.
+analysis::parse::TextEdit edit_between(std::string_view old_text, std::string_view next);
+
 class RecentTrees {
 public:
     static constexpr std::size_t default_capacity = 8;

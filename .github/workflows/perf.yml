@@ -89,8 +89,10 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           mkdir -p tmp/history
-          gh run list -R "$REPO" --workflow perf.yml --branch main --status success --limit 14 \
-            --json databaseId,createdAt,headSha -q '.[] | "\(.databaseId) \(.createdAt)_\(.headSha[0:9])"' |
+          # Pushes and the nightly only: a fork PR whose branch is named main matches --branch.
+          gh run list -R "$REPO" --workflow perf.yml --branch main --status success --limit 40 \
+            --json databaseId,createdAt,headSha,event \
+            -q '[.[] | select(.event != "pull_request")][:14][] | "\(.databaseId) \(.createdAt)_\(.headSha[0:9])"' |
             while read -r id run; do
               gh run download "$id" -R "$REPO" -n "perf-$CORPUS" -D "tmp/history/$run" ||
                 echo "::notice::run $id has no perf-$CORPUS artifact (expired or failed before upload)"

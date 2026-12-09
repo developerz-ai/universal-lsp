@@ -66,6 +66,44 @@ TEST(EngineRecentTrees, AnEditedFileReparsesIncrementallyAndEqualsAFreshExtracti
     EXPECT_EQ(encoded(third.facts.value()), fresh(py, kV1));
 }
 
+std::string apply(std::string text, const analysis::parse::TextEdit& e) {
+    return text.replace(e.begin, e.end - e.begin, e.replacement);
+}
+
+TEST(EngineRecentTrees, TheRecoveredEditIsMinimalAndOnCharacterBoundaries) {
+    const auto check = [](std::string_view before, std::string_view after, std::uint32_t begin,
+                          std::uint32_t end, std::string_view replacement) {
+        SCOPED_TRACE(std::string(before) + " -> " + std::string(after));
+        const auto e = indexer::edit_between(before, after);
+        EXPECT_EQ(e.begin, begin);
+        EXPECT_EQ(e.end, end);
+        EXPECT_EQ(e.replacement, replacement);
+        EXPECT_EQ(apply(std::string(before), e), after);
+    };
+    check("abc", "abc", 3, 3, "");
+    check("abc", "abXc", 2, 2, "X"); // insertion
+    check("abXc", "abc", 2, 3, "");  // deletion
+    check("aaa", "aaaa", 3, 3, "a"); // the suffix never overlaps the prefix
+    check("", "x", 0, 0, "x");
+    // é (c3 a9) -> ê (c3 aa): the lead byte is shared, the edit takes it.
+    check("caf\xc3\xa9!", "caf\xc3\xaa!", 3, 5, "\xc3\xaa");
+    // 😀 (f0 9f 98 80) -> 😁 (f0 9f 98 81): the last byte differs.
+    check("x\xf0\x9f\x98\x80y", "x\xf0\x9f\x98\x81y", 1, 5, "\xf0\x9f\x98\x81");
+    // A shared trailing continuation byte stays inside the edit: \xa9 ends é and ©.
+    check("\xc3\xa9", "\xc2\xa9", 0, 2, "\xc2\xa9");
+}
+
+TEST(EngineRecentTrees, AMultibyteSaveReparsesIncrementallyAndEqualsAFreshExtraction) {
+    const auto& py = language("python");
+    indexer::RecentTrees trees;
+    const std::string v1 = "def caf\xc3\xa9():\n    return '\xc3\xa9t\xc3\xa9'\n";
+    const std::string v2 = "def caf\xc3\xa9():\n    return '\xc3\xaat\xc3\xa9 \xf0\x9f\x98\x80'\n";
+    (void)trees.extract("u.py", py, v1, context());
+    const auto second = trees.extract("u.py", py, v2, context());
+    EXPECT_TRUE(second.incremental);
+    EXPECT_EQ(encoded(second.facts.value()), fresh(py, v2));
+}
+
 TEST(EngineRecentTrees, TheLeastRecentlyExtractedTreeIsDroppedPastCapacity) {
     const auto& py = language("python");
     indexer::RecentTrees trees(2);

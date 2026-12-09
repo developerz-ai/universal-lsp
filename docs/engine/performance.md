@@ -71,7 +71,7 @@ What runs today:
   from the history's median, and `<corpus>-trend.json` in the artifact. It never fails;
   the gate does.
 - **Which target each metric reports** (`bench/index_bench.ts`): full index —
-  `cold_init_ms_per_mloc`; warm restart → first answer — `warm_search_ms`, `warm_open_ms`;
+  `cold_init_ms_per_mloc`; warm restart → first answer — `warm_search_ms` (a whole CLI answer; `warm_open_ms` is the in-process open alone, before any query, so a bound on part of it);
   no-op sync — `noop_sync_ms`; single save — `settle_p50_ms` / `settle_p99_ms`; `explore`,
   `relations` / `impact` depth 5 — `explore_p99_ms`, `relations_p99_ms`, `impact_p99_ms`
   (`engine_mcp_bench`, through the tool handlers); symbol search at 1M —
@@ -296,7 +296,7 @@ rows: this box (16 cores, shared, load average 30–150 during the runs: times a
 | single save → settled p50              | 25.75 ms           | **13.1**   | 8.36 ms             | **4.09**       | —                    | 9.6–16 ms               | ≤ 20 ms        |
 | single save → settled p99              | —                  | 65.6 ms    | —                   | 42.9 ms        | —                    | 330–430 ms¹             | ≤ 100 ms       |
 | warm CLI `search` (first answer, wall) | 106.8 ms           | 90.8       | 28.5 ms             | 18.7           | 742 ms (0.54 s CPU)  | **128 ms** (0.20 s CPU) | ≤ 250 ms       |
-| warm in-process open (answers)         | —                  | 12.9 ms    | —                   | 0.9 ms         | 670 ms               | **80 ms**               | ≤ 250 ms       |
+| warm in-process open (before a query)  | —                  | 12.9 ms    | —                   | 0.9 ms         | 670 ms               | **80 ms**               | ≤ 250 ms       |
 | answers-only anon RSS                  | 37.0 MB            | **11.2**   | 4.0 MB              | 1.9            | 272 MB               | **60 MB**               |                |
 | `relations` depth 5 p99 (tool handler) | —                  | 3.9 ms     | —                   | 0.19 ms        | 1083 ms              | **0.44**                | ≤ 50 ms        |
 | `impact` depth 5 p99                   | —                  | 0.65 ms    | —                   | 0.32 ms        | 1790 ms              | **0.87**                | ≤ 50 ms        |

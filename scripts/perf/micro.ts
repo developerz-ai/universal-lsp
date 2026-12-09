@@ -52,8 +52,9 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
   ],
 };
 
-/** A change here can move every kernel's count. */
+/** A change here can move every kernel's count. micro.yml's path filter covers these (micro.test.ts). */
 export const GLOBAL_SOURCES = [
+  '.github/workflows/micro.yml',
   'tests/engine/perf/',
   'scripts/perf/micro.ts',
   'scripts/perf/gate.ts',
@@ -115,7 +116,10 @@ export interface Measured {
   metrics: Record<string, number>;
 }
 
-/** Rows for the measured kernels only. A moved count fails either way. */
+/**
+ * Rows for the measured kernels only. A moved count fails either way, and so
+ * does a measured count the baseline does not pin (a deleted pin is not a pass).
+ */
 export function verdicts(measured: Measured, baseline: Baseline & { toolchain?: string }): Row[] {
   if (baseline.toolchain !== measured.toolchain) {
     throw new PerfGateError(
@@ -131,23 +135,46 @@ export function verdicts(measured: Measured, baseline: Baseline & { toolchain?: 
       Object.entries(baseline.metrics).filter(([m]) => kernels.has(m.split('.')[0] ?? '')),
     ),
   };
-  return compare({ corpus: baseline.corpus, metrics: measured.metrics }, scoped);
+  const unpinned: Row[] = Object.keys(measured.metrics)
+    .filter((m) => !(m in baseline.metrics))
+    .map((metric) => ({
+      metric,
+      baseline: Number.NaN,
+      measured: measured.metrics[metric] ?? null,
+      delta: null,
+      tolerance: 0,
+      verdict: 'missing',
+      better: 'lower',
+    }));
+  return [...compare({ corpus: baseline.corpus, metrics: measured.metrics }, scoped), ...unpinned];
 }
 
 export const microFailed = (rows: Row[]) => rows.some((r) => r.verdict !== 'ok');
 
-/** A baseline pinning `measured`, for --record. */
-export function record(measured: Measured, box: string): Baseline & { toolchain: string } {
+/**
+ * A baseline pinning `measured`, for --record: the measured counts over
+ * `previous`'s pins, so a scoped run's block is still a whole baseline. A
+ * toolchain change keeps nothing: counts never mix compilers.
+ */
+export function record(
+  measured: Measured,
+  box: string,
+  previous?: Baseline & { toolchain?: string },
+): Baseline & { toolchain: string } {
+  const kept = previous?.toolchain === measured.toolchain ? previous.metrics : {};
   return {
     corpus: 'micro',
     box,
     toolchain: measured.toolchain,
-    metrics: Object.fromEntries(
-      Object.entries(measured.metrics).map(([name, value]) => {
-        const kind = name.split('.')[1] as keyof typeof TOLERANCE;
-        return [name, { value, tolerance: TOLERANCE[kind], better: 'lower' as const }];
-      }),
-    ),
+    metrics: {
+      ...kept,
+      ...Object.fromEntries(
+        Object.entries(measured.metrics).map(([name, value]) => {
+          const kind = name.split('.')[1] as keyof typeof TOLERANCE;
+          return [name, { value, tolerance: TOLERANCE[kind], better: 'lower' as const }];
+        }),
+      ),
+    },
   };
 }
 
@@ -210,12 +237,16 @@ async function main(argv: string[]): Promise<number> {
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  const pinned = JSON.stringify(record(measured, process.env.MICRO_BOX ?? 'local'), null, 2);
+  const baseline = parseBaseline(await Bun.file(baselineFile).json(), baselineFile);
+  const pinned = JSON.stringify(
+    record(measured, process.env.MICRO_BOX ?? 'local', baseline),
+    null,
+    2,
+  );
   if (argv.includes('--record')) {
     console.log(pinned);
     return 0;
   }
-  const baseline = parseBaseline(await Bun.file(baselineFile).json(), baselineFile);
   let rows: Row[];
   try {
     rows = verdicts(measured, baseline);

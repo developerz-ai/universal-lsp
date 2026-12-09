@@ -119,7 +119,9 @@ language (Rust macro token trees are not Rust items, so plugins/rust injects
 nothing). `facts` speaks the capture vocabulary in
 `analysis/include/analysis/extract/rules.hpp`; `@literal.<kind>` takes a
 `string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
-refused when the language is first used.
+refused when the language is first used. `@scope.file` marks a region whose
+definitions only their own file sees (a C++ anonymous namespace, a `static`
+function): no other file's lookup lands on them.
 
 ### `extraction`
 
@@ -215,6 +217,7 @@ receivers = {
   declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
   implicit_self = true,            -- a bare `m()` in a class may be `this.m()`
   directory_package = true,        -- a directory's files share one namespace (Go, JVM)
+  members_only = true,             -- `x.f()` is never a free function (C, C++)
 },
 ```
 

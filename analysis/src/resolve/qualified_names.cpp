@@ -38,7 +38,9 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
         const NameEntry e{.ref = {file, d},
                           .kind = record.surface().defs.kind[d],
                           .family = record.family,
-                          .global = !nested_in_body(record.surface(), d)};
+                          .global = !nested_in_body(record.surface(), d),
+                          .file_local = !record.header && record.surface().defs.visibility[d] ==
+                                                              extract::Visibility::file};
         names_[record.def_name[d]].push_back(e);
         qnames_[record.def_qname[d]].push_back(e);
     }

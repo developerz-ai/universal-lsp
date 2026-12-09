@@ -5,7 +5,8 @@
 //                              or `x` is what a function returns whose
 //                              declared type is T: `T.m`, provenance resolved;
 //   a lexical binding       -> `x = new Foo()`, `x: Foo`, `Foo x` (extract's
-//                              Bindings), provenance `heuristic`;
+//                              Bindings), provenance `heuristic`; bound to a
+//                              type no file defines: parked;
 //   an import binding       -> the module's export table;
 //   a qualified path        -> `Mod::m`, `M.add` in the qualified-name table;
 //   a type name             -> static access, `Foo.create()`.
@@ -120,9 +121,25 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     if (const auto qsid = ws_.strings.find(q)) {
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
-            if (e.family == o.family && accepts(context, e.kind)) {
-                found.push_back(e.ref);
+            if (e.family != o.family || (e.file_local && e.ref.file != owner.file) ||
+                !accepts(context, e.kind)) {
+                continue;
             }
+            if (o.members_only) {
+                const auto& facts = rec(e.ref.file).surface();
+                // In-class declarations belong to that class, even when a
+                // different class has the same qualified spelling.
+                if (in_class(facts, e.ref.def)) {
+                    if (SymRef{e.ref.file, facts.defs.parent[e.ref.def]} != owner) {
+                        continue;
+                    }
+                } else if (e.kind != DefKind::method ||
+                           (e.ref.file != owner.file &&
+                            o.surface().defs.visibility[owner.def] == extract::Visibility::file)) {
+                    continue;
+                }
+            }
+            found.push_back(e.ref);
         }
     }
     prefer_file(found, owner.file);
@@ -180,7 +197,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
             std::vector<SymRef> found;
             for (const auto& e : ws_.names.by_qname(*qsid)) {
                 ++ws_.candidates_examined;
-                if (e.family == self_.family && e.global && accepts(context, e.kind)) {
+                if (e.family == self_.family && e.global && reachable(e) &&
+                    accepts(context, e.kind)) {
                     found.push_back(e.ref);
                 }
             }
@@ -235,6 +253,19 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     return there.member_of_type(type, name, context, target.def);
 }
 
+Outcome Lookup::members(Outcome o) const {
+    if (!self_.members_only || !o.found()) {
+        return o;
+    }
+    // C, C++: a value's member (`x.f`, `x.y.f`) is never a namespace's free
+    // function, whatever the last name spells.
+    std::erase_if(o.targets, [&](SymRef r) {
+        const auto& f = rec(r.file).surface();
+        return f.defs.kind[r.def] == DefKind::function && !in_class(f, r.def);
+    });
+    return Outcome::of(std::move(o.targets), o.provenance);
+}
+
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
                        RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
     const auto name_sid = consult(name);
@@ -282,7 +313,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         // an import or self. Only its last name may still be a qualified
         // owner (`aws_ami.ubuntu`), looked up from the top level: the
         // enclosing scopes' `repo` is not the chain's.
-        if (auto o = qualified(receiver.substr(cut + 1), name, context, extract::kNone);
+        if (auto o = members(qualified(receiver.substr(cut + 1), name, context, extract::kNone));
             o.kind != Outcome::Kind::none) {
             return o;
         }
@@ -313,6 +344,20 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
             return global(name_sid, context, true); // typed, but no such member
         }
+        const auto defined = ws_.names.by_name(consult(type));
+        const auto a_type = [&](const NameEntry& e) {
+            return e.family == self_.family && reachable(e) && class_like(e.kind);
+        };
+        if (std::ranges::none_of(defined, a_type) &&
+            qualified(type, name, context, enclosing).kind == Outcome::Kind::none) {
+            // Bound to a type no file here defines as a type (a function
+            // `Map` is not one), nor as the owner of a qualified `T.m` (a Lua
+            // class table): `std::stop_token s`, `new Map()`. Its members are
+            // that type's, never a same-named function or method elsewhere.
+            Outcome o;
+            o.kind = Outcome::Kind::parked;
+            return o;
+        }
     }
     if (self_.language == "rust") {
         // `util::double()` after `mod util;`: the receiver is a child module
@@ -329,7 +374,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
         }
     }
-    if (auto o = qualified(receiver, name, context, enclosing); o.kind != Outcome::Kind::none) {
+    if (auto o = path ? qualified(receiver, name, context, enclosing)
+                      : members(qualified(receiver, name, context, enclosing));
+        o.kind != Outcome::Kind::none) {
         return o;
     }
     // A receiver naming a type, or spelled as a path (`T::m`, `mod::f`), says

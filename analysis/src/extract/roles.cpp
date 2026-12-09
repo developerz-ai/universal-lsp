@@ -38,6 +38,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::test;
         } else if (name == "test.suite") {
             r.kind = RoleKind::test_suite;
+        } else if (name == "scope.file") {
+            r.kind = RoleKind::file_scope;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

@@ -358,4 +358,50 @@ TEST(Resolve, CppQualifiedCallsAreLookedUpFromTheEnclosingNamespaces) {
     EXPECT_TRUE(has_edge(g, "b.cpp:ulsp::cli::run -calls[resolved]-> a.hpp:ulsp::cache::dir"));
 }
 
+TEST(Resolve, QualifiedCppCallsSeeInternalHelpersInUpperCaseHeaders) {
+    CodeGraph g;
+    test::load(g, {{"internal.HPP", "namespace detail { static int helper() { return 1; } }\n"},
+                   {"main.cpp", "#include \"internal.HPP\"\n"
+                                "int run() { return detail::helper(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> internal.HPP:detail::helper"))
+        << test::reference_edges(g);
+}
+
+// Internal linkage is part of a definition's surface: hiding one in an
+// anonymous namespace re-resolves its callers in other files.
+TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {
+    CodeGraph g;
+    test::load(g, {{"a.cpp", "namespace n {\nint f() { return 1; }\n}\n"},
+                   {"b.cpp", "int g() { return n::f(); }\n"}});
+    ASSERT_TRUE(has_edge(g, "b.cpp:g -calls[resolved]-> a.cpp:n::f"));
+    test::feed(g, "a.cpp", "namespace n {\nnamespace {\nint f() { return 1; }\n}\n}\n");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, "b.cpp:g -calls[resolved]-> a.cpp:n::f"));
+    expect_no_orphans(g);
+}
+
+TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
+    CodeGraph g;
+    test::load(g, {{"public.hpp", "namespace net { struct Box { int f() { return 1; } }; }\n"},
+                   {"local.cpp", "namespace net { namespace {\n"
+                                 "struct Base { int f() { return 2; } };\n"
+                                 "struct Box : Base {};\n"
+                                 "int run(Box& box) { return box.f(); }\n"
+                                 "} }\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "local.cpp:net::run -calls[heuristic]-> local.cpp:net::Base::f"))
+        << edges;
+    EXPECT_EQ(edges.find("public.hpp:net::Box::f"), std::string::npos) << edges;
+}
+
+TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace a { int f(); }\n"
+                                "namespace b { int f(); }\n"
+                                "using a::f;\nint run() { using b::f; return f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:a::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:a::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:b::f"));
+}
+
 } // namespace

@@ -72,6 +72,11 @@ struct FileRecord {
     bool implicit_self = false;
     /// The directory's files share one namespace (Go, JVM packages).
     bool directory_package = false;
+    /// A value's member (`x.f`, `x->f`) is never a free function (C, C++).
+    bool members_only = false;
+    /// A C/C++ header: no translation unit of its own, so its internal-linkage
+    /// definitions belong to whoever includes it (never file-local).
+    bool header = false;
     /// Shared with whoever extracted them (the engine's records): one copy.
     std::shared_ptr<const FactsSource> source;
 

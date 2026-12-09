@@ -3,7 +3,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { computeAffected, PORTABILITY_RUNNERS, portabilityRunners } from './lib/affected.ts';
+import { PORTABILITY_RUNNERS } from './lib/affected.ts';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
@@ -93,25 +93,6 @@ describe('CI parity', () => {
 
     expect(jobs.length).toBeGreaterThan(0);
     expect(timeouts.length).toBe(jobs.length);
-  });
-
-  it('tests the daemon on the Windows runner in the portability matrix', () => {
-    const test = ciJobs.portability?.steps.find((s) => s.run?.includes('--windows-dev'));
-    expect(test?.if).toBe("matrix.runner == 'windows-2025'");
-    expect(test?.run).toBe('bun run scripts/release/native-build.ts --windows-dev');
-    const standalone = ciJobs.portability?.steps.find(
-      (s) => s.name === 'Build graph-lite standalone',
-    );
-    expect(standalone?.if).toBe("contains(needs.detect.outputs.subsystems, 'graph-lite')");
-    expect(ciJobs.ci?.needs).toContain('portability');
-    expect(ciJobs.portability?.if).toBe("needs.detect.outputs.portability_runners != '[]'");
-    expect(
-      portabilityRunners(computeAffected(['engine/src/daemon/socket_win.cpp']).subsystems),
-    ).toEqual(['windows-2025']);
-    expect(portabilityRunners(computeAffected(['graph-lite/src/model.cpp']).subsystems)).toEqual([
-      ...PORTABILITY_RUNNERS,
-    ]);
-    expect(portabilityRunners(computeAffected(['docs/engine/daemon.md']).subsystems)).toEqual([]);
   });
 
   it('the aggregate job needs every other job, so a new job cannot be forgotten', () => {

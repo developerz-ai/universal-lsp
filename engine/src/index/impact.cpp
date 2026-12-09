@@ -101,6 +101,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         // changing the result: a single slot is enough to detect it.
         Impact probe;
         reverse_walk(g, seeds, depth, limit + 1, false, probe);
+        out.truncated = probe.truncated;
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
             proven[item.node] = true;
@@ -119,6 +120,9 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         // dependent within the depth: `limit` more from the wider walk is enough.
         Impact wide;
         reverse_walk(g, seeds, depth, limit + out.items.size(), false, wide);
+        // The wider walk supersedes the certain walk's truncation flag, but
+        // the merge can still omit additional results at the result limit.
+        out.truncated = wide.truncated;
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
             proven[item.node] = true;
@@ -134,10 +138,6 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
             item.heuristic = true;
             out.items.push_back(item);
         }
-        // The wider walk covers every certain dependent too, so its flag is
-        // the merged result's flag. Keeping the certain walk's flag here would
-        // report truncation after a complete wider walk.
-        out.truncated = wide.truncated;
         out.uncertain = 0;
     }
     std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;

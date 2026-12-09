@@ -207,6 +207,15 @@ void SymbolTable::restore(std::shared_ptr<core::StringStore> strings,
                                        "restore every column from the same table");
         }
     }
+    for (std::size_t row = 0; row < rows; ++row) {
+        const auto max_sid = std::max({name_sid[row], qname_sid[row], file[row], doc_sid[row]});
+        if (max_sid >= strings->size() || lang[row] >= languages.size()) {
+            throw core::InvariantError("index::SymbolTable::restore",
+                                       "row " + std::to_string(row) +
+                                           " names a string or language the table does not hold",
+                                       "restore every column from the same table");
+        }
+    }
     strings_ = std::move(strings);
     languages_ = std::move(languages);
     by_file_.clear();

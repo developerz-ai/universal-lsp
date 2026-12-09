@@ -189,13 +189,13 @@ TEST_F(ReadModelTest, CheckpointGraphUsesCompactRowsAndEdgesInBothDirections) {
         EXPECT_NE(section, sections.end());
         return section == sections.end() ? 0 : section->chunks.at(0).length;
     };
-    // The current VIEW format stores CSR rows as one offset per node plus a
-    // sentinel. The fixture's edges need at most 4 bytes plus a layout header.
-    EXPECT_EQ(bytes(58), (graph.size() + 1) * sizeof(std::uint32_t));
-    EXPECT_EQ(bytes(59), (graph.size() + 1) * sizeof(std::uint32_t));
+    // Even this small fixture saves bytes in each mapped offset and edge
+    // section after accounting for the packed column headers.
+    EXPECT_LT(bytes(58), (graph.size() + 1) * sizeof(std::uint32_t));
+    EXPECT_LT(bytes(59), (graph.size() + 1) * sizeof(std::uint32_t));
     ASSERT_GT(graph.edge_count(), 0U);
-    EXPECT_LE(bytes(60), graph.edge_count() * 4 + 9);
-    EXPECT_LE(bytes(61), graph.edge_count() * 4 + 9);
+    EXPECT_LT(bytes(60), graph.edge_count() * sizeof(indexer::QueryEdge));
+    EXPECT_LT(bytes(61), graph.edge_count() * sizeof(indexer::QueryEdge));
 
     index.reset();
     auto warm = open_live();

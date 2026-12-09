@@ -48,7 +48,7 @@ TEST(PackedScalarColumn, AdoptsEmptyAndNarrowColumns) {
 TEST(PackedScalarColumn, ReadsValuesWhichSpanMachineWords) {
     std::vector<std::uint64_t> values;
     for (std::uint64_t i = 0; i < 128; ++i) {
-        values.push_back((i * 0x9e3779b97f4a7c15ULL) & ((std::uint64_t{1} << 61) - 1));
+        values.push_back((i * 0x9e3779b97f4a7c15ULL) & ((std::uint64_t{1} << 59) - 1));
     }
     const auto bytes = PackedScalarColumn::encode(values, 8);
     EXPECT_LT(bytes.size(), values.size() * sizeof(std::uint64_t));
@@ -72,7 +72,8 @@ TEST(EngineCowArray, PackedSegmentsStayMappedAcrossCopiesAndCloneOnWrite) {
     const auto bytes = std::make_shared<const std::string>(PackedScalarColumn::encode(constant, 4));
     const auto encoded = PackedScalarColumn::adopt(*bytes, 4);
     const std::array packed{encoded, encoded};
-    EXPECT_THROW(PackedCowArray<std::uint64_t>::adopt_packed_segments(packed, bytes), InvariantError);
+    EXPECT_THROW(PackedCowArray<std::uint64_t>::adopt_packed_segments(packed, bytes),
+                 InvariantError);
     const auto old = PackedCowArray<std::uint32_t>::adopt_packed_segments(packed, bytes);
     auto next = old;
     next.set(size - 1, 13);

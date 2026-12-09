@@ -206,15 +206,7 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
         t.pr_score = scalar_column<float>(f, pr_score, "VIEW pagerank", keep);
         t.flags = scalar_column<std::uint8_t>(f, flags, "VIEW flags", keep);
         const auto files = array_of<SymbolTable::FileRows>(f, file_rows, "VIEW file rows");
-        const auto n_strings = offsets.size() - 1;
-        for (std::size_t r = 0; r < t.size(); ++r) {
-            const auto max_sid = std::max({t.name_sid[r], t.qname_sid[r], t.file[r], t.doc_sid[r]});
-            if (max_sid >= n_strings || t.lang[r] >= langs.size()) {
-                throw CacheRejected("cache::adopt_symbols", "row " + std::to_string(r) +
-                                                                " names a string or language "
-                                                                "the view does not hold");
-            }
-        }
+        const auto n_strings = store->size();
         t.restore(std::move(store), std::move(langs), files);
         return n_strings;
     } catch (const core::InvariantError& e) {

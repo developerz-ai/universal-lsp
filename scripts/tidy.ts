@@ -156,6 +156,9 @@ if (extra.length === 0) {
     hash: fileHasher(),
     tree,
     since: began,
+    // Read once above, read again by every clang-tidy process: an edit to one
+    // mid-run would store a verdict under a key it was not produced with.
+    inputs: [database, ...Object.keys(configFiles)].map((path) => `${REPO_ROOT}/${path}`),
   });
 } else {
   step(`extra clang-tidy arguments: every file is linted, nothing is cached`);

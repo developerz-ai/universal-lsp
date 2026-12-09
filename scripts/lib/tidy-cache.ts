@@ -43,12 +43,19 @@ export const TIDY_CACHE_DIR = `${TIDY_BUILD_DIR}/tidy-cache`;
 const CACHE_FORMAT = 'tidy-cache/2';
 
 /**
- * Cache entries in the working tree's file listing: a commit put them there,
- * and an entry is a verdict nobody ran. The restored cache is ignored by git
- * (`/build/`), so it never shows up here.
+ * Paths in the working tree's file listing that would decide what the cache
+ * holds: an entry (a verdict nobody ran), or a file — a symlink — at the cache
+ * directory or any directory above it, which points the cache wherever the
+ * commit likes. The restored cache is ignored by git (`/build/`), so it never
+ * shows up here: only a commit can put a path in this list.
  */
 export const entriesInTree = (tree: string[]) =>
-  tree.filter((path) => path.startsWith(`${TIDY_CACHE_DIR}/`));
+  tree.filter(
+    (path) =>
+      path === TIDY_CACHE_DIR ||
+      path.startsWith(`${TIDY_CACHE_DIR}/`) ||
+      TIDY_CACHE_DIR.startsWith(`${path}/`),
+  );
 
 /**
  * Appended to every linted file's clang-tidy arguments: the driver's `-H`
@@ -169,6 +176,20 @@ export interface TidyCacheOptions {
   tree: string[];
   /** When the run began (ms since the epoch): an input modified since is not stored. */
   since: number;
+  /** Absolute paths every lint reads (configs, the compile database): checked like deps. */
+  inputs: string[];
+}
+
+/** Modified at or after `since`, or gone: either way the tree changed under the run. */
+async function changedSince(path: string, since: number): Promise<boolean> {
+  const modified = await stat(path).then(
+    (s) => s.mtimeMs,
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    },
+  );
+  return modified === undefined || modified >= since;
 }
 
 export class TidyCache {
@@ -223,22 +244,18 @@ export class TidyCache {
    * killed run leaves no half entry.
    */
   async store(file: string, headers: string[], output: TidyOutput): Promise<void> {
-    const { dir, root, config, flags, hash, since } = this.options;
+    const { dir, root, config, flags, hash, since, inputs } = this.options;
     const self = resolve(root, file);
     const deps: Record<string, string> = {};
     for (const dep of [self, ...headers.map((h) => resolve(root, h))]) {
-      // Missing or modified since the run began: the tree changed under clang-tidy.
-      const modified = await stat(dep).then(
-        (s) => s.mtimeMs,
-        (error: NodeJS.ErrnoException) => {
-          if (error.code === 'ENOENT') return undefined;
-          throw error;
-        },
-      );
-      if (modified === undefined || modified >= since) return;
       const digest = await hash(dep);
-      if (digest === undefined) return;
+      // Checked AFTER hashing: an edit before this stat shows in its mtime, and
+      // an edit after it came after both clang-tidy's read and the digest.
+      if (digest === undefined || (await changedSince(dep, since))) return;
       deps[dep] = digest;
+    }
+    for (const input of inputs) {
+      if (await changedSince(input, since)) return;
     }
     const entry: Entry = {
       file,

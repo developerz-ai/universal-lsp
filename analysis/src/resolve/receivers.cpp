@@ -162,10 +162,11 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         }
     }
     prefer_file(found, owner.file);
-    if (!found.empty()) {
+    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
+    if (!found.empty() && !java_overloads) {
         return found;
     }
-    // Not declared here: the bases, resolved from the owner's own file.
+    // Resolve bases in the owner's file, including inherited static overloads.
     Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
     there.member_depth_ = depth + 1;
     const auto& refs = o.surface().refs;
@@ -179,12 +180,14 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
                 continue;
             }
             auto inherited = member_of(*base, name, context, depth + 1, static_only);
-            if (!inherited.empty()) {
+            if (java_overloads) {
+                found.insert(found.end(), inherited.begin(), inherited.end());
+            } else if (!inherited.empty()) {
                 return inherited;
             }
         }
     }
-    return {};
+    return found;
 }
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,

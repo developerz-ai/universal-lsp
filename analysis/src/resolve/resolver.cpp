@@ -152,6 +152,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     for (const auto& e : changed) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
     }
+    detail::watch_java_bases(ws, ws.records[id], facts_before.get(), dirty);
     const auto& package = ws.records[id].surface().package;
     if (!package.empty() && (!facts_before || facts_before->surface().package != package)) {
         ws.reverse.dependents_of_name(ws.records[id].package, dirty);
@@ -165,7 +166,6 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
             [&](Sid name) { ws.reverse.dependents_of_name(name, dirty); });
     }
     if (reexports_of(ws.records[id].surface()) != reexports_before) {
-        // Its export surface moved: whoever looked up a name it re-exports,
         FlatSet<Sid> reexported;
         if (facts_before) {
             reexported_names(ws, path, language_before, facts_before->surface(), reexported);

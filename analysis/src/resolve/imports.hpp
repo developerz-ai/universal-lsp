@@ -59,7 +59,11 @@ struct FileRecord;
 
 void index_namespace_import_scopes(FileRecord& record);
 
+class FactsSource;
+
 namespace detail {
+void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource* previous,
+                      FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);

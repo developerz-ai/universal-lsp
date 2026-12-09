@@ -10,6 +10,7 @@
 #include <iterator>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -115,6 +116,43 @@ std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool m
 }
 
 } // namespace
+
+void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource* previous,
+                      FlatSet<FileId>& dirty) {
+    if (record.language != "java" || previous == nullptr) {
+        return;
+    }
+    using Base = std::tuple<std::string_view, std::string_view, std::string_view, std::string_view>;
+    const auto bases = [](const extract::FileFacts& facts) {
+        std::vector<Base> out;
+        const auto& r = facts.refs;
+        for (std::uint32_t row = 0; row < r.size(); ++row) {
+            const auto owner = r.enclosing[row];
+            if (r.context[row] == extract::RefContext::inherit && owner != extract::kNone) {
+                out.emplace_back(facts.str(facts.defs.name[owner]),
+                                 facts.str(facts.defs.qualified_name[owner]),
+                                 facts.str(r.receiver[row]), facts.str(r.name[row]));
+            }
+        }
+        return out;
+    };
+    const auto& now = record.surface();
+    const auto& before = previous->surface();
+    const auto old_bases = bases(before);
+    const auto new_bases = bases(now);
+    const auto unchanged_imports = std::ranges::equal(
+        before.imports.spec, now.imports.spec, {},
+        [&](extract::StrRef spec) { return before.str(spec); },
+        [&](extract::StrRef spec) { return now.str(spec); });
+    if (old_bases == new_bases && unchanged_imports) {
+        return;
+    }
+    for (const auto* declarations : {&old_bases, &new_bases}) {
+        for (const auto& base : *declarations) {
+            ws.reverse.dependents_of_name(ws.strings.intern(std::get<0>(base)), dirty);
+        }
+    }
+}
 
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     ImportResolution out;

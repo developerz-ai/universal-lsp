@@ -188,6 +188,48 @@ TEST(Resolve, JavaStaticImportsFindInheritedMembers) {
     }
 }
 
+TEST(Resolve, JavaStaticImportIncludesInheritedOverloads) {
+    for (const auto* imported : {"run", "*"}) {
+        SCOPED_TRACE(imported);
+        CodeGraph g;
+        test::load(
+            g, {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
+                {"src/p/Child.java", "package p; public class Child extends Base { "
+                                     "public static void run(int value) {} }"},
+                {"src/app/Main.java", std::string("package app; import static p.Child.") +
+                                          imported + "; class Main { void go() { run(); } }"}});
+        const auto edges = g.dump_edges();
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
+                                "src/p/Base.java:Base.run"))
+            << ::testing::PrintToString(edges);
+        EXPECT_FALSE(has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> "
+                                 "src/p/Child.java:Child.run"))
+            << ::testing::PrintToString(edges);
+    }
+}
+
+TEST(Resolve, ChangingAJavaOwnersBaseRetargetsExistingStaticImports) {
+    for (const auto* imported : {"run", "*"}) {
+        SCOPED_TRACE(imported);
+        CodeGraph g;
+        test::load(
+            g, {{"src/p/Base.java", "package p; public class Base { public static void run() {} }"},
+                {"src/p/Peer.java", "package p; public class Peer { public static void run() {} }"},
+                {"src/p/Child.java", "package p; public class Child extends Base {}"},
+                {"src/app/Main.java", std::string("package app; import static p.Child.") +
+                                          imported + "; class Main { void go() { run(); } }"}});
+        const std::string before =
+            "src/app/Main.java:Main.go -calls[resolved]-> src/p/Base.java:Base.run";
+        ASSERT_TRUE(has_edge(g, before)) << test::reference_edges(g);
+        test::feed(g, "src/p/Child.java", "package p; public class Child extends Peer {}");
+        g.settle();
+        EXPECT_FALSE(has_edge(g, before)) << test::reference_edges(g);
+        EXPECT_TRUE(
+            has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> src/p/Peer.java:Peer.run"))
+            << test::reference_edges(g);
+    }
+}
+
 TEST(Resolve, KotlinQualifiedReceiverFindsLexicalNestedType) {
     CodeGraph g;
     test::load(g, {{"src/p/Outer.kt", "package p\nclass Outer { class Nested { fun run() {} } }"},

@@ -151,6 +151,29 @@ TEST(GraphLitePersistenceV2, DamageDeepInALargeSectionNamesItsBlock) {
     expect_corrupt(bytes, strings + 3 * v2::kBlockBytes);
 }
 
+// Block hashes are a data section's only checksum on load, so they must cover
+// it edge to edge: both sides of every block boundary and the last byte of a
+// partial final block, not just a block's middle.
+TEST(GraphLitePersistenceV2, BlockHashesCoverEveryByteOfAMultiBlockSection) {
+    GraphPtr graph = sample();
+    const std::string value(300 * 1024 + 7, 'v'); // 4 whole blocks + a partial one
+    ASSERT_EQ(graph_lite_set_string(graph.get(), GRAPH_LITE_NODE, 4, "big", value.c_str()),
+              GRAPH_LITE_OK);
+    const Bytes original = saved(graph.get());
+    const uint64_t strings = v2::offset_of(original, v2::kStrings);
+    const uint64_t length = v2::get64(&original[v2::row_of(original, v2::kStrings) + 16]);
+    ASSERT_GT(length % v2::kBlockBytes, 0u) << "the last block must be partial";
+    std::vector<uint64_t> probes{0, length - 1};
+    for (uint64_t edge = v2::kBlockBytes; edge < length; edge += v2::kBlockBytes)
+        probes.insert(probes.end(), {edge - 1, edge});
+    for (const uint64_t at : probes) {
+        SCOPED_TRACE(at);
+        Bytes damaged = original;
+        damaged[strings + at] ^= 0x01;
+        expect_corrupt(damaged, strings + at / v2::kBlockBytes * v2::kBlockBytes);
+    }
+}
+
 TEST(GraphLitePersistenceV2, EmptyMissingAndNonRegularFilesAreRefused) {
     expect_corrupt({}, 0);
     graph_lite_graph* raw = nullptr;

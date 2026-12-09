@@ -380,9 +380,9 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  # Keep the existing two portability slots: graph-lite standalone on macOS
-  # when graph-lite changes, and the engine/daemon plus graph-lite on Windows
-  # when a build is affected. Both use the release's compiler.
+  # Keep the existing two portability slots for graph-lite changes, with the
+  # standalone build on both hosts. Windows also tests the full engine when
+  # a build is affected. Both use the release's compiler.
   portability:
     name: Portability (${{ matrix.runner }})
     needs: detect
@@ -403,13 +403,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
-      - name: Build graph-lite standalone
-        if: matrix.runner == 'macos-15'
-        shell: bash
-        run: |
-          set -euo pipefail
-          command -v ninja >/dev/null || brew install ninja
-          bun run scripts/release/native-build.ts --graph-lite
       - name: Install ccache
         if: matrix.runner == 'windows-2025'
         run: choco install ccache --version 4.14.3 --yes --no-progress
@@ -429,6 +422,13 @@ jobs:
       - name: Zero ccache statistics
         if: matrix.runner == 'windows-2025'
         run: ccache --zero-stats
+      - name: Build graph-lite standalone
+        if: contains(needs.detect.outputs.subsystems, 'graph-lite')
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$RUNNER_OS" = macOS ]; then command -v ninja >/dev/null || brew install ninja; fi
+          bun run scripts/release/native-build.ts --graph-lite
       - name: Build
         if: matrix.runner == 'windows-2025'
         run: bun run scripts/release/native-build.ts --windows-dev

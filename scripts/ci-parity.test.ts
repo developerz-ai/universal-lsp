@@ -98,6 +98,10 @@ describe('CI parity', () => {
     const test = ciJobs.portability?.steps.find((s) => s.run?.includes('--windows-dev'));
     expect(test?.if).toBe("matrix.runner == 'windows-2025'");
     expect(test?.run).toBe('bun run scripts/release/native-build.ts --windows-dev');
+    const standalone = ciJobs.portability?.steps.find(
+      (s) => s.name === 'Build graph-lite standalone',
+    );
+    expect(standalone?.if).toBe("contains(needs.detect.outputs.subsystems, 'graph-lite')");
     expect(ciJobs.ci?.needs).toContain('portability');
     expect(ciJobs.portability?.if).toBe("needs.detect.outputs.portability_runners != '[]'");
     expect(

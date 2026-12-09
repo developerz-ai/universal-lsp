@@ -1,3 +1,7 @@
+import { mkdtemp, open, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The per-test wall-time budget: no test in the dev suite may take longer than
  * BUDGET_SECONDS, unless EXEMPT below names it and says why.
@@ -142,15 +146,37 @@ export async function overBudgetAlone(
 export async function measureCommand(
   argv: string[],
   cwd: string,
+  deadlineSeconds = WALL_GUARD_SECONDS,
 ): Promise<Measurement & { code: number; stdout: string }> {
-  const started = performance.now();
-  const proc = Bun.spawn(argv, { cwd, stdout: 'pipe', stderr: 'pipe' });
-  const [stdout] = await Promise.all([new Response(proc.stdout).text(), proc.stderr.text()]);
-  const code = await proc.exited;
-  const wall = (performance.now() - started) / 1000;
-  const usage = proc.resourceUsage();
-  if (usage === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
-  return { wall, cpu: Number(usage.cpuTime.total) / 1e6, code, stdout };
+  const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-measure-'));
+  const outputPath = join(scratch, 'output');
+  try {
+    // A descendant can inherit the output descriptor. Wait only for the test
+    // process to exit, so an inherited descriptor cannot extend the deadline.
+    const output = await open(outputPath, 'w');
+    try {
+      const started = performance.now();
+      const proc = Bun.spawn(argv, { cwd, env: process.env, stdout: output.fd, stderr: output.fd });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        proc.kill('SIGKILL');
+      }, deadlineSeconds * 1000);
+      const code = await proc.exited.finally(() => clearTimeout(timer));
+      const wall = (performance.now() - started) / 1000;
+      if (timedOut)
+        throw new Error(`${argv.join(' ')} exceeded the ${deadlineSeconds}s wall deadline`);
+      const usage = proc.resourceUsage();
+      if (usage === undefined)
+        throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
+      const stdout = code === 0 ? '' : await Bun.file(outputPath).text();
+      return { wall, cpu: Number(usage.cpuTime.total) / 1e6, code, stdout };
+    } finally {
+      await output.close();
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
 
 /** Every unexempt test over the budget, slowest first. */

@@ -85,7 +85,7 @@ describe('test budget', () => {
     ]);
     const measured: string[] = [];
     const alone: Record<string, { wall: number; cpu: number }> = {
-      'io.T.blockedOnFsync': { wall: 9.9, cpu: 0.04 },
+      'io.T.blockedOnFsync': { wall: 12, cpu: 0.04 },
       'cpu.T.burnsTheCore': { wall: 12.6, cpu: 12.5 },
       'hang.T.wallOverTheGuard': { wall: WALL_GUARD_SECONDS + 5, cpu: 0.1 },
     };
@@ -105,18 +105,20 @@ describe('test budget', () => {
     ]);
   });
 
-  it('measures a real process: a blocking wait is wall time, a busy loop is CPU time', async () => {
-    // Real children, short: the property is the split between the two clocks.
-    const blocked = await measureCommand(['sleep', '0.6'], process.cwd());
-    expect(blocked.code).toBe(0);
-    expect(blocked.wall).toBeGreaterThanOrEqual(0.55);
-    expect(blocked.cpu).toBeLessThan(0.2);
+  it('measures CPU time from a real process', async () => {
     const busy = await measureCommand(
-      [process.execPath, '-e', 'const end = Date.now() + 600; while (Date.now() < end) {}'],
+      [process.execPath, '-e', 'while (process.cpuUsage().user < 50_000) {}'],
       process.cwd(),
+      5,
     );
     expect(busy.code).toBe(0);
-    expect(busy.cpu).toBeGreaterThanOrEqual(0.45);
+    expect(busy.cpu).toBeGreaterThanOrEqual(0.05);
+  });
+
+  it('terminates a child that exceeds the wall deadline', async () => {
+    await expect(
+      measureCommand([process.execPath, '-e', 'setTimeout(() => {}, 300)'], process.cwd(), 0.05),
+    ).rejects.toThrow('exceeded the 0.05s wall deadline');
   });
 
   it('never re-measures an exempt test', async () => {

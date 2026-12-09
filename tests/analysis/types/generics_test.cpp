@@ -85,6 +85,19 @@ TEST(TypesGenerics, TwoUsesOfAGenericClassStayApart) {
     EXPECT_EQ(in.types->error_count(), 0U);
 }
 
+TEST(TypesGenerics, AWriteThroughOneUseNeverTypesAnother) {
+    const std::string text = "class Box<T> { value: T; }\n"
+                             "const a: Box<string> = new Box<string>();\n"
+                             "a.value = 's';\n"
+                             "const b: Box<number> = new Box<number>();\n"
+                             "const y = b.value;\n"
+                             "const raw = new Box();\n"
+                             "const z = raw.value;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "y ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "z ="), "<none>");
+}
+
 TEST(TypesInterfaces, AnInterfaceTypesItsMembers) {
     const std::string text = "class Store {}\n"
                              "interface Shape {\n"

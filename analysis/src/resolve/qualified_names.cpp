@@ -145,14 +145,16 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
     std::optional<Slot> pending;
     try {
         for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-            pending = acquire({.ref = {file, d},
-                               .family = record.family,
-                               .kind = facts.defs.kind[d],
-                               .global = !nested_in_body(facts, d),
-                               .file_local = !record.header && facts.defs.visibility[d] ==
-                                                                   extract::Visibility::file});
-            names_.add(record.def_name[d], *pending);
-            qnames_.add(record.def_qname[d], *pending);
+            const auto row =
+                acquire({.ref = {file, d},
+                         .family = record.family,
+                         .kind = facts.defs.kind[d],
+                         .global = !nested_in_body(facts, d),
+                         .file_local = !record.header &&
+                                       facts.defs.visibility[d] == extract::Visibility::file});
+            pending = row;
+            names_.add(record.def_name[d], row);
+            qnames_.add(record.def_qname[d], row);
             pending.reset();
         }
     } catch (...) {

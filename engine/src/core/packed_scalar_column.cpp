@@ -141,8 +141,11 @@ std::uint64_t read_value(std::string_view bytes, std::size_t at, std::size_t loc
         if ((bits & (std::uint64_t{1} << bit)) == 0) {
             return load<std::uint64_t>(bytes, at + 16);
         }
-        const auto preceding = local < 64 ? 0 : std::popcount(load<std::uint64_t>(bytes, at + 24));
-        const auto rank = static_cast<std::size_t>(preceding + std::popcount(bits & mask(bit)));
+        const auto preceding =
+            local < 64
+                ? 0U
+                : static_cast<std::size_t>(std::popcount(load<std::uint64_t>(bytes, at + 24)));
+        const auto rank = preceding + static_cast<std::size_t>(std::popcount(bits & mask(bit)));
         return base + read_packed(bytes, at + sparse_header, rank, width);
     }
     const auto value = base + read_packed(bytes, at + header_size, local, width);
@@ -249,7 +252,8 @@ std::size_t valid_block_length(std::string_view bytes, std::size_t start, std::s
             (high & ~mask(static_cast<unsigned>(count > 64 ? count - 64 : 0))) != 0) {
             invalid("sparse block bitmap extends past its values");
         }
-        const auto occupied = static_cast<std::size_t>(std::popcount(low) + std::popcount(high));
+        const auto occupied = static_cast<std::size_t>(std::popcount(low)) +
+                              static_cast<std::size_t>(std::popcount(high));
         return align8(sparse_header + payload_size(occupied, width));
     }
     }

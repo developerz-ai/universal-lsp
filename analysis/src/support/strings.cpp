@@ -26,7 +26,7 @@ Sid StringPool::intern(std::string_view s) {
         slabs_.push_back(std::move(slab));
         next_ = slabs_.back().get();
         remaining_ = capacity;
-        constexpr std::size_t max_slab_size = 64 * 1024;
+        constexpr std::size_t max_slab_size = std::size_t{64} * 1024;
         slab_size_ = std::min(slab_size_ * 2, max_slab_size);
     }
     if (!s.empty()) {

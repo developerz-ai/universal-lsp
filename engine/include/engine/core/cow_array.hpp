@@ -233,8 +233,12 @@ private:
         T* mine = nullptr;
         /// Elements written (a clone copies these, not the capacity).
         std::uint32_t filled = 0;
-        [[no_unique_address]] std::conditional_t<packed, std::optional<PackedScalarColumn>,
-                                                 NoEncoding> encoding{};
+#if defined(_MSC_VER)
+        [[msvc::no_unique_address]]
+#else
+        [[no_unique_address]]
+#endif
+        std::conditional_t<packed, std::optional<PackedScalarColumn>, NoEncoding> encoding{};
     };
 
     static T decode(const PackedScalarColumn& column, std::size_t i) noexcept

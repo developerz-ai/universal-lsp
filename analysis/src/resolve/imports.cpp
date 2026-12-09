@@ -245,9 +245,53 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
     }
 }
 
-Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context) {
-    if (const auto rows = self_.imports_by_name.find(name); !rows.empty()) {
+void index_csharp_import_scopes(FileRecord& record) {
+    if (record.language != "csharp") {
+        return;
+    }
+    const auto& facts = record.facts();
+    std::vector<std::uint32_t> namespaces;
+    for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
+        if (facts.defs.kind[row] == extract::DefKind::module) {
+            namespaces.push_back(row);
+        }
+    }
+    record.import_scopes.assign(facts.imports.size(), extract::kNone);
+    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
+        const auto span = facts.imports.range[i].bytes;
+        for (const auto row : namespaces) {
+            const auto scope = facts.defs.range[row].bytes;
+            if (scope.begin <= span.begin && span.end <= scope.end) {
+                record.import_scopes[i] = row;
+            }
+        }
+    }
+}
+
+Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
+                         std::uint32_t enclosing) {
+    const auto rows = self_.imports_by_name.find(name);
+    auto scope = extract::kNone;
+    const auto in_scope = [&](std::uint32_t row) {
+        return self_.import_scopes.empty() || self_.import_scopes[row] == scope;
+    };
+    if (!rows.empty() && !self_.import_scopes.empty()) {
+        const auto& defs = self_.facts().defs;
+        for (auto row = enclosing; row != extract::kNone; row = defs.parent[row]) {
+            if (defs.kind[row] == extract::DefKind::module) {
+                scope = row;
+                if (std::ranges::any_of(rows, in_scope)) {
+                    break;
+                }
+                scope = extract::kNone;
+            }
+        }
+    }
+    if (std::ranges::any_of(rows, in_scope)) {
         for (const auto i : rows) {
+            if (!in_scope(i)) {
+                continue;
+            }
             const auto& imp = self_.imports[i];
             if (imp.external) {
                 Outcome o;

@@ -121,15 +121,25 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         return {};
     }
     const auto& o = rec(owner.file);
-    std::string q(o.facts().str(o.facts().defs.qualified_name[owner.def]));
-    q += o.sep;
-    q += name;
     std::vector<SymRef> found;
-    if (const auto qsid = ws_.strings.find(q)) {
-        for (const auto& e : ws_.names.by_qname(*qsid)) {
+    if (o.language == "java" || o.language == "kotlin") {
+        const auto& defs = o.facts().defs;
+        for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
-            if (e.family == o.family && accepts(context, e.kind)) {
-                found.push_back(e.ref);
+            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row])) {
+                found.push_back({owner.file, row});
+            }
+        }
+    } else {
+        std::string q(o.facts().str(o.facts().defs.qualified_name[owner.def]));
+        q += o.sep;
+        q += name;
+        if (const auto qsid = ws_.strings.find(q)) {
+            for (const auto& e : ws_.names.by_qname(*qsid)) {
+                ++ws_.candidates_examined;
+                if (e.family == o.family && accepts(context, e.kind)) {
+                    found.push_back(e.ref);
+                }
             }
         }
     }
@@ -207,7 +217,8 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     }
 }
 
-Outcome Lookup::kotlin_qualified_member(std::string_view type, Sid member, RefContext context) {
+Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
+                                        RefContext context) {
     // Use the same source-root search and declaration check as Kotlin imports.
     // A qualified annotation cannot be satisfied by the bound short name.
     const auto resolution = resolve_import(
@@ -222,23 +233,14 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, Sid member, RefCo
         const auto& target = rec(file);
         for (const auto row : target.by_name.find(leaf)) {
             ++ws_.candidates_examined;
-            if (target.family == self_.family && class_like(target.facts().defs.kind[row]) &&
-                target.declares_import(type, row)) {
+            if (class_like(target.facts().defs.kind[row]) && target.declares_import(type, row)) {
                 owners.push_back({file, row});
             }
         }
     }
     std::vector<SymRef> members;
     if (owners.size() == 1) {
-        const auto owner = owners.front();
-        const auto& target = rec(owner.file);
-        const auto& defs = target.facts().defs;
-        for (const auto row : target.by_name.find(member)) {
-            ++ws_.candidates_examined;
-            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row])) {
-                members.push_back({owner.file, row});
-            }
-        }
+        members = member_of(owners.front(), member, context, 0);
     }
     auto result = Outcome::of(std::move(members), Provenance::heuristic);
     if (result.kind == Outcome::Kind::none) {
@@ -356,7 +358,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         Provenance p = Provenance::resolved;
         const auto type = self_.facts().str(self_.facts().bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
-            return kotlin_qualified_member(type, name_sid, context);
+            return kotlin_qualified_member(type, name, context);
         }
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {

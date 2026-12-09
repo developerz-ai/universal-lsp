@@ -38,7 +38,8 @@ TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> src/Billing/Invoice.php"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Circle"))
+    EXPECT_TRUE(has_edge(
+        g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Acme\\Shapes::Circle"))
         << test::reference_edges(g);
 }
 
@@ -120,7 +121,7 @@ TEST(Resolve, PhpUseListsImportEachClass) {
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/B.php"))
         << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/B.php:B"))
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/B.php:App::B"))
         << test::reference_edges(g);
 }
 
@@ -395,6 +396,17 @@ TEST(Resolve, JvmWildcardUsesTheDeclaredPackage) {
     EXPECT_FALSE(has_edge(g, moved)) << test::reference_edges(g);
 }
 
+TEST(Resolve, KotlinWildcardImportsOnlyJvmFiles) {
+    CodeGraph g;
+    test::load(g, {{"src/app/Alias.cs", "namespace acme; class Decoy {}"},
+                   {"src/acme/Right.java", "package acme; public class Right {}"},
+                   {"src/app/Main.kt", "package app\nimport acme.*\nfun go() { Right() }"}});
+    EXPECT_FALSE(has_edge(g, "src/app/Main.kt -imports[resolved]-> src/app/Alias.cs"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "src/app/Main.kt -imports[resolved]-> src/acme/Right.java"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, JavaStaticImportsReachTheOwnerMembers) {
     CodeGraph g;
     test::load(
@@ -419,6 +431,24 @@ TEST(Resolve, PhpPsr4MatchesAClassInsideABracketedNamespace) {
     test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"App\\":"src/"}}})"},
                    {"src/User.php", "<?php namespace App { class User {} }"},
                    {"index.php", "<?php use App\\User; new User();"}});
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App::User"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, PhpPsr4RequiresTheSemicolonNamespaceToMatch) {
+    CodeGraph g;
+    test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"App\\":"src/"}}})"},
+                   {"src/User.php", "<?php namespace Other; class User {}"},
+                   {"index.php", "<?php use App\\User; new User();"}});
+    EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> src/User.php"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("index.php -instantiates")) << edge;
+    }
+    test::load(g, {{"src/User.php", "<?php namespace Other; class User {} "
+                                    "namespace App; class User {}"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/User.php"))
+        << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App::User"))
         << test::reference_edges(g);
 }

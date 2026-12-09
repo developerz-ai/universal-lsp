@@ -46,9 +46,30 @@ Span span_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
 
-bool contains(TSNode outer, TSNode inner) {
-    return ts_node_start_byte(outer) <= ts_node_start_byte(inner) &&
-           ts_node_end_byte(inner) <= ts_node_end_byte(outer);
+Range section_range(TSNode node) {
+    auto range = range_of(node);
+    const std::string_view type = ts_node_type(node);
+    auto sibling = ts_node_next_named_sibling(node);
+    while (!ts_node_is_null(sibling) && ts_node_type(sibling) != type) {
+        sibling = ts_node_next_named_sibling(sibling);
+    }
+    if (ts_node_is_null(sibling)) {
+        const auto parent = ts_node_parent(node);
+        range.bytes.end = ts_node_end_byte(parent);
+        const auto point = ts_node_end_point(parent);
+        range.end_line = point.row;
+        range.end_col = point.column;
+    } else {
+        range.bytes.end = ts_node_start_byte(sibling);
+        const auto point = ts_node_start_point(sibling);
+        range.end_line = point.row;
+        range.end_col = point.column;
+    }
+    return range;
+}
+
+bool contains(Span outer, TSNode inner) {
+    return outer.begin <= ts_node_start_byte(inner) && ts_node_end_byte(inner) <= outer.end;
 }
 
 // `reference.class` names a class at a use site; which use is in the node type.
@@ -160,7 +181,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     // use, and a nameless definition has no key.
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
-                         from_rules, absolute, prefix, targets});
+                         from_rules, absolute, prefix, targets, def_role.label == ".section"});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -169,7 +190,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         for (const TSNode segment : named_leaves(name_path, scratch_)) {
             if (!zero_width(segment)) {
                 defs_.push_back({def_role.def_kind, def, segment, TSNode{}, TSNode{}, doc, &rules,
-                                 from_rules, false, false, false});
+                                 from_rules, false, false, false, false});
             }
         }
     }
@@ -228,6 +249,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         } else {
             // A second match on the same name contributes what the first lacked.
             RawDef& k = *kept[it->second];
+            k.section = k.section || d.section;
             if (k.doc.empty()) {
                 k.doc = d.doc;
             }
@@ -247,13 +269,16 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     auto& defs = f.defs;
     std::pmr::vector<std::uint32_t> stack(scratch_);
-    // Several symbols may share one declaration. Its first emitted symbol
-    // owns the physical source span used for lexical ownership.
+    // A declaration may emit several symbols sharing one body. Keep their
+    // contiguous rows for reference ownership and use the first for lexical nesting.
     std::pmr::vector<std::uint32_t> emitted(scratch_);
+    std::pmr::vector<std::uint32_t> emitted_count(scratch_);
+    std::pmr::vector<Range> ranges(scratch_);
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
     for (std::uint32_t i = 0; i < kept.size(); ++i) {
         const RawDef& d = *kept[i];
-        while (!stack.empty() && !contains(kept[stack.back()]->node, d.node)) {
+        ranges.push_back(d.section ? section_range(d.node) : range_of(d.node));
+        while (!stack.empty() && !contains(ranges[stack.back()].bytes, d.node)) {
             stack.pop_back();
         }
         const auto parent = stack.empty() ? kNone : emitted[stack.back()];
@@ -294,7 +319,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             defs.kind.push_back(d.kind);
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
-            defs.range.push_back(range_of(d.node));
+            defs.range.push_back(ranges[i]);
             defs.name_range.push_back(range_of(d.name));
             defs.signature.push_back(signature_span(d.node, d.name, source_));
             defs.doc.push_back(d.doc);
@@ -316,10 +341,11 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         } else {
             emit(d.qualifier_more);
         }
+        emitted_count.push_back(std::max(1U, static_cast<std::uint32_t>(defs.size()) - first));
         emitted.push_back(first == defs.size() ? parent : first);
     }
 
-    // ---- references: one per name span, most specific context; never a def's own name.
+    // ---- references: one per name span and owner, most specific context.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {
         return std::make_tuple(ts_node_start_byte(a.name), ts_node_end_byte(a.name),
                                -ref_context_rank(a.context)) <
@@ -340,18 +366,25 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         while (next_def < kept.size() && ts_node_start_byte(kept[next_def]->node) <= at) {
             stack.push_back(next_def++);
         }
-        while (!stack.empty() && !contains(kept[stack.back()]->node, r.name)) {
+        while (!stack.empty() && !contains(ranges[stack.back()].bytes, r.name)) {
             stack.pop_back();
         }
-        f.refs.context.push_back(r.context);
-        f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
-        f.refs.range.push_back(range_of(r.name));
-        f.refs.enclosing.push_back(stack.empty() ? kNone : emitted[stack.back()]);
+        const auto name = intern(parse::node_text(r.name, source_));
+        const auto range = range_of(r.name);
         const auto receiver = receiver_before(source_, at, syntax);
-        f.refs.receiver.push_back(intern(receiver.text));
-        f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
-        f.refs.receiver_type.emplace_back();
-        f.refs.receiver_via.push_back(TypeVia::none);
+        const auto receiver_name = intern(receiver.text);
+        const auto owner = stack.empty() ? kNone : emitted[stack.back()];
+        const auto count = stack.empty() ? 1U : emitted_count[stack.back()];
+        for (std::uint32_t i = 0; i < count; ++i) {
+            f.refs.context.push_back(r.context);
+            f.refs.name.push_back(name);
+            f.refs.range.push_back(range);
+            f.refs.enclosing.push_back(owner + i);
+            f.refs.receiver.push_back(receiver_name);
+            f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
+            f.refs.receiver_type.emplace_back();
+            f.refs.receiver_via.push_back(TypeVia::none);
+        }
     }
     bindings_into(f, source_, receivers, intern);
 

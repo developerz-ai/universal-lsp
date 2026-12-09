@@ -7,6 +7,7 @@
 #include "project_config.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <utility>
@@ -130,7 +131,10 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
         spec.remove_suffix(2);
         if (!static_import) {
             const auto files = ws.names.in_package(ws.strings.intern(spec));
-            out.targets = visible_files(ws, roots, {files.begin(), files.end()}, false);
+            std::vector<FileId> jvm;
+            std::ranges::copy_if(files, std::back_inserter(jvm),
+                                 [&](FileId file) { return jvm_file(ws.records[file]); });
+            out.targets = visible_files(ws, roots, std::move(jvm), false);
         }
         if (out.targets.empty()) {
             out.targets = visible_files(ws, roots, declaring_files(ws, spec, true, false),

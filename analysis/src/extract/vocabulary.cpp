@@ -93,6 +93,9 @@ std::string_view modifier_name(std::uint16_t bit) noexcept {
 }
 
 std::optional<DefKind> def_kind_from_capture(std::string_view suffix) noexcept {
+    if (suffix == "module.section") {
+        return DefKind::module;
+    }
     for (const auto& [k, name] : kDefKinds) {
         if (name == suffix) {
             return k;

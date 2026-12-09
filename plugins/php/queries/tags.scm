@@ -5,7 +5,12 @@
 ; a variable is not the callee's name; enums and constants are added.
 
 (namespace_definition
-  name: (namespace_name) @name) @definition.module
+  name: (namespace_name) @name
+  body: (_)) @definition.module
+
+(namespace_definition
+  !body
+  name: (namespace_name) @name) @definition.module.section
 
 (interface_declaration
   name: (name) @name) @definition.interface

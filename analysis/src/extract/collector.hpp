@@ -71,6 +71,7 @@ private:
         bool absolute; // @qualifier.absolute: the qualifier is not under the enclosing def
         bool prefix;   // @qualifier.prefix: the qualifier goes before the enclosing def's name
         bool targets;  // @qualifier.targets: emit one definition per list element
+        bool section;  // @definition.module.section: following siblings are in the module
     };
 
     struct RawRef {

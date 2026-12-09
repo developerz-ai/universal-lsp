@@ -104,7 +104,8 @@ public:
 private:
     // lookup.cpp
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
-    Outcome imported(Sid name, std::string_view text, extract::RefContext context);
+    Outcome imported(Sid name, std::string_view text, extract::RefContext context,
+                     std::uint32_t enclosing);
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member);
@@ -124,7 +125,8 @@ private:
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
                   std::uint32_t enclosing);
-    Outcome kotlin_qualified_member(std::string_view type, Sid member, extract::RefContext context);
+    Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
+                                    extract::RefContext context);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,

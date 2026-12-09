@@ -51,6 +51,36 @@ TEST(Resolve, CSharpTypeAliasUsesTheQualifiedDeclaration) {
     EXPECT_FALSE(has_edge(g, "program.cs -imports[resolved]-> other.cs"));
 }
 
+TEST(Resolve, CSharpAliasesBelongToTheirNamespace) {
+    CodeGraph g;
+    test::load(g, {{"shapes.cs", "namespace Shapes { class Circle {} class Square {} }"},
+                   {"program.cs", "namespace One { using T = Shapes.Circle; "
+                                  "class First { T Make() => new T(); } } "
+                                  "namespace Two { using T = Shapes.Square; "
+                                  "class Second { T Make() => new T(); } }"}});
+    EXPECT_TRUE(has_edge(g, "program.cs:One.First.Make -instantiates[resolved]-> "
+                            "shapes.cs:Shapes.Circle"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "program.cs:Two.Second.Make -instantiates[resolved]-> "
+                            "shapes.cs:Shapes.Square"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "program.cs:Two.Second.Make -instantiates[resolved]-> "
+                             "shapes.cs:Shapes.Circle"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, ElixirListImplementationsOwnTheSameBodyCalls) {
+    CodeGraph g;
+    test::load(g, {{"impl.ex", "defmodule Helper do\n  def value(), do: 1\nend\n"
+                               "defimpl Proto, for: [Thing, Other] do\n"
+                               "  def run(), do: Helper.value()\nend\n"}});
+    for (const auto name : {"Thing", "Other"}) {
+        EXPECT_TRUE(has_edge(g, "impl.ex:Proto." + std::string(name) +
+                                    ".run -calls[resolved]-> impl.ex:Helper.value"))
+            << test::reference_edges(g);
+    }
+}
+
 // Every edge in the graph is one some live file owns, and vice versa.
 void expect_no_orphans(const CodeGraph& g) {
     std::size_t owned = 0;
@@ -440,6 +470,25 @@ TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
     for (const auto& edge : g.dump_edges()) {
         EXPECT_FALSE(edge.starts_with("src/app/App.kt:exact -calls")) << edge;
     }
+}
+
+TEST(Resolve, KotlinQualifiedReceiversFindJavaDeclarations) {
+    CodeGraph g;
+    test::load(
+        g,
+        {{"src/main/java/acme/Base.java", "package acme; public class Base { "
+                                          "public void inherited() {} }"},
+         {"src/main/java/acme/Shape.java", "package acme; public class Shape extends Base { "
+                                           "public void direct() {} }"},
+         {"src/main/kotlin/other/Shape.kt", "package other\nclass Shape { fun inherited() {} }"},
+         {"src/main/kotlin/app/Main.kt", "package app\nimport other.Shape\n"
+                                         "fun use(x: acme.Shape) { x.direct(); x.inherited() }"}});
+    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:use -calls[heuristic]-> "
+                            "src/main/java/acme/Shape.java:Shape.direct"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:use -calls[heuristic]-> "
+                            "src/main/java/acme/Base.java:Base.inherited"))
+        << test::reference_edges(g);
 }
 
 } // namespace

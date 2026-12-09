@@ -86,18 +86,20 @@ struct FileRecord {
         const auto& f = facts();
         spec = spec.starts_with("static ") ? spec.substr(7) : spec;
         if (language == "php") {
-            if (f.defs.parent[row] == extract::kNone) {
-                return f.str(f.defs.name[row]) == spec.substr(spec.rfind('\\') + 1);
+            if (spec.starts_with('\\')) {
+                spec.remove_prefix(1);
             }
-            std::string qualified;
-            for (const char c : spec) {
-                if (c == '\\' && !qualified.empty()) {
-                    qualified += "::";
-                } else if (c != '\\') {
-                    qualified += c;
+            auto qualified = f.str(f.defs.qualified_name[row]);
+            for (auto separator = qualified.find("::"); separator != std::string_view::npos;
+                 separator = qualified.find("::")) {
+                if (!spec.starts_with(qualified.substr(0, separator)) || spec.size() <= separator ||
+                    spec[separator] != '\\') {
+                    return false;
                 }
+                spec.remove_prefix(separator + 1);
+                qualified.remove_prefix(separator + 2);
             }
-            return f.str(f.defs.qualified_name[row]) == qualified;
+            return qualified == spec;
         }
         if (!f.package.empty()) {
             if (!spec.starts_with(f.package) || spec.size() <= f.package.size() ||
@@ -125,6 +127,8 @@ struct FileRecord {
     std::vector<ImportResolution> imports;
     /// Bound name (written or implicit) -> import rows.
     Index imports_by_name;
+    // C# using aliases are scoped by their enclosing namespace declaration.
+    std::vector<std::uint32_t> import_scopes;
     std::vector<std::uint32_t> wildcard_imports;
     std::vector<std::string> import_stems;
 

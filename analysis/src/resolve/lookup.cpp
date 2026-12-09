@@ -155,7 +155,7 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
             }
         }
     }
-    if (auto o = imported(name, text, context); o.kind != Outcome::Kind::none) {
+    if (auto o = imported(name, text, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
     if (auto o = same_module(name, context); o.kind != Outcome::Kind::none) {

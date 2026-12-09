@@ -10,6 +10,9 @@ namespace ulsp::analysis::extract::detail {
 namespace java {
 
 inline void append_dimensions(std::string& out, TSNode node) {
+    if (ts_node_is_null(node)) {
+        return;
+    }
     for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
         if (std::string_view(ts_node_type(ts_node_child(node, i))) == "[") {
             out += "[]";

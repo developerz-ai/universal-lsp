@@ -8,8 +8,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <sddl.h>
 #include <windows.h>
+// The Windows types must precede the SDDL helpers.
+#include <sddl.h>
 #else
 #include <sys/stat.h>
 #endif

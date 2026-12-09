@@ -16,8 +16,9 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::name_path;
         } else if (name == "doc") {
             r.kind = RoleKind::doc;
-        } else if (name == "qualifier") {
+        } else if (name == "qualifier" || name == "qualifier.absolute") {
             r.kind = RoleKind::qualifier;
+            r.label = name.substr(9); // ".absolute" or empty
         } else if (name.starts_with("definition.")) {
             r.kind = RoleKind::def;
             r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);

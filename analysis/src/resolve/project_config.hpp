@@ -13,6 +13,7 @@
 #include "engine/core/error.hpp"
 
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -81,6 +82,9 @@ public:
 
 private:
     std::string relativize(std::string_view dir, std::string_view path) const;
+    /// `path` (relative to `dir`, or absolute) as a workspace-relative
+    /// directory; nullopt outside the workspace, "" for its root.
+    std::optional<std::string> workspace_dir(std::string_view dir, std::string_view path) const;
 
     std::string root_;
     std::map<std::string, TsConfig, std::less<>> tsconfigs_;

@@ -44,3 +44,23 @@ defmodule Shop.Report do
 
   defp describe(kind), do: kind
 end
+
+defmodule Helpers do
+  defimpl String.Chars, for: URI do
+    def to_string(uri), do: uri.host
+  end
+
+  defimpl Inspect, for: [Shop.User, Shop.Order] do
+    def inspect(value, _opts), do: value
+  end
+
+  def label(kind_end), do: describe kind_end
+
+  defp describe(kind), do: kind
+end
+
+defmodule Shop.ReportTest do
+  use ExUnit.Case
+
+  test "runs", do: :ok
+end

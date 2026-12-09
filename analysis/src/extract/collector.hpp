@@ -37,7 +37,7 @@ struct Role {
     RoleKind kind = RoleKind::none;
     DefKind def_kind = DefKind::function;
     RefContext context = RefContext::call;
-    /// literal label (a view into the query's capture name).
+    /// literal label, or ".absolute" on a qualifier (a view into the capture name).
     std::string_view label;
 };
 
@@ -67,6 +67,7 @@ private:
         Span doc;
         const ExtractionRules* rules;
         bool from_rules;
+        bool absolute; // @qualifier.absolute: the qualifier is not under the enclosing def
     };
 
     struct RawRef {

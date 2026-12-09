@@ -81,12 +81,13 @@
     ; reserved module attributes (@doc "..." parses as a call to doc)
     "moduledoc" "doc" "typedoc" "spec" "type" "typep" "opaque" "callback" "macrocallback" "optional_callbacks" "impl" "behaviour" "derive" "enforce_keys" "deprecated" "since" "dialyzer" "compile" "before_compile" "after_compile" "on_load" "on_definition" "external_resource" "vsn" "tag" "moduletag" "describetag")) @reference.call
 
-; describe/test/setup are calls unless they are ExUnit's blocks
-; (`describe "greet/1" do`, `test "works", ctx do`, `setup do`): a block
-; ends with `end`, a call such as `describe("invoice")` does not.
+; describe/test/setup are calls unless they are ExUnit's blocks: a block has
+; a `do ... end` after its arguments (`describe "x" do`, `setup do`) or a
+; `do:` keyword (`test "x", do: :ok`). `describe("invoice")` is a call.
 ((call
-  target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")) @reference.call
-  (#not-match? @reference.call "end$"))
+  target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")
+  (arguments) @_args .) @reference.call
+  (#not-match? @_args "(^|[ ,(])do: "))
 
 (binary_operator
   operator: "|>"

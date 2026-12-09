@@ -23,13 +23,31 @@
     right: (identifier) @_f (#any-of? @_f "get_env" "fetch_env" "fetch_env!"))
   (arguments . (string) @literal.env_var))
 
-; defimpl Proto, for: Type do def f ... end defines f in module Proto.Type.
+; defimpl Proto, for: Type do def f ... end defines f in module Proto.Type,
+; wherever the defimpl sits (absolute, not under an enclosing defmodule).
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
   (arguments
-    . (alias) @qualifier
+    . (alias) @qualifier.absolute
     (keywords
-      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (alias) @qualifier)))
+      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (alias) @qualifier.absolute)))
+  (do_block
+    (call
+      target: (identifier) @_d (#any-of? @_d "def" "defp")
+      (arguments
+        [
+          (identifier) @name
+          (call target: (identifier) @name)
+          (binary_operator left: (call target: (identifier) @name) operator: "when")
+        ])) @definition.function))
+; `for: [A, B]` defines one module per type, but one function node can hold one
+; name: it is the protocol's function, Proto.f.
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments
+    . (alias) @qualifier.absolute
+    (keywords
+      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (list))))
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")

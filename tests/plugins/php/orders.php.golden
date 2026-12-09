@@ -56,7 +56,7 @@ ref instantiate Order @65:61-65:66 in=OrderTest::testAddKeepsTheLine
 bind $order: Order in=Pricer::price
 bind $order: Order in=Order::price
 import "lib/pricer.php" @6:1-6:25
-import "Shop\\Money\\Amount" @8:1-8:23 names=Amount
+import "Shop\\Money\\Amount" @8:5-8:22 names=Amount
 test test "testAddKeepsTheLine" @63:5-66:6 def=OrderTest::testAddKeepsTheLine
 literal env_var "SHOP_REGION" @54:22-54:35
 

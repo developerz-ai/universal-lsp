@@ -180,10 +180,16 @@ ImportResolution resolve_import(const ImportRequest& request, const FileSet& fil
     if (lang == "c" || lang == "cpp") {
         return native([&] { return detail::resolve_c(request, files, config); });
     }
-    if (lang == "php" && request.spec.find_first_of("./") == std::string_view::npos) {
-        // `use A\B\C` / `use Foo` names a class: composer's PSR-4 rules. A
-        // `require` spec is a path (`lib/x.php`, `lib\x.php`): the plugin's
-        // resolvers.
+    if (lang == "php" && language != nullptr && request.spec.find('\\') != std::string_view::npos &&
+        request.spec.find_first_of("./") == std::string_view::npos) {
+        // A namespaced class, `use A\B\C` (the spec cannot tell it from an
+        // extensionless `require 'lib\boot'`): a file the plugin's resolvers
+        // find wins, then composer's PSR-4 rules. A bare `Foo` is a path, as
+        // `require 'bootstrap'` is: never mapped through PSR-4.
+        if (auto as_file = resolve_with_rules(request, files, language->spec().imports);
+            !as_file.targets.empty()) {
+            return as_file;
+        }
         return detail::resolve_psr4(request, files, config);
     }
     if (language == nullptr) {

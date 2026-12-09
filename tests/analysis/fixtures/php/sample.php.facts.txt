@@ -27,5 +27,5 @@ bind $out: ArrayObject in=Circle::many
 bind $out: ArrayObject in=Circle::many
 bind $c: Circle in=CircleTest::testAreaIsPositive
 bind $c: Circle in=CircleTest::testAreaIsPositive
-import "ArrayObject" @5:1-5:17 names=ArrayObject
+import "ArrayObject" @5:5-5:16 names=ArrayObject
 test test "testAreaIsPositive" @36:5-40:6 def=CircleTest::testAreaIsPositive

@@ -7,8 +7,10 @@
 //                                         kind: see DefKind (to_string names);
 //                                         @qualifier: an explicit owner (Go
 //                                         receiver, Rust impl type, C++ Foo::);
-//                                         a second one is joined after it
-//                                         (Elixir `defimpl Proto, for: T`)
+//                                         a second one is joined after it;
+//                                         @qualifier.absolute: not under the
+//                                         enclosing definition (Elixir
+//                                         `defimpl Proto, for: T` is Proto.T)
 //   @definition.<kind> + @name.path       a name spelled as a path (C++17
 //                                         `namespace a::b {`): one definition
 //                                         per segment (its named leaves), each

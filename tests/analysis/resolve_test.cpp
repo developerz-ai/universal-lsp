@@ -282,16 +282,13 @@ TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
                 {"billing/src/Invoice.php", "<?php\nnamespace Acme\\Billing;\nclass Invoice {}\n"},
                 // What the shorter `Acme\` rule would pick: the longer prefix wins.
                 {"src/Billing/Invoice.php", "<?php\nnamespace Acme\\Billing;\nclass Invoice {}\n"},
-                {"lib/Legacy.php", "<?php\nclass Legacy {}\n"},
                 {"index.php", "<?php\nuse Acme\\Shapes\\Circle;\nuse Acme\\Billing\\Invoice;\n"
-                              "use Legacy;\nnew Circle();\nnew Invoice();\n"}});
+                              "new Circle();\nnew Invoice();\n"}});
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/Shapes/Circle.php"))
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> billing/src/Invoice.php"))
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> src/Billing/Invoice.php"))
-        << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> lib/Legacy.php"))
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Circle"))
         << test::reference_edges(g);
@@ -338,6 +335,34 @@ TEST(Resolve, PhpRequireWithBackslashesIsAPath) {
                    {"lib/x.php", "<?php\nfunction x() {}\n"},
                    {"index.php", "<?php\nrequire 'lib\\x.php';\n"}});
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> lib/x.php"))
+        << test::reference_edges(g);
+}
+
+// The workspace root is a valid PSR-4 directory, also spelled as its absolute
+// path; an extensionless `require` is the exact file before any class.
+TEST(Resolve, PhpRootMappingsAndExtensionlessRequires) {
+    CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": ")" +
+                                         std::string(test::kFixtureRoot) + R"(", "": "src/"}}})"},
+                   {"Circle.php", "<?php\nnamespace Acme;\nclass Circle {}\n"},
+                   {"src/bootstrap.php", "<?php\n"},
+                   {"index.php", "<?php\nuse Acme\\Circle;\nrequire 'bootstrap';\n"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> Circle.php"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> src/bootstrap.php"))
+        << test::reference_edges(g);
+}
+
+// `use A, B;` is two imports, each resolved on its own.
+TEST(Resolve, PhpUseListsImportEachClass) {
+    CodeGraph g;
+    test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
+                   {"src/A.php", "<?php\nnamespace App;\nclass A {}\n"},
+                   {"src/B.php", "<?php\nnamespace App;\nclass B {}\n"},
+                   {"index.php", "<?php\nuse App\\A, App\\B as Bee;\nnew A();\nnew Bee();\n"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/A.php"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/B.php"))
         << test::reference_edges(g);
 }
 

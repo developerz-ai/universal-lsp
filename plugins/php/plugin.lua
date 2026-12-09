@@ -3,9 +3,10 @@
 -- queries/tags.scm is the grammar's, adapted. The grammar is `php`: PHP with
 -- the HTML around `<?php`.
 --
--- require/include name a file and resolve below; `use A\B\C` names a class
--- and resolves natively through composer.json PSR-4 (analysis/src/resolve),
--- external when no rule maps it.
+-- require/include name a file and resolve below. A namespaced `use A\B\C`
+-- is tried as a file first, then natively as a class through composer.json
+-- PSR-4 (analysis/src/resolve); external when neither finds it. A bare `use
+-- Foo` resolves as a path only: it cannot be told from `require 'foo'`.
 return {
   name = "php",
   version = "0.1.0",
@@ -73,9 +74,10 @@ return {
       "include_once_expression",
     },
     resolvers = {
-      -- `require 'lib\x.php'` (Windows spelling) reads `\` as `/`.
-      { kind = "relative", separator = "\\", suffixes = { ".php" } },
-      { kind = "rooted", suffixes = { ".php" } },
+      -- The exact file first (`require 'bootstrap'`), then `.php`; a Windows
+      -- spelling, `require 'lib\x.php'`, reads `\` as `/`.
+      { kind = "relative", separator = "\\", suffixes = { "", ".php" } },
+      { kind = "module", separator = "\\", roots = { "" }, suffixes = { "", ".php" } },
     },
   },
 

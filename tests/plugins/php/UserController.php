@@ -4,6 +4,10 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use Psr\Log\LoggerInterface as Logger;
+use Countable, Stringable;
+use ArrayAccess as Access;
+
+require 'bootstrap';
 use Symfony\Component\Routing\Attribute\Route;
 
 class UserRepo

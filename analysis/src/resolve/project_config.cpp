@@ -89,6 +89,22 @@ bool ProjectConfig::is_config(std::string_view path) noexcept {
            base == "go.mod" || base == "compile_commands.json" || base == "composer.json";
 }
 
+std::optional<std::string> ProjectConfig::workspace_dir(std::string_view dir,
+                                                        std::string_view path) const {
+    if (!path.starts_with('/')) {
+        return paths::join(dir, path);
+    }
+    std::string_view root = root_;
+    while (root.ends_with('/')) {
+        root.remove_suffix(1);
+    }
+    if (root.empty() || !path.starts_with(root) ||
+        (path.size() > root.size() && path[root.size()] != '/')) {
+        return std::nullopt;
+    }
+    return paths::join("", path.substr(root.size()));
+}
+
 std::string ProjectConfig::relativize(std::string_view dir, std::string_view path) const {
     if (path.starts_with('/')) {
         if (root_.empty() || !path.starts_with(root_)) {
@@ -250,12 +266,11 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 yyjson_val* v = yyjson_obj_iter_get_val(key);
                 // "Acme\\": "src/" or ["src/", "lib/"]
                 const auto add = [&](yyjson_val* d) {
-                    // A directory outside the workspace relativizes to "", which
-                    // would read as the root: such a rule maps nothing here.
-                    auto rel = relativize(dir, str(d));
-                    const bool to_root = str(d).empty() || str(d) == "." || str(d) == "./";
-                    if (yyjson_is_str(d) && (!rel.empty() || (to_root && dir.empty()))) {
-                        rules.push_back({.prefix = std::string(str(key)), .dir = std::move(rel)});
+                    // A directory outside the workspace maps nothing here; the
+                    // workspace root itself ("", "../" from a subdir, the
+                    // root's absolute path) is a valid "" directory.
+                    if (auto rel = workspace_dir(dir, str(d)); yyjson_is_str(d) && rel) {
+                        rules.push_back({.prefix = std::string(str(key)), .dir = std::move(*rel)});
                     }
                 };
                 if (yyjson_is_arr(v)) {

@@ -327,6 +327,34 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
     return out;
 }
 
+namespace {
+
+// The JVM class files of package directory `package` (`com/acme`): under each
+// source root the importer could share, i.e. each of its ancestor
+// directories. One directory lookup per ancestor, never a workspace scan; a
+// package under an unrelated source root (another Gradle module) stays
+// unresolved.
+void package_files(const ImportRequest& r, const FileSet& files, std::string_view package,
+                   bool kotlin_only, std::vector<FileId>& out) {
+    std::string_view root = paths::dirname(r.importer);
+    for (;;) {
+        if (const auto dir = paths::join(root, package)) {
+            for (const auto id : files.in_dir(*dir)) {
+                const auto ext = paths::extension(files.path(id));
+                if (ext == ".kt" || (!kotlin_only && ext == ".java")) {
+                    add_if(files, files.path(id), out);
+                }
+            }
+        }
+        if (!out.empty() || root.empty()) {
+            return;
+        }
+        root = paths::dirname(root);
+    }
+}
+
+} // namespace
+
 ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
     ImportResolution out;
     std::string_view spec = r.spec;
@@ -351,18 +379,8 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
             }
         }
         if (out.targets.empty() && out.wildcard) {
-            // `a.b.*`: every class file in a directory ending with a/b.
-            for (FileId id = 0; id < files.end(); ++id) {
-                if (!files.live(id)) {
-                    continue;
-                }
-                const auto dir = paths::dirname(files.path(id));
-                const auto ext = paths::extension(files.path(id));
-                if ((ext == ".java" || ext == ".kt") &&
-                    (dir == path || dir.ends_with("/" + path))) {
-                    out.targets.push_back(id);
-                }
-            }
+            // `a.b.*`: every class file of package directory a/b.
+            package_files(r, files, path, false, out.targets);
             break;
         }
         if (out.targets.empty()) {
@@ -382,13 +400,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
             out.original = package.substr(dot + 1);
             package.resize(dot);
             std::ranges::replace(package, '.', '/');
-            for (FileId id = 0; id < files.end(); ++id) {
-                const auto dir = paths::dirname(files.path(id));
-                if (files.live(id) && paths::extension(files.path(id)) == ".kt" &&
-                    (dir == package || dir.ends_with("/" + package))) {
-                    out.targets.push_back(id);
-                }
-            }
+            package_files(r, files, package, true, out.targets);
         }
     }
     out.external = out.targets.empty();

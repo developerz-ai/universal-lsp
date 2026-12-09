@@ -15,8 +15,13 @@ namespace ulsp::cache {
 
 void encode_extracted(ByteWriter& out, const indexer::Extracted& extracted);
 
-/// Throws CacheRejected for a truncated entry or columns of unequal length.
-std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in);
+/// The entry's key, summary and failure are read now. With `keep` (the owner
+/// of the bytes `in` reads, e.g. the mapped segment) the facts stay encoded
+/// until first use; without it they are decoded now. Throws CacheRejected
+/// for a truncated entry, columns of unequal length or a summary that
+/// disagrees with the facts (the latter at first use, when lazy).
+std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
+                                                           std::shared_ptr<const void> keep = {});
 
 } // namespace ulsp::cache
 

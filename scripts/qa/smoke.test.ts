@@ -141,9 +141,41 @@ describe('smoke baselines', () => {
     for (const prefix of ['full index', 'init peak RSS', 'on-disk index']) {
       const c = check(unmet(), prefix, pinned());
       expect(c.verdict).toBe('pass');
-      expect(c.detail).toContain('not met yet');
+      expect(c.detail).toContain('missed');
+      expect(c.detail).toContain('not a ceiling yet');
       expect(c.detail).toContain('x v1@abc');
     }
+  });
+
+  it('says a run met the budget even when the pin is not a ceiling yet', () => {
+    const m = good();
+    m.init.ms = 950; // within the 1 s budget; the 1290 ms pin is over it
+    const c = check(m, 'full index', pinned(1290));
+    expect(c.verdict).toBe('pass');
+    expect(c.detail).toContain('spec ≤ 1000 ms met');
+    expect(c.detail).toContain('not a ceiling yet');
+    expect(c.detail).not.toContain('missed');
+  });
+
+  it('fails a pinned metric the run did not report, and gaps an unpinned one', () => {
+    const m = good();
+    m.init.rssKib = null;
+    m.init.data = { index: { files: 10, symbols: 80 }, changed: 10, parsed: 10 };
+    for (const prefix of ['init peak RSS', 'on-disk index']) {
+      const c = check(m, prefix, pinned());
+      expect(c.verdict).toBe('fail');
+      expect(c.detail).toContain('not reported');
+      expect(check(m, prefix, null).verdict).toBe('gap');
+    }
+  });
+
+  it('fails a pinned index ratio over zero source bytes, and gaps an unpinned one', () => {
+    const m = good();
+    m.census = { python: { files: 10, loc: 10_000, bytes: 0 } };
+    const c = check(m, 'on-disk index', pinned());
+    expect(c.verdict).toBe('fail');
+    expect(c.detail).toContain('0 source bytes');
+    expect(check(m, 'on-disk index', null).verdict).toBe('gap');
   });
 
   it('fails a regression past the pinned tolerance', () => {
@@ -163,7 +195,8 @@ describe('smoke baselines', () => {
     m.init.ms = 1100; // +22% of 900: within ±50%, but over the 1 s budget 900 meets
     const c = check(m, 'full index', pinned(900));
     expect(c.verdict).toBe('fail');
-    expect(c.detail).toContain('held as a ceiling');
+    expect(c.detail).toContain('missed');
+    expect(c.detail).toContain('a hard ceiling');
   });
 
   it('passes an improvement past the tolerance and asks for a re-pin', () => {

@@ -8,8 +8,9 @@
 // and a removed graph node is `!graph().live(n)`. Lookups and walks return
 // live entries only; code that iterates every row or node checks liveness.
 //
-// The name index behind `exact()` is shared across versions: a new version
-// reuses the previous one's and scans only the rows appended since. The full
+// The name index behind `exact()` and the handle index behind
+// `with_handle()` are shared across versions: a new version reuses the
+// previous one's and scans only the rows appended since. The full
 // search index is built on first use — a commit nobody searches pays nothing.
 #ifndef ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
 #define ULSP_ENGINE_INDEX_INDEX_SNAPSHOT_HPP
@@ -96,10 +97,23 @@ public:
     /// name index alone, so lookups never pay for building `search()`.
     std::vector<analysis::index::Row> exact(std::string_view name) const;
 
+    /// Live rows whose handle (SymbolKey::handle) starts with `#` + `hex`,
+    /// 1 to 32 lowercase hex digits; nothing for any other `hex`. Backed by
+    /// an index of every key's hash, built once per lineage: a lookup never
+    /// hashes every key (~170 ms at 373k symbols).
+    std::vector<analysis::index::Row> with_handle(std::string_view hex) const;
+
     /// Live symbols.
     std::size_t symbol_count() const noexcept { return model().table.live_count(); }
 
 private:
+    /// The high 64 bits of each live row's key hash (the first 16 handle
+    /// digits), rows [0, upto), sorted.
+    struct HandleIndex {
+        std::vector<std::pair<std::uint64_t, analysis::index::Row>> entries;
+        analysis::index::Row upto = 0;
+    };
+
     /// Names of rows [0, upto), sorted for exact lookup.
     struct NameIndex {
         analysis::search::PrefixIndex index;
@@ -113,9 +127,12 @@ private:
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
         mutable std::mutex names_mutex;
         mutable std::shared_ptr<const NameIndex> names;
+        mutable std::mutex handles_mutex;
+        mutable std::shared_ptr<const HandleIndex> handles;
     };
 
     std::shared_ptr<const NameIndex> names() const;
+    std::shared_ptr<const HandleIndex> handles() const;
 
     IndexStatus status_;
     std::shared_ptr<const Body> body_;

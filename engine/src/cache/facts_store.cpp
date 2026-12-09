@@ -94,15 +94,16 @@ std::uint64_t read_facts(const fs::path& dir, const std::vector<FactsSegment>& s
         if (!plain_name(s.file)) {
             throw CacheRejected("cache::read_facts", "segment name '" + s.file + "' is not plain");
         }
-        const UlixFile file = UlixFile::open(dir / s.file);
-        ByteReader r(file.require(entries_section, "FACTS entries"), s.file);
+        // Kept mapped by every entry it holds: their facts decode on first use.
+        const auto file = std::make_shared<const UlixFile>(UlixFile::open(dir / s.file));
+        ByteReader r(file->require(entries_section, "FACTS entries"), s.file);
         const auto n = r.count(16 + 8);
         if (n != s.keys.size()) {
             r.fail(std::to_string(n) + " entries, the index lists " +
                    std::to_string(s.keys.size()));
         }
         for (std::uint32_t i = 0; i < n; ++i) {
-            auto ex = decode_extracted(r);
+            auto ex = decode_extracted(r, file);
             if (!(ex->key == s.keys[i])) {
                 r.fail("entry " + std::to_string(i) + " is not the key the index lists");
             }
@@ -110,7 +111,7 @@ std::uint64_t read_facts(const fs::path& dir, const std::vector<FactsSegment>& s
             out.emplace(key, std::move(ex));
         }
         r.expect_done();
-        bytes += file.size();
+        bytes += file->size();
     }
     return bytes;
 }

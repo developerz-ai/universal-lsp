@@ -9,6 +9,7 @@
 #include "engine/core/hash.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/index/file_record.hpp"
+#include "engine/index/recent_trees.hpp"
 
 #include <atomic>
 #include <cstdint>
@@ -38,6 +39,9 @@ struct ExtractRequest {
     bool node_only = false; // too large / generated: a file node, never parsed
     std::string language;   // config override, "" for detection
     std::stop_token stop;   // the file's generation ticket
+    /// The file is already indexed: this is an edit, so its tree is worth
+    /// retaining for the next one (RecentTrees).
+    bool edit = false;
 };
 
 struct ExtractOutcome {
@@ -63,6 +67,8 @@ struct ExtractCounters {
     std::atomic<std::uint64_t> reused{0};
     /// Files whose extraction threw: each became a failed file node.
     std::atomic<std::uint64_t> failed{0};
+    /// Parses that reused a retained tree (RecentTrees).
+    std::atomic<std::uint64_t> incremental{0};
 };
 
 /// Runs every request on `pool` and blocks until all finished; results are
@@ -72,11 +78,14 @@ struct ExtractCounters {
 /// (our bug or its bytes) is caught here, at the job seam, and the file
 /// becomes a `source` outcome whose record carries `failure`. Only
 /// cancellation and out-of-memory escape a job.
+///
+/// `trees` (may be null) parses an `edit` request against its file's
+/// previous tree and retains the new one.
 std::vector<ExtractOutcome> run_extract_jobs(const std::filesystem::path& root,
                                              std::span<const ExtractRequest> requests,
                                              const analysis::parse::LanguageRegistry& registry,
                                              const FactsLookup& lookup, core::BackgroundPool& pool,
-                                             ExtractCounters& counters,
+                                             ExtractCounters& counters, RecentTrees* trees,
                                              const ExtractFault& fault = {});
 
 /// The language that claims `path`: the override when given, else detection

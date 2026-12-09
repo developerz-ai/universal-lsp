@@ -96,7 +96,6 @@ std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     for (const auto& rec : records) {
         w.str(rec->path);
         w.pod(rec->content);
-        w.str(rec->language);
         w.u8(rec->is_config() ? 1 : 0);
         if (rec->is_config()) {
             w.str(rec->config);
@@ -352,7 +351,6 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
             rec->content = r.pod<core::Hash128>();
-            rec->language = std::string(r.str());
             const bool config = r.u8() != 0;
             bool found = true;
             if (config) {
@@ -375,9 +373,9 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                 out.missing_facts.push_back(rec->path);
                 continue;
             }
-            if (!config && rec->def_nodes.size() != rec->extracted->facts.defs.size()) {
+            if (!config && rec->def_nodes.size() != rec->extracted->summary().defs) {
                 r.fail("record '" + rec->path + "' has " + std::to_string(rec->def_nodes.size()) +
-                       " nodes for " + std::to_string(rec->extracted->facts.defs.size()) +
+                       " nodes for " + std::to_string(rec->extracted->summary().defs) +
                        " definitions");
             }
             out.state.records.push_back(std::move(rec));

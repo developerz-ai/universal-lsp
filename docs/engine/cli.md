@@ -51,15 +51,15 @@ index: a snapshot, another checkout's cache — see [cache.md](cache.md#overlay)
 
 Every question verb takes `--root <path>` (default: the current directory) and `--json`.
 
-| Command                                         | Answers                                                                               |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                        |
-| `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.   |
-| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only.  |
-| `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk: dependents by depth, files, tests. `--depth` (3), `--limit`. |
-| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.     |
-| `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.        |
-| `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                             |
+| Command                                         | Answers                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp search <words...> [--limit N]`            | Ranked symbols for names, qualified names or a plain question.                                                                                                                                                                                                                                                             |
+| `ulsp symbol <spec> [--limit N]`                | Where it is: kind, `path:start-end`, handle, signature, doc, edge counts, PageRank.                                                                                                                                                                                                                                        |
+| `ulsp relations <spec>`                         | Incoming and outgoing edges by kind; JSON `callers` / `callees` are call edges only. Certain edges (`certain()`: resolved or name_unique); the rest (heuristic, candidate, synthesized) counted (`+K uncertain`, JSON `uncertain_incoming`/`_outgoing`), listed with `--allow-heuristic`.                                  |
+| `ulsp impact <spec...> \| --diff <file\|->`     | Reverse dependency walk over certain edges: dependents by depth, files, tests; `+K uncertain dependents` (JSON `uncertain`; heuristic, candidate or synthesized edges) not followed unless `--allow-heuristic`, which marks a dependent `heuristic` when no certain route reaches it (ADR 0010). `--depth` (3), `--limit`. |
+| `ulsp path <from> <to> [--allow-heuristic]`     | Shortest path over certain edges, each hop's edge and provenance; exit 1 if none.                                                                                                                                                                                                                                          |
+| `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout. Follows heuristic edges too: selection over-selects on purpose.                                                                                                                                                                             |
+| `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                                                                                                                                                                                                                                                                  |
 
 A symbol spec is a handle (`#a1b2c3`, ADR 0009), `path:Qualified.name`, `Qualified.name`
 (`A::b` and `A#b` accepted) or a bare name. Lookups never guess: an unknown spec is

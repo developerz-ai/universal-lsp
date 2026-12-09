@@ -13,6 +13,6 @@ files (2):
 - src/log.ts
 - src/main.ts
 
-dependents (2 certain, 0 candidate; depth ≤ 3):
+dependents (2 certain; depth ≤ 3):
   1 calls  function main (src/main.ts:4) #3fd5ab
   2 calls  function restart (src/log.ts:7) #8707a4

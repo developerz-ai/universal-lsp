@@ -39,6 +39,24 @@ TEST_P(ResolveGolden, MatchesExpectedEdges) {
         << ": resolved edges changed. If intended: `bin/dev golden`, review the diff.";
 }
 
+TEST(ResolveFixtures, PythonKeywordLabelResolvesOnlyToANamedParameter) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"params.py", "def f(pos, /, named, *args, only, **rest):\n"
+                                "    pass\n"
+                                "def call():\n"
+                                "    f(1, pos=2, named=3, args=4, only=5, rest=6)\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_NE(edges.find("params.py:call -reads[resolved]-> params.py:f.named"), std::string::npos)
+        << edges;
+    EXPECT_NE(edges.find("params.py:call -reads[resolved]-> params.py:f.only"), std::string::npos)
+        << edges;
+    for (const auto* name : {"pos", "args", "rest"}) {
+        EXPECT_EQ(edges.find(std::string("params.py:call -reads[resolved]-> params.py:f.") + name),
+                  std::string::npos)
+            << edges;
+    }
+}
+
 TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     constexpr std::string_view source = "def build(tags):\n"
                                         "    def outer(tags):\n"

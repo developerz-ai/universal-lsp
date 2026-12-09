@@ -10,9 +10,12 @@
 #include "analysis/extract/file_facts.hpp"
 #include "engine/core/hash.hpp"
 
+#include <atomic>
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -26,24 +29,83 @@ struct DefDigest {
     friend bool operator==(const DefDigest&, const DefDigest&) = default;
 };
 
-struct Extracted {
+/// What a file's facts say about it without decoding them: what a warm start,
+/// a status line or a stale-language check reads for every file.
+struct FactsSummary {
+    std::string language;
+    std::uint32_t defs = 0;
+    bool unparsed = false;
+    bool syntax_errors = false;
+
+    friend bool operator==(const FactsSummary&, const FactsSummary&) = default;
+};
+
+/// One file's extraction. Built from a parse, it holds its facts; read from
+/// the cache, it holds the encoded bytes in the mapped segment and decodes
+/// them on first use (`facts()`, `digests()`), so a warm start that answers
+/// a search pays for no file's references (docs/engine/cache.md).
+class Extracted {
+public:
+    struct Body {
+        analysis::extract::FileFacts facts;
+        /// One per definition, in defs order.
+        std::vector<DefDigest> digests;
+    };
+
+    /// Decodes an encoded body; throws what the codec throws.
+    using Decoder = Body (*)(std::string_view encoded);
+
+    Extracted(analysis::extract::FactsKey key, analysis::extract::FileFacts facts,
+              std::vector<DefDigest> digests, std::string failure = {});
+
+    /// Lazy: `encoded` stays valid while `keep` lives.
+    Extracted(analysis::extract::FactsKey key, FactsSummary summary, std::string failure,
+              std::string_view encoded, std::shared_ptr<const void> keep, Decoder decode);
+
+    ~Extracted() = default;
+    Extracted(const Extracted&) = delete;
+    Extracted& operator=(const Extracted&) = delete;
+    Extracted(Extracted&&) = delete;
+    Extracted& operator=(Extracted&&) = delete;
+
     analysis::extract::FactsKey key;
-    analysis::extract::FileFacts facts;
-    /// One per definition, in defs order.
-    std::vector<DefDigest> digests;
     /// Why extracting this file failed: the job caught the error, so the file
     /// is a file node with no definitions and the rest of the index goes on.
     /// Empty when extraction succeeded.
     std::string failure;
+
+    const FactsSummary& summary() const noexcept { return summary_; }
+
+    /// Decodes on first use (thread-safe).
+    const analysis::extract::FileFacts& facts() const { return body().facts; }
+
+    const std::vector<DefDigest>& digests() const { return body().digests; }
+
+    /// The encoded body a lazy entry was read from (empty when parsed): a
+    /// checkpoint copies it instead of decoding and re-encoding.
+    std::string_view encoded_body() const noexcept { return encoded_; }
+
+    /// The facts are in the heap: parsed, or decoded since.
+    bool decoded() const noexcept { return decoded_.load(std::memory_order_acquire); }
+
+private:
+    const Body& body() const;
+
+    FactsSummary summary_;
+    std::string_view encoded_;
+    std::shared_ptr<const void> keep_;
+    Decoder decode_ = nullptr;
+    mutable std::once_flag once_;
+    mutable Body body_;
+    mutable std::atomic<bool> decoded_{false};
 };
+
+/// The summary `facts` imply.
+FactsSummary summarize(const analysis::extract::FileFacts& facts);
 
 struct FileRecord {
     std::string path;
     core::Hash128 content;
-    /// Language id of a source file, empty for a config record. Lets LSP
-    /// navigation reject a same-name match from an unrelated language without
-    /// opening the indexed file. Mirrors StoredFile::language.
-    std::string language;
     /// Null for a resolver config file (tsconfig.json, go.mod, ...).
     std::shared_ptr<const Extracted> extracted;
     /// The config document's text; empty for a source file.

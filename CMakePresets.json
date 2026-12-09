@@ -163,7 +163,13 @@
     {
       "name": "perf",
       "configurePreset": "perf",
-      "targets": ["ulsp", "engine_settle_bench"]
+      "targets": [
+        "ulsp",
+        "engine_settle_bench",
+        "engine_mcp_bench",
+        "analysis_search_bench",
+        "engine_micro_bench"
+      ]
     }
   ],
   "testPresets": [

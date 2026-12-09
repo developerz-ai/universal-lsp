@@ -22,6 +22,8 @@ on:
 
 permissions:
   contents: read
+  # The trend step reads earlier runs' artifacts (gh run download).
+  actions: read
 
 concurrency:
   group: perf-${{ github.ref }}
@@ -39,11 +41,14 @@ jobs:
           - corpus: ripgrep
             edit: crates/searcher/src/searcher/mod.rs
             query: Searcher
+            # Synthetic 1M symbols, corpus-independent: one cell runs it.
+            search_bench: build/perf/tests/analysis/analysis_search_bench
           # ~0.5M LOC: large enough that the per-1M-LOC memory metric is not
           # the process's fixed cost.
           - corpus: django
             edit: django/db/models/query.py
             query: QuerySet
+            search_bench: ''
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -64,12 +69,35 @@ jobs:
           CORPUS: ${{ matrix.corpus }}
           EDIT: ${{ matrix.edit }}
           QUERY: ${{ matrix.query }}
+          SEARCH_BENCH: ${{ matrix.search_bench }}
         run: |
           mkdir -p tmp/perf
           root="$(ls -d "$HOME"/.cache/ulsp-corpus/"$CORPUS"@*)"
+          search=()
+          if [ -n "$SEARCH_BENCH" ]; then search=(--search-bench "$SEARCH_BENCH"); fi
           bun run bench/index_bench.ts "$root" --name "$CORPUS" --ulsp build/perf/ulsp \
             --settle-bench build/perf/tests/engine/index/engine_settle_bench \
+            --mcp-bench build/perf/tests/engine/mcp/engine_mcp_bench "${search[@]}" \
             --edit "$EDIT" --query "$QUERY" --runs 5 --json "tmp/perf/$CORPUS.json"
+      # The dashboard: this run beside the last two weeks of main. Alerts at
+      # ±10% from their median, as warnings; the gate below is what fails.
+      - name: Trend against earlier runs on main
+        if: github.event_name != 'pull_request'
+        env:
+          CORPUS: ${{ matrix.corpus }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          mkdir -p tmp/history
+          # Pushes and the nightly only: a fork PR whose branch is named main matches --branch.
+          gh run list -R "$REPO" --workflow perf.yml --branch main --status success --limit 40 \
+            --json databaseId,createdAt,headSha,event \
+            -q '[.[] | select(.event != "pull_request")][:14][] | "\(.databaseId) \(.createdAt)_\(.headSha[0:9])"' |
+            while read -r id run; do
+              gh run download "$id" -R "$REPO" -n "perf-$CORPUS" -D "tmp/history/$run" ||
+                echo "::notice::run $id has no perf-$CORPUS artifact (expired or failed before upload)"
+            done
+          bun run scripts/perf/trend.ts "tmp/perf/$CORPUS.json" tmp/history "tmp/perf/$CORPUS-trend.json"
       - name: Compare with the baseline
         env:
           CORPUS: ${{ matrix.corpus }}
@@ -79,4 +107,5 @@ jobs:
         with:
           name: perf-${{ matrix.corpus }}
           path: tmp/perf/
+          retention-days: 30
           if-no-files-found: warn

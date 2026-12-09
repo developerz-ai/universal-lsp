@@ -47,15 +47,7 @@ std::vector<Row> by_handle(const IndexSnapshot& snap, std::string_view spec) {
     for (const char c : spec.substr(1)) {
         want += static_cast<char>(c >= 'A' && c <= 'F' ? c - 'A' + 'a' : c);
     }
-    const unsigned digits = std::clamp<unsigned>(static_cast<unsigned>(want.size()), 1U, 32U);
-    std::vector<Row> rows;
-    const auto& t = snap.symbols();
-    for (Row r = 0; r < t.size(); ++r) {
-        if (t.live(r) && t.key(r).handle(digits).substr(1) == want) {
-            rows.push_back(r);
-        }
-    }
-    return rows;
+    return snap.with_handle(want);
 }
 
 } // namespace
@@ -148,14 +140,20 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
     return v;
 }
 
-Relations relations(const IndexSnapshot& snap, std::uint32_t node) {
+Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
     Relations out;
     out.subject = node;
-    const auto collect = [&](std::span<const QueryEdge> edges, std::vector<Related>& into) {
+    const auto collect = [&](std::span<const QueryEdge> edges, std::vector<Related>& into,
+                             std::size_t& left_out) {
         for (const QueryEdge& e : edges) {
-            if (e.kind != EdgeKind::contains) {
-                into.push_back({e.node, e});
+            if (e.kind == EdgeKind::contains) {
+                continue;
             }
+            if (!allow_heuristic && !certain(e)) {
+                ++left_out;
+                continue;
+            }
+            into.push_back({e.node, e});
         }
         std::sort(into.begin(), into.end(), [&](const Related& a, const Related& b) {
             const NodeView va = view(snap, a.node);
@@ -164,8 +162,8 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node) {
                    std::make_tuple(static_cast<int>(b.edge.kind), vb.path, vb.line, vb.name);
         });
     };
-    collect(snap.graph().in(node), out.incoming);
-    collect(snap.graph().out(node), out.outgoing);
+    collect(snap.graph().in(node), out.incoming, out.uncertain_incoming);
+    collect(snap.graph().out(node), out.outgoing, out.uncertain_outgoing);
     return out;
 }
 

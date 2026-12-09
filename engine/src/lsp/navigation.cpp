@@ -40,7 +40,7 @@ Identity identity(const FileFacts& facts, std::uint32_t def) {
 
 const FileFacts* snapshot_facts(const indexer::IndexSnapshot& snap, std::uint32_t file) {
     const auto& record = snap.files()[file];
-    return record->is_config() ? nullptr : &record->extracted->facts;
+    return record->is_config() ? nullptr : &record->extracted->facts();
 }
 
 bool proven(const indexer::QueryEdge& edge) noexcept {
@@ -63,7 +63,8 @@ bool language_compatible(std::string_view source, std::string_view target) noexc
 bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const DocView& view) {
     const auto& file = snap.files()[snap.row_file(row)];
     const analysis::parse::Language* source = view.language();
-    const std::string_view target = file->language;
+    const std::string_view target =
+        file->is_config() ? std::string_view{} : file->extracted->summary().language;
     if (source == nullptr || !language_compatible(source->id(), target)) {
         return false;
     }

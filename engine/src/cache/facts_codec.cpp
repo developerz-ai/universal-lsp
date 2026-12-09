@@ -57,18 +57,15 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
     }
 }
 
-} // namespace
-
-void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
-    out.pod(ex.key.content);
-    out.u64(ex.key.extractor_version);
-    const FileFacts& f = ex.facts;
+/// Everything but the key, the summary and the failure: what a lazy entry
+/// leaves encoded until a consumer reads the facts.
+void encode_body(ByteWriter& out, const FileFacts& f,
+                 const std::vector<indexer::DefDigest>& digests) {
     out.str(f.language);
     out.str(f.strings);
     out.u8(static_cast<std::uint8_t>((f.partial ? 1U : 0U) | (f.syntax_errors ? 2U : 0U) |
                                      (f.unparsed ? 4U : 0U)));
     out.u8(static_cast<std::uint8_t>(f.skip));
-    out.str(ex.failure);
 
     const auto& d = f.defs;
     columns::put_column(out, d.kind);
@@ -115,19 +112,18 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     columns::put_column(out, f.bindings.type);
     columns::put_column(out, f.bindings.scope);
 
-    out.u32(static_cast<std::uint32_t>(ex.digests.size()));
-    for (const indexer::DefDigest& dg : ex.digests) {
+    out.u32(static_cast<std::uint32_t>(digests.size()));
+    for (const indexer::DefDigest& dg : digests) {
         out.str(dg.doc_head);
         out.u64(dg.body);
         out.u64(dg.signature);
     }
 }
 
-std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
-    auto ex = std::make_shared<indexer::Extracted>();
-    ex->key.content = in.pod<core::Hash128>();
-    ex->key.extractor_version = in.u64();
-    FileFacts& f = ex->facts;
+indexer::Extracted::Body decode_body(std::string_view encoded) {
+    ByteReader in(encoded, "FACTS entry");
+    indexer::Extracted::Body body;
+    FileFacts& f = body.facts;
     f.language = std::string(in.str());
     f.strings = std::string(in.str());
     const auto bits = in.u8();
@@ -135,7 +131,6 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
     f.syntax_errors = (bits & 2U) != 0;
     f.unparsed = (bits & 4U) != 0;
     f.skip = static_cast<analysis::extract::SkipReason>(in.u8());
-    ex->failure = std::string(in.str());
 
     auto& d = f.defs;
     d.kind = columns::get_column<analysis::extract::DefKind>(in);
@@ -198,13 +193,13 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
 
     const auto digests = in.count(4 + 8 + 8);
     check_rows(in, defs, digests, "digests");
-    ex->digests.reserve(digests);
+    body.digests.reserve(digests);
     for (std::uint32_t k = 0; k < digests; ++k) {
         indexer::DefDigest dg;
         dg.doc_head = std::string(in.str());
         dg.body = in.u64();
         dg.signature = in.u64();
-        ex->digests.push_back(std::move(dg));
+        body.digests.push_back(std::move(dg));
     }
     // A StrRef past the string pool would read out of bounds later: check now.
     const auto in_pool = [&](analysis::extract::StrRef s) {
@@ -220,7 +215,59 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in) {
             }
         }
     }
-    return ex;
+    in.expect_done();
+    return body;
+}
+
+constexpr unsigned unparsed_bit = 1U;
+constexpr unsigned syntax_errors_bit = 2U;
+
+} // namespace
+
+void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
+    out.pod(ex.key.content);
+    out.u64(ex.key.extractor_version);
+    const indexer::FactsSummary& s = ex.summary();
+    out.str(s.language);
+    out.u32(s.defs);
+    out.u8(static_cast<std::uint8_t>((s.unparsed ? unparsed_bit : 0U) |
+                                     (s.syntax_errors ? syntax_errors_bit : 0U)));
+    out.str(ex.failure);
+    if (!ex.encoded_body().empty()) {
+        out.str(ex.encoded_body()); // still the bytes it was read from: no decode
+        return;
+    }
+    ByteWriter body;
+    encode_body(body, ex.facts(), ex.digests());
+    out.str(body.take());
+}
+
+std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
+                                                           std::shared_ptr<const void> keep) {
+    analysis::extract::FactsKey key;
+    key.content = in.pod<core::Hash128>();
+    key.extractor_version = in.u64();
+    indexer::FactsSummary summary;
+    summary.language = std::string(in.str());
+    summary.defs = in.u32();
+    const auto bits = in.u8();
+    if ((bits & ~(unparsed_bit | syntax_errors_bit)) != 0) {
+        in.fail("summary flags " + std::to_string(bits) + " hold stray bits");
+    }
+    summary.unparsed = (bits & unparsed_bit) != 0;
+    summary.syntax_errors = (bits & syntax_errors_bit) != 0;
+    std::string failure(in.str());
+    const std::string_view body = in.str();
+    if (keep != nullptr) {
+        return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),
+                                                    body, std::move(keep), decode_body);
+    }
+    auto decoded = decode_body(body);
+    if (indexer::summarize(decoded.facts) != summary) {
+        in.fail("the entry's summary disagrees with its facts");
+    }
+    return std::make_shared<indexer::Extracted>(key, std::move(decoded.facts),
+                                                std::move(decoded.digests), std::move(failure));
 }
 
 } // namespace ulsp::cache

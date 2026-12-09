@@ -82,6 +82,40 @@ TEST_F(EngineMcpTools, PathRefusesUncertainEdgesUnlessAllowed) {
     EXPECT_TRUE(bad.is_error) << bad.text;
 }
 
+// ADR 0010 (#152): impact and relations walk certain edges, count the
+// guesses, and follow them only on request. `x.fetch()` on an untyped
+// receiver is a candidate call to both fetch methods, never a caller.
+TEST_F(EngineMcpTools, ImpactAndRelationsFollowGuessesOnlyOnRequest) {
+    write_file("pkg/guesses.py", "class Alpha:\n    def fetch(self):\n        return 1\n\n\n"
+                                 "class Beta:\n    def fetch(self):\n        return 2\n\n\n"
+                                 "def guess(x):\n    return x.fetch()\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+
+    const auto callers = call("relations", R"({"handle":"Alpha.fetch"})");
+    EXPECT_FALSE(callers.is_error) << callers.text;
+    EXPECT_NE(callers.text.find("summary: 0 callers within 1 hop (0 certain, 0 uncertain; "
+                                "+1 uncertain not followed)"),
+              std::string::npos)
+        << callers.text;
+    EXPECT_NE(callers.text.find("\"allow_heuristic\":true"), std::string::npos) << callers.text;
+    const auto all = call("relations", R"({"handle":"Alpha.fetch","allow_heuristic":true})");
+    EXPECT_NE(all.text.find("summary: 1 callers within 1 hop (0 certain, 1 uncertain)"),
+              std::string::npos)
+        << all.text;
+    EXPECT_NE(all.text.find("function guess"), std::string::npos) << all.text;
+
+    const auto impact = call("impact", R"({"handles":["Alpha.fetch"]})");
+    EXPECT_NE(impact.text.find("dependents (0 certain, +1 uncertain not followed; depth ≤ 3)"),
+              std::string::npos)
+        << impact.text;
+    EXPECT_EQ(impact.text.find("function guess"), std::string::npos) << impact.text;
+    const auto wide = call("impact", R"({"handles":["Alpha.fetch"],"allow_heuristic":true})");
+    EXPECT_NE(wide.text.find("dependents (0 certain, 1 uncertain; depth ≤ 3)"), std::string::npos)
+        << wide.text;
+    EXPECT_NE(wide.text.find("function guess"), std::string::npos) << wide.text;
+    EXPECT_TRUE(call("impact", R"({"handles":["Alpha.fetch"],"allow_heuristic":1})").is_error);
+}
+
 TEST_F(EngineMcpTools, RelationsImporters) {
     golden("tools/relations_importers.txt", "relations",
            R"({"handle":"parseConfig","direction":"importers"})");

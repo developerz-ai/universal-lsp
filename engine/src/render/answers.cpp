@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdio>
 #include <map>
+#include <tuple>
 
 namespace ulsp::render {
 namespace {
@@ -54,7 +55,7 @@ std::string edge_label(const indexer::QueryEdge& e) {
 std::optional<std::string> signature(const IndexSnapshot& snap, const std::filesystem::path& root,
                                      indexer::Row row) {
     const auto& record = *snap.files()[snap.row_file(row)];
-    const auto& facts = record.extracted->facts;
+    const auto& facts = record.extracted->facts();
     const auto span = facts.defs.signature[snap.row_def(row)];
     if (span.empty()) {
         return std::nullopt;
@@ -147,7 +148,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
             r.text += "  doc: " + std::string(doc) + "\n";
             out.doc.set(item, "doc", out.doc.string(doc));
         }
-        const auto rel = indexer::relations(snap, node);
+        const auto rel = indexer::relations(snap, node, true);
         std::array<char, 32> pr{};
         std::snprintf(pr.data(), pr.size(), "%.6f", static_cast<double>(t.pr_score[row]));
         r.text += "  in " + std::to_string(rel.incoming.size()) + ", out " +
@@ -166,12 +167,23 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
 
 Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, JsonOut out) {
     Rendered r;
+    const auto more = [](std::size_t uncertain) {
+        return uncertain == 0 ? std::string()
+                              : ", +" + std::to_string(uncertain) +
+                                    " uncertain (--allow-heuristic lists them)";
+    };
     r.summary = node_line(snap, rel.subject) + ": " + std::to_string(rel.incoming.size()) +
-                " incoming, " + std::to_string(rel.outgoing.size()) + " outgoing";
+                " incoming, " + std::to_string(rel.outgoing.size()) + " outgoing" +
+                (rel.uncertain_incoming + rel.uncertain_outgoing == 0
+                     ? ""
+                     : " (+" + std::to_string(rel.uncertain_incoming + rel.uncertain_outgoing) +
+                           " uncertain)");
     r.text = node_line(snap, rel.subject) + "\n";
-    for (const auto& [title, list] :
-         {std::pair{"incoming", &rel.incoming}, std::pair{"outgoing", &rel.outgoing}}) {
-        r.text += std::string(title) + " (" + std::to_string(list->size()) + ")\n";
+    for (const auto& [title, list, uncertain] :
+         {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
+          std::tuple{"outgoing", &rel.outgoing, rel.uncertain_outgoing}}) {
+        r.text +=
+            std::string(title) + " (" + std::to_string(list->size()) + more(uncertain) + ")\n";
         for (const auto& related : *list) {
             r.text += "  " + pad(edge_label(related.edge), 22) + " " +
                       node_line(snap, related.node) + "\n";
@@ -180,6 +192,10 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, Jso
     out.doc.set(out.data, "subject", node_json(out.doc, snap, rel.subject));
     out.doc.set(out.data, "incoming", edges_json(out.doc, snap, rel.incoming));
     out.doc.set(out.data, "outgoing", edges_json(out.doc, snap, rel.outgoing));
+    out.doc.set(out.data, "uncertain_incoming",
+                out.doc.integer(static_cast<std::int64_t>(rel.uncertain_incoming)));
+    out.doc.set(out.data, "uncertain_outgoing",
+                out.doc.integer(static_cast<std::int64_t>(rel.uncertain_outgoing)));
     // Callers and callees are call edges only; every other relation stays
     // under its own kind in incoming / outgoing.
     const auto calls = [](const std::vector<indexer::Related>& all) {
@@ -200,7 +216,10 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     r.summary = "impact of " + std::to_string(im.seeds.size()) + " changed symbols (depth " +
                 std::to_string(depth) + "): " + std::to_string(im.items.size()) +
                 " dependents in " + std::to_string(im.files.size()) + " files, " +
-                std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "");
+                std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "") +
+                (im.uncertain == 0 ? ""
+                                   : ", +" + std::to_string(im.uncertain) +
+                                         " uncertain dependents (--allow-heuristic follows them)");
     r.text = r.summary + "\n";
     const auto seeds = out.doc.array();
     for (const auto s : im.seeds) {
@@ -211,7 +230,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     for (const auto& item : im.items) {
         r.text += "  " + std::to_string(item.depth) + " " +
                   pad(std::string(analysis::graph::to_string(item.via)), 22) + " " +
-                  node_line(snap, item.node) + (item.heuristic ? "  (heuristic)" : "") + "\n";
+                  node_line(snap, item.node) + (item.heuristic ? "  (uncertain)" : "") + "\n";
         const auto obj = node_json(out.doc, snap, item.node);
         out.doc.set(obj, "depth", out.doc.integer(item.depth));
         out.doc.set(obj, "via", out.doc.string(analysis::graph::to_string(item.via)));
@@ -239,6 +258,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     out.doc.set(out.data, "files", strings(im.files));
     out.doc.set(out.data, "tests", strings(im.tests));
     out.doc.set(out.data, "truncated", out.doc.boolean(im.truncated));
+    out.doc.set(out.data, "uncertain", out.doc.integer(static_cast<std::int64_t>(im.uncertain)));
     return r;
 }
 

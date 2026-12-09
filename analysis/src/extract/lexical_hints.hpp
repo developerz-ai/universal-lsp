@@ -40,8 +40,8 @@ struct ConstructionSyntax {
 /// Receiver of a member access whose name starts at `at`.
 struct Receiver {
     /// `obj` in `obj.m`, `obj?.m`, `Mod::m`, plus the spellings in `syntax`.
-    /// A chain is spelled whole: `a.b` in `a.b.m` (but `repo` in
-    /// `this.repo.m`). `"?"` when the receiver is an expression (`f().m`,
+    /// A chain is spelled whole: `a.b` in `a.b.m`, `a::b` in `a::b::m` (but
+    /// `repo` in `this.repo.m`). `"?"` when the receiver is an expression (`f().m`,
     /// `a[0].m`); empty when the name is not a member access at all.
     std::string_view text;
     /// Spelled `Mod::m`, or a chain of capitalized names (`Geo.Circle.m`): a

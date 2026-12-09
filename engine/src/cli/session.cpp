@@ -20,6 +20,10 @@ std::int64_t to_int(std::size_t n) {
     return static_cast<std::int64_t>(n);
 }
 
+bool inside_root(const fs::path& relative) {
+    return !relative.empty() && *relative.begin() != "..";
+}
+
 } // namespace
 
 std::string_view status_name(Exit exit) noexcept {
@@ -63,9 +67,6 @@ std::string Session::workspace_path(fs::path path) const {
     if (path.is_relative()) {
         path = env_.cwd / path;
     }
-    const auto inside_root = [](const fs::path& relative) {
-        return !relative.empty() && *relative.begin() != "..";
-    };
     const auto lexical = path.lexically_normal().lexically_relative(root_);
     if (inside_root(lexical)) {
         return core::path_to_utf8(lexical);
@@ -81,6 +82,21 @@ std::string Session::workspace_path(fs::path path) const {
         }
     }
     return core::path_to_utf8(lexical.empty() ? path.lexically_normal() : lexical);
+}
+
+std::optional<std::string> Session::workspace_source_path(fs::path path) const {
+    if (path.is_relative()) {
+        path = env_.cwd / path;
+    }
+    std::error_code error;
+    // Follow parent aliases before interpreting '..', and retain the leaf
+    // name as written so it must itself identify an indexed source file.
+    const auto parent = fs::canonical(path.parent_path(), error);
+    if (error) {
+        return std::nullopt;
+    }
+    const auto relative = (parent / path.filename()).lexically_relative(root_);
+    return inside_root(relative) ? std::optional(core::path_to_utf8(relative)) : std::nullopt;
 }
 
 indexer::IndexOptions Session::options(bool load_cache) {

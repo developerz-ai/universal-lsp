@@ -41,7 +41,7 @@ std::string repo_prefix(const Session& s, const indexer::WorkspaceIndex& index) 
     if (!git) {
         return "";
     }
-    const std::string rel = s.root().lexically_relative(git->work_root).generic_string();
+    const std::string rel = core::path_to_utf8(s.root().lexically_relative(git->work_root));
     return rel.empty() || rel == "." ? "" : rel + "/";
 }
 
@@ -73,7 +73,7 @@ Answer verb_export(Session& s) {
         const auto counts = exporter::export_sqlite(*snap, s.root(), path);
         Answer a;
         a.summary = "sqlite: " + std::to_string(counts.nodes) + " nodes, " +
-                    std::to_string(counts.edges) + " edges written to " + path.string();
+                    std::to_string(counts.edges) + " edges written to " + core::path_to_utf8(path);
         return a;
     }
     const std::string format = jsonl ? "jsonl" : graphml ? "graphml" : "scip";
@@ -121,10 +121,11 @@ Answer verb_export(Session& s) {
                            std::to_string(counts.edges) + " edges";
     auto& d = s.doc();
     d.set(s.data(), "format", d.string(format));
-    d.set(s.data(), "path", d.string(path.string()));
+    const auto reported_path = core::path_to_utf8(path);
+    d.set(s.data(), "path", d.string(reported_path));
     d.set(s.data(), "nodes", d.integer(static_cast<std::int64_t>(counts.nodes)));
     d.set(s.data(), "edges", d.integer(static_cast<std::int64_t>(counts.edges)));
-    a.summary += " written to " + path.string();
+    a.summary += " written to " + reported_path;
     return a;
 }
 
@@ -222,16 +223,18 @@ Answer verb_ingest_blame(Session& s) {
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
-    const std::string path = s.workspace_path(s.args().positional.front());
-    const auto file = snap->file_index(path);
-    if (!file) {
-        throw VerbFailure(Exit::verdict_false, "'" + path + "' is not an indexed file",
+    const auto& written = s.args().positional.front();
+    const auto path = s.workspace_source_path(written);
+    const auto file = path ? snap->file_index(*path) : std::nullopt;
+    if (!path || !file) {
+        throw VerbFailure(Exit::verdict_false,
+                          "'" + path.value_or(written) + "' is not an indexed file",
                           "pass the file you blamed: `git blame --line-porcelain f | ulsp "
                           "ingest-blame f`");
     }
-    const auto source = core::MappedFile::open(s.root() / core::path_from_utf8(path));
+    const auto source = core::MappedFile::open(s.root() / core::path_from_utf8(*path));
     if (!source || core::hash128(source.value().view()) != snap->files()[*file]->content) {
-        throw VerbFailure(Exit::unusable, "'" + path + "' does not match its indexed source",
+        throw VerbFailure(Exit::unusable, "'" + *path + "' does not match its indexed source",
                           "run `ulsp sync`, then generate the blame again");
     }
     std::vector<indexer::Blame> blame;
@@ -240,7 +243,7 @@ Answer verb_ingest_blame(Session& s) {
     } catch (const core::ConfigError& error) {
         throw VerbFailure(Exit::unusable, error.problem(), error.fix());
     }
-    indexer::History::save(s.cache_dir(), blame, path);
+    indexer::History::save(s.cache_dir(), blame, *path);
     Answer a;
     a.summary = "blame: " + std::to_string(blame.size()) + " definitions";
     a.exit = blame.empty() ? Exit::verdict_false : Exit::ok;

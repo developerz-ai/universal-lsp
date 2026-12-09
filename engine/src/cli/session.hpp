@@ -60,6 +60,9 @@ public:
 
     std::string workspace_path(std::filesystem::path path) const;
 
+    /// Existing parent resolved through the filesystem, with the filename retained.
+    std::optional<std::string> workspace_source_path(std::filesystem::path path) const;
+
     const std::filesystem::path& cache_dir() const noexcept { return cache_dir_; }
 
     bool json() const noexcept { return parsed_.has("--json"); }

@@ -23,7 +23,7 @@ import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
-import { narrowToFiles, repoPaths } from './lib/narrow.ts';
+import { NarrowError, narrowToFiles, repoPaths } from './lib/narrow.ts';
 
 // One ctest worker per core, as bin/dev and CI set it: the test presets leave
 // `jobs` unset, and CMake >= 3.29 would read `jobs: 0` as every test at once.
@@ -37,6 +37,9 @@ const files = repoPaths(
   REPO_ROOT,
   process.env.BIN_CHECK_CWD ?? REPO_ROOT,
 );
+if (fileIndex !== -1 && files.length === 0) {
+  throw new NarrowError('bin/check --files needs at least one path');
+}
 const scoped = argv.includes('--changed');
 const fast = argv.includes('--fast') || scoped || files.length > 0;
 
@@ -44,8 +47,7 @@ let steps: GateStep[] = GATE_STEPS.filter((s) => (fast ? s.scope !== 'full' : tr
 let selection = 'full gate';
 
 if (files.length > 0) {
-  const affected = computeAffected(files);
-  selection = `files: ${files.join(' ')} → ${affected.subsystems.join(', ') || 'no build'}`;
+  selection = `files: ${files.join(' ')}`;
   const tests = new Map<string, string>();
   for await (const t of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT }))
     tests.set(t, await Bun.file(`${REPO_ROOT}/${t}`).text());

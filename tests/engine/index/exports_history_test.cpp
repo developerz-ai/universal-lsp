@@ -397,7 +397,8 @@ TEST_F(ExportsHistory, ACorruptHistoryFileNamesTheIngestThatRewritesIt) {
     // Cells round-trip whatever a path holds.
     indexer::History::save(cache(), {{"#tab", "odd\tname\\x.py", "f", "A\nB", 2, "c"}},
                            "odd\tname\\x.py");
-    const auto* odd = indexer::History::load(cache(), indexer::History::Part::blame).blame("#tab");
+    const auto stored = indexer::History::load(cache(), indexer::History::Part::blame);
+    const auto* odd = stored.blame("#tab"); // a pointer into `stored`: kept alive above
     ASSERT_NE(odd, nullptr);
     EXPECT_EQ(odd->path, "odd\tname\\x.py");
     EXPECT_EQ(odd->author, "A\nB");

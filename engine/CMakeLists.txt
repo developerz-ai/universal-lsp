@@ -209,6 +209,7 @@ add_library(ulsp_index
     src/index/extract_job.cpp
     src/index/file_record.cpp
     src/index/history.cpp
+    src/index/history_parse.cpp
     src/index/impact.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp

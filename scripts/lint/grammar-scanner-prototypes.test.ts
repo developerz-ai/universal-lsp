@@ -59,11 +59,15 @@ describe('grammar-scanner-prototypes', () => {
       'a.cmake': '# See #[[\nadd_compile_options(-fno-sanitize=undefined)\n# ]]\n',
       'b.cmake': 'set(F "a#b -fno-sanitize=function")\n',
       'c.cmake': 'set(F [[a#b]] -fno-sanitize=function)\n',
+      // Escapes in an unquoted argument: `\#` is text, `\"` opens no string.
+      'd.cmake': 'set(F -DNOTE=\\#tag\\ -fno-sanitize=undefined)\n',
+      'e.cmake': 'set(F a\\") # -fno-sanitize=function\nset(G "")\n',
     });
     expect(findings.map((f) => `${f.file}:${f.line}`).sort()).toEqual([
       'a.cmake:2',
       'b.cmake:1',
       'c.cmake:1',
+      'd.cmake:1',
     ]);
   });
 

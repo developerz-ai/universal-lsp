@@ -57,9 +57,9 @@ function stripHashComments(text: string): string {
 function stripCMakeComments(text: string): string {
   // One left-to-right pass over CMake's tokens, so each `#` is read in its
   // context: a bracket comment, a line comment, or text inside a quoted or
-  // bracket argument (kept).
+  // bracket argument or behind an escape (`\#`, `\"`) — kept.
   const TOKEN =
-    /(#\[(=*)\[[\s\S]*?\]\2\])|(#[^\n]*)|"(?:[^"\\]|\\[\s\S])*"|\[(=*)\[[\s\S]*?\]\4\]/g;
+    /(#\[(=*)\[[\s\S]*?\]\2\])|(#[^\n]*)|"(?:[^"\\]|\\[\s\S])*"|\[(=*)\[[\s\S]*?\]\4\]|\\[\s\S]/g;
   return text.replace(TOKEN, (token, bracket?: string, _eq?: string, line?: string) =>
     bracket || line ? token.replace(/[^\n]/g, ' ') : token,
   );

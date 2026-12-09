@@ -32,7 +32,7 @@
  */
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, readlink, rename, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 
@@ -214,18 +214,24 @@ export async function fileChangedAt(
 ): Promise<number | undefined> {
   let latest = 0;
   let links = 0;
+  // The tree moving under the walk (a link gone, or no longer a link, between
+  // two calls) means unresolved: not stored, never an error in a clean lint.
+  const moved = (error: NodeJS.ErrnoException) => {
+    if (['ENOENT', 'ENOTDIR', 'EINVAL'].includes(error.code ?? '')) return undefined;
+    throw error;
+  };
   const walk = async (absolute: string): Promise<string | undefined> => {
-    let at = '/';
-    for (const part of absolute.split('/').filter((p) => p !== '' && p !== '.')) {
+    // From the native root (`/`, `C:\`), by either separator.
+    const { root } = parse(absolute);
+    let at = root;
+    for (const part of absolute.slice(root.length).split(/[\\/]/)) {
+      if (part === '' || part === '.') continue;
       if (part === '..') {
         at = dirname(at);
         continue;
       }
-      const next = at === '/' ? `/${part}` : `${at}/${part}`;
-      const node = await fs.lstat(next).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
-        throw error;
-      });
+      const next = join(at, part);
+      const node = await fs.lstat(next).catch(moved);
       if (node === undefined) return undefined;
       latest = Math.max(latest, node.mtimeMs, node.ctimeMs);
       if (!node.isSymbolicLink()) {
@@ -234,8 +240,9 @@ export async function fileChangedAt(
       }
       links += 1;
       if (links > MAX_LINKS) return undefined;
-      const target = await fs.readlink(next);
-      const resolved = await walk(isAbsolute(target) ? target : `${at}/${target}`);
+      const target = await fs.readlink(next).catch(moved);
+      if (target === undefined) return undefined;
+      const resolved = await walk(isAbsolute(target) ? target : join(at, target));
       if (resolved === undefined) return undefined;
       at = resolved;
     }

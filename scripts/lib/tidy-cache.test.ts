@@ -164,7 +164,7 @@ describe('entriesInTree', () => {
  * target keeps OLD times: utimes() itself makes the target's ctime new. Any
  * path not listed is a directory unchanged since long ago.
  */
-type FakeNode = { at: number; link?: string; gone?: boolean };
+type FakeNode = { at: number; ctime?: number; link?: string; gone?: boolean; swapped?: boolean };
 const fakeFs = (nodes: Record<string, FakeNode>) => {
   const node = (path: string) => {
     const n = nodes[path] ?? { at: 1 };
@@ -174,15 +174,35 @@ const fakeFs = (nodes: Record<string, FakeNode>) => {
   return {
     lstat: async (path: string) => {
       const n = node(path);
-      return { mtimeMs: n.at, ctimeMs: n.at, isSymbolicLink: () => n.link !== undefined };
+      return {
+        mtimeMs: n.at,
+        ctimeMs: n.ctime ?? n.at,
+        isSymbolicLink: () => n.link !== undefined,
+      };
     },
-    readlink: async (path: string) => node(path).link as string,
+    // `swapped`: the link was replaced by a plain file between lstat and readlink.
+    readlink: async (path: string) => {
+      const n = node(path);
+      if (n.swapped) throw Object.assign(new Error(`EINVAL ${path}`), { code: 'EINVAL' });
+      return n.link as string;
+    },
   };
 };
 
 describe('fileChangedAt', () => {
   it('a file: its own mtime and ctime', async () => {
     expect(await fileChangedAt('/r/inc/a.hpp', fakeFs({ '/r/inc/a.hpp': { at: 5 } }))).toBe(5);
+  });
+
+  it('a replacement that kept its old mtime (cp -p): only its ctime is new', async () => {
+    const fs = fakeFs({ '/r/inc/a.hpp': { at: 5, ctime: 600 } });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(600);
+  });
+
+  it('a link that stops being one mid-resolution: unresolved, never an error', async () => {
+    // A clean lint must not turn into a crash because the tree moved under it.
+    const fs = fakeFs({ '/r/inc/a.hpp': { at: 5, link: 'b.hpp', swapped: true } });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBeUndefined();
   });
 
   it('a symlink retargeted to an old file: the link itself changed', async () => {

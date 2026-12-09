@@ -81,7 +81,7 @@ if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
 }
 // Made before the run begins: creating it moves its parent's change time, and a
 // header under that parent would then never be cached.
-if (!plan) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
+if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
 // Before anything is read: an input changed after this is not cached (tidy-cache.ts).
 const began = Date.now();
 

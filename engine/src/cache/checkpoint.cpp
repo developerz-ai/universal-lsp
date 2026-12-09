@@ -93,9 +93,11 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
 std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     ByteWriter w;
     w.u32(static_cast<std::uint32_t>(records.size()));
+    w.u8(1); // format version marker: 1 = language field included
     for (const auto& rec : records) {
         w.str(rec->path);
         w.pod(rec->content);
+        w.str(rec->language); // language field added in format version 1
         w.u8(rec->is_config() ? 1 : 0);
         if (rec->is_config()) {
             w.str(rec->config);
@@ -345,35 +347,69 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
+        // Read format version marker (u8 written by encode_records; 1 = language field included, 0
+        // = old format)
+        const std::uint8_t format_version = r.u8();
         const auto n = r.count(4 + 16 + 1 + 8 + 4);
         out.state.records.reserve(n);
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
-            rec->path = std::string(r.str());
-            rec->content = r.pod<core::Hash128>();
-            const bool config = r.u8() != 0;
-            bool found = true;
-            if (config) {
-                rec->config = std::string(r.str());
-            } else {
-                FactsKey key;
-                key.content = r.pod<core::Hash128>();
-                key.extractor_version = r.u64();
-                if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
-                    rec->extracted = it->second;
-                } else if (auto hit = base ? base(key) : nullptr) {
-                    rec->extracted = std::move(hit);
+            bool found = false;
+            if (format_version == 1) {
+                // New format: language field after content, before is_config
+                rec->path = std::string(r.str());
+                rec->content = r.pod<core::Hash128>();
+                rec->language = std::string(r.str());
+                const bool config = r.u8() != 0;
+                if (config) {
+                    rec->config = std::string(r.str());
                 } else {
-                    found = false;
+                    FactsKey key;
+                    key.content = r.pod<core::Hash128>();
+                    key.extractor_version = r.u64();
+                    if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
+                        rec->extracted = it->second;
+                        found = true;
+                    } else if (auto hit = base ? base(key) : nullptr) {
+                        rec->extracted = std::move(hit);
+                        found = true;
+                    }
                 }
+            } else if (format_version == 0) {
+                // Old format: no language field; fields are shifted.
+                // Read in old order: path, content, is_config, config/key, file_node, def_nodes
+                // Language field missing; leave empty
+                rec->path = std::string(r.str());
+                rec->content = r.pod<core::Hash128>();
+                const bool old_config = r.u8() != 0;
+                if (old_config) {
+                    rec->config = std::string(r.str());
+                    rec->language = "";
+                } else {
+                    FactsKey key;
+                    key.content = r.pod<core::Hash128>();
+                    key.extractor_version = r.u64();
+                    rec->language = "";
+                    // Try to resolve with old key layout
+                    if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
+                        rec->extracted = it->second;
+                        found = true;
+                    } else if (auto hit = base ? base(key) : nullptr) {
+                        rec->extracted = std::move(hit);
+                        found = true;
+                    }
+                }
+                rec->file_node = r.u64();
+                rec->def_nodes = columns::get_column<std::uint64_t>(r);
+            } else {
+                r.fail("unknown checkpoint record format version: " +
+                       std::to_string(format_version));
             }
-            rec->file_node = r.u64();
-            rec->def_nodes = columns::get_column<std::uint64_t>(r);
             if (!found) {
                 out.missing_facts.push_back(rec->path);
                 continue;
             }
-            if (!config && rec->def_nodes.size() != rec->extracted->summary().defs) {
+            if (!rec->config.empty() && rec->def_nodes.size() != rec->extracted->summary().defs) {
                 r.fail("record '" + rec->path + "' has " + std::to_string(rec->def_nodes.size()) +
                        " nodes for " + std::to_string(rec->extracted->summary().defs) +
                        " definitions");

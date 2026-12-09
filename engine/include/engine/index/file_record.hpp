@@ -113,6 +113,9 @@ struct FileRecord {
     std::uint64_t file_node = 0;
     /// One per definition, in defs order.
     std::vector<std::uint64_t> def_nodes;
+    /// Language of the file source code (e.g. "C++", "Python", "Rust").
+    /// Added in format version 1; empty for older checkpoints.
+    std::string language;
 
     bool is_config() const noexcept { return extracted == nullptr; }
 };

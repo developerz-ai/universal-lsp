@@ -21,6 +21,23 @@ namespace {
 using namespace ulsp;
 
 #if defined(_WIN32)
+TEST(LocalStream, AClientConnectedBeforeTheAcceptIsDeliveredOnce) {
+    const test::EndpointDir scratch;
+    const auto path = scratch.path() / "daemon.sock";
+    asio::io_context io;
+    daemon::Listener listener(io, path);
+    auto client = daemon::connect_local(path);
+    ASSERT_TRUE(client);
+
+    int delivered = 0;
+    listener.start([&](transport::NativeStream) {
+        ++delivered;
+        listener.close();
+    });
+    io.run();
+    EXPECT_EQ(delivered, 1);
+}
+
 TEST(LocalStream, SynchronousStdioUsesTheLiveFilePosition) {
     const test::TempDir scratch;
     const auto path = scratch.path() / "stdout";

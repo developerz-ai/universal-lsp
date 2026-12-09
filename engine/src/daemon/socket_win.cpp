@@ -296,14 +296,12 @@ struct Listener::Impl {
             });
         const BOOL done = ::ConnectNamedPipe(waiting->native_handle(), pending.get());
         const DWORD code = done != 0 ? ERROR_SUCCESS : ::GetLastError();
-        if (code == ERROR_IO_PENDING) {
-            pending.release();
+        if (code == ERROR_SUCCESS || code == ERROR_IO_PENDING) {
+            pending.release(); // IOCP owns both immediate success and pending I/O.
             return;
         }
         // Connected before the call (ERROR_PIPE_CONNECTED) or failed at once.
-        pending.complete(std::error_code(code == ERROR_SUCCESS ? 0 : static_cast<int>(code),
-                                         std::system_category()),
-                         0);
+        pending.complete(std::error_code(static_cast<int>(code), std::system_category()), 0);
     }
 };
 

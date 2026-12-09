@@ -361,4 +361,66 @@ TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
     }
 }
 
+TEST(Resolve, KotlinDeclarationWinsOverANearerDirectoryWithoutTheName) {
+    CodeGraph g;
+    test::load(g,
+               {{"src/com/acme/Helper.kt", "package com.acme\nfun assist() {}"},
+                {"src/app/com/acme/Notes.kt", "package com.acme\nclass Notes"},
+                {"src/app/Main.kt", "package app\nimport com.acme.assist\nfun go() { assist() }"}});
+    EXPECT_TRUE(has_edge(g, "src/app/Main.kt:go -calls[resolved]-> src/com/acme/Helper.kt:assist"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, KotlinFindsADeclarationOutsideThePackageDirectory) {
+    CodeGraph g;
+    test::load(g, {{"src/main/kotlin/helpers/Helper.kt", "package com.acme\nfun assist() {}"},
+                   {"src/main/kotlin/app/Main.kt",
+                    "package app\nimport com.acme.assist\nfun go() { assist() }"}});
+    EXPECT_TRUE(has_edge(g, "src/main/kotlin/app/Main.kt:go -calls[resolved]-> "
+                            "src/main/kotlin/helpers/Helper.kt:assist"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, JvmWildcardUsesTheDeclaredPackage) {
+    CodeGraph g;
+    test::load(g, {{"src/com/acme/Wrong.kt", "package other\nclass Wrong"},
+                   {"src/com/acme/Right.kt", "package com.acme\nclass Right"},
+                   {"src/app/Main.kt", "package app\nimport com.acme.*\nfun go() { Right() }"}});
+    EXPECT_TRUE(has_edge(g, "src/app/Main.kt -imports[resolved]-> src/com/acme/Right.kt"));
+    const std::string moved = "src/app/Main.kt -imports[resolved]-> src/com/acme/Wrong.kt";
+    EXPECT_FALSE(has_edge(g, moved)) << test::reference_edges(g);
+    test::load(g, {{"src/com/acme/Wrong.kt", "package com.acme\nclass Wrong"}});
+    EXPECT_TRUE(has_edge(g, moved)) << test::reference_edges(g);
+    test::load(g, {{"src/com/acme/Wrong.kt", "package other\nclass Wrong"}});
+    EXPECT_FALSE(has_edge(g, moved)) << test::reference_edges(g);
+}
+
+TEST(Resolve, JavaStaticImportsReachTheOwnerMembers) {
+    CodeGraph g;
+    test::load(
+        g, {{"lib/src/main/java/com/acme/Tools.java",
+             "package com.acme; class Tools { static void run() {} void nope() {} }"},
+            {"app/src/main/java/app/Wild.java", "package app; import static com.acme.Tools.*; "
+                                                "class Wild { void go() { run(); nope(); } }"},
+            {"app/src/main/java/app/Named.java", "package app; import static com.acme.Tools.run; "
+                                                 "class Named { void go() { run(); } }"}});
+    const std::string target = "lib/src/main/java/com/acme/Tools.java:Tools.run";
+    for (const auto name : {"Wild", "Named"}) {
+        EXPECT_TRUE(has_edge(g, "app/src/main/java/app/" + std::string(name) + ".java:" + name +
+                                    ".go -calls[resolved]-> " + target))
+            << test::reference_edges(g);
+    }
+    EXPECT_FALSE(has_edge(g, "app/src/main/java/app/Wild.java:Wild.go -calls[resolved]-> "
+                             "lib/src/main/java/com/acme/Tools.java:Tools.nope"));
+}
+
+TEST(Resolve, PhpPsr4MatchesAClassInsideABracketedNamespace) {
+    CodeGraph g;
+    test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"App\\":"src/"}}})"},
+                   {"src/User.php", "<?php namespace App { class User {} }"},
+                   {"index.php", "<?php use App\\User; new User();"}});
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/User.php:App::User"))
+        << test::reference_edges(g);
+}
+
 } // namespace

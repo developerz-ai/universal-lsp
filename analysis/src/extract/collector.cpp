@@ -357,6 +357,15 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                 f.imports.bound_names.push_back(intern(parse::node_text(p.name, source_)));
             }
         }
+        const auto statement = imports_[i - 1].statement;
+        if (std::string_view(ts_node_type(statement)) == "import_declaration") {
+            for (std::uint32_t c = 0; c < ts_node_child_count(statement); ++c) {
+                if (std::string_view(ts_node_type(ts_node_child(statement, c))) == "static") {
+                    spec.insert(0, "static ");
+                    break;
+                }
+            }
+        }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.range.push_back(range_of(imports_[i - 1].statement));

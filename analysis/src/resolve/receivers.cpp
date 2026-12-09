@@ -330,7 +330,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         const auto spec = (rooted ? "" : "self::") + std::string(receiver);
         const auto mod = resolve_import(
             {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
-            ws_.files, ws_.config);
+            ws_);
         if (!mod.targets.empty() && mod.targets.front() != file_) {
             if (auto o = in_exports(mod.targets, name, context); o.found()) {
                 return o;

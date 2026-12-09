@@ -6,6 +6,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_FILE_RECORD_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/rules.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 #include "imports.hpp"
@@ -65,6 +66,7 @@ struct FileRecord {
     std::string language;
     /// Interned family (imports::family): which files' definitions it sees.
     Sid family = 0;
+    Sid package = 0;
     /// The language's qualified-name separator ("." or "::").
     std::string sep = ".";
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
@@ -76,8 +78,27 @@ struct FileRecord {
 
     const extract::FileFacts& facts() const { return *facts_owner; }
 
+    bool is_static(std::uint32_t row) const {
+        return (facts().defs.modifiers[row] & extract::modifier::static_) != 0;
+    }
+
     bool declares_import(std::string_view spec, std::uint32_t row) const {
         const auto& f = facts();
+        spec = spec.starts_with("static ") ? spec.substr(7) : spec;
+        if (language == "php") {
+            if (f.defs.parent[row] == extract::kNone) {
+                return f.str(f.defs.name[row]) == spec.substr(spec.rfind('\\') + 1);
+            }
+            std::string qualified;
+            for (const char c : spec) {
+                if (c == '\\' && !qualified.empty()) {
+                    qualified += "::";
+                } else if (c != '\\') {
+                    qualified += c;
+                }
+            }
+            return f.str(f.defs.qualified_name[row]) == qualified;
+        }
         if (!f.package.empty()) {
             if (!spec.starts_with(f.package) || spec.size() <= f.package.size() ||
                 spec[f.package.size()] != '.') {

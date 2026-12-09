@@ -20,6 +20,8 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Workspace;
+
 struct ImportRequest {
     std::string_view language;
     std::string_view importer;
@@ -32,8 +34,7 @@ struct ImportRequest {
     std::uint32_t inline_modules = 0;
 };
 
-ImportResolution resolve_import(const ImportRequest& request, const FileSet& files,
-                                const ProjectConfig& config);
+ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);
 
 /// Every path segment of a spec: a file whose stem or directory name is one
 /// of them may change what the spec resolves to when it appears or vanishes.
@@ -61,7 +62,7 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 /// Appends the file at `path` to `out` when it exists and is not there yet.
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
-ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files);
+ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
 /// plugin's.
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,

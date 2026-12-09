@@ -301,7 +301,7 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
                                            .importer = ws_.files.path(f),
                                            .spec = r.facts().str(im.spec[i]),
                                            .bound = {}},
-                                          ws_.files, ws_.config);
+                                          ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {
@@ -331,8 +331,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 continue;
             }
             const auto res = resolve_import(
-                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}},
-                ws.files, ws.config);
+                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
             for (const auto t : res.targets) {
                 const auto& target = ws.records[t];
                 if (!target.live || std::ranges::find(visited, t) != visited.end()) {
@@ -365,6 +364,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
                     for (const auto row : target.by_name.find(declared)) {
                         ++ws_.candidates_examined;
                         if (accepts(context, target.facts().defs.kind[row]) &&
+                            (!spec.starts_with("static ") || target.is_static(row)) &&
                             target.declares_import(spec, row)) {
                             found.push_back({file, row});
                         }
@@ -387,10 +387,33 @@ Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
         return o;
     }
     std::vector<FileId> wild;
+    std::vector<SymRef> members;
     for (const auto i : self_.wildcard_imports) {
-        wild.insert(wild.end(), self_.imports[i].targets.begin(), self_.imports[i].targets.end());
+        const auto& imp = self_.imports[i];
+        if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
+            const auto spec = self_.facts().str(self_.facts().imports.spec[i]);
+            const auto request = imp.original + "." + std::string(text);
+            for (const auto file : imp.targets) {
+                const auto& target = rec(file);
+                for (const auto row : target.by_name.find(name)) {
+                    ++ws_.candidates_examined;
+                    if (accepts(context, target.facts().defs.kind[row]) &&
+                        (!spec.starts_with("static ") || target.is_static(row)) &&
+                        target.declares_import(request, row)) {
+                        members.push_back({file, row});
+                    }
+                }
+            }
+        } else {
+            wild.insert(wild.end(), imp.targets.begin(), imp.targets.end());
+        }
     }
-    return wild.empty() ? Outcome{} : in_exports(wild, text, context);
+    auto exported = in_exports(wild, text, context);
+    if (members.empty() || exported.kind == Outcome::Kind::over_cap) {
+        return exported;
+    }
+    members.insert(members.end(), exported.targets.begin(), exported.targets.end());
+    return Outcome::of(std::move(members), Provenance::resolved);
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {

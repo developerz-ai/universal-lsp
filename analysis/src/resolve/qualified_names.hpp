@@ -27,10 +27,12 @@ public:
 
     std::span<const NameEntry> by_name(Sid name) const;
     std::span<const NameEntry> by_qname(Sid qname) const;
+    std::span<const FileId> in_package(Sid package) const;
 
 private:
     FlatMap<Sid, std::vector<NameEntry>> names_;
     FlatMap<Sid, std::vector<NameEntry>> qnames_;
+    FlatMap<Sid, std::vector<FileId>> packages_;
 };
 
 /// Whether `def` is nested in a function or method body.

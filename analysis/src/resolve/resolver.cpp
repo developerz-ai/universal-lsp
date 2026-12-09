@@ -23,12 +23,14 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool>;
 
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
+        const bool is_java_static = r.language == "java" && r.is_static(d);
+        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d],
+                         is_java_static);
     }
     std::ranges::sort(out);
     return out;
@@ -44,6 +46,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.facts_owner = std::move(facts);
+    r.package = ws.strings.intern(r.facts().package);
     const auto& defs = r.facts().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
@@ -145,7 +148,14 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     for (const auto& e : changed) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
     }
-    if (facts_before && facts_before->package != ws.records[id].facts().package) {
+    const auto& package = ws.records[id].facts().package;
+    if (!package.empty() && (!facts_before || facts_before->package != package)) {
+        ws.reverse.dependents_of_name(ws.records[id].package, dirty);
+    }
+    if (facts_before && facts_before->package != package) {
+        if (!facts_before->package.empty()) {
+            ws.reverse.dependents_of_name(ws.strings.intern(facts_before->package), dirty);
+        }
         ws.records[id].by_name.for_each_name(
             [&](Sid name) { ws.reverse.dependents_of_name(name, dirty); });
     }
@@ -281,6 +291,9 @@ void Resolver::remove(std::string_view path) {
     for (const auto stem : file_stems(path)) {
         ws.reverse.dependents_of_stem(stem, dirty);
     }
+    if (!rec.facts().package.empty()) {
+        ws.reverse.dependents_of_name(rec.package, dirty);
+    }
     ws.names.remove(*id, rec);
     ws.reverse.update(*id, rec.consulted, {});
     ws.reverse.update_stems(*id, rec.import_stems, {});
@@ -343,7 +356,7 @@ void Resolver::resolve_file(FileId file) {
                                    .spec = facts.str(im.spec[i]),
                                    .bound = bound,
                                    .inline_modules = inline_modules},
-                                  ws.files, ws.config);
+                                  ws);
         for (auto& s : import_stems(facts.str(im.spec[i]))) {
             stems.push_back(std::move(s));
         }
@@ -366,8 +379,17 @@ void Resolver::resolve_file(FileId file) {
     FlatSet<Sid> consulted;
     for (std::size_t i = 0; i < rec.imports.size(); ++i) {
         auto& imp = rec.imports[i];
+        const auto spec = facts.str(im.spec[i]);
+        if ((rec.language == "kotlin" || rec.language == "java") && imp.wildcard) {
+            auto owner = spec.substr(0, spec.size() - 2);
+            if (owner.starts_with("static ")) {
+                owner.remove_prefix(7);
+            } else {
+                consulted.insert(ws.strings.intern(owner));
+            }
+            consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
+        }
         if (imp.declaring_only) {
-            const auto spec = facts.str(im.spec[i]);
             const auto declared = ws.strings.intern(imp.original);
             // A declaration added to a candidate invalidates even an import
             // that currently has no matching target.
@@ -375,7 +397,10 @@ void Resolver::resolve_file(FileId file) {
             std::erase_if(imp.targets, [&](FileId t) {
                 const auto& target = ws.records[t];
                 return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
-                    return target.declares_import(spec, row);
+                    return (!spec.starts_with("static ") || target.is_static(row)) &&
+                           (rec.language != "php" ||
+                            accepts(extract::RefContext::type, target.facts().defs.kind[row])) &&
+                           target.declares_import(spec, row);
                 });
             });
         }

@@ -2,6 +2,7 @@
 // PHP (composer PSR-4): languages whose imports name a package or a class,
 // never a file.
 #include "imports.hpp"
+#include "lookup.hpp"
 #include "paths.hpp"
 #include "project_config.hpp"
 
@@ -64,136 +65,86 @@ Roots visible_roots(std::string_view importer) {
     }
 }
 
-// Runs `probe(root)` over the visible roots; it appends to `found`. Nearest
-// first, it stops at the first root where this probe added something.
-template <class Probe>
-void over_roots(const Roots& roots, const std::vector<FileId>& found, Probe probe) {
-    for (const auto& dir : roots.dirs) {
-        const auto before = found.size();
-        probe(dir);
-        if (!roots.all && found.size() != before) {
-            return;
-        }
-    }
+bool jvm_file(const FileRecord& target) {
+    return target.language == "kotlin" || target.language == "java";
 }
 
-// The class file `rel` (`com/acme/Circle`, no extension) in a visible root.
-void class_files(const Roots& roots, const FileSet& files, std::string_view rel,
-                 std::vector<FileId>& out) {
-    over_roots(roots, out, [&](std::string_view root) {
-        for (const std::string_view ext : {".java", ".kt"}) {
-            if (const auto p = paths::join(root, std::string(rel) + std::string(ext))) {
-                add_if(files, *p, out);
+std::string_view last_segment(std::string_view spec) {
+    return spec.substr(spec.rfind('.') + 1);
+}
+
+// Lookup by declared identity first, then apply the source-root boundary.
+std::vector<FileId> visible_files(const Workspace& ws, const Roots& roots,
+                                  std::vector<FileId> candidates, bool unique_external) {
+    std::ranges::sort(candidates);
+    const auto duplicates = std::ranges::unique(candidates);
+    candidates.erase(duplicates.begin(), duplicates.end());
+    std::vector<FileId> out;
+    for (const auto& root : roots.dirs) {
+        const auto prefix = root.empty() ? std::string{} : root + '/';
+        for (const auto file : candidates) {
+            if (ws.files.path(file).starts_with(prefix)) {
+                out.push_back(file);
             }
         }
-    });
-}
-
-// The Java class file `rel` in a visible root.
-void java_class_files(const Roots& roots, const FileSet& files, std::string_view rel,
-                      std::vector<FileId>& out) {
-    over_roots(roots, out, [&](std::string_view root) {
-        if (const auto p = paths::join(root, std::string(rel) + ".java")) {
-            add_if(files, *p, out);
-        }
-    });
-}
-
-// Every class file of package directory `package` (`com/acme`) in a visible
-// root; `kotlin_only` for a Kotlin top-level declaration.
-void package_files(const Roots& roots, const FileSet& files, std::string_view package,
-                   bool kotlin_only, std::vector<FileId>& out) {
-    over_roots(roots, out, [&](std::string_view root) {
-        if (const auto dir = paths::join(root, package)) {
-            for (const auto id : files.in_dir(*dir)) {
-                const auto ext = paths::extension(files.path(id));
-                if (ext == ".kt" || (!kotlin_only && ext == ".java")) {
-                    add_if(files, files.path(id), out);
-                }
-            }
-        }
-    });
-}
-
-// Outside the visible roots, a class file found under exactly one root of the
-// whole workspace (`<anything>/com/acme/Circle.java`): a dependency project or
-// a layout visible_roots does not know. Two or more copies are a guess: none.
-void unique_class_file(const FileSet& files, std::string_view rel, std::vector<FileId>& out) {
-    std::vector<FileId> found;
-    for (const std::string_view ext : {".java", ".kt"}) {
-        const auto file = std::string(rel) + std::string(ext);
-        for (const auto id : files.by_basename(paths::basename(file))) {
-            const auto p = files.path(id);
-            if (p == file || p.ends_with("/" + file)) {
-                found.push_back(id);
-            }
+        if (!roots.all && !out.empty()) {
+            break;
         }
     }
-    if (found.size() == 1) {
-        out.push_back(found.front());
+    if (out.empty() && unique_external && candidates.size() == 1) {
+        return candidates;
     }
+    std::ranges::sort(out);
+    const auto repeated = std::ranges::unique(out);
+    out.erase(repeated.begin(), repeated.end());
+    return out;
 }
 
-// `a/b/C` → {`a/b`, `C`}; a name without a package → {"", name}.
-std::pair<std::string, std::string> split_last(const std::string& path) {
-    const auto slash = path.rfind('/');
-    if (slash == std::string::npos) {
-        return {"", path};
+std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool must_be_type,
+                                    bool must_be_static) {
+    std::vector<FileId> out;
+    for (const auto& entry : ws.names.by_name(ws.strings.intern(last_segment(spec)))) {
+        const auto& target = ws.records[entry.ref.file];
+        if (entry.global && jvm_file(target) &&
+            (!must_be_type || accepts(extract::RefContext::type, entry.kind)) &&
+            (!must_be_static || target.is_static(entry.ref.def)) &&
+            target.declares_import(spec, entry.ref.def)) {
+            out.push_back(entry.ref.file);
+        }
     }
-    return {path.substr(0, slash), path.substr(slash + 1)};
+    return out;
 }
 
 } // namespace
 
-// Only the source roots the importer sees (visible_roots), one probe per
-// root and form, never a workspace-wide basename match: a same-named class
-// of a sibling project is not this import.
-ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
+ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     ImportResolution out;
-    std::string_view spec = r.spec;
-    if (spec.starts_with("static ")) {
+    auto spec = r.spec;
+    const bool static_import = spec.starts_with("static ");
+    if (static_import) {
         spec.remove_prefix(7);
     }
-    if (spec.ends_with(".*")) {
-        out.wildcard = true;
-        spec.remove_suffix(2);
-    }
-    std::string path(spec);
-    std::ranges::replace(path, '.', '/');
     const auto roots = visible_roots(r.importer);
+    out.wildcard = spec.ends_with(".*");
     if (out.wildcard) {
-        // `a.b.*`: the package a/b; else `a.b.C.*`, the members of class C.
-        package_files(roots, files, path, false, out.targets);
-        if (out.targets.empty()) {
-            class_files(roots, files, path, out.targets);
-        }
-    } else if (const auto [owner, member] = split_last(path); r.language == "kotlin") {
-        // A Kotlin file can declare any name. Every prefix may be a
-        // package or a class owner, so the resolver checks the declaration.
-        out.original = member;
-        out.declaring_only = true;
-        java_class_files(roots, files, path, out.targets);
-        for (auto prefix = owner;; prefix = split_last(prefix).first) {
-            package_files(roots, files, prefix, true, out.targets);
-            if (prefix.empty()) {
-                break;
-            }
-            java_class_files(roots, files, prefix, out.targets);
+        spec.remove_suffix(2);
+        if (!static_import) {
+            const auto files = ws.names.in_package(ws.strings.intern(spec));
+            out.targets = visible_files(ws, roots, {files.begin(), files.end()}, false);
         }
         if (out.targets.empty()) {
-            unique_class_file(files, path, out.targets);
+            out.targets = visible_files(ws, roots, declaring_files(ws, spec, true, false),
+                                        r.language == "java");
+            // An owner wildcard resolves member names using its complete path.
+            out.original = spec;
         }
     } else {
-        // `a.b.C`: class C; else `a.b.C.m` (a static or nested member): C.
-        class_files(roots, files, path, out.targets);
-        if (out.targets.empty() && !owner.empty()) {
-            class_files(roots, files, owner, out.targets);
-            out.original = member;
-        }
-        if (out.targets.empty()) {
-            unique_class_file(files, path, out.targets);
-            out.original.clear();
-        }
+        out.original = last_segment(spec);
+        out.declaring_only = true;
+        out.targets = visible_files(
+            ws, roots,
+            declaring_files(ws, spec, r.language == "java" && !static_import, static_import),
+            r.language == "java");
     }
     out.external = out.targets.empty();
     return out;
@@ -208,6 +159,7 @@ ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
     }
     // `use App\B as Bee`: the target declares B, whatever the import binds.
     out.original = std::string(spec.substr(spec.rfind('\\') + 1));
+    out.declaring_only = true;
     // The longest matching prefix decides; an empty prefix is the fallback
     // namespace, as composer has it.
     for (const auto& rule : config.psr4_for(r.importer)) {

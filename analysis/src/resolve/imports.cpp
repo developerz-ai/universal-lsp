@@ -2,6 +2,7 @@
 
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/error.hpp"
+#include "lookup.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -147,8 +148,9 @@ std::string underscore(std::string_view camel) {
 
 } // namespace
 
-ImportResolution resolve_import(const ImportRequest& request, const FileSet& files,
-                                const ProjectConfig& config) {
+ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
+    const auto& files = ws.files;
+    const auto& config = ws.config;
     const auto lang = request.language;
     const auto* language = parse::LanguageRegistry::builtin().find(lang);
     const auto native = [&](auto&& resolve) {
@@ -175,7 +177,7 @@ ImportResolution resolve_import(const ImportRequest& request, const FileSet& fil
         return native([&] { return detail::resolve_go(request, files, config); });
     }
     if (lang == "java" || lang == "kotlin") {
-        return native([&] { return detail::resolve_jvm(request, files); });
+        return native([&] { return detail::resolve_jvm(request, ws); });
     }
     if (lang == "c" || lang == "cpp") {
         return native([&] { return detail::resolve_c(request, files, config); });

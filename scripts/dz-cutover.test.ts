@@ -77,6 +77,25 @@ function withoutInactiveArms(src: string): string {
   return out.join('\n');
 }
 
+/** Mask skipped Bun suites in code whose comments and literals are already blank. */
+function withoutSkippedSuites(code: string): string {
+  const starts = /\bdescribe\s*\.\s*skip\s*\(/g;
+  let from = 0;
+  let out = '';
+  for (let suite = starts.exec(code); suite !== null; suite = starts.exec(code)) {
+    let depth = 1;
+    let end = starts.lastIndex;
+    for (; end < code.length && depth > 0; ++end) {
+      if (code[end] === '(') ++depth;
+      if (code[end] === ')') --depth;
+    }
+    out += code.slice(from, suite.index) + blank(code.slice(suite.index, end));
+    from = end;
+    starts.lastIndex = end;
+  }
+  return out + code.slice(from);
+}
+
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -106,7 +125,7 @@ function refProblem(path: string, name: string, src: string): string | null {
   const title = escapeRegExp(name.replaceAll('~', ' '));
   const argumentsText = tokens(path, src, true);
   const firstArg = new RegExp(`^\\s*(['"\`])${title}\\1(?=\\s*[,)])`);
-  const registered = [...code.matchAll(/\b(?:it|test)\s*\(/g)].some((call) =>
+  const registered = [...withoutSkippedSuites(code).matchAll(/\b(?:it|test)\s*\(/g)].some((call) =>
     firstArg.test(argumentsText.slice(call.index + call[0].length)),
   );
   return registered ? null : 'no it()/test() with that title';
@@ -129,6 +148,18 @@ describe('reference checks', () => {
     expect(refProblem('a.cpp', 'S.T', '#if (( 0 ))\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '#if 0U\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '#if (1)\n#else\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
+  });
+
+  it('rejects direct and nested registrations in skipped Bun suites', () => {
+    const src = [
+      "describe.skip('disabled (suite)', () => {",
+      "  describe('nested', () => it('mapped test', () => {}));",
+      '});',
+    ].join('\n');
+    expect(refProblem('a.test.ts', 'mapped~test', src)).not.toBeNull();
+    expect(
+      refProblem('a.test.ts', 'mapped~test', `${src}\nit('mapped test', () => {});`),
+    ).toBeNull();
   });
 
   it('requires a CMake mapping in the configured CTest inventory', () => {

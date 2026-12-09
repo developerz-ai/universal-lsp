@@ -5,9 +5,9 @@
   "symbols": 8,
   "command": "ULSP_BIN=build/release/ulsp bin/qa diff-codegraph universal-lsp --symbols 8",
   "raw": "universal-lsp.diff.json",
-  "note": "One verdict per item of the raw report beside this file (scripts/qa/triage.ts coverage). Measured before PR #147 merged: the #135/#136 records are what it removes; a re-run with it applied showed app::Store callers reduced to its own file.",
+  "note": "One verdict per item of the raw report beside this file (scripts/qa/triage.ts coverage). Measured before PR #147. A targeted run on ec4939fb verified qualified lookup for app::Store and found that the candidate Store edges in #136 remain.",
   "afterFixes": {
-    "note": "re-run with PR #147 (the #135/#136 fix) applied: app::Store callers are its own file only; the #135/#136 cases were the scope of this rerun",
+    "note": "Historical rerun with an earlier #147 implementation. The current #147 scope covers #135 and qualified name lookup. The two candidate Store edges in #136 still reproduce on ec4939fb.",
     "callers": {
       "symbolJaccard": 0.3,
       "oursOnly": 93,
@@ -172,7 +172,7 @@
       "symbol": "app::Store (tests/plugins/cpp/store.cpp:8)",
       "side": "ours-only",
       "verdict": "ours_wrong",
-      "reason": "an unqualified `Store` inside namespace graph_lite::internal is a two-way candidate (its own Store and the fixture's app::Store), so the fixture inherits graph-lite's users and their dependents; fixed by PR #147",
+      "reason": "an unqualified `Store` in an anonymous namespace with `using namespace graph_lite::internal;` has candidate edges to graph_lite::internal::Store and app::Store. The declaration reaches the source through transitive includes. Reproduced on PR #147 at ec4939fb",
       "items": [
         "graph-lite/src/algo_components.cpp#components",
         "graph-lite/src/algo_labels.cpp#graph_lite_label_propagation",
@@ -206,7 +206,7 @@
       "symbol": "app::Store (tests/plugins/cpp/store.cpp:8)",
       "side": "ours-only",
       "verdict": "ours_wrong",
-      "reason": "an unqualified `Store` inside namespace graph_lite::internal is a two-way candidate (its own Store and the fixture's app::Store), so the fixture inherits graph-lite's users and their dependents; fixed by PR #147",
+      "reason": "an unqualified `Store` in an anonymous namespace with `using namespace graph_lite::internal;` has candidate edges to graph_lite::internal::Store and app::Store. The declaration reaches the source through transitive includes. Reproduced on PR #147 at ec4939fb",
       "items": [
         "engine/include/engine/core/clock.hpp#advance",
         "engine/src/cache/checkpoint.cpp#CheckpointReader",

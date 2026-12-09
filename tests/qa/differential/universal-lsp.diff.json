@@ -1,5 +1,5 @@
 {
-  "note": "bin/qa diff-codegraph universal-lsp --symbols 8 on branch chore/plan-101-ground-and-cutover at 8357cfb8 (main + this PR), release build, codegraph 1.6.7, 2026-12-09. PR #147 (the #135/#136 fix) was still open, so this run predates it; the verdicts in universal-lsp.json say which items it removes.",
+  "note": "bin/qa diff-codegraph universal-lsp --symbols 8 on branch chore/plan-101-ground-and-cutover at 8357cfb8 (main + this PR), release build, codegraph 1.6.7, 2026-12-09. This run predates PR #147. The verdicts in universal-lsp.json record the issues and follow-up evidence.",
   "repo": "universal-lsp",
   "timing": [
     {

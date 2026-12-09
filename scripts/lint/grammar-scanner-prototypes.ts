@@ -11,12 +11,14 @@
  *
  * - dropping the forced include (the abort returns);
  * - `-fno-sanitize=…function…` anywhere — the cheap "fix" that switches the check
- *   off instead (scanned: every CMake file, CMakePresets.json, the workflows);
+ *   off instead — or a group holding it (`undefined`, `all`). Scanned: every CMake
+ *   file outside build trees, CMakePresets.json, the workflows (`.yml` and `.yaml`);
  * - the `asan` preset leaving clang: GCC has no function sanitizer, so the suite's
  *   parse through every scanner (analysis_grammar_registry_test) stops being the
  *   regression test for this.
  *
- * `#` comments are stripped from CMake and YAML before matching.
+ * `#` comments are stripped from CMake and YAML before matching, and C block
+ * comments from the generated header, so a commented-out prototype does not count.
  */
 import { Glob } from 'bun';
 
@@ -29,14 +31,18 @@ export const describe =
 
 const CMAKE = 'cmake/Grammars.cmake';
 const PRESETS = 'CMakePresets.json';
+// Hidden dirs (`.claude/worktrees`, `.git`) are skipped by the glob unless `dot`.
 const SCAN = [
-  'CMakeLists.txt',
-  PRESETS,
-  '{cmake,graph-lite,engine,analysis,daemon,cli,tests}/**/{CMakeLists.txt,*.cmake}',
-  '.github/workflows/*.yml',
+  { pattern: '**/{CMakeLists.txt,*.cmake}', dot: false },
+  { pattern: PRESETS, dot: false },
+  { pattern: '.github/workflows/*.{yml,yaml}', dot: true },
 ];
-const NO_FUNCTION = /-fno-sanitize=[\w,-]*\bfunction\b/g;
-const PROTOTYPE = /_external_scanner_create\(void\);/;
+/** Configure output and fetched dependencies: not this repo's flags. */
+const SKIP_DIR = /^(build|node_modules|tmp)\//;
+const NO_FUNCTION = /-fno-sanitize=[\w,-]*\b(function|undefined|all)\b/g;
+/** The generated header's text: `file(CONFIGURE OUTPUT "${_proto}" CONTENT "…")`. */
+const HEADER = /file\(\s*CONFIGURE\s+OUTPUT\s+"\$\{_proto\}"\s+CONTENT\s+"([^"]*)"/;
+const PROTOTYPE = /void\s*\*\s*\$\{symbol\}_external_scanner_create\(void\);/;
 const FORCED = /target_compile_options\(\s*ts_grammar_\$\{id\}_scanner\b[^)]*-include\$\{_proto\}/;
 
 const GUARD = 'Guard: scripts/lint/grammar-scanner-prototypes.ts';
@@ -50,8 +56,9 @@ const lineOf = (text: string, at: number) => text.slice(0, at).split('\n').lengt
 
 async function suppressions(root: string): Promise<Finding[]> {
   const findings: Finding[] = [];
-  for (const pattern of SCAN) {
-    for await (const rel of new Glob(pattern).scan({ cwd: root, dot: true })) {
+  for (const { pattern, dot } of SCAN) {
+    for await (const rel of new Glob(pattern).scan({ cwd: root, dot })) {
+      if (SKIP_DIR.test(rel)) continue;
       const text = await Bun.file(`${root}/${rel}`).text();
       const code = rel.endsWith('.json') ? text : stripHashComments(text);
       for (const match of code.matchAll(NO_FUNCTION)) {
@@ -72,7 +79,8 @@ async function suppressions(root: string): Promise<Finding[]> {
 async function forcedPrototype(root: string): Promise<Finding[]> {
   const file = Bun.file(`${root}/${CMAKE}`);
   const code = (await file.exists()) ? stripHashComments(await file.text()) : '';
-  if (PROTOTYPE.test(code) && FORCED.test(code)) return [];
+  const header = (HEADER.exec(code)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+  if (PROTOTYPE.test(header) && FORCED.test(code)) return [];
   return [
     {
       file: CMAKE,

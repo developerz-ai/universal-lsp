@@ -39,7 +39,8 @@ describe('grammar-scanner-prototypes', () => {
   });
 
   it('flags scanners without the forced prototype', async () => {
-    for (const grammars of [HEADER, FORCED]) {
+    const commented = HEADER.replace('void *', '/* void *').replace('(void);', '(void); */');
+    for (const grammars of [HEADER, FORCED, `${commented}${FORCED}`]) {
       const findings = await check({ ...healthy(), 'cmake/Grammars.cmake': grammars });
       expect(findings).toHaveLength(1);
       expect(findings[0]?.file).toBe('cmake/Grammars.cmake');
@@ -58,13 +59,37 @@ describe('grammar-scanner-prototypes', () => {
         '"clang++","CMAKE_CXX_FLAGS":"-fno-sanitize=vptr,function"',
       ),
       '.github/workflows/nightly.yml': 'run: cmake -DCMAKE_C_FLAGS=-fno-sanitize=function\n',
+      '.github/workflows/fuzz.yaml': 'run: cmake -DCMAKE_C_FLAGS=-fno-sanitize=function\n',
+      'toolchain.cmake': 'set(CMAKE_C_FLAGS "-fno-sanitize=function")\n',
+      'bench/CMakeLists.txt': 'add_compile_options(-fno-sanitize=function)\n',
     });
     expect(findings.map((f) => `${f.file}:${f.line}`).sort()).toEqual([
+      '.github/workflows/fuzz.yaml:1',
       '.github/workflows/nightly.yml:1',
       'CMakePresets.json:1',
+      'bench/CMakeLists.txt:1',
       'cmake/Grammars.cmake:5',
       'engine/CMakeLists.txt:2',
+      'toolchain.cmake:1',
     ]);
+  });
+
+  it('flags the sanitizer groups that contain function', async () => {
+    const findings = await check({
+      ...healthy(),
+      'a.cmake': 'add_compile_options(-fno-sanitize=vptr,undefined)\n',
+      'b.cmake': 'add_compile_options(-fno-sanitize=all)\n',
+      'c.cmake': 'add_compile_options(-fno-sanitize=alignment -fno-sanitize-recover=undefined)\n',
+    });
+    expect(findings.map((f) => f.file).sort()).toEqual(['a.cmake', 'b.cmake']);
+  });
+
+  it('skips build trees, which hold third-party CMake', async () => {
+    const findings = await check({
+      ...healthy(),
+      'build/dev/_deps/x/CMakeLists.txt': 'add_compile_options(-fno-sanitize=function)\n',
+    });
+    expect(findings).toEqual([]);
   });
 
   it('flags an asan preset that is not clang', async () => {

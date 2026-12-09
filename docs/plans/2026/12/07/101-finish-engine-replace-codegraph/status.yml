@@ -51,7 +51,7 @@ slices:
     status: in_progress
     percent: 95
     evidence: "#59: engine/include/engine/core (error, arena, cancel, strand, snapshot, thread_pool + cgroup sizing, handles, mapped_file, hash, clock, log, metrics, string_store in place of the planned interner) + text/{position,line_index}; presets dev-lite/tsan/fuzz/bench (#57); code-style 'Ownership and concurrency'. This PR: nightly `tsan` job runs every `concurrency`-labelled suite under the tsan preset (scripts/ci-parity.test.ts pins it); a local run of all 324 found zero ThreadSanitizer reports; 6-7 suites failed only on fixture waits sized for a plain build (handed to the test-speed work, perf/fast-tests-full-hw: fake clocks instead of real waits)."
-    open: "Hosted branch Nightly QA run 48346169027 passed TSan. Ledger the scheduled main runs after this QA workflow lands."
+    open: "Hosted branch Nightly QA run 48346169027 passed TSan. Record the scheduled main runs after this QA workflow lands."
   - file: 08-workspace-walk-watch.md
     status: done
     percent: 95
@@ -182,7 +182,7 @@ slices:
   - file: 25-devex-agent-config.md
     status: done
     percent: 95
-    evidence: "#57: presets, shared ccache, clangd, doctor, build-times, bin/stop, `bin/dev golden`; scripts/format.ts resolves clang-format-18 first (resolveClangFormat, prereqs.test.ts); .env.example; .mcp.json dogfoods `ulsp serve --mcp --no-daemon`; hook-free .claude/. This PR: .devcontainer builds docker/ci.Dockerfile (pinned by release-parity.test.ts); `bin/dev doctor` reports squash-merged worktrees and local branches whose PR merge commit is still in origin/main, with --fix quarantining worktrees and branch cleanup left to manual review; `bin/dev doctor --timings` judges the inner loops against the dev-loop table; `bin/check --files` narrows clang-format and script tests to the given files (100 s -> 1.5 s); the gate pins the lockfile's biome (bunx --no-install) and installs node_modules when missing. #180 shares portable PCH builds across worktrees and isolates temporary test files; two simultaneous runs passed all 36 selected suites."
+    evidence: "#57: presets, shared ccache, clangd, doctor, build-times, bin/stop, `bin/dev golden`; scripts/format.ts resolves clang-format-18 first (resolveClangFormat, prereqs.test.ts); .env.example; .mcp.json dogfoods `ulsp serve --mcp --no-daemon`; hook-free .claude/. This PR: .devcontainer builds docker/ci.Dockerfile (pinned by release-parity.test.ts); `bin/dev doctor` reports squash-merged worktrees and local branches whose PR merge commit is still in origin/main, with --fix quarantining worktrees and branch cleanup left to manual review; `bin/dev doctor --timings` judges the inner loops against the dev-loop table; `bin/check --files` narrows clang-format and script tests to the given files (100 s -> 1.5 s); the gate pins the lockfile's biome (bunx --no-install) and installs node_modules when missing. #180 shares portable PCH builds across worktrees and isolates temporary test files; parallel verification passed all 36 selected suites."
     open: "`bin/dev profile|fuzz` shims (fuzz runs via the fuzz preset and the nightly); cold-setup budget unmeasured on a 4-core/8 GB box"
   - file: 26-dz-cutover.md
     status: in_progress

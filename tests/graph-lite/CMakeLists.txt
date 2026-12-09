@@ -83,7 +83,7 @@ if(WIN32)
         ${graph_lite_version_definitions})
     target_link_libraries(graph_lite_windows_test_library PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers advapi32 ntdll)
     ulsp_add_test(graph_lite_persistence_windows_test
-        SOURCES persistence_windows_test.cpp
+        SOURCES persistence_windows_test.cpp persistence_windows_load_test.cpp
         LINK graph_lite_windows_test_library)
     target_compile_definitions(graph_lite_persistence_windows_test PRIVATE GRAPH_LITE_BUILD)
     # The test reads and rewrites DACLs and reparse points itself.

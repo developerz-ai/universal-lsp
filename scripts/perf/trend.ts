@@ -83,6 +83,15 @@ export function markdownTrend(corpus: string, history: Point[], rows: TrendRow[]
 }
 
 /**
+ * A workflow-command message: `%`, CR and LF escaped the way the runner
+ * decodes them, so text from an artifact (outside data) can never end the
+ * command and start another (a forged annotation or `::add-mask::`).
+ */
+export function commandText(text: string): string {
+  return text.replaceAll('%', '%25').replaceAll('\r', '%0D').replaceAll('\n', '%0A');
+}
+
+/**
  * The earlier runs' results for `corpus` under `dir`. A run without one, or
  * with one that does not parse as a result (another run's artifact: outside
  * data), is skipped and reported in `skipped`, never fatal: the trend must not
@@ -116,13 +125,17 @@ async function main(argv: string[]): Promise<number> {
   const result = (await Bun.file(resultFile).json()) as Result;
   const skipped: string[] = [];
   const history = readHistory(historyDir, result.corpus, skipped);
-  for (const s of skipped) console.log(`::notice title=perf trend::skipped history ${s}`);
+  for (const s of skipped) {
+    console.log(`::notice title=perf trend::${commandText(`skipped history ${s}`)}`);
+  }
   const rows = trend(history, { run: 'this run', metrics: result.metrics });
   const table = markdownTrend(result.corpus, history, rows);
   console.log(table);
   for (const r of rows.filter((row) => row.alert)) {
     console.log(
-      `::warning title=perf trend (${result.corpus})::${r.metric} moved ${((r.drift ?? 0) * 100).toFixed(1)}% from the median of the last ${history.length} runs on main`,
+      `::warning title=perf trend (${commandText(result.corpus)})::${commandText(
+        `${r.metric} moved ${((r.drift ?? 0) * 100).toFixed(1)}% from the median of the last ${history.length} runs on main`,
+      )}`,
     );
   }
   await Bun.write(

@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { markdownTrend, readHistory, trend } from './trend.ts';
+import { commandText, markdownTrend, readHistory, trend } from './trend.ts';
 
 const history = [
   { run: '2026-12-03_bbb', metrics: { noop_sync_ms: 110, cache_mb: 10 } },
@@ -12,6 +12,14 @@ const history = [
 ];
 
 describe('perf trend', () => {
+  it('escapes annotation text so an artifact cannot start another workflow command', () => {
+    const forged = 'x\n::add-mask::secret\r\n50%';
+    const escaped = commandText(forged);
+    expect(escaped).not.toContain('\n');
+    expect(escaped).not.toContain('\r');
+    expect(escaped).toBe('x%0A::add-mask::secret%0D%0A50%25');
+  });
+
   it('lines up history oldest first, this run last, against the median', () => {
     const rows = trend(history, { run: 'this run', metrics: { noop_sync_ms: 105, cache_mb: 10 } });
     expect(rows[0]).toEqual({

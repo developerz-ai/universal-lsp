@@ -162,11 +162,15 @@ bool Generator::yields(TSNode body) {
         if (std::string_view(ts_node_type(node)) == "yield") {
             return true;
         }
-        if (const auto* r = rule(node); r != nullptr && r->role == Role::function) {
-            continue; // a nested function's yield is its own
-        }
+        const auto* r = rule(node);
+        const auto nested_body =
+            r != nullptr && r->role == Role::function ? field(node, r->body) : TSNode{};
         for (const auto child : named(node)) {
-            pending.push_back(child);
+            // Defaults are evaluated here, while the nested callable's body
+            // (including a lambda body) runs in a separate frame.
+            if (!ts_node_eq(child, nested_body)) {
+                pending.push_back(child);
+            }
         }
     }
     return false;

@@ -272,12 +272,13 @@ void Generator::children(TSNode n, int depth) {
 
 Sym Generator::declare_nominal(TSNode name) {
     const auto spelling = text(name);
-    if (rules_.style != Style::typescript || scopes_.size() == 1) {
+    const bool lexical_types = rules_.style == Style::typescript || rules_.style == Style::python;
+    if (!lexical_types || scopes_.size() == 1) {
         return store_.intern(spelling);
     }
     auto& declarations = scopes_.back().nominals;
     if (const auto existing = declarations.find(spelling); existing != declarations.end()) {
-        return existing->second; // interface fragments in this scope merge
+        return existing->second; // reuse the hoisted identity; TS interfaces can merge
     }
     const auto scoped = store_.scoped_name(spelling, ts_node_start_byte(name));
     declarations.emplace(std::string(spelling), scoped);

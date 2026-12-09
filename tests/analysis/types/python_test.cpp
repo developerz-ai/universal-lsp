@@ -112,6 +112,40 @@ TEST(TypesPython, AGeneratorLambdaDoesNotMakeItsEnclosingCoroutineAGenerator) {
     EXPECT_EQ(test::type_at(in, text, "result ="), "Coroutine[int]");
 }
 
+TEST(TypesPython, NestedDefaultsAreEvaluatedInTheEnclosingFunction) {
+    const std::string text = "def outer():\n"
+                             "    def inner(x=(yield 1)): pass\n"
+                             "    return 2\n"
+                             "nested_default = outer()\n"
+                             "def outer_lambda():\n"
+                             "    make = lambda x=(yield 1): x\n"
+                             "    return 2\n"
+                             "lambda_default = outer_lambda()\n"
+                             "def plain():\n"
+                             "    def inner(): yield 1\n"
+                             "    return 2\n"
+                             "body_only = plain()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "nested_default ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "lambda_default ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "body_only ="), "int");
+}
+
+TEST(TypesPython, LocalClassesInDifferentFunctionsHaveSeparateMembers) {
+    const std::string text = "class Base:\n"
+                             "    def get(self) -> int: return 1\n"
+                             "def first():\n"
+                             "    class C:\n"
+                             "        def get(self) -> str: return 'first'\n"
+                             "    first_result = C().get()\n"
+                             "def second():\n"
+                             "    class C(Base): pass\n"
+                             "    inherited_result = C().get()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "first_result ="), "str");
+    EXPECT_EQ(test::type_at(in, text, "inherited_result ="), "int");
+}
+
 TEST(TypesPython, AwaitingANonCoroutineIsUnknown) {
     const std::string text = "async def f():\n    result = await 1\n";
     const auto in = test::infer_text("python", text);

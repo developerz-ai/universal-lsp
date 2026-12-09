@@ -95,8 +95,10 @@ files and rewrites only their edges.
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
-  `_test.go`); Java/Kotlin package path → class file, `.*` → directory, a Kotlin
-  top-level `a.b.f` → the files of package `a/b`, all under the importer's
+  `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
+  `a.b.X` → the Kotlin files of package `a/b` (a Kotlin file is not named
+  after what it declares; the lookup takes X from the one declaring it) and
+  the Java class `a/b/X`, all under the importer's
   visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
   its nearest ancestor holding the name); PHP
   `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby

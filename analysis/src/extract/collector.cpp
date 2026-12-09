@@ -80,6 +80,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     TSNode qualifier{};
     TSNode qualifier_more{};
     bool absolute = false;
+    bool prefix = false;
     TSNode def{};
     TSNode ref{};
     TSNode statement{};
@@ -101,12 +102,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             name_path = c.node;
             break;
         case RoleKind::qualifier:
-            if (role.label == ".last") {
-                qualifier_more = c.node;
-            } else {
-                (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
-            }
-            absolute = absolute || !role.label.empty();
+            (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
+            absolute = absolute || role.label == ".absolute";
+            prefix = prefix || role.label == ".prefix";
             break;
         case RoleKind::doc:
             doc = doc.empty() ? span_of(c.node)
@@ -156,7 +154,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     // use, and a nameless definition has no key.
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
-                         from_rules, absolute});
+                         from_rules, absolute, prefix});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -165,7 +163,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         for (const TSNode segment : named_leaves(name_path, scratch_)) {
             if (!zero_width(segment)) {
                 defs_.push_back({def_role.def_kind, def, segment, TSNode{}, TSNode{}, doc, &rules,
-                                 from_rules, false});
+                                 from_rules, false, false});
             }
         }
     }
@@ -220,6 +218,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                 k.qualifier = d.qualifier;
                 k.qualifier_more = d.qualifier_more;
                 k.absolute = d.absolute;
+                k.prefix = d.prefix;
             }
             if (d.from_rules && !k.from_rules) {
                 k.kind = d.kind; // the language's rules know better than generic tags.scm
@@ -244,9 +243,13 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         StrRef qualified = name;
         if (parent != kNone || !ts_node_is_null(d.qualifier)) {
             // parent.qualified [⟂ explicit qualifier: receiver, impl type, Foo:: scope] ⟂ name
+            // (a prefix qualifier goes before parent.qualified instead).
             std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
                                                          : std::string_view{});
-            if (!ts_node_is_null(d.qualifier)) {
+            if (d.prefix) {
+                q = std::string(parse::node_text(d.qualifier, source_)) +
+                    (q.empty() ? std::string{} : d.rules->qualifier + q);
+            } else if (!ts_node_is_null(d.qualifier)) {
                 if (!q.empty()) {
                     q += d.rules->qualifier;
                 }

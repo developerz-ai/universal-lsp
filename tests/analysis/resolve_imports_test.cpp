@@ -259,18 +259,23 @@ TEST(Resolve, JvmClassOutsideTheVisibleRootsNeedsOneCopy) {
 }
 
 // A Java class in the package is found even when a Kotlin file of that
-// package is nearer; an UPPER_CASE top-level `const val` is a declaration of
-// the package, not a class file.
+// package is nearer; an UPPER_CASE `const val` is a declaration of the
+// package, not a class file; `Gear` comes from the file declaring it, not
+// from `Gear.kt`, which declares something else.
 TEST(Resolve, KotlinImportsReachJavaClassesAndConstants) {
     CodeGraph g;
-    test::load(g,
-               {{"src/com/acme/Limits.kt", "package com.acme\n\nconst val MAX = 1\n"},
-                {"src/com/acme/helper.java", "package com.acme;\n\nclass helper {}\n"},
-                {"src/app/Main.kt", "package app\n\nimport com.acme.helper\nimport com.acme.MAX\n\n"
-                                    "fun main() {\n    helper()\n    println(MAX)\n}\n"}});
+    test::load(g, {{"src/com/acme/Limits.kt", "package com.acme\n\nconst val MAX = 1\n"},
+                   {"src/com/acme/Parts.kt", "package com.acme\n\nclass Gear\n"},
+                   {"src/com/acme/Gear.kt", "package com.acme\n\nclass Other\n"},
+                   {"src/com/acme/helper.java", "package com.acme;\n\nclass helper {}\n"},
+                   {"src/app/Main.kt", "package app\n\nimport com.acme.helper\n"
+                                       "import com.acme.MAX\nimport com.acme.Gear\n\n"
+                                       "fun main() {\n    helper()\n    Gear()\n}\n"}});
     const std::string from = "src/app/Main.kt -imports[resolved]-> ";
     EXPECT_TRUE(has_edge(g, from + "src/com/acme/helper.java")) << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, from + "src/com/acme/Limits.kt")) << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "src/app/Main.kt:main -calls[resolved]-> src/com/acme/Parts.kt:Gear"))
+        << test::reference_edges(g);
 }
 
 // A Kotlin file is not named after its declarations: `assist.kt` declaring

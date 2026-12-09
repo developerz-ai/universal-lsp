@@ -11,10 +11,10 @@
 //                                         @qualifier.absolute: not under the
 //                                         enclosing definition (Elixir
 //                                         `defimpl Proto, for: T` is Proto.T);
-//                                         @qualifier.last: absolute too, and
-//                                         joined after the other one wherever
-//                                         it sits (`defimpl Proto` inside
-//                                         `defmodule T` is Proto.T)
+//                                         @qualifier.prefix: before the
+//                                         enclosing definition's qualified
+//                                         name, not after it (`defimpl Proto`
+//                                         inside `defmodule A.T` is Proto.A.T)
 //   @definition.<kind> + @name.path       a name spelled as a path (C++17
 //                                         `namespace a::b {`): one definition
 //                                         per segment (its named leaves), each

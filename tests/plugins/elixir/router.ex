@@ -58,6 +58,12 @@ defmodule Helpers do
     def count(_helpers), do: {:ok, 0}
   end
 
+  defmodule Nested do
+    defimpl Enumerable do
+      def count(_nested), do: {:ok, 1}
+    end
+  end
+
   def label(kind_end), do: describe kind_end
 
   def quoted, do: describe("a do: b")

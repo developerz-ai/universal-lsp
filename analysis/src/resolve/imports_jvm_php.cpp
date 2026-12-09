@@ -6,7 +6,6 @@
 #include "project_config.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <optional>
 #include <string>
 #include <utility>
@@ -169,20 +168,13 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
             class_files(roots, files, path, out.targets);
         }
     } else if (const auto [owner, member] = split_last(path); r.language == "kotlin") {
-        // `import a.b.Circle`: the class file a/b/Circle when there is one.
-        // Otherwise, and always for `import a.b.assist` (lowerCamel, Kotlin's
-        // spelling of a top-level function or property, whatever its file is
-        // named): any Kotlin file of package a/b (the lookup picks the one
-        // declaring it), or a Java class a/b/assist. Else `a.b.C.m`, a member
-        // of C.
+        // A Kotlin file is not named after what it declares: `import a.b.X`
+        // is the Kotlin files of package a/b (the lookup takes X from the one
+        // declaring it) and the Java class a/b/X. Else `a.b.C.m`, a member
+        // of class C.
         out.original = member;
-        if (member.empty() || std::islower(static_cast<unsigned char>(member.front())) == 0) {
-            class_files(roots, files, path, out.targets);
-        }
-        if (out.targets.empty()) {
-            package_files(roots, files, owner, true, out.targets);
-            java_class_files(roots, files, path, out.targets);
-        }
+        package_files(roots, files, owner, true, out.targets);
+        java_class_files(roots, files, path, out.targets);
         if (out.targets.empty() && !owner.empty()) {
             class_files(roots, files, owner, out.targets);
         }

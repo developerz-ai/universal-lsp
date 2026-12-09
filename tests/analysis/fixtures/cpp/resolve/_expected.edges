@@ -1,4 +1,5 @@
 cache/overlay.cpp -imports[resolved]-> cache/overlay.hpp
+cancel/pool.cpp:app::cancel::poll -calls[resolved]-> cancel/pool.cpp:app::cancel::stop_requested
 cli.cpp -imports[resolved]-> cache/overlay.hpp
 cli.cpp:app::cli::run -calls[resolved]-> cache/overlay.hpp:app::core::text::width
 cli.cpp:app::cli::run -calls_candidate[heuristic of 2]-> cache/overlay.cpp:app::cache::base_dir
@@ -7,6 +8,13 @@ geo/circle.cpp -imports[resolved]-> geo/circle.hpp
 geo/circle.cpp:geo::Circle::area -calls[resolved]-> geo/circle.hpp:geo::Circle::scale
 geo/circle.hpp -imports[resolved]-> geo/shape.hpp
 geo/circle.hpp:geo::Circle -extends[resolved]-> geo/shape.hpp:geo::Shape
+link/box.hpp:net::Box -extends[resolved]-> link/box.hpp:net::Base
+link/use.cpp -imports[resolved]-> link/wrap.hpp
+link/use.cpp:boxed -calls[heuristic]-> link/box.hpp:net::Base::f
+link/use.cpp:boxed -references[resolved]-> link/box.hpp:net::Box
+link/use.cpp:helped -calls[resolved]-> link/box.hpp:detail::helper
+link/use.cpp:wired -references[name_unique]-> link/box.hpp:Wire
+link/wrap.hpp -imports[resolved]-> link/box.hpp
 main.cpp -imports[resolved]-> geo/circle.hpp
 main.cpp:main -calls[heuristic]-> geo/circle.hpp:geo::Circle::area
 main.cpp:main -references[resolved]-> geo/circle.hpp:geo::Circle
@@ -23,3 +31,32 @@ qualified/registry.hpp:app::parse::Served -references[resolved]-> qualified/regi
 qualified/registry.hpp:app::plugin::Location -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
 qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::PropertyStore
 qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::Store
+store/rank.cpp -imports[resolved]-> store/store.hpp
+store/rank.cpp:rank -calls[heuristic]-> store/store.hpp:app::internal::Store::size
+store/rank.cpp:rank -references[resolved]-> store/store.hpp:app::internal::Store
+using/aliases.hpp -imports[resolved]-> using/ping.hpp
+using/calls.cpp -imports[resolved]-> using/ping.hpp
+using/calls.cpp:eighth -calls[resolved]-> using/ping.hpp:net::b::ping
+using/calls.cpp:fifth -calls[resolved]-> using/ping.hpp:alpha::pong
+using/calls.cpp:first -calls[resolved]-> using/ping.hpp:net::a::ping
+using/calls.cpp:fourth -calls[resolved]-> using/ping.hpp:net::a::ping
+using/calls.cpp:fourth -calls_candidate[heuristic of 2]-> using/ping.hpp:net::a::ping
+using/calls.cpp:fourth -calls_candidate[heuristic of 2]-> using/ping.hpp:net::b::ping
+using/calls.cpp:net::ninth -calls[resolved]-> using/ping.hpp:net::b::ping
+using/calls.cpp:net::sixth -calls[resolved]-> using/ping.hpp:net::a::ping
+using/calls.cpp:second -calls[resolved]-> using/ping.hpp:net::b::ping
+using/calls.cpp:third -calls_candidate[heuristic of 2]-> using/ping.hpp:net::a::ping
+using/calls.cpp:third -calls_candidate[heuristic of 2]-> using/ping.hpp:net::b::ping
+using/edges.cpp -imports[resolved]-> using/relay.hpp
+using/edges.cpp:fifteenth -calls[resolved]-> using/ping.hpp:net::b::ping
+using/edges.cpp:fourteenth -calls[resolved]-> using/ping.hpp:net::a::ping
+using/edges.cpp:sixteenth -calls[resolved]-> using/edges.cpp:ov::g
+using/edges.cpp:twelfth -calls[resolved]-> using/ping.hpp:net::a::ping
+using/later.cpp -imports[resolved]-> using/ping.hpp
+using/later.cpp:later::tenth -calls[resolved]-> using/ping.hpp:gamma::tick
+using/later.cpp:other::eleventh -calls[resolved]-> using/ping.hpp:alpha::pong
+using/outer.cpp -imports[resolved]-> using/ping.hpp
+using/outer.cpp:outer::seventh -calls[resolved]-> using/ping.hpp:outer::alpha::pong
+using/relay.hpp -imports[resolved]-> using/ping.hpp
+using/via_header.cpp -imports[resolved]-> using/aliases.hpp
+using/via_header.cpp:thirteenth -calls[resolved]-> using/ping.hpp:net::b::ping

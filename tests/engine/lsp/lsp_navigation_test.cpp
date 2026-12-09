@@ -82,7 +82,7 @@ TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
 class LspKeywordArguments : public LspNavigation {
 protected:
     void SetUp() override {
-        spit(repo() / "pkg/keyword_calls.py", "def f(tags):\n    pass\n"
+        spit(repo() / "pkg/keyword_calls.py", "def f(tags):\n    return tags\n"
                                               "def g(tags):\n    pass\n"
                                               "tags = 0\n"
                                               "def call():\n"
@@ -111,14 +111,8 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
     const auto rename =
         request("textDocument/rename", R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
                                            position(0, 6) + R"(,"newName":"options"})");
-    ASSERT_EQ(rename.error(), 0) << rename.message();
-    const auto edits = rename.result().require("changes").require(calls).elements();
-    ASSERT_EQ(edits.size(), 2U);
-    std::set<std::uint32_t> edited_lines;
-    for (const auto& item : edits) {
-        edited_lines.insert(item.require("range").require("start").require("line").as_uint32());
-    }
-    EXPECT_EQ(edited_lines, (std::set<std::uint32_t>{0, 6}));
+    EXPECT_NE(rename.error(), 0) << dump(rename);
+    EXPECT_NE(rename.message().find("index can miss reads"), std::string::npos) << dump(rename);
 }
 
 class LspKeywordReceiverCollision : public LspNavigation {

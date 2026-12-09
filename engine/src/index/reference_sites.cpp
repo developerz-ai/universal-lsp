@@ -68,6 +68,19 @@ analysis::index::Row keyword_callee(const IndexSnapshot& snap, std::uint32_t sou
     return certain ? callee : kNoIndex;
 }
 
+bool is_python_parameter(const IndexSnapshot& snap, analysis::index::Row row) {
+    using analysis::extract::DefKind;
+    const auto& record = snap.files()[snap.row_file(row)];
+    if (record->is_config() || record->extracted->summary().language != "python") {
+        return false;
+    }
+    const auto& defs = record->extracted->facts().defs;
+    const auto def = snap.row_def(row);
+    const auto owner = defs.parent[def];
+    return defs.kind[def] == DefKind::variable && owner != kNone &&
+           (defs.kind[owner] == DefKind::function || defs.kind[owner] == DefKind::method);
+}
+
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
                      bool certain, std::vector<ReferenceSite>& out, analysis::index::Row target) {
     const NodeRef& ref = snap.graph().ref(source);

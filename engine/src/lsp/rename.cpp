@@ -4,6 +4,7 @@
 // use found lexically — makes the rename refuse with the sites listed: an
 // editor rename has no `include_candidates`, and a wrong rename is silent
 // damage (the MCP `rename` tool shares the same reference sites).
+#include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
 
@@ -62,6 +63,12 @@ Target target(Service& service, rpc::RequestContext& context, const ViewPtr& vie
     if (!symbols.front().snap && symbols.front().def != kNone) {
         refuse("`" + cursor->name + "` is not in the workspace index, so its uses are unknown",
                "save the file inside a workspace folder and retry after ulsp/settle");
+    }
+    const auto& symbol = symbols.front();
+    if (symbol.snap && symbol.row != kNoRow &&
+        indexer::is_python_parameter(*symbol.snap, symbol.row)) {
+        refuse("Python parameter rename is unavailable: the index can miss reads in the body",
+               "rename the parameter and its uses manually");
     }
     return {*cursor, std::move(symbols.front())};
 }

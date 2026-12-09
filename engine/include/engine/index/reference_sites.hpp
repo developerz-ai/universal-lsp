@@ -34,6 +34,9 @@ bool is_dependency(analysis::graph::EdgeKind kind) noexcept;
 analysis::index::Row keyword_callee(const IndexSnapshot& snap, std::uint32_t source,
                                     const analysis::extract::FileFacts& facts, std::uint32_t call);
 
+/// Python's indexed function-local variables currently represent parameters.
+bool is_python_parameter(const IndexSnapshot& snap, analysis::index::Row row);
+
 /// References named `name` inside `source` (a definition, or a file's top level).
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
                      bool certain, std::vector<ReferenceSite>& out,

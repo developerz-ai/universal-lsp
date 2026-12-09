@@ -315,8 +315,10 @@ public:
 
     // A new base holding the survivors of this store and of `rows`, in id
     // order — the batch path for large inputs (store_bulk.cpp). Read-only and
-    // fallible; adopt_bulk() commits without allocating.
-    [[nodiscard]] BulkBuild build_bulk(const BulkRows& rows) const;
+    // fallible; adopt_bulk() commits without allocating. When provided,
+    // direct holds final dense endpoints for a consecutive batch on a
+    // slot-empty store, and takes ownership of its ID columns.
+    [[nodiscard]] BulkBuild build_bulk(BulkRows& rows, SegmentRows* direct) const;
     void adopt_bulk(Compaction&& next) noexcept;
 
     // Introspection for tests and accounting.

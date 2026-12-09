@@ -34,22 +34,25 @@ public:
         : graph_(graph), store_(graph.store), batch_(batch), coord_(coord) {}
 
     graph_lite_status validate(uint64_t* error_op) {
-        size_t nodes = 0;
-        size_t edges = 0;
-        size_t sets = 0;
-        for (const BatchOp& op : batch_.ops) {
-            nodes += op.type == OpType::add_node;
-            edges += op.type == OpType::add_edge;
-            sets += op.type == OpType::set;
-        }
+        const auto nodes = batch_.nodes.count;
+        const auto edges = batch_.edges.count;
+        const auto sets = batch_.sets;
         fresh_nodes_ = FreshIndex(nodes);
         fresh_edges_ = FreshIndex(edges);
         rows_.node_ids.reserve(nodes);
         rows_.node_tags.reserve(nodes);
         rows_.node_alive.reserve(nodes);
         rows_.edge_ids.reserve(edges);
-        rows_.edge_from.reserve(edges);
-        rows_.edge_to.reserve(edges);
+        // With no old slots and only consecutive adds, an accepted fresh node
+        // already has its final dense index. Keep the same ordered validation.
+        if (store_.node_slots() == 0 && store_.edge_slots() == 0 && batch_.fresh_runs() &&
+            nodes <= kMaxSlots && edges <= kMaxSlots) {
+            direct_.emplace().edge_from.reserve(edges);
+            direct_->edge_to.reserve(edges);
+        } else {
+            rows_.edge_from.reserve(edges);
+            rows_.edge_to.reserve(edges);
+        }
         rows_.edge_tags.reserve(edges);
         rows_.edge_alive.reserve(edges);
         owners_.reserve(sets);
@@ -71,7 +74,10 @@ public:
     }
 
     void apply_bulk() {
-        BulkBuild built = store_.build_bulk(rows_);
+        // The consecutive build can move the IDs into its final segment.
+        std::optional<IdRanges> nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
+        std::optional<IdRanges> edges = remaining(coord_.reserved_edges, rows_.edge_ids);
+        BulkBuild built = store_.build_bulk(rows_, direct_ ? &*direct_ : nullptr);
         // Properties are rebuilt aside, on a copy: owners the batch removes
         // drop their cells (strings released), survivors move to their new
         // slots, then the batch's writes land. All fallible, none visible.
@@ -84,7 +90,7 @@ public:
                 properties.erase_owner(GRAPH_LITE_EDGE, edge);
         properties.adopt(properties.remapped(built.next.node_remap, built.next.base->node_count(),
                                              built.next.edge_remap, built.next.base->edge_count()));
-        for (size_t i = 0, set = 0; i < batch_.ops.size(); ++i) {
+        for (size_t i = 0, set = 0; set < owners_.size(); ++i) {
             const BatchOp& op = batch_.ops[i];
             if (op.type != OpType::set)
                 continue;
@@ -101,8 +107,6 @@ public:
                            node ? built.next.base->node_count() : built.next.base->edge_count(),
                            batch_.keys[op.key].c_str(), Cell{op.value_kind, op.value}, text(op));
         }
-        std::optional<IdRanges> nodes = remaining(coord_.reserved_nodes, rows_.node_ids);
-        std::optional<IdRanges> edges = remaining(coord_.reserved_edges, rows_.edge_ids);
         // Nothing below can throw.
         store_.adopt_bulk(std::move(built.next));
         graph_.properties = std::move(properties);
@@ -313,8 +317,13 @@ private:
                 return GRAPH_LITE_ERR_NOT_FOUND;
             fresh_edges_.add(op.id, rows_.edge_ids);
             rows_.edge_ids.push_back(op.id);
-            rows_.edge_from.push_back(from);
-            rows_.edge_to.push_back(to);
+            if (direct_) {
+                direct_->edge_from.push_back(static_cast<uint32_t>(from - kFreshRef));
+                direct_->edge_to.push_back(static_cast<uint32_t>(to - kFreshRef));
+            } else {
+                rows_.edge_from.push_back(from);
+                rows_.edge_to.push_back(to);
+            }
             rows_.edge_tags.push_back(op.value);
             rows_.edge_alive.push_back(1);
             return GRAPH_LITE_OK;
@@ -432,6 +441,7 @@ private:
     const graph_lite_batch& batch_;
     Coordination& coord_;
     BulkRows rows_;
+    std::optional<SegmentRows> direct_;
     FreshIndex fresh_nodes_{0};
     FreshIndex fresh_edges_{0};
     std::vector<uint64_t> owners_; // per set op, in op order: its owner's ref

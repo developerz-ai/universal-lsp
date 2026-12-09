@@ -83,7 +83,7 @@ BatchPtr make_batch(graph_lite_graph* g) {
 // Refuses the k-th allocation of `call` on a fresh graph from `setup`, for
 // every k until the call succeeds; refused calls must leave `dump` as it was.
 void sweep(const char* what, const std::function<GraphPtr()>& setup,
-           const std::function<graph_lite_status(graph_lite_graph*)>& call) {
+           const std::function<graph_lite_status(graph_lite_graph*)>& call, bool retry = false) {
     std::string want;
     {
         GraphPtr g = setup();
@@ -105,6 +105,10 @@ void sweep(const char* what, const std::function<GraphPtr()>& setup,
         }
         ASSERT_EQ(status, GRAPH_LITE_ERR_OUT_OF_MEMORY) << what << " threshold " << k;
         ASSERT_EQ(dump(g.get(), kKeys), before) << what << " threshold " << k;
+        if (retry) {
+            ASSERT_EQ(call(g.get()), GRAPH_LITE_OK) << what << " retry at " << k;
+            ASSERT_EQ(dump(g.get(), kKeys), want) << what << " retry at " << k;
+        }
     }
     FAIL() << what << " never succeeded within " << kMaxThreshold << " allocations";
 }
@@ -131,6 +135,30 @@ TEST(GraphLiteBatchAlloc, BulkApplyIsAllOrNothing) {
             return g;
         },
         [&](graph_lite_graph* g) { return graph_lite_batch_apply(g, batch.get(), nullptr); });
+}
+
+TEST(GraphLiteBatchAlloc, ConsecutiveFreshRunsPreserveReservationsOnRefusal) {
+    graph_lite_batch* raw = nullptr;
+    ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+    BatchPtr batch(raw);
+    ASSERT_EQ(graph_lite_batch_add_node(batch.get(), 1, 2), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_node(batch.get(), 2, 3), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_edge(batch.get(), 1, 1, 2, 4), GRAPH_LITE_OK);
+    sweep(
+        "consecutive fresh runs",
+        [] {
+            auto graph = make_graph();
+            graph_lite_id first = 0;
+            EXPECT_EQ(graph_lite_reserve_node_ids(graph.get(), 2, &first), GRAPH_LITE_OK);
+            EXPECT_EQ(first, 1U);
+            EXPECT_EQ(graph_lite_reserve_edge_ids(graph.get(), 1, &first), GRAPH_LITE_OK);
+            EXPECT_EQ(first, 1U);
+            return graph;
+        },
+        [&](graph_lite_graph* graph) {
+            return graph_lite_batch_apply(graph, batch.get(), nullptr);
+        },
+        true);
 }
 
 // A refused compaction leaves the graph as it was; a refused install at the

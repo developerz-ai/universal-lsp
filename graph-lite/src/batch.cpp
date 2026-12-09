@@ -29,7 +29,7 @@ graph_lite_status record(graph_lite_batch* b, graph_lite_id id, const BatchOp& o
     if (!b || id == 0)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return guarded([&] {
-        b->ops.push_back(op);
+        b->append(op);
         return GRAPH_LITE_OK;
     });
 }
@@ -59,9 +59,8 @@ graph_lite_status record_set(graph_lite_batch* b, graph_lite_kind kind, graph_li
                 payload = text_size;
                 b->texts.insert(b->texts.end(), text, text + std::strlen(text) + 1);
             }
-            b->ops.push_back(BatchOp{OpType::set, static_cast<uint8_t>(kind),
-                                     static_cast<uint8_t>(value_kind), it->second, id, 0, 0,
-                                     payload});
+            b->append(BatchOp{OpType::set, static_cast<uint8_t>(kind),
+                              static_cast<uint8_t>(value_kind), it->second, id, 0, 0, payload});
         } catch (...) {
             // Undo the partial record: the key, its index entry, the text.
             if (new_key) {

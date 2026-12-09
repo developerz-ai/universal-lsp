@@ -11,7 +11,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <random>
 #include <string>
 #include <vector>
@@ -422,8 +424,55 @@ TEST(GraphLiteBatch, FarIdOnDenseBaseApplies) {
     EXPECT_EQ(tag, 0U);
 }
 
-// A bulk build's base is saved as is: its tag codes must already be in the
-// canonical first-use order the loader insists on, ids added out of order too.
+TEST(GraphLiteBatch, ConsecutiveFreshRunsKeepErrorOrderAndCanonicalBytes) {
+    const auto setup = [] {
+        auto g = make_graph();
+        graph_lite_id first = 0;
+        EXPECT_EQ(graph_lite_reserve_node_ids(g.get(), 3, &first), GRAPH_LITE_OK);
+        EXPECT_EQ(graph_lite_reserve_edge_ids(g.get(), 2, &first), GRAPH_LITE_OK);
+        return g;
+    };
+    auto graph = setup();
+    const auto before = dump(graph.get());
+    auto invalid = make_batch();
+    ASSERT_EQ(graph_lite_batch_add_node(invalid.get(), 1, 2), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_batch_add_edge(invalid.get(), 1, 1, 2, 3), GRAPH_LITE_OK);
+    for (graph_lite_id id = 2; id <= 4; ++id)
+        ASSERT_EQ(graph_lite_batch_add_node(invalid.get(), id, 2), GRAPH_LITE_OK);
+    uint64_t error = 99;
+    EXPECT_EQ(graph_lite_batch_apply(graph.get(), invalid.get(), &error), GRAPH_LITE_ERR_NOT_FOUND);
+    EXPECT_EQ(error, 1U);
+    EXPECT_EQ(dump(graph.get()), before);
+
+    const auto record = [](graph_lite_batch* batch, bool reverse_nodes) {
+        ASSERT_EQ(graph_lite_batch_add_node(batch, reverse_nodes ? 2 : 1, 2), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_add_node(batch, reverse_nodes ? 1 : 2, 2), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_add_edge(batch, 1, 1, 2, 3), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_add_node(batch, 3, 4), GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_add_edge(batch, 2, 1, 3, 8), GRAPH_LITE_OK);
+    };
+    auto consecutive = make_batch();
+    record(consecutive.get(), false);
+    ASSERT_EQ(graph_lite_batch_apply(graph.get(), consecutive.get(), nullptr), GRAPH_LITE_OK);
+
+    auto reordered = make_batch();
+    record(reordered.get(), true);
+    auto expected = setup();
+    ASSERT_EQ(graph_lite_batch_apply(expected.get(), reordered.get(), nullptr), GRAPH_LITE_OK);
+    EXPECT_EQ(dump(graph.get()), dump(expected.get()));
+
+    const auto save_bytes = [](graph_lite_graph* g) {
+        TempFile file("batch.glite");
+        EXPECT_EQ(graph_lite_save(g, file.path.c_str(), nullptr), GRAPH_LITE_OK);
+        std::ifstream in(file.path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    };
+    const auto bytes = save_bytes(graph.get());
+    ASSERT_FALSE(bytes.empty());
+    EXPECT_EQ(bytes, save_bytes(expected.get()));
+}
+
+// The bulk base must use canonical first-use tag codes even for out-of-order adds.
 TEST(GraphLiteBatch, BulkBuiltBaseSavesCanonically) {
     GraphPtr g = make_graph();
     graph_lite_id nodes = 0, edges = 0;

@@ -6,6 +6,7 @@
 
 #include "graph-lite.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -29,6 +30,37 @@ struct BatchOp {
 } // namespace graph_lite::internal
 
 struct graph_lite_batch {
+    struct Run {
+        std::size_t count = 0;
+        graph_lite_id first = 0;
+        bool consecutive = true;
+
+        void add(graph_lite_id id) noexcept {
+            if (count == 0)
+                first = id;
+            consecutive &= id >= first && id - first == count;
+            ++count;
+        }
+    };
+
+    void append(const graph_lite::internal::BatchOp& op) {
+        ops.push_back(op);
+        using graph_lite::internal::OpType;
+        if (op.type == OpType::add_node)
+            nodes.add(op.id);
+        else if (op.type == OpType::add_edge)
+            edges.add(op.id);
+        else if (op.type == OpType::set)
+            ++sets;
+    }
+
+    [[nodiscard]] bool fresh_runs() const noexcept {
+        return nodes.consecutive && edges.consecutive && nodes.count + edges.count == ops.size();
+    }
+
+    Run nodes;
+    Run edges;
+    std::size_t sets = 0;
     std::vector<graph_lite::internal::BatchOp> ops;
     std::vector<std::string> keys;
     std::unordered_map<std::string, uint32_t> key_index;

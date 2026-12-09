@@ -102,11 +102,34 @@ private:
     std::vector<uint32_t> map_;
 };
 
+void finish_bulk(Compaction& next, SegmentRows&& seg) {
+    next.node_rank = IdRank::build(seg.node_ids);
+    next.edge_rank = IdRank::build(seg.edge_ids);
+    next.node_live = LiveBits::all_set(static_cast<uint32_t>(seg.node_ids.size()));
+    next.edge_live = LiveBits::all_set(static_cast<uint32_t>(seg.edge_ids.size()));
+    next.base = std::make_shared<const BaseSegment>(
+        build_base_segment(std::move(seg), next.node_tags.size(), next.edge_tags.size()));
+}
+
 } // namespace
 
-BulkBuild Store::build_bulk(const BulkRows& rows) const {
+BulkBuild Store::build_bulk(BulkRows& rows, SegmentRows* direct) const {
     BulkBuild out;
     Compaction& next = out.next;
+    if (direct != nullptr) {
+        direct->node_ids = std::move(rows.node_ids);
+        direct->edge_ids = std::move(rows.edge_ids);
+        direct->node_tags.reserve(rows.node_tags.size());
+        direct->edge_tags.reserve(rows.edge_tags.size());
+        Codes node_codes(node_tags_, next.node_tags);
+        Codes edge_codes(edge_tags_, next.edge_tags);
+        for (const auto tag : rows.node_tags)
+            direct->node_tags.push_back(node_codes.tag(tag));
+        for (const auto tag : rows.edge_tags)
+            direct->edge_tags.push_back(edge_codes.tag(tag));
+        finish_bulk(next, std::move(*direct));
+        return out;
+    }
     SegmentRows seg;
 
     // Nodes: store survivors and fresh survivors, merged by id.
@@ -187,12 +210,7 @@ BulkBuild Store::build_bulk(const BulkRows& rows) const {
         }
     }
 
-    next.node_rank = IdRank::build(seg.node_ids);
-    next.edge_rank = IdRank::build(seg.edge_ids);
-    next.node_live = LiveBits::all_set(static_cast<uint32_t>(seg.node_ids.size()));
-    next.edge_live = LiveBits::all_set(static_cast<uint32_t>(seg.edge_ids.size()));
-    next.base = std::make_shared<const BaseSegment>(
-        build_base_segment(std::move(seg), next.node_tags.size(), next.edge_tags.size()));
+    finish_bulk(next, std::move(seg));
     return out;
 }
 

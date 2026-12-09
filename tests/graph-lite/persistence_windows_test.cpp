@@ -29,7 +29,7 @@ bool volume_has_acls = true;
 
 extern "C" void graph_lite_test_volume_flags(DWORD* flags) {
     if (!volume_has_acls)
-        *flags &= ~FILE_PERSISTENT_ACLS;
+        *flags &= ~DWORD{FILE_PERSISTENT_ACLS};
 }
 
 extern "C" void graph_lite_test_before_publication() {

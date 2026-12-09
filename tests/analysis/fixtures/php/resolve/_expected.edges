@@ -1,0 +1,13 @@
+public/index.php -calls[heuristic]-> src/Shapes/Circle.php:Acme\Shapes::Circle::area
+public/index.php -calls[name_unique]-> src/Shapes/Shape.php:Acme\Shapes::describe
+public/index.php -imports[resolved]-> src/Shapes/Circle.php
+public/index.php -instantiates[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle
+src/Shapes/Circle.php -imports[resolved]-> src/Shapes/Shape.php
+src/Shapes/Circle.php:Acme\Shapes::Circle -extends[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape
+src/Shapes/Circle.php:Acme\Shapes::Circle::area -calls[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle::scale
+src/Shapes/Shape.php:Acme\Shapes::describe -calls[heuristic]-> src/Shapes/Shape.php:Acme\Shapes::Shape::area
+src/Shapes/Shape.php:Acme\Shapes::describe -references[resolved]-> src/Shapes/Shape.php:Acme\Shapes::Shape
+tests/Shapes/CircleTest.php -imports[resolved]-> src/Shapes/Circle.php
+tests/Shapes/CircleTest.php -tests[synthesized]-> src/Shapes/Circle.php
+tests/Shapes/CircleTest.php:Acme\Tests\Shapes::CircleTest::testArea -calls[heuristic]-> src/Shapes/Circle.php:Acme\Shapes::Circle::area
+tests/Shapes/CircleTest.php:Acme\Tests\Shapes::CircleTest::testArea -instantiates[resolved]-> src/Shapes/Circle.php:Acme\Shapes::Circle

@@ -1,0 +1,13 @@
+src/Program.cs:Program.Describe -calls[heuristic]-> src/Shapes/IShape.cs:IShape.Area
+src/Program.cs:Program.Describe -references[name_unique]-> src/Shapes/IShape.cs:IShape
+src/Program.cs:Program.Main -calls[heuristic]-> src/Shapes/Circle.cs:Circle.Area
+src/Program.cs:Program.Main -calls[resolved]-> src/Program.cs:Helper.Assist
+src/Program.cs:Program.Main -calls[resolved]-> src/Program.cs:Program.Describe
+src/Program.cs:Program.Main -instantiates[name_unique]-> src/Shapes/Circle.cs:Circle
+src/Program.cs:Program.Main -references[name_unique]-> src/Shapes/Circle.cs:Circle
+src/Shapes/Circle.cs:Circle -extends[name_unique]-> src/Shapes/IShape.cs:IShape
+src/Shapes/Circle.cs:Circle.Area -calls[resolved]-> src/Shapes/Circle.cs:Circle.Scale
+src/Shapes/Circle.cs:Circle.Circle -writes[resolved]-> src/Shapes/Circle.cs:Circle._radius
+tests/Shapes/CircleTests.cs -tests[synthesized]-> src/Shapes/Circle.cs
+tests/Shapes/CircleTests.cs:CircleTests.Area -calls[heuristic]-> src/Shapes/Circle.cs:Circle.Area
+tests/Shapes/CircleTests.cs:CircleTests.Area -instantiates[name_unique]-> src/Shapes/Circle.cs:Circle

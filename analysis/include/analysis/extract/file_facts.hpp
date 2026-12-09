@@ -138,6 +138,8 @@ struct NamespaceDirectives {
     std::vector<StrRef> name;
     std::vector<Span> statement;
     std::vector<Span> scope;
+    /// Reference rows eligible for the single-directive same-file lookup.
+    std::vector<std::uint32_t> signature_types;
 
     std::size_t size() const noexcept { return name.size(); }
 };

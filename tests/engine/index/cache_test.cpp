@@ -31,10 +31,19 @@ protected:
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";
-    facts.strings = "lib::detail";
-    facts.namespace_directives.name.push_back({0, 11});
-    facts.namespace_directives.statement.push_back({2, 30});
+    facts.strings = "libStore";
+    facts.namespace_directives.name.push_back({0, 3});
+    facts.namespace_directives.statement.push_back({2, 22});
     facts.namespace_directives.scope.push_back({0, 40});
+    facts.namespace_directives.signature_types.push_back(0);
+    facts.refs.context.push_back(analysis::extract::RefContext::type);
+    facts.refs.name.push_back({3, 5});
+    facts.refs.range.push_back({.bytes = {28, 33}});
+    facts.refs.enclosing.push_back(analysis::extract::kNone);
+    facts.refs.receiver.emplace_back();
+    facts.refs.receiver_is_path.push_back(0);
+    facts.refs.receiver_type.emplace_back();
+    facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
     const indexer::Extracted extracted({}, std::move(facts), {});
 
     cache::ByteWriter writer;
@@ -44,10 +53,12 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     const auto decoded = cache::decode_extracted(reader);
     const auto& restored = decoded->facts();
     ASSERT_EQ(restored.namespace_directives.size(), 1U);
-    EXPECT_EQ(restored.str(restored.namespace_directives.name[0]), "lib::detail");
+    EXPECT_EQ(restored.str(restored.namespace_directives.name[0]), "lib");
     EXPECT_EQ(restored.namespace_directives.statement,
               extracted.facts().namespace_directives.statement);
     EXPECT_EQ(restored.namespace_directives.scope, extracted.facts().namespace_directives.scope);
+    EXPECT_EQ(restored.namespace_directives.signature_types,
+              extracted.facts().namespace_directives.signature_types);
 }
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {

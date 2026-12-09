@@ -416,4 +416,53 @@ TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
     }
 }
 
+TEST(Resolve, CppSameFileUsingDirectiveResolvesAVisibleSignatureType) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { class Store {}; }\n"
+                                "namespace { using namespace lib;\n"
+                                "void run(const Store&) {} }\n"},
+                   {"independent.cpp", "namespace other { class Store {}; }\n"}});
+    const std::string edge = "main.cpp:run -references[resolved]-> main.cpp:lib::Store";
+    ASSERT_TRUE(has_edge(g, edge)) << testing::PrintToString(g.dump_edges());
+
+    test::feed(g, "main.cpp",
+               "namespace lib { class Store {}; }\n"
+               "namespace { void run(const Store&) {}\n"
+               "using namespace lib; }\n");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, edge));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references_candidate[heuristic of 2]-> "
+                            "main.cpp:lib::Store"));
+}
+
+TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
+    CodeGraph g;
+    test::load(g, {{"late.cpp", "namespace lib { class Store {}; }\n"
+                                "namespace { void run(const Store&) {}\n"
+                                "using namespace lib; }\n"},
+                   {"outside.cpp", "namespace lib { class Store {}; }\n"
+                                   "namespace { using namespace lib; }\n"
+                                   "void run(const Store&) {}\n"},
+                   {"conditional.cpp", "namespace lib { class Store {}; }\n"
+                                       "namespace {\n#if ENABLE\nusing namespace lib;\n"
+                                       "#endif\nvoid run(const Store&) {} }\n"},
+                   {"competing.cpp", "namespace lib { class Store {}; }\n"
+                                     "namespace other { class Store {}; }\n"
+                                     "namespace { using namespace lib; using namespace other;\n"
+                                     "void run(const Store&) {} }\n"},
+                   {"later_type.cpp", "namespace lib {}\n"
+                                      "namespace { using namespace lib;\n"
+                                      "void run(const Store&) {} }\n"
+                                      "namespace lib { class Store {}; }\n"},
+                   {"alias.cpp", "namespace lib { class Store {}; }\n"
+                                 "namespace { using namespace lib;\n"
+                                 "using Store = int;\nvoid run(const Store&) {} }\n"}});
+    for (const std::string_view file : {"late.cpp", "outside.cpp", "conditional.cpp",
+                                        "competing.cpp", "later_type.cpp", "alias.cpp"}) {
+        SCOPED_TRACE(file);
+        EXPECT_FALSE(has_edge(g, std::string(file) + ":run -references[resolved]-> " +
+                                     std::string(file) + ":lib::Store"));
+    }
+}
+
 } // namespace

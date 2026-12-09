@@ -263,14 +263,21 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
         fail("cannot open marker directory", path);
     }
     const auto target = directory_info(directory.get(), path);
-    if (created && (target.st_mode & S_IRWXU) != S_IRWXU) {
+    bool repair_owner_mode = created;
+#if defined(__linux__) && defined(O_PATH)
+    // A process stopped between mkdirat and chmod may leave its directory
+    // without owner search permission. Recover through the same pinned handle.
+    repair_owner_mode =
+        repair_owner_mode || (target.st_uid == ::geteuid() && (target.st_mode & S_IXUSR) == 0);
+#endif
+    if (repair_owner_mode && (target.st_mode & S_IRWXU) != S_IRWXU) {
         if (target.st_uid != ::geteuid()) {
-            marker_io_error("cannot verify owner of newly created marker directory at", path,
+            marker_io_error("cannot verify owner of marker directory at", path,
                             std::make_error_code(std::errc::permission_denied));
         }
         const auto mode = static_cast<mode_t>((target.st_mode & 07777) | S_IRWXU);
         if (chmod_directory(directory.get(), mode) != 0) {
-            fail("cannot make new marker directory searchable", path);
+            fail("cannot make marker directory searchable", path);
         }
     }
     const auto try_file = [&](int fd, const fs::path& parent, const char* name,

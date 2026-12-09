@@ -224,7 +224,9 @@ void Solver::solve() {
         }
         // A flow decided as a check only is retried while classes grow: it
         // unifies once its sides share a shape, whenever that happens.
-        std::erase_if(checks_, [&](std::uint32_t i) {
+        // Budget exhaustion clears the live queues, so filter a detached pass.
+        auto checks = std::move(checks_);
+        std::erase_if(checks, [&](std::uint32_t i) {
             if (!step() || !shares_shape(log_[i].a, log_[i].b)) {
                 return false;
             }
@@ -235,6 +237,7 @@ void Solver::solve() {
         if (exhausted_) {
             break;
         }
+        checks_ = std::move(checks);
         // Decisions may queue more constraints: keep them after the rest.
         still.insert(still.end(), waiting_.begin(), waiting_.end());
         waiting_ = std::move(still);

@@ -350,3 +350,26 @@ other references when it resolves their file. Packed adjacency stays mapped.
 Independent compression frames hold cold facts, resolutions and search postings.
 Both corpora meet the live memory target of 150 MB per million lines and the
 cold cache target of 0.5× source size.
+
+### Django after Python parameter navigation (2026-12-09)
+
+The pinned Django corpus was measured on the same host with four workers and
+the `perf` preset. Each run built a fresh checkpoint. The order was main,
+candidate, candidate, main. Main was `be28fa18` and the candidate was `d9c68c0a`.
+
+| Metric | Main | Candidate |
+| --- | ---: | ---: |
+| Cache / source | 0.645× | 0.447× |
+| Live anonymous MB / 1M LOC | 197.6–197.7 | 143.0–143.2 |
+| Single save → settled p50 | 21.81–22.78 ms | 7.65–8.08 ms |
+| Cold index ms / 1M LOC | 5,862–6,381 | 5,721–5,852 |
+| CLI sync after an edit | 619.0–645.3 ms | 623.8–641.9 ms |
+| Warm in-process open | 10.0–10.9 ms | 20.4–20.7 ms |
+
+Both candidate runs passed the existing Django baseline, including its relative
+regression bounds. Packed VIEW columns preserve stable symbol IDs and complete
+edges. The committer restores resolver edges from VIEW and keeps only resolution
+metadata in RESOLVE. String slices share mapped bytes. The live resolver keeps
+compact name postings and the coordinates needed for cross-file lookup. The
+indexer reuses Python facts on verified module-tail trivia edits and still
+publishes the updated content hash and epoch.

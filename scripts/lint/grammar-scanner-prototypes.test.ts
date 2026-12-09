@@ -45,6 +45,9 @@ describe('grammar-scanner-prototypes', () => {
     const escapedNewline = HEADER.replace('void *', '// note\\\\nvoid *');
     // A backslash-newline splices lines before C strips comments.
     const spliced = HEADER.replace('void *', '// note\\\\\\nvoid *');
+    // Clang splices a backslash before CRLF, and before trailing blanks too.
+    const splicedCrlf = HEADER.replace('void *', '// note\\\\\\r\\nvoid *');
+    const splicedBlank = HEADER.replace('void *', '// note\\\\ \\nvoid *');
     for (const grammars of [
       HEADER,
       FORCED,
@@ -52,6 +55,8 @@ describe('grammar-scanner-prototypes', () => {
       `${lineComment}${FORCED}`,
       `${escapedNewline}${FORCED}`,
       `${spliced}${FORCED}`,
+      `${splicedCrlf}${FORCED}`,
+      `${splicedBlank}${FORCED}`,
     ]) {
       const findings = await check({ ...healthy(), 'cmake/Grammars.cmake': grammars });
       expect(findings).toHaveLength(1);

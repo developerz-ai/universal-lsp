@@ -84,7 +84,7 @@ async function forcedPrototype(root: string): Promise<Finding[]> {
   // backslash and an `n`, not a newline), lines spliced, comments out.
   const header = (HEADER.exec(code)?.[1] ?? '')
     .replace(/\\(.)/g, (_, c: string) => ({ n: '\n', t: '\t', r: '\r' })[c] ?? c)
-    .replace(/\\\n/g, '')
+    .replace(/\\[ \t]*\r?\n/g, '') // a splice, as clang reads one
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .replace(/\/\/.*$/gm, '');
   if (PROTOTYPE.test(header) && FORCED.test(code)) return [];

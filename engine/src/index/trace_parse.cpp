@@ -19,6 +19,12 @@ bool path_char(char c) {
     return stop.find(c) == std::string_view::npos;
 }
 
+// Compiler and sanitizer locations delimit the whole path, including spaces
+// and common route directory decorations.
+bool location_path_char(char c) {
+    return c == ' ' || c == '(' || c == ')' || c == '[' || c == ']' || (c != ':' && path_char(c));
+}
+
 /// A file URL's path, percent-decoded (`my%20dir` is `my dir`); a malformed
 /// escape stays as written.
 std::string percent_decoded(std::string_view text) {
@@ -97,41 +103,47 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     if (line.starts_with("--> ")) {
         line.remove_prefix(4);
     }
+    const bool rust = line.starts_with("at ");
+    if (rust) {
+        line.remove_prefix(3);
+    }
     const bool drive = line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/');
-    if (line.starts_with("at ")) {
-        return std::nullopt; // V8 frames are parsed with their column encoding
+    // Colons are valid in these paths only in the drive prefix. If the first
+    // remaining colon does not begin a location, no later one can.
+    const auto colon = line.find(':', drive ? 2 : 0);
+    if (colon == std::string_view::npos) {
+        return std::nullopt;
     }
-    for (std::size_t colon = line.find(':', 2); colon != std::string_view::npos;
-         colon = line.find(':', colon + 1)) {
-        std::size_t n = colon + 1;
-        while (n < line.size() && digit(line[n])) {
-            ++n;
-        }
-        const std::string_view path = line.substr(0, colon);
-        const auto num =
-            n == colon + 1 ? std::nullopt : number(line.substr(colon + 1, n - colon - 1));
-        const auto relative = drive ? path.substr(2) : path;
-        if (!num || !has_extension(path) ||
-            !std::ranges::all_of(relative,
-                                 [](char c) {
-                                     return c == ' ' || c == '(' || c == ')' ||
-                                            (c != ':' && path_char(c));
-                                 }) ||
-            (n < line.size() && line[n] != ':' && line[n] != ' ' && line[n] != '\t')) {
-            continue;
-        }
-        const std::uint32_t line_number = *num;
-        std::uint32_t column = 0;
-        if (n < line.size() && line[n] == ':') {
-            std::size_t c = n + 1;
-            while (c < line.size() && digit(line[c])) {
-                ++c;
-            }
-            column = number(line.substr(n + 1, c - n - 1)).value_or(0);
-        }
-        return TraceFrame{std::string(path), line_number, 0, column};
+    const auto path = line.substr(0, colon);
+    const auto relative = drive ? path.substr(2) : path;
+    if ((rust && !path.ends_with(".rs")) || !has_extension(path) ||
+        !std::ranges::all_of(relative, location_path_char)) {
+        return std::nullopt;
     }
-    return std::nullopt;
+
+    auto end = colon + 1;
+    while (end < line.size() && digit(line[end])) {
+        ++end;
+    }
+    const auto line_number = number(line.substr(colon + 1, end - colon - 1));
+    if (!line_number ||
+        (end < line.size() && line[end] != ':' && line[end] != ' ' && line[end] != '\t')) {
+        return std::nullopt;
+    }
+
+    std::uint32_t column = 0;
+    if (end < line.size() && line[end] == ':') {
+        const auto begin = ++end;
+        while (end < line.size() && digit(line[end])) {
+            ++end;
+        }
+        column = number(line.substr(begin, end - begin)).value_or(0);
+    }
+    if (end < line.size() && line[end] == ')' && path.find(" (") != std::string_view::npos &&
+        std::ranges::count(path, '(') > std::ranges::count(path, ')')) {
+        return std::nullopt; // a diagnostic wrapper, not part of the path
+    }
+    return TraceFrame{std::string(path), *line_number, 0, column};
 }
 
 /// An ASan stack frame starts with its frame number and instruction address.
@@ -182,7 +194,7 @@ std::optional<TraceFrame> asan_frame(std::string_view line) {
                 }
             }
             start = missing;
-        } else if (c != ' ' && c != '(' && c != ')' && !path_char(c)) {
+        } else if (!location_path_char(c)) {
             start = missing;
         }
     }
@@ -263,7 +275,23 @@ std::optional<TraceFrame> parenthesized_frame(std::string_view line) {
     if (start == std::string_view::npos || end == std::string_view::npos || end <= start + 2) {
         return std::nullopt;
     }
-    return path_frame(line.substr(start + 2, end - start - 2), line);
+    auto path = line.substr(start + 2, end - start - 2);
+    if (line.substr(line.find_first_not_of(" \t")).starts_with("at ") &&
+        path.starts_with("eval at ")) {
+        do {
+            const auto nested = path.find(" (");
+            if (nested == std::string_view::npos) {
+                return std::nullopt;
+            }
+            path.remove_prefix(nested + 2);
+        } while (path.starts_with("eval at "));
+        const auto origin_end = path.find("), <anonymous>:");
+        if (origin_end == std::string_view::npos) {
+            return std::nullopt;
+        }
+        path = path.substr(0, origin_end);
+    }
+    return path_frame(path, line);
 }
 
 /// The first `<path>:<line>` token whose path has an extension.
@@ -353,18 +381,13 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
         if (!frame) {
             frame = asan_frame(line);
         }
-        const auto last = line.find_last_not_of(" \t");
-        const bool wrapped = last != std::string_view::npos && line[last] == ')';
-        if (!frame && wrapped) {
-            frame = parenthesized_frame(line);
-        }
         if (!frame) {
             frame = location_frame(line);
         }
         if (!frame) {
             frame = dotnet_frame(line);
         }
-        if (!frame && !wrapped) {
+        if (!frame) {
             frame = parenthesized_frame(line);
         }
         if (!frame && line.find("at ") != std::string_view::npos) {

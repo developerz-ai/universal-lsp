@@ -85,6 +85,52 @@ TEST(EngineTraceParse, ParenthesizedLocationsExcludeTheirDiagnosticPrefix) {
     EXPECT_EQ(parsed[1].column, 21U);
 }
 
+TEST(EngineTraceParse, CompilerAndAsanKeepBracketsInDirectoryNames) {
+    const auto parsed = parse_trace("src/app/[id]/page.ts:3:10: error\n"
+                                    "  #0 0x123 in main /repo/[test]/main.cc:7:4\n");
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0].path, "src/app/[id]/page.ts");
+    EXPECT_EQ(parsed[0].column, 10U);
+    EXPECT_EQ(parsed[1].path, "/repo/[test]/main.cc");
+    EXPECT_EQ(parsed[1].column, 4U);
+}
+
+TEST(EngineTraceParse, V8EvalUsesTheRealNestedSourceLocation) {
+    const auto parsed =
+        parse_trace("  at eval (eval at run (/repo/src/main.js:5:3), <anonymous>:1:1)\n");
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].path, "/repo/src/main.js");
+    EXPECT_EQ(parsed[0].line, 5U);
+    EXPECT_EQ(parsed[0].column, 3U);
+    EXPECT_TRUE(parsed[0].v8_column);
+}
+
+TEST(EngineTraceParse, RustBacktracePreservesSpacesAndNonV8Columns) {
+    const auto parsed = parse_trace("      at ./my repo/src/lib.rs:7:5\n");
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].path, "./my repo/src/lib.rs");
+    EXPECT_EQ(parsed[0].line, 7U);
+    EXPECT_EQ(parsed[0].column, 5U);
+    EXPECT_FALSE(parsed[0].v8_column);
+}
+
+TEST(EngineTraceParse, CompilerPrefersThePrimaryLocationToItsNote) {
+    const auto parsed = parse_trace("src/a.cpp:3:10: note: see declaration (src/b.hpp:5)\n");
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].path, "src/a.cpp");
+    EXPECT_EQ(parsed[0].line, 3U);
+    EXPECT_EQ(parsed[0].column, 10U);
+}
+
+TEST(EngineTraceParse, LongNumericLogLineDoesNotDelayTheNextFrame) {
+    std::string input = "counter";
+    for (int i = 0; i < 400'000; ++i) {
+        input += ":1";
+    }
+    input += "\nsrc/log.cpp:8:2";
+    EXPECT_EQ(frames(input), std::vector<std::string>{"src/log.cpp:8@2"});
+}
+
 TEST(EngineTraceParse, LongAsanLineWithoutLocation) {
     std::string input = "#0 0x123 in example";
     for (int i = 0; i < 400'000; ++i) {

@@ -31,7 +31,7 @@
  * system one (a new runner image changes the binary's headers first).
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
 import { basename, isAbsolute, resolve } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
@@ -178,20 +178,27 @@ export interface TidyCacheOptions {
   since: number;
   /** Absolute paths every lint reads (configs, the compile database): checked like deps. */
   inputs: string[];
+  /** When a path last changed (fileChangedAt); injected by tests, whose writes share a clock tick. */
+  changedAt?: (path: string) => Promise<number | undefined>;
 }
 
-/** Changed at or after `since`, or gone: either way the tree changed under the run. */
-async function changedSince(path: string, since: number): Promise<boolean> {
-  // The inode change time too: a replacement that kept an old mtime (`cp -p`,
-  // `rsync -t`) cannot keep an old ctime.
-  const modified = await stat(path).then(
-    (s) => Math.max(s.mtimeMs, s.ctimeMs),
-    (error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return undefined;
-      throw error;
-    },
-  );
-  return modified === undefined || modified >= since;
+/**
+ * When `path` last changed, in ms since the epoch; undefined when it is gone.
+ * The latest of the file's mtime and ctime — a replacement that kept an old
+ * mtime (`cp -p`, `rsync -t`) cannot keep an old ctime — and of the same two on
+ * a symlink itself, which a retarget changes while the targets keep theirs.
+ */
+export async function fileChangedAt(path: string): Promise<number | undefined> {
+  const times = (s: { mtimeMs: number; ctimeMs: number }) => Math.max(s.mtimeMs, s.ctimeMs);
+  const gone = (error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return undefined;
+    throw error;
+  };
+  const [target, link] = await Promise.all([
+    stat(path).then(times, gone),
+    lstat(path).then(times, gone),
+  ]);
+  return target === undefined || link === undefined ? undefined : Math.max(target, link);
 }
 
 export class TidyCache {
@@ -247,17 +254,23 @@ export class TidyCache {
    */
   async store(file: string, headers: string[], output: TidyOutput): Promise<void> {
     const { dir, root, config, flags, hash, since, inputs } = this.options;
+    const changedAt = this.options.changedAt ?? fileChangedAt;
+    // Changed at or after the run began, or gone: the tree changed under clang-tidy.
+    const unstable = async (path: string) => {
+      const at = await changedAt(path);
+      return at === undefined || at >= since;
+    };
     const self = resolve(root, file);
     const deps: Record<string, string> = {};
     for (const dep of [self, ...headers.map((h) => resolve(root, h))]) {
       const digest = await hash(dep);
       // Checked AFTER hashing: an edit before this stat shows in its mtime, and
       // an edit after it came after both clang-tidy's read and the digest.
-      if (digest === undefined || (await changedSince(dep, since))) return;
+      if (digest === undefined || (await unstable(dep))) return;
       deps[dep] = digest;
     }
     for (const input of inputs) {
-      if (await changedSince(input, since)) return;
+      if (await unstable(input)) return;
     }
     const entry: Entry = {
       file,

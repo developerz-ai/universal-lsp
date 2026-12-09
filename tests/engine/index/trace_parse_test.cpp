@@ -166,6 +166,53 @@ TEST(EngineTraceParse, CompilerPrefersThePrimaryLocationToItsNote) {
     EXPECT_EQ(parsed[0].column, 10U);
 }
 
+TEST(EngineTraceParse, CompilerCoordinatesKeepApostrophes) {
+    const auto parsed = parse_trace("my team's repo/src/main.cpp:7:4: error: bad token\n");
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].path, "my team's repo/src/main.cpp");
+    EXPECT_EQ(parsed[0].line, 7U);
+    EXPECT_EQ(parsed[0].column, 4U);
+}
+
+TEST(EngineTraceParse, MsvcCompilerCoordinatesPreserveTheLineAndColumn) {
+    const auto parsed = parse_trace("C:\\src\\main.cpp(7,4): error C2143: syntax error\n"
+                                    "src/my repo/(build)/main.cpp(12) : warning C4996\n");
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0].path, "C:\\src\\main.cpp");
+    EXPECT_EQ(parsed[0].line, 7U);
+    EXPECT_EQ(parsed[0].column, 4U);
+    EXPECT_EQ(parsed[1].path, "src/my repo/(build)/main.cpp");
+    EXPECT_EQ(parsed[1].line, 12U);
+    EXPECT_EQ(parsed[1].column, 0U);
+}
+
+TEST(EngineTraceParse, PythonExceptionMessageCannotCreateATracebackFrame) {
+    EXPECT_EQ(frames("  |   File \"my repo/app.py\", line 5, in load\n"
+                     "ValueError: expected File \"config.py\", line 10\n"),
+              std::vector<std::string>{"my repo/app.py:5@1"});
+}
+
+TEST(EngineTraceParse, AsanHandlesReturnsAndDivisionOperators) {
+    EXPECT_EQ(frames("#0 0x123 in void run<int>(unsigned int) my repo/src/app.cc:7:4\n"
+                     "#1 0x123 in Foo::operator/(unsigned int) my repo/src/main.cc:8:4\n"
+                     "#2 0x123 in int run(unsigned int) my repo/src/app.cc:9:4\n"),
+              (std::vector<std::string>{"my repo/src/app.cc:7@1", "my repo/src/main.cc:8@2",
+                                        "my repo/src/app.cc:9@3"}));
+}
+
+#if defined(_WIN32)
+TEST(EngineTraceParse, WindowsFileUrlKeepsItsUncAuthority) {
+    const auto parsed = parse_trace("  at file://server/share/app.js:5:3\n"
+                                    "  at file:///C:/repo/my%20app.js:6:4\n");
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0].path, "//server/share/app.js");
+    EXPECT_EQ(parsed[0].line, 5U);
+    EXPECT_EQ(parsed[0].column, 3U);
+    EXPECT_TRUE(parsed[0].v8_column);
+    EXPECT_EQ(parsed[1].path, "C:/repo/my app.js");
+}
+#endif
+
 TEST(EngineTraceParse, LongNumericLogLineDoesNotDelayTheNextFrame) {
     std::string input = "counter";
     for (int i = 0; i < 400'000; ++i) {

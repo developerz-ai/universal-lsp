@@ -1,29 +1,18 @@
-#include "engine/index/trace.hpp"
+#include "trace_location.hpp"
 
 #include <algorithm>
 #include <cctype>
-#include <charconv>
 #include <utility>
 
 namespace ulsp::indexer {
 namespace {
 
-bool digit(char c) {
-    return c >= '0' && c <= '9';
-}
-
-/// Characters a path token may hold: anything but whitespace, quotes and
-/// the brackets traces wrap frames in.
-bool path_char(char c) {
-    constexpr std::string_view stop = " \t\"'()<>[]{},;`";
-    return stop.find(c) == std::string_view::npos;
-}
-
-// Compiler and sanitizer locations delimit the whole path, including spaces
-// and common route directory decorations.
-bool location_path_char(char c) {
-    return c == ' ' || c == '(' || c == ')' || c == '[' || c == ']' || (c != ':' && path_char(c));
-}
+using trace_detail::digit;
+using trace_detail::has_extension;
+using trace_detail::location_frame;
+using trace_detail::location_path_char;
+using trace_detail::number;
+using trace_detail::path_char;
 
 /// A file URL's path, percent-decoded (`my%20dir` is `my dir`); a malformed
 /// escape stays as written.
@@ -47,32 +36,14 @@ std::string percent_decoded(std::string_view text) {
     return out;
 }
 
-std::optional<std::uint32_t> number(std::string_view text, bool allow_zero = false) {
-    std::uint32_t n = 0;
-    const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), n);
-    if (ec != std::errc{} || end != text.data() + text.size() || (!allow_zero && n == 0)) {
-        return std::nullopt;
-    }
-    return n;
-}
-
-/// A file name ends in `.<ext>` (letters/digits); rules out `host:8080`.
-bool has_extension(std::string_view path) {
-    const auto slash = path.find_last_of("/\\");
-    const std::string_view base = slash == std::string_view::npos ? path : path.substr(slash + 1);
-    const auto dot = base.rfind('.');
-    return dot != std::string_view::npos && dot > 0 && dot + 1 < base.size() &&
-           std::all_of(base.begin() + static_cast<std::ptrdiff_t>(dot + 1), base.end(),
-                       [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; });
-}
-
 /// `File "<path>", line <n>` (Python).
 std::optional<TraceFrame> python_frame(std::string_view line) {
-    const auto at = line.find("File \"");
-    if (at == std::string_view::npos) {
+    // A grouped traceback prefixes each entry with vertical bars.
+    line.remove_prefix(std::min(line.find_first_not_of(" \t|"), line.size()));
+    if (!line.starts_with("File \"")) {
         return std::nullopt;
     }
-    const auto start = at + 6;
+    constexpr auto start = std::string_view("File \"").size();
     const auto close = line.find('"', start);
     if (close == std::string_view::npos) {
         return std::nullopt;
@@ -94,85 +65,26 @@ std::optional<TraceFrame> python_frame(std::string_view line) {
     return TraceFrame{std::string(line.substr(start, close - start)), *num, 0};
 }
 
-/// `<path>:<line>[:<col>]` at the start of a line (a compiler or linter
-/// location), the path taken whole even when it holds spaces.
-std::optional<TraceFrame> location_frame(std::string_view line) {
-    while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
-        line.remove_prefix(1);
-    }
-    if (line.starts_with("--> ")) {
-        line.remove_prefix(4);
-    }
-    constexpr std::string_view panic = " panicked at ";
-    auto panic_start = std::string_view::npos;
-    if (line.starts_with("thread '")) {
-        const auto plain = line.find("' panicked at ", 8);
-        if (plain != std::string_view::npos) {
-            panic_start = plain + 1;
-        } else if (const auto id = line.find("' (", 8); id != std::string_view::npos) {
-            const auto digits = line.find_first_not_of("0123456789", id + 3);
-            if (digits != id + 3 && digits != std::string_view::npos &&
-                line.substr(digits).starts_with(") panicked at ")) {
-                panic_start = digits + 1;
-            }
-        }
-    }
-    const bool rust = line.starts_with("at ") || panic_start != std::string_view::npos;
-    if (rust) {
-        line.remove_prefix(panic_start == std::string_view::npos ? 3 : panic_start + panic.size());
-    }
-    const bool drive = line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/');
-    // Colons are valid in these paths only in the drive prefix. If the first
-    // remaining colon does not begin a location, no later one can.
-    const auto colon = line.find(':', drive ? 2 : 0);
-    if (colon == std::string_view::npos) {
-        return std::nullopt;
-    }
-    const auto path = line.substr(0, colon);
-    const auto relative = drive ? path.substr(2) : path;
-    if ((rust && !path.ends_with(".rs")) || !has_extension(path) ||
-        !std::ranges::all_of(relative, location_path_char)) {
-        return std::nullopt;
-    }
-
-    auto end = colon + 1;
-    while (end < line.size() && digit(line[end])) {
-        ++end;
-    }
-    const auto line_number = number(line.substr(colon + 1, end - colon - 1)).value_or(0);
-    if (line_number == 0 ||
-        (end < line.size() && line[end] != ':' && line[end] != ' ' && line[end] != '\t')) {
-        return std::nullopt;
-    }
-
-    std::uint32_t column = 0;
-    if (end < line.size() && line[end] == ':') {
-        const auto begin = ++end;
-        while (end < line.size() && digit(line[end])) {
-            ++end;
-        }
-        column = number(line.substr(begin, end - begin)).value_or(0);
-    }
-    if (end < line.size() && line[end] == ')' && path.find(" (") != std::string_view::npos &&
-        std::ranges::count(path, '(') > std::ranges::count(path, ')')) {
-        return std::nullopt; // a diagnostic wrapper, not part of the path
-    }
-    return TraceFrame{std::string(path), line_number, 0, column};
-}
-
 // Plain symbols end at the first space. Demangled signatures can contain
 // multiword names and nested parameter lists.
 std::string_view after_asan_symbol(std::string_view frame) {
     const auto space = frame.find(' ');
-    const bool named_operator = frame.substr(0, space) == "operator";
+    const auto first = frame.substr(0, space);
+    const bool named_operator = first == "operator";
+    constexpr std::string_view returns[] = {"void",  "bool",   "char",   "short",    "int", "long",
+                                            "float", "double", "signed", "unsigned", "auto"};
+    const bool return_type = std::ranges::find(returns, first) != std::end(returns);
     const auto scope = frame.find("::");
+    const auto template_name = frame.find('<');
     std::size_t depth = 0;
     for (std::size_t i = 0; i < frame.size(); ++i) {
         const auto c = frame[i];
-        if (depth == 0 && (c == '/' || c == '\\')) {
+        const bool division = c == '/' && frame.substr(0, i).ends_with("operator");
+        if (depth == 0 && (c == '/' || c == '\\') && !division) {
             break;
         }
-        if (c == '(' && (depth != 0 || i < space || named_operator || scope < i)) {
+        if (c == '(' && (depth != 0 || i < space || named_operator || return_type || scope < i ||
+                         template_name < i)) {
             ++depth;
         } else if (c == ')' && depth != 0) {
             --depth;
@@ -297,6 +209,9 @@ std::optional<TraceFrame> file_url_frame(std::string_view token, std::string_vie
     if (decoded.size() > 3 && decoded[0] == '/' && decoded[2] == ':' && decoded[3] == '/' &&
         std::isalpha(static_cast<unsigned char>(decoded[1])) != 0) {
         decoded.erase(0, 1);
+    } else if (!path.starts_with('/') && path.find('/') != std::string_view::npos) {
+        // Preserve the authority lexically. Trace lookup decides whether it may use the path.
+        decoded.insert(0, "//");
     }
 #endif
     const bool v8 = v8_location(line, decoded);

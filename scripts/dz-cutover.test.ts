@@ -44,7 +44,7 @@ function live(path: string, src: string): string {
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 }
 
-const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Why `name` is not declared in `src` (the file at `path`), or null when it is:
@@ -56,18 +56,18 @@ function refProblem(path: string, name: string, src: string): string | null {
   const code = live(path, src);
   if (path.endsWith('.cpp')) {
     const [suite = '', test = ''] = name.split('.');
-    return new RegExp(`\\bTEST(?:_F)?\\(\\s*${escape(suite)}\\s*,\\s*${escape(test)}\\s*\\)`).test(
-      code,
-    )
+    return new RegExp(
+      `\\bTEST(?:_F)?\\(\\s*${escapeRegExp(suite)}\\s*,\\s*${escapeRegExp(test)}\\s*\\)`,
+    ).test(code)
       ? null
       : 'no TEST/TEST_F with that suite and name';
   }
   if (path.endsWith('CMakeLists.txt')) {
-    return new RegExp(`\\badd_test\\(\\s*NAME\\s+${escape(name)}(?=[\\s)])`).test(code)
+    return new RegExp(`\\badd_test\\(\\s*NAME\\s+${escapeRegExp(name)}(?=[\\s)])`).test(code)
       ? null
       : 'no add_test(NAME ...) registration with that name';
   }
-  const title = escape(name.replaceAll('~', ' '));
+  const title = escapeRegExp(name.replaceAll('~', ' '));
   return new RegExp(`\\b(?:it|test)\\(\\s*(['"\`])${title}\\1`).test(code)
     ? null
     : 'no it()/test() with that title';

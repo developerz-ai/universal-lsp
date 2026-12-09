@@ -98,10 +98,9 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
         line.remove_prefix(1);
     }
-    const bool rooted = line.starts_with('/') || line.starts_with("./") ||
-                        (line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/'));
-    if (!rooted) {
-        return std::nullopt;
+    const bool drive = line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/');
+    if (line.starts_with("at ")) {
+        return std::nullopt; // the token parser handles unparenthesized V8 frames
     }
     for (std::size_t colon = line.find(':', 2); colon != std::string_view::npos;
          colon = line.find(':', colon + 1)) {
@@ -112,7 +111,11 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
         const std::string_view path = line.substr(0, colon);
         const auto num =
             n == colon + 1 ? std::nullopt : number(line.substr(colon + 1, n - colon - 1));
-        if (!num || !has_extension(path)) {
+        const auto relative = drive ? path.substr(2) : path;
+        if (!num || !has_extension(path) ||
+            !std::ranges::all_of(relative,
+                                 [](char c) { return c == ' ' || (c != ':' && path_char(c)); }) ||
+            (n < line.size() && line[n] != ':' && line[n] != ' ' && line[n] != '\t')) {
             continue;
         }
         const std::uint32_t line_number = *num;

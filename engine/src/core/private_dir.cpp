@@ -8,6 +8,7 @@
 #include <string>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -216,7 +217,27 @@ void require_plain_access(const fs::path& path) {
 /// group — a new inode would otherwise hand group access to another group.
 void take_access(const fs::path& staged, const fs::path& dest, const fs::file_status& status) {
     std::error_code ec;
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    constexpr SECURITY_INFORMATION dacl = DACL_SECURITY_INFORMATION;
+    DWORD size = 0;
+    (void)::GetFileSecurityW(dest.c_str(), dacl, nullptr, 0, &size);
+    std::vector<std::byte> descriptor(size);
+    SECURITY_DESCRIPTOR_CONTROL control{};
+    DWORD revision = 0;
+    if (descriptor.empty() ||
+        !::GetFileSecurityW(dest.c_str(), dacl, descriptor.data(), size, &size) ||
+        !::GetSecurityDescriptorControl(descriptor.data(), &control, &revision)) {
+        throw IoError("core::replace_file", dest.string() + ": cannot read its access rules",
+                      "edit it by hand, or run as its owner");
+    }
+    const SECURITY_INFORMATION inheritance = (control & SE_DACL_PROTECTED) != 0
+                                                 ? PROTECTED_DACL_SECURITY_INFORMATION
+                                                 : UNPROTECTED_DACL_SECURITY_INFORMATION;
+    if (!::SetFileSecurityW(staged.c_str(), dacl | inheritance, descriptor.data())) {
+        throw IoError("core::replace_file", dest.string() + ": cannot preserve its access rules",
+                      "edit it by hand, or run as its owner");
+    }
+#else
 #if defined(__linux__) || defined(__APPLE__)
     require_plain_access(dest);
     require_plain_access(staged);
@@ -343,6 +364,10 @@ void replace_file(const fs::path& staged, const fs::path& dest) {
                       "write to the file it points at, or remove the link");
     }
     if (fs::exists(link)) {
+        if (!fs::is_regular_file(link)) {
+            throw IoError("core::replace_file", dest.string() + " is not a regular file",
+                          "choose a new path or an existing regular file");
+        }
         take_access(staged, dest, link); // a 0600 file never becomes 0644
     }
     fs::rename(staged, dest, ec);

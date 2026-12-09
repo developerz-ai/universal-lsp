@@ -255,6 +255,28 @@ TEST_F(ExportsHistory, ScipKeepsAMatchedDefinitionAndSkipsInvalidReferenceRanges
     EXPECT_EQ(c.missing, 0U);
 }
 
+TEST_F(ExportsHistory, ScipMatchesEachCallSiteAndRejectsStaleLocalExports) {
+    const auto path = repo() / "one/sites.ts";
+    spit(path, "export function f() {}\nexport function use() { f(); missing(); }\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto provided =
+        scip_index("one/sites.ts", {{0, 16, "s f.", 1}, {1, 24, "s f.", 8}, {1, 29, "s f.", 8, 7}});
+    const auto interpreted = indexer::compare_scip(*snap_, repo(), provided);
+    EXPECT_EQ(interpreted.references, 2U);
+    EXPECT_EQ(interpreted.confirmed, 1U);
+    EXPECT_EQ(interpreted.missing, 1U);
+
+    std::ostringstream old;
+    static_cast<void>(indexer::export_scip(*snap_, repo(), old));
+    spit(path, "export function g() {}\nexport function use() { g(); missing(); }\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    ASSERT_EQ(indexer::resolve_symbol(*snap_, "g").size(), 1U);
+    const auto stale = indexer::compare_scip(*snap_, repo(), old.str());
+    EXPECT_EQ(stale.documents_stale, 1U);
+}
+
 TEST_F(ExportsHistory, ScipOfAnotherRevisionOrAnUnindexedNestedSymbolIsNotMatched) {
     const std::string text = "export function outer(): number {\n  let outerCount = 1;\n"
                              "  return outerCount;\n}\n";
@@ -405,7 +427,8 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
                                   "Bob\nauthor-time 50\ncommitter-time 200\n"
                                   "filename repo-root/pkg/store.py\n\t    return Store()\n";
     const auto store = *snap_->file_index("pkg/store.py");
-    const auto blame = indexer::parse_blame(porcelain, *snap_, store);
+    const auto blame =
+        indexer::parse_blame(porcelain, *snap_, store, slurp(repo() / "pkg/store.py"));
     ASSERT_EQ(blame.size(), 1U);
     EXPECT_EQ(blame[0].name, "open_store");
     EXPECT_EQ(blame[0].author, "Bob");
@@ -420,7 +443,7 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
     const std::string sha256(64, 'a');
     const auto service = indexer::parse_blame(
         sha256 + " 4 4 1\nauthor Cy\nauthor-time 300\nfilename old/name.py\n\tdef serve():\n",
-        *snap_, *snap_->file_index("pkg/service.py"));
+        *snap_, *snap_->file_index("pkg/service.py"), slurp(repo() / "pkg/service.py"));
     ASSERT_EQ(service.size(), 1U) << "the line's final position, whatever file it came from";
     EXPECT_EQ(service[0].name, "serve");
     indexer::History::save(cache(), service, "pkg/service.py");

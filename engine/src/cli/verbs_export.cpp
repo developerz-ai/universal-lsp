@@ -4,6 +4,8 @@
 // profiles beside the index. The engine reads text; it runs neither git nor a
 // profiler (ADR 0017).
 #include "cli/verbs.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/core/mapped_file.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/export/sqlite_export.hpp"
@@ -207,6 +209,7 @@ Answer verb_ingest_blame(Session& s) {
     const std::string porcelain = input_of(s, 1);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
+    Session::require_fresh(*snap);
     fs::path blamed = s.args().positional.front();
     if (blamed.is_relative()) {
         blamed = s.env().cwd / blamed;
@@ -219,7 +222,17 @@ Answer verb_ingest_blame(Session& s) {
                           "pass the file you blamed: `git blame --line-porcelain f | ulsp "
                           "ingest-blame f`");
     }
-    const auto blame = indexer::parse_blame(porcelain, *snap, *file);
+    const auto source = core::MappedFile::open(s.root() / path);
+    if (!source || core::hash128(source.value().view()) != snap->files()[*file]->content) {
+        throw VerbFailure(Exit::unusable, "'" + path + "' does not match its indexed source",
+                          "run `ulsp sync`, then generate the blame again");
+    }
+    std::vector<indexer::Blame> blame;
+    try {
+        blame = indexer::parse_blame(porcelain, *snap, *file, source.value().view());
+    } catch (const core::ConfigError& error) {
+        throw VerbFailure(Exit::unusable, error.problem(), error.fix());
+    }
     indexer::History::save(s.cache_dir(), blame, path);
     Answer a;
     a.summary = "blame: " + std::to_string(blame.size()) + " definitions";

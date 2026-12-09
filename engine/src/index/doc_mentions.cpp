@@ -11,6 +11,8 @@
 #include <cctype>
 #include <tuple>
 
+extern "C" const TSLanguage* tree_sitter_markdown_inline();
+
 namespace ulsp::indexer {
 namespace {
 
@@ -22,82 +24,6 @@ std::string_view trim(std::string_view s) {
         s.remove_suffix(1);
     }
     return s;
-}
-
-std::size_t indent_of(std::string_view line) {
-    std::size_t n = 0;
-    for (const char c : line) {
-        if (c == ' ') {
-            ++n;
-        } else if (c == '\t') {
-            n += 4;
-        } else {
-            break;
-        }
-    }
-    return n;
-}
-
-void spans_of_line(std::string_view line, std::uint32_t number, const std::string& section,
-                   bool& in_comment, std::vector<CodeSpan>& out) {
-    std::size_t i = 0;
-    while (i < line.size()) {
-        if (in_comment) {
-            const auto end = line.find("-->", i);
-            if (end == std::string_view::npos) {
-                return;
-            }
-            i = end + 3;
-            in_comment = false;
-            continue;
-        }
-        // CommonMark backslash escapes apply to ASCII punctuation outside code spans.
-        if (line[i] == '\\' && i + 1 < line.size() &&
-            static_cast<unsigned char>(line[i + 1]) < 0x80 &&
-            std::ispunct(static_cast<unsigned char>(line[i + 1])) != 0) {
-            i += 2;
-            continue;
-        }
-        if (line.substr(i).starts_with("<!--")) {
-            i += 4;
-            in_comment = true;
-            continue;
-        }
-        if (line[i] != '`') {
-            ++i;
-            continue;
-        }
-        std::size_t run = 0;
-        while (i + run < line.size() && line[i + run] == '`') {
-            ++run;
-        }
-        const std::size_t start = i + run;
-        std::size_t j = start;
-        bool closed = false;
-        while (j < line.size()) {
-            if (line[j] != '`') {
-                ++j;
-                continue;
-            }
-            std::size_t close = 0;
-            while (j + close < line.size() && line[j + close] == '`') {
-                ++close;
-            }
-            if (close == run) {
-                const std::string_view text = trim(line.substr(start, j - start));
-                if (!text.empty()) {
-                    out.push_back({number, std::string(text), section});
-                }
-                i = j + close;
-                closed = true;
-                break;
-            }
-            j += close;
-        }
-        if (!closed) {
-            i = start; // an unmatched run is literal backticks
-        }
-    }
 }
 
 /// The span as a code reference: `(args)` dropped, `::` and `#` read as `.`.
@@ -131,23 +57,6 @@ bool names(std::string_view span, std::string_view name, std::string_view qualif
     return s == name || s == q || (s.size() > q.size() && s.ends_with("." + q));
 }
 
-/// Blockquote markers (`> `, nested) removed: a quoted fence is still a fence.
-/// `depth` is how many were removed.
-std::string_view unquote(std::string_view line, std::size_t& depth) {
-    depth = 0;
-    while (true) {
-        const std::size_t indent = indent_of(line);
-        if (indent > 3 || indent >= line.size() || line[indent] != '>') {
-            return line;
-        }
-        ++depth;
-        line.remove_prefix(indent + 1);
-        if (!line.empty() && line.front() == ' ') {
-            line.remove_prefix(1);
-        }
-    }
-}
-
 std::string_view text_of(std::string_view source, TSNode node) {
     const auto begin = ts_node_start_byte(node);
     return source.substr(begin, ts_node_end_byte(node) - begin);
@@ -175,29 +84,60 @@ std::string heading_title(std::string_view source, TSNode node) {
     return std::string(text.substr(0, level)) + " " + std::string(trim(title));
 }
 
-/// The code spans of one paragraph or heading's inline content: continuation
-/// lines lose their blockquote markers. Scan code spans and comment tokens in
-/// source order: a comment marker inside a code span is literal text.
-void inline_spans(std::string_view source, TSNode node, const std::string& section,
+/// Parse the inline grammar over the block's prose, omitting the blockquote
+/// and list continuation markers supplied by the block grammar.
+void inline_spans(std::string_view source, TSNode block, const std::string& section,
                   std::vector<CodeSpan>& out) {
-    auto number = ts_node_start_point(node).row + 1;
-    std::string_view rest = text_of(source, node);
-    bool first = true;
-    bool in_comment = false;
-    while (!rest.empty()) {
-        const auto nl = rest.find('\n');
-        std::string_view line = rest.substr(0, nl);
-        rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
-        if (line.ends_with('\r')) {
-            line.remove_suffix(1);
+    std::string prose;
+    auto at = ts_node_start_byte(block);
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(block); ++i) {
+        const auto marker = ts_node_named_child(block, i);
+        prose += source.substr(at, ts_node_start_byte(marker) - at);
+        at = ts_node_end_byte(marker);
+    }
+    prose += source.substr(at, ts_node_end_byte(block) - at);
+    auto tree = analysis::parse::parse({tree_sitter_markdown_inline(), prose, nullptr, {}}, {});
+    if (!tree) {
+        throw core::InvariantError("indexer::code_spans",
+                                   std::string("inline parse failed: ") + tree.error().what(),
+                                   "report it: a parse with no stop token cannot fail");
+    }
+    analysis::parse::TreeCursor cursor(ts_tree_root_node(tree.value().get()));
+    for (;;) {
+        const auto node = cursor.node();
+        const bool code = std::string_view(ts_node_type(node)) == "code_span";
+        if (code && ts_node_named_child_count(node) >= 2) {
+            const auto opening = ts_node_named_child(node, 0);
+            const auto closing = ts_node_named_child(node, ts_node_named_child_count(node) - 1);
+            const auto start = ts_node_end_byte(opening);
+            const auto end = ts_node_start_byte(closing);
+            const auto before = ts_node_start_byte(opening);
+            const auto after = ts_node_end_byte(closing);
+            // CommonMark delimiters are complete backtick runs.
+            const bool complete = start < end && prose[start] != '`' && prose[end - 1] != '`' &&
+                                  (before == 0 || prose[before - 1] != '`') &&
+                                  (after == prose.size() || prose[after] != '`') &&
+                                  start - before == after - end;
+            std::string text;
+            for (auto i = start; i < end; ++i) {
+                if (prose[i] != '\r' || i + 1 == end || prose[i + 1] != '\n') {
+                    text += prose[i] == '\r' || prose[i] == '\n' ? ' ' : prose[i];
+                }
+            }
+            const auto content = trim(text);
+            if (complete && !content.empty()) {
+                const auto line = ts_node_start_point(block).row + ts_node_start_point(node).row;
+                out.push_back({line + 1, std::string(content), section});
+            }
         }
-        if (!first) {
-            std::size_t depth = 0;
-            line = unquote(line, depth);
+        if (!code && ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
         }
-        first = false;
-        spans_of_line(line, number, section, in_comment, out);
-        ++number;
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return;
+            }
+        }
     }
 }
 
@@ -205,8 +145,7 @@ void inline_spans(std::string_view source, TSNode node, const std::string& secti
 
 std::vector<CodeSpan> code_spans(std::string_view markdown) {
     // Blocks come from the Markdown grammar (fences in lists and quotes, HTML
-    // blocks, indented code: whatever CommonMark says is not prose); inline
-    // code spans are then read from each paragraph and heading.
+    // blocks, indented code); code spans come from the inline grammar.
     static const analysis::parse::Language* const lang =
         analysis::parse::LanguageRegistry::builtin().find("markdown");
     if (lang == nullptr) {

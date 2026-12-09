@@ -136,7 +136,10 @@ CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
 }
 
 std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap,
-                               std::uint32_t file) {
+                               std::uint32_t file, std::string_view source) {
+    std::vector<std::string_view> source_lines;
+    each_line(source, [&](std::string_view line) { source_lines.push_back(line); });
+
     struct Line {
         std::string commit;
         std::string author;
@@ -153,9 +156,14 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
     std::uint32_t final_line = 0;
     each_line(porcelain, [&](std::string_view line) {
         if (line.starts_with('\t')) {
-            if (final_line > 0) {
-                by_line[final_line - 1] = current;
+            if (final_line == 0 || final_line > source_lines.size() ||
+                line.substr(1) != source_lines[final_line - 1]) {
+                throw core::ConfigError("indexer::parse_blame",
+                                        "blame porcelain does not match source at line " +
+                                            std::to_string(final_line),
+                                        "run git blame --line-porcelain again on the indexed file");
             }
+            by_line[final_line - 1] = current;
             return;
         }
         const auto space = line.find(' ');

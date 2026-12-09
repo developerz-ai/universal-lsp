@@ -2,9 +2,11 @@
 
 #include "engine/core/utf8.hpp"
 #include "engine/index/queries.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "engine/render/source_block.hpp"
 #include "index/protobuf.hpp"
 
+#include <algorithm>
 #include <map>
 #include <optional>
 #include <unordered_map>
@@ -12,11 +14,8 @@
 namespace ulsp::indexer {
 namespace {
 
-using analysis::graph::EdgeKind;
-
 constexpr std::size_t max_examples = 20;
 constexpr std::int32_t role_definition = 1;
-constexpr std::int32_t role_import = 2;
 
 struct Occ {
     std::int32_t line = 0;
@@ -240,23 +239,7 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             }
         }
     }
-    const auto& g = snap.graph();
-    // Per source: its targets and whether a certain edge reaches each.
-    std::unordered_map<std::uint32_t, std::unordered_map<std::uint32_t, bool>> edges;
-    const auto edges_of =
-        [&](std::uint32_t source) -> const std::unordered_map<std::uint32_t, bool>& {
-        auto it = edges.find(source);
-        if (it == edges.end()) {
-            std::unordered_map<std::uint32_t, bool> targets;
-            for (const auto& e : g.out(source)) {
-                if (e.kind != EdgeKind::contains && e.kind != EdgeKind::co_changes) {
-                    targets[e.node] = targets[e.node] || certain(e);
-                }
-            }
-            it = edges.emplace(source, std::move(targets)).first;
-        }
-        return it->second;
-    };
+    std::unordered_map<std::uint32_t, std::vector<ReferenceSite>> sites;
     for (std::size_t d = 0; d < docs.size(); ++d) {
         const auto& doc = docs[d];
         const auto& here = located[d];
@@ -292,20 +275,21 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
                 }
                 continue;
             }
-            // An import names a symbol; the graph records it file to file.
-            const std::uint32_t target_file = (o.roles & role_import) != 0
-                                                  ? snap.file_node(g.ref(*target->second).file)
-                                                  : kNoIndex;
-            const auto& targets = edges_of(source);
-            std::optional<bool> sure;
-            for (const std::uint32_t t : {*target->second, target_file}) {
-                if (const auto it = targets.find(t); it != targets.end()) {
-                    sure = sure.value_or(false) || it->second;
-                }
+            auto [entry, inserted] = sites.try_emplace(*target->second);
+            if (inserted) {
+                entry->second = reference_sites(snap, entry->first);
             }
-            if (sure.value_or(false)) {
+            const auto& named_sites = entry->second;
+            const auto key = std::pair{here->file, range->begin};
+            const auto site =
+                std::ranges::lower_bound(named_sites, key, {}, [](const ReferenceSite& r) {
+                    return std::pair{r.file, std::uint64_t{r.begin}};
+                });
+            const bool matches = site != named_sites.end() && site->file == here->file &&
+                                 site->begin == range->begin && site->end == range->end;
+            if (matches && site->certain) {
                 ++out.confirmed;
-            } else if (sure) {
+            } else if (matches) {
                 ++out.settled;
                 if (out.settled_examples.size() < max_examples) {
                     out.settled_examples.push_back(example);

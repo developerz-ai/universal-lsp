@@ -52,7 +52,12 @@ std::string scope_prefix(std::string_view given) {
         throw UsageError("scope '" + std::string(given) + "' is absolute",
                          "name a directory relative to the workspace root, e.g. src/");
     }
-    std::string prefix = scope.lexically_normal().generic_string();
+    const auto normalized = scope.lexically_normal();
+    if (!normalized.empty() && *normalized.begin() == "..") {
+        throw UsageError("scope '" + std::string(given) + "' leaves the workspace",
+                         "name a directory relative to the workspace root, e.g. src/");
+    }
+    std::string prefix = normalized.generic_string();
     while (prefix.ends_with('/')) {
         prefix.pop_back();
     }

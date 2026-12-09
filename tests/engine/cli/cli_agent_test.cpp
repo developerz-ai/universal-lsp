@@ -4,6 +4,16 @@
 // map --mode unreferenced, and the --git-range refusal.
 #include "cli_fixture.hpp"
 
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <sddl.h>
+#include <windows.h>
+#else
+#include <sys/stat.h>
+#endif
+
 #ifdef __linux__
 #include <sys/xattr.h>
 #endif
@@ -150,6 +160,9 @@ TEST_F(CliAgent, SgRulesIsALintGate) {
     spit(scratch_.path() / "mixed.toml", "[rule.no-console]\nlang = \"typescript\"\n"
                                          "pattern = \"console.log($X)\"\npaths = [\".\", \"/\"]\n");
     EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "mixed.toml").string()}).exit, Exit::usage);
+    spit(scratch_.path() / "parent.toml", "[rule.no-console]\nlang = \"typescript\"\n"
+                                          "pattern = \"console.log($X)\"\npaths = [\"../src\"]\n");
+    EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "parent.toml").string()}).exit, Exit::usage);
     spit(scratch_.path() / "bad.toml",
          "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
     const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
@@ -192,11 +205,13 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     const auto entries = std::distance(fs::directory_iterator(out), fs::directory_iterator{});
     EXPECT_EQ(entries, 6) << "four exports, two sentinels: no staging left behind";
 
+#ifndef _WIN32
     // Re-exporting over a private file keeps it private.
     fs::permissions(out / "jsonl.out", fs::perms::owner_read | fs::perms::owner_write);
     ASSERT_EQ(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::ok);
     EXPECT_EQ(fs::status(out / "jsonl.out").permissions() & fs::perms::all,
               fs::perms::owner_read | fs::perms::owner_write);
+#endif
     // An existing database may be open: a SQLite export never replaces one.
     const std::string db = slurp(out / "sqlite.out");
     const auto again = run({"export", "--sqlite", (out / "sqlite.out").string()});
@@ -211,7 +226,50 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
 }
 
-#ifndef _WIN32
+#if defined(_WIN32)
+TEST_F(CliAgent, ExportPreservesTheExistingWindowsDacl) {
+    const auto dest = scratch_.path() / "graph.jsonl";
+    spit(dest, "original");
+    constexpr SECURITY_INFORMATION dacl = DACL_SECURITY_INFORMATION;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    ASSERT_NE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                  L"D:P(A;;GA;;;OW)(A;;GR;;;WD)", SDDL_REVISION_1, &descriptor, nullptr),
+              FALSE);
+    const auto configured =
+        ::SetFileSecurityW(dest.c_str(), dacl | PROTECTED_DACL_SECURITY_INFORMATION, descriptor);
+    ::LocalFree(descriptor);
+    ASSERT_NE(configured, FALSE);
+
+    const auto read_acl = [&] {
+        DWORD size = 0;
+        (void)::GetFileSecurityW(dest.c_str(), dacl, nullptr, 0, &size);
+        std::vector<std::byte> bytes(size);
+        wchar_t* encoded = nullptr;
+        if (bytes.empty() || !::GetFileSecurityW(dest.c_str(), dacl, bytes.data(), size, &size) ||
+            !::ConvertSecurityDescriptorToStringSecurityDescriptorW(bytes.data(), SDDL_REVISION_1,
+                                                                    dacl, &encoded, nullptr)) {
+            return std::wstring{};
+        }
+        std::wstring text(encoded);
+        ::LocalFree(encoded);
+        return text;
+    };
+    const auto original = read_acl();
+    ASSERT_FALSE(original.empty());
+    const auto result = run({"export", "--jsonl", dest.string()});
+    ASSERT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_EQ(read_acl(), original);
+    EXPECT_NE(slurp(dest), "original");
+}
+#else
+TEST_F(CliAgent, ExportLeavesAnExistingPipeInPlace) {
+    const auto dest = scratch_.path() / "graph.jsonl";
+    ASSERT_EQ(::mkfifo(dest.c_str(), 0600), 0);
+    const auto result = run({"export", "--jsonl", dest.string()});
+    EXPECT_NE(result.exit, Exit::ok);
+    EXPECT_TRUE(fs::is_fifo(fs::symlink_status(dest)));
+}
+
 TEST_F(CliAgent, InvalidGraphMlFilenameLeavesAnExistingExportUntouched) {
     spit(repo() / "src/invalid-\xEF\xBF\xBE.ts", "export function other() {}\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
@@ -315,6 +373,19 @@ TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
               std::string::npos)
         << json.out;
     EXPECT_EQ(run({"ingest-profile"}, "nothing 1\n").exit, Exit::verdict_false);
+}
+
+TEST_F(CliAgent, BlameRejectsUnsyncedIndexAndOutdatedPorcelain) {
+    constexpr std::string_view old = "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
+                                     "author-time 1765152000\n\tdef open_store():\n";
+    const auto path = repo() / "pkg/store.py";
+    spit(path, "# New line\n" + slurp(path));
+    const auto stale_index = run({"ingest-blame", "pkg/store.py"}, std::string(old));
+    EXPECT_EQ(stale_index.exit, Exit::unusable);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto stale_blame = run({"ingest-blame", "pkg/store.py"}, std::string(old));
+    EXPECT_EQ(stale_blame.exit, Exit::unusable);
+    EXPECT_NE(stale_blame.err.find("porcelain"), std::string::npos) << stale_blame.err;
 }
 
 TEST_F(CliAgent, SymbolReadsBlameOnlyForMatchingFiles) {

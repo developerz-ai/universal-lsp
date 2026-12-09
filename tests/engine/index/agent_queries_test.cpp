@@ -58,6 +58,8 @@ TEST(EngineTraceParse, LineEndingsAndEdgesOfTheText) {
     EXPECT_TRUE(frames("\n\n").empty());
     EXPECT_EQ(frames("C:\\work\\app\\main.py:9\n"),
               std::vector<std::string>{"C:\\work\\app\\main.py:9@1"});
+    EXPECT_EQ(frames("my lib/store.ts:1:3: error: boom\n"),
+              std::vector<std::string>{"my lib/store.ts:1@1"});
     EXPECT_EQ(frames("src/ü/日本.ts:2:1 🙂\n"), std::vector<std::string>{"src/ü/日本.ts:2@1"});
 }
 
@@ -104,6 +106,14 @@ TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
     EXPECT_EQ(spans("The marker `<!--` precedes `Store.gone`. <!-- `hidden`\n"
                     "still hidden `x` --> then `Store.kept`.\n"),
               (std::vector<std::string>{"1:<!--@", "1:Store.gone@", "2:Store.kept@"}));
+    EXPECT_EQ(spans("See `\nStore.gone ` for details.\n"),
+              std::vector<std::string>{"1:Store.gone@"});
+    EXPECT_EQ(spans("<span title=\"`Store.gone`\">text</span> and `Store.kept`.\n"),
+              std::vector<std::string>{"1:Store.kept@"});
+    EXPECT_EQ(spans("> See `\n> Store.gone ` then `Store.kept`.\n"),
+              (std::vector<std::string>{"1:Store.gone@", "2:Store.kept@"}));
+    EXPECT_EQ(spans("Escaped \\`literal and `Store.kept`.\n"),
+              std::vector<std::string>{"1:Store.kept@"});
     EXPECT_EQ(spans("Title `t`\n=====\n\n`y`\n"),
               (std::vector<std::string>{"1:t@# Title `t`", "4:y@# Title `t`"}));
     EXPECT_EQ(spans("```a``` then `b`\n`c`\n"), (std::vector<std::string>{"1:a@", "1:b@", "2:c@"}))

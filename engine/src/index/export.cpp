@@ -316,11 +316,12 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
         if (!rec.extracted) {
             continue; // a resolver config file, not source
         }
+        render::SourceFile source;
         std::vector<Occurrence> occurrences;
         if (!sites[file].empty()) {
             // Ranges come from the indexed bytes: a file edited or deleted since
             // would put every occurrence on the wrong line.
-            const auto source = render::SourceFile::read(root, rec);
+            source = render::SourceFile::read(root, rec);
             if (source.state() != render::SourceFile::State::fresh) {
                 throw core::ConfigError("indexer::export_scip",
                                         rec.path + " changed on disk since it was indexed",
@@ -371,6 +372,9 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             doc.bytes(3, info.data());
         }
         doc.bytes(4, rec.extracted->facts().language);
+        if (source.state() == render::SourceFile::State::fresh) {
+            doc.bytes(5, source.text()); // consumers can reject stale positions
+        }
         doc.varint(6, 1); // UTF8CodeUnitOffsetFromLineStart
         proto::Writer field;
         field.bytes(2, doc.data());

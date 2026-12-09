@@ -58,9 +58,10 @@ struct Blame {
 /// The newest line of each definition of indexed `file`, from `git blame
 /// --line-porcelain` of that file (SHA-1 or SHA-256 object ids). Lines are
 /// placed by their final line number; porcelain's `filename` is ignored — it
-/// names where a line came from, which differs after a rename.
+/// names where a line came from, which differs after a rename. Each reported
+/// line must match the indexed source before any history is attributed.
 std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap,
-                               std::uint32_t file);
+                               std::uint32_t file, std::string_view source);
 
 struct Samples {
     std::string handle;

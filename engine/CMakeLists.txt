@@ -280,7 +280,7 @@ add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::sqlite)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::sqlite ts_grammar_markdown_inline)
 
 # ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
 # a connection's protocol front-end (session/front_end), and the shared per-user

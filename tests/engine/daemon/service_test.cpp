@@ -22,6 +22,7 @@
 #include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 namespace {
 
@@ -214,12 +215,14 @@ TEST(EngineDaemonActivation, NotifySocketIsAnAbsolutePathOrAnAbstractName) {
 TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
     const test::TempDir scratch;
     const auto long_tmp = scratch.path() / std::string(120, 'p');
-    fs::create_directory(long_tmp);
+    ASSERT_TRUE(fs::create_directory(long_tmp));
+    ASSERT_GT(long_tmp.string().size(), sizeof(sockaddr_un{}.sun_path));
     const ScopedEnvironment tmp("TMPDIR", long_tmp.c_str());
     const test::EndpointDir dir;
     const fs::path path = dir.path() / "notify";
     ASSERT_LT(path.string().size(), sizeof(sockaddr_un{}.sun_path));
     const daemon::OwnedHandle receiver(::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+    ASSERT_GE(receiver.get(), 0);
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
     path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
@@ -230,7 +233,6 @@ TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
     std::array<char, 64> got{};
     const ssize_t n = ::recv(receiver.get(), got.data(), got.size(), MSG_DONTWAIT);
     EXPECT_EQ(std::string(got.data(), n > 0 ? static_cast<std::size_t>(n) : 0), "READY=1");
-
     const auto extra = ::recv(receiver.get(), got.data(), got.size(), MSG_DONTWAIT);
     const int error = errno;
     EXPECT_EQ(extra, -1) << "exactly one";

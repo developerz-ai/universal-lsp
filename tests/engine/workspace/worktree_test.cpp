@@ -3,6 +3,9 @@
 #include "engine/workspace/worktree.hpp"
 
 #include <gtest/gtest.h>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 #include <filesystem>
 
@@ -82,5 +85,29 @@ TEST(EngineWorktree, BrokenGitFileFailsLoudly) {
         EXPECT_NE(std::string(e.what()).find("git worktree repair"), std::string::npos);
     }
 }
+
+#if !defined(_WIN32)
+TEST(EngineWorktree, UnreadableGitFileIsAConfigError) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root can read mode 000 files";
+    }
+    const ulsp::test::TempDir dir;
+    const auto file = dir.write(".git", "gitdir: nowhere\n");
+    fs::permissions(file, fs::perms::none);
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
+}
+
+TEST(EngineWorktree, UnreadableCommonDirIsAConfigError) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root can read mode 000 files";
+    }
+    const ulsp::test::TempDir dir;
+    fs::create_directories(dir.path() / "admin");
+    dir.write(".git", "gitdir: admin\n");
+    const auto file = dir.write("admin/commondir", "../elsewhere\n");
+    fs::permissions(file, fs::perms::none);
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
+}
+#endif
 
 } // namespace

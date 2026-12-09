@@ -1,0 +1,39 @@
+// The macro bench's readers of its bench binaries (bench/index_bench.ts): a
+// format drift there turns into a "missing" metric on the nightly gate, far
+// from the change that caused it.
+import { describe, expect, it } from 'bun:test';
+
+import { commentFor, jsonLine, searchMetrics } from '../../bench/index_bench.ts';
+
+describe('index bench readers', () => {
+  it('reads a bench json line and names the bench that printed none', () => {
+    expect(
+      jsonLine('/x/engine_mcp_bench', 'index: 3 files\njson {"explore_p99_ms":4.5}\n'),
+    ).toEqual({
+      explore_p99_ms: 4.5,
+    });
+    expect(() => jsonLine('/x/engine_mcp_bench', 'no line\n')).toThrow('engine_mcp_bench');
+  });
+
+  it('reads the search table: exact p99, and the worse fuzzy p99', () => {
+    const table = [
+      'symbols 1000000  table 2129 ms  index build 18212 ms  (checksum 8439)',
+      'query (500 each)         p50 ms   p99 ms   max ms',
+      'exact lookup              0.002    0.004    0.008',
+      'exact name, ranked        0.126    2.788    8.225',
+      'fuzzy fragment            1.480    4.567    9.085',
+      'fuzzy typo                1.002    3.898    8.248',
+    ].join('\n');
+    expect(searchMetrics(table)).toEqual({
+      search_exact_p99_ms: 0.004,
+      search_fuzzy_p99_ms: 4.567,
+    });
+    expect(() => searchMetrics('symbols 1\n')).toThrow('exact lookup');
+  });
+
+  it('edits stay comments in the file language', () => {
+    expect(commentFor('a/b.py')).toBe('#');
+    expect(commentFor('a/b.rs')).toBe('//');
+    expect(commentFor('a/b.lua')).toBe('--');
+  });
+});

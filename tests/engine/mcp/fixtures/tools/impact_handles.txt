@@ -15,7 +15,7 @@ files (3):
 - pkg/store.py
 - tests/test_service.py
 
-dependents (2 certain, 0 candidate; depth ≤ 5):
+dependents (2 certain; depth ≤ 5):
   1 calls  function serve (pkg/service.py:4) #8491ac
   2 calls  function test_serve (tests/test_service.py:4) #3059fb
 

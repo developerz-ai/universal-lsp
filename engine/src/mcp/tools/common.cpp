@@ -108,7 +108,7 @@ std::optional<indexer::Row> one_symbol(const indexer::IndexSnapshot& snap, std::
 
 std::string fence_language(const indexer::IndexSnapshot& snap, std::uint32_t file) {
     const auto& record = *snap.files()[file];
-    return record.extracted ? record.extracted->facts.language : std::string();
+    return record.extracted ? record.extracted->summary().language : std::string();
 }
 
 const render::SourceFile& SourceCache::get(std::uint32_t file) {
@@ -122,7 +122,7 @@ const render::SourceFile& SourceCache::get(std::uint32_t file) {
 std::optional<std::string> SourceCache::signature(indexer::Row row) {
     const auto file = snap_.row_file(row);
     const auto& record = *snap_.files()[file];
-    const auto span = record.extracted->facts.defs.signature[snap_.row_def(row)];
+    const auto span = record.extracted->facts().defs.signature[snap_.row_def(row)];
     const auto& src = get(file);
     if (span.empty() || src.state() != render::SourceFile::State::fresh ||
         span.end > src.text().size()) {

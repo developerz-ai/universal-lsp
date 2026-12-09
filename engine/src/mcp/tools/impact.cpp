@@ -1,7 +1,7 @@
 // `impact`: what breaks if this changes. The change is named by handles, a
 // unified diff, or file ranges; all seeds walk together (one multi-source
-// reverse BFS), certain dependents listed before candidate ones, then the
-// affected tests and a risk class.
+// reverse BFS) over certain edges, the others counted (`+K`) and followed only
+// with allow_heuristic (ADR 0010), then the affected tests and a risk class.
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -19,6 +19,7 @@ struct ImpactParams {
     Ranges ranges;
     std::uint32_t depth = 3;
     std::size_t limit = 200;
+    bool allow_heuristic = false;
 };
 
 /// `path`, `path:12`, or `path:12-40`.
@@ -97,10 +98,10 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
             detail::json_args({{"query", render::quote(unknown.empty() ? "" : unknown.front())}}));
         return f;
     }
-    const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.limit);
-    std::size_t candidates = 0;
+    const auto im = indexer::impact(snap, std::move(seeds), p.depth, p.limit, p.allow_heuristic);
+    std::size_t guessed = 0;
     for (const auto& item : im.items) {
-        candidates += item.heuristic ? 1 : 0;
+        guessed += item.heuristic ? 1 : 0;
     }
     f.body = "changed (" + std::to_string(im.seeds.size()) + "):\n";
     for (const auto s : im.seeds) {
@@ -119,9 +120,14 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     for (const auto& u : unknown) {
         f.body += "not indexed: " + u + "\n";
     }
-    f.body += "\ndependents (" + std::to_string(im.items.size() - candidates) + " certain, " +
-              std::to_string(candidates) + " candidate; depth ≤ " + std::to_string(p.depth) +
-              "):\n";
+    std::string guesses;
+    if (p.allow_heuristic) {
+        guesses = ", " + std::to_string(guessed) + " uncertain";
+    } else if (im.uncertain != 0) {
+        guesses = ", +" + std::to_string(im.uncertain) + " uncertain not followed";
+    }
+    f.body += "\ndependents (" + std::to_string(im.items.size() - guessed) + " certain" + guesses +
+              "; depth ≤ " + std::to_string(p.depth) + "):\n";
     for (const bool uncertain : {false, true}) {
         for (const auto& item : im.items) {
             if (item.heuristic != uncertain) {
@@ -129,12 +135,17 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
             }
             f.body += "  " + std::to_string(item.depth) + " " +
                       std::string(analysis::graph::to_string(item.via)) + "  " +
-                      detail::node_line(snap, item.node) + (uncertain ? " (candidate)" : "") + "\n";
+                      detail::node_line(snap, item.node) + (uncertain ? " (uncertain)" : "") + "\n";
         }
     }
     f.summary = std::to_string(im.seeds.size()) + " changed → " + std::to_string(im.items.size()) +
                 " dependents in " + std::to_string(im.files.size()) + " files, " +
-                std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "");
+                std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "") +
+                (im.uncertain == 0 ? "" : ", +" + std::to_string(im.uncertain) + " uncertain");
+    if (im.uncertain != 0) {
+        f.next.push_back("impact with allow_heuristic:true to follow the " +
+                         std::to_string(im.uncertain) + " uncertain dependents");
+    }
     if (im.truncated) {
         f.next.push_back("impact with a smaller depth, or relations on one dependent");
     }
@@ -149,10 +160,12 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
 ToolSpec impact_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "impact",
-        .description = "What depends on a change, transitively: give #handles, a unified diff "
-                       "(git diff output) or file ranges. Returns the changed symbols, their "
-                       "dependents (certain before candidate), affected tests and a risk class "
-                       "(fan-in, public API, untested).",
+        .description =
+            "What depends on a change, transitively: give #handles, a unified diff "
+            "(git diff output) or file ranges. Returns the changed symbols, their "
+            "dependents over certain edges (heuristic, candidate and synthesized ones "
+            "counted, followed only with allow_heuristic:true), affected tests and a risk class "
+            "(fan-in, public API, untested).",
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("handles":{"type":"array","items":{"type":"string"},"maxItems":100},)j"
@@ -160,14 +173,16 @@ ToolSpec impact_tool(const ToolContext& ctx) {
             R"j("files_ranges":{"type":"array","items":{"type":"string"},"maxItems":500,"description":"path, path:12 or path:12-40"},)j"
             R"j("depth":{"type":"integer","minimum":1,"maximum":8},)j"
             R"j("limit":{"type":"integer","minimum":1,"maximum":5000},)j"
+            R"j("allow_heuristic":{"type":"boolean","description":"Also follow edges that are not certain (heuristic, candidate, synthesized); default false"},)j"
             R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
         .read_only = true,
         .destructive = false,
         .handler =
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "impact",
-                                        {"handles", "diff", "files_ranges", "depth", "limit"});
+                    const ToolArgs args(
+                        arguments, "impact",
+                        {"handles", "diff", "files_ranges", "depth", "limit", "allow_heuristic"});
                     ImpactParams p;
                     p.handles = args.strings("handles", 100, 1000);
                     constexpr std::size_t max_diff = std::size_t{8} << 20;
@@ -181,6 +196,7 @@ ToolSpec impact_tool(const ToolContext& ctx) {
                     p.depth = static_cast<std::uint32_t>(args.integer("depth", 1, 8).value_or(3));
                     p.limit =
                         static_cast<std::size_t>(args.integer("limit", 1, 5000).value_or(200));
+                    p.allow_heuristic = args.boolean("allow_heuristic", false);
                     return impact(env, p);
                 });
             },

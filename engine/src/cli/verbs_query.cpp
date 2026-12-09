@@ -123,8 +123,10 @@ Answer verb_symbol(Session& s) {
 Answer verb_relations(Session& s) {
     auto q = open(s);
     const auto row = one_symbol(*q.snap, s.args().positional.front());
-    return from(
-        render::relations(*q.snap, indexer::relations(*q.snap, q.snap->row_node(row)), q.out));
+    return from(render::relations(
+        *q.snap,
+        indexer::relations(*q.snap, q.snap->row_node(row), s.args().has("--allow-heuristic")),
+        q.out));
 }
 
 Answer verb_impact(Session& s) {
@@ -144,7 +146,8 @@ Answer verb_impact(Session& s) {
         throw VerbFailure(Exit::usage, "`impact` needs a symbol or --diff <file>",
                           "run `ulsp impact <symbol>` or `git diff | ulsp impact --diff -`");
     }
-    const auto im = indexer::impact(*q.snap, std::move(seeds), depth, args.number("--limit", 200));
+    const auto im = indexer::impact(*q.snap, std::move(seeds), depth, args.number("--limit", 200),
+                                    args.has("--allow-heuristic"));
     note_unknown(s, unknown);
     return from(render::impact(*q.snap, im, depth, q.out));
 }
@@ -180,9 +183,11 @@ Answer verb_affected(Session& s) {
     }
     auto more = indexer::seeds_for_files(*q.snap, workspace_paths(s, files), unknown);
     seeds.insert(seeds.end(), more.begin(), more.end());
+    // Test selection over-selects on purpose: a test that maybe depends on
+    // the change runs (a skipped one is a red build nobody saw).
     const auto im = indexer::impact(*q.snap, std::move(seeds),
                                     static_cast<std::uint32_t>(args.number("--depth", 8)),
-                                    args.number("--limit", 10000));
+                                    args.number("--limit", 10000), true);
     note_unknown(s, unknown);
     Answer a = from(render::path_list("affected tests", im.tests, q.out));
     a.raw = true;

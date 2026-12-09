@@ -291,7 +291,7 @@ PathSet import_neighbours(std::span<const std::string> live_paths,
         if (record->is_config()) {
             continue;
         }
-        const auto& facts = record->extracted->facts;
+        const auto& facts = record->extracted->facts();
         for (std::size_t i = 0; i < facts.imports.size(); ++i) {
             candidates.clear();
             resolver.resolve(path, facts.str(facts.imports.spec[i]), candidates);

@@ -40,7 +40,7 @@ ref call User @28:16-28:20 recv=Shop
 ref call it @29:3-29:5
 ref call Shop @30:5-30:9
 ref call User @30:11-30:15 recv=Shop
-ref call find_by_email @30:16-30:29 recv=User
+ref call find_by_email @30:16-30:29 recv=Shop::User
 import "json" @1:1-1:15
 import "lib/user" @2:1-2:28
 test suite "Shop::User" @28:1-32:4
@@ -52,5 +52,5 @@ literal env_var "API_KEY" @25:15-25:24
 literal env_var "AWS_REGION" @26:20-26:32
 
 ## edges
-routes.rb -calls[name_unique]-> routes.rb:Shop::User::find_by_email
 routes.rb -calls[resolved]-> routes.rb:Shop::User
+routes.rb -calls[resolved]-> routes.rb:Shop::User::find_by_email

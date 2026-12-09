@@ -130,7 +130,13 @@ std::uint64_t estimate_bytes(const indexer::IndexSnapshot& snap) {
         if (record->is_config()) {
             continue;
         }
-        const auto& facts = record->extracted->facts;
+        const auto& ex = *record->extracted;
+        if (!ex.decoded()) {
+            // Still encoded in the mapped segment: clean pages, no heap.
+            bytes += per_def * ex.summary().defs;
+            continue;
+        }
+        const auto& facts = ex.facts();
         bytes += facts.strings.size() + per_def * facts.defs.size() + per_ref * facts.refs.size() +
                  per_import * facts.imports.size();
     }

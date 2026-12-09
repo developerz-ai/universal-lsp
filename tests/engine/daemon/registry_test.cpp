@@ -7,11 +7,13 @@
 #include "engine/session/cache_writer.hpp"
 #include "engine/session/workspace_registry.hpp"
 #include "engine/watch/null_watcher.hpp"
+#include "engine/watch/watcher.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <functional>
 #include <future>
@@ -265,6 +267,95 @@ TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
     if (timing_meaningful()) {
         EXPECT_LE(loaded.count(), baseline.count() * 110 / 100)
             << "baseline " << baseline.count() << "ns, under load " << loaded.count() << "ns";
+    }
+}
+
+// The other pathological shape (plan 101 slice 16): a watch storm — an agent
+// rewriting a whole repository on disk, round after round, with no protocol
+// edit signal. The storm is integrated through the native watcher by the
+// host's own background work (no settle asked for it), while the neighbour's
+// queries keep their p99.
+TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
+    test::make_chain_repo(repo("b"), "beta", 200);
+    test::make_chain_repo(repo("a"), "alpha", 400);
+    const core::SystemClock wall; // the watcher's debounce runs on real time
+    auto o = options();
+    o.host.clock = &wall;
+    o.host.threads = 0;
+    o.host.watcher = [](const fs::path& root) { return watch::make_native_watcher(root); };
+    session::WorkspaceRegistry registry(o);
+    const session::Lease b = registry.acquire(repo("b"));
+    const session::Lease a = registry.acquire(repo("a"));
+    ASSERT_FALSE(b.host().settle({}, deadline).timed_out);
+    ASSERT_FALSE(a.host().settle({}, deadline).timed_out);
+    const auto query = [&](int i) {
+        const auto start = std::chrono::steady_clock::now();
+        const std::string name = "betaFn" + std::to_string(i % 200);
+        const auto answer = b.host().prepare({{}, name}, {}, deadline);
+        (void)indexer::search(*answer.snapshot, name, 10);
+        return std::chrono::steady_clock::now() - start;
+    };
+    std::vector<std::chrono::nanoseconds> quiet;
+    for (int i = 0; i < 300; ++i) {
+        quiet.push_back(query(i));
+    }
+    // Every file of `a` rewritten, round after round, until enough of b's
+    // queries overlapped a's integration work.
+    std::atomic<bool> stop{false};
+
+    // Stops the storm on every way out of this test, a failed ASSERT included:
+    // the future's destructor waits for the writer, which would never end.
+    struct StopOnExit {
+        explicit StopOnExit(std::atomic<bool>& f) : flag(f) {}
+
+        ~StopOnExit() { flag.store(true); }
+
+        StopOnExit(const StopOnExit&) = delete;
+        StopOnExit& operator=(const StopOnExit&) = delete;
+        StopOnExit(StopOnExit&&) = delete;
+        StopOnExit& operator=(StopOnExit&&) = delete;
+
+        std::atomic<bool>& flag;
+    };
+
+    auto storm = std::async(std::launch::async, [&] {
+        for (int round = 0; !stop.load(); ++round) {
+            for (int i = 0; i < 400; ++i) {
+                test::write_file(repo("a") / ("src/d" + std::to_string(i / 10)) /
+                                     ("alpha_" + std::to_string(i) + ".ts"),
+                                 "export function alphaFn" + std::to_string(i) +
+                                     "(): number { return " + std::to_string(round) + "; }\n");
+            }
+        }
+    });
+    // A sample counts only if a background integration of `a` was in flight
+    // at some point while it ran: begun by its end, not finished by its start.
+    // Pooling the samples taken between bursts would let a slow overlap hide
+    // under the p99 of fast ones.
+    const StopOnExit stopper{stop};
+    std::vector<std::chrono::nanoseconds> stormy;
+    std::size_t taken = 0;
+    for (int i = 0; stormy.size() < 300; ++i) {
+        const auto before = a.host().integrations();
+        const auto took = query(i);
+        if (a.host().integrations().begun > before.finished) {
+            stormy.push_back(took);
+        }
+        ASSERT_LT(++taken, 2'000'000U) << "a's integration never overlapped b's queries";
+    }
+    stop.store(true);
+    storm.get();
+    // The storm went through the watcher and the host's own background work.
+    test::write_file(repo("a") / "src/d0/alpha_0.ts", "export function stormMarker() {}\n");
+    EXPECT_TRUE(test::wait_until([&] { return finds(*a.host().latest(), "stormMarker"); },
+                                 std::chrono::seconds{60}));
+    RecordProperty("quiet_p99_us", std::to_string(p99(quiet).count() / 1000));
+    RecordProperty("storm_p99_us", std::to_string(p99(stormy).count() / 1000));
+    RecordProperty("samples_taken", std::to_string(taken));
+    if (timing_meaningful()) {
+        EXPECT_LE(p99(stormy).count(), p99(quiet).count() * 110 / 100)
+            << "quiet " << p99(quiet).count() << "ns, overlapping a's integration "
+            << p99(stormy).count() << "ns";
     }
 }
 

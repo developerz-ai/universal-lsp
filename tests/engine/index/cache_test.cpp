@@ -173,6 +173,32 @@ TEST_F(CacheTest, NoGraphFileIsStoredAndAnOldOneIsRemoved) {
     }
 }
 
+// A warm start answers from the mapped read model and search: no file's facts
+// (references, imports, literals) leave the mapped segment until a consumer
+// reads them — what kept a warm `ulsp search` at 0.5 s CPU and 600 MB on a
+// 23k-file repository. Going live decodes them (the resolver reads every file).
+TEST_F(CacheTest, AWarmSearchDecodesNoFileFactsAndGoingLiveDecodesThem) {
+    first_checkpoint();
+    auto warm = open();
+    warm->load_answers();
+    const auto snap = warm->snapshot();
+    ASSERT_FALSE(indexer::search(*snap, "parseConfig", 5).empty());
+    const auto decoded = [&] {
+        std::size_t n = 0;
+        for (const auto& record : warm->snapshot()->files()) {
+            n += !record->is_config() && record->extracted->decoded() ? 1U : 0U;
+        }
+        return n;
+    };
+    EXPECT_EQ(decoded(), 0U);
+    std::size_t sources = 0;
+    for (const auto& record : snap->files()) {
+        sources += record->is_config() ? 0U : 1U;
+    }
+    warm->prepare_live().wait();
+    EXPECT_EQ(decoded(), sources);
+}
+
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {
     const TempDir dir;
     const fs::path root = dir.path() / "ws";

@@ -188,7 +188,7 @@ std::string file_tree(const ToolEnv& env, const std::vector<std::string>& focus,
             last_dir = dir;
         }
         out += "  " + rec.path.substr(dir.size()) + "  " +
-               (rec.extracted ? rec.extracted->facts.language : "config") + "  " +
+               (rec.extracted ? rec.extracted->summary().language : "config") + "  " +
                std::to_string(snap.rows_of_file(f).size()) + " symbols\n";
         ++count;
     }

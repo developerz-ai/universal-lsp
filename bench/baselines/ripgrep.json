@@ -1,14 +1,14 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48043523571, PR 111), 2026-12-08",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08",
   "metrics": {
     "cache_mb": {
-      "value": 2.64,
+      "value": 2.65,
       "tolerance": 0.05,
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.873,
+      "value": 0.874,
       "tolerance": 0.05,
       "better": "lower"
     },
@@ -18,17 +18,17 @@
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 88.8,
+      "value": 85.5,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 47.0,
+      "value": 44,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 4.0,
+      "value": 1.9,
       "tolerance": 0.2,
       "better": "lower"
     },
@@ -38,7 +38,7 @@
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 140.9,
+      "value": 141,
       "tolerance": 0.2,
       "better": "lower",
       "target": 150
@@ -72,10 +72,50 @@
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 8.36,
+      "value": 4.09,
       "tolerance": 0.5,
       "better": "lower",
       "target": 20
+    },
+    "binary_mb": {
+      "value": 83.89,
+      "tolerance": 0.05,
+      "better": "lower"
+    },
+    "warm_open_ms": {
+      "value": 0.9,
+      "tolerance": 1,
+      "better": "lower",
+      "target": 250
+    },
+    "relations_p99_ms": {
+      "value": 0.19,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 50
+    },
+    "impact_p99_ms": {
+      "value": 0.32,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 50
+    },
+    "explore_p99_ms": {
+      "value": 11.02,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 300
+    },
+    "search_exact_p99_ms": {
+      "value": 0.004,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 0.5
+    },
+    "search_fuzzy_p99_ms": {
+      "value": 5.008,
+      "tolerance": 0.5,
+      "better": "lower"
     }
   }
 }

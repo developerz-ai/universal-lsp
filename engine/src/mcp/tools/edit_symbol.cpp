@@ -35,7 +35,7 @@ render::Frame edit_symbol(const ToolEnv& env, const EditParams& p) {
     if (!before) {
         return f;
     }
-    const auto& facts = snap.files()[file]->extracted->facts;
+    const auto& facts = snap.files()[file]->extracted->facts();
     const auto def = snap.row_def(*row);
     const auto range = facts.defs.range[def];
     const auto src = render::SourceFile::from_text(*before);

@@ -246,6 +246,8 @@ private:
     bool cache_complete_ = false;
     LoadReport load_;
     ExtractCounters counters_;
+    /// The trees of the files edited last: their next save reparses incrementally.
+    RecentTrees recent_trees_;
     core::Published<IndexSnapshot> published_;
     core::Strand committer_; // last: drained before the state it mutates dies
 };

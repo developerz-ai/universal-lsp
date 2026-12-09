@@ -80,7 +80,8 @@ std::string blast_line(const IndexSnapshot& snap, Row row) {
             out += " (" + std::to_string(uncertain) + " uncertain)";
         }
     }
-    const auto im = indexer::impact(snap, {node}, test_hops, 2000);
+    // Test discovery: a test that maybe calls this still names one to run.
+    const auto im = indexer::impact(snap, {node}, test_hops, 2000, true);
     out += im.tests.empty() ? "; no tests found within 3 caller hops"
                             : "; tests: " + backticked(im.tests, tests_shown);
     return out + "  " + indexer::symbol_handle(snap, row) + "\n";

@@ -51,7 +51,7 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
     }
     const auto node = snap.row_node(*row);
     const auto file = snap.row_file(*row);
-    const auto& facts = snap.files()[file]->extracted->facts;
+    const auto& facts = snap.files()[file]->extracted->facts();
     const auto name_span = facts.defs.name_range[snap.row_def(*row)].bytes;
     std::vector<Site> sites = indexer::reference_sites(snap, node);
     const Site definition{file, name_span.begin, name_span.end, true, node};

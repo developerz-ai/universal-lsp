@@ -78,11 +78,11 @@ bool type_like(std::string_view name) {
            std::ranges::any_of(name, [](char c) { return c >= 'a' && c <= 'z'; });
 }
 
-// Start of the member access (`.`, `?.`, `->`) that ends just before `at`, or
-// `at` itself when there is none.
+// Start of the member access (`.`, `?.`, `->`, `::`) that ends just before
+// `at`, or `at` itself when there is none.
 std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax syntax) {
     const auto i = skip_back(s, at, space);
-    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') ||
+    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') || (s[i - 2] == ':' && s[i - 1] == ':') ||
                    (syntax.arrow && s[i - 2] == '-' && s[i - 1] == '>'))) {
         return i - 2;
     }

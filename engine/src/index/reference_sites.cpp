@@ -30,7 +30,7 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
     if (record->is_config()) {
         return;
     }
-    const auto& facts = record->extracted->facts;
+    const auto& facts = record->extracted->facts();
     const std::uint32_t scope = ref.row == kNoIndex ? kNone : snap.row_def(ref.row);
     for (std::size_t i = 0; i < facts.refs.size(); ++i) {
         if (facts.str(facts.refs.name[i]) != name ||

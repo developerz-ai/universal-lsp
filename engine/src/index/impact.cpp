@@ -42,17 +42,14 @@ std::string strip_prefix(std::string_view path) {
     return std::string(path.substr(0, tab));
 }
 
-} // namespace
-
-Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              std::size_t limit) {
-    const QueryGraph& g = snap.graph();
-    Impact out;
-    std::sort(seeds.begin(), seeds.end());
-    seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
-    out.seeds = seeds;
+/// Breadth-first over in-edges from `seeds`. `certain_only`: an edge that
+/// is not certain is not followed; the nodes only such edges reach are
+/// counted in `uncertain`.
+void reverse_walk(const QueryGraph& g, const std::vector<std::uint32_t>& seeds, std::uint32_t depth,
+                  std::size_t limit, bool certain_only, Impact& out) {
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
+    std::set<std::uint32_t> guessed;
     for (const auto s : seeds) {
         seen[s] = 0;
         queue.push_back(s);
@@ -62,6 +59,12 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         queue.pop_front();
         for (const QueryEdge& e : g.in(n)) {
             if (!dependency(e.kind) || seen[e.node] != kNoIndex) {
+                continue;
+            }
+            if (certain_only && !certain(e)) {
+                if (seen[n] < depth) {
+                    guessed.insert(e.node);
+                }
                 continue;
             }
             if (seen[n] == depth) {
@@ -74,11 +77,48 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
                 break;
             }
             seen[e.node] = seen[n] + 1;
-            out.items.push_back(
-                {e.node, seen[e.node], e.kind,
-                 e.provenance == Provenance::heuristic || analysis::graph::is_candidate(e.kind)});
+            out.items.push_back({e.node, seen[e.node], e.kind, false});
             queue.push_back(e.node);
         }
+    }
+    out.uncertain = static_cast<std::size_t>(
+        std::ranges::count_if(guessed, [&](std::uint32_t n) { return seen[n] == kNoIndex; }));
+}
+
+} // namespace
+
+Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
+              std::size_t limit, bool allow_heuristic) {
+    const QueryGraph& g = snap.graph();
+    Impact out;
+    std::sort(seeds.begin(), seeds.end());
+    seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
+    out.seeds = seeds;
+    reverse_walk(g, seeds, depth, limit, true, out);
+    if (allow_heuristic && out.items.size() < limit) {
+        // A dependent a certain route reaches keeps that route's depth and
+        // edge; the wider walk adds only the ones no certain route reaches.
+        // The certain walk ended under the limit, so it holds every certain
+        // dependent within the depth: `limit` more from the wider walk is enough.
+        Impact wide;
+        reverse_walk(g, seeds, depth, limit + out.items.size(), false, wide);
+        std::vector<bool> proven(g.size(), false);
+        for (const auto& item : out.items) {
+            proven[item.node] = true;
+        }
+        for (auto item : wide.items) {
+            if (proven[item.node]) {
+                continue;
+            }
+            if (out.items.size() == limit) {
+                out.truncated = true;
+                break;
+            }
+            item.heuristic = true;
+            out.items.push_back(item);
+        }
+        out.truncated = out.truncated || wide.truncated;
+        out.uncertain = 0;
     }
     std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;
     for (std::size_t i = 0; i < out.items.size(); ++i) {

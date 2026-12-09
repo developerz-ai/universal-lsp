@@ -142,17 +142,30 @@ const NOTE = {
  * graded by scripts/perf/gate.ts's compare(): a regression past the pinned tolerance
  * fails, an improvement past it passes and asks for a re-pin, and the budget is a
  * hard ceiling once the pinned value meets it.
+ *
+ * `measured` is a number or the reason the run has none. A pinned number the run did
+ * not report fails — otherwise a smoke run could exit 0 without grading it; unpinned,
+ * it is a gap.
  */
 function macro(
   title: string,
   metric: SmokeMetric,
-  measured: number,
+  measured: number | string,
   budget: number,
   show: (v: number) => string,
   context: string,
   baseline: Baseline | null,
 ): Check {
   const pin = baseline?.metrics[metric];
+  if (typeof measured === 'string') {
+    return pin
+      ? {
+          name: `${title} within pinned ${show(pin.value)} ±${Math.round(pin.tolerance * 100)}%`,
+          verdict: 'fail',
+          detail: `not reported: ${measured}, yet ${baseline?.corpus} pins it`,
+        }
+      : { name: `${title} ≤ ${show(budget)}`, verdict: 'gap', detail: `not reported: ${measured}` };
+  }
   if (!baseline || !pin) {
     return {
       name: `${title} ≤ ${show(budget)}`,
@@ -173,7 +186,9 @@ function macro(
     verdict: row.verdict === 'ok' || row.verdict === 'improved' ? 'pass' : 'fail',
     detail:
       `${show(measured)}${context}, ${pct(row.delta)} vs ${baseline.corpus}; spec ≤ ` +
-      `${show(budget)} ${held ? 'held as a ceiling' : 'not met yet'}${NOTE[row.verdict]}`,
+      `${show(budget)} ${measured <= budget ? 'met' : 'missed'}, ` +
+      `${held ? 'a hard ceiling (the pin meets it)' : 'not a ceiling yet (the pin is over it)'}` +
+      NOTE[row.verdict],
   };
 }
 
@@ -234,33 +249,33 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
       baseline,
     ),
   );
-  if (m.init.rssKib !== null) {
-    out.push(
-      macro(
-        'init peak RSS',
-        'init_rss_mib',
-        m.init.rssKib / 1024,
-        Math.max(BUDGET.rssFloorMib, BUDGET.rssMibPerMloc * mloc),
-        (v) => `${Math.round(v)} MiB`,
-        '',
-        baseline,
-      ),
-    );
-  }
+  out.push(
+    macro(
+      'init peak RSS',
+      'init_rss_mib',
+      m.init.rssKib === null ? 'init reported no peak RSS' : m.init.rssKib / 1024,
+      Math.max(BUDGET.rssFloorMib, BUDGET.rssMibPerMloc * mloc),
+      (v) => `${Math.round(v)} MiB`,
+      '',
+      baseline,
+    ),
+  );
   const bytes = n(at(m.init.data, 'checkpoint_bytes'));
-  if (bytes !== null && t.bytes > 0) {
-    out.push(
-      macro(
-        'on-disk index / source',
-        'index_to_source',
-        bytes / t.bytes,
-        BUDGET.indexToSource,
-        (v) => `${v.toFixed(2)}×`,
-        ` (${bytes} B for ${t.bytes} B of source)`,
-        baseline,
-      ),
-    );
-  }
+  out.push(
+    macro(
+      'on-disk index / source',
+      'index_to_source',
+      bytes === null
+        ? 'init reported no checkpoint_bytes'
+        : t.bytes === 0
+          ? 'the census counted 0 source bytes'
+          : bytes / t.bytes,
+      BUDGET.indexToSource,
+      (v) => `${v.toFixed(2)}×`,
+      ` (${bytes} B for ${t.bytes} B of source)`,
+      baseline,
+    ),
+  );
 
   add(
     `no-op sync changes 0, ≤ ${BUDGET.noopSyncMs} ms`,

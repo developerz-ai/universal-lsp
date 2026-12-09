@@ -200,6 +200,18 @@ graph_lite_status Decoder::adjacency(Kind off, Kind nbr, Kind edge, Kind owner, 
         if (end < begin || end > edges.size())
             return corrupt(where(off, node + 1));
         for (uint64_t p = begin; p < end; ++p) {
+#if defined(__GNUC__) || defined(__clang__)
+            // Overlap random endpoint reads without trusting an unchecked
+            // edge index or changing which field reports the first error.
+            constexpr uint64_t lookahead = 16;
+            if (edges.size() - p > lookahead) {
+                const auto next = edges[p + lookahead];
+                if (next < owners.size()) {
+                    __builtin_prefetch(owners.data() + next, 0, 3);
+                    __builtin_prefetch(others.data() + next, 0, 3);
+                }
+            }
+#endif
             const uint32_t e = edges[p];
             if (e >= owners.size() || owners[e] != node || (p > begin && e <= edges[p - 1]))
                 return corrupt(where(edge, p));

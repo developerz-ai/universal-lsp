@@ -208,6 +208,21 @@ TEST(GraphLitePersistenceV2, UnknownRequiredSectionNeedsANewerReader) {
 }
 
 // Each mutation keeps every checksum valid; the offset names the element.
+TEST(GraphLitePersistenceV2, ReportsTheFirstInvalidFieldInALongAdjacencyRun) {
+    auto graph = sample();
+    for (int i = 0; i < 64; ++i) {
+        graph_lite_id edge = 0;
+        ASSERT_EQ(graph_lite_add_edge(graph.get(), 1, 4, 1, &edge), GRAPH_LITE_OK);
+    }
+    auto image = v2::parse(saved(graph.get()));
+    image.at(v2::kOutEdge).set32(16, UINT32_MAX);
+    const auto later = v2::build(image);
+    expect_corrupt(later, v2::offset_of(later, v2::kOutEdge) + 16 * sizeof(uint32_t));
+    image.at(v2::kOutNbr).set32(0, UINT32_MAX);
+    const auto both = v2::build(image);
+    expect_corrupt(both, v2::offset_of(both, v2::kOutNbr));
+}
+
 TEST(GraphLitePersistenceV2, StructuralDamageIsRefusedAtTheElement) {
     const Bytes original = saved(sample().get());
 

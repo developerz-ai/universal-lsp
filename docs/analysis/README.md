@@ -144,14 +144,10 @@ Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 regenerates with `bin/dev golden`.
 
 Not done yet, by plan: the P2 partial-path resolver (stack-graphs style) and
-SCIP index generation (scip-typescript / scip-python / rust-analyzer output for
-pinned repos). `bin/qa scip <corpus> --fixture <file> --candidates <file>
-[--baseline <file>]` compares an offline SCIP fixture against ulsp candidate
-sets: both inputs are data, no indexer or network is run. The fixture at
-`tests/corpus/scip/` is unmeasured until a real index and candidate sets for
-that revision are generated; `--baseline` refuses to gate on it. No
-precision/recall number is claimed yet: the goldens remain the precision
-evidence.
+the SCIP ground-truth accuracy harness (precision/recall per language against
+scip-typescript / scip-python / rust-analyzer output for pinned repos). Until
+that harness exists, the goldens are the precision evidence and no
+precision/recall number is claimed.
 
 ## Search and ranking (slice 11)
 

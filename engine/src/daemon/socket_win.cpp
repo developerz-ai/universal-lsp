@@ -139,8 +139,9 @@ auto owner_dacl(const std::string& sid) {
 OwnedHandle create_instance(const std::wstring& name, const std::string& sid) {
     const auto dacl = owner_dacl(sid);
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), dacl.get(), FALSE};
+    // DUPLEX provides generic read and write, including descriptor read access.
     const HANDLE pipe = ::CreateNamedPipeW(
-        name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | READ_CONTROL,
+        name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_UNLIMITED_INSTANCES, pipe_buffer, pipe_buffer, 0, &attributes);
     if (pipe == INVALID_HANDLE_VALUE) {

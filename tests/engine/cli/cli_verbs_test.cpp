@@ -72,11 +72,19 @@ TEST_F(CliVerbs, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
     }
 #endif
     ASSERT_FALSE(error) << error.message();
-    for (const auto& path : {std::string("src/config.ts"), changed.string()}) {
-        const auto result = run({"affected", path});
+    const auto expect_config_test = [&](const auto& path, const auto& cwd) {
+        const auto result = run({"affected", path}, {}, cwd);
         EXPECT_EQ(result.exit, Exit::ok) << result.err;
         EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
-    }
+    };
+    expect_config_test("src/config.ts", repo());
+    expect_config_test(changed.string(), repo());
+
+    const auto alias = scratch_.path() / "alias";
+    fs::create_directory_symlink(repo(), alias, error);
+    ASSERT_FALSE(error) << error.message();
+    expect_config_test("src/config.ts", alias);
+    expect_config_test((alias / "src/config.ts").string(), repo());
 }
 
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {

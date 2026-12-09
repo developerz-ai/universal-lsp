@@ -132,7 +132,7 @@ struct FileRecord {
     std::vector<ImportResolution> imports;
     /// Bound name (written or implicit) -> import rows.
     Index imports_by_name;
-    // C# using aliases are scoped by their enclosing namespace declaration.
+    // C# and PHP aliases are scoped by their namespace declaration.
     std::vector<std::uint32_t> import_scopes;
     std::vector<std::uint32_t> wildcard_imports;
     std::vector<std::string> import_stems;

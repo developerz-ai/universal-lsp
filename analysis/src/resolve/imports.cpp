@@ -245,8 +245,8 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
     }
 }
 
-void index_csharp_import_scopes(FileRecord& record) {
-    if (record.language != "csharp") {
+void index_namespace_import_scopes(FileRecord& record) {
+    if (record.language != "csharp" && record.language != "php") {
         return;
     }
     const auto& facts = record.facts();
@@ -280,7 +280,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         for (auto row = enclosing; row != extract::kNone; row = defs.parent[row]) {
             if (defs.kind[row] == extract::DefKind::module) {
                 scope = row;
-                if (std::ranges::any_of(rows, in_scope)) {
+                if (self_.language == "php" || std::ranges::any_of(rows, in_scope)) {
                     break;
                 }
                 scope = extract::kNone;

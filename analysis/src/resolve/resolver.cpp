@@ -190,7 +190,7 @@ void Resolver::index_imports(FileId file) {
     auto& rec = ws.records[file];
     const auto& facts = rec.facts();
     rec.wildcard_imports.clear();
-    index_csharp_import_scopes(rec);
+    index_namespace_import_scopes(rec);
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     for (std::uint32_t i = 0; i < rec.imports.size(); ++i) {
         const auto bound = bound_names(facts, i);

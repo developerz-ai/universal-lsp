@@ -57,7 +57,7 @@ std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& fil
 struct Workspace;
 struct FileRecord;
 
-void index_csharp_import_scopes(FileRecord& record);
+void index_namespace_import_scopes(FileRecord& record);
 
 namespace detail {
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,

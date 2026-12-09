@@ -43,6 +43,33 @@ TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, PhpClassAliasesBelongToTheirNamespaceSection) {
+    for (const auto* imports : {
+             "<?php namespace A { use Lib\\First as T; new T(); }"
+             "namespace B { use Lib\\Second as T; new T(); }",
+             "<?php namespace A; use Lib\\First as T; new T();"
+             "namespace B; use Lib\\Second as T; new T();",
+             "<?php namespace A { use Lib\\First as T; function first() { new T(); } }"
+             "namespace A { use Lib\\Second as T; function second() { new T(); } }",
+         }) {
+        CodeGraph g;
+        test::load(g, {{"composer.json", R"({"autoload":{"psr-4":{"Lib\\":"src/"}}})"},
+                       {"src/First.php", "<?php namespace Lib; class First {}"},
+                       {"src/Second.php", "<?php namespace Lib; class Second {}"},
+                       {"use.php", imports}});
+        const bool nested = std::string_view(imports).find("function") != std::string_view::npos;
+        const auto first = nested ? "A::first" : "A";
+        const auto second = nested ? "A::second" : "B";
+        const auto edges = test::reference_edges(g);
+        EXPECT_TRUE(has_edge(g, std::string("use.php:") + first +
+                                    " -instantiates[resolved]-> src/First.php:Lib::First"))
+            << edges;
+        EXPECT_TRUE(has_edge(g, std::string("use.php:") + second +
+                                    " -instantiates[resolved]-> src/Second.php:Lib::Second"))
+            << edges;
+    }
+}
+
 TEST(Resolve, PhpUseNoRuleMapsIsExternal) {
     CodeGraph g;
     test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "src/"}}})"},

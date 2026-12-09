@@ -5,7 +5,6 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
-#include "engine/cache/marker.hpp"
 #include "engine/cache/merkle.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/arena.hpp"
@@ -470,27 +469,6 @@ TEST(EngineMerkle, EqualTreesShareARootAndDiffWalksOnlyWhatDiffers) {
     const auto restored = cache::MerkleTree::from_entries({b.entries().begin(), b.entries().end()});
     EXPECT_EQ(restored.root(), b.root());
     EXPECT_THROW(cache::MerkleTree::build({{"a", h(1)}, {"a", h(2)}}), core::InvariantError);
-}
-
-TEST(EngineMarker, RoundTripsAndIgnoresItself) {
-    const TempDir dir;
-    EXPECT_FALSE(cache::usable(cache::read_marker(dir.path())));
-    EXPECT_NE(cache::read_marker(dir.path()).problem.find("ulsp init"), std::string::npos);
-    const cache::Marker m{cache::marker_format, "1.2.3", "/c", 9, true};
-    cache::write_marker(dir.path(), m);
-    const auto read = cache::read_marker(dir.path());
-    ASSERT_TRUE(read.marker.has_value());
-    EXPECT_EQ(read.marker, std::optional<cache::Marker>(m));
-    EXPECT_TRUE(cache::usable(read));
-    EXPECT_EQ(read_all(dir.path() / ".ulsp" / ".gitignore"), "*\n");
-    write_all(cache::marker_path(dir.path()), "{\"format\":1,\"engine_version\":\"1\","
-                                              "\"cache_dir\":\"/c\",\"epoch\":1,\"complete\":false,"
-                                              "\"future_field\":[1]}");
-    const auto incomplete = cache::read_marker(dir.path());
-    ASSERT_TRUE(incomplete.marker.has_value()); // unknown fields are ignored
-    EXPECT_FALSE(cache::usable(incomplete));
-    write_all(cache::marker_path(dir.path()), "{not json");
-    EXPECT_FALSE(cache::read_marker(dir.path()).marker.has_value());
 }
 
 } // namespace

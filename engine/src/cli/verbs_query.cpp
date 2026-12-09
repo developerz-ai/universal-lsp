@@ -57,7 +57,9 @@ indexer::Row one_symbol(const IndexSnapshot& snap, const std::string& spec) {
 
 std::string read_input(const Session& s, const std::string& path) {
     if (path == "-") {
-        return {std::istreambuf_iterator<char>(s.env().in), std::istreambuf_iterator<char>()};
+        std::ostringstream text;
+        text << s.env().in.rdbuf();
+        return text.str();
     }
     fs::path file = path;
     if (file.is_relative()) {

@@ -78,7 +78,9 @@ checkpoint cadence on every PR.
 ## The corpus
 
 Fetched rows are pinned by commit **and** tarball sha256: a re-generated archive or
-a moved tag fails `fetch` loudly. Bump a pin with `bin/qa corpus fetch --pin <name>`
+a moved tag fails `fetch` loudly. Concurrent fetches can share the corpus cache.
+Each checks its archive in a private staging directory and publishes a complete
+checkout once. Bump a pin with `bin/qa corpus fetch --pin <name>`
 and review the manifest diff, as for a vendored dependency. Local rows are sibling
 checkouts of the main checkout (resolved from a worktree too); `self` is this tree.
 Rows flagged `nightly` are what the nightly workflow smokes —

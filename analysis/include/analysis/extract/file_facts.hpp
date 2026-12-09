@@ -61,6 +61,9 @@ enum class TypeVia : std::uint8_t {
     /// The text names a callee this file does not define: the type is what
     /// that function returns (its `Defs::type`, wherever it resolves).
     call_result,
+    /// The text is a path through types from other files (types::FileTypes::
+    /// foreign_path): `Repo find()` is what `find` of `Repo` returns.
+    member_path,
 };
 
 struct Defs {

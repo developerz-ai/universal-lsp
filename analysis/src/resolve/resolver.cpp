@@ -3,6 +3,7 @@
 #include "analysis/parse/language_registry.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "records.hpp"
 #include "synthesize.hpp"
 
 #include <algorithm>
@@ -14,81 +15,6 @@ namespace {
 using extract::kNone;
 using graph::EdgeKind;
 using graph::Provenance;
-
-const extract::ExtractionRules& rules_of(std::string_view lang) {
-    static const extract::ExtractionRules none;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
-    return language == nullptr ? none : language->rules();
-}
-
-// What a file's definitions look like to every other file's resolution:
-// their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool>;
-
-std::vector<Entry> entries(const FileRecord& r) {
-    std::vector<Entry> out;
-    out.reserve(r.def_name.size());
-    for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        // Linkage too: hiding a definition changes what other files may land on.
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.surface().defs.kind[d], r.def_type[d],
-                         !r.header && r.surface().defs.visibility[d] == extract::Visibility::file);
-    }
-    std::ranges::sort(out);
-    return out;
-}
-
-FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
-                        std::string_view path) {
-    FileRecord r;
-    r.live = true;
-    r.language = facts->surface().language;
-    r.family = ws.strings.intern(family(r.language));
-    const auto& rules = rules_of(r.language);
-    r.sep = rules.qualifier;
-    r.implicit_self = rules.receivers.implicit_self;
-    r.directory_package = rules.receivers.directory_package;
-    r.members_only = rules.receivers.members_only;
-    r.header = paths::c_header(path);
-    r.source = std::move(facts);
-    const auto& defs = r.surface().defs;
-    std::vector<std::pair<Sid, std::uint32_t>> by_name;
-    std::vector<std::pair<Sid, std::uint32_t>> exports;
-    r.def_name.reserve(defs.size());
-    r.def_qname.reserve(defs.size());
-    r.def_type.reserve(defs.size());
-    by_name.reserve(defs.size());
-    for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
-        r.def_name.push_back(name);
-        r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
-        r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
-        by_name.emplace_back(name, d);
-        if (defs.parent[d] == kNone) {
-            exports.emplace_back(name, d);
-        }
-    }
-    r.by_name = Index(std::move(by_name));
-    r.exports = Index(std::move(exports));
-    r.reexports =
-        std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });
-    const auto& b = r.surface().bindings;
-    std::vector<std::pair<Sid, std::uint32_t>> bindings;
-    bindings.reserve(b.size());
-    for (std::uint32_t i = 0; i < b.size(); ++i) {
-        bindings.emplace_back(ws.strings.intern(r.surface().str(b.name[i])), i);
-    }
-    r.bindings = Index(std::move(bindings));
-    return r;
-}
-
-std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i) {
-    const auto& im = facts.imports;
-    std::vector<std::string_view> bound;
-    for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-        bound.push_back(facts.str(im.bound_names[im.first_bound[i] + k]));
-    }
-    return bound;
-}
 
 core::InvariantError not_live(const char* seam, FileId file) {
     return {seam, "file id " + std::to_string(file) + " is not a live file",
@@ -129,11 +55,15 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     }
     std::vector<Entry> before;
     std::vector<std::string> reexports_before;
+    std::vector<std::pair<std::string, std::string>> imports_before;
+    std::vector<BaseEntry> bases_before;
     std::shared_ptr<const FactsSource> facts_before;
     std::string language_before;
     if (ws.records[id].live) {
         before = entries(ws.records[id]);
         reexports_before = reexports_of(ws.records[id].surface());
+        imports_before = import_bindings(ws.records[id].surface());
+        bases_before = inheritance(ws.records[id].surface());
         facts_before = ws.records[id].source;
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
@@ -150,6 +80,30 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     FlatSet<FileId> dirty;
     for (const auto& e : changed) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
+    }
+    // A name it imports now comes from elsewhere: a lookup made through this
+    // file's scope (a Tier 3 member path, a callee's declared type) named
+    // it, so whoever consulted that name resolves again.
+    std::vector<std::pair<std::string, std::string>> moved;
+    std::ranges::set_symmetric_difference(imports_before, import_bindings(ws.records[id].surface()),
+                                          std::back_inserter(moved));
+    // A class whose bases changed answers member lookups differently:
+    // whoever consulted it (or a base it gained or lost) resolves again.
+    std::vector<BaseEntry> changed_bases;
+    std::ranges::set_symmetric_difference(bases_before, inheritance(ws.records[id].surface()),
+                                          std::back_inserter(changed_bases));
+    const auto dirty_readers = [&](std::string_view name) {
+        if (const auto sid = ws.strings.find(name)) {
+            ws.reverse.dependents_of_name(*sid, dirty);
+        }
+    };
+    for (const auto& [name, other] : moved) {
+        dirty_readers(name);
+        dirty_readers(other);
+    }
+    for (const auto& base : changed_bases) {
+        dirty_readers(std::get<0>(base));
+        dirty_readers(std::get<1>(base));
     }
     if (reexports_of(ws.records[id].surface()) != reexports_before) {
         // Its export surface moved: whoever looked up a name it re-exports,
@@ -316,15 +270,24 @@ void Resolver::resolve(const EdgeSink& sink) {
     dirty_.erase(dup.begin(), dup.end());
     const auto files = std::move(dirty_);
     dirty_.clear();
-    for (const auto f : files) {
-        if (live(f)) {
-            resolve_file(f);
-            sink(f, ws_->records[f].edges);
+    // Every file's imports first: a reference can be resolved through another
+    // file's scope (a type a callee there declares, Tier 3 member paths), and
+    // that lookup must not depend on which file happened to come first.
+    std::vector<std::vector<std::string>> stems(files.size());
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (live(files[i])) {
+            stems[i] = resolve_imports(files[i]);
+        }
+    }
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (live(files[i])) {
+            resolve_file(files[i], std::move(stems[i]));
+            sink(files[i], ws_->records[files[i]].edges);
         }
     }
 }
 
-void Resolver::resolve_file(FileId file) {
+std::vector<std::string> Resolver::resolve_imports(FileId file) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
     // References included: decoded for this call alone when the source keeps
@@ -332,9 +295,6 @@ void Resolver::resolve_file(FileId file) {
     const auto full = rec.source->full();
     const auto& facts = *full;
     const auto path = ws.files.path(file);
-    ++files_resolved_;
-
-    // ---- imports
     rec.imports.clear();
     std::vector<std::string> stems;
     const auto& im = facts.imports;
@@ -362,6 +322,15 @@ void Resolver::resolve_file(FileId file) {
         stems.emplace_back(paths::stem(*subject)); // the subject may appear later
     }
     index_imports(file);
+    return stems;
+}
+
+void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
+    auto& ws = *ws_;
+    auto& rec = ws.records[file];
+    const auto full = rec.source->full();
+    const auto& facts = *full;
+    ++files_resolved_;
 
     // ---- edges: structure, imports, references, synthesized
     std::vector<ResolvedEdge> edges;

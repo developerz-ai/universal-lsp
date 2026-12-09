@@ -3,7 +3,6 @@
 #include "analysis/grammars.hpp"
 #include "analysis/support/strings.hpp"
 #include "engine/plugin/registry.hpp"
-#include "rules_builtin.hpp"
 
 #include <algorithm>
 
@@ -23,14 +22,19 @@ Enum parse(const std::array<std::string_view, N>& names, const std::string& text
     return static_cast<Enum>(it - names.begin());
 }
 
-// One row per node type; only `operator` rows may share one (each gives its
-// operators' type).
+// One row per node type; `operator` rows may share one (each gives its
+// operators' type), `literal` rows too (each gives its prefixes' type), and
+// one `annotation` row may sit beside another (what the node means inside a
+// type annotation).
 void check(const TypeRules& rules, std::string_view origin) {
     for (std::size_t i = 0; i < rules.nodes.size(); ++i) {
         for (std::size_t k = 0; k < i; ++k) {
             const auto& a = rules.nodes[i];
             const auto& b = rules.nodes[k];
-            if (a.node == b.node && (a.role != Role::operator_ || b.role != Role::operator_)) {
+            const bool operators = (a.role == Role::operator_ && b.role == Role::operator_) ||
+                                   (a.role == Role::literal && b.role == Role::literal);
+            const bool annotation = (a.role == Role::annotation) != (b.role == Role::annotation);
+            if (a.node == b.node && !operators && !annotation) {
                 throw core::ConfigError("types::builtin_type_rules",
                                         std::string(origin) + " names node type \"" + a.node +
                                             "\" twice",
@@ -42,11 +46,6 @@ void check(const TypeRules& rules, std::string_view origin) {
 
 StringMap<TypeRules> load_all() {
     StringMap<TypeRules> out;
-    auto ts = typescript_rules();
-    check(ts, "the built-in TypeScript type rules");
-    out.emplace("tsx", ts);
-    out.emplace("typescript", std::move(ts));
-
     plugin::LoadOptions options;
     for (const auto& grammar : grammars()) {
         options.official_grammars.emplace_back(grammar.id);
@@ -73,6 +72,12 @@ TypeRules from_plugin(const plugin::TypeRuleTables& tables) {
     out.opaque = tables.opaque;
     out.array_type = tables.array_type;
     out.promise_type = tables.promise_type;
+    out.primitives = tables.primitives;
+    out.optional_type = tables.optional_type;
+    out.union_type = tables.union_type;
+    out.closed_classes = tables.closed_classes;
+    out.object_members = tables.object_members;
+    out.strict_arity = tables.strict_arity;
     for (const auto& m : tables.metatables) {
         out.metatables.push_back({.call = m.call, .argument = m.argument});
     }
@@ -143,7 +148,8 @@ std::string fingerprint(const TypeRules& rules) {
         add(m.call);
         add(std::to_string(m.argument));
     }
-    for (const auto* list : {&rules.nullish, &rules.opaque}) {
+    for (const auto* list :
+         {&rules.nullish, &rules.opaque, &rules.primitives, &rules.object_members}) {
         for (const auto& s : *list) {
             add(s);
         }
@@ -151,6 +157,10 @@ std::string fingerprint(const TypeRules& rules) {
     }
     add(rules.array_type);
     add(rules.promise_type);
+    add(rules.optional_type);
+    add(rules.union_type);
+    add(rules.closed_classes ? "closed" : "open");
+    add(rules.strict_arity ? "strict" : "loose");
     return out;
 }
 

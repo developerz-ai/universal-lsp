@@ -19,6 +19,10 @@
 //   union     an annotation `A | B`, arguments in a canonical order.
 //   external  "whatever the callee `name` returns": a function the file does
 //             not define. The resolver looks the callee up across files.
+//   foreign   "the member `name` of the argument", a type from another file
+//             (a nominal this file does not declare, an external, a foreign):
+//             `name` is `m` for the member's value, `m()` for what calling
+//             it returns. The resolver follows the path across files.
 #ifndef ULSP_ANALYSIS_TYPES_TERM_HPP
 #define ULSP_ANALYSIS_TYPES_TERM_HPP
 
@@ -51,12 +55,13 @@ enum class TermKind : std::uint8_t {
     table,
     union_,
     external,
+    foreign,
 };
 
 struct Term {
     TermKind kind = TermKind::unknown;
-    /// prim / nominal / statics / external: the name; var: the VarId;
-    /// table: the table id.
+    /// prim / nominal / statics / external: the name; foreign: the member;
+    /// var: the VarId; table: the table id; function: the method scheme or zero.
     std::uint32_t name = 0;
     /// Arguments (and, for a record, labels) at [first, first + count).
     std::uint32_t first = 0;
@@ -89,18 +94,26 @@ public:
 
     std::string_view name(Sym sym) const { return names_.str(sym); }
 
+    Sym scoped_name(std::string_view spelling, std::uint32_t declaration);
+    std::string_view display_name(Sym sym) const;
+
+    bool is_scoped(Sym sym) const { return scoped_names_.contains(sym); }
+
     TermId unknown() const noexcept { return 0; }
 
     TermId prim(std::string_view name);
     TermId nominal(Sym name, std::span<const TermId> args = {});
     TermId statics(Sym name);
-    TermId function(std::span<const TermId> params, TermId result);
+    // A nonzero scheme identifies a method's own type parameters.
+    TermId function(std::span<const TermId> params, TermId result, std::uint32_t scheme = 0);
     /// Labels need not be sorted; a duplicate label keeps the last type.
     TermId record(std::span<const Sym> labels, std::span<const TermId> types);
     TermId table(std::uint32_t id);
     /// Flattened, deduplicated, canonically ordered; one member is itself.
     TermId union_of(std::span<const TermId> members);
     TermId external(Sym callee);
+    /// `member` of `receiver`: `m`, or `m()` for a call's result.
+    TermId foreign(Sym member, TermId receiver);
     TermId fresh_var(std::uint32_t level);
 
     const Term& term(TermId id) const { return terms_[id]; }
@@ -136,6 +149,7 @@ private:
     // monotonic arena, never a per-term free (plan 101 slice 20).
     std::pmr::monotonic_buffer_resource arena_;
     StringPool names_;
+    FlatMap<Sym, Sym> scoped_names_;
     std::pmr::vector<Term> terms_{&arena_};
     std::pmr::vector<TermId> args_{&arena_};
     std::pmr::vector<Sym> labels_{&arena_};

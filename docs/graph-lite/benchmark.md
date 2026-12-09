@@ -26,17 +26,17 @@ wall-clock rows are the minimum over five alternations and only the old/new
 ratio means anything; the instruction counts (callgrind, deterministic) are the
 stable evidence.
 
-| row (1M nodes / 5M edges)    | 0.2.0 min ms | now min ms | change   |
-| ---------------------------- | -----------: | ---------: | -------- |
-| `batch_apply_bulk`           |        814.6 |      699.2 | −14%     |
-| `bfs_traversal`              |        625.0 |      364.6 | −42%     |
-| `bfs_traversal_compacted`    |        686.5 |      321.2 | −53%     |
-| `reach_direction_optimizing` |        605.5 |      290.1 | −52%     |
-| `pagerank_20_iterations`     |        762.4 |      606.8 | −20%     |
-| `pagerank_20_compacted`      |        608.8 |      689.3 | noise¹   |
+| row (1M nodes / 5M edges)    |  0.2.0 min ms |    now min ms | change      |
+| ---------------------------- | ------------: | ------------: | ----------- |
+| `batch_apply_bulk`           |         814.6 |         699.2 | −14%        |
+| `bfs_traversal`              |         625.0 |         364.6 | −42%        |
+| `bfs_traversal_compacted`    |         686.5 |         321.2 | −53%        |
+| `reach_direction_optimizing` |         605.5 |         290.1 | −52%        |
+| `pagerank_20_iterations`     |         762.4 |         606.8 | −20%        |
+| `pagerank_20_compacted`      |         608.8 |         689.3 | noise¹      |
 | `scc` / `wcc`                | 703.7 / 390.1 | 531.6 / 282.7 | −24% / −28% |
-| `label_propagation_10`       |       1335.5 |      991.0 | −26%     |
-| warm load (232 MB file)      |        448.3 |      275.0 | −39%     |
+| `label_propagation_10`       |        1335.5 |         991.0 | −26%        |
+| warm load (232 MB file)      |         448.3 |         275.0 | −39%        |
 
 ¹ Within this box's spread: an earlier alternation measured 483.0 against 516.5,
 and callgrind counts the compacted call's instructions down, not up.

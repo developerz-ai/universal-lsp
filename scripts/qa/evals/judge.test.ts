@@ -467,6 +467,10 @@ describe('judgeMain against the checked-in suites', () => {
       );
       expect(existsSync(join(input, 'judged.json'))).toBe(false);
       const judged = JSON.parse(readFileSync(join(out, 'judged.json'), 'utf8'));
+      expect(judged.fullSuiteComplete).toBe(false);
+      expect(judged.selectedSummary).toContainEqual(
+        expect.objectContaining({ arm: 'ulsp', complete: true }),
+      );
       expect(judged.scores[0].score).toBe(3);
       expect(judged.coverage).toContainEqual({
         suite,

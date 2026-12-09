@@ -10,6 +10,7 @@ import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import { answerLocations } from './lsp/ask.ts';
 import {
+  assertDocumentCoverage,
   decodeScip,
   lspEncoding,
   prepareScipRepository,
@@ -36,7 +37,14 @@ it('initializes and commits a SCIP scratch repo with local Git settings isolated
     const repo = join(root, 'repo');
     mkdirSync(repo);
     const config = join(root, 'gitconfig');
-    await Bun.write(config, '[commit]\n  gpgSign = true\n[gpg]\n  program = missing-gpg\n');
+    const globalIgnore = join(root, 'ignore');
+    await Bun.write(globalIgnore, '*\n');
+    await Bun.write(
+      config,
+      `[commit]\n  gpgSign = true\n[gpg]\n  program = missing-gpg\n[core]\n  excludesFile = ${globalIgnore}\n`,
+    );
+    await Bun.write(join(repo, '.gitignore'), 'ignored.py\n');
+    await Bun.write(join(repo, 'ignored.py'), 'ignored');
     await Bun.write(join(repo, 'target.py'), 'def f(): pass\n');
     const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, GIT_DIR: 'absent.git' };
     await Bun.write(join(root, '.gitconfig'), await Bun.file(config).text());
@@ -46,6 +54,9 @@ it('initializes and commits a SCIP scratch repo with local Git settings isolated
       (await run(['git', 'show', 'HEAD:target.py'], repo, { ...env, ...scipGitOverrides(env) }))
         .stdout,
     ).toBe('def f(): pass\n');
+    expect(
+      (await run(['git', 'ls-files'], repo, { ...env, ...scipGitOverrides(env) })).stdout,
+    ).not.toContain('ignored.py');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -166,6 +177,16 @@ describe('lspEncoding', () => {
 });
 
 describe('rebase', () => {
+  it('requires corpus-relative document names with or without project metadata', () => {
+    const documents = [
+      { ...(sample.documents[0] as ScipDocument), path: join(tmpdir(), 'absolute.py') },
+    ];
+    expect(() => rebase({ documents }, tmpdir())).toThrow(/Invalid SCIP document path/);
+    expect(() =>
+      rebase({ documents, projectRoot: pathToFileURL(tmpdir()).href }, tmpdir()),
+    ).toThrow(/Invalid SCIP document path/);
+  });
+
   it('prefixes paths with the project root below the tree, and refuses one outside it', () => {
     const root = mkdtempSync(join(tmpdir(), 'scip-rebase-'));
     try {
@@ -183,6 +204,25 @@ describe('rebase', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+});
+
+it('requires one indexed document for every pinned source before scoring', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-coverage-'));
+  try {
+    mkdirSync(join(root, 'pkg'));
+    await Bun.write(join(root, 'pkg/a.py'), 'def a(): pass\n');
+    await Bun.write(join(root, 'pkg/b.py'), 'def b(): pass\n');
+    const files = ['pkg/a.py', 'pkg/b.py', 'other.py'];
+    const validate = (documents: ScipDocument[]) =>
+      assertDocumentCoverage({ documents }, root, files, ['--target-only', 'pkg'], ['python']);
+    expect(() => validate(sample.documents.slice(0, 1))).toThrow(/omitted 1.*pkg\/b.py/);
+    expect(() => validate(sample.documents)).not.toThrow();
+    expect(() => validate([...sample.documents, sample.documents[0] as ScipDocument])).toThrow(
+      /duplicate/,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 describe('groundTruth', () => {

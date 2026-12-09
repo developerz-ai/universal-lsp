@@ -6,6 +6,7 @@
  * to a commit and records commit + sha256 instead — review that diff like a vendor bump.
  * Local rows are never fetched and never written to: QA copies them on read.
  */
+import { Database } from 'bun:sqlite';
 import {
   existsSync,
   mkdirSync,
@@ -15,7 +16,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { fail, ok, step, warn } from '../lib/log.ts';
@@ -89,6 +90,28 @@ async function downloadArchive(url: string, archive: string): Promise<void> {
   await must(['curl', '-fsSL', '--retry', '3', '-o', archive, url]);
 }
 
+function publishCorpus(partial: string, dest: string, staging: string): void {
+  const locks = join(dirname(dest), '.publish');
+  mkdirSync(locks, { recursive: true });
+  // SQLite releases its per-pin filesystem lock even if a worker exits. Hold
+  // it only across the final recheck and renames, after archive verification.
+  using lock = new Database(join(locks, `${basename(dest)}.sqlite`));
+  lock.run('PRAGMA busy_timeout = 5000');
+  lock
+    .transaction(() => {
+      if (existsSync(join(dest, '.complete'))) return;
+      const displaced = join(staging, 'incomplete');
+      if (existsSync(dest)) renameSync(dest, displaced);
+      try {
+        renameSync(partial, dest);
+      } catch (error) {
+        if (existsSync(displaced) && !existsSync(dest)) renameSync(displaced, dest);
+        throw error;
+      }
+    })
+    .immediate();
+}
+
 export async function fetchOne(
   r: CorpusRepo,
   corpus: string,
@@ -134,12 +157,7 @@ export async function fetchOne(
       mkdirSync(partial);
       await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
       writeFileSync(join(partial, '.complete'), `${r.commit}\n`);
-      try {
-        renameSync(partial, dest);
-      } catch (e) {
-        // An agent that published the same pin first owns the shared result.
-        if (!existsSync(join(dest, '.complete'))) throw e;
-      }
+      publishCorpus(partial, dest, staging);
     }
   } finally {
     rmSync(staging, { recursive: true, force: true });

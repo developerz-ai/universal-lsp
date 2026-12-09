@@ -1,9 +1,17 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
-import { checkTriage, coverage, globMatch, TRIAGE_DIR, unpaired } from './triage.ts';
+import { Scratch } from './lib/paths.ts';
+import {
+  checkTriage,
+  coverage,
+  globMatch,
+  isTriageTestFile,
+  TRIAGE_DIR,
+  unpaired,
+} from './triage.ts';
 
 const record = {
   kind: 'callers',
@@ -79,7 +87,7 @@ describe('differential triage records', () => {
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) {
       const problems = checkTriage(JSON.parse(readFileSync(join(dir, f), 'utf8')), (p) =>
-        existsSync(join(REPO_ROOT, p)),
+        isTriageTestFile(REPO_ROOT, p),
       );
       expect({ file: f, problems }).toEqual({ file: f, problems: [] });
     }
@@ -89,6 +97,7 @@ describe('differential triage records', () => {
 describe('triage coverage of the raw differential', () => {
   const raw = {
     ...identity,
+    problems: [],
     triage: [
       {
         kind: 'callers',
@@ -131,9 +140,37 @@ describe('triage coverage of the raw differential', () => {
     }
   });
 
+  it('does not reuse a verdict for a changed source snapshot at the same commit', () => {
+    const source = { ...raw, sourceSha256: 'a'.repeat(64) };
+    expect(coverage(source, { ...file([]), sourceSha256: 'b'.repeat(64) })).toEqual([
+      'comparison identity mismatch: sourceSha256',
+    ]);
+  });
+
+  it('rejects failed or malformed comparisons before coverage', () => {
+    expect(coverage({ ...raw, problems: ['query failed'] }, file([]))[0]).toMatch(/problems/);
+    expect(
+      coverage(
+        { ...raw, triage: [{ kind: 'callers', symbol: 'S', oursOnly: '', theirsOnly: [] }] },
+        file([]),
+      )[0],
+    ).toMatch(/invalid comparison/);
+  });
+
+  it('requires a regular test file inside the checkout', () => {
+    using scratch = new Scratch('triage-fix');
+    const root = join(scratch.dir, 'repo');
+    mkdirSync(join(root, 'directory_test.cpp'), { recursive: true });
+    writeFileSync(join(root, 'real_test.cpp'), '');
+    writeFileSync(join(scratch.dir, 'other_test.cpp'), '');
+    expect(isTriageTestFile(root, 'real_test.cpp')).toBe(true);
+    expect(isTriageTestFile(root, 'directory_test.cpp')).toBe(false);
+    expect(isTriageTestFile(root, '../other_test.cpp')).toBe(false);
+  });
+
   it('accepts empty verdicts exactly when the report has no differences', () => {
     expect(checkTriage(file([]), exists)).toEqual([]);
-    expect(coverage({ ...identity, triage: [] }, file([]))).toEqual([]);
+    expect(coverage({ ...identity, problems: [], triage: [] }, file([]))).toEqual([]);
     expect(coverage(raw, file([]))).toHaveLength(3);
   });
 

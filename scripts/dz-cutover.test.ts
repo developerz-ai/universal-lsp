@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import { existsSync } from 'node:fs';
 
+import { inventoryProblems } from './dz-cutover-inventory.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './lib/dz-cutover.ts';
 import { REPO_ROOT } from './lib/git.ts';
 
@@ -19,18 +20,21 @@ import { REPO_ROOT } from './lib/git.ts';
 const rows = cutoverRows(await Bun.file(`${REPO_ROOT}/${CUTOVER_DOC}`).text());
 const refs = [...rows.entries()].flatMap(([item, text]) => referencesIn(item, text));
 
-/**
- * `src` with its comments removed, so a commented-out declaration proves
- * nothing: bracket comments (`#[[ ... ]]`, `#[=[ ... ]=]`, multi-line) then `#`
- * to end of line in CMake, `//` and `/* *\/` in C++ and TS.
- * Approximate (a `#` or `//` inside a string is cut too): that can only hide a
- * live declaration, which fails the check loudly, never invent one.
- */
-function live(path: string, src: string): string {
-  if (path.endsWith('CMakeLists.txt'))
-    return src.replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, '').replace(/#.*$/gm, '');
-  const uncommented = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
-  return path.endsWith('.cpp') ? withoutInactiveArms(uncommented) : uncommented;
+const blank = (token: string) => token.replace(/[^\r\n]/g, ' ');
+
+/** Mask comments and literals without moving the source offsets. */
+function tokens(path: string, src: string, includeCommentsOnly = false): string {
+  const pattern = path.endsWith('CMakeLists.txt')
+    ? /(#?\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|#[^\n]*)/g
+    : /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|R"([^\s()\\]{0,16})\([\s\S]*?\)\2"|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`)/g;
+  return src.replace(pattern, (token) =>
+    !includeCommentsOnly ||
+    token.startsWith('//') ||
+    token.startsWith('/*') ||
+    token.startsWith('#')
+      ? blank(token)
+      : token,
+  );
 }
 
 /**
@@ -81,7 +85,8 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
  * Only live code counts.
  */
 function refProblem(path: string, name: string, src: string): string | null {
-  const code = live(path, src);
+  const masked = tokens(path, src);
+  const code = path.endsWith('.cpp') ? withoutInactiveArms(masked) : masked;
   if (path.endsWith('.cpp')) {
     const [suite, test, extra] = name.split('.');
     if (!suite || !test || extra !== undefined) return 'expected exactly Suite.Name';
@@ -98,15 +103,43 @@ function refProblem(path: string, name: string, src: string): string | null {
   }
   if (!path.endsWith('.ts')) return 'unsupported named test reference';
   const title = escapeRegExp(name.replaceAll('~', ' '));
-  return new RegExp(`\\b(?:it|test)\\(\\s*(['"\`])${title}\\1`).test(code)
-    ? null
-    : 'no it()/test() with that title';
+  const argumentsText = tokens(path, src, true);
+  const firstArg = new RegExp(`^\\s*(['"\`])${title}\\1`);
+  const registered = [...code.matchAll(/\b(?:it|test)\s*\(/g)].some((call) =>
+    firstArg.test(argumentsText.slice(call.index + call[0].length)),
+  );
+  return registered ? null : 'no it()/test() with that title';
 }
 
 describe('reference checks', () => {
+  it('does not count registration text inside ordinary strings', () => {
+    expect(
+      refProblem('a.cpp', 'S.T', 'const auto fixture = R"abc(TEST(S, T) {})abc";'),
+    ).not.toBeNull();
+    expect(
+      refProblem('a.ts', 'mapped~test', 'const fixture = "it(\'mapped test\')";'),
+    ).not.toBeNull();
+    expect(
+      refProblem('CMakeLists.txt', 'mapped', 'set(fixture [[add_test(NAME mapped COMMAND true)]])'),
+    ).not.toBeNull();
+  });
+
   it('drops arms with parenthesized literal conditions', () => {
     expect(refProblem('a.cpp', 'S.T', '#if (( 0 ))\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '#if (1)\n#else\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
+  });
+
+  it('requires a CMake mapping in the configured CTest inventory', () => {
+    const doc = '## Contract\n| 1 | `tests/CMakeLists.txt::mapped.test` |';
+    const backtraceGraph = { files: ['tests/CMakeLists.txt'], nodes: [{ file: 0 }] };
+    expect(inventoryProblems(doc, { backtraceGraph, tests: [] }, '/repo')).toHaveLength(1);
+    expect(
+      inventoryProblems(
+        doc,
+        { backtraceGraph, tests: [{ name: 'mapped.test', backtrace: 0 }] },
+        '/repo',
+      ),
+    ).toEqual([]);
   });
 
   it('a CTest reference must be registered by add_test(NAME ...) in that file', () => {

@@ -20,7 +20,8 @@
  * rest by wire type.
  */
 import { realpathSync } from 'node:fs';
-import { join, posix, relative, sep } from 'node:path';
+import { devNull } from 'node:os';
+import { isAbsolute, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { run } from '../lib/cmd.ts';
@@ -32,7 +33,7 @@ import { REPO_ROOT, reportDir, Scratch, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
-import { snapshotTree } from './lib/workspace.ts';
+import { languageOf, snapshotTree } from './lib/workspace.ts';
 import { ask } from './lsp/ask.ts';
 import {
   BASELINE,
@@ -212,18 +213,66 @@ export function decodeScip(buf: Uint8Array): ScipIndex {
  * Paths relative to `root` instead of the index's project root (an indexer run on
  * a subdirectory, e.g. scip-python's `--target-only`, writes paths below it).
  */
+function inside(root: string, path: string): string {
+  const rel = relative(root, path);
+  if (rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel))
+    throw new QaError(`SCIP path ${path} is outside ${root}`);
+  return rel;
+}
+
+function repoPath(path: string): boolean {
+  return (
+    !/[\\:\0]/.test(path) && path.split('/').every((part) => part && part !== '.' && part !== '..')
+  );
+}
+
 export function rebase(idx: ScipIndex, root: string): ScipIndex {
-  if (!idx.projectRoot) return idx;
-  const prefix = relative(realpathSync(root), realpathSync(fileURLToPath(idx.projectRoot)));
-  if (prefix.startsWith('..'))
-    throw new QaError(`SCIP project root ${idx.projectRoot} is outside ${root}`);
+  const prefix = idx.projectRoot
+    ? inside(realpathSync(root), realpathSync(fileURLToPath(idx.projectRoot)))
+        .split(sep)
+        .join('/')
+    : '';
+  for (const doc of idx.documents) {
+    if (!repoPath(doc.path))
+      throw new QaError(`Invalid SCIP document path ${JSON.stringify(doc.path)}`);
+  }
+  if (!prefix) return idx;
   return {
     ...idx,
-    documents: idx.documents.map((d) => ({
-      ...d,
-      path: prefix ? posix.join(prefix.split(sep).join('/'), d.path) : d.path,
-    })),
+    documents: idx.documents.map((d) => ({ ...d, path: posix.join(prefix, d.path) })),
   };
+}
+
+/** Every source in the pinned scope must be indexed exactly once before scoring. */
+export function assertDocumentCoverage(
+  idx: ScipIndex,
+  root: string,
+  files: readonly string[],
+  args: readonly string[],
+  languages: readonly string[],
+): void {
+  const scopeFlag = args.indexOf('--target-only');
+  const scope = scopeFlag === -1 ? '' : args[scopeFlag + 1];
+  if (scope === undefined || (scopeFlag !== -1 && !repoPath(scope)))
+    throw new QaError('Invalid --target-only path in the pinned SCIP indexer arguments');
+  const expected = new Set(
+    files.filter(
+      (path) =>
+        (!scope || path === scope || path.startsWith(`${scope}/`)) &&
+        (languages.includes(languageOf(path) ?? '') ||
+          (path.endsWith('.pyi') && languages.includes('python'))),
+    ),
+  );
+  if (expected.size === 0) throw new QaError('No source documents match the pinned SCIP scope');
+  const base = realpathSync(root);
+  for (const { path } of idx.documents) {
+    if (!expected.delete(path)) throw new QaError(`Unexpected or duplicate SCIP document ${path}`);
+    inside(base, realpathSync(join(base, path)));
+  }
+  if (expected.size)
+    throw new QaError(
+      `SCIP index omitted ${expected.size} expected source document(s): ${[...expected].slice(0, 5).join(', ')}`,
+    );
 }
 
 // ---------------------------------------------------------------- driver
@@ -232,11 +281,18 @@ const TIMEOUT_MS = 20 * 60_000;
 
 /** Git inherited from a hook can refer to the caller's checkout. */
 export function scipGitOverrides(env: Record<string, string | undefined>) {
-  return Object.fromEntries(
-    Object.keys(env)
-      .filter((key) => key.startsWith('GIT_'))
-      .map((key) => [key, undefined]),
-  );
+  return {
+    ...Object.fromEntries(
+      Object.keys(env)
+        .filter((key) => key.toUpperCase().startsWith('GIT_'))
+        .map((key) => [key, undefined]),
+    ),
+    GIT_CONFIG_GLOBAL: devNull,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'core.excludesFile',
+    GIT_CONFIG_VALUE_0: devNull,
+  };
 }
 
 export async function prepareScipRepository(root: string, env = process.env) {
@@ -303,6 +359,7 @@ export async function scipMain(argv: string[]): Promise<number> {
 
   step(`${name}: ${row.scip.indexer}`);
   const { index: idx, ms: indexMs } = await index(tree.root, scratch.dir, row.scip);
+  assertDocumentCoverage(idx, tree.root, tree.files, row.scip.args, row.languages);
   const truth = groundTruth(idx);
   const refs = sampleRefs(truth.references, n);
   step(`${name}: ${idx.documents.length} documents, asking ulsp about ${refs.length} references`);

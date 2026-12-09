@@ -67,6 +67,12 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'build',
   },
   {
+    id: 'cutover-inventory',
+    label: 'cutover CTest inventory (dev)',
+    argv: ['bun', 'run', 'scripts/dz-cutover-inventory.ts'],
+    scope: 'build',
+  },
+  {
     id: 'test',
     label: 'ctest (dev)',
     argv: ['ctest', '--preset', 'dev'],

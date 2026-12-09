@@ -8,6 +8,9 @@
  *
  * Pure: `scripts/qa/triage.test.ts` runs it over every checked-in file.
  */
+import { realpathSync, statSync } from 'node:fs';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
+
 export const TRIAGE_DIR = 'tests/qa/differential';
 
 /** Verdict files (`<repo>.json`) without their raw report (`<repo>.diff.json`), and the reverse. */
@@ -36,13 +39,28 @@ const TEST_PATH = /\.test\.ts$|_test\.(?:cpp|c)$/;
 const ISSUE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/;
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const digest = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+
+export function isTriageTestFile(root: string, path: string): boolean {
+  if (isAbsolute(path)) return false;
+  try {
+    const file = realpathSync(resolve(root, path));
+    const rel = relative(realpathSync(root), file);
+    return (
+      rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) && statSync(file).isFile()
+    );
+  } catch {
+    return false;
+  }
+}
 
 /** Problems in one triage file, each naming the record and the fix; [] when complete. */
 export function checkTriage(doc: unknown, exists: (repoPath: string) => boolean): string[] {
   const out: string[] = [];
   const d = (doc ?? {}) as Record<string, unknown>;
   for (const key of IDENTITY)
-    if (!text(d[key])) out.push(`header: "${key}" is missing — record what was compared`);
+    if (!text(d[key]) && !(key === 'commit' && d[key] === null && digest(d.sourceSha256)))
+      out.push(`header: "${key}" is missing — record what was compared`);
   if (!Array.isArray(d.records)) return [...out, '"records" must be an array'];
   const records = d.records as Array<Record<string, unknown>>;
   records.forEach((r, i) => {
@@ -104,8 +122,30 @@ export function coverage(raw: unknown, triage: unknown): string[] {
   const verdicts = (triage ?? {}) as Record<string, unknown>;
   const rows = report.triage as RawRow[];
   if (!Array.isArray(rows)) return ['raw report must provide a triage array'];
-  const mismatches = IDENTITY.filter((key) => !text(report[key]) || report[key] !== verdicts[key]);
+  const mismatches = IDENTITY.filter(
+    (key) =>
+      (!text(report[key]) &&
+        !(key === 'commit' && report[key] === null && digest(report.sourceSha256))) ||
+      report[key] !== verdicts[key],
+  );
+  if (
+    report.sourceSha256 !== undefined &&
+    (!digest(report.sourceSha256) || report.sourceSha256 !== verdicts.sourceSha256)
+  )
+    return ['comparison identity mismatch: sourceSha256'];
   if (mismatches.length) return mismatches.map((key) => `comparison identity mismatch: ${key}`);
+  if (!Array.isArray(report.problems) || report.problems.length !== 0)
+    return ['raw report must have an empty problems list before verdict coverage'];
+  const strings = (items: unknown) => Array.isArray(items) && items.every(text);
+  const malformed = rows.findIndex(
+    (row) =>
+      !row ||
+      !KINDS.includes(row.kind) ||
+      !text(row.symbol) ||
+      !strings(row.oursOnly) ||
+      !strings(row.theirsOnly),
+  );
+  if (malformed !== -1) return [`raw report row ${malformed} has invalid comparison fields`];
   const records = ((triage ?? {}) as { records?: Array<Record<string, unknown>> }).records ?? [];
   const used = new Set<number>();
   const out: string[] = [];

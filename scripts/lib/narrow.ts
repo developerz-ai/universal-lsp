@@ -13,7 +13,9 @@
  * about a second and their subject is the repo. `--changed` and the full gate
  * run every step unnarrowed, as CI does.
  */
+
 import { isAbsolute, relative, resolve } from 'node:path';
+import { BASELINE as SCIP_BASELINE } from '../qa/scip-score.ts';
 
 import { TRIAGE_DIR } from '../qa/triage.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './dz-cutover.ts';
@@ -53,6 +55,7 @@ export function scriptTestsFor(
   ]);
   const picked = new Set<string>();
   for (const file of files) {
+    if (file === SCIP_BASELINE) picked.add('scripts/qa/scip.test.ts');
     if (tests.has(file)) picked.add(file);
     if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) picked.add('scripts/ci-parity.test.ts');
     if (cutoverPaths.has(file)) picked.add('scripts/dz-cutover.test.ts');

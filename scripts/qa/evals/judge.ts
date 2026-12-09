@@ -24,7 +24,7 @@ import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable } from '../lib/table.ts';
 import { loadSuites, suiteRevision } from './run.ts';
-import { type EvalCase, type GradingInputs, gradingInputs, type RunRecord } from './suite.ts';
+import { ARMS, type EvalCase, type GradingInputs, gradingInputs, type RunRecord } from './suite.ts';
 
 const SCALE = /Score 0–(\d+)/;
 
@@ -254,11 +254,14 @@ export async function judgeMain(
     }
     return out;
   });
-  const summary = summarize(
-    judged.map((j) => ({ arm: j.arm, case: key(j), score: j.score, max: j.max })),
-    allCases,
-    allArms,
-  );
+  const scores = judged.map((j) => ({ arm: j.arm, case: key(j), score: j.score, max: j.max }));
+  const selectedSummary = summarize(scores, allCases, allArms);
+  const selectedSuites = new Set(rows.map((row) => row.suite));
+  const fullCases = suites
+    .filter((suite) => selectedSuites.has(suite.name))
+    .flatMap((suite) => suite.cases.map((c) => `${suite.name}/${c.id}`));
+  const summary = summarize(scores, fullCases, [...ARMS]);
+  const fullSuiteComplete = summary.every((arm) => arm.complete);
   const coverage = rows.map(({ suite, case: id, arm, record, skipped }) => ({
     suite,
     case: id,
@@ -266,15 +269,28 @@ export async function judgeMain(
     status: record === null ? 'skipped' : record.isError ? 'failed' : 'judged',
     ...(record === null ? { reason: skipped ?? 'no recorded run' } : {}),
   }));
-  writeReport(report, { version: 1, scores: judged, coverage, summary });
+  writeReport(report, {
+    version: 1,
+    scores: judged,
+    coverage,
+    summary,
+    selectedSummary,
+    fullSuiteComplete,
+  });
   console.log(
     markdownTable(
-      ['arm', 'cases', 'mean score (0..1)', 'coverage'],
-      summary.map((s) => [s.arm, s.cases, s.mean, s.complete ? 'complete' : 'incomplete']),
+      ['arm', 'cases', 'mean score (0..1)', 'selected coverage', 'full-suite coverage'],
+      summary.map((s) => [
+        s.arm,
+        s.cases,
+        s.mean,
+        selectedSummary.find((arm) => arm.arm === s.arm)?.complete ? 'complete' : 'incomplete',
+        s.complete ? 'complete' : 'incomplete',
+      ]),
     ),
   );
-  if (summary.some((s) => !s.complete))
-    warn('an arm skipped cases: its mean is not comparable with a complete arm');
+  if (!fullSuiteComplete)
+    warn('the report is missing suite cases or arms and does not establish full-suite parity');
   ok(`verdicts of ${input} in ${report}`);
   return 0;
 }
@@ -310,6 +326,8 @@ async function planJudging(
     )
       throw new QaError(`${input}: each row must name its suite, case and arm`);
     const where = `${row.suite}/${row.case}`;
+    if (!ARMS.some((arm) => arm === row.arm))
+      throw new QaError(`${input}: ${where} names an unknown arm ${row.arm}`);
     const key = JSON.stringify([row.suite, row.case, row.arm]);
     if (seen.has(key)) throw new QaError(`${input}: duplicate row for ${where} (${row.arm})`);
     seen.add(key);

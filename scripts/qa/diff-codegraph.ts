@@ -38,7 +38,8 @@ const TIMEOUT_MS = 30 * 60_000;
 
 export interface DiffReport {
   repo: string;
-  commit?: string;
+  commit?: string | null;
+  sourceSha256?: string;
   codegraph?: string;
   skipped?: string;
   timing: Array<{ step: string; ulsp: number | null; codegraph: number | null }>;
@@ -89,7 +90,8 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
   const head =
     target.revision ??
     (await run(['git', 'rev-parse', '--verify', 'HEAD'], target.root)).stdout.trim();
-  report.commit = head || `snapshot:${await snapshotIdentity(ours.root, ours.files)}`;
+  report.sourceSha256 = await snapshotIdentity(ours.root, ours.files);
+  report.commit = head || null;
   const version = await run(['codegraph', '--version']);
   if (version.code !== 0 || !version.stdout.trim()) {
     report.problems.push('codegraph --version did not report a version');

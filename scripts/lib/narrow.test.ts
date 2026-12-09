@@ -38,6 +38,12 @@ describe('scriptTestsFor', () => {
     ]);
   });
 
+  it('checks the SCIP baseline through its indirect path dependency', () => {
+    expect(scriptTestsFor(['tests/corpus/scip/baseline.json'], new Map())).toEqual([
+      'scripts/qa/scip.test.ts',
+    ]);
+  });
+
   it('picks CI parity for workflows discovered by glob', () => {
     expect(scriptTestsFor(['.github/workflows/new.yml'], tests)).toEqual([
       'scripts/ci-parity.test.ts',

@@ -20,6 +20,25 @@ const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()
   repos: Array<{ name: string; nightly?: boolean }>;
 };
 
+function commands(job: Job | undefined): string[] {
+  return (job?.steps ?? []).flatMap(({ run }) =>
+    (run ?? '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith('#')),
+  );
+}
+
+function coversSmoke(job: Job | undefined, repos: string[]): boolean {
+  const steps = commands(job);
+  const fetch = steps.indexOf(`bin/qa corpus fetch ${repos.join(' ')}`);
+  return fetch >= 0 && steps.indexOf(`bin/qa smoke ${repos.join(' ')}`) > fetch;
+}
+
+function runsTsanConcurrency(job: Job | undefined): boolean {
+  return commands(job).some((line) => /^ctest --preset tsan .*?-L concurrency(?:\s|$)/.test(line));
+}
+
 function scipRepos(steps: Job['steps']): string[] {
   return steps.flatMap(({ run }) =>
     [...(run ?? '').matchAll(/^ *bin\/qa scip ([\w-]+) *$/gm)].map((m) => m[1] ?? ''),
@@ -51,8 +70,18 @@ describe('nightly QA parity', () => {
   it('smokes exactly the manifest rows flagged nightly, fetching them first', () => {
     const flagged = corpus.repos.filter((r) => r.nightly).map((r) => r.name);
     expect(flagged.length).toBeGreaterThanOrEqual(2);
-    expect(nightly).toContain(`bin/qa corpus fetch ${flagged.join(' ')}`);
-    expect(nightly).toContain(`bin/qa smoke ${flagged.join(' ')}`);
+    expect(coversSmoke(jobsOf(nightly).smoke, flagged)).toBe(true);
+  });
+
+  it('rejects a commented smoke command, reversed order and a different TSan label', () => {
+    const repos = ['fixture'];
+    const fetch = 'bin/qa corpus fetch fixture';
+    const smoke = 'bin/qa smoke fixture';
+    expect(coversSmoke({ steps: [{ run: `${fetch}\n# ${smoke}` }] }, repos)).toBe(false);
+    expect(coversSmoke({ steps: [{ run: `${smoke}\n${fetch}` }] }, repos)).toBe(false);
+    expect(
+      runsTsanConcurrency({ steps: [{ run: 'ctest --preset tsan -L concurrency-only' }] }),
+    ).toBe(false);
   });
 
   it('runs the soak and every libFuzzer target the build defines', async () => {
@@ -115,6 +144,6 @@ describe('nightly QA parity', () => {
     expect(tsan).toBeDefined();
     const run = (tsan?.steps ?? []).map((s) => s.run ?? '').join('\n');
     expect(run).toContain('cmake --preset tsan');
-    expect(run).toMatch(/ctest --preset tsan .*-L concurrency/);
+    expect(runsTsanConcurrency(tsan)).toBe(true);
   });
 });

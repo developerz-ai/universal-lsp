@@ -20,8 +20,9 @@ L53 defimpl Inspect
 L54 def inspect
 L57 def label
 L59 def quoted
-L61 defp describe
-L64 defmodule Shop.ReportTest
+L61 def empty
+L63 defp describe
+L66 defmodule Shop.ReportTest
 
 ## facts
 language elixir
@@ -37,13 +38,14 @@ def module Shop.Report @40:1-46:4 name@40:11-40:22 sig="defmodule Shop.Report do
   def function Shop.Report.node_name @41:3-41:34 name@41:7-41:16 sig="def node_name, do: :erlang.node"
   def function Shop.Report.run @43:3-43:35 name@43:7-43:10 sig="def run, do: describe(\"invoice\")"
   def function Shop.Report.describe @45:3-45:32 name@45:8-45:16 vis=private sig="defp describe(kind), do: kind"
-def module Helpers @48:1-62:4 name@48:11-48:18 sig="defmodule Helpers do"
+def module Helpers @48:1-64:4 name@48:11-48:18 sig="defmodule Helpers do"
   def function String.Chars.URI.to_string @50:5-50:37 name@50:9-50:18 sig="def to_string(uri), do: uri.host"
   def function Inspect.[Shop.User, Shop.Order].inspect @54:5-54:41 name@54:9-54:16 sig="def inspect(value, _opts), do: value"
   def function Helpers.label @57:3-57:45 name@57:7-57:12 sig="def label(kind_end), do: describe kind_end"
   def function Helpers.quoted @59:3-59:38 name@59:7-59:13 sig="def quoted, do: describe(\"a do: b\")"
-  def function Helpers.describe @61:3-61:32 name@61:8-61:16 vis=private sig="defp describe(kind), do: kind"
-def module Shop.ReportTest @64:1-72:4 name@64:11-64:26 sig="defmodule Shop.ReportTest do"
+  def function Helpers.empty @61:3-61:28 name@61:7-61:12 sig="def empty, do: describe()"
+  def function Helpers.describe @63:3-63:32 name@63:8-63:16 vis=private sig="defp describe(kind), do: kind"
+def module Shop.ReportTest @66:1-78:4 name@66:11-66:26 sig="defmodule Shop.ReportTest do"
 ref call scope @4:3-4:8 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
 ref call post @6:5-6:9 in=ShopWeb.Router
@@ -62,19 +64,22 @@ ref inherit String.Chars @49:11-49:23 in=Helpers
 ref inherit Inspect @53:11-53:18 in=Helpers
 ref call describe @57:28-57:36 in=Helpers.label
 ref call describe @59:19-59:27 in=Helpers.quoted
+ref call describe @61:18-61:26 in=Helpers.empty
 import "Phoenix.Router" @2:3-2:21
 import "Ecto.Schema" @12:3-12:18
 import "Phoenix.Controller" @20:3-20:25
-import "ExUnit.Case" @65:3-65:18
-test test "runs" @67:3-67:23
-test test "with context" @69:3-69:36
-test test "with a map" @71:3-71:45
+import "ExUnit.Case" @67:3-67:18
+test test "runs" @69:3-69:23
+test test "with context" @71:3-71:36
+test test "with a map" @73:3-73:45
+test test "on the next line" @75:3-77:10
 literal route "/users/:id" @5:9-5:21
 literal route "/users" @6:10-6:18
 literal route "/orders" @7:15-7:24
 literal sql_table "users" @14:10-14:17
 
 ## edges
+router.ex:Helpers.empty -calls[resolved]-> router.ex:Helpers.describe
 router.ex:Helpers.label -calls[resolved]-> router.ex:Helpers.describe
 router.ex:Helpers.quoted -calls[resolved]-> router.ex:Helpers.describe
 router.ex:Shop.Report.run -calls[resolved]-> router.ex:Shop.Report.describe

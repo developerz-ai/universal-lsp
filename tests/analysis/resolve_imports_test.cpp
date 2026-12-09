@@ -161,6 +161,8 @@ TEST(Resolve, KotlinTestSourcesSeeMainSources) {
          // The test source set declares the same packages: both roots count.
          {"lib/src/test/kotlin/com/acme/TestOnly.kt", "package com.acme\n\nfun testOnly() {}\n"},
          {"lib/src/test/kotlin/com/acme/shapes/Fake.kt", "package com.acme.shapes\n\nclass Fake\n"},
+         // Another tree's copy of the package, above the importer's root.
+         {"com/acme/shapes/Foreign.kt", "package com.acme.shapes\n\nclass Foreign\n"},
          {"lib/src/test/kotlin/app/AppTest.kt",
           "package app\n\nimport com.acme.assist\nimport com.acme.shapes.*\n\n"
           "fun check() {\n    assist()\n}\n"}});
@@ -173,6 +175,9 @@ TEST(Resolve, KotlinTestSourcesSeeMainSources) {
     EXPECT_TRUE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
                             "lib/src/test/kotlin/com/acme/shapes/Fake.kt"))
         << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
+                             "com/acme/shapes/Foreign.kt"))
+        << test::reference_edges(g);
 }
 
 // PSR-4 autoloads classes: `use function` / `use const` are not class imports.
@@ -181,6 +186,7 @@ TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
     test::load(g,
                {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
                 {"src/format.php", "<?php\nnamespace App;\nfunction format() {}\n"},
+                {"src/LIMIT.php", "<?php\nnamespace App;\nconst LIMIT = 1;\n"},
                 {"index.php", "<?php\nuse function App\\format as fmt;\nuse const App\\LIMIT;\n"}});
     for (const auto& line : g.dump_edges()) {
         EXPECT_EQ(line.find("-imports"), std::string::npos) << line;

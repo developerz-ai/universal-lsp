@@ -111,6 +111,18 @@ TEST(Bindings, CFunctionResultsAreNotTypes) {
     EXPECT_TRUE(has(b, "c: config"));
 }
 
+// `$this->repo = $repo` takes the type of the `$repo` the assignment sees: a
+// sibling method's `Wrong $repo` is another variable.
+TEST(Bindings, AFieldIsNotTypedFromASiblingMethodsParameter) {
+    const auto b = binds("php", "<?php\nclass A {\n"
+                                "  function other(Wrong $repo) {}\n"
+                                "  function __construct($repo) { $this->repo = $repo; }\n"
+                                "  function set(Repo $repo) { $this->repo = $repo; }\n"
+                                "}\n");
+    EXPECT_FALSE(has(b, "repo: Wrong")) << ::testing::PrintToString(b);
+    EXPECT_TRUE(has(b, "repo: Repo")) << ::testing::PrintToString(b);
+}
+
 TEST(Bindings, JavaCallsOnClassesAreNotTypes) {
     const auto b = binds("java", "class A {\n  void f() {\n"
                                  "    String region = System.getenv(\"R\");\n"

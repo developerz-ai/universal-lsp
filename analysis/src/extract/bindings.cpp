@@ -11,6 +11,19 @@ bool is_self(std::string_view receiver) {
     return receiver == "self" || receiver == "this" || receiver == "$this" || receiver == "@";
 }
 
+// `outer` is `inner` or one of its ancestors (kNone: the file, which
+// encloses everything).
+bool encloses(const FileFacts& f, std::uint32_t outer, std::uint32_t inner) {
+    for (auto s = inner;; s = f.defs.parent[s]) {
+        if (s == outer) {
+            return true;
+        }
+        if (s == kNone) {
+            return false;
+        }
+    }
+}
+
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
            kind == DefKind::module;
@@ -51,6 +64,7 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
             if (!receiver.empty() && !is_self(receiver)) {
                 break;
             }
+            const auto at = scope; // where the assignment is, before promotion
             if (is_self(receiver)) {
                 while (scope != kNone && !class_like(f.defs.kind[scope])) {
                     scope = f.defs.parent[scope];
@@ -59,10 +73,12 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
             const auto name = f.str(f.refs.name[i]);
             auto type = constructed_type_after(source, range.end, construction);
             if (type.empty()) {
-                // `self.repo = repo`: the type of a parameter bound just before.
+                // `self.repo = repo`: the type of a parameter bound just before,
+                // in a scope the assignment sees (a sibling method's `repo` is
+                // another variable).
                 const auto from = assigned_ident_after(source, range.end);
                 for (std::size_t b = f.bindings.size(); b-- > 0 && !from.empty();) {
-                    if (f.str(f.bindings.name[b]) == from) {
+                    if (f.str(f.bindings.name[b]) == from && encloses(f, f.bindings.scope[b], at)) {
                         type = f.str(f.bindings.type[b]);
                         break;
                     }

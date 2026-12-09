@@ -347,11 +347,12 @@ void package_files(const ImportRequest& r, const FileSet& files, std::string_vie
             }
         }
     };
-    // A package spans every source root it appears under (main and test both
-    // declare `com.acme`): collect all of them, never stop at the first.
+    // The importer's own source root: the nearest ancestor holding the
+    // package. Higher ancestors are other trees (a stray root-level copy).
     for (std::string_view root = paths::dirname(r.importer);; root = paths::dirname(root)) {
+        const auto before = out.size();
         probe(root);
-        if (root.empty()) {
+        if (out.size() != before || root.empty()) {
             break;
         }
     }
@@ -359,6 +360,7 @@ void package_files(const ImportRequest& r, const FileSet& files, std::string_vie
     if (src == std::string_view::npos) {
         return;
     }
+    // A package spans main and test: the project's main roots always count.
     const auto project = r.importer.substr(0, src == 0 ? 0 : src + 1);
     for (const std::string_view main : {"src/main/kotlin", "src/main/java"}) {
         probe(std::string(project) + std::string(main));

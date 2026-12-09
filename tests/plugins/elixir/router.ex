@@ -58,6 +58,8 @@ defmodule Helpers do
 
   def quoted, do: describe("a do: b")
 
+  def empty, do: describe()
+
   defp describe(kind), do: kind
 end
 
@@ -69,4 +71,8 @@ defmodule Shop.ReportTest do
   test "with context", ctx, do: ctx
 
   test "with a map", %{user: user}, do: user
+
+  test "on the next line",
+    do:
+      :ok
 end

@@ -84,12 +84,15 @@
 ; describe/test/setup are calls unless they are ExUnit's blocks: a block has
 ; a `do ... end` after its arguments (`describe "x" do`, `setup do`) or ends
 ; its arguments with a `do:` keyword (`test "x", do:`, `test "x", %{u: u}, do:`).
-; `describe("invoice")` and `describe("a do: b")` (a string, not keywords) are
-; calls.
+; `describe()`, `describe("invoice")` and `describe("a do: b")` are calls.
 ((call
   target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")
   (arguments (_) @_last .) .) @reference.call
-  (#not-match? @_last "^([a-z_][A-Za-z0-9_?!]*: [^,]*, )*do: "))
+  (#not-match? @_last "^([a-z_][A-Za-z0-9_?!]*:\\s[^,]*,\\s*)*do:\\s"))
+((call
+  target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")
+  (arguments) @_args .) @reference.call
+  (#match? @_args "^\\(\\s*\\)$"))
 
 (binary_operator
   operator: "|>"

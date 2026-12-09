@@ -245,7 +245,7 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
     }
 }
 
-Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
+Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context) {
     if (const auto rows = self_.imports_by_name.find(name); !rows.empty()) {
         for (const auto i : rows) {
             const auto& imp = self_.imports[i];

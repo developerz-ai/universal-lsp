@@ -143,8 +143,7 @@ NodeView view(const IndexSnapshot& snap, std::uint32_t node) {
 Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic) {
     Relations out;
     out.subject = node;
-    const auto collect = [&](std::span<const QueryEdge> edges, std::vector<Related>& into,
-                             std::size_t& left_out) {
+    const auto collect = [&](QueryEdges edges, std::vector<Related>& into, std::size_t& left_out) {
         for (const QueryEdge& e : edges) {
             if (e.kind == EdgeKind::contains) {
                 continue;

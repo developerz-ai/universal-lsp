@@ -8,10 +8,41 @@
 #include "index_fixture.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
+#include <limits>
 
 namespace ulsp::test {
 namespace {
+
+TEST(EngineQueryEdges, PackedEdgesSelectTheWidthAndPreserveWideValues) {
+    using analysis::graph::EdgeKind;
+    using analysis::graph::Provenance;
+    using indexer::QueryEdge;
+    using indexer::QueryEdges;
+
+    const std::array narrow{QueryEdge{70000, 32, EdgeKind::calls_candidate, Provenance::heuristic},
+                            QueryEdge{0, 0, EdgeKind::contains, Provenance::resolved}};
+    const std::string packed = QueryEdges::pack(narrow);
+    ASSERT_EQ(packed.front(), 4);
+    const auto mapped = QueryEdges::adopt(packed);
+    EXPECT_TRUE(std::ranges::equal(mapped, narrow));
+    EXPECT_EQ(mapped.subspan(1, 1)[0], narrow[1]);
+
+    const std::array wide{QueryEdge{std::numeric_limits<std::uint32_t>::max() - 1,
+                                    std::numeric_limits<std::uint16_t>::max(), EdgeKind::co_changes,
+                                    Provenance::synthesized}};
+    const std::string wide_bytes = QueryEdges::pack(wide);
+    ASSERT_EQ(wide_bytes.front(), 7);
+    EXPECT_TRUE(std::ranges::equal(QueryEdges::adopt(wide_bytes), wide));
+    EXPECT_TRUE(QueryEdges::adopt(QueryEdges::pack({})).empty());
+
+    EXPECT_THROW(static_cast<void>(QueryEdges::adopt(std::string_view(wide_bytes).substr(1))),
+                 core::InvariantError);
+    EXPECT_THROW(static_cast<void>(QueryEdges::adopt(
+                     std::string_view(wide_bytes).substr(0, wide_bytes.size() - 1))),
+                 core::InvariantError);
+}
 
 class ReadModelTest : public IndexFixture {
 protected:
@@ -143,6 +174,39 @@ TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
     warm->load_answers();
     EXPECT_EQ(indexer::resolve_symbol(*warm->snapshot(), "gen8499").size(), 1U);
     EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
+}
+
+TEST_F(ReadModelTest, CheckpointGraphUsesCompactRowsAndEdgesInBothDirections) {
+    auto index = open_live();
+    const auto original = index->settle().snapshot;
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto& graph = original->graph();
+    const auto& sections = index->last_written().packs.sections;
+    const auto bytes = [&](std::uint32_t id) {
+        const auto section = std::ranges::find(sections, id, &cache::PackedSection::id);
+        EXPECT_NE(section, sections.end());
+        return section == sections.end() ? 0 : section->chunks.at(0).length;
+    };
+    // The current VIEW format stores CSR rows as one offset per node plus a
+    // sentinel. The fixture's edges need at most 4 bytes plus a layout header.
+    EXPECT_EQ(bytes(58), (graph.size() + 1) * sizeof(std::uint32_t));
+    EXPECT_EQ(bytes(59), (graph.size() + 1) * sizeof(std::uint32_t));
+    ASSERT_GT(graph.edge_count(), 0U);
+    EXPECT_LE(bytes(60), graph.edge_count() * 4 + 9);
+    EXPECT_LE(bytes(61), graph.edge_count() * 4 + 9);
+
+    index.reset();
+    auto warm = open_live();
+    warm->load_answers();
+    const auto mapped = warm->snapshot();
+    ASSERT_EQ(mapped->graph().size(), graph.size());
+    for (std::uint32_t node = 0; node < graph.size(); ++node) {
+        EXPECT_TRUE(std::ranges::equal(mapped->graph().out(node), graph.out(node))) << node;
+        EXPECT_TRUE(std::ranges::equal(mapped->graph().in(node), graph.in(node))) << node;
+    }
+    edit("go/main.go", slurp(repo() / "go/main.go") + "\nfunc added() { greet() }\n");
+    EXPECT_EQ(answers(*warm->settle().snapshot), fresh_answers());
+    EXPECT_EQ(answers(*mapped), answers(*original));
 }
 
 TEST_F(ReadModelTest, SegmentsCompactOnceMostOfTheirFactsAreDead) {

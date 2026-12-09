@@ -204,6 +204,7 @@ add_library(ulsp_index
     src/index/read_model.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
+    src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/structural.cpp

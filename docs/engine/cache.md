@@ -48,6 +48,11 @@ Their payloads decode when a query or the resolver needs them. VIEW remains mapp
 directly from its 8-byte-aligned pack chunks. A format change bumps `ulix_format`
 and rebuilds old caches.
 
+VIEW stores the graph as one CSR offset array and one packed edge array per direction.
+Each edge array records its byte width and candidate bit count. A reader maps both
+arrays and decodes individual edges while traversing. A live edit overrides the
+affected adjacency rows in copy-on-write pages and leaves the original offsets mapped.
+
 **No graph file.** The committer's graph-lite graph is derived data: its nodes are the
 records' node ids, its edges the resolutions. Storing it cost 40-50% of the cache
 (197 MB of 471 MB on developerz.ai, most of it a property record per edge), so a

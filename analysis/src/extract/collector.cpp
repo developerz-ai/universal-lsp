@@ -1,10 +1,11 @@
 #include "collector.hpp"
 
 #include "def_attributes.hpp"
+#include "interner.hpp"
+#include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -64,34 +65,6 @@ RefContext class_ref_context(TSNode node) {
     }
     return RefContext::type;
 }
-
-struct ViewHash {
-    using is_transparent = void;
-
-    std::size_t operator()(std::string_view s) const noexcept {
-        return std::hash<std::string_view>{}(s);
-    }
-};
-
-class Interner {
-public:
-    Interner(std::string& out, std::pmr::memory_resource* scratch) : out_(out), map_(scratch) {}
-
-    StrRef operator()(std::string_view s) {
-        if (const auto it = map_.find(s); it != map_.end()) {
-            return it->second;
-        }
-        const StrRef ref{static_cast<std::uint32_t>(out_.size()),
-                         static_cast<std::uint32_t>(s.size())};
-        out_.append(s);
-        map_.emplace(std::pmr::string(s, map_.get_allocator()), ref);
-        return ref;
-    }
-
-private:
-    std::string& out_;
-    std::pmr::unordered_map<std::pmr::string, StrRef, ViewHash, std::equal_to<>> map_;
-};
 
 bool is_self(std::string_view receiver) {
     return receiver == "self" || receiver == "this" || receiver == "$this" || receiver == "@";
@@ -242,7 +215,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::ref:
         case RoleKind::ref_class:
-            ref = c.node;
+        case RoleKind::ref_parameter_read:
+            ref = role.kind == RoleKind::ref_parameter_read ? direct_parameter_read(c.node, source_)
+                                                            : c.node;
             ref_role = role;
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);
@@ -349,6 +324,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
 
     auto& defs = f.defs;
+    const bool python = f.language == "python";
+    std::pmr::unordered_map<std::uint32_t, std::uint32_t> positional_cutoffs(scratch_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
     for (std::uint32_t i = 0; i < kept.size(); ++i) {
@@ -380,6 +357,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
         const auto head = head_attributes(d.node, d.name, source_, *d.rules);
 
+        if (python && d.kind == DefKind::variable && parent != kNone &&
+            is_keyword_parameter(d.name, positional_cutoffs)) {
+            defs.keyword_parameters.push_back(static_cast<std::uint32_t>(defs.size()));
+        }
         defs.kind.push_back(d.kind);
         defs.name.push_back(name);
         defs.qualified_name.push_back(qualified);
@@ -406,6 +387,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     const MemberSyntax syntax{.arrow = receivers.arrow, .colon = receivers.colon};
     std::uint32_t next_def = 0;
     std::uint64_t previous = ~std::uint64_t{0};
+    std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     for (const auto& r : refs_) {
         const auto key = span_key(r.name);
         if (key == previous || by_name_span.contains(key)) {
@@ -423,6 +405,11 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
         f.refs.range.push_back(range_of(r.name));
         f.refs.enclosing.push_back(stack.empty() ? kNone : stack.back());
+        if (python && r.context == RefContext::call) {
+            call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
+        } else if (python && r.context == RefContext::read) {
+            record_keyword_owner(f.refs, r.name, call_refs);
+        }
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);

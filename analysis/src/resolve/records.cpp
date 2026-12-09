@@ -18,9 +18,15 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     out.reserve(r.def_name.size());
+    const auto& defs = r.surface().defs;
+    auto keyword = defs.keyword_parameters.begin();
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.surface().defs.kind[d], r.def_type[d],
-                         !r.header && r.surface().defs.visibility[d] == extract::Visibility::file);
+        // Linkage too: hiding a definition changes what other files may land on.
+        const bool accepts_keyword = keyword != defs.keyword_parameters.end() && *keyword == d;
+        const bool file_local = !r.header && defs.visibility[d] == extract::Visibility::file;
+        out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
+                         accepts_keyword, file_local);
+        keyword += accepts_keyword;
     }
     std::ranges::sort(out);
     return out;

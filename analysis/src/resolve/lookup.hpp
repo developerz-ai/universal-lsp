@@ -12,6 +12,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
 #include "file_set.hpp"
+#include "keyword_args_fwd.hpp"
 #include "project_config.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
@@ -191,6 +192,9 @@ private:
 
     Sid consult(std::string_view text);
 
+    friend std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref,
+                                                   std::string_view text);
+
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
 
     Workspace& ws_;
@@ -201,6 +205,9 @@ private:
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
+    /// Parameter definitions indexed once per target file during this lookup batch.
+    std::map<FileId, std::map<std::pair<std::uint32_t, std::string>, std::vector<SymRef>>>
+        keyword_params_;
 };
 
 } // namespace ulsp::analysis::resolve

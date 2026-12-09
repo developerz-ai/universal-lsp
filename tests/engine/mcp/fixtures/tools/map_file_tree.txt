@@ -9,7 +9,7 @@ go/
 pkg/
   __init__.py  python  0 symbols
   service.py  python  1 symbols
-  store.py  python  3 symbols
+  store.py  python  5 symbols
 src/
   config.ts  typescript  5 symbols
   log.ts  typescript  2 symbols

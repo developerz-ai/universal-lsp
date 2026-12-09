@@ -5,6 +5,7 @@
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/hash.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "index_fixture.hpp"
 
 #include <cstring>
@@ -311,6 +312,36 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
     EXPECT_LT(w.facts_bytes, 2'650U);
     EXPECT_LT(w.pack_bytes, 5'300U);
     EXPECT_LT(w.index_bytes, 4'550U);
+}
+
+TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
+    constexpr std::string_view caller = "import keyword_owner\nimport missing\n"
+                                        "keyword_owner.f(tags=1)\nmissing.f(tags=2)\n";
+    spit(repo() / "keyword_owner.py", "def f(tags): pass\n");
+    spit(repo() / "keyword_caller.py", std::string(caller));
+    first_checkpoint();
+
+    auto warm = open();
+    warm->load_answers();
+    const auto old = warm->snapshot();
+    const auto file = old->file_index("keyword_caller.py");
+    ASSERT_TRUE(file.has_value());
+    const auto& extracted = *old->files()[*file]->extracted;
+    EXPECT_FALSE(extracted.decoded());
+    const auto& refs = extracted.facts().refs;
+    ASSERT_EQ(refs.keyword_labels.size(), 2U);
+    const auto target = indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]);
+    ASSERT_NE(target, indexer::kNoIndex);
+    EXPECT_EQ(old->symbols().qualified_name(target), "f.tags");
+    EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[1]), indexer::kNoIndex);
+
+    spit(repo() / "keyword_owner.py", "def f(options): pass\n");
+    const auto updated = warm->settle().snapshot;
+    ASSERT_TRUE(updated->file_index("keyword_caller.py").has_value());
+    EXPECT_EQ(indexer::keyword_parameter(*updated, *updated->file_index("keyword_caller.py"),
+                                         refs.keyword_labels[0]),
+              indexer::kNoIndex);
+    EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]), target);
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

@@ -87,7 +87,7 @@ export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs:
       if (!uri || line === undefined || !uri.startsWith(Bun.pathToFileURL(root).href)) return [];
       return [`${decodeURIComponent(uri.slice(Bun.pathToFileURL(root).href.length + 1))}:${line}`];
     });
-    references.push({ path: r.path, line: r.line, character: r.character, answers });
+    references.push({ ref: r, answers });
   }
   await lsp.shutdown();
   return { definitions, references, encoding };

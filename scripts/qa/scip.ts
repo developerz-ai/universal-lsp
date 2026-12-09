@@ -276,8 +276,12 @@ export function groundTruth(idx: ScipIndex): Truth {
 export interface Answers {
   /** `path:line` of each definition ulsp reports in the files SCIP indexed. */
   definitions: string[];
-  /** ulsp's definition answers (`path:line`) at each sampled reference. */
-  references: Array<{ path: string; line: number; character: number; answers: string[] }>;
+  /**
+   * ulsp's definition answers (`path:line`) at each sampled reference, paired
+   * with that reference: two SCIP symbols can start at one position, so a
+   * position is not a key.
+   */
+  references: Array<{ ref: TruthRef; answers: string[] }>;
 }
 
 export interface Metric {
@@ -321,15 +325,13 @@ export function score(truth: Truth, answers: Answers): Scores {
       matched: c.matched + (got.has(key(d)) ? 1 : 0),
     };
   }
-  const byPos = new Map(truth.references.map((r) => [`${r.path}:${r.line}:${r.character}`, r]));
   const counts = new Map<SymbolKind | 'all', [number, number, number]>();
   const bump = (k: SymbolKind | 'all', answered: boolean, matched: boolean) => {
     const c = counts.get(k) ?? [0, 0, 0];
     counts.set(k, [c[0] + 1, c[1] + (answered ? 1 : 0), c[2] + (matched ? 1 : 0)]);
   };
   for (const a of answers.references) {
-    const t = byPos.get(`${a.path}:${a.line}:${a.character}`);
-    if (!t) throw new QaError(`answer for ${a.path}:${a.line}:${a.character} matches no reference`);
+    const t = a.ref;
     const hit = a.answers.includes(key(t.def));
     bump('all', a.answers.length > 0, hit);
     bump(t.kind, a.answers.length > 0, hit);
@@ -343,6 +345,18 @@ export function score(truth: Truth, answers: Answers): Scores {
     byKind,
     definitionsByKind,
   };
+}
+
+/** Every sampled reference ulsp did not answer with its own SCIP target. */
+export function missedRefs(
+  answers: Pick<Answers, 'references'>,
+): Array<{ at: string; want: string; got: string[] }> {
+  return answers.references.flatMap(({ ref, answers: got }) => {
+    const want = key(ref.def);
+    return got.includes(want)
+      ? []
+      : [{ at: `${ref.path}:${ref.line}:${ref.character}`, want, got }];
+  });
 }
 
 export type Baseline = Record<'definitions' | 'references', { recall: number; precision: number }>;
@@ -442,15 +456,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     askMs,
     scores,
     gate: base ? gate(scores, base) : [`no baseline for ${name} in ${BASELINE}`],
-    missedRefs: answers.references.flatMap((a) => {
-      const t = refs.find(
-        (r) => r.path === a.path && r.line === a.line && r.character === a.character,
-      );
-      const want = t ? `${t.def.path}:${t.def.line}` : '?';
-      return a.answers.includes(want)
-        ? []
-        : [{ at: `${a.path}:${a.line}:${a.character}`, want, got: a.answers }];
-    }),
+    missedRefs: missedRefs(answers),
   };
   const out = join(reportDir(new Date()), `scip-${name}.json`);
   await Bun.write(out, `${JSON.stringify(report, null, 2)}\n`);

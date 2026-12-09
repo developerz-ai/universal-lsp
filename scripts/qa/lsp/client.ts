@@ -115,7 +115,15 @@ export class LspClient implements AsyncDisposable {
     await this.request('shutdown');
     this.notify('exit');
     this.proc.stdin.end();
-    await this.proc.exited;
+    // A server that answered everything and then died uncleanly did not pass:
+    // LSP's own contract is exit 0 after `shutdown` + `exit`.
+    const code = await this.proc.exited;
+    if (code !== 0 || this.proc.signalCode !== null) {
+      throw new QaError(
+        `the server exited ${code}${this.proc.signalCode ? ` (${this.proc.signalCode})` : ''} ` +
+          `after shutdown + exit; LSP wants 0. stderr: ${this.stderr.trim().slice(-300)}`,
+      );
+    }
   }
 
   async [Symbol.asyncDispose](): Promise<void> {

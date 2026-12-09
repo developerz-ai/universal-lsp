@@ -14,11 +14,13 @@ import {
   gate,
   groundTruth,
   lspEncoding,
+  missedRefs,
   rebase,
   type ScipDocument,
   type ScipIndex,
   score,
   symbolKind,
+  type TruthRef,
 } from './scip.ts';
 
 /** A tiny protobuf writer: just the wire types the SCIP subset uses. */
@@ -180,13 +182,14 @@ describe('symbolKind', () => {
 
 describe('score', () => {
   const truth = groundTruth(sample);
+  const [atA, atB] = truth.references as [TruthRef, TruthRef];
 
   it('measures definition recall/precision by path+line and reference accuracy', () => {
     const s = score(truth, {
       definitions: ['pkg/a.py:0', 'pkg/a.py:9'], // one right, one extra; f() missed
       references: [
-        { path: 'pkg/a.py', line: 6, character: 0, answers: ['pkg/a.py:0'] }, // right
-        { path: 'pkg/b.py', line: 2, character: 9, answers: ['pkg/b.py:1'] }, // wrong
+        { ref: atA, answers: ['pkg/a.py:0'] }, // right
+        { ref: atB, answers: ['pkg/b.py:1'] }, // wrong
       ],
     });
     expect(s.definitions).toEqual({
@@ -209,12 +212,30 @@ describe('score', () => {
     const s = score(truth, {
       definitions: [],
       references: [
-        { path: 'pkg/a.py', line: 6, character: 0, answers: [] },
-        { path: 'pkg/b.py', line: 2, character: 9, answers: ['x.py:1', 'pkg/a.py:3'] },
+        { ref: atA, answers: [] },
+        { ref: atB, answers: ['x.py:1', 'pkg/a.py:3'] },
       ],
     });
     expect(s.references).toEqual({ truth: 2, answered: 1, matched: 1, recall: 0.5, precision: 1 });
     expect(s.definitions.precision).toBe(0); // nothing answered: 0, not NaN
+  });
+
+  it('scores two symbols at one position each against its own target, and reports misses alike', () => {
+    // A SCIP document may name two symbols at the same start (an import alias
+    // and its target): each sampled occurrence keeps its own expected def.
+    const first = { ...atB, def: { path: 'pkg/a.py', line: 3 } };
+    const second = { ...atB, def: { path: 'pkg/c.py', line: 7 } };
+    const answers = {
+      definitions: [],
+      references: [
+        { ref: first, answers: ['pkg/a.py:3'] },
+        { ref: second, answers: ['pkg/a.py:3'] },
+      ],
+    };
+    expect(score(truth, answers).references.matched).toBe(1);
+    expect(missedRefs(answers)).toEqual([
+      { at: 'pkg/b.py:2:9', want: 'pkg/c.py:7', got: ['pkg/a.py:3'] },
+    ]);
   });
 });
 

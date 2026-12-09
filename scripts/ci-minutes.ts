@@ -1,10 +1,16 @@
 #!/usr/bin/env bun
 /**
  * Where the Actions minutes went (plan 101 slice 24, gold-standards cheap-CI
- * checklist): every job of every run in the last N days, rounded up to the
- * minute per job as GitHub bills it, summed per workflow + job. The daily
- * `ci-minutes.yml` writes the table into its job summary; nothing gates on it —
- * it is the number to look at before adding a lane.
+ * checklist): every job that COMPLETED in the last N days — every attempt of a
+ * re-run included — rounded up to the minute per job as GitHub bills it,
+ * summed per workflow + job. The daily `ci-minutes.yml` writes the table into
+ * its job summary; nothing gates on it — it is the number to look at before
+ * adding a lane.
+ *
+ * Windowed by job completion, so a run that straddles two reports lands in
+ * exactly one: runs are listed from a day before the window (LOOKBACK_MS) and
+ * only jobs completed inside it count. The API work is bounded (MAX_RUNS job
+ * listings, under GITHUB_TOKEN's 1000 requests/hour); a capped report says so.
  *
  *   bun run scripts/ci-minutes.ts [--days 1]      needs gh, authenticated
  */
@@ -13,6 +19,10 @@ import { REPO_ROOT } from './lib/git.ts';
 import { fail } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
 import { REPO } from './repo-settings.ts';
+
+const LOOKBACK_MS = 86_400_000;
+/** Job listings per report: with the run-listing pages, well inside 1000 requests/hour. */
+const MAX_RUNS = 600;
 
 export interface RunJob {
   workflow: string;
@@ -28,12 +38,17 @@ export interface MinutesRow {
   minutes: number;
 }
 
-/** Billed minutes per workflow + job, most expensive first. */
-export function billedMinutes(jobs: RunJob[]): MinutesRow[] {
+/** Billed minutes per workflow + job, most expensive first; only jobs completed in `window`. */
+export function billedMinutes(
+  jobs: RunJob[],
+  window?: { start: number; end: number },
+): MinutesRow[] {
   const rows = new Map<string, MinutesRow>();
   for (const j of jobs) {
     if (!j.started_at || !j.completed_at) continue;
-    const ms = Date.parse(j.completed_at) - Date.parse(j.started_at);
+    const done = Date.parse(j.completed_at);
+    if (window && (done < window.start || done >= window.end)) continue;
+    const ms = done - Date.parse(j.started_at);
     if (!(ms > 0)) continue;
     const key = `${j.workflow}\u0000${j.name}`;
     const row = rows.get(key) ?? { workflow: j.workflow, job: j.name, runs: 0, minutes: 0 };
@@ -55,12 +70,26 @@ export function minutesTable(rows: MinutesRow[], days: number): string {
   ].join('\n');
 }
 
+/** Empty when every listed run was read; otherwise the line that says the total is partial. */
+export function coverageNote(fetched: number, total: number): string {
+  if (fetched >= total) return '';
+  return (
+    `**partial**: jobs of ${fetched} of ${total} runs; the API budget caps one report, ` +
+    'so run it more often or with fewer --days'
+  );
+}
+
+/** Every attempt's jobs: without `filter=all` the endpoint returns the latest attempt only. */
+export const jobsPath = (runId: number) =>
+  `repos/${REPO}/actions/runs/${runId}/jobs?filter=all&per_page=100`;
+
 export class CiMinutesError extends Error {}
 
-async function gh(path: string): Promise<unknown[]> {
-  const res = await run(['gh', 'api', '--paginate', '--slurp', path], REPO_ROOT);
-  if (res.code !== 0) throw new CiMinutesError(`gh api ${path} failed: ${res.stderr.trim()}`);
-  return JSON.parse(res.stdout) as unknown[];
+async function gh(args: string[]): Promise<unknown> {
+  const res = await run(['gh', 'api', ...args], REPO_ROOT);
+  if (res.code !== 0)
+    throw new CiMinutesError(`gh api ${args.join(' ')} failed: ${res.stderr.trim()}`);
+  return JSON.parse(res.stdout) as unknown;
 }
 
 if (import.meta.main) {
@@ -70,21 +99,28 @@ if (import.meta.main) {
     fail(`--days wants a whole number of days, got ${process.argv[at + 1]}`);
     process.exit(2);
   }
-  const since = new Date(Date.now() - days * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
-  const pages = (await gh(
-    `repos/${REPO}/actions/runs?created=>=${since}&status=completed&per_page=100`,
-  )) as Array<{ workflow_runs: Array<{ id: number; name: string }> }>;
-  // One request per run: a busy day is ~300 runs, inside GITHUB_TOKEN's 1000/hour.
-  const perRun = await runPool(
-    pages.flatMap((p) => p.workflow_runs),
-    8,
-    async (r) => {
-      const jobPages = (await gh(`repos/${REPO}/actions/runs/${r.id}/jobs?per_page=100`)) as Array<{
-        jobs: Array<Omit<RunJob, 'workflow'>>;
-      }>;
-      return jobPages.flatMap((p) => p.jobs).map((j) => ({ ...j, workflow: r.name }));
-    },
-  );
-  const jobs: RunJob[] = perRun.flat();
-  console.log(minutesTable(billedMinutes(jobs), days));
+  const end = Date.now();
+  const window = { start: end - days * 86_400_000, end };
+  const listedFrom = new Date(window.start - LOOKBACK_MS).toISOString().replace(/\.\d+Z$/, 'Z');
+  type Run = { id: number; name: string };
+  const runs: Run[] = [];
+  let total = 0;
+  for (let page = 1; runs.length < MAX_RUNS; page++) {
+    const listing = (await gh([
+      `repos/${REPO}/actions/runs?created=>=${listedFrom}&per_page=100&page=${page}`,
+    ])) as { total_count: number; workflow_runs: Run[] };
+    total = listing.total_count;
+    runs.push(...listing.workflow_runs);
+    if (listing.workflow_runs.length < 100) break;
+  }
+  const read = runs.slice(0, MAX_RUNS);
+  const perRun = await runPool(read, 8, async (r) => {
+    const pages = (await gh(['--paginate', '--slurp', jobsPath(r.id)])) as Array<{
+      jobs: Array<Omit<RunJob, 'workflow'>>;
+    }>;
+    return pages.flatMap((p) => p.jobs).map((j) => ({ ...j, workflow: r.name }));
+  });
+  console.log(minutesTable(billedMinutes(perRun.flat(), window), days));
+  const note = coverageNote(read.length, total);
+  if (note) console.log(`\n${note}`);
 }

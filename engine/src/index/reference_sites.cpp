@@ -23,49 +23,15 @@ bool is_dependency(EdgeKind kind) noexcept {
     return kind != EdgeKind::contains && kind != EdgeKind::co_changes;
 }
 
-analysis::index::Row keyword_callee(const IndexSnapshot& snap, std::uint32_t source,
-                                    const analysis::extract::FileFacts& facts, std::uint32_t call) {
-    if (call == kNone) {
+analysis::index::Row keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
+                                       std::uint32_t reference) {
+    const auto& targets = snap.files()[file]->keyword_targets;
+    const auto it = std::ranges::lower_bound(targets, reference, {}, &KeywordTarget::reference);
+    if (it == targets.end() || it->reference != reference) {
         return kNoIndex;
     }
-    const auto& refs = facts.refs;
-    const auto name = facts.str(refs.name[call]);
-    const auto scope = refs.enclosing[call];
-    const auto receiver = facts.str(refs.receiver[call]);
-    const auto type = facts.str(refs.receiver_type[call]);
-    // Graph edges describe an entire source definition. Another occurrence
-    // of the same spelling may be unresolved or point at a different owner.
-    const auto scope_bytes =
-        scope == kNone ? analysis::extract::Span{0, kNone} : facts.defs.range[scope].bytes;
-    const auto starts_at = [](const analysis::extract::Range& range) { return range.bytes.begin; };
-    // FileFacts references are in document order.
-    auto begin = std::ranges::lower_bound(refs.range, scope_bytes.begin, {}, starts_at);
-    const auto first = static_cast<std::uint32_t>(begin - refs.range.begin());
-    for (auto i = first; i < refs.size() && refs.range[i].bytes.begin < scope_bytes.end; ++i) {
-        if (refs.context[i] == RefContext::call && refs.enclosing[i] == scope &&
-            facts.str(refs.name[i]) == name &&
-            (facts.str(refs.receiver[i]) != receiver ||
-             refs.receiver_is_path[i] != refs.receiver_is_path[call] ||
-             refs.receiver_via[i] != refs.receiver_via[call] ||
-             facts.str(refs.receiver_type[i]) != type)) {
-            return kNoIndex;
-        }
-    }
-    auto callee = kNoIndex;
-    bool certain = false;
-    for (const auto& edge : snap.graph().out(source)) {
-        const auto row = snap.graph().ref(edge.node).row;
-        if (!analysis::graph::is_call(edge.kind) || row == kNoIndex ||
-            snap.symbols().name(row) != name) {
-            continue;
-        }
-        if (callee != kNoIndex && callee != row) {
-            return kNoIndex;
-        }
-        callee = row;
-        certain = certain || proven(edge);
-    }
-    return certain ? callee : kNoIndex;
+    const auto node = snap.graph().dense(it->parameter_node);
+    return node ? snap.graph().ref(*node).row : kNoIndex;
 }
 
 bool is_python_parameter(const analysis::extract::FileFacts& facts, std::uint32_t def) {
@@ -114,25 +80,18 @@ void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::strin
             (facts.refs.enclosing[i] != scope && facts.refs.context[i] != RefContext::import)) {
             continue;
         }
-        const auto* call = facts.refs.keyword_owner(i);
-        if (call != nullptr) {
-            if (parameter_owner == kNoIndex ||
-                keyword_callee(snap, source, facts, *call) != parameter_owner) {
+        const bool keyword = facts.refs.keyword_owner(i) != nullptr;
+        if (keyword) {
+            if (parameter_owner == kNoIndex || keyword_parameter(snap, ref.file, i) != target) {
                 continue;
             }
         } else if (parameter_owner != kNoIndex && !in_parameter_scope) {
             continue;
         }
-        const bool site_certain =
-            call == nullptr
-                ? certain
-                : std::ranges::any_of(snap.graph().out(source), [&](const QueryEdge& e) {
-                      return snap.graph().ref(e.node).row == target && proven(e);
-                  });
         const auto span = facts.refs.range[i].bytes;
-        out.push_back({ref.file, span.begin, span.end, site_certain, source,
+        out.push_back({ref.file, span.begin, span.end, keyword || certain, source,
                        facts.refs.range[i].start_line, facts.refs.context[i] == RefContext::import,
-                       call != nullptr});
+                       keyword});
     }
 }
 

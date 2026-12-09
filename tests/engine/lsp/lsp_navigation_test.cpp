@@ -107,7 +107,7 @@ protected:
         spit(repo() / "pkg/keyword_calls.py", "def f(tags):\n    return tags\n"
                                               "def g(tags):\n    pass\n"
                                               "tags = 0\n"
-                                              "def call():\n"
+                                              "def call(tags):\n"
                                               "    f(tags=tags)\n"
                                               "    g(tags=tags)\n"
                                               "    missing(tags=tags)\n");
@@ -120,6 +120,8 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
     open(calls, slurp(repo() / "pkg/keyword_calls.py"), "python");
     EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 7))),
               (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6}}));
+    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 12))),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 5, 9}}));
     EXPECT_EQ(locations(request("textDocument/definition", at(calls, 7, 7))),
               (std::vector<Loc>{{"pkg/keyword_calls.py", 2, 6}}));
     EXPECT_TRUE(locations(request("textDocument/definition", at(calls, 8, 13))).empty());

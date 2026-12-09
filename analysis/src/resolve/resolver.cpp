@@ -382,6 +382,7 @@ void Resolver::resolve_file(FileId file) {
     FlatSet<Sid> consulted;
     Lookup lookup(ws, file, consulted, stems);
     rec.parked = rec.over_cap = rec.external = 0;
+    rec.keyword_targets.clear();
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         const auto kind = graph::edge_kind(facts.refs.context[r]);
         if (!kind || (*kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone)) {
@@ -392,6 +393,9 @@ void Resolver::resolve_file(FileId file) {
         switch (o.kind) {
         case Outcome::Kind::resolved:
             edges.push_back({from, o.targets.front(), *kind, o.provenance, 0});
+            if (o.provenance == Provenance::resolved && facts.refs.keyword_owner(r) != nullptr) {
+                rec.keyword_targets.push_back({r, o.targets.front()});
+            }
             break;
         case Outcome::Kind::candidates:
             for (const auto t : o.targets) {
@@ -475,6 +479,13 @@ std::span<const ResolvedEdge> Resolver::edges(FileId file) const {
         throw not_live("resolve::Resolver::edges", file);
     }
     return ws_->records[file].edges;
+}
+
+std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::keyword_targets", file);
+    }
+    return ws_->records[file].keyword_targets;
 }
 
 } // namespace ulsp::analysis::resolve

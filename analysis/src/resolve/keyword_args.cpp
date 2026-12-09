@@ -41,8 +41,9 @@ std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::
         }
     }
     using graph::Provenance;
-    const auto provenance =
-        target.provenance == Provenance::resolved ? Provenance::resolved : Provenance::heuristic;
+    const auto provenance = target.certain() && target.provenance == Provenance::resolved
+                                ? Provenance::resolved
+                                : Provenance::heuristic;
     return Outcome::of(std::move(params), provenance);
 }
 

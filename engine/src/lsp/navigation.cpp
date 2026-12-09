@@ -112,6 +112,15 @@ bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
     }
 }
 
+bool scope_contains(const indexer::IndexSnapshot& snap, Row scope, Row source) {
+    for (auto row = source; row != kNoRow; row = snap.symbols().parent[row]) {
+        if (row == scope) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 Span identifier_in(std::string_view text, Span span, std::string_view name) {
@@ -260,8 +269,16 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         live(cursor.index, true);
         return out;
     }
-    const auto* keyword =
-        cursor.kind == Cursor::Kind::reference ? facts.refs.keyword_owner(cursor.index) : nullptr;
+    if (cursor.kind == Cursor::Kind::reference && facts.refs.keyword_owner(cursor.index)) {
+        if (ctx.snap && ctx.file &&
+            core::hash128(view->text()) == ctx.snap->files()[*ctx.file]->content) {
+            const Row row = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index);
+            if (row != kNoRow) {
+                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop));
+            }
+        }
+        return out;
+    }
     if (ctx.snap && ctx.file) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
         std::uint32_t source = snap.file_node(*ctx.file);
@@ -271,31 +288,24 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         }
         std::set<Row> seen;
         if (source != indexer::kNoIndex && cursor.kind == Cursor::Kind::reference) {
-            auto callee = kNoRow;
-            if (keyword != nullptr) {
-                if (core::hash128(view->text()) != snap.files()[*ctx.file]->content) {
-                    return {};
-                }
-                callee = indexer::keyword_callee(snap, source, facts, *keyword);
-                if (callee == kNoRow) {
-                    return {};
-                }
-            }
             for (const indexer::QueryEdge& e : snap.graph().out(source)) {
                 const indexer::NodeRef& target = snap.graph().ref(e.node);
                 if (!indexer::is_dependency(e.kind) || target.row == indexer::kNoIndex ||
                     snap.symbols().name(target.row) != cursor.name ||
-                    (keyword != nullptr && snap.symbols().parent[target.row] != callee) ||
                     !seen.insert(target.row).second) {
+                    continue;
+                }
+                // Keyword labels may share the graph source and spelling of a
+                // value expression. A bare name can only read an enclosing parameter.
+                if (facts.language == "python" && indexer::is_python_parameter(snap, target.row) &&
+                    !scope_contains(snap, snap.symbols().parent[target.row],
+                                    snap.graph().ref(source).row)) {
                     continue;
                 }
                 out.push_back(
                     symbol_for_row(service, ctx.folder, ctx.snap, target.row, proven(e), stop));
             }
         }
-    }
-    if (keyword != nullptr) {
-        return out; // a label belongs to its call, never the caller's name lookup
     }
     if (out.empty()) {
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {

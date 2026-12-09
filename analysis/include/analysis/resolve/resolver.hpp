@@ -79,6 +79,7 @@ public:
     /// Throws InvariantError for a dead file.
     const extract::FileFacts& facts(FileId file) const;
     std::span<const ResolvedEdge> edges(FileId file) const;
+    std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:
     void resolve_file(FileId file);

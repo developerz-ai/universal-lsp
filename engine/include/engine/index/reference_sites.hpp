@@ -30,9 +30,9 @@ struct ReferenceSite {
 /// Edges a change propagates along (not structure, not history).
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;
 
-/// The unique indexed call target of a keyword argument's syntactic owner.
-analysis::index::Row keyword_callee(const IndexSnapshot& snap, std::uint32_t source,
-                                    const analysis::extract::FileFacts& facts, std::uint32_t call);
+/// The parameter resolved from this keyword label occurrence.
+analysis::index::Row keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
+                                       std::uint32_t reference);
 
 /// Python's indexed function-local variables currently represent parameters.
 bool is_python_parameter(const analysis::extract::FileFacts& facts, std::uint32_t def);

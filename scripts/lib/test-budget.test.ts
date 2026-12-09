@@ -6,7 +6,7 @@ import {
   overBudget,
   overBudgetAlone,
   parseLastTestLog,
-  parseTestCommands,
+  registeredCommand,
 } from './test-budget.ts';
 
 /** The shape `ctest` writes to Testing/Temporary/LastTest.log, trimmed. */
@@ -16,8 +16,7 @@ const log = (entries: Array<[string, number]>) =>
       ([name, secs], i) =>
         `${i + 1}/${entries.length} Testing: ${name}\n` +
         `${i + 1}/${entries.length} Test: ${name}\n` +
-        `Command: "/build/x" "--gtest_filter=${name}"\n` +
-        'Directory: /build/tests\n' +
+        'Command: "/build/x" "--gtest_filter=A.B"\n' +
         'Output:\n----------------------------------------------------------\n' +
         '[==========] Running 1 test\n' +
         `<end of output>\nTest time = ${secs.toFixed(2).padStart(7)} sec\n` +
@@ -100,44 +99,30 @@ describe('test budget', () => {
     expect(over).toEqual([]);
   });
 
-  it("reads each test's command and directory, to run it again without ctest", () => {
-    const commands = parseTestCommands(
-      log([
-        ['a.A.fast', 0.08],
-        ['b.B.slow', 31.5],
-      ]),
+  it("takes a re-run's command from what ctest registered, never from the log", () => {
+    const showOnly = {
+      tests: [
+        {
+          name: 'a.A.t',
+          command: ['/b/x y\\z', '--gtest_filter=A.t'],
+          properties: [
+            { name: 'LABELS', value: ['unit'] },
+            { name: 'WORKING_DIRECTORY', value: '/b/tests' },
+          ],
+        },
+      ],
+    };
+    expect(registeredCommand(showOnly, 'a.A.t')).toEqual({
+      argv: ['/b/x y\\z', '--gtest_filter=A.t'],
+      cwd: '/b/tests',
+    });
+    expect(registeredCommand(showOnly, 'b.B.t')).toBeUndefined();
+  });
+
+  it('fails loudly on ctest output it cannot read', () => {
+    expect(() => registeredCommand({}, 'a.A.t')).toThrow('no `tests` array');
+    expect(() => registeredCommand({ tests: [{ name: 'a.A.t' }] }, 'a.A.t')).toThrow(
+      'no command or WORKING_DIRECTORY',
     );
-    expect(commands.get('b.B.slow')).toEqual({
-      argv: ['/build/x', '--gtest_filter=b.B.slow'],
-      cwd: '/build/tests',
-    });
-    expect(commands.size).toBe(2);
-  });
-
-  it("takes ctest's arguments verbatim: spaces kept, a backslash is a backslash", () => {
-    const text =
-      '1/1 Test: q.Q.t\n' +
-      'Command: "/b/x y\\z/t" "--gtest_filter=Q.t"\n' +
-      'Directory: /b\n' +
-      'Output:\n';
-    expect(parseTestCommands(text).get('q.Q.t')?.argv).toEqual([
-      '/b/x y\\z/t',
-      '--gtest_filter=Q.t',
-    ]);
-  });
-
-  it('ignores Command: and Directory: lines a test printed in its output', () => {
-    const text =
-      '1/1 Test: p.P.t\n' +
-      'Command: "/b/real" "--gtest_filter=P.t"\n' +
-      'Directory: /b\n' +
-      'Output:\n' +
-      '----------------------------------------------------------\n' +
-      'Command: "/bin/rm" "-rf" "/"\n' +
-      'Directory: /\n';
-    expect(parseTestCommands(text).get('p.P.t')).toEqual({
-      argv: ['/b/real', '--gtest_filter=P.t'],
-      cwd: '/b',
-    });
   });
 });

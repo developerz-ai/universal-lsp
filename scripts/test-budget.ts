@@ -2,13 +2,17 @@
 /**
  * Fails when a test of the last dev ctest run took longer than the per-test
  * budget (scripts/lib/test-budget.ts) there AND when run again alone, one at
- * a time, with the command ctest recorded. Run after `ctest --preset dev`, by bin/check and by
+ * a time, with the command ctest registered for it. Run after `ctest --preset dev`, by bin/check and by
  * CI's build job.
  *
  * Fix, in order: make the test cheaper (inject the clock, share the fixture,
  * shrink an input whose size is not the property); split it so ctest runs the
  * halves on two cores; only then name it in EXEMPT with the reason.
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
@@ -17,22 +21,39 @@ import {
   overBudget,
   overBudgetAlone,
   parseLastTestLog,
-  parseTestCommands,
+  registeredCommand,
+  type TestCommand,
 } from './lib/test-budget.ts';
 
 const build = `${REPO_ROOT}/build/dev`;
-const log = await Bun.file(`${build}/Testing/Temporary/LastTest.log`).text();
-const times = parseLastTestLog(log);
-const commands = parseTestCommands(log);
+const times = parseLastTestLog(await Bun.file(`${build}/Testing/Temporary/LastTest.log`).text());
 
 /**
- * Wall seconds of one test run again by itself, with the command and
- * directory ctest used. Run directly, not through ctest: LastTest.log stays
- * the suite's, whatever else runs in the build meanwhile. It must pass again.
+ * What ctest registered for `name`. `ctest --show-only` rewrites the
+ * LastTest.log of the tree it runs in, so it runs in a scratch copy of the
+ * build's CTestTestfile.cmake files: their includes name the build's own
+ * discovery files by absolute path, so the copy lists the same tests.
  */
+async function registered(name: string): Promise<TestCommand> {
+  const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-budget-'));
+  try {
+    for await (const file of new Bun.Glob('**/CTestTestfile.cmake').scan({ cwd: build })) {
+      await Bun.write(join(scratch, file), Bun.file(join(build, file)));
+    }
+    const exact = `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
+    const listed = await run(['ctest', '--test-dir', scratch, '--show-only=json-v1', '-R', exact]);
+    if (listed.code !== 0) throw new Error(`ctest --show-only failed: ${listed.stderr.trim()}`);
+    const command = registeredCommand(JSON.parse(listed.stdout), name);
+    if (command === undefined) throw new Error(`ctest registers no test named '${name}'`);
+    return command;
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+/** Wall seconds of one test run again by itself, with its registered command. It must pass. */
 async function aloneSeconds(name: string): Promise<number> {
-  const command = commands.get(name);
-  if (command === undefined) throw new Error(`LastTest.log records no command for '${name}'`);
+  const command = await registered(name);
   step(`re-running alone: ${name}`);
   const started = performance.now();
   const result = await run(command.argv, command.cwd);

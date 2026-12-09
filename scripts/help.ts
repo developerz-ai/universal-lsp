@@ -33,10 +33,7 @@ export const CATALOG: Array<[string, string]> = [
   ],
   ['bin/dev fuzz <target> [secs]', 'one libFuzzer target under ASan + UBSan (the fuzz preset)'],
   ['bin/dev doctor', 'one row per thing that can drift'],
-  [
-    'bin/dev doctor --fix',
-    'also quarantine merged agent worktrees, delete merged local branches (squash merges too)',
-  ],
+  ['bin/dev doctor --fix', 'quarantine merged agent worktrees (including squash merges)'],
   ['bin/dev doctor --timings', 'time the inner loops against docs/standards/dev-loop.md budgets'],
   ['bin/dev help', 'this list'],
   ['bin/stop', 'remove stale daemon sockets under $XDG_RUNTIME_DIR/ulsp'],

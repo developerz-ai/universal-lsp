@@ -14,8 +14,8 @@
  *
  * Only a clean worktree whose work is already on `origin/main` goes: every
  * commit an ancestor of it, or — this repo squash-merges, so that is the usual
- * case — HEAD is exactly the head commit of a merged pull request
- * (`mergedPrs`, from `gh`). A commit made after the merge exists nowhere else,
+ * case — HEAD is the head of a merged pull request whose merge commit is still on
+ * `origin/main` (`mergedPrs`, from `gh`). A commit made after the merge exists nowhere else,
  * so a HEAD that moved on keeps its worktree. A stale branch with neither is
  * reported with the command to run and left alone.
  */
@@ -50,12 +50,12 @@ export interface Worktree {
   locked: string | null;
 }
 
-/** Parse `git worktree list --porcelain`. */
+/** Parse NUL-delimited worktree records so paths and lock reasons stay literal. */
 export function parseWorktrees(porcelain: string): Worktree[] {
   const worktrees: Worktree[] = [];
-  for (const block of porcelain.split('\n\n')) {
+  for (const block of porcelain.split('\0\0')) {
     const wt: Worktree = { path: '', head: '', branch: null, locked: null };
-    for (const line of block.split('\n')) {
+    for (const line of block.split('\0')) {
       const space = line.indexOf(' ');
       const key = space === -1 ? line : line.slice(0, space);
       const value = space === -1 ? '' : line.slice(space + 1);
@@ -67,6 +67,12 @@ export function parseWorktrees(porcelain: string): Worktree[] {
     if (wt.path) worktrees.push(wt);
   }
   return worktrees;
+}
+
+export async function listWorktrees(repoRoot: string): Promise<Worktree[]> {
+  const res = await run(['git', 'worktree', 'list', '--porcelain', '-z'], repoRoot);
+  if (res.code !== 0) throw new Error(`git worktree list failed: ${res.stderr.trim()}`);
+  return parseWorktrees(res.stdout);
 }
 
 export interface WorktreeFacts {
@@ -127,11 +133,12 @@ export interface Judged {
   quarantine: string;
 }
 
-/** A merged pull request, as `gh pr list --state merged --json number,headRefName,headRefOid`. */
+/** A merged pull request with its head and the commit GitHub landed. */
 export interface MergedPr {
   number: number;
   headRefName: string;
   headRefOid: string;
+  mergeCommit: { oid: string } | null;
 }
 
 export const MERGED_PRS_LIMIT = 500;
@@ -156,7 +163,7 @@ export function mergedPrsArgv(repo: string): string[] {
     '--limit',
     String(MERGED_PRS_LIMIT),
     '--json',
-    'number,headRefName,headRefOid',
+    'number,headRefName,headRefOid,mergeCommit',
   ];
 }
 
@@ -170,9 +177,43 @@ export function githubRepoOf(url: string): string | null {
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
-/** The merged PR whose head is exactly `head` on `branch`; `null` when none. */
-export function mergedPrOf(branch: string | null, head: string, prs: MergedPr[]): number | null {
-  return prs.find((pr) => pr.headRefName === branch && pr.headRefOid === head)?.number ?? null;
+/** Prove ancestry using the stored commit graph, regardless of local replace refs. */
+export async function reachesMain(
+  repoRoot: string,
+  commit: string,
+  main: string,
+): Promise<boolean> {
+  return (
+    (
+      await run(
+        ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', commit, main],
+        repoRoot,
+      )
+    ).code === 0
+  );
+}
+
+/** A PR is proof only while its exact head was landed on the current main history. */
+export async function mergedPrOf(
+  repoRoot: string,
+  main: string | null,
+  branch: string | null,
+  head: string,
+  prs: MergedPr[],
+): Promise<number | null> {
+  if (main === null || branch === null) return null;
+  for (const pr of prs) {
+    const merged = pr.mergeCommit?.oid;
+    if (
+      pr.headRefName === branch &&
+      pr.headRefOid === head &&
+      merged &&
+      /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(merged) &&
+      (await reachesMain(repoRoot, merged, main))
+    )
+      return pr.number;
+  }
+  return null;
 }
 
 /** Every worktree under `<main checkout>/.claude/worktrees/`, judged. */
@@ -182,7 +223,7 @@ export async function inspectWorktrees(
 ): Promise<Judged[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   // The first entry is the main checkout, wherever this process runs from.
-  const all = parseWorktrees((await git('worktree', 'list', '--porcelain')).stdout);
+  const all = await listWorktrees(repoRoot);
   const main = all[0]?.path;
   const prefix = `${main}/.claude/worktrees/`;
   const here = realpathSync(repoRoot);
@@ -197,11 +238,9 @@ export async function inspectWorktrees(
       : '';
     const facts: WorktreeFacts = {
       current: worktree.path === here,
-      merged:
-        mainTip !== null &&
-        (await git('merge-base', '--is-ancestor', worktree.head, mainTip)).code === 0,
+      merged: mainTip !== null && (await reachesMain(repoRoot, worktree.head, mainTip)),
       upstreamGone: track.includes('gone'),
-      mergedPr: mergedPrOf(worktree.branch, worktree.head, mergedPrs),
+      mergedPr: await mergedPrOf(repoRoot, mainTip, worktree.branch, worktree.head, mergedPrs),
       unclean: null,
     };
     // The status scan walks the whole checkout: only a worktree that would

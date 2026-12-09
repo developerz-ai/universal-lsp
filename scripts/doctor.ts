@@ -5,15 +5,14 @@
  * is "the box is wrong", and a doctor that lies costs more than no doctor.
  *
  * `--fix` moves the stale agent worktrees that are clean and merged into a
- * quarantine directory (scripts/lib/worktrees.ts), deletes the local branches
- * whose work is on main (scripts/lib/branches.ts), and says why it left the
- * others. "Merged" includes squash merges: a HEAD that is exactly a merged PR's
- * head commit, asked of `gh`.
+ * quarantine directory (scripts/lib/worktrees.ts) and reports local branches
+ * for manual review. A squash merge also qualifies when the exact merged PR
+ * head matches and its merge commit is still reachable from origin/main.
  * `--timings` also runs the inner loops of docs/standards/dev-loop.md and judges
  * each against its budget there (scripts/lib/timings.ts).
  */
 import { existsSync, statSync } from 'node:fs';
-import { inspectBranches, pruneBranches } from './lib/branches.ts';
+import { inspectBranches } from './lib/branches.ts';
 import { has, run } from './lib/cmd.ts';
 import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
@@ -215,7 +214,7 @@ const ROWS: Row[] = [
       return {
         good: false,
         optional: true,
-        detail: `${count}, ${staleBranches.length} stale — bin/dev doctor --fix${squashNote}${list}`,
+        detail: `${count}, ${staleBranches.length} stale — review branches manually${squashNote}${list}`,
       };
     },
   },
@@ -240,14 +239,6 @@ if (process.argv.includes('--fix')) {
       fail(`${r.path} — ${r.note}`);
       bad++;
     } else warn(`kept    ${r.path} — ${r.note}`);
-  }
-  step(`Deleting stale local branches (${staleBranches.length})`);
-  for (const r of await pruneBranches(REPO_ROOT, staleBranches, merged.prs)) {
-    if (r.removed) ok(`deleted ${r.name} — ${r.note}`);
-    else if (r.failed) {
-      fail(`${r.name} — ${r.note}`);
-      bad++;
-    } else warn(`kept    ${r.name} — ${r.note}`);
   }
 }
 

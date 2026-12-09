@@ -30,12 +30,12 @@ const PORCELAIN = [
   'HEAD f1697e72d86f6c31ebefe2327deb2ed148cc15e7',
   'detached',
   '',
-  'worktree /repo/.claude/worktrees/agent c',
+  'worktree /repo/.claude/worktrees/agent\nc',
   'HEAD 5a5c9338a0a530e34a4745f5fd234732e5cf417e',
   'branch refs/heads/fix/x',
   'locked',
   '',
-].join('\n');
+].join('\0');
 
 describe('parseWorktrees', () => {
   it('reads path, head, branch and lock from the porcelain blocks', () => {
@@ -60,7 +60,7 @@ describe('parseWorktrees', () => {
       },
       // A path with a space, and a lock with no reason: still locked.
       {
-        path: '/repo/.claude/worktrees/agent c',
+        path: '/repo/.claude/worktrees/agent\nc',
         head: '5a5c9338a0a530e34a4745f5fd234732e5cf417e',
         branch: 'fix/x',
         locked: '',
@@ -245,9 +245,22 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       }
       const head = async (name: string) =>
         (await git('-C', `${agents}/${name}`, 'rev-parse', 'HEAD')).trim();
+      await git('commit', '--quiet', '--allow-empty', '-m', 'squash on main');
+      const oid = (await git('rev-parse', 'HEAD')).trim();
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
       const prs = [
-        { number: 7, headRefName: 'squashed', headRefOid: await head('squashed') },
-        { number: 8, headRefName: 'moved-on', headRefOid: await head('moved-on') },
+        {
+          number: 7,
+          headRefName: 'squashed',
+          headRefOid: await head('squashed'),
+          mergeCommit: { oid },
+        },
+        {
+          number: 8,
+          headRefName: 'moved-on',
+          headRefOid: await head('moved-on'),
+          mergeCommit: { oid },
+        },
       ];
       // Work committed after the merge exists nowhere else: that worktree stays.
       await git('-C', `${agents}/moved-on`, 'commit', '--quiet', '--allow-empty', '-m', 'after');
@@ -261,6 +274,28 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       expect(removals.map((r) => [r.path, r.removed])).toEqual([[`${agents}/squashed`, true]]);
       expect(removals[0]?.note).toContain('merged as PR #7');
       expect(existsSync(`${quarantine}/squashed`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a worktree when its squash merge leaves origin/main after inspection', async () => {
+    const { root, git, agents } = await repository('');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'topic', `${agents}/topic`);
+      await git('-C', `${agents}/topic`, 'commit', '--quiet', '--allow-empty', '-m', 'topic');
+      const headRefOid = (await git('rev-parse', 'topic')).trim();
+      await git('commit', '--quiet', '--allow-empty', '-m', 'squash on main');
+      const oid = (await git('rev-parse', 'HEAD')).trim();
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      const prs = [{ number: 7, headRefName: 'topic', headRefOid, mergeCommit: { oid } }];
+      const inspected = await inspectWorktrees(root, prs);
+      expect(inspected[0]?.verdict).toMatchObject({ stale: true, removable: true });
+
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD^');
+      expect((await inspectWorktrees(root, prs))[0]?.verdict).toEqual({ stale: false });
+      expect((await removeStale(root, inspected, prs))[0]?.removed).toBe(false);
+      expect(existsSync(`${agents}/topic`)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

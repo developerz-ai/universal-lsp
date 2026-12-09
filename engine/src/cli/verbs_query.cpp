@@ -100,8 +100,7 @@ std::vector<std::string> workspace_paths(const Session& s, const std::vector<std
                 continue;
             }
         }
-        const auto relative = fs::relative(path, s.root(), ec);
-        out.push_back((ec ? lexical : relative).generic_string());
+        out.push_back((lexical.empty() ? path.lexically_normal() : lexical).generic_string());
     }
     return out;
 }

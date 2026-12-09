@@ -87,6 +87,22 @@ TEST_F(CliVerbs, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
     expect_config_test((alias / "src/config.ts").string(), repo());
 }
 
+TEST_F(CliVerbs, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
+    const auto outside = scratch_.path() / "external-config.ts";
+    std::error_code error;
+    fs::create_symlink(repo() / "src/config.ts", outside, error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    const auto result = run({"affected", "--json", outside.string()});
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_EQ(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
+    EXPECT_NE(result.out.find("../external-config.ts"), std::string::npos) << result.out;
+}
+
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef close_store():\n"

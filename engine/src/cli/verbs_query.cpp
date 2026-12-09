@@ -5,8 +5,8 @@
 #include "cli/verbs.hpp"
 #include "engine/render/answers.hpp"
 
+#include <algorithm>
 #include <fstream>
-#include <iterator>
 #include <sstream>
 
 namespace ulsp::cli {
@@ -56,8 +56,8 @@ indexer::Row one_symbol(const IndexSnapshot& snap, const std::string& spec) {
 }
 
 std::string read_input(const Session& s, const std::string& path) {
+    std::ostringstream text;
     if (path == "-") {
-        std::ostringstream text;
         text << s.env().in.rdbuf();
         return text.str();
     }
@@ -70,7 +70,6 @@ std::string read_input(const Session& s, const std::string& path) {
         throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
                           "pass a readable file, or - for stdin");
     }
-    std::ostringstream text;
     text << in.rdbuf();
     return text.str();
 }
@@ -83,7 +82,26 @@ std::vector<std::string> workspace_paths(const Session& s, const std::vector<std
         if (path.is_relative()) {
             path = s.env().cwd / path;
         }
-        out.push_back(path.lexically_normal().lexically_relative(s.root()).generic_string());
+        const auto inside_root = [](const fs::path& relative) {
+            return !relative.empty() && *relative.begin() != "..";
+        };
+        const auto lexical = path.lexically_normal().lexically_relative(s.root());
+        if (inside_root(lexical)) {
+            out.push_back(lexical.generic_string());
+            continue;
+        }
+        std::error_code ec;
+        // Resolve an alias of the checkout or its parents without following
+        // a changed file's new symlink target.
+        const auto parent = fs::weakly_canonical(path.parent_path(), ec);
+        if (!ec) {
+            const auto named = (parent / path.filename()).lexically_relative(s.root());
+            if (inside_root(named)) {
+                out.push_back(named.generic_string());
+                continue;
+            }
+        }
+        out.push_back((lexical.empty() ? path.lexically_normal() : lexical).generic_string());
     }
     return out;
 }
@@ -183,7 +201,15 @@ Answer verb_affected(Session& s) {
         seeds = indexer::seeds_for_changes(
             *q.snap, indexer::parse_unified_diff(read_input(s, *diff)), unknown);
     }
-    auto more = indexer::seeds_for_files(*q.snap, workspace_paths(s, files), unknown);
+    auto paths = workspace_paths(s, files);
+    const auto stdin_begin = paths.begin() + static_cast<std::ptrdiff_t>(args.positional.size());
+    for (auto it = stdin_begin; it != paths.end(); ++it) {
+        if (it->ends_with('\r') && !q.snap->file_index(*it)) {
+            it->pop_back();
+        }
+    }
+    paths.erase(std::remove(stdin_begin, paths.end(), std::string{}), paths.end());
+    auto more = indexer::seeds_for_files(*q.snap, paths, unknown);
     seeds.insert(seeds.end(), more.begin(), more.end());
     // Test selection over-selects on purpose: a test that maybe depends on
     // the change runs (a skipped one is a red build nobody saw).

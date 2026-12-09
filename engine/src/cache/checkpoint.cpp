@@ -9,7 +9,9 @@
 #include <limits>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include "cache/checkpoint_lock_win.hpp"
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -129,27 +131,22 @@ std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& record
     return w.take();
 }
 
+#if !defined(_WIN32)
 /// An exclusive advisory lock on `dir/lock`, held for one checkpoint write.
 class WriterLock {
 public:
     explicit WriterLock(const fs::path& dir) {
-#if !defined(_WIN32)
         const fs::path path = dir / "lock";
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) {
             throw core::IoError("cache::write_checkpoint", "cannot lock '" + path.string() + "'",
                                 "check permissions of the cache directory");
         }
-#else
-        static_cast<void>(dir); // Windows: one writer per cache dir until the daemon (slice 16)
-#endif
     }
 
     ~WriterLock() {
         if (fd_ >= 0) {
-#if !defined(_WIN32)
             ::close(fd_); // releases the flock
-#endif
         }
     }
 
@@ -161,6 +158,7 @@ public:
 private:
     int fd_ = -1;
 };
+#endif
 
 std::uint64_t newest_sequence(const fs::path& dir) {
     std::error_code ec;
@@ -235,7 +233,11 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
         throw core::InvariantError("cache::write_checkpoint", "no read model",
                                    "save the model the snapshot was published from");
     }
+#if defined(_WIN32)
+    const detail::CheckpointLock lock(dir, true);
+#else
     const WriterLock lock(dir);
+#endif
     Written out;
     state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);
     const auto& records = state.model->records;

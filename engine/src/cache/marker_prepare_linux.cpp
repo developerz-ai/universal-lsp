@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cerrno>
+#include <cstdint>
 #include <fstream>
 #include <optional>
 #include <ranges>
@@ -19,7 +20,7 @@
 
 namespace ulsp::cache::detail::marker_posix {
 
-bool uses_vfs_directory_group(long filesystem_type) {
+bool uses_vfs_directory_group(unsigned long filesystem_type) {
     // These filesystems use inode_init_owner without a grpid option.
     return filesystem_type == TMPFS_MAGIC || filesystem_type == RAMFS_MAGIC ||
            filesystem_type == BTRFS_SUPER_MAGIC || filesystem_type == F2FS_SUPER_MAGIC;
@@ -116,6 +117,31 @@ std::optional<bool> writer_group_option(std::string_view option) {
     return std::nullopt;
 }
 
+std::optional<std::uint64_t> checkout_mount_id(int checkout) {
+#if defined(STATX_MNT_ID)
+    struct statx info {};
+
+    if (::statx(checkout, "", AT_EMPTY_PATH, STATX_MNT_ID, &info) == 0 &&
+        (info.stx_mask & STATX_MNT_ID) != 0) {
+        return info.stx_mnt_id;
+    }
+#endif
+    // Older libc headers omit the mount ID from statx. fdinfo exposes the
+    // same mountinfo key for the directory descriptor we already pinned.
+    std::ifstream fdinfo("/proc/self/fdinfo/" + std::to_string(checkout));
+    for (std::string line; std::getline(fdinfo, line);) {
+        if (line.starts_with("mnt_id:")) {
+            std::istringstream field(line.substr(7));
+            std::uint64_t id = 0;
+            if (field >> id) {
+                return id;
+            }
+            break;
+        }
+    }
+    return std::nullopt;
+}
+
 bool uses_writer_group(int checkout, const struct stat& root_info) {
     if ((root_info.st_mode & S_ISGID) != 0) {
         return false;
@@ -126,20 +152,18 @@ bool uses_writer_group(int checkout, const struct stat& root_info) {
     if (::fstatfs(checkout, &filesystem) != 0) {
         return false;
     }
-    if (uses_vfs_directory_group(filesystem.f_type)) {
+    if (uses_vfs_directory_group(static_cast<unsigned long>(filesystem.f_type))) {
         return true;
     }
     if (filesystem.f_type != EXT4_SUPER_MAGIC && filesystem.f_type != XFS_SUPER_MAGIC) {
         return false;
     }
 
-    struct statx info {};
-
-    if (::statx(checkout, "", AT_EMPTY_PATH, STATX_MNT_ID, &info) != 0 ||
-        (info.stx_mask & STATX_MNT_ID) == 0) {
+    const auto mount_id = checkout_mount_id(checkout);
+    if (!mount_id) {
         return false;
     }
-    const auto prefix = std::to_string(info.stx_mnt_id) + " ";
+    const auto prefix = std::to_string(*mount_id) + " ";
     std::ifstream mounts("/proc/self/mountinfo");
     for (std::string line; std::getline(mounts, line);) {
         if (!line.starts_with(prefix)) {

@@ -2,6 +2,10 @@
 
 #include "engine/cache/location.hpp"
 
+#if defined(_WIN32)
+#include "cache/checkpoint_lock_win.hpp"
+#endif
+
 #include <system_error>
 
 namespace ulsp::cache {
@@ -47,6 +51,9 @@ SnapshotExport export_snapshot(const fs::path& from, const fs::path& to,
                                 "pass a new or empty directory");
     }
     ensure_private_dir(to);
+#if defined(_WIN32)
+    const detail::CheckpointLock lock(from, false);
+#endif
     SnapshotExport out;
     for (out.attempts = 1; out.attempts <= max_attempts; ++out.attempts) {
         for (const auto& entry : fs::directory_iterator(to)) {

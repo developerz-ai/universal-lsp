@@ -14,6 +14,14 @@ export const UNKNOWN_BASE = '<unknown-base>';
 
 export type Subsystem = 'graph-lite' | 'engine' | 'analysis' | 'daemon' | 'cli' | 'plugins';
 
+export const PORTABILITY_RUNNERS = ['macos-15', 'windows-2025'] as const;
+
+/** Keep both portability slots for graph-lite. Windows also serves the engine. */
+export function portabilityRunners(subsystems: readonly Subsystem[]): string[] {
+  if (subsystems.includes('graph-lite')) return [...PORTABILITY_RUNNERS];
+  return subsystems.length > 0 ? [PORTABILITY_RUNNERS[1]] : [];
+}
+
 /** Who must be re-verified when a subsystem changes. Dependencies flow one way. */
 const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
   'graph-lite': ['engine', 'analysis', 'daemon', 'cli'],

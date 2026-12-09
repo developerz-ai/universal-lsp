@@ -9,7 +9,8 @@ def main(repo: Repo, maybe: Optional[Store]) -> None:
     # file's declared type) and its member.
     repo.find("a").get("k")
     # A factory from another file, then a member of what it returns.
-    make_repo().find("b").put("k")
+    made = make_repo()
+    made.find("b").put("k")
     # Optional[Store]: the member read looks through None.
     maybe.get("k")
     # A class called makes an instance.

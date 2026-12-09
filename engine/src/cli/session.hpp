@@ -58,6 +58,8 @@ public:
 
     const std::filesystem::path& root() const noexcept { return root_; }
 
+    std::string workspace_path(std::filesystem::path path) const;
+
     const std::filesystem::path& cache_dir() const noexcept { return cache_dir_; }
 
     bool json() const noexcept { return parsed_.has("--json"); }

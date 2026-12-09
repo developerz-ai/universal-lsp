@@ -2,6 +2,7 @@
 
 #include "engine/core/error.hpp"
 #include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
@@ -52,7 +53,7 @@ std::vector<ContentRead> read_contents(const std::filesystem::path& root,
         }
         tasks.push_back(pool.submit(cost, [&, begin, end](const std::stop_token&) {
             for (std::size_t i = begin; i < end; ++i) {
-                out[i] = read_one(root / paths[i]);
+                out[i] = read_one(root / core::path_from_utf8(paths[i]));
             }
         }));
     }

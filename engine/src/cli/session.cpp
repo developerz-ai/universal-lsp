@@ -1,6 +1,7 @@
 #include "cli/session.hpp"
 
 #include "engine/cache/overlay.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/stdio.hpp"
 #include "engine/index/index_stats.hpp"
 
@@ -56,6 +57,30 @@ Session::Session(const Parsed& parsed, const CliEnv& env, std::optional<std::siz
     root_ = fs::canonical(root);
     cache_dir_ = cache::cache_dir_for(root_, env.cache);
     pool_ = std::make_unique<core::BackgroundPool>(core::default_thread_count());
+}
+
+std::string Session::workspace_path(fs::path path) const {
+    if (path.is_relative()) {
+        path = env_.cwd / path;
+    }
+    const auto inside_root = [](const fs::path& relative) {
+        return !relative.empty() && *relative.begin() != "..";
+    };
+    const auto lexical = path.lexically_normal().lexically_relative(root_);
+    if (inside_root(lexical)) {
+        return core::path_to_utf8(lexical);
+    }
+    std::error_code ec;
+    // Canonicalize the parent to recognize checkout aliases while preserving
+    // the final component's identity if the file now has a symlink there.
+    const auto parent = fs::weakly_canonical(path.parent_path(), ec);
+    if (!ec) {
+        const auto named = (parent / path.filename()).lexically_relative(root_);
+        if (inside_root(named)) {
+            return core::path_to_utf8(named);
+        }
+    }
+    return core::path_to_utf8(lexical.empty() ? path.lexically_normal() : lexical);
 }
 
 indexer::IndexOptions Session::options(bool load_cache) {

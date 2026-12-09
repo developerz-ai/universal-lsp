@@ -426,6 +426,25 @@ TEST_F(CliAgent, BlameRejectsUnsyncedIndexAndOutdatedPorcelain) {
     EXPECT_NE(stale_blame.err.find("porcelain"), std::string::npos) << stale_blame.err;
 }
 
+TEST_F(CliAgent, BlameAcceptsAnAliasOfTheWorkspace) {
+    auto alias = scratch_.path() / "alias";
+#ifdef _WIN32
+    const auto native = repo().wstring();
+    std::wstring short_path(GetShortPathNameW(native.c_str(), nullptr, 0), L'\0');
+    const auto length =
+        GetShortPathNameW(native.c_str(), short_path.data(), static_cast<DWORD>(short_path.size()));
+    ASSERT_TRUE(length > 0 && length < short_path.size());
+    alias = std::wstring_view(short_path.data(), length);
+#else
+    fs::create_directory_symlink(repo(), alias);
+#endif
+    const auto blame = run({"ingest-blame", "pkg/store.py"},
+                           "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
+                           "author-time 1765152000\n\tdef open_store():\n",
+                           alias);
+    EXPECT_EQ(blame.exit, Exit::ok) << blame.err;
+}
+
 TEST_F(CliAgent, SymbolReadsBlameOnlyForMatchingFiles) {
     const auto store = run({"ingest-blame", "pkg/store.py"},
                            "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"

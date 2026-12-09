@@ -4,6 +4,7 @@
 // Compiled only on _WIN32 (engine/CMakeLists.txt); the guard leaves an empty
 // unit for CI's clang-tidy, which lists every tracked source on Linux.
 #if defined(_WIN32)
+#include "engine/core/path_encoding.hpp"
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
 
@@ -26,15 +27,6 @@ core::IoError io_error(const std::string& what, const std::string& path, DWORD e
                          what + " '" + path +
                              "': " + std::system_category().message(static_cast<int>(err)),
                          "check permissions; the entry is skipped and reported, never fatal");
-}
-
-std::string utf8(const wchar_t* name) {
-    const std::u8string u8 = std::filesystem::path(name).u8string();
-    return {reinterpret_cast<const char*>(u8.data()), u8.size()};
-}
-
-std::filesystem::path native(const std::string& utf8_rel) {
-    return std::filesystem::path(std::u8string(utf8_rel.begin(), utf8_rel.end()));
 }
 
 std::int64_t unix_ns(FILETIME t) {
@@ -100,7 +92,7 @@ DirReader::DirReader(DirReader&& other) noexcept = default;
 
 core::Result<DirReader> DirReader::open(const RootHandle& root, const std::string& rel) {
     auto state = std::make_unique<State>();
-    state->dir = rel.empty() ? root.path : root.path / native(rel);
+    state->dir = rel.empty() ? root.path : root.path / core::path_from_utf8(rel);
     state->rel = rel;
     const std::wstring pattern = (state->dir / L"*").wstring();
     state->find = FindFirstFileExW(pattern.c_str(), FindExInfoBasic, &state->data,
@@ -137,7 +129,7 @@ core::Result<std::optional<DirEntry>> DirReader::next() {
             continue;
         }
         const DWORD attrs = state_->data.dwFileAttributes;
-        DirEntry entry{utf8(state_->data.cFileName), EntryKind::file};
+        DirEntry entry{core::path_to_utf8(state_->data.cFileName), EntryKind::file};
         if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
             entry.kind = EntryKind::symlink;
         } else if ((attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {

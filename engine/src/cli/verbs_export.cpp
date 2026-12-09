@@ -6,6 +6,7 @@
 #include "cli/verbs.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/export/sqlite_export.hpp"
@@ -221,19 +222,14 @@ Answer verb_ingest_blame(Session& s) {
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     Session::require_fresh(*snap);
-    fs::path blamed = s.args().positional.front();
-    if (blamed.is_relative()) {
-        blamed = s.env().cwd / blamed;
-    }
-    const std::string path =
-        blamed.lexically_normal().lexically_relative(s.root()).generic_string();
+    const std::string path = s.workspace_path(s.args().positional.front());
     const auto file = snap->file_index(path);
     if (!file) {
         throw VerbFailure(Exit::verdict_false, "'" + path + "' is not an indexed file",
                           "pass the file you blamed: `git blame --line-porcelain f | ulsp "
                           "ingest-blame f`");
     }
-    const auto source = core::MappedFile::open(s.root() / path);
+    const auto source = core::MappedFile::open(s.root() / core::path_from_utf8(path));
     if (!source || core::hash128(source.value().view()) != snap->files()[*file]->content) {
         throw VerbFailure(Exit::unusable, "'" + path + "' does not match its indexed source",
                           "run `ulsp sync`, then generate the blame again");

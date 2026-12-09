@@ -34,15 +34,17 @@ TEST_F(ExportsHistory, CoChangeFromGitLog) {
 TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
     // Git's format emits a NUL-prefixed hash followed by file names, C-quoted
     // when they contain non-ASCII bytes.
-    spit(repo() / "src/café.ts", "export const x = 1;\n");
+    spit(repo() / fs::path(u8"src/caf\u00e9.ts"), "export const x = 1;\n");
     index_ = open();
     snap_ = index_->settle().snapshot;
+    constexpr std::string_view utf8_path = "src/caf\xC3\xA9.ts";
+    ASSERT_TRUE(snap_->file_index(utf8_path));
     const auto log = indexer::parse_cochange("\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
                                              "\"src/caf\\303\\251.ts\"\nsrc/log.ts\n"sv,
                                              *snap_, "");
     EXPECT_EQ(log.commits, 1U);
     ASSERT_EQ(log.pairs.size(), 1U);
-    EXPECT_EQ((log.pairs.at({"src/café.ts", "src/log.ts"})), 1U);
+    EXPECT_EQ((log.pairs.at({std::string(utf8_path), "src/log.ts"})), 1U);
 
 #ifndef _WIN32
     spit(repo() / "src/form\ffeed.ts", "export const f = 1;\n");

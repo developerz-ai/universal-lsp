@@ -256,6 +256,55 @@ describe('judgeMain against the checked-in suites', () => {
     }
   });
 
+  it('rejects a successful run with no answer before the first judge call', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-noanswer-'));
+    try {
+      const broken = { ...(await row('codegraph')), record: { isError: false, answer: null } };
+      writeFileSync(join(dir, 'evals.json'), JSON.stringify([await row('ulsp'), broken]));
+      let calls = 0;
+      const judge = async () => {
+        calls++;
+        return '{"score": 3, "why": "ok"}';
+      };
+      await expect(
+        judgeMain(
+          [join(dir, 'evals.json')],
+          async () => true,
+          judge,
+          () => dir,
+        ),
+      ).rejects.toThrow(/no answer/);
+      expect(calls).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses to grade the report it would overwrite', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-self-'));
+    try {
+      const prior = JSON.stringify([{ ...(await row('ulsp')), score: 3, max: 3, why: 'ok' }]);
+      writeFileSync(join(dir, 'judged.json'), prior);
+      let calls = 0;
+      const judge = async () => {
+        calls++;
+        return '{"score": 0, "why": "x"}';
+      };
+      await expect(
+        judgeMain(
+          [join(dir, 'judged.json')],
+          async () => true,
+          judge,
+          () => dir,
+        ),
+      ).rejects.toThrow(/report this run would write/);
+      expect(calls).toBe(0);
+      expect(readFileSync(join(dir, 'judged.json'), 'utf8')).toBe(prior);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   // The input may sit in another checkout: a `judged.json` beside it is never written.
   it('writes the verdicts to its own report dir, never beside the input', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-out-'));

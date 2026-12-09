@@ -174,6 +174,15 @@ export async function deleteBranchAt(
     return { deleted: false, why: `it is a symbolic ref to ${symref.stdout.trim()}` };
   const busy = await inUse(repoRoot, name);
   if (busy !== null) return { deleted: false, why: busy };
+  // keepReflogOnly reads the files backend's reflog (both sides of each entry);
+  // under any other backend what the reflog reaches cannot be verified.
+  const storage = await run(['git', 'config', '--get', 'extensions.refStorage'], repoRoot);
+  const backend = storage.stdout.trim().toLowerCase() || 'files';
+  if (backend !== 'files')
+    return {
+      deleted: false,
+      why: `its reflog lives in the ${backend} ref backend, which doctor cannot read to keep reflog-only commits: delete it by hand after \`git reflog ${name}\``,
+    };
   await hooks.beforeDelete?.();
   const kept = await keepReflogOnly(repoRoot, name);
   const res = await run(['git', 'update-ref', '--no-deref', '-d', ref, approved], repoRoot);

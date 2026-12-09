@@ -12,7 +12,7 @@
  * arm over every case, normalized to 0..1 so rubrics with different scales
  * average. A failed run scores 0; an arm that skipped a case is "incomplete".
  */
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -207,6 +207,13 @@ export async function judgeMain(
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
   const allCases = [...new Set(rows.map(key))];
   const allArms = [...new Set(rows.map((r) => r.arm))];
+  // Into this checkout's own report dir: the input's directory may be another
+  // checkout's, where a planted `judged.json` link would redirect the write.
+  const report = join(outDir(), 'judged.json');
+  if (existsSync(report) && realpathSync(report) === realpathSync(input))
+    throw new QaError(
+      `${input} is the report this run would write: grade the evals.json it came from instead`,
+    );
   // Every row is checked before the first (paid) judge call.
   const plan = await planJudging(rows, suites, input);
   const judged = await withPrivateDir(async (priv) => {
@@ -222,9 +229,6 @@ export async function judgeMain(
     }
     return out;
   });
-  // Into this checkout's own report dir: the input's directory may be another
-  // checkout's, where a planted `judged.json` link would redirect the write.
-  const report = join(outDir(), 'judged.json');
   await Bun.write(report, `${JSON.stringify(judged, null, 2)}\n`);
   const summary = summarize(
     judged.map((j) => ({ arm: j.arm, case: key(j), score: j.score, max: j.max })),
@@ -272,6 +276,8 @@ async function planJudging(
       rubric = await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text();
       rubrics.set(c.rubric, rubric);
     }
+    if (!record.isError && typeof record.answer !== 'string')
+      throw new QaError(`${input}: ${where} (${row.arm}) records a successful run with no answer`);
     const stale = staleGrading(row, c, rubric);
     if (stale) throw new QaError(`${input}: ${where} cannot be graded: ${stale}`);
     plan.push({ row, record, c, rubric, max: maxScore(rubric) });

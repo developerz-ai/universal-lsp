@@ -60,7 +60,8 @@ function withoutIfZero(src: string): string {
       const kind = directive?.[1];
       if (kind === 'if' || kind === 'ifdef' || kind === 'ifndef') depth++;
       else if (kind === 'endif') depth--;
-      else if (depth === 1 && (kind === 'else' || kind === 'elif')) depth = 0;
+      else if (depth === 1 && kind === 'else') depth = 0;
+      else if (depth === 1 && kind === 'elif' && !/^\s*0\s*$/.test(directive?.[2] ?? '')) depth = 0;
       continue;
     }
     if (directive?.[1] === 'if' && /^\s*0\s*$/.test(directive[2] ?? '')) {
@@ -138,6 +139,9 @@ describe('reference checks', () => {
     expect(refProblem('a.cpp', 'S.T', '#if 0\nold\n#else\nTEST(S, T) {}\n#endif\n')).toBeNull();
     expect(
       refProblem('a.cpp', 'S.T', '#if 0\n#if X\n#else\nTEST(S, T) {}\n#endif\n#endif\n'),
+    ).not.toBeNull();
+    expect(
+      refProblem('a.cpp', 'S.T', '#if 0\nold\n#elif 0\nTEST(S, T) {}\n#endif\n'),
     ).not.toBeNull();
     expect(refProblem('a.test.ts', 'passes~it', "// it('passes it', () => {});\n")).not.toBeNull();
     expect(refProblem('a.test.ts', 'passes~it', "  it('passes it', () => {});\n")).toBeNull();

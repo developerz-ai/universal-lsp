@@ -155,6 +155,23 @@ describe('deleteBranchAt', () => {
     }
   });
 
+  // Only the files backend's reflog is read; elsewhere recovery is unverifiable.
+  it('refuses to delete when the ref backend is not files', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('branch', 'topic');
+      const tip = await git('rev-parse', 'topic');
+      await git('config', 'extensions.refStorage', 'reftable');
+      const res = await deleteBranchAt(root, 'topic', tip);
+      expect(res.deleted).toBe(false);
+      expect(res.why).toContain('reftable');
+      await git('config', '--unset', 'extensions.refStorage');
+      expect(await git('rev-parse', 'topic')).toBe(tip);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('never deletes a branch an in-progress rebase is rewriting', async () => {
     const { root, git } = await repo();
     try {

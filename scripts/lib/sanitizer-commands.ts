@@ -38,7 +38,8 @@ const FIX =
  */
 export function shellWords(command: string): string[] {
   const words: string[] = [];
-  const WORD_PART = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^\s'"\\]+)|(\s+)/g;
+  // Separators are blanks and newlines only, never other Unicode whitespace.
+  const WORD_PART = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^ \t\n'"\\]+)|([ \t\n]+)/g;
   let word: string | null = null;
   for (const [, single, double, escaped, bare, space] of command.matchAll(WORD_PART)) {
     if (space !== undefined) {
@@ -46,8 +47,9 @@ export function shellWords(command: string): string[] {
       word = null;
       continue;
     }
-    const part =
-      single ?? (double !== undefined ? double.replace(/\\([\s\S])/g, '$1') : (escaped ?? bare));
+    // In "…" a backslash escapes only $ ` " \ and newline (a newline: removed).
+    const quoted = double?.replace(/\\([$`"\\\n])/g, (_, c: string) => (c === '\n' ? '' : c));
+    const part = single ?? quoted ?? (escaped === '\n' ? '' : escaped) ?? bare;
     word = (word ?? '') + part;
   }
   if (word !== null) words.push(word);

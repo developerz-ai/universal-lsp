@@ -16,6 +16,18 @@
 #else
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include <cerrno>
+#ifdef __linux__
+#include <fcntl.h>
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#include <sys/xattr.h>
+#elif defined(__APPLE__)
+#include <sys/acl.h>
+
+#include <cstdio>
+#endif
 #endif
 
 namespace ulsp::core {
@@ -46,23 +58,47 @@ bool create_private(const fs::path& dir) {
 #endif
 }
 
+#if defined(__linux__) || defined(__APPLE__)
+void require_plain_access(const fs::path& path) {
+#if defined(__linux__)
+    const bool has_acl = ::lgetxattr(path.c_str(), "system.posix_acl_access", nullptr, 0) >= 0;
+    const bool missing = !has_acl && (errno == ENODATA || errno == ENOTSUP);
+#else
+    acl_t acl = ::acl_get_link_np(path.c_str(), ACL_TYPE_EXTENDED);
+    const bool has_acl = acl != nullptr;
+    const bool missing = !has_acl && (errno == ENOENT || errno == ENOTSUP);
+    if (has_acl) {
+        ::acl_free(acl);
+    }
+#endif
+    // POSIX group bits can be the ACL mask, so copying just the mode can
+    // grant access to the owning group that did not have it before.
+    if (!missing) {
+        throw IoError("core::replace_file",
+                      path.string() + (has_acl ? " has an access control list"
+                                               : ": cannot check its access control list"),
+                      "edit it by hand to preserve its access rules");
+    }
+}
+#endif
+
 /// Gives `staged` what `dest` grants: its mode and, on POSIX, its owner and
 /// group — a new inode would otherwise hand group access to another group.
 void take_access(const fs::path& staged, const fs::path& dest, const fs::file_status& status) {
     std::error_code ec;
 #if !defined(_WIN32)
-    struct stat was {};
+#if defined(__linux__) || defined(__APPLE__)
+    require_plain_access(dest);
+    require_plain_access(staged);
+#endif
+    struct stat was{};
 
-    struct stat now {};
+    struct stat now{};
 
-    if (::stat(dest.c_str(), &was) == 0 && ::stat(staged.c_str(), &now) == 0 &&
-        (was.st_uid != now.st_uid || was.st_gid != now.st_gid) &&
-        ::chown(staged.c_str(), was.st_uid, was.st_gid) != 0 &&
-        (was.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
-        // Its mode grants a group or others access, and that group cannot be
-        // given to the new file: replacing it would change who can read it.
-        throw IoError("core::replace_file",
-                      dest.string() + " is shared with a group this process cannot assign",
+    if (::stat(dest.c_str(), &was) != 0 || ::stat(staged.c_str(), &now) != 0 ||
+        ((was.st_uid != now.st_uid || was.st_gid != now.st_gid) &&
+         ::chown(staged.c_str(), was.st_uid, was.st_gid) != 0)) {
+        throw IoError("core::replace_file", dest.string() + ": cannot preserve its owner and group",
                       "edit it by hand, or run as its owner");
     }
 #endif
@@ -98,6 +134,11 @@ PrivateDir::~PrivateDir() {
 void replace_file(const fs::path& staged, const fs::path& dest) {
     std::error_code ec;
     const fs::file_status link = fs::symlink_status(dest, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        throw IoError("core::replace_file",
+                      dest.string() + ": cannot inspect it (" + ec.message() + ")",
+                      "check the directory is accessible");
+    }
     if (fs::is_symlink(link)) {
         throw IoError("core::replace_file", dest.string() + " is a symbolic link",
                       "write to the file it points at, or remove the link");
@@ -114,7 +155,32 @@ void replace_file(const fs::path& staged, const fs::path& dest) {
 
 void publish_new(const fs::path& staged, const fs::path& dest) {
     std::error_code ec;
-    fs::create_hard_link(staged, dest, ec); // fails, atomically, when dest exists
+#if defined(_WIN32)
+    if (MoveFileExW(staged.c_str(), dest.c_str(), 0) != 0) {
+        return;
+    }
+    ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
+#else
+#if defined(__linux__)
+    if (::syscall(SYS_renameat2, AT_FDCWD, staged.c_str(), AT_FDCWD, dest.c_str(),
+                  RENAME_NOREPLACE) == 0) {
+        return;
+    }
+#elif defined(__APPLE__)
+    if (::renamex_np(staged.c_str(), dest.c_str(), RENAME_EXCL) == 0) {
+        return;
+    }
+#endif
+#if defined(__linux__) || defined(__APPLE__)
+    if (errno != ENOSYS && errno != EINVAL && errno != ENOTSUP) {
+        ec = std::error_code(errno, std::generic_category());
+    } else
+#endif
+    {
+        // Older kernels/filesystems may still support an atomic hard link.
+        fs::create_hard_link(staged, dest, ec);
+    }
+#endif
     if (ec == std::errc::file_exists) {
         throw IoError("core::publish_new", dest.string() + " already exists",
                       "remove it first, or choose a new path");
@@ -122,7 +188,8 @@ void publish_new(const fs::path& staged, const fs::path& dest) {
     if (ec) {
         throw IoError("core::publish_new",
                       dest.string() + ": cannot create it (" + ec.message() + ")",
-                      "check the directory is writable");
+                      "use a writable directory on a filesystem that supports no-clobber "
+                      "rename or hard links");
     }
 }
 

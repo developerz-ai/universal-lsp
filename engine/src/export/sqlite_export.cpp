@@ -15,6 +15,28 @@ namespace {
 
 namespace fs = std::filesystem;
 
+void require_absent(const fs::path& path) {
+    std::error_code ec;
+    const fs::file_status state = fs::symlink_status(path, ec);
+    if (ec == std::errc::no_such_file_or_directory) {
+        return;
+    }
+    if (ec || fs::exists(state)) {
+        const std::string reason =
+            ec ? ": cannot inspect it (" + ec.message() + ")" : " already exists";
+        throw core::IoError("exporter::sqlite", path.string() + reason,
+                            "choose a new database path with no SQLite sidecars");
+    }
+}
+
+void require_no_sidecars(const fs::path& file) {
+    for (const char* suffix : {"-journal", "-wal", "-shm"}) {
+        fs::path sidecar = file;
+        sidecar += suffix;
+        require_absent(sidecar);
+    }
+}
+
 [[noreturn]] void fail(sqlite3* db, const fs::path& file, const std::string& what) {
     throw core::IoError("exporter::sqlite",
                         file.string() + ": " + what + ": " +
@@ -167,13 +189,16 @@ indexer::ExportCounts export_sqlite(const indexer::IndexSnapshot& snap, const fs
                                     const fs::path& file) {
     // Never over an existing database: a connection to it (or its journal)
     // would go on writing to the replaced file. The new one is published with
-    // a no-clobber link, so a file created meanwhile is not replaced either.
+    // a no-clobber operation, so a file created meanwhile is preserved.
     // Staged in a directory this call created: nothing already beside `file`
     // (a user's `graph.db.tmp`, another export's staging) is touched.
+    require_absent(file);
+    require_no_sidecars(file);
     const core::PrivateDir staging(file.parent_path(), ".ulsp-export-");
     const fs::path db = staging.path() / "export.db";
     indexer::ExportCounts counts;
     write(snap, root, db, counts);
+    require_no_sidecars(file);
     core::publish_new(db, file);
     return counts;
 }

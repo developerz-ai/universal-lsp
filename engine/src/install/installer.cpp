@@ -53,6 +53,9 @@ std::optional<std::string> read_file(const fs::path& path) {
 core::Result<std::optional<std::string>> read_config(const fs::path& path) {
     std::error_code ec;
     const fs::file_status link = fs::symlink_status(path, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        return core::fail(io_error(path, "cannot inspect it (" + ec.message() + ")"));
+    }
     if (fs::is_symlink(link)) {
         // Writing would replace the link with a file; uninstall could not undo that.
         return core::fail(io_error(path, "is a symbolic link; install edits regular files only "
@@ -96,7 +99,11 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
                     "nothing was written to it; run the command again"));
             }
         }
-        core::replace_file(staged, path);
+        if (expected != nullptr && !expected->has_value()) {
+            core::publish_new(staged, path);
+        } else {
+            core::replace_file(staged, path);
+        }
     } catch (const core::IoError& e) {
         return core::fail(io_error(path, e.problem()));
     }
@@ -105,9 +112,9 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
 
 /// write_file, published only if `path` still holds `expected` (nullopt: does
 /// not exist) — what the edit was planned from. Another program (Claude Code
-/// itself) may have written it since; its change is never overwritten. The
-/// check sits right before the rename: a filesystem has no compare-and-swap,
-/// so this narrows the race to the instant between them.
+/// itself) may have written it since. For a new file, the publication itself
+/// enforces absence. For an existing file, the reread narrows the race since
+/// a filesystem rename cannot be conditional on file contents.
 core::Result<std::monostate> write_config(const fs::path& path, std::string_view bytes,
                                           const std::optional<std::string>& expected) {
     return write_file(path, bytes, &expected);

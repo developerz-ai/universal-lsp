@@ -29,12 +29,12 @@ private:
 };
 
 /// Renames `staged` over `dest`, which keeps its mode when it exists. A
-/// symlinked `dest` is refused (the rename would replace the link). Throws
-/// IoError naming `dest`.
+/// symlinked `dest` or extended POSIX ACL is refused. Throws IoError naming
+/// the file.
 void replace_file(const std::filesystem::path& staged, const std::filesystem::path& dest);
 
 /// Publishes `staged` as `dest`, which must not exist: an atomic no-clobber
-/// hard link (the staged name goes with its PrivateDir). Throws IoError when
+/// operation (the staged name goes with its PrivateDir). Throws IoError when
 /// `dest` exists, or appears meanwhile.
 void publish_new(const std::filesystem::path& staged, const std::filesystem::path& dest);
 

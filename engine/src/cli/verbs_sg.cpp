@@ -49,7 +49,7 @@ std::string join(const Parts&... parts) {
 /// `src-old/a.ts`; `./src/` and `src` are the same prefix.
 bool inside(std::string_view path, std::string_view given) {
     const fs::path scope(given);
-    if (scope.is_absolute() || scope.has_root_name()) {
+    if (scope.has_root_directory() || scope.has_root_name()) {
         throw UsageError("scope '" + std::string(given) + "' is absolute",
                          "name a directory relative to the workspace root, e.g. src/");
     }

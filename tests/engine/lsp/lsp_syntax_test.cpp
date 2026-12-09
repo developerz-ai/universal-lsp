@@ -61,7 +61,10 @@ TEST_F(LspSyntax, PythonClosuresUseBindingsAssignedLaterInTheirEnclosingScope) {
 
 TEST_F(LspSyntax, UnindexedPythonParameterReferencesSkipShadowingParameters) {
     const std::string source = "untitled:references.py";
-    open(source, "def outer(x):\n    def inner(x):\n        return x\n    return x\n", "python");
+    open(source,
+         "def outer(x):\n    def inner(x):\n        return x\n    return x\n"
+         "def sibling(x):\n    return x\n",
+         "python");
     const auto response = request(
         "textDocument/references",
         R"({"textDocument":{"uri":")" + source +
@@ -108,17 +111,33 @@ TEST_F(LspSyntax, PythonParameterReferencesRequireCurrentKeywordEvidence) {
             .result()
             .elements();
     };
-    ASSERT_EQ(sites().size(), 2U);
+    const auto expect_site = [](const auto& loc, std::string_view expected_uri, std::uint32_t line,
+                                std::uint32_t column) {
+        EXPECT_EQ(loc.require("uri").as_string(), expected_uri);
+        const auto range = loc.require("range");
+        EXPECT_EQ(range.require("start").require("line").as_uint32(), line);
+        EXPECT_EQ(range.require("start").require("character").as_uint32(), column);
+        EXPECT_EQ(range.require("end").require("line").as_uint32(), line);
+        EXPECT_EQ(range.require("end").require("character").as_uint32(), column + 4);
+    };
+    const auto original = sites();
+    ASSERT_EQ(original.size(), 2U);
+    expect_site(original[0], uri("keyword_call.py"), 1, 2);
+    expect_site(original[1], source, 1, 11);
 
     spit(call_path, "# inserted before the indexed keyword\n" + caller);
-    EXPECT_EQ(sites().size(), 1U);
+    const auto moved_caller = sites();
+    ASSERT_EQ(moved_caller.size(), 1U);
+    expect_site(moved_caller.front(), source, 1, 11);
     spit(call_path, caller);
 
     const std::string edited = "def f(tags, /):\n    return tags\n";
     notify("textDocument/didChange", R"({"textDocument":{"uri":")" + source +
                                          R"(","version":2},"contentChanges":[{"text":)" +
                                          json_string(edited) + "}]}");
-    EXPECT_EQ(sites().size(), 1U);
+    const auto changed_callee = sites();
+    ASSERT_EQ(changed_callee.size(), 1U);
+    expect_site(changed_callee.front(), source, 1, 11);
 }
 
 TEST_F(LspSyntax, PythonDefaultsReadBindingsFromTheEnclosingFunction) {

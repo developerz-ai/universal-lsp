@@ -57,14 +57,16 @@ bool live_parameter_sites(Places& places, const Symbol& symbol, const std::stop_
         return false;
     }
     const auto binding = facts.defs.name_range[symbol.def].bytes;
+    const auto function = facts.defs.range[facts.defs.parent[symbol.def]].bytes;
     const auto text = places.doc(symbol.view);
     for (std::uint32_t ref = 0; ref < facts.refs.size(); ++ref) {
-        if (facts.refs.keyword_owner(ref) != nullptr ||
+        const auto range = facts.refs.range[ref].bytes;
+        if (range.begin < function.begin || range.end > function.end ||
+            facts.refs.keyword_owner(ref) != nullptr ||
             facts.str(facts.refs.name[ref]) != symbol.name) {
             continue;
         }
-        const auto span =
-            identifier_in(symbol.view->text(), facts.refs.range[ref].bytes, symbol.name);
+        const auto span = identifier_in(symbol.view->text(), range, symbol.name);
         const Cursor cursor{Cursor::Kind::reference,  ref, symbol.name, span.begin, span.end,
                             facts.refs.enclosing[ref]};
         if (python_local_definition(*symbol.view, facts, cursor, stop) == binding) {

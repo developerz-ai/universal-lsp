@@ -2,8 +2,10 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <iterator>
 #include <limits>
 #include <tuple>
+#include <utility>
 
 namespace ulsp::analysis::parse {
 
@@ -12,7 +14,7 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
                                RunResult& result) {
     LocalsIndex index;
     // Scope 0 is the whole text: a definition outside every scope is file-local.
-    index.scopes_.push_back({0, std::numeric_limits<std::uint32_t>::max(), true});
+    index.scopes_.push_back({0, std::numeric_limits<std::uint32_t>::max(), 0, true});
     std::vector<std::pair<std::string_view, std::uint32_t>> definitions;
 
     const auto scope_id = locals_query.capture_id("local.scope");
@@ -22,7 +24,7 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
         for (const auto& c : match.captures) {
             const auto name = locals_query.capture_name(c.id);
             if (c.id == scope_id) {
-                index.scopes_.push_back({ts_node_start_byte(c.node), ts_node_end_byte(c.node),
+                index.scopes_.push_back({ts_node_start_byte(c.node), ts_node_end_byte(c.node), 0,
                                          ts_node_eq(c.node, root)});
             } else if (name == "local.definition" || name.starts_with("local.definition.")) {
                 definitions.emplace_back(node_text(c.node, source), ts_node_start_byte(c.node));
@@ -30,67 +32,98 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
         }
     });
 
-    // Innermost scope per definition: among scopes containing it, the narrowest.
-    std::ranges::sort(index.scopes_, [](const Scope& a, const Scope& b) {
-        return std::tie(a.begin, b.end) < std::tie(b.begin, a.end);
+    // AST scope ranges are disjoint or nested. Order ancestors before descendants
+    // and retain parent links so lookups can skip entire sibling scopes.
+    auto& scopes = index.scopes_;
+    std::ranges::sort(scopes, [](const Scope& a, const Scope& b) {
+        return std::tuple{a.begin, ~a.end, !a.file_scope} <
+               std::tuple{b.begin, ~b.end, !b.file_scope};
     });
-    // Sweep in position order with a stack of open scopes; the top is innermost.
+    std::uint32_t enclosing = 0;
+    for (std::uint32_t i = 1; i < scopes.size(); ++i) {
+        while (enclosing != 0 && scopes[enclosing].end <= scopes[i].begin) {
+            enclosing = scopes[enclosing].parent;
+        }
+        scopes[i].parent = enclosing;
+        enclosing = i;
+    }
+
+    // Sweep definitions and scope starts together to place each definition.
     std::ranges::sort(definitions, {}, &std::pair<std::string_view, std::uint32_t>::second);
     index.definitions_.reserve(definitions.size());
-    std::vector<std::uint32_t> open;
-    std::uint32_t next = 0;
+    enclosing = 0;
+    std::uint32_t next = 1;
     for (const auto& [name, position] : definitions) {
-        while (next < index.scopes_.size() && index.scopes_[next].begin <= position) {
-            open.push_back(next++);
+        while (next < scopes.size() && scopes[next].begin <= position) {
+            enclosing = next++;
         }
-        while (!open.empty() && index.scopes_[open.back()].end <= position) {
-            open.pop_back();
+        while (enclosing != 0 && scopes[enclosing].end <= position) {
+            enclosing = scopes[enclosing].parent;
         }
-        index.definitions_.push_back({name, position, open.empty() ? 0 : open.back()});
+        index.definitions_.push_back({name, position, enclosing});
     }
     std::ranges::sort(index.definitions_, [](const Definition& a, const Definition& b) {
-        return std::tie(a.name, a.position) < std::tie(b.name, b.position);
+        return std::tie(a.scope, a.name, a.position) < std::tie(b.scope, b.name, b.position);
     });
     return index;
 }
 
+std::uint32_t LocalsIndex::scope_at(std::uint32_t position) const {
+    const auto next = std::ranges::upper_bound(scopes_, position, {}, &Scope::begin);
+    auto scope = static_cast<std::uint32_t>(std::prev(next) - scopes_.begin());
+    while (scope != 0 && scopes_[scope].end <= position) {
+        scope = scopes_[scope].parent;
+    }
+    return scope;
+}
+
+const LocalsIndex::Definition* LocalsIndex::first_definition(std::uint32_t scope,
+                                                             std::string_view name) const {
+    const auto candidate =
+        std::ranges::lower_bound(definitions_, std::pair{scope, name}, {},
+                                 [](const Definition& d) { return std::pair{d.scope, d.name}; });
+    return candidate != definitions_.end() && candidate->scope == scope && candidate->name == name
+               ? &*candidate
+               : nullptr;
+}
+
 bool LocalsIndex::is_local(TSNode node, std::string_view source) const {
+    if (definitions_.empty()) {
+        return false;
+    }
     const auto name = node_text(node, source);
     const auto at = ts_node_start_byte(node);
-    const auto [first, last] = std::ranges::equal_range(definitions_, name, {}, &Definition::name);
-    for (auto it = first; it != last && it->position <= at; ++it) {
-        const auto& scope = scopes_[it->scope];
-        if (scope.begin <= at && at < scope.end) {
+    for (auto scope = scope_at(at);; scope = scopes_[scope].parent) {
+        if (const auto* def = first_definition(scope, name); def && def->position <= at) {
             return true;
         }
+        if (scope == 0) {
+            return false;
+        }
     }
-    return false;
 }
 
 std::optional<LocalsIndex::Site>
 LocalsIndex::definition_site(TSNode node, std::string_view source,
                              std::span<const TSNode> excluded_scopes) const {
+    if (definitions_.empty()) {
+        return std::nullopt;
+    }
     const auto name = node_text(node, source);
-    const auto at = ts_node_start_byte(node);
-    const auto [first, last] = std::ranges::equal_range(definitions_, name, {}, &Definition::name);
-    const Definition* nearest = nullptr;
-    // A Python function's bindings are lexical across its entire body,
-    // including reads in closures defined before an assignment.
-    for (auto it = first; it != last; ++it) {
-        const auto& scope = scopes_[it->scope];
-        if (scope.begin <= at && at < scope.end &&
-            (nearest == nullptr || nearest->scope < it->scope) &&
-            std::ranges::none_of(excluded_scopes, [&](TSNode excluded) {
+    // Definition navigation includes bindings introduced later in this scope.
+    for (auto i = scope_at(ts_node_start_byte(node));; i = scopes_[i].parent) {
+        const auto& scope = scopes_[i];
+        if (const auto* def = first_definition(i, name);
+            def && std::ranges::none_of(excluded_scopes, [&](TSNode excluded) {
                 return !ts_node_is_null(excluded) && scope.begin == ts_node_start_byte(excluded) &&
                        scope.end == ts_node_end_byte(excluded);
             })) {
-            nearest = &*it;
+            return Site{def->position, scope.file_scope};
+        }
+        if (i == 0) {
+            return std::nullopt;
         }
     }
-    if (nearest == nullptr) {
-        return std::nullopt;
-    }
-    return Site{nearest->position, scopes_[nearest->scope].file_scope};
 }
 
 } // namespace ulsp::analysis::parse

@@ -40,6 +40,7 @@ private:
     struct Scope {
         std::uint32_t begin = 0;
         std::uint32_t end = 0;
+        std::uint32_t parent = 0;
         bool file_scope = false;
     };
 
@@ -50,8 +51,11 @@ private:
         std::uint32_t scope = 0;
     };
 
+    std::uint32_t scope_at(std::uint32_t position) const;
+    const Definition* first_definition(std::uint32_t scope, std::string_view name) const;
+
     std::vector<Scope> scopes_;
-    /// Sorted by name, then position.
+    /// Sorted by scope, name, then position.
     std::vector<Definition> definitions_;
 };
 

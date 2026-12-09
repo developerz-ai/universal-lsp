@@ -116,6 +116,7 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
         if (!num || !has_extension(path)) {
             continue;
         }
+        const std::uint32_t line_number = *num;
         std::uint32_t column = 0;
         if (n < line.size() && line[n] == ':') {
             std::size_t c = n + 1;
@@ -124,7 +125,7 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
             }
             column = number(line.substr(n + 1, c - n - 1)).value_or(0);
         }
-        return TraceFrame{std::string(path), *num, 0, column};
+        return TraceFrame{std::string(path), line_number, 0, column};
     }
     return std::nullopt;
 }
@@ -169,6 +170,7 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
             const std::string_view path = token.substr(0, colon);
             const auto num = number(token.substr(colon + 1, n - colon - 1));
             if (num && has_extension(path)) {
+                const std::uint32_t line_number = *num;
                 std::uint32_t column = 0;
                 if (n < token.size()) { // `:<col>` after the line
                     std::size_t c = n + 1;
@@ -177,7 +179,8 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
                     }
                     column = number(token.substr(n + 1, c - n - 1)).value_or(0);
                 }
-                return TraceFrame{url ? percent_decoded(path) : std::string(path), *num, 0, column};
+                return TraceFrame{url ? percent_decoded(path) : std::string(path), line_number, 0,
+                                  column};
             }
             break;
         }

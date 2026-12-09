@@ -228,6 +228,7 @@ add_library(ulsp_index
     src/index/structural.cpp
     src/index/symbol_diff.cpp
     src/index/trace.cpp
+    src/index/trace_parse.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/lsp/assist.cpp

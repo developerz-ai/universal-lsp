@@ -63,6 +63,21 @@ TEST(EngineTraceParse, LineEndingsAndEdgesOfTheText) {
     EXPECT_EQ(frames("src/ü/日本.ts:2:1 🙂\n"), std::vector<std::string>{"src/ü/日本.ts:2@1"});
 }
 
+TEST(EngineTraceParse, KeepsCompletePathsWithLocationDecorations) {
+    EXPECT_EQ(frames("src/app/(auth)/page.ts:3:10: error\n"
+                     "  --> my lib/main.rs:5:6\n"
+                     "  #3 0x55d4 in Store::get(int) /work/my repo/src/store.cc:41:7\n"),
+              (std::vector<std::string>{"src/app/(auth)/page.ts:3@1", "my lib/main.rs:5@2",
+                                        "/work/my repo/src/store.cc:41@3"}));
+    const auto js = parse_trace("  at run (file:///repo/main.mjs?v=2:3:10)\n"
+                                "  at file:///repo/a%23b.js?q=x:12#run:5:17\n");
+    ASSERT_EQ(js.size(), 2U);
+    EXPECT_EQ(js[0].path, "/repo/main.mjs");
+    EXPECT_EQ(js[1].path, "/repo/a#b.js");
+    EXPECT_EQ(js[1].line, 5U);
+    EXPECT_EQ(js[1].column, 17U);
+}
+
 TEST(EngineTraceParse, SkipsWhatIsNotAFrame) {
     EXPECT_TRUE(frames("listening on localhost:8080\n").empty()) << "no file extension";
     EXPECT_TRUE(frames("GET https://example.com:443/a.js:1\n").empty()) << "a URL";

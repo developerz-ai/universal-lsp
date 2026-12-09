@@ -301,6 +301,8 @@ TEST_F(ExportsHistory, TextlessScipCannotProveReferencesAfterSameWidthRename) {
     EXPECT_EQ(cmp.confirmed, 0U);
     EXPECT_EQ(cmp.unverified, 1U);
     EXPECT_EQ(cmp.documents_unverified, 1U);
+    EXPECT_EQ(cmp.definitions_matched, 0U);
+    EXPECT_EQ(cmp.definitions_positional, 1U);
 }
 
 TEST_F(ExportsHistory, ScipReferenceNeedsSourceEvidenceAtBothEnds) {
@@ -344,7 +346,8 @@ TEST_F(ExportsHistory, ScipOfAnotherRevisionOrAnUnindexedNestedSymbolIsNotMatche
         *snap_, repo(),
         scip_index("one/nest.ts", {{0, 16, "s outer.", 1, 5}, {1, 6, "s outerCount.", 1, 10}}));
     EXPECT_EQ(nested.definitions, 2U);
-    EXPECT_EQ(nested.definitions_matched, 1U);
+    EXPECT_EQ(nested.definitions_matched, 0U);
+    EXPECT_EQ(nested.definitions_positional, 1U);
 
     // A document whose embedded source is not what ulsp indexed is skipped.
     proto::Writer doc;

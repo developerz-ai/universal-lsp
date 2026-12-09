@@ -151,6 +151,7 @@ Answer verb_import(Session& s) {
     set("documents_unverified", c.documents_unverified);
     set("definitions", c.definitions);
     set("definitions_matched", c.definitions_matched);
+    set("definitions_positional", c.definitions_positional);
     set("references", c.references);
     set("unverified", c.unverified);
     set("confirmed", c.confirmed);
@@ -167,7 +168,8 @@ Answer verb_import(Session& s) {
              ? std::string()
              : " (" + std::to_string(c.documents_unverified) + " without embedded source)") +
         "\ndefinitions: " + std::to_string(c.definitions_matched) + " of " +
-        std::to_string(c.definitions) + " at one of ours\n" +
+        std::to_string(c.definitions) + " source-verified, " +
+        std::to_string(c.definitions_positional) + " positional only\n" +
         "references: " + std::to_string(c.references) + "\n" +
         "  proven by our graph: " + std::to_string(c.confirmed) + "\n" +
         "  only guessed (candidate/heuristic; SCIP settles them): " + std::to_string(c.settled) +

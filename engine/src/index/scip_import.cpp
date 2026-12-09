@@ -239,9 +239,12 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
                 continue;
             }
             const auto row = at(snap, *here, *range, true);
-            out.definitions_matched += row ? 1U : 0U;
-            auto& target = defined[o.symbol];
             const bool verified = doc.text.has_value();
+            if (row) {
+                auto& matches = verified ? out.definitions_matched : out.definitions_positional;
+                ++matches;
+            }
+            auto& target = defined[o.symbol];
             if (!verified && target.verified) {
                 continue;
             }

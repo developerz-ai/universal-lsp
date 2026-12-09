@@ -118,8 +118,9 @@ pipes. The engine runs no git and no profiler ([ADR 0017](../architecture/decisi
 File exports require a new destination. Choose another path or remove the previous export first.
 
 SCIP reference comparisons require embedded source matching the indexed bytes in both the reference
-and definition documents. Textless indexes still report position matches and reference counts.
-Those references count as unverified and are excluded from the proven percentage.
+and definition documents. Textless indexes report declaration position matches separately from
+source-verified matches. Their references count as unverified and are excluded from the proven
+percentage.
 
 SCIP exports embed the indexed source text for documents with occurrences so
 comparison can detect stale positions. Blame ingest requires a fresh index and

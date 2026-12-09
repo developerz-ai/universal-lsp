@@ -223,6 +223,7 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     const auto cmp = run({"import", "--scip", (out / "scip.out").string()});
     EXPECT_EQ(cmp.exit, Exit::ok) << cmp.err;
     EXPECT_NE(cmp.out.find("missing from our graph: 0"), std::string::npos) << cmp.out;
+    EXPECT_NE(cmp.out.find("source-verified, 0 positional only"), std::string::npos) << cmp.out;
     spit(out / "junk.scip", "\x12\x7f");
     EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
 }

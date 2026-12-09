@@ -34,7 +34,7 @@ Sections:
 | FACTS              | the facts segments this checkpoint names, with their keys                                 | answers                     |
 | RECORDS            | path → facts key, graph node ids                                                          | answers                     |
 | KEYWORD_TARGETS    | resolved Python keyword-label reference rows and their parameter node ids                 | navigation                  |
-| VIEW (30 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
+| VIEW (31 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems        | going live (integrating)    |
 | PACKS              | the packs, and every packed section's chunks                                              | every open                  |
@@ -49,10 +49,16 @@ Their payloads decode when a query or the resolver needs them. VIEW remains mapp
 directly from its 8-byte-aligned pack chunks. A format change bumps `ulix_format`
 and rebuilds old caches.
 
-VIEW stores the graph as one CSR offset array and one packed edge array per direction.
-Each edge array records its byte width and candidate bit count. A reader maps both
-arrays and decodes individual edges while traversing. A live edit overrides the
-affected adjacency rows in copy-on-write pages and leaves the original offsets mapped.
+VIEW packs scalar columns into independently indexed blocks. A block stores raw
+values, offsets from its minimum, residuals from a consecutive sequence, or
+exceptions to a common value. A reader decodes one value directly from mapped
+bytes. A live edit expands only the copy-on-write segments it changes, and the
+next checkpoint can reuse unchanged encoded segments.
+
+Each graph direction stores one CSR offset array and separate columns for edge
+destinations, tags and candidate counts. The columns remain mapped during
+traversal. A live edit overrides the affected adjacency rows in copy-on-write
+pages and retains the original offsets for other rows.
 
 **No graph file.** The committer's graph-lite graph is derived data: its nodes are the
 records' node ids, its edges the resolutions. Storing it cost 40-50% of the cache

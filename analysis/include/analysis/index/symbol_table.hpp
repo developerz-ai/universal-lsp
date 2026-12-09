@@ -108,24 +108,24 @@ public:
                  std::span<const FileRows> files);
 
     // Columns, one entry per row.
-    core::CowArray<Sid> name_sid;
-    core::CowArray<Sid> qname_sid;
-    core::CowArray<graph::NodeKind> kind;
-    core::CowArray<std::uint8_t> lang;
+    core::PackedCowArray<Sid> name_sid;
+    core::PackedCowArray<Sid> qname_sid;
+    core::PackedCowArray<graph::NodeKind> kind;
+    core::PackedCowArray<std::uint8_t> lang;
     /// The path, interned.
-    core::CowArray<Sid> file;
-    core::CowArray<std::uint32_t> start_byte;
-    core::CowArray<std::uint32_t> end_byte;
-    core::CowArray<std::uint32_t> start_line;
-    core::CowArray<std::uint32_t> end_line;
+    core::PackedCowArray<Sid> file;
+    core::PackedCowArray<std::uint32_t> start_byte;
+    core::PackedCowArray<std::uint32_t> end_byte;
+    core::PackedCowArray<std::uint32_t> start_line;
+    core::PackedCowArray<std::uint32_t> end_line;
     /// The enclosing definition's row, or kNoRow.
-    core::CowArray<Row> parent;
-    core::CowArray<std::uint64_t> node_id;
-    core::CowArray<std::uint64_t> body_xxh3;
-    core::CowArray<std::uint64_t> sig_xxh3;
-    core::CowArray<Sid> doc_sid;
-    core::CowArray<float> pr_score;
-    core::CowArray<std::uint8_t> flags;
+    core::PackedCowArray<Row> parent;
+    core::PackedCowArray<std::uint64_t> node_id;
+    core::PackedCowArray<std::uint64_t> body_xxh3;
+    core::PackedCowArray<std::uint64_t> sig_xxh3;
+    core::PackedCowArray<Sid> doc_sid;
+    core::PackedCowArray<float> pr_score;
+    core::PackedCowArray<std::uint8_t> flags;
 
     static constexpr Row kNoRow = ~Row{0};
 

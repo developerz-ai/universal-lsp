@@ -19,6 +19,7 @@ public:
     static PackedScalarColumn adopt(std::string_view bytes, std::uint8_t scalar_bytes);
 
     std::size_t size() const noexcept { return size_; }
+    std::uint8_t scalar_bytes() const noexcept { return scalar_bytes_; }
 
     std::string_view bytes() const noexcept { return bytes_; }
 

@@ -33,6 +33,8 @@ namespace ulsp::core {
 
 template <class T, bool packed = false>
 class CowArray {
+    static_assert(!packed || std::is_enum_v<T> || std::is_unsigned_v<T> || std::is_same_v<T, float>);
+
 public:
     static constexpr std::size_t segment_bits = 12;
     static constexpr std::size_t segment_size = std::size_t{1} << segment_bits;
@@ -107,6 +109,11 @@ public:
         CowArray out;
         for (std::size_t i = 0; i < segments.size(); ++i) {
             const auto& segment = segments[i];
+            if (segment.scalar_bytes() != sizeof(T)) {
+                throw InvariantError("core::CowArray::adopt_packed_segments",
+                                     "wrong scalar width in segment " + std::to_string(i),
+                                     "use the array's element width");
+            }
             if (segment.size() > segment_size || segment.size() == 0 ||
                 (i + 1 < segments.size() && segment.size() != segment_size)) {
                 throw InvariantError("core::CowArray::adopt_packed_segments",
@@ -233,9 +240,8 @@ private:
         requires packed
     {
         const auto bits = column[i];
-        if constexpr (std::is_floating_point_v<T>) {
-            using Bits = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
-            return std::bit_cast<T>(static_cast<Bits>(bits));
+        if constexpr (std::is_same_v<T, float>) {
+            return std::bit_cast<float>(static_cast<std::uint32_t>(bits));
         }
         return static_cast<T>(bits);
     }

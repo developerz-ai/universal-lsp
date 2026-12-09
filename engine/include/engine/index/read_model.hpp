@@ -90,9 +90,9 @@ public:
     std::vector<RecordPtr> records;
     analysis::index::SymbolTable table;
     /// Per row: the file (index into records), its definition index and dense node.
-    core::CowArray<std::uint32_t> row_file;
-    core::CowArray<std::uint32_t> row_def;
-    core::CowArray<std::uint32_t> row_node;
+    core::PackedCowArray<std::uint32_t> row_file;
+    core::PackedCowArray<std::uint32_t> row_def;
+    core::PackedCowArray<std::uint32_t> row_node;
     /// Per record: the dense node of the file (kNoIndex for a config).
     std::vector<std::uint32_t> file_node;
     QueryGraph graph;

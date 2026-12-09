@@ -2,7 +2,9 @@
 
 #include "engine/cache/byte_codec.hpp"
 
+#include <bit>
 #include <cstring>
+#include <deque>
 #include <string>
 #include <utility>
 
@@ -38,11 +40,12 @@ enum Section : std::uint8_t {
     row_node,
     file_node,
     graph_ids,
-    graph_refs,
+    graph_ref_files,
     graph_out,
     graph_in,
     graph_out_edges,
     graph_in_edges,
+    graph_ref_rows,
 };
 
 template <class T>
@@ -55,12 +58,33 @@ std::string_view bytes_of(const std::vector<T>& v) {
     return bytes_of(std::span<const T>(v));
 }
 
+template <class T>
+std::string encode_scalar_column(std::span<const T> values) {
+    std::vector<std::uint64_t> bits;
+    bits.reserve(values.size());
+    for (const auto value : values) {
+        if constexpr (std::is_same_v<T, float>) {
+            bits.push_back(std::bit_cast<std::uint32_t>(value));
+        } else {
+            bits.push_back(static_cast<std::uint64_t>(value));
+        }
+    }
+    return core::PackedScalarColumn::encode(bits, sizeof(T));
+}
+
 /// A column as one chunk per copy-on-write segment: an edit that appends rows
 /// or flips a few values rewrites only the segments it touched.
 template <class T>
-void add_column(PackWriter& out, std::uint32_t id, const core::CowArray<T>& array) {
+void add_column(PackWriter& out, std::uint32_t id, const core::PackedCowArray<T>& array) {
+    std::deque<std::string> owned;
     std::vector<std::string_view> chunks;
-    array.for_each_span([&](std::span<const T> s) { chunks.push_back(bytes_of(s)); });
+    array.for_each_segment([&](std::span<const T> rows, std::string_view mapped) {
+        if (mapped.empty()) {
+            owned.push_back(encode_scalar_column(rows));
+            mapped = owned.back();
+        }
+        chunks.push_back(mapped);
+    });
     out.add_chunks(id, chunks);
 }
 
@@ -82,14 +106,14 @@ std::span<const T> array_of(const CheckpointFile& f, std::uint32_t id, const cha
 }
 
 template <class T>
-core::CowArray<T> column(const CheckpointFile& f, std::uint32_t id, const char* name,
-                         const std::shared_ptr<const void>& keep) {
-    std::vector<std::span<const T>> segments;
-    for (const auto chunk : f.chunks(id, name)) {
-        segments.push_back(array_in<T>(chunk, name));
-    }
+core::PackedCowArray<T> scalar_column(const CheckpointFile& f, std::uint32_t id, const char* name,
+                                      const std::shared_ptr<const void>& keep) {
+    std::vector<core::PackedScalarColumn> segments;
     try {
-        return core::CowArray<T>::adopt_segments(segments, keep);
+        for (const auto chunk : f.chunks(id, name)) {
+            segments.push_back(core::PackedScalarColumn::adopt(chunk, sizeof(T)));
+        }
+        return core::PackedCowArray<T>::adopt_packed_segments(segments, keep);
     } catch (const core::InvariantError& e) {
         throw CacheRejected("cache::adopt_view",
                             std::string("column ") + name + ": " + e.problem());
@@ -139,12 +163,13 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     add_column(out, row_file, model.row_file);
     add_column(out, row_def, model.row_def);
     add_column(out, row_node, model.row_node);
-    out.add(file_node, bytes_of(model.file_node));
+    out.add(file_node, encode_scalar_column(std::span<const std::uint32_t>(model.file_node)));
     const auto flat = model.graph.flatten(); // whole: a topology change re-lays them out
     add_column(out, graph_ids, model.graph.ids());
-    add_column(out, graph_refs, model.graph.refs());
-    out.add(graph_out, bytes_of(flat.out));
-    out.add(graph_in, bytes_of(flat.in));
+    add_column(out, graph_ref_files, model.graph.ref_files());
+    add_column(out, graph_ref_rows, model.graph.ref_rows());
+    out.add(graph_out, encode_scalar_column(std::span<const std::uint32_t>(flat.out)));
+    out.add(graph_in, encode_scalar_column(std::span<const std::uint32_t>(flat.in)));
     out.add(graph_out_edges, indexer::QueryEdges::pack(flat.out_edges));
     out.add(graph_in_edges, indexer::QueryEdges::pack(flat.in_edges));
 }
@@ -164,22 +189,22 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
             }
             r.expect_done();
         }
-        t.name_sid = column<analysis::Sid>(f, name_sid, "VIEW name", keep);
-        t.qname_sid = column<analysis::Sid>(f, qname_sid, "VIEW qname", keep);
-        t.kind = column<analysis::graph::NodeKind>(f, kind, "VIEW kind", keep);
-        t.lang = column<std::uint8_t>(f, lang, "VIEW lang", keep);
-        t.file = column<analysis::Sid>(f, file, "VIEW file", keep);
-        t.start_byte = column<std::uint32_t>(f, start_byte, "VIEW start_byte", keep);
-        t.end_byte = column<std::uint32_t>(f, end_byte, "VIEW end_byte", keep);
-        t.start_line = column<std::uint32_t>(f, start_line, "VIEW start_line", keep);
-        t.end_line = column<std::uint32_t>(f, end_line, "VIEW end_line", keep);
-        t.parent = column<analysis::index::Row>(f, parent, "VIEW parent", keep);
-        t.node_id = column<std::uint64_t>(f, node_id, "VIEW node_id", keep);
-        t.body_xxh3 = column<std::uint64_t>(f, body_xxh3, "VIEW body", keep);
-        t.sig_xxh3 = column<std::uint64_t>(f, sig_xxh3, "VIEW sig", keep);
-        t.doc_sid = column<analysis::Sid>(f, doc_sid, "VIEW doc", keep);
-        t.pr_score = column<float>(f, pr_score, "VIEW pagerank", keep);
-        t.flags = column<std::uint8_t>(f, flags, "VIEW flags", keep);
+        t.name_sid = scalar_column<analysis::Sid>(f, name_sid, "VIEW name", keep);
+        t.qname_sid = scalar_column<analysis::Sid>(f, qname_sid, "VIEW qname", keep);
+        t.kind = scalar_column<analysis::graph::NodeKind>(f, kind, "VIEW kind", keep);
+        t.lang = scalar_column<std::uint8_t>(f, lang, "VIEW lang", keep);
+        t.file = scalar_column<analysis::Sid>(f, file, "VIEW file", keep);
+        t.start_byte = scalar_column<std::uint32_t>(f, start_byte, "VIEW start_byte", keep);
+        t.end_byte = scalar_column<std::uint32_t>(f, end_byte, "VIEW end_byte", keep);
+        t.start_line = scalar_column<std::uint32_t>(f, start_line, "VIEW start_line", keep);
+        t.end_line = scalar_column<std::uint32_t>(f, end_line, "VIEW end_line", keep);
+        t.parent = scalar_column<analysis::index::Row>(f, parent, "VIEW parent", keep);
+        t.node_id = scalar_column<std::uint64_t>(f, node_id, "VIEW node_id", keep);
+        t.body_xxh3 = scalar_column<std::uint64_t>(f, body_xxh3, "VIEW body", keep);
+        t.sig_xxh3 = scalar_column<std::uint64_t>(f, sig_xxh3, "VIEW sig", keep);
+        t.doc_sid = scalar_column<analysis::Sid>(f, doc_sid, "VIEW doc", keep);
+        t.pr_score = scalar_column<float>(f, pr_score, "VIEW pagerank", keep);
+        t.flags = scalar_column<std::uint8_t>(f, flags, "VIEW flags", keep);
         const auto files = array_of<SymbolTable::FileRows>(f, file_rows, "VIEW file rows");
         const auto n_strings = offsets.size() - 1;
         for (std::size_t r = 0; r < t.size(); ++r) {
@@ -212,16 +237,25 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
     auto model = std::make_shared<indexer::ReadModel>();
     try {
         model->strings = adopt_symbols(mapping, model->table);
-        model->row_file = column<std::uint32_t>(f, row_file, "VIEW row_file", keep);
-        model->row_def = column<std::uint32_t>(f, row_def, "VIEW row_def", keep);
-        model->row_node = column<std::uint32_t>(f, row_node, "VIEW row_node", keep);
-        const auto fn = array_of<std::uint32_t>(f, file_node, "VIEW file_node");
-        model->file_node.assign(fn.begin(), fn.end());
+        model->row_file = scalar_column<std::uint32_t>(f, row_file, "VIEW row_file", keep);
+        model->row_def = scalar_column<std::uint32_t>(f, row_def, "VIEW row_def", keep);
+        model->row_node = scalar_column<std::uint32_t>(f, row_node, "VIEW row_node", keep);
+        const auto fn = core::PackedScalarColumn::adopt(f.require(file_node, "VIEW file_node"),
+                                                        sizeof(std::uint32_t));
+        model->file_node.reserve(fn.size());
+        for (std::size_t i = 0; i < fn.size(); ++i) {
+            model->file_node.push_back(static_cast<std::uint32_t>(fn[i]));
+        }
         model->graph = QueryGraph::adopt(
-            {.ids = column<std::uint64_t>(f, graph_ids, "VIEW graph ids", keep),
-             .refs = column<indexer::NodeRef>(f, graph_refs, "VIEW graph refs", keep),
-             .out = array_of<std::uint32_t>(f, graph_out, "VIEW graph out offsets"),
-             .in = array_of<std::uint32_t>(f, graph_in, "VIEW graph in offsets"),
+            {.ids = scalar_column<std::uint64_t>(f, graph_ids, "VIEW graph ids", keep),
+             .ref_files =
+                 scalar_column<std::uint32_t>(f, graph_ref_files, "VIEW graph ref files", keep),
+             .ref_rows =
+                 scalar_column<std::uint32_t>(f, graph_ref_rows, "VIEW graph ref rows", keep),
+             .out = core::PackedScalarColumn::adopt(f.require(graph_out, "VIEW graph out offsets"),
+                                                    sizeof(std::uint32_t)),
+             .in = core::PackedScalarColumn::adopt(f.require(graph_in, "VIEW graph in offsets"),
+                                                   sizeof(std::uint32_t)),
              .out_edges = indexer::QueryEdges::adopt(f.require(graph_out_edges, "VIEW out edges")),
              .in_edges = indexer::QueryEdges::adopt(f.require(graph_in_edges, "VIEW in edges"))},
             keep);

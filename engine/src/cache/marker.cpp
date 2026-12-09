@@ -4,9 +4,10 @@
 #include "engine/core/error.hpp"
 #include "engine/rpc/json.hpp"
 
-#include <atomic>
 #include <fstream>
+#include <random>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 
 namespace ulsp::cache {
@@ -17,10 +18,20 @@ fs::path marker_path(const fs::path& root) {
     return root / ".ulsp" / "index.json";
 }
 
-std::string detail::marker_temp_name(std::uint64_t process) {
-    static std::atomic<std::uint64_t> sequence{0};
-    return "marker." + std::to_string(process) + "." +
-           std::to_string(sequence.fetch_add(1, std::memory_order_relaxed)) + ".tmp";
+std::string detail::marker_temp_name(const fs::path& path, const MarkerHooks& hooks) {
+    if (hooks.next_temp_name) {
+        return hooks.next_temp_name();
+    }
+    // Draw from the standard library's operating-system entropy source on
+    // the supported platforms. An exclusive create still handles collisions.
+    try {
+        std::random_device random;
+        return "marker." + std::to_string(random()) + "." + std::to_string(random()) + "." +
+               std::to_string(random()) + "." + std::to_string(random()) + ".tmp";
+    } catch (const std::runtime_error&) {
+        marker_io_error("cannot generate a temporary name for", path,
+                        std::make_error_code(std::errc::io_error));
+    }
 }
 
 void detail::marker_io_error(std::string_view action, const fs::path& path, std::error_code error) {

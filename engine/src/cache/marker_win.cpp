@@ -70,13 +70,15 @@ Opened open_relative(HANDLE directory, std::wstring& basename, ACCESS_MASK acces
 
 class MarkerTemp {
 public:
-    MarkerTemp(HANDLE directory, const fs::path& path) : directory_(directory), path_(path) {
+    MarkerTemp(HANDLE directory, const fs::path& path, const MarkerHooks& hooks)
+        : directory_(directory), path_(path), hooks_(hooks) {
         for (unsigned attempt = 0; attempt < 64; ++attempt) {
-            auto name = fs::path(marker_temp_name(::GetCurrentProcessId())).wstring();
+            auto name = fs::path(marker_temp_name(path_, hooks_)).wstring();
             auto opened = open_relative(directory_, name, FILE_WRITE_DATA | DELETE | SYNCHRONIZE,
                                         FILE_CREATE, FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ);
             if (opened.file) {
                 file_ = std::move(opened.file);
+                name_ = std::move(name);
                 return;
             }
             if (opened.error != ERROR_FILE_EXISTS && opened.error != ERROR_ALREADY_EXISTS) {
@@ -100,6 +102,9 @@ public:
     MarkerTemp& operator=(MarkerTemp&&) = delete;
 
     void publish(std::wstring_view name, std::string_view data) {
+        if (hooks_.staged) {
+            hooks_.staged(path_.parent_path() / name_);
+        }
         while (!data.empty()) {
             const auto size = static_cast<DWORD>(
                 std::min(data.size(), static_cast<std::size_t>(std::numeric_limits<DWORD>::max())));
@@ -146,13 +151,15 @@ public:
 private:
     HANDLE directory_;
     fs::path path_;
+    const MarkerHooks& hooks_;
+    std::wstring name_;
     Handle file_;
     bool published_ = false;
 };
 
 } // namespace
 
-void write_marker_files(const std::filesystem::path& root, std::string_view json) {
+void write_marker_files(const fs::path& root, std::string_view json, const MarkerHooks& hooks) {
     const auto path = root / ".ulsp";
     constexpr DWORD root_access = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE;
     constexpr DWORD root_flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
@@ -190,8 +197,8 @@ void write_marker_files(const std::filesystem::path& root, std::string_view json
         fail("cannot open marker directory", path, directory.error);
     }
     require_real_directory(directory.file.get(), path);
-    MarkerTemp(directory.file.get(), path / ".gitignore").publish(L".gitignore", "*\n");
-    MarkerTemp(directory.file.get(), path / "index.json").publish(L"index.json", json);
+    MarkerTemp(directory.file.get(), path / ".gitignore", hooks).publish(L".gitignore", "*\n");
+    MarkerTemp(directory.file.get(), path / "index.json", hooks).publish(L"index.json", json);
 }
 
 } // namespace ulsp::cache::detail

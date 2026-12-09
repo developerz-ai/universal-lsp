@@ -32,8 +32,9 @@ ulsp_add_test(engine_pack_store_test
     LINK    ulsp::index)
 
 ulsp_add_test(engine_ulix_test
-    SOURCES ulix_test.cpp
+    SOURCES ulix_test.cpp marker_test.cpp
     LINK    ulsp::index)
+target_include_directories(engine_ulix_test PRIVATE "${PROJECT_SOURCE_DIR}/engine/src")
 
 # Single save -> settled, in-process (docs/engine/performance.md: p50 <= 20 ms).
 # Not a ctest: timing in a debug or sanitizer build means nothing. From an

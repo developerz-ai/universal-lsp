@@ -4,7 +4,6 @@
 #include "analysis/extract/file_facts.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
-#include "engine/cache/marker.hpp"
 #include "engine/cache/merkle.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/arena.hpp"
@@ -14,11 +13,6 @@
 #include <algorithm>
 #include <fstream>
 #include <sstream>
-
-#if !defined(_WIN32)
-#include <fcntl.h>
-#include <sys/stat.h>
-#endif
 
 namespace ulsp::test {
 namespace {
@@ -327,147 +321,6 @@ TEST(EngineMerkle, EqualTreesShareARootAndDiffWalksOnlyWhatDiffers) {
     const auto restored = cache::MerkleTree::from_entries({b.entries().begin(), b.entries().end()});
     EXPECT_EQ(restored.root(), b.root());
     EXPECT_THROW(cache::MerkleTree::build({{"a", h(1)}, {"a", h(2)}}), core::InvariantError);
-}
-
-TEST(EngineMarker, RoundTripsAndIgnoresItself) {
-    const TempDir dir;
-    EXPECT_FALSE(cache::usable(cache::read_marker(dir.path())));
-    EXPECT_NE(cache::read_marker(dir.path()).problem.find("ulsp init"), std::string::npos);
-    const cache::Marker m{cache::marker_format, "1.2.3", "/c", 9, true};
-    cache::write_marker(dir.path(), m);
-    const auto read = cache::read_marker(dir.path());
-    ASSERT_TRUE(read.marker.has_value());
-    EXPECT_EQ(read.marker, std::optional<cache::Marker>(m));
-    EXPECT_TRUE(cache::usable(read));
-    EXPECT_EQ(read_all(dir.path() / ".ulsp" / ".gitignore"), "*\n");
-    write_all(cache::marker_path(dir.path()), "{\"format\":1,\"engine_version\":\"1\","
-                                              "\"cache_dir\":\"/c\",\"epoch\":1,\"complete\":false,"
-                                              "\"future_field\":[1]}");
-    const auto incomplete = cache::read_marker(dir.path());
-    ASSERT_TRUE(incomplete.marker.has_value()); // unknown fields are ignored
-    EXPECT_FALSE(cache::usable(incomplete));
-    write_all(cache::marker_path(dir.path()), "{not json");
-    EXPECT_FALSE(cache::read_marker(dir.path()).marker.has_value());
-}
-
-TEST(EngineMarker, RefusesALinkedMarkerDirectory) {
-    const TempDir checkout;
-    const TempDir unrelated;
-    std::error_code error;
-    fs::create_directory_symlink(unrelated.path(), checkout.path() / ".ulsp", error);
-    if (error) {
-        GTEST_SKIP() << "directory symlinks unavailable: " << error.message();
-    }
-
-    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
-    EXPECT_TRUE(fs::is_empty(unrelated.path()));
-}
-
-TEST(EngineMarker, LeavesAliasesAloneAndReplacesTheMarkerOnRestart) {
-    const TempDir checkout;
-    const fs::path directory = checkout.path() / ".ulsp";
-    const fs::path unrelated = checkout.path() / "unrelated";
-    fs::create_directory(directory);
-    write_all(unrelated, "keep");
-    fs::create_hard_link(unrelated, directory / ".gitignore.tmp");
-    fs::create_hard_link(unrelated, directory / "index.json.tmp");
-
-    cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
-    cache::write_marker(checkout.path(), marker);
-    EXPECT_EQ(read_all(unrelated), "keep");
-    EXPECT_EQ(read_all(directory / ".gitignore"), "*\n");
-    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
-
-    ++marker.epoch;
-    cache::write_marker(checkout.path(), marker);
-    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
-    EXPECT_EQ(read_all(unrelated), "keep");
-}
-
-#if defined(O_PATH) || defined(O_SEARCH)
-TEST(EngineMarker, UpdatesAnExistingMarkerInATraversableCheckout) {
-    const TempDir checkout;
-    const auto directory = checkout.path() / ".ulsp";
-    fs::create_directory(directory);
-    fs::permissions(directory, fs::perms::owner_all);
-    fs::permissions(checkout.path(), fs::perms::owner_exec);
-
-    const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), marker));
-    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
-
-    fs::permissions(checkout.path(), fs::perms::owner_all);
-}
-
-TEST(EngineMarker, UpdatesAMarkerDirectoryWithWriteAndSearchAccess) {
-    const TempDir checkout;
-    const auto directory = checkout.path() / ".ulsp";
-    fs::create_directory(directory);
-    fs::permissions(directory, fs::perms::owner_write | fs::perms::owner_exec);
-
-    const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), marker));
-    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
-
-    fs::permissions(directory, fs::perms::owner_all);
-}
-#endif
-
-#if !defined(_WIN32)
-TEST(EngineMarker, UsesTheCheckoutToStageForAnExistingSharedMarkerDirectory) {
-    const TempDir checkout;
-    const auto directory = checkout.path() / ".ulsp";
-    fs::create_directory(directory);
-    fs::permissions(checkout.path(), fs::perms::owner_all);
-    fs::permissions(directory, fs::perms::all);
-    fs::create_directory(cache::marker_path(checkout.path()));
-
-    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
-    EXPECT_EQ(std::distance(fs::directory_iterator(checkout.path()), fs::directory_iterator()), 1);
-    ASSERT_TRUE(fs::remove(cache::marker_path(checkout.path())));
-
-    const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), marker));
-    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
-    EXPECT_EQ(std::distance(fs::directory_iterator(checkout.path()), fs::directory_iterator()), 1);
-}
-
-TEST(EngineMarker, KeepsExistingSharedDirectoriesWritable) {
-    const TempDir checkout;
-    const auto directory = checkout.path() / ".ulsp";
-    fs::create_directory(directory);
-    fs::permissions(directory, fs::perms::all);
-    fs::permissions(checkout.path(), fs::perms::all);
-
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
-    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
-    EXPECT_EQ(fs::status(directory).permissions(), fs::perms::all);
-
-    fs::permissions(checkout.path(), fs::perms::owner_all);
-}
-
-TEST(EngineMarker, StagesInsideAnExistingDirectoryWithARestrictiveUmask) {
-    const TempDir checkout;
-    fs::create_directory(checkout.path() / ".ulsp");
-    const auto previous = ::umask(0177);
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
-    ::umask(previous);
-    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
-}
-#endif
-
-TEST(EngineMarker, RemovesItsTemporaryFileOnPublishFailure) {
-    const TempDir checkout;
-    const fs::path marker = cache::marker_path(checkout.path());
-    fs::create_directories(marker);
-    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
-    for (const auto& entry : fs::directory_iterator(marker.parent_path())) {
-        EXPECT_NE(entry.path().extension(), ".tmp");
-    }
-
-    ASSERT_TRUE(fs::remove(marker));
-    cache::write_marker(checkout.path(), {});
-    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
 }
 
 } // namespace

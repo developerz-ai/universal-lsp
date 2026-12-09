@@ -25,6 +25,10 @@
   `engine_version`, `cache_dir`, `epoch`, `complete`. Fields are additive; a reader
   ignores unknown fields.
 - `.ulsp/` contains its own `.gitignore` (`*`), so it is never committed.
+  On POSIX, a shared marker directory can retain an empty, owner-only
+  `.marker-staging.<uid>` directory. ULSP uses it for same-filesystem staging
+  when the marker directory, workspace root and system temp directory cannot
+  safely hold the temporary file. Each write removes its own temporary files.
 - Editor and daemon sessions never create `.ulsp/`; only explicit CLI verbs do.
 - Absent, unreadable or `complete: false` marker ⇒ index unusable ⇒ MCP `isError`
   ([0012](0012-agent-surface-mcp-tools.md)), CLI exit 3.

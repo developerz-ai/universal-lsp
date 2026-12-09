@@ -375,6 +375,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 found = member_of(*owner, name, context, 0);
             } else {
                 const auto& o = rec(owner->file);
+                Lookup there(ws_, owner->file, o.surface(), consulted_, stems_);
                 const auto parents = o.bases.find(owner->def);
                 for (const auto r : parents) {
                     const auto base = there.proven_base(r);

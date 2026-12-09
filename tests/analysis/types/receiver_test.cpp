@@ -319,7 +319,8 @@ TEST(TypedReceivers, SuperDoesNotUseDepthFirstOrderInAPythonDiamond) {
             facts.refs.receiver[r] = *super;
         }
     }
-    g.upsert("diamond.py", std::make_shared<const extract::FileFacts>(std::move(facts)));
+    g.upsert("diamond.py",
+             resolve::in_memory(std::make_shared<const extract::FileFacts>(std::move(facts))));
     g.settle();
     const auto edges = test::reference_edges(g);
     EXPECT_EQ(edges.find("diamond.py:C.test -calls[resolved]-> diamond.py:A.run"),

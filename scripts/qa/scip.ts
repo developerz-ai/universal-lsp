@@ -29,10 +29,21 @@ import { loadManifest } from './corpus-manifest.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
 import { REPO_ROOT, reportDir, Scratch } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
-import { fnv1a, QaError } from './lib/stats.ts';
+import { QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
 import { snapshotTree } from './lib/workspace.ts';
 import { ask } from './lsp/ask.ts';
+import {
+  BASELINE,
+  type Baseline,
+  gate,
+  groundTruth,
+  kindRows,
+  missedRefs,
+  type Scores,
+  sampleRefs,
+  score,
+} from './scip-score.ts';
 
 // ---------------------------------------------------------------- decoding
 
@@ -59,7 +70,6 @@ export interface ScipIndex {
   documents: ScipDocument[];
 }
 
-const DEFINITION = 0x1;
 // scip.proto PositionEncoding: 0 unspecified, 1 UTF-8, 2 UTF-16, 3 UTF-32 code units.
 const ENCODINGS: Record<number, DocEncoding> = {
   0: 'unspecified',
@@ -212,182 +222,8 @@ export function rebase(idx: ScipIndex, root: string): ScipIndex {
   };
 }
 
-// ---------------------------------------------------------------- scoring
-
-export interface Location {
-  path: string;
-  line: number;
-}
-export interface TruthRef {
-  path: string;
-  line: number;
-  character: number;
-  def: Location;
-  kind: SymbolKind;
-}
-
-export type SymbolKind =
-  | 'type'
-  | 'function'
-  | 'term'
-  | 'parameter'
-  | 'type-parameter'
-  | 'namespace'
-  | 'other';
-
-/** The kind of a SCIP symbol, from its last descriptor's suffix (scip.proto §Symbol). */
-export function symbolKind(symbol: string): SymbolKind {
-  if (symbol.endsWith(').') || symbol.endsWith('().')) return 'function';
-  if (symbol.endsWith(')')) return 'parameter';
-  if (symbol.endsWith(']')) return 'type-parameter';
-  if (symbol.endsWith('#')) return 'type';
-  if (symbol.endsWith('.')) return 'term';
-  if (symbol.endsWith('/')) return 'namespace';
-  return 'other';
-}
-export interface Truth {
-  definitions: Array<Location & { kind: SymbolKind }>;
-  references: TruthRef[];
-}
-
-/** In-repo global definitions and their references; locals and external symbols dropped. */
-export function groundTruth(idx: ScipIndex): Truth {
-  const defs = new Map<string, Location & { kind: SymbolKind }>();
-  for (const d of idx.documents)
-    for (const o of d.occurrences)
-      if (o.roles & DEFINITION && !o.symbol.startsWith('local ') && !defs.has(o.symbol))
-        defs.set(o.symbol, { path: d.path, line: o.line, kind: symbolKind(o.symbol) });
-  const references: TruthRef[] = [];
-  for (const d of idx.documents)
-    for (const o of d.occurrences) {
-      const def = defs.get(o.symbol);
-      if (def && !(o.roles & DEFINITION))
-        references.push({
-          path: d.path,
-          line: o.line,
-          character: o.character,
-          def,
-          kind: symbolKind(o.symbol),
-        });
-    }
-  return { definitions: [...defs.values()], references };
-}
-
-export interface Answers {
-  /** `path:line` of each definition ulsp reports in the files SCIP indexed. */
-  definitions: string[];
-  /**
-   * ulsp's definition answers (`path:line`) at each sampled reference, paired
-   * with that reference: two SCIP symbols can start at one position, so a
-   * position is not a key.
-   */
-  references: Array<{ ref: TruthRef; answers: string[] }>;
-}
-
-export interface Metric {
-  truth: number;
-  answered: number;
-  matched: number;
-  recall: number;
-  precision: number;
-}
-export interface Scores {
-  definitions: Metric;
-  references: Metric;
-  /** References split by the kind of symbol they name: where the misses are. */
-  byKind: Partial<Record<SymbolKind, Metric>>;
-  /** Definition recall by kind (ulsp's answers carry no SCIP kind, so no precision). */
-  definitionsByKind: Partial<Record<SymbolKind, { truth: number; matched: number }>>;
-}
-
-const ratio = (a: number, b: number) => (b === 0 ? 0 : a / b);
-const metric = (truth: number, answered: number, matched: number): Metric => ({
-  truth,
-  answered,
-  matched,
-  recall: ratio(matched, truth),
-  precision: ratio(matched, answered),
-});
-const key = (l: Location) => `${l.path}:${l.line}`;
-
-export function score(truth: Truth, answers: Answers): Scores {
-  const want = new Set(truth.definitions.map(key));
-  const got = new Set(answers.definitions);
-  const defMatched = [...got].filter((k) => want.has(k)).length;
-  const definitionsByKind: Scores['definitionsByKind'] = {};
-  const seen = new Set<string>();
-  for (const d of truth.definitions) {
-    if (seen.has(key(d))) continue; // several symbols on one line count once, as in `want`
-    seen.add(key(d));
-    const c = definitionsByKind[d.kind] ?? { truth: 0, matched: 0 };
-    definitionsByKind[d.kind] = {
-      truth: c.truth + 1,
-      matched: c.matched + (got.has(key(d)) ? 1 : 0),
-    };
-  }
-  const counts = new Map<SymbolKind | 'all', [number, number, number]>();
-  const bump = (k: SymbolKind | 'all', answered: boolean, matched: boolean) => {
-    const c = counts.get(k) ?? [0, 0, 0];
-    counts.set(k, [c[0] + 1, c[1] + (answered ? 1 : 0), c[2] + (matched ? 1 : 0)]);
-  };
-  for (const a of answers.references) {
-    const t = a.ref;
-    const hit = a.answers.includes(key(t.def));
-    bump('all', a.answers.length > 0, hit);
-    bump(t.kind, a.answers.length > 0, hit);
-  }
-  const of = (k: SymbolKind | 'all') => metric(...(counts.get(k) ?? [0, 0, 0]));
-  const byKind: Scores['byKind'] = {};
-  for (const k of counts.keys()) if (k !== 'all') byKind[k] = of(k);
-  return {
-    definitions: metric(want.size, got.size, defMatched),
-    references: of('all'),
-    byKind,
-    definitionsByKind,
-  };
-}
-
-/** Every sampled reference ulsp did not answer with its own SCIP target. */
-export function missedRefs(
-  answers: Pick<Answers, 'references'>,
-): Array<{ at: string; want: string; got: string[] }> {
-  return answers.references.flatMap(({ ref, answers: got }) => {
-    const want = key(ref.def);
-    return got.includes(want)
-      ? []
-      : [{ at: `${ref.path}:${ref.line}:${ref.character}`, want, got }];
-  });
-}
-
-export type Baseline = Record<'definitions' | 'references', { recall: number; precision: number }>;
-const TOLERANCE = 0.01;
-
-/** A line per metric more than one point below its baseline; [] passes. */
-export function gate(s: Scores, base: Baseline): string[] {
-  const out: string[] = [];
-  for (const part of ['definitions', 'references'] as const)
-    for (const m of ['recall', 'precision'] as const) {
-      const now = s[part][m];
-      const was = base[part][m];
-      if (now < was - TOLERANCE)
-        out.push(
-          `${part}.${m} ${now.toFixed(3)} is below the baseline ${was.toFixed(3)} by more ` +
-            'than one point: find the regression (the JSON lists the misses); lower ' +
-            'tests/corpus/scip/baseline.json only with a reason in the PR',
-        );
-    }
-  return out;
-}
-
-/** The first `n` references in a seed-stable order: two runs ask the same questions. */
-export function sampleRefs(refs: TruthRef[], n: number): TruthRef[] {
-  const k = (r: TruthRef) => fnv1a(`${r.path}:${r.line}:${r.character}`);
-  return [...refs].sort((a, b) => k(a) - k(b)).slice(0, n);
-}
-
 // ---------------------------------------------------------------- driver
 
-export const BASELINE = 'tests/corpus/scip/baseline.json';
 const TIMEOUT_MS = 20 * 60_000;
 
 /** Run the pinned indexer in `root` (a scratch copy, made a git repo: scip-python needs one). */
@@ -455,7 +291,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     indexMs,
     askMs,
     scores,
-    gate: base ? gate(scores, base) : [`no baseline for ${name} in ${BASELINE}`],
+    gate: base ? gate(scores, base, n) : [`no baseline for ${name} in ${BASELINE}`],
     missedRefs: missedRefs(answers),
   };
   const out = join(reportDir(new Date()), `scip-${name}.json`);
@@ -473,17 +309,7 @@ export async function scipMain(argv: string[]): Promise<number> {
       '\n\nBy symbol kind (definition recall; reference recall / precision):\n\n' +
       markdownTable(
         ['kind', 'defs', 'def recall', 'refs', 'ref recall', 'ref precision'],
-        Object.entries(scores.definitionsByKind).map(([k, d]) => {
-          const r = scores.byKind[k as SymbolKind];
-          return [
-            k,
-            d.truth,
-            pct(d.matched / d.truth),
-            r?.truth ?? 0,
-            r ? pct(r.recall) : '—',
-            r ? pct(r.precision) : '—',
-          ];
-        }),
+        kindRows(scores),
       ),
   );
   for (const g of report.gate) warn(g);

@@ -4,6 +4,7 @@
 // own binary and nothing else — no cmake, no shell — so it runs in the
 // toolchain-free sandbox (`bin/qa sandbox`).
 #include "../core/temp_dir.hpp"
+#include "../daemon/repo_fixture.hpp"
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
@@ -17,6 +18,7 @@
 #include <csignal>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -228,10 +230,25 @@ struct ReapOnExit {
     ~ReapOnExit() { kill_and_reap(); }
 };
 
+/// True once `pid` is gone or a zombie: an orphan is reaped by whoever adopted
+/// it, so "exited" is either.
+bool exited(pid_t pid) {
+    if (::kill(pid, 0) != 0) {
+        return errno == ESRCH;
+    }
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string line;
+    std::getline(stat, line);
+    const auto close = line.rfind(')');
+    return close != std::string::npos && close + 2 < line.size() && line[close + 2] == 'Z';
+}
+
 // dz contract #8: a runner whose parent dies exits even though its stdin is
 // still open — a CI sandbox killed mid-job must not leave an orphan behind.
 // The test forks a parent that starts the runner and holds the runner's stdin
-// open itself, so EOF cannot be what ends it.
+// open itself, so EOF cannot be what ends it. The parent keeps no pipe end it
+// does not need and reports the runner's pid, so the test watches the runner
+// itself: a pipe closing could also mean the runner crashed early.
 TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     const ulsp::test::TempDir dir;
     fs::create_directory(dir.path() / "cwd");
@@ -244,10 +261,12 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
 
     Pipe in;
     Pipe out;
+    Pipe pids;
     ReapOnExit parent{::fork()};
     ASSERT_GE(parent.pid, 0);
     if (parent.pid == 0) {
-        if (::fork() == 0) {
+        const pid_t runner = ::fork();
+        if (runner == 0) {
             if (::chdir(cwd.c_str()) != 0 || ::dup2(in.fd[0], STDIN_FILENO) < 0 ||
                 ::dup2(out.fd[1], STDOUT_FILENO) < 0) {
                 ::_exit(127);
@@ -255,31 +274,43 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
             ::execve(argp[0], argp, envp);
             ::_exit(127);
         }
+        // The parent holds nothing: the runner's liveness is all its pipes say.
+        const bool sent =
+            ::write(pids.fd[1], &runner, sizeof runner) == static_cast<ssize_t>(sizeof runner);
+        for (int fd : {in.fd[0], in.fd[1], out.fd[0], out.fd[1], pids.fd[0], pids.fd[1]}) {
+            ::close(fd);
+        }
+        if (!sent || runner < 0) {
+            ::_exit(1);
+        }
         ::pause(); // until the test kills it
         ::_exit(0);
     }
     in.close_end(0);
     out.close_end(1);
+    pids.close_end(1);
+    pid_t runner = -1;
+    ASSERT_EQ(::read(pids.fd[0], &runner, sizeof runner), static_cast<ssize_t>(sizeof runner));
+    ASSERT_GT(runner, 0);
 
-    // Reads until `until` arrives or `limit` passes (true), or EOF (false).
+    // Reads until `until` arrives or `limit` passes.
     std::string got;
     const auto read_for = [&](std::chrono::seconds limit, const std::string& until) {
         const auto deadline = std::chrono::steady_clock::now() + limit;
         std::vector<char> buffer(4096);
-        while (until.empty() || got.find(until) == std::string::npos) {
+        while (got.find(until) == std::string::npos) {
             const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
                 deadline - std::chrono::steady_clock::now());
             pollfd fd{out.fd[0], POLLIN, 0};
             if (left.count() <= 0 || ::poll(&fd, 1, static_cast<int>(left.count())) == 0) {
-                return true;
+                return;
             }
             const ssize_t n = ::read(out.fd[0], buffer.data(), buffer.size());
             if (n <= 0) {
-                return false;
+                return;
             }
             got.append(buffer.data(), static_cast<std::size_t>(n));
         }
-        return true;
     };
 
     // An answer means the runner is up and its parent watch armed.
@@ -289,13 +320,16 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     ASSERT_EQ(::write(in.fd[1], init.data(), init.size()), static_cast<ssize_t>(init.size()));
     read_for(std::chrono::seconds(30), R"("id":1,"result")");
     ASSERT_NE(got.find(R"("id":1,"result")"), std::string::npos) << got;
+    ASSERT_FALSE(exited(runner)) << "the runner died before its parent did";
 
     parent.kill_and_reap();
-    // The runner is an orphan now, not ours to wait for: its stdout closing,
-    // with stdin still open here, is the proof that it exited.
-    EXPECT_FALSE(read_for(std::chrono::seconds(10), ""))
-        << "the runner outlived its parent by 10 s with stdin open\n"
-        << got;
+    // The runner is an orphan now, not ours to wait for: watch the process.
+    const bool gone =
+        ulsp::test::wait_until([&] { return exited(runner); }, std::chrono::seconds(10));
+    if (!gone) {
+        ::kill(runner, SIGKILL); // no orphan left behind by a failing run
+    }
+    EXPECT_TRUE(gone) << "the runner outlived its parent by 10 s with stdin open\n" << got;
 }
 
 } // namespace

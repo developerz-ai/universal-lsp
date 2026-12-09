@@ -26,7 +26,7 @@ for (const line of (section ?? '').split('\n')) {
 }
 
 const refs = [...rows.entries()].flatMap(([item, text]) =>
-  [...text.matchAll(/`([\w./-]+\.(?:cpp|ts|yml|md|txt))(?:::([\w.~-]+))?`/g)].map((m) => ({
+  [...text.matchAll(/`([\w./-]+\.(?:cpp|ts|yml|md|txt))(?:::([\w.,~-]+))?`/g)].map((m) => ({
     item,
     path: m[1] as string,
     name: m[2],
@@ -34,24 +34,43 @@ const refs = [...rows.entries()].flatMap(([item, text]) =>
 );
 
 /**
- * Why `name` is not in `src` (the file at `path`), or null when it is:
+ * `src` with its comments removed, so a commented-out declaration proves
+ * nothing: `#` to end of line in CMake, `//` and `/* *\/` in C++ and TS.
+ * Approximate (a `#` or `//` inside a string is cut too): that can only hide a
+ * live declaration, which fails the check loudly, never invent one.
+ */
+function live(path: string, src: string): string {
+  if (path.endsWith('CMakeLists.txt')) return src.replace(/#.*$/gm, '');
+  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+}
+
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Why `name` is not declared in `src` (the file at `path`), or null when it is:
  * a gtest `Suite.Name` in a .cpp, an `add_test(NAME <name>` CTest registration
- * in a CMakeLists.txt, an it() title (`~` = space) anywhere else.
+ * in a CMakeLists.txt, an `it(...)`/`test(...)` title (`~` = space) elsewhere.
+ * Only live code counts.
  */
 function refProblem(path: string, name: string, src: string): string | null {
+  const code = live(path, src);
   if (path.endsWith('.cpp')) {
-    const [suite, test] = name.split('.');
-    return new RegExp(`\\bTEST(?:_F)?\\(\\s*${suite}\\s*,\\s*${test}\\s*\\)`).test(src)
+    const [suite = '', test = ''] = name.split('.');
+    return new RegExp(`\\bTEST(?:_F)?\\(\\s*${escape(suite)}\\s*,\\s*${escape(test)}\\s*\\)`).test(
+      code,
+    )
       ? null
       : 'no TEST/TEST_F with that suite and name';
   }
   if (path.endsWith('CMakeLists.txt')) {
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    return new RegExp(`\\badd_test\\(\\s*NAME\\s+${escaped}(?=[\\s)])`).test(src)
+    return new RegExp(`\\badd_test\\(\\s*NAME\\s+${escape(name)}(?=[\\s)])`).test(code)
       ? null
       : 'no add_test(NAME ...) registration with that name';
   }
-  return src.includes(name.replaceAll('~', ' ')) ? null : 'title not found';
+  const title = escape(name.replaceAll('~', ' '));
+  return new RegExp(`\\b(?:it|test)\\(\\s*(['"\`])${title}\\1`).test(code)
+    ? null
+    : 'no it()/test() with that title';
 }
 
 describe('reference checks', () => {
@@ -64,6 +83,21 @@ describe('reference checks', () => {
     ).not.toBeNull();
     expect(refProblem('t/CMakeLists.txt', 'engine_cli_smoke.ver', cmake)).not.toBeNull();
   });
+
+  // A commented-out declaration proves nothing: only live code counts.
+  it('ignores declarations inside comments, in every language', () => {
+    const name = 'engine_cli_smoke.version';
+    expect(
+      refProblem('t/CMakeLists.txt', name, `# add_test(NAME ${name} COMMAND x)\n`),
+    ).not.toBeNull();
+    expect(refProblem('a.cpp', 'S.T', '// TEST(S, T) {\n')).not.toBeNull();
+    expect(refProblem('a.cpp', 'S.T', '/*\nTEST_F(S, T) {}\n*/\n')).not.toBeNull();
+    expect(refProblem('a.cpp', 'S.T', 'TEST_F(S, T) {} // live\n')).toBeNull();
+    expect(refProblem('a.test.ts', 'passes~it', "// it('passes it', () => {});\n")).not.toBeNull();
+    expect(refProblem('a.test.ts', 'passes~it', "  it('passes it', () => {});\n")).toBeNull();
+    // A title only mentioned in a string elsewhere is not a test.
+    expect(refProblem('a.test.ts', 'passes~it', "const x = 'passes it';\n")).not.toBeNull();
+  });
 });
 
 describe('dz-cutover doc', () => {
@@ -71,9 +105,12 @@ describe('dz-cutover doc', () => {
     expect([...rows.keys()]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
   });
 
+  // A bare file (a guard's source, a workflow) is not a test: a row without GAP
+  // must name at least one test inside a file.
   it('every row names a test or says GAP', () => {
     const bare = [...rows].filter(
-      ([item, text]) => !refs.some((r) => r.item === item) && !/\bGAP\b/.test(text),
+      ([item, text]) =>
+        !refs.some((r) => r.item === item && r.name !== undefined) && !/\bGAP\b/.test(text),
     );
     expect(bare.map(([item]) => item)).toEqual([]);
   });

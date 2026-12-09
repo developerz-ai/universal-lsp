@@ -7,7 +7,8 @@ import { join } from 'node:path';
 
 import { ulspBin } from '../lib/paths.ts';
 import { QaError } from '../lib/stats.ts';
-import { type Answers, lspEncoding, type ScipIndex, type TruthRef } from '../scip.ts';
+import { lspEncoding, type ScipIndex } from '../scip.ts';
+import type { Answers, TruthRef } from '../scip-score.ts';
 import { LspClient } from './client.ts';
 
 const uriOf = (root: string, path: string) => Bun.pathToFileURL(join(root, path)).href;

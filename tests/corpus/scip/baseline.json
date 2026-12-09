@@ -1,6 +1,7 @@
 {
-  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these (scripts/qa/scip.ts gate). Measured 2026-12-08, ulsp 0.2.1 release build, --refs 2000. Raise after a real improvement; lower only with a reason in the PR.",
+  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these (scripts/qa/scip.ts gate); it gates only a run sampling the same --refs as `refs`. Measured 2026-12-08, ulsp 0.2.1 release build. Raise after a real improvement; lower only with a reason in the PR.",
   "fastapi": {
+    "refs": 2000,
     "definitions": {
       "recall": 0.166,
       "precision": 0.926

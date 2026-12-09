@@ -7,21 +7,18 @@ import { pathToFileURL } from 'node:url';
 
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
+import { decodeScip, lspEncoding, rebase, type ScipDocument, type ScipIndex } from './scip.ts';
 import {
   BASELINE,
   type Baseline,
-  decodeScip,
   gate,
   groundTruth,
-  lspEncoding,
+  kindRows,
   missedRefs,
-  rebase,
-  type ScipDocument,
-  type ScipIndex,
   score,
   symbolKind,
   type TruthRef,
-} from './scip.ts';
+} from './scip-score.ts';
 
 /** A tiny protobuf writer: just the wire types the SCIP subset uses. */
 const varint = (n: number): number[] => {
@@ -161,10 +158,38 @@ describe('groundTruth', () => {
   it('keeps in-repo global definitions and their references; drops locals and externals', () => {
     const t = groundTruth(sample);
     expect(t.definitions.map((d) => `${d.path}:${d.line}`)).toEqual(['pkg/a.py:0', 'pkg/a.py:3']);
-    expect(t.references.map((r) => `${r.path}:${r.line}:${r.character}->${r.def.line}`)).toEqual([
-      'pkg/a.py:6:0->0',
-      'pkg/b.py:2:9->3',
-    ]);
+    expect(
+      t.references.map((r) => `${r.path}:${r.line}:${r.character}->${r.defs.map((d) => d.line)}`),
+    ).toEqual(['pkg/a.py:6:0->0', 'pkg/b.py:2:9->3']);
+  });
+
+  // A symbol defined on two lines (a redefinition, an overload stub): both are
+  // true definitions, and a reference answered with either one is right.
+  it('keeps every definition site of a symbol and accepts any of them', () => {
+    const twice: ScipIndex = {
+      documents: [
+        {
+          path: 'm.py',
+          encoding: 'utf-16',
+          occurrences: [
+            { line: 1, character: 0, symbol: 'py p `m`/g().', roles: 1 },
+            { line: 4, character: 0, symbol: 'py p `m`/g().', roles: 1 },
+            { line: 9, character: 2, symbol: 'py p `m`/g().', roles: 0 },
+          ],
+        },
+      ],
+    };
+    const t = groundTruth(twice);
+    expect(t.definitions.map((d) => `${d.path}:${d.line}`)).toEqual(['m.py:1', 'm.py:4']);
+    const ref = t.references[0] as TruthRef;
+    const answers = {
+      definitions: ['m.py:1', 'm.py:4'],
+      references: [{ ref, answers: ['m.py:4'] }],
+    };
+    const s = score(t, answers);
+    expect(s.definitions.precision).toBe(1);
+    expect(s.references.matched).toBe(1);
+    expect(missedRefs(answers)).toEqual([]);
   });
 });
 
@@ -223,8 +248,8 @@ describe('score', () => {
   it('scores two symbols at one position each against its own target, and reports misses alike', () => {
     // A SCIP document may name two symbols at the same start (an import alias
     // and its target): each sampled occurrence keeps its own expected def.
-    const first = { ...atB, def: { path: 'pkg/a.py', line: 3 } };
-    const second = { ...atB, def: { path: 'pkg/c.py', line: 7 } };
+    const first = { ...atB, defs: [{ path: 'pkg/a.py', line: 3 }] };
+    const second = { ...atB, defs: [{ path: 'pkg/c.py', line: 7 }] };
     const answers = {
       definitions: [],
       references: [
@@ -239,6 +264,36 @@ describe('score', () => {
   });
 });
 
+describe('score by kind', () => {
+  // A function and its parameter on one line are two definitions of two kinds:
+  // each kind counts its own line, and every kind seen on either side gets a row.
+  it('counts a line once per kind, and reports the union of kinds', () => {
+    const idx: ScipIndex = {
+      documents: [
+        {
+          path: 'k.py',
+          encoding: 'utf-16',
+          occurrences: [
+            { line: 2, character: 4, symbol: 'py p `k`/f().', roles: 1 },
+            { line: 2, character: 6, symbol: 'py p `k`/f().(x)', roles: 1 },
+            { line: 3, character: 0, symbol: 'py p `k`/T#', roles: 1 },
+            { line: 5, character: 8, symbol: 'py p `k`/T#', roles: 0 },
+          ],
+        },
+      ],
+    };
+    const t = groundTruth(idx);
+    const ref = t.references[0] as TruthRef;
+    const s = score(t, { definitions: ['k.py:2'], references: [{ ref, answers: [] }] });
+    expect(s.definitionsByKind).toEqual({
+      function: { truth: 1, matched: 1 },
+      parameter: { truth: 1, matched: 1 },
+      type: { truth: 1, matched: 0 },
+    });
+    expect(kindRows(s).map((r) => r[0])).toEqual(['function', 'parameter', 'type']);
+  });
+});
+
 describe('gate', () => {
   const at = (r: number, p: number) => ({
     byKind: {},
@@ -250,10 +305,21 @@ describe('gate', () => {
   it('passes within one point of the baseline and fails past it, naming the metric', () => {
     const base = { recall: 0.8, precision: 0.9 };
     const baseline = { definitions: base, references: base };
-    expect(gate(at(0.795, 0.895), baseline)).toEqual([]);
-    const bad = gate(at(0.78, 0.9), baseline);
+    expect(gate(at(0.795, 0.895), { refs: 5, ...baseline }, 5)).toEqual([]);
+    const bad = gate(at(0.78, 0.9), { refs: 5, ...baseline }, 5);
     expect(bad).toHaveLength(2);
     expect(bad[0]).toContain('definitions.recall');
+  });
+
+  // A smaller sample is a different measurement: one right answer out of one
+  // must not stand in for the 2,000-reference baseline.
+  it("refuses to compare a sample size other than the baseline's", () => {
+    const base = { recall: 0.8, precision: 0.9 };
+    const baseline = { refs: 2000, definitions: base, references: base };
+    expect(gate(at(1, 1), baseline, 2000)).toEqual([]);
+    const refused = gate(at(1, 1), baseline, 1);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain('--refs 2000');
   });
 });
 
@@ -264,6 +330,7 @@ describe('the checked-in baseline', () => {
     expect(Object.keys(base).filter((k) => k !== 'comment')).toEqual(pinned);
     for (const name of pinned) {
       const b = base[name] as Baseline;
+      expect(Number.isInteger(b.refs) && b.refs > 0).toBe(true);
       for (const part of ['definitions', 'references'] as const)
         for (const m of ['recall', 'precision'] as const) expect(b[part][m]).toBeWithin(0, 1.0001);
     }

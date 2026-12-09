@@ -29,10 +29,10 @@ void prefer_file(std::vector<SymRef>& refs, FileId file) {
 
 } // namespace
 
-std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) const {
+Lookup::ValueBinding Lookup::binding(Sid name, std::uint32_t enclosing) const {
     const auto rows = self_.bindings.find(name);
     if (rows.empty()) {
-        return std::nullopt;
+        return {};
     }
     const auto& b = facts_.bindings;
     std::optional<std::uint32_t> best;
@@ -58,7 +58,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
             ambiguous = true;
         }
     }
-    return ambiguous ? std::nullopt : best;
+    return {.type_row = ambiguous ? std::nullopt : best, .visible = best.has_value()};
 }
 
 std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
@@ -388,7 +388,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     // A path (`plugin::Plugin`) names a scope, never a value: a variable of
     // the same name (`const plugin::Plugin* plugin`) is not its receiver.
-    if (const auto b = path ? std::nullopt : binding(receiver_sid, enclosing)) {
+    const auto receiver_binding = path ? ValueBinding{} : binding(receiver_sid, enclosing);
+    if (const auto b = receiver_binding.type_row) {
         Provenance p = Provenance::resolved;
         const auto type = facts_.str(facts_.bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
@@ -419,6 +420,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             return o;
         }
     } else if (self_.language == "csharp") {
+        if (receiver_binding.visible) {
+            return global(name_sid, context, true, /*instance_only=*/true);
+        }
         if (auto alias = csharp_alias_member(receiver_sid, receiver, name, context, enclosing);
             alias.kind != Outcome::Kind::none) {
             return alias;

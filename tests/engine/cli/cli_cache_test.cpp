@@ -1,6 +1,7 @@
 // `ulsp cache ls|prune` and the CLI's automatic, rate-limited sweep, in
 // process against a scratch XDG cache home (docs/engine/cli.md, "Cache").
 #include "cli_fixture.hpp"
+#include "engine/cache/snapshot_export.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/cache/usage.hpp"
 #include "engine/session/cache_writer.hpp"
@@ -26,6 +27,18 @@ protected:
         return dir;
     }
 };
+
+TEST_F(CliCacheTest, SnapshotCopiesDoNotCreateLocksInTheirSource) {
+    ASSERT_EQ(run({"init"}).exit, cli::Exit::ok);
+    const auto source = scratch_.path() / "snapshot";
+    const auto dest = scratch_.path() / "copy";
+    const auto exported = run({"index", "snapshot", source.string()});
+    ASSERT_EQ(exported.exit, cli::Exit::ok) << exported.err;
+    ASSERT_FALSE(fs::exists(source / "lock"));
+    EXPECT_NO_THROW(static_cast<void>(cache::export_snapshot(source, dest, {})));
+    EXPECT_TRUE(fs::exists(dest / cache::index_file));
+    EXPECT_FALSE(fs::exists(source / "lock"));
+}
 
 TEST_F(CliCacheTest, LsWithNoCacheSaysSo) {
     const auto r = run({"cache", "ls"});

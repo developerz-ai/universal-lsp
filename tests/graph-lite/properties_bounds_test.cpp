@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <random>
@@ -90,25 +91,33 @@ TEST(PropertiesBounds, KeyChurnIsReclaimed) {
 // Removing an owner frees its property bytes in the same call — node, edge,
 // and an edge that dies with its endpoint — with no later insertion.
 TEST(PropertiesBounds, RemovalFreesPropertiesAtOnce) {
-    const std::string big(size_t{1} << 20, 'b');
-    GraphPtr g = make_graph();
-    const graph_lite_id a = add_node(g.get());
-    const graph_lite_id b = add_node(g.get());
-    const graph_lite_id ab = add_edge(g.get(), a, b);
-    const graph_lite_id ba = add_edge(g.get(), b, a);
-    const uint64_t bare = memory_of(g.get());
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, b, "s", (big + "n").c_str()),
-              GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_EDGE, ab, "s", (big + "e").c_str()),
-              GRAPH_LITE_OK);
-    ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_EDGE, ba, "s", (big + "f").c_str()),
-              GRAPH_LITE_OK);
-    ASSERT_GT(memory_of(g.get()), bare + 3 * big.size());
-
-    ASSERT_EQ(graph_lite_remove_edge(g.get(), ab), GRAPH_LITE_OK);
-    EXPECT_LT(memory_of(g.get()), bare + 2 * big.size() + 4096) << "edge property kept";
-    ASSERT_EQ(graph_lite_remove_node(g.get(), b), GRAPH_LITE_OK); // takes ba with it
-    EXPECT_LT(memory_of(g.get()), bare + 4096) << "node or incident edge property kept";
+    constexpr std::size_t big = 1U << 20;
+    const auto measure = [](std::size_t bytes, std::array<std::uint64_t, 4>& usage) {
+        const std::string payload(bytes, 'b');
+        GraphPtr g = make_graph();
+        const graph_lite_id a = add_node(g.get());
+        const graph_lite_id b = add_node(g.get());
+        const graph_lite_id ab = add_edge(g.get(), a, b);
+        const graph_lite_id ba = add_edge(g.get(), b, a);
+        usage[0] = memory_of(g.get());
+        ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_NODE, b, "s", (payload + "n").c_str()),
+                  GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_EDGE, ab, "s", (payload + "e").c_str()),
+                  GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_EDGE, ba, "s", (payload + "f").c_str()),
+                  GRAPH_LITE_OK);
+        usage[1] = memory_of(g.get());
+        ASSERT_EQ(graph_lite_remove_edge(g.get(), ab), GRAPH_LITE_OK);
+        usage[2] = memory_of(g.get());
+        ASSERT_EQ(graph_lite_remove_node(g.get(), b), GRAPH_LITE_OK); // takes ba with it
+        usage[3] = memory_of(g.get());
+    };
+    std::array<std::uint64_t, 4> small{}, large{};
+    ASSERT_NO_FATAL_FAILURE(measure(64, small));
+    ASSERT_NO_FATAL_FAILURE(measure(big, large));
+    ASSERT_GT(large[1], large[0] + 3 * big);
+    EXPECT_LT(large[2], small[2] + 2 * big + 4096) << "edge property kept";
+    EXPECT_EQ(large[3], small[3]) << "node or incident edge property kept";
 }
 
 // Churn of sets, erases and owner removals against a model, across the

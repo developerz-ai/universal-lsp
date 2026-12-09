@@ -57,9 +57,68 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
 
     const auto by_file = run({"affected", "pkg/store.py"});
     EXPECT_EQ(by_file.out, "tests/test_service.py\n");
-    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\n");
+    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\r\n");
     EXPECT_EQ(by_stdin.out, "tests/test_service.py\n");
 }
+
+TEST_F(CliVerbs, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
+    const auto changed = repo() / "src/config.ts";
+    ASSERT_TRUE(fs::remove(changed));
+    std::error_code error;
+    fs::create_symlink("log.ts", changed, error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    const auto expect_config_test = [&](const auto& path, const auto& cwd) {
+        const auto result = run({"affected", path}, {}, cwd);
+        EXPECT_EQ(result.exit, Exit::ok) << result.err;
+        EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
+    };
+    expect_config_test("src/config.ts", repo());
+    expect_config_test(changed.string(), repo());
+
+    const auto alias = scratch_.path() / "alias";
+    fs::create_directory_symlink(repo(), alias, error);
+    ASSERT_FALSE(error) << error.message();
+    expect_config_test("src/config.ts", alias);
+    expect_config_test((alias / "src/config.ts").string(), repo());
+}
+
+TEST_F(CliVerbs, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
+    const auto outside = scratch_.path() / "external-config.ts";
+    std::error_code error;
+    fs::create_symlink(repo() / "src/config.ts", outside, error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    const auto result = run({"affected", "--json", outside.string()});
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_EQ(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
+    // The checkout root is canonical, but the supplied outside path may use a
+    // Windows short-name alias for a parent directory.
+    const auto lexical = outside.lexically_normal().lexically_relative(fs::canonical(repo()));
+    ASSERT_FALSE(lexical.empty());
+    EXPECT_NE(result.out.find("\"not_indexed\":[\"" + lexical.generic_string() + "\"]"),
+              std::string::npos)
+        << result.out;
+}
+
+#ifndef _WIN32
+TEST_F(CliVerbs, AffectedStdinPrefersAnIndexedPathEndingInCarriageReturn) {
+    spit(repo() / "ulsp.toml", "[languages]\n\"src/trailing.ts*\" = \"typescript\"\n");
+    spit(repo() / "src/trailing.ts\r", "export const trailing = 1;\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto result = run({"affected", "--json", "--stdin"}, "src/trailing.ts\r\n");
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
+}
+#endif
 
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");

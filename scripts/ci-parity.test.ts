@@ -3,6 +3,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { PORTABILITY_RUNNERS } from './lib/affected.ts';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
@@ -68,17 +69,20 @@ describe('CI parity', () => {
     const runners = [...ci.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
     expect(runners.length).toBeGreaterThan(0);
     expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
-    // One job leaves Linux, on purpose: graph-lite on the release's own macOS
-    // and Windows labels (release.yml `native`), so a label change is made in both.
+    // The portability matrix uses the release's own macOS and Windows labels
+    // (release.yml `native`), so a label change is made in both.
     const offLinux = Object.entries(ciJobs).filter(([, job]) => job['runs-on'] !== 'ubuntu-latest');
     expect(offLinux.map(([id]) => id)).toEqual(['portability']);
     expect(ciJobs.portability?.['runs-on']).toBe('$' + '{{ matrix.runner }}');
-    expect(ciJobs.portability?.strategy?.matrix.runner).toEqual(['macos-15', 'windows-2025']);
+    expect(ciJobs.portability?.strategy?.matrix.runner).toBe(
+      '$' + '{{ fromJSON(needs.detect.outputs.portability_runners) }}',
+    );
+    expect(PORTABILITY_RUNNERS).toEqual(['macos-15', 'windows-2025']);
     const cells = (jobsOf(release).native?.strategy?.matrix.include ?? []) as Array<{
       runner: string;
     }>;
     const releaseRunners = cells.map((cell) => cell.runner);
-    for (const runner of ['macos-15', 'windows-2025']) expect(releaseRunners).toContain(runner);
+    for (const runner of PORTABILITY_RUNNERS) expect(releaseRunners).toContain(runner);
   });
 
   it('every CI job carries a timeout — a hung job holds the merge and teaches nothing', () => {

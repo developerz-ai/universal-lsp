@@ -6,7 +6,7 @@
 #include "engine/cache/marker.hpp"
 #include "engine/cache/snapshot_export.hpp"
 
-#include <atomic>
+#include <exception>
 #include <regex>
 #include <set>
 #include <thread>
@@ -81,21 +81,25 @@ TEST_F(DzContract, Item5MarkerIsWrittenOnlyByInitAndSync) {
 // #6: snapshot under a live writer, then a fast sync of another checkout.
 TEST_F(DzContract, Item6SnapshotUnderALiveWriterThenFastSyncAnotherSha) {
     ASSERT_EQ(run({"init"}).exit, Exit::ok);
-    std::atomic<bool> stop{false};
-    std::thread writer([&] {
-        core::SystemClock clock;
-        core::BackgroundPool pool(2);
-        for (int i = 0; !stop.load(); ++i) {
-            spit(repo() / "src/churn.ts", "export const n" + std::to_string(i) + " = 1;\n");
-            indexer::IndexOptions o;
-            o.registry = &analysis::parse::LanguageRegistry::builtin();
-            o.pool = &pool;
-            o.clock = &clock;
-            o.cache_dir = cache_dir();
-            o.auto_base = false;
-            indexer::WorkspaceIndex index(repo(), std::move(o));
-            index.settle();
-            index.checkpoint();
+    std::exception_ptr writer_error;
+    std::jthread writer([&](const std::stop_token& stop) {
+        try {
+            core::SystemClock clock;
+            core::BackgroundPool pool(2);
+            for (int i = 0; !stop.stop_requested(); ++i) {
+                spit(repo() / "src/churn.ts", "export const n" + std::to_string(i) + " = 1;\n");
+                indexer::IndexOptions o;
+                o.registry = &analysis::parse::LanguageRegistry::builtin();
+                o.pool = &pool;
+                o.clock = &clock;
+                o.cache_dir = cache_dir();
+                o.auto_base = false;
+                indexer::WorkspaceIndex index(repo(), std::move(o));
+                index.settle();
+                index.checkpoint();
+            }
+        } catch (...) {
+            writer_error = std::current_exception();
         }
     });
     std::vector<fs::path> snapshots;
@@ -105,8 +109,13 @@ TEST_F(DzContract, Item6SnapshotUnderALiveWriterThenFastSyncAnotherSha) {
         EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
         snapshots.push_back(dir);
     }
-    stop = true;
+    writer.request_stop();
     writer.join();
+    ASSERT_NO_THROW({
+        if (writer_error) {
+            std::rethrow_exception(writer_error);
+        }
+    });
     // One more with the writer done: it holds the writer's last churn file.
     const fs::path last = scratch_.path() / "snap-last";
     ASSERT_EQ(run({"index", "snapshot", last.string()}).exit, Exit::ok);

@@ -183,9 +183,9 @@ jobs:
   # The release's macOS and Windows builds, run every night: the same matrix and
   # the same steps as release.yml's `native` job (scripts/release-parity.test.ts
   # holds them equal), so a change that only breaks off Linux is a red nightly
-  # the morning after it merges, not a failed release at a tag. The PR lane has
-  # only ci.yml's `portability` job (graph-lite standalone): the engine build is
-  # too slow on these runners to pay per PR.
+  # the morning after it merges, not a failed release at a tag. The PR
+  # portability job builds and tests the Windows engine and graph-lite, and
+  # exercises the standalone graph-lite build on macOS.
   native:
     name: Release build ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
@@ -215,3 +215,6 @@ jobs:
           set -euo pipefail
           if [ "$RUNNER_OS" = macOS ]; then command -v ninja >/dev/null || brew install ninja; fi
           bun run scripts/release/native-build.ts --target "$TARGET"
+      - name: Build and test Windows
+        if: matrix.target == 'windows-x64'
+        run: bun run scripts/release/native-build.ts --windows-dev

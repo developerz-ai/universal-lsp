@@ -177,7 +177,14 @@ describe('release + image workflows', () => {
     expect(shipped.steps[build]?.run).toContain(
       'bun run scripts/release/native-build.ts --target "$TARGET"',
     );
-    expect(rehearsed.steps).toEqual(shipped.steps.slice(0, build + 1));
+    expect(rehearsed.steps.slice(0, build + 1)).toEqual(shipped.steps.slice(0, build + 1));
+    expect(rehearsed.steps.slice(build + 1)).toEqual([
+      {
+        name: 'Build and test Windows',
+        if: "matrix.target == 'windows-x64'",
+        run: 'bun run scripts/release/native-build.ts --windows-dev',
+      },
+    ]);
     expect(Object.keys(nightly.on)).toContain('workflow_dispatch');
   });
 

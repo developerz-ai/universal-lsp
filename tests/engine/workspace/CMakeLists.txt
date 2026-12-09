@@ -29,6 +29,9 @@ ulsp_add_test(engine_walker_test
     SOURCES walker_test.cpp
     LINK    ulsp::engine
     LABELS  concurrency)
+if(WIN32)
+    target_link_libraries(engine_walker_test PRIVATE advapi32)
+endif()
 
 ulsp_add_test(engine_walker_perf_test
     SOURCES walker_perf_test.cpp

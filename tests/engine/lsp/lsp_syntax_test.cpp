@@ -28,6 +28,24 @@ constexpr const char* python = "import os\n"
                                "def open_store():\n"
                                "    return Store()\n";
 
+TEST_F(LspSyntax, UnindexedPythonUsesOnlyTheNearestLexicalBinding) {
+    const std::string source = "untitled:shadowed.py";
+    open(source,
+         "def outer(x):\n    def inner(x):\n        return x\n"
+         "    def shadow():\n        x = 1\n        return x\n    return 'x'\n",
+         "python");
+    const auto definitions = [&](std::uint32_t line, std::uint32_t column) {
+        return request("textDocument/definition", at(source, line, column)).result().elements();
+    };
+    const auto parameter = definitions(2, 15);
+    ASSERT_EQ(parameter.size(), 1U);
+    EXPECT_EQ(parameter.front().require("range").require("start").require("line").as_int(), 1);
+    const auto local = definitions(5, 15);
+    ASSERT_EQ(local.size(), 1U);
+    EXPECT_EQ(local.front().require("range").require("start").require("line").as_int(), 4);
+    EXPECT_TRUE(definitions(6, 12).empty());
+}
+
 TEST_F(LspSyntax, DocumentSymbolsNestByDefinition) {
     const auto u = doc("pkg/s.py");
     open(u, python, "python");

@@ -10,6 +10,7 @@
 #include "analysis/parse/query_runner.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -25,10 +26,19 @@ public:
     /// True when `node`'s text names a local definition visible at `node`.
     bool is_local(TSNode node, std::string_view source) const;
 
+    struct Site {
+        std::uint32_t position;
+        bool file_scope;
+    };
+
+    /// The first binding in the innermost visible scope with this name.
+    std::optional<Site> definition_site(TSNode node, std::string_view source) const;
+
 private:
     struct Scope {
         std::uint32_t begin = 0;
         std::uint32_t end = 0;
+        bool file_scope = false;
     };
 
     struct Definition {

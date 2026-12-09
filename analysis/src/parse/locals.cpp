@@ -12,7 +12,7 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
                                RunResult& result) {
     LocalsIndex index;
     // Scope 0 is the whole text: a definition outside every scope is file-local.
-    index.scopes_.push_back({0, std::numeric_limits<std::uint32_t>::max()});
+    index.scopes_.push_back({0, std::numeric_limits<std::uint32_t>::max(), true});
     std::vector<std::pair<std::string_view, std::uint32_t>> definitions;
 
     const auto scope_id = locals_query.capture_id("local.scope");
@@ -22,7 +22,8 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
         for (const auto& c : match.captures) {
             const auto name = locals_query.capture_name(c.id);
             if (c.id == scope_id) {
-                index.scopes_.push_back({ts_node_start_byte(c.node), ts_node_end_byte(c.node)});
+                index.scopes_.push_back({ts_node_start_byte(c.node), ts_node_end_byte(c.node),
+                                         ts_node_eq(c.node, root)});
             } else if (name == "local.definition" || name.starts_with("local.definition.")) {
                 definitions.emplace_back(node_text(c.node, source), ts_node_start_byte(c.node));
             }
@@ -64,6 +65,25 @@ bool LocalsIndex::is_local(TSNode node, std::string_view source) const {
         }
     }
     return false;
+}
+
+std::optional<LocalsIndex::Site> LocalsIndex::definition_site(TSNode node,
+                                                              std::string_view source) const {
+    const auto name = node_text(node, source);
+    const auto at = ts_node_start_byte(node);
+    const auto [first, last] = std::ranges::equal_range(definitions_, name, {}, &Definition::name);
+    const Definition* nearest = nullptr;
+    for (auto it = first; it != last && it->position <= at; ++it) {
+        const auto& scope = scopes_[it->scope];
+        if (scope.begin <= at && at < scope.end &&
+            (nearest == nullptr || nearest->scope < it->scope)) {
+            nearest = &*it;
+        }
+    }
+    if (nearest == nullptr) {
+        return std::nullopt;
+    }
+    return Site{nearest->position, scopes_[nearest->scope].file_scope};
 }
 
 } // namespace ulsp::analysis::parse

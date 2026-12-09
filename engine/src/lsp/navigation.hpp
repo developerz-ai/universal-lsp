@@ -95,6 +95,12 @@ bool language_compatible(std::string_view source, std::string_view target) noexc
 /// reference must not land on a heading that shares its name.
 bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const DocView& view);
 
+/// A Python binding from the open document's current lexical scopes.
+std::optional<analysis::extract::Span> python_local_definition(const DocView& view,
+                                                               const FileFacts& facts,
+                                                               const Cursor& cursor,
+                                                               const std::stop_token& stop);
+
 /// The definitions the cursor means, best first.
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);

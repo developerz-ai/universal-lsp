@@ -109,13 +109,6 @@ TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindParametersByName) {
     EXPECT_EQ(locations(request("textDocument/definition", at(source, 9, 9))), std::vector<Loc>{});
 }
 
-TEST_F(LspNavigation, UnindexedPythonUsesTheNearestParameter) {
-    const std::string source = "untitled:shadowed.py";
-    open(source, "def outer(x):\n    def inner(x):\n        return x\n", "python");
-    EXPECT_EQ(locations(request("textDocument/definition", at(source, 2, 15))),
-              (std::vector<Loc>{{source, 1, 14}}));
-}
-
 class LspKeywordArguments : public LspNavigation {
 protected:
     void SetUp() override {
@@ -171,6 +164,7 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     const auto caller = uri("keyword_caller.py");
     const auto callee = uri("keyword_owner.py");
     open(caller, slurp(repo() / "keyword_caller.py"), "python");
+    open(callee, slurp(repo() / "keyword_owner.py"), "python");
     EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
               (std::vector<Loc>{{"keyword_owner.py", 0, 6}}));
     EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 4, 22))).empty());
@@ -180,8 +174,17 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     ASSERT_EQ(refs.error(), 0) << refs.message();
     const auto found = locations(refs);
     EXPECT_EQ(found, (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
-    open(callee, "def f(tags=0, /, **kw):\n    return tags\n", "python");
-    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+    const auto expect_dirty_callee_rejected = [&](const std::string& text, std::int64_t version) {
+        notify("textDocument/didChange", R"({"textDocument":{"uri":")" + callee +
+                                             R"(","version":)" + std::to_string(version) +
+                                             R"(},"contentChanges":[{"text":)" + json_string(text) +
+                                             "}]}");
+        (void)request("textDocument/documentSymbol",
+                      R"({"textDocument":{"uri":")" + callee + R"("}})");
+        EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+    };
+    expect_dirty_callee_rejected("def f(tags=0, /, **kw):\n    return tags\n", 2);
+    expect_dirty_callee_rejected("def f(tags):\n    return tags\nf = lambda **kw: 0\n", 3);
 }
 
 TEST_F(LspNavigation, DefinitionCrossesFiles) {

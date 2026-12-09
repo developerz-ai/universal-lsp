@@ -84,13 +84,13 @@ bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const Doc
 
 namespace {
 
-bool python_attribute_selector(const DocView& view, const Cursor& cursor) {
-    const auto tree = view.tree();
-    if (!tree) {
-        return false;
-    }
-    const TSNode name = ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()),
-                                                                cursor.begin, cursor.end);
+TSNode cursor_node(const analysis::parse::TreeHandle& tree, const Cursor& cursor) {
+    return tree ? ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()),
+                                                          cursor.begin, cursor.end)
+                : TSNode{};
+}
+
+bool python_attribute_selector(TSNode name) {
     if (ts_node_is_null(name)) {
         return false;
     }
@@ -112,26 +112,7 @@ bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
     }
 }
 
-std::uint32_t nearest_python_parameter(const FileFacts& facts, const Cursor& cursor) {
-    auto nearest = kNone;
-    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        if (facts.str(facts.defs.name[d]) == cursor.name &&
-            indexer::is_python_parameter(facts, d) && visible_from(facts, d, cursor.enclosing) &&
-            (nearest == kNone || facts.defs.parent[d] > facts.defs.parent[nearest])) {
-            // The enclosing definitions are in document order, outermost first.
-            nearest = d;
-        }
-    }
-    return nearest;
-}
-
-bool keyword_label_matches_live_parameter(const Symbol& symbol, const std::stop_token& stop) {
-    return !symbol.view || (symbol.def != kNone &&
-                            std::ranges::binary_search(
-                                symbol.view->facts(stop).defs.keyword_parameters, symbol.def));
-}
-
-bool parameter_use(const FileFacts& facts, const Cursor& cursor) {
+bool lexical_use(const FileFacts& facts, const Cursor& cursor) {
     if (cursor.kind == Cursor::Kind::word) {
         return true;
     }
@@ -142,6 +123,28 @@ bool parameter_use(const FileFacts& facts, const Cursor& cursor) {
 }
 
 } // namespace
+
+std::optional<Span> python_local_definition(const DocView& view, const FileFacts& facts,
+                                            const Cursor& cursor, const std::stop_token& stop) {
+    if (facts.language != "python" || cursor.kind == Cursor::Kind::definition ||
+        !lexical_use(facts, cursor) ||
+        (cursor.kind == Cursor::Kind::reference && facts.refs.keyword_owner(cursor.index))) {
+        return {};
+    }
+    const auto tree = view.tree();
+    const TSNode node = cursor_node(tree, cursor);
+    if (ts_node_is_null(node) || std::string_view(ts_node_type(node)) != "identifier" ||
+        python_attribute_selector(node)) {
+        return {};
+    }
+    if (const auto* locals = view.locals(stop)) {
+        if (const auto site = locals->definition_site(node, view.text());
+            site && !site->file_scope) {
+            return Span{site->position, site->position + cursor.end - cursor.begin};
+        }
+    }
+    return {};
+}
 
 Span identifier_in(std::string_view text, Span span, std::string_view name) {
     if (span.end > text.size() || span.begin > span.end || name.empty()) {
@@ -295,7 +298,8 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
             const Row row = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index);
             if (row != kNoRow) {
                 auto target = symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop);
-                if (keyword_label_matches_live_parameter(target, stop)) {
+                const auto& indexed = ctx.snap->files()[ctx.snap->row_file(row)];
+                if (!target.view || core::hash128(target.view->text()) == indexed->content) {
                     out.push_back(std::move(target));
                 }
             }
@@ -303,13 +307,21 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         return out;
     }
     const bool python = facts.language == "python";
-    const bool selector = python && python_attribute_selector(*view, cursor);
-    if (python && !selector && parameter_use(facts, cursor)) {
-        if (const auto param = nearest_python_parameter(facts, cursor); param != kNone) {
-            live(param, true);
-            return out;
+    if (const auto local = python_local_definition(*view, facts, cursor, stop)) {
+        const auto def =
+            std::ranges::find(facts.defs.name_range, *local, &analysis::extract::Range::bytes);
+        if (def != facts.defs.name_range.end()) {
+            live(static_cast<std::uint32_t>(def - facts.defs.name_range.begin()), true);
         }
+        return out;
     }
+    const auto tree = python ? view->tree() : analysis::parse::TreeHandle{};
+    const TSNode node = cursor_node(tree, cursor);
+    if (python && cursor.kind == Cursor::Kind::word &&
+        (ts_node_is_null(node) || std::string_view(ts_node_type(node)) != "identifier")) {
+        return out;
+    }
+    const bool selector = python_attribute_selector(node);
     if (ctx.snap && ctx.file) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
         std::uint32_t source = snap.file_node(*ctx.file);

@@ -32,6 +32,7 @@ export const CATALOG: Array<[string, string]> = [
     'prefetch pinned deps into the CPM cache / prove it is enough',
   ],
   ['bin/dev doctor', 'one row per thing that can drift'],
+  ['bin/dev doctor --disk', 'rank generated disk usage by worktree and show shared caches'],
   ['bin/dev doctor --fix', 'also quarantine stale agent worktrees (clean + merged only)'],
   ['bin/dev help', 'this list'],
   ['bin/stop', 'remove stale daemon sockets under $XDG_RUNTIME_DIR/ulsp'],

@@ -33,12 +33,12 @@ export interface Worktree {
   locked: string | null;
 }
 
-/** Parse `git worktree list --porcelain`. */
+/** Parse NUL-delimited worktree records, preserving literal paths and lock reasons. */
 export function parseWorktrees(porcelain: string): Worktree[] {
   const worktrees: Worktree[] = [];
-  for (const block of porcelain.split('\n\n')) {
+  for (const block of porcelain.split('\0\0')) {
     const wt: Worktree = { path: '', head: '', branch: null, locked: null };
-    for (const line of block.split('\n')) {
+    for (const line of block.split('\0')) {
       const space = line.indexOf(' ');
       const key = space === -1 ? line : line.slice(0, space);
       const value = space === -1 ? '' : line.slice(space + 1);
@@ -50,6 +50,12 @@ export function parseWorktrees(porcelain: string): Worktree[] {
     if (wt.path) worktrees.push(wt);
   }
   return worktrees;
+}
+
+export async function listWorktrees(repoRoot: string): Promise<Worktree[]> {
+  const res = await run(['git', 'worktree', 'list', '--porcelain', '-z'], repoRoot);
+  if (res.code !== 0) throw new Error(`git worktree list failed: ${res.stderr.trim()}`);
+  return parseWorktrees(res.stdout);
 }
 
 export interface WorktreeFacts {
@@ -108,7 +114,7 @@ export interface Judged {
 export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   // The first entry is the main checkout, wherever this process runs from.
-  const all = parseWorktrees((await git('worktree', 'list', '--porcelain')).stdout);
+  const all = await listWorktrees(repoRoot);
   const main = all[0]?.path;
   const prefix = `${main}/.claude/worktrees/`;
   const here = realpathSync(repoRoot);

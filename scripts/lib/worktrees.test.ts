@@ -28,12 +28,12 @@ const PORCELAIN = [
   'HEAD f1697e72d86f6c31ebefe2327deb2ed148cc15e7',
   'detached',
   '',
-  'worktree /repo/.claude/worktrees/agent c',
+  'worktree /repo/.claude/worktrees/agent c\nline',
   'HEAD 5a5c9338a0a530e34a4745f5fd234732e5cf417e',
   'branch refs/heads/fix/x',
   'locked',
   '',
-].join('\n');
+].join('\0');
 
 describe('parseWorktrees', () => {
   it('reads path, head, branch and lock from the porcelain blocks', () => {
@@ -56,9 +56,9 @@ describe('parseWorktrees', () => {
         branch: null,
         locked: null,
       },
-      // A path with a space, and a lock with no reason: still locked.
+      // A path with a space and newline, and a lock with no reason: still locked.
       {
-        path: '/repo/.claude/worktrees/agent c',
+        path: '/repo/.claude/worktrees/agent c\nline',
         head: '5a5c9338a0a530e34a4745f5fd234732e5cf417e',
         branch: 'fix/x',
         locked: '',

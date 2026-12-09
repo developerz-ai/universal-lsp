@@ -139,6 +139,18 @@ ignored `.env` or note may be the only copy. Each stays a worktree at its new
 path; `git worktree remove` it once nothing in it is needed — that is what frees
 the disk. A locked worktree is in use and is never touched.
 
+### Disk hygiene
+
+Run `bin/dev doctor --disk` from any checkout for free space on its volume,
+generated directory sizes across registered worktrees, and the shared compiler,
+dependency and QA corpus caches. The report includes quarantined worktrees
+while Git still registers them and identifies Git's worktree locks.
+
+After a PR lands, confirm its checkout is idle before running
+`bin/dev clean --all` in that worktree. The command clears its `build/` tree.
+Git history, ignored notes, the shared caches and the gate logs stay available.
+Use `bin/dev clean <preset>` to keep the other preset builds warm.
+
 ## Dependencies: fetched once, at configure
 
 Third-party code is not in the checkout. The first configure downloads every

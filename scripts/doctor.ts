@@ -8,13 +8,17 @@
  * quarantine directory (scripts/lib/worktrees.ts) and says why it left the others.
  */
 import { existsSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 import { has, run } from './lib/cmd.ts';
+import { diskInventory, formatDiskBytes } from './lib/doctor-disk.ts';
 import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
-import { inspectWorktrees, removeStale } from './lib/worktrees.ts';
+import { inspectWorktrees, listWorktrees, removeStale } from './lib/worktrees.ts';
+import { corpusDir } from './qa/lib/paths.ts';
 
 interface Row {
   name: string;
@@ -24,6 +28,61 @@ interface Row {
 const version = async (bin: string) => (await run([bin, '--version'])).stdout.split('\n')[0] ?? '';
 
 const COMPILE_DB = 'build/dev/compile_commands.json';
+const args = process.argv.slice(2);
+if (args.includes('--disk')) {
+  if (args.length !== 1) {
+    fail('usage: bin/dev doctor --disk');
+    process.exit(2);
+  }
+  if (!(await has('du'))) {
+    fail('disk inventory needs du on PATH');
+    process.exit(1);
+  }
+  const cacheFile = Bun.file(join(REPO_ROOT, 'build/dev/CMakeCache.txt'));
+  const configuredCpm = (await cacheFile.exists())
+    ? cmakeCacheValue(await cacheFile.text(), 'CPM_SOURCE_CACHE')
+    : null;
+  const cpm =
+    configuredCpm ||
+    process.env.CPM_SOURCE_CACHE ||
+    join(process.env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'CPM');
+  const caches = [
+    { name: 'CPM downloads', path: cpm.replace(/^~(?=\/|$)/, homedir()) },
+    { name: 'QA corpora', path: corpusDir() },
+  ];
+  if (await has('ccache')) {
+    const cache = await run(['ccache', '--get-config', 'cache_dir'], REPO_ROOT);
+    if (cache.code === 0 && cache.stdout.trim()) {
+      caches.push({ name: 'ccache', path: cache.stdout.trim() });
+    }
+  }
+
+  const report = await diskInventory(REPO_ROOT, await listWorktrees(REPO_ROOT), caches);
+  const { available, total } = report.capacity;
+  ok(`checkout volume: ${formatDiskBytes(available)} available of ${formatDiskBytes(total)}`);
+  step('Registered worktrees by generated disk usage');
+  if (report.worktrees.length === 0) console.log('No generated directories found.');
+  for (const tree of report.worktrees) {
+    const sizes = tree.items
+      .map(({ name, bytes }) => `${name} ${formatDiskBytes(bytes)}`)
+      .join(', ');
+    const branch = tree.branch === null ? 'detached' : JSON.stringify(tree.branch);
+    const lock = tree.locked ? ', git-locked' : '';
+    console.log(
+      `${formatDiskBytes(tree.bytes).padStart(10)}  ${JSON.stringify(tree.path)} (${branch}${lock})  ${sizes}`,
+    );
+  }
+  step('Shared caches');
+  for (const cache of report.caches) {
+    console.log(
+      `${formatDiskBytes(cache.bytes).padStart(10)}  ${cache.name}  ${JSON.stringify(cache.path)}`,
+    );
+  }
+  for (const { path, reason } of report.skipped)
+    warn(`skipped ${JSON.stringify(path)} — ${reason}`);
+  process.exit(0);
+}
+
 const worktrees = await inspectWorktrees(REPO_ROOT);
 const staleWorktrees = worktrees.filter((w) => w.verdict.stale);
 

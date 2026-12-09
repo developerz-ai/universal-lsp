@@ -106,13 +106,14 @@ TEST(RulesFromPlugin, MapsTheReceiverTable) {
     declarations = "type_name",
     implicit_self = true,
     directory_package = true,
+    members_only = true,
   },
 })lua"}});
     const auto r = extract::rules_from_plugin(p).receivers;
     EXPECT_TRUE(r.arrow && r.colon);
     EXPECT_TRUE(r.type_call && r.literal && r.any_case_literal && r.new_method);
     EXPECT_EQ(r.declarations, extract::DeclarationOrder::type_name);
-    EXPECT_TRUE(r.implicit_self && r.directory_package);
+    EXPECT_TRUE(r.implicit_self && r.directory_package && r.members_only);
 
     const Plugin go = plugin_from({{"plugin.lua", R"lua(return {
   name = "x", version = "0.1.0", engine = ">=0.0",

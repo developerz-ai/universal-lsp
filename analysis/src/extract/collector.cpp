@@ -202,7 +202,7 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
-      tests_(scratch), literals_(scratch) {}
+      tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
 
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
@@ -267,6 +267,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::literal:
             literals_.push_back({role.label, c.node});
+            break;
+        case RoleKind::file_scope:
+            file_scopes_.push_back(span_of(c.node));
             break;
         case RoleKind::import_name:
         case RoleKind::none:
@@ -398,6 +401,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         defs.ordinal.push_back(ordinals[key]++);
         defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
     }
+    mark_file_scopes(file_scopes_, defs);
 
     // ---- references: one per name span, most specific context; never a def's own name.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {

@@ -165,6 +165,9 @@ ReceiverTable receivers(const Table& root, std::string_view source) {
     if (const Tree* b = table->find("directory_package")) {
         out.directory_package = std::get<bool>(b->value);
     }
+    if (const Tree* b = table->find("members_only")) {
+        out.members_only = std::get<bool>(b->value);
+    }
     return out;
 }
 

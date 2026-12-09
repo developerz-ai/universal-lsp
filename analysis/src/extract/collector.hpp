@@ -31,6 +31,7 @@ enum class RoleKind : std::uint8_t {
     test,
     test_suite,
     literal,
+    file_scope,
 };
 
 struct Role {
@@ -98,6 +99,8 @@ private:
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;
+    /// `@scope.file` regions: definitions inside them get Visibility::file.
+    std::pmr::vector<Span> file_scopes_;
 };
 
 } // namespace ulsp::analysis::extract::detail

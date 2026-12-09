@@ -83,6 +83,16 @@ TEST(Bindings, TypeScriptMemberChainsAreNotTypes) {
     EXPECT_TRUE(has(binds("typescript", "const c = new Circle(1);\n"), "c: Circle"));
 }
 
+TEST(Bindings, TypeArgumentsDoNotHideTheConstructedType) {
+    EXPECT_EQ(binds("typescript", "const m = new Map<string, () => number[]>();\n"),
+              Lines{"m: Map"});
+    EXPECT_EQ(binds("typescript", "const s = new Set<Array<string>>(rows);\n"), Lines{"s: Set"});
+    EXPECT_EQ(binds("typescript", "const lt = new Foo < 3;\n"), Lines{});
+    // A quoted bracket is not a type argument's.
+    EXPECT_EQ(binds("typescript", "const q = new Set<\"<\">();\n"), Lines{"q: Set"});
+    EXPECT_EQ(binds("typescript", "const r = new Map<'>', number>();\n"), Lines{"r: Map"});
+}
+
 TEST(Bindings, RustPathsMacrosVariantsAndKeywordsAreNotTypes) {
     EXPECT_EQ(binds("rust", "fn main() {\n    let port = env::var(\"PORT\");\n"
                             "    let build = env!(\"BUILD\");\n    let _ = router();\n"
@@ -134,6 +144,23 @@ TEST(HeadModifiers, KeywordsInsideABodyDoNotModifyTheDeclaration) {
     const auto config = find_def(f, "config");
     ASSERT_NE(config, extract::kNone);
     EXPECT_EQ(f.defs.modifiers[config], 0U);
+}
+
+TEST(Linkage, AnonymousNamespacesAndStaticFunctionsAreFileLocal) {
+    const auto f = extract("cpp", "namespace app {\nnamespace {\nbool hidden() { return true; }\n"
+                                  "class Impl {};\n}\nstatic int counted() { return 1; }\n"
+                                  "int shown() { return 0; }\n"
+                                  "class S { static int member() { return 2; } };\n}\n");
+    for (const auto* name : {"app::hidden", "app::Impl", "app::counted"}) {
+        const auto d = find_def(f, name);
+        ASSERT_NE(d, extract::kNone) << name;
+        EXPECT_EQ(f.defs.visibility[d], extract::Visibility::file) << name;
+    }
+    for (const auto* name : {"app", "app::shown", "app::S", "app::S::member"}) {
+        const auto d = find_def(f, name);
+        ASSERT_NE(d, extract::kNone) << name;
+        EXPECT_NE(f.defs.visibility[d], extract::Visibility::file) << name;
+    }
 }
 
 TEST(HeadModifiers, TheDeclarationsOwnSpecifiersStillCount) {

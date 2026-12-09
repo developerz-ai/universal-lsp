@@ -232,9 +232,10 @@ TEST(GraphLitePersistence, RefusesNewerVersionWithoutBody) {
 
 // Every proper prefix of the golden file is refused. The sweep is split into
 // interleaved shards (length % kTruncationShards == shard) so ctest runs them in
-// parallel and each stays inside the per-test budget; together they still cover
-// every length.
-constexpr size_t kTruncationShards = 8;
+// parallel and each stays inside the 10 s per-test budget; together they still
+// cover every length. Eight shards measured 10.20-10.74 s on CI, so the count
+// is set from that budget, not from the file size: 16 leaves runner margin.
+constexpr size_t kTruncationShards = 16;
 
 class TruncationSweep : public ::testing::TestWithParam<size_t> {};
 

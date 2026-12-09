@@ -65,9 +65,10 @@ the host integrates the files the call's arguments name (symbols, words, paths,
 a diff's files) and their imports, two hops deep; the rest follows in background
 chunks. The frame's `index:` line says how many files are still pending, and
 `settle` waits for them. Tool calls never block on indexing for longer than the
-deadline (8 s, under dz's 10 s); a workspace still loading past it answers
-`isError` with `retry_after`. A `projectPath` that is not a directory is `isError`
-naming the fix.
+deadline (8 s, under dz's 10 s). Past it, a workspace with no snapshot yet answers
+`isError` with `retry_after: 2s`; one whose snapshot lacks the call's files answers
+from it as `status: partial` with `retry_after: 1s` — never `ok` or `not_found`. A
+`projectPath` that is not a directory is `isError` naming the fix.
 
 `search` and `symbol` take `federated: true` (ADR 0015): `search` asks every other
 workspace the process has loaded, `symbol` adds the uses of the symbol in loaded
@@ -90,7 +91,10 @@ next: <a concrete follow-up call>
 
 The `index:` line carries counts only — a pending path there would read as a
 citation to dz's `FILE_REF_RE`. `retry_after:` appears only when a deadline cut the
-answer short (`status: partial`).
+answer short, in one of two shapes: `status: partial` with `retry_after: 1s` (a
+snapshot exists but lacks the call's files), or an `isError` error frame with
+`retry_after: 2s` (no snapshot yet: a cold repo or a cache still being read). A
+client retries both; neither is an answer.
 
 Errors carry `cause:`, `fix:` and `retry:` lines and `isError: true`: a missing
 index, a bad argument (wrong type, out of range, an unknown key — named with the
@@ -151,7 +155,7 @@ answer the model never saw is a hole in its context.
 ## `explore` layout (a public contract, ADR 0012)
 
 dz parses it with `developerz.ai packages/review/src/related-context.ts:373-460` and
-`packages/agent/src/repo-qa.ts:54`. Those regexes run over our output in
+developerz.ai `packages/agent/src/repo-qa.ts:54`. Those regexes run over our output in
 `tests/engine/mcp/dz_format_test.cpp`; `tests/engine/mcp/fixtures/explore/*.txt` pin
 the whole text.
 

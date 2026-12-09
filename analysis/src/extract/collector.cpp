@@ -413,8 +413,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         }
     }
     bindings_into(f, source_, receivers, intern);
-
-    // ---- imports: pieces grouped by statement.
     std::ranges::stable_sort(imports_, {},
                              [](const RawImportPiece& p) { return span_key(p.statement); });
     for (std::size_t i = 0; i < imports_.size();) {
@@ -453,6 +451,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                     break;
                 }
             }
+        }
+        if (std::string_view(ts_node_type(statement)) == "import_alias") {
+            spec.insert(0, "namespace ");
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);

@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import type { CorpusRepo } from '../corpus-manifest.ts';
-import { armSetup, loadSuites } from './run.ts';
-import { exactFailures, parseTranscript, type Suite, validateSuite } from './suite.ts';
+import { latestEvals } from './judge.ts';
+import { armSetup, loadSuites, snapshotGrading } from './run.ts';
+import {
+  exactFailures,
+  gradingInputs,
+  parseTranscript,
+  type Suite,
+  validateSuite,
+} from './suite.ts';
 
 const corpus: CorpusRepo[] = [
   {
@@ -62,6 +72,22 @@ describe('exact checks', () => {
   });
 });
 
+it('records the rubric in effect before any eval arm starts', async () => {
+  const first = suite().cases[0] as Suite['cases'][number];
+  const second = { ...first, id: 'q2', question: 'Another question' };
+  const selected = suite({ cases: [first, second] });
+  let rubric = 'rubric when the evaluation started';
+  let reads = 0;
+  const inputs = await snapshotGrading([selected], 2, async () => {
+    reads++;
+    return rubric;
+  });
+  rubric = 'rubric amended while an arm was answering';
+  expect(reads).toBe(1);
+  expect(inputs.get(first)).not.toEqual(gradingInputs(first, rubric));
+  expect(inputs.get(second)).toEqual(gradingInputs(second, 'rubric when the evaluation started'));
+});
+
 describe('transcript parsing', () => {
   const lines = [
     '{"type":"system","subtype":"init"}',
@@ -101,4 +127,18 @@ describe('the checked-in suites', () => {
     expect(errors).toEqual([]);
     expect(suites.length).toBeGreaterThan(0);
   });
+});
+
+it('discovers the latest dated eval report alongside unrelated files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ulsp-eval-discovery-'));
+  try {
+    writeFileSync(join(dir, 'README.md'), 'notes');
+    const day = join(dir, '2026-12-08');
+    mkdirSync(day);
+    writeFileSync(join(day, 'evals.json'), '[]');
+    mkdirSync(join(dir, '2026-12-09'));
+    expect(latestEvals(dir)).toBe(join(day, 'evals.json'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

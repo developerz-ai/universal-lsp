@@ -10,7 +10,7 @@ ulsp_add_test(engine_lsp_uri_test
 # The index backend end to end (plan 101 slice 15) on the polyglot fixture,
 # through a real LspServer and dispatcher.
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
-foreach(suite navigation syntax positions incremental cancel multiroot replay types)
+foreach(suite navigation syntax positions incremental cancel multiroot replay types type_imports)
     ulsp_add_test(engine_lsp_${suite}_test
         SOURCES lsp_${suite}_test.cpp
         LINK    ulsp::index
@@ -19,7 +19,8 @@ foreach(suite navigation syntax positions incremental cancel multiroot replay ty
         ULSP_POLYGLOT_FIXTURE="${_polyglot}"
         ULSP_LSP_SESSIONS="${CMAKE_CURRENT_SOURCE_DIR}/sessions")
 endforeach()
-target_sources(engine_lsp_navigation_test PRIVATE lsp_python_navigation_test.cpp)
+target_sources(engine_lsp_navigation_test PRIVATE
+    lsp_python_navigation_test.cpp lsp_typescript_navigation_test.cpp)
 
 # Hover latency while this repository indexes in the background (spec §6.4:
 # the interactive pool is not starved by the background one).

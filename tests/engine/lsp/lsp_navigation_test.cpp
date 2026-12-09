@@ -7,7 +7,6 @@
 #include <algorithm>
 #include <map>
 #include <set>
-#include <tuple>
 
 namespace ulsp::test {
 namespace {
@@ -280,6 +279,157 @@ TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
     EXPECT_EQ(folder.require("state").as_string(), "ready");
     EXPECT_GT(folder.require("symbols").as_int(), 0);
     EXPECT_EQ(status.result().require("documents").elements().size(), 1U);
+}
+
+// Issue #137: the same-name fallback bound a Python name to YAML keys, TOML
+// keys and Markdown headings (YAML stands for every config language here).
+// Only a language that can define what the source references may answer:
+// Python here, never config or prose.
+class LspPolyglotNames : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/views.py", "def render():\n"
+                                      "    return title() + subtitle()\n");
+        spit(repo() / "pkg/titles.py", "def title():\n"
+                                       "    return 't'\n");
+        spit(repo() / "config.yml", "title: a\nsubtitle: b\n");
+        spit(repo() / "docs/guide.md", "# title\n\n# subtitle\n");
+        LspNavigation::SetUp();
+        views_ = uri("pkg/views.py");
+        open(views_, slurp(repo() / "pkg/views.py"), "python");
+    }
+
+    std::string views_;
+};
+
+TEST_F(LspPolyglotNames, DefinitionBindsOnlyToTheSourceLanguage) {
+    // `title`: a Python definition exists — it alone answers.
+    EXPECT_EQ(locations(request("textDocument/definition", at(views_, 1, 12))),
+              (std::vector<Loc>{{"pkg/titles.py", 0, 4}}));
+    // `subtitle`: only config keys and a heading carry the name — no answer.
+    const Reply none = request("textDocument/definition", at(views_, 1, 24));
+    EXPECT_TRUE(none.result().is_null() || none.result().elements().empty()) << dump(none);
+}
+
+TEST_F(LspPolyglotNames, ReferencesAndHoverShareTheLanguageBoundary) {
+    const Reply refs = request("textDocument/references",
+                               R"({"textDocument":{"uri":")" + views_ + R"("},"position":)" +
+                                   position(1, 24) + R"(,"context":{"includeDeclaration":true}})");
+    for (const Loc& l : locations(refs)) {
+        EXPECT_TRUE(std::get<0>(l).ends_with(".py")) << std::get<0>(l);
+    }
+    const Reply hover = request("textDocument/hover", at(views_, 1, 24));
+    EXPECT_TRUE(hover.result().is_null()) << dump(hover);
+}
+
+class LspTypeTargets : public LspNavigation {
+protected:
+    void SetUp() override {
+        // The desired class sorts after enough same-name classes to fill the cap.
+        for (int i = 0; i < 50; ++i) {
+            const std::string suffix = std::to_string(i);
+            spit(repo() / ("src/decoy" + suffix + ".ts"),
+                 "namespace decoy" + suffix + " { export class Widget {} }\n");
+        }
+        spit(repo() / "src/qualified.ts", "namespace wanted { export class Widget {} }\n");
+        spit(repo() / "src/jump.ts", "function test(value: wanted.Widget) { return value; }\n");
+        spit(repo() / "jvm/PlainType.kt", "class PlainType\n");
+        spit(repo() / "jvm/Source.java",
+             "class Source { void use(PlainType value) { value.toString(); } }\n");
+        spit(repo() / "src/alias.ts",
+             "import Alias = wanted;\nfunction test(value: Alias.Widget) { return value; }\n");
+        spit(repo() / "src/widget.ts", "export class Widget {}\n");
+        spit(repo() / "src/module-type.ts", "import * as pkg from './widget.js';\nfunction "
+                                            "test(value: pkg.Widget) { return value; }\n");
+        spit(repo() / "src/barrel.ts", "export { Widget } from './widget.js';\n");
+        spit(repo() / "src/barrel-type.ts", "import * as pkg from './barrel';\n"
+                                            "function test(value: pkg.Widget) { return value; }\n");
+        spit(repo() / "src/named.ts", "export class Widget {}\n"
+                                      "export namespace Outer { export class Widget {} }\n");
+        spit(repo() / "src/named-type.ts",
+             "import { Outer as Renamed } from './named';\n"
+             "function test(value: Renamed.Widget) { return value; }\n");
+        spit(repo() / "src/scoped-alias.ts",
+             "namespace First { export class Widget {} }\n"
+             "namespace Second { export class Widget {} }\n"
+             "namespace A { import Alias = First; function test(a: Alias.Widget) { return a; } }\n"
+             "namespace B { import Alias = Second; function test(value: Alias.Widget) { return "
+             "value; } }\n");
+        for (int i = 0; i < 50; ++i) {
+            spit(repo() / ("jvm/decoy" + std::to_string(i) + "/Widget.java"), "class Widget {}\n");
+        }
+        spit(repo() / "jvm/sampletypes/Widget.kt", "package sampletypes\nclass Widget\n");
+        spit(repo() / "jvm/Imported.java", "import sampletypes.Widget;\nclass Imported { void "
+                                           "use(Widget value) { value.toString(); } }\n"
+                                           "class Other { static class Widget {} }\n");
+        spit(repo() / "jvm/Member.java", "import sampletypes.Widget;\n"
+                                         "class Member { static class Widget {}\n"
+                                         "void use(Widget value) { value.toString(); } }\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspTypeTargets, QualifiedTypeMatchesBeforeApplyingTheResultCap) {
+    const auto source = uri("src/jump.ts");
+    open(source, slurp(repo() / "src/jump.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 46))),
+              (std::vector<Loc>{{"src/qualified.ts", 0, 32}}));
+}
+
+TEST_F(LspTypeTargets, JavaBindingsMayNameKotlinTypes) {
+    const auto source = uri("jvm/Source.java");
+    open(source, slurp(repo() / "jvm/Source.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 44))),
+              (std::vector<Loc>{{"jvm/PlainType.kt", 0, 6}}));
+}
+
+TEST_F(LspTypeTargets, ResolvesATypeThroughALocalNamespaceAlias) {
+    const auto source = uri("src/alias.ts");
+    open(source, slurp(repo() / "src/alias.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 47))),
+              (std::vector<Loc>{{"src/qualified.ts", 0, 32}}));
+}
+
+TEST_F(LspTypeTargets, ResolvesATypeThroughAnImportedModuleAlias) {
+    const auto source = uri("src/module-type.ts");
+    open(source, slurp(repo() / "src/module-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
+              (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, ImportedModuleFollowsNamedReexports) {
+    const auto source = uri("src/barrel-type.ts");
+    open(source, slurp(repo() / "src/barrel-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
+              (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, NamedModuleBindingRetainsItsOriginalQualifiedName) {
+    const auto source = uri("src/named-type.ts");
+    open(source, slurp(repo() / "src/named-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 48))),
+              (std::vector<Loc>{{"src/named.ts", 1, 38}}));
+}
+
+TEST_F(LspTypeTargets, NamespaceAliasUsesTheNearestVisibleBinding) {
+    const auto source = uri("src/scoped-alias.ts");
+    open(source, slurp(repo() / "src/scoped-alias.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 3, 83))),
+              (std::vector<Loc>{{"src/scoped-alias.ts", 1, 32}}));
+}
+
+TEST_F(LspTypeTargets, ExplicitJvmImportWinsBeforeTheCap) {
+    const auto source = uri("jvm/Imported.java");
+    open(source, slurp(repo() / "jvm/Imported.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 43))),
+              (std::vector<Loc>{{"jvm/sampletypes/Widget.kt", 1, 6}}));
+}
+
+TEST_F(LspTypeTargets, AVisibleJvmMemberTypeShadowsTheImport) {
+    const auto source = uri("jvm/Member.java");
+    open(source, slurp(repo() / "jvm/Member.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 2, 26))),
+              (std::vector<Loc>{{"jvm/Member.java", 1, 28}}));
 }
 
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {

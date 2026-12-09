@@ -17,16 +17,22 @@ when done. Local sibling checkouts are read, never written.
 
 ## Commands
 
-| Command                               | Does                                                                                                                                                                                    |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bin/qa corpus [list\|fetch [--pin]]` | The corpus in [`tests/corpus/manifest.json`](../../tests/corpus/manifest.json): GitHub tarballs pinned by commit + sha256, fetched into `~/.cache/ulsp-corpus` (`ULSP_CORPUS_DIR`).     |
-| `bin/qa smoke [repo...]`              | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                   |
-| `bin/qa mcp [repo]`                   | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.   |
-| `bin/qa diff-codegraph [repo]`        | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.          |
-| `bin/qa soak [minutes]`               | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                        |
-| `bin/qa sandbox`                      | Every CTest test plus a `ulsp init` in a container with no compiler, git or network ([`tests/qa/sandbox/Dockerfile`](../../tests/qa/sandbox/Dockerfile)). Needs a full `bin/dev build`. |
-| `bin/qa evals [--dry-run]`            | [`evals/`](../../evals) suites run through `claude -p` per arm (grep-baseline, codegraph, ulsp); tokens, tool calls, MCP adoption, wall time, answers.                                  |
-| `bin/qa all [repo...]`                | Smoke on each repo (default: this repo, `../developerz.ai`, ripgrep), MCP on the first, the differential on the last. Writes `tmp/qa/<date>/all.md` — paste it into the PR.             |
+| Command                               | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `bin/qa corpus [list\|fetch [--pin]]` | The corpus in [`tests/corpus/manifest.json`](../../tests/corpus/manifest.json): GitHub tarballs pinned by commit + sha256, fetched into `~/.cache/ulsp-corpus` (`ULSP_CORPUS_DIR`).                                                                                                                                                                                                                                                                                                                                               |
+| `bin/qa smoke [repo...]`              | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                                                                                                                                                                                                                                                                                                                                                             |
+| `bin/qa mcp [repo]`                   | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.                                                                                                                                                                                                                                                                                                                                             |
+| `bin/qa diff-codegraph [repo]`        | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.                                                                                                                                                                                                                                                                                                                                                    |
+| `bin/qa soak [minutes]`               | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                                                                                                                                                                                                                                                                                                                                                                  |
+| `bin/qa sandbox`                      | Every CTest test plus a `ulsp init` in a container with no compiler, git or network ([`tests/qa/sandbox/Dockerfile`](../../tests/qa/sandbox/Dockerfile)). Needs a full `bin/dev build`.                                                                                                                                                                                                                                                                                                                                           |
+| `bin/qa evals [--dry-run]`            | [`evals/`](../../evals) suites run through `claude -p` per arm (grep-baseline, codegraph, ulsp); tokens, tool calls, MCP adoption, wall time, answers.                                                                                                                                                                                                                                                                                                                                                                            |
+| `bin/qa judge [evals.json]`           | Scores each recorded answer against its rubric with a blind `claude -p`: rubric and grading rules in the system prompt, question and answer as JSON-encoded data (never the arm); `--tools ""` and no MCP server. A failed run scores 0; an arm missing cases is incomplete and gets no parity claim. Every row is checked against the recorded corpus revision and rubric before the first judge call. The JSON includes scores and per-arm coverage. Into `tmp/qa/<date>/judged.json` of this checkout, never beside the input. |
+| `bin/qa scip <repo> [--refs N]`       | Definition and reference accuracy against a SCIP index from the indexer pinned on the manifest row; gated on [`baseline.json`](../../tests/corpus/scip/baseline.json).                                                                                                                                                                                                                                                                                                                                                            |
+| `bin/qa all [repo...]`                | Smoke on each repo (default: this repo, `../developerz.ai`, ripgrep), MCP on the first, the differential on the last. Writes `tmp/qa/<date>/all.md` — paste it into the PR.                                                                                                                                                                                                                                                                                                                                                       |
+
+Judge reports distinguish coverage of the selected run from coverage of every case
+and arm in each represented suite. A sample can be complete for the selected run
+while the full suite is still incomplete.
 
 A `repo` is a manifest name or a directory. Results land in `tmp/qa/<date>/` as JSON
 (gitignored). `ULSP_BIN` picks the binary (default `build/dev/ulsp`; use a release
@@ -80,9 +86,11 @@ checkpoint cadence on every PR.
 Fetched rows are pinned by commit **and** tarball sha256: a re-generated archive or
 a moved tag fails `fetch` loudly. Concurrent fetches can share the corpus cache.
 Each checks its archive in a private staging directory and publishes a complete
-checkout once. Bump a pin with `bin/qa corpus fetch --pin <name>`
-and review the manifest diff, as for a vendored dependency. Local rows are sibling
-checkouts of the main checkout (resolved from a worktree too); `self` is this tree.
+generation. An explicit `bin/qa corpus fetch --pin <name>` refreshes the checkout
+even when the commit is unchanged. Publication switches generations atomically,
+and existing readers can keep using their previous generation. Review any
+manifest diff as for a vendored dependency. Local rows are sibling checkouts of
+the main checkout (resolved from a worktree too), and `self` is this tree.
 Rows flagged `nightly` are what the nightly workflow smokes —
 `scripts/ci-parity.test.ts` keeps the two in step.
 
@@ -94,6 +102,30 @@ the gate. It runs on its own scratch copy because `codegraph init` writes
 (ulsp's `A::b` and codegraph's `b` meet at `b`) and as files. Every difference in
 the JSON gets triaged — ours wrong, theirs wrong, or both acceptable — and an
 "ours wrong" becomes a failing test before its fix.
+
+The verdicts are checked in as `tests/qa/differential/<repo>.json`, items sharing
+a cause in one record with a one-sentence reason. An "ours wrong" names its `fix`:
+the test that pins it or the issue tracking it. `scripts/qa/triage.test.ts` holds
+every file to that, so the cutover gate (no open "ours wrong") is a lookup, not a
+memory.
+
+## Ground truth (`bin/qa scip`)
+
+A manifest row's `scip` field pins a SCIP indexer (`npx -y <package@X.Y.Z> <args>`),
+run on the scratch copy (made a git repo first: scip-python wants one). Ground truth
+is the index's in-repo global symbols — locals and external symbols dropped. ulsp
+answers over one `serve --lsp --no-daemon` session, settled first:
+
+- **definitions**: `documentSymbol` lines vs SCIP definition lines, by path+line.
+- **references**: `definition` at up to `--refs N` (default 2000) reference starts,
+  sampled by hash so two runs ask the same questions; right when an answer lands on
+  the SCIP definition's line.
+
+Both are split by SCIP symbol kind (type, function, term, parameter, …): the
+overall number hides that ulsp does not resolve parameters yet. A document with no
+`position_encoding` is read as UTF-16 (the TypeScript-based indexers leave it unset).
+More than one point below [`tests/corpus/scip/baseline.json`](../../tests/corpus/scip/baseline.json)
+exits 1; the JSON lists every missed reference with what ulsp answered.
 
 ## dz's `explore` regexes
 

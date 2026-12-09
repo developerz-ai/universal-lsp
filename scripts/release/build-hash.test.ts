@@ -38,10 +38,12 @@ describe('image build hash', () => {
     expect(() => copySources('COPY *.txt /src/')).toThrow(/glob/);
   });
 
-  it('is stable for a commit and differs between the two images', async () => {
+  // Stability (same tree, same hash) is the revert case of the worktree test
+  // below, on a small repository: hashing this whole tree twice was most of
+  // this file's cost under a loaded gate.
+  it('names the release image by 16 hex characters, distinct from the toolchain image', async () => {
     const release = await buildHash(RELEASE);
     expect(release).toMatch(/^[0-9a-f]{16}$/);
-    expect(await buildHash(RELEASE)).toBe(release);
     expect(await buildHash(CI)).not.toBe(release);
   });
 
@@ -62,6 +64,8 @@ describe('image build hash', () => {
       await git('add', '-A');
       await git('commit', '-qm', 'base');
       const base = await buildHash('Dockerfile', root);
+      // Spelled as a shell completes it: the same file, the same hash.
+      expect(await buildHash('./Dockerfile', root)).toBe(base);
 
       writeFileSync(join(root, 'src', 'a.c'), 'int b;\n');
       const edited = await buildHash('Dockerfile', root);

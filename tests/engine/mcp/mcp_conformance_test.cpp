@@ -133,6 +133,22 @@ TEST_F(EngineMcpConformance, APassedDeadlineAnswersPartialWithRetryAfter) {
     }
 }
 
+// dz contract #3: a cold workspace out of time has nothing the call needs, so
+// "no symbol matches" would be a lie. Whether the empty first snapshot is
+// published before the deadline is a race, and both outcomes are honest:
+// isError to retry in 2 s (no snapshot yet), or partial to retry in 1 s.
+TEST_F(EngineMcpConformance, AColdWorkspaceOutOfTimeIsNeverSuccessShaped) {
+    start(false, std::chrono::milliseconds{0}); // cold, and no time to index
+    const auto r = call("explore", R"({"query":"open_store"})");
+    if (r.is_error) {
+        EXPECT_TRUE(r.text.starts_with("status: error\n")) << r.text;
+        EXPECT_NE(r.text.find("\nretry_after: 2s\n"), std::string::npos) << r.text;
+    } else {
+        EXPECT_TRUE(r.text.starts_with("status: partial\n")) << r.text;
+        EXPECT_NE(r.text.find("\nretry_after: 1s\n"), std::string::npos) << r.text;
+    }
+}
+
 TEST_F(EngineMcpConformance, EveryAnswerCarriesTheFrame) {
     start();
     for (const auto& [tool, args] : std::vector<std::pair<std::string, std::string>>{

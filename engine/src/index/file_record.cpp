@@ -72,4 +72,18 @@ void Extracted::check_summary(const analysis::extract::FileFacts& facts) const {
     }
 }
 
+std::string qualified_jvm_type(const analysis::extract::FileFacts& facts, std::uint32_t def) {
+    using analysis::extract::DefKind;
+    const auto kind = facts.defs.kind[def];
+    if ((facts.language != "java" && facts.language != "kotlin") ||
+        (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
+        return {};
+    }
+    const auto nested = facts.str(facts.defs.qualified_name[def]);
+    if (nested.empty()) {
+        return {};
+    }
+    return facts.package.empty() ? std::string(nested) : facts.package + "." + std::string(nested);
+}
+
 } // namespace ulsp::indexer

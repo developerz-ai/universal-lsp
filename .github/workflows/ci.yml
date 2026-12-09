@@ -118,7 +118,7 @@ jobs:
           CLANG_FORMAT: clang-format-18
         run: bun run scripts/format.ts --check
       - name: TypeScript lint + format
-        run: bunx biome check .
+        run: bunx --no-install biome check .
       - name: Repo guards
         run: bun run scripts/lint/index.ts
       # A pinned release, verified by checksum. The download script on the
@@ -208,6 +208,8 @@ jobs:
         run: cmake --preset dev
       - name: Build
         run: cmake --build --preset dev
+      - name: Verify cutover CTest registrations
+        run: bun run scripts/dz-cutover-inventory.ts
       - name: Test
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.

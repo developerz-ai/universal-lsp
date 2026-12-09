@@ -139,7 +139,12 @@ describe('ccache size', () => {
     // objects it had restored: an ASan build hit 2-16% and took 9 minutes. The
     // archive main saves is what the cap leaves. Floors are twice one full,
     // compressed build of each tree (asan 269M, dev 121M, release 144M).
-    const floor: Record<string, number> = { build: 250, sanitizers: 540, release: 290, portability: 600 };
+    const floor: Record<string, number> = {
+      build: 250,
+      sanitizers: 540,
+      release: 290,
+      portability: 600,
+    };
     expect(ccacheJobs.map(([name]) => name).sort()).toEqual(Object.keys(floor).sort());
     for (const [name, job] of ccacheJobs) {
       expect(mib(job.env?.CCACHE_MAXSIZE ?? '')).toBeGreaterThanOrEqual(floor[name] as number);

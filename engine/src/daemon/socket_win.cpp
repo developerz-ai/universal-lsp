@@ -23,6 +23,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <system_error>
 #include <thread>
 #include <utility>
@@ -53,10 +54,10 @@ void close_native(NativeHandle handle) {
     }
 }
 
-/// The current user's SID, as a string (`S-1-5-21-…`).
-std::string current_user_sid() {
+/// The supplied process's user SID, as a string (`S-1-5-21-…`).
+std::string process_user_sid(HANDLE process) {
     HANDLE token = nullptr;
-    if (::OpenProcessToken(::GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
+    if (::OpenProcessToken(process, TOKEN_QUERY, &token) == 0) {
         throw core::IoError("daemon socket",
                             "OpenProcessToken failed: " + os_error(::GetLastError()),
                             "report the Windows version");
@@ -81,8 +82,8 @@ std::string current_user_sid() {
     return sid;
 }
 
-std::wstring pipe_path(const fs::path& path) {
-    const std::string name = pipe_name(path, current_user_sid());
+std::wstring pipe_path(const fs::path& path, std::string_view sid) {
+    const std::string name = pipe_name(path, sid);
     return L"\\\\.\\pipe\\" + std::wstring(name.begin(), name.end());
 }
 
@@ -121,56 +122,65 @@ std::optional<DWORD> blocking_io(NativeHandle handle, bool write, void* data, DW
     return moved;
 }
 
-/// A fresh listening instance of the pipe, or INVALID_HANDLE_VALUE.
-HANDLE create_instance(const std::wstring& name, const std::string& sid) {
+auto owner_dacl(const std::string& sid) {
     const std::string sddl = "D:P(A;;GA;;;" + sid + ")";
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (::ConvertStringSecurityDescriptorToSecurityDescriptorA(sddl.c_str(), SDDL_REVISION_1,
                                                                &descriptor, nullptr) == 0) {
-        throw core::IoError("daemon::Listener", "cannot build the owner-only pipe DACL " + sddl,
+        throw core::IoError("daemon socket",
+                            "cannot build the owner-only DACL: " + os_error(::GetLastError()),
                             "report the Windows version");
     }
-    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
-    HANDLE pipe = ::CreateNamedPipeW(
+    return std::unique_ptr<void, decltype(&::LocalFree)>(descriptor, ::LocalFree);
+}
+
+OwnedHandle create_instance(const std::wstring& name, const std::string& sid) {
+    const auto dacl = owner_dacl(sid);
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), dacl.get(), FALSE};
+    const HANDLE pipe = ::CreateNamedPipeW(
         name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_UNLIMITED_INSTANCES, pipe_buffer, pipe_buffer, 0, &attributes);
-    ::LocalFree(descriptor);
-    return pipe;
+    if (pipe == INVALID_HANDLE_VALUE) {
+        throw core::IoError("daemon::Listener",
+                            "cannot create the pipe " + fs::path(name).string() + ": " +
+                                os_error(::GetLastError()),
+                            "check who holds the pipe name; or run with --no-daemon");
+    }
+    return OwnedHandle(pipe);
 }
 
-/// Refuses a pipe whose server runs as another user: a name squatted before
-/// the daemon started would otherwise read this user's requests.
-void check_server_is_ours(NativeHandle pipe, const std::wstring& name) {
+/// Authenticate the pipe before sending requests. A vanished process is a
+/// retryable disconnect, while another user holding the name is an error.
+bool server_is_ours(NativeHandle pipe, std::string_view expected_sid) {
     ULONG pid = 0;
-    bool ours = false;
-    if (::GetNamedPipeServerProcessId(pipe, &pid) != 0) {
-        const HANDLE process = ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-        if (process != nullptr) {
-            const OwnedHandle owned(process);
-            HANDLE token = nullptr;
-            if (::OpenProcessToken(process, TOKEN_QUERY, &token) != 0) {
-                const OwnedHandle owned_token(token);
-                DWORD size = 0;
-                ::GetTokenInformation(token, TokenUser, nullptr, 0, &size);
-                std::vector<std::byte> buffer(size);
-                LPSTR text = nullptr;
-                if (::GetTokenInformation(token, TokenUser, buffer.data(), size, &size) != 0 &&
-                    ::ConvertSidToStringSidA(
-                        reinterpret_cast<const TOKEN_USER*>(buffer.data())->User.Sid, &text) != 0) {
-                    ours = current_user_sid() == text;
-                    ::LocalFree(text);
-                }
-            }
+    if (::GetNamedPipeServerProcessId(pipe, &pid) == 0) {
+        const auto code = ::GetLastError();
+        if (code == ERROR_BROKEN_PIPE || code == ERROR_PIPE_NOT_CONNECTED ||
+            code == ERROR_NO_DATA) {
+            return false;
         }
-    }
-    if (!ours) {
         throw core::IoError("daemon::connect_local",
-                            "the pipe " + fs::path(name).string() +
-                                " is served by another user's process (pid " + std::to_string(pid) +
-                                ")",
+                            "cannot identify the pipe server: " + os_error(code),
+                            "report the Windows version; or run with --no-daemon");
+    }
+    const OwnedHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    if (process.get() == nullptr) {
+        const auto code = ::GetLastError();
+        if (code == ERROR_INVALID_PARAMETER) {
+            return false; // the process exited between the two calls
+        }
+        throw core::IoError("daemon::connect_local",
+                            "cannot verify the pipe server (pid " + std::to_string(pid) +
+                                "): " + os_error(code),
+                            "run the shim and daemon as the same user");
+    }
+    if (process_user_sid(process.get()) != expected_sid) {
+        throw core::IoError("daemon::connect_local",
+                            "the pipe is served by another user (pid " + std::to_string(pid) + ")",
                             "stop that process, or run with --no-daemon");
     }
+    return true;
 }
 
 } // namespace
@@ -182,9 +192,11 @@ OwnedHandle::~OwnedHandle() {
 namespace {
 
 OwnedHandle open_lock_file(const fs::path& file) {
-    HANDLE handle = ::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                  FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                  OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    const auto dacl = owner_dacl(process_user_sid(::GetCurrentProcess()));
+    SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), dacl.get(), FALSE};
+    const HANDLE handle = ::CreateFileW(file.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                        &attributes, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
         throw core::IoError("daemon::FileLock",
                             "cannot open '" + file.string() + "': " + os_error(::GetLastError()),
@@ -238,14 +250,7 @@ struct Listener::Impl {
 
     /// A listening instance; throws IoError when none can be created.
     void listen() {
-        const HANDLE pipe = create_instance(name, sid);
-        if (pipe == INVALID_HANDLE_VALUE) {
-            throw core::IoError("daemon::Listener",
-                                "cannot create the pipe " + fs::path(name).string() + ": " +
-                                    os_error(::GetLastError()),
-                                "another user may hold the name; run with --no-daemon");
-        }
-        OwnedHandle owned(pipe);
+        auto owned = create_instance(name, sid);
         waiting.emplace(io, owned.get());
         (void)owned.release();
     }
@@ -285,8 +290,8 @@ Listener::Listener(asio::io_context& io, const fs::path& path, std::optional<int
         throw core::ConfigError("daemon::Listener", "socket activation is POSIX-only",
                                 "start the daemon without a service manager's socket");
     }
-    impl_->sid = current_user_sid();
-    impl_->name = pipe_path(path);
+    impl_->sid = process_user_sid(::GetCurrentProcess());
+    impl_->name = pipe_path(path, impl_->sid);
     impl_->listen();
 }
 
@@ -312,7 +317,8 @@ void Listener::close() {
 }
 
 std::optional<OwnedHandle> connect_local(const fs::path& path) {
-    const std::wstring name = pipe_path(path);
+    const auto sid = process_user_sid(::GetCurrentProcess());
+    const std::wstring name = pipe_path(path, sid);
     const auto until = std::chrono::steady_clock::now() + busy_wait;
     for (;;) {
         HANDLE pipe = ::CreateFileW(
@@ -320,7 +326,9 @@ std::optional<OwnedHandle> connect_local(const fs::path& path) {
             FILE_FLAG_OVERLAPPED | SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, nullptr);
         if (pipe != INVALID_HANDLE_VALUE) {
             OwnedHandle owned(pipe);
-            check_server_is_ours(owned.get(), name);
+            if (!server_is_ours(owned.get(), sid)) {
+                return std::nullopt;
+            }
             return owned;
         }
         const DWORD code = ::GetLastError();

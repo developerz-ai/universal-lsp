@@ -10,9 +10,13 @@
 #include "engine/lsp/uri.hpp"
 #include "engine/version.h"
 
+#include <asio/read_until.hpp>
+#include <asio/streambuf.hpp>
+
 #include <atomic>
 #include <fstream>
 #include <iterator>
+#include <stop_token>
 #include <thread>
 #include <vector>
 
@@ -68,18 +72,31 @@ TEST_F(DaemonProcessTest, AShimMeetingAnOldDaemonReplacesItTransparently) {
     ASSERT_TRUE(lock);
     asio::io_context io;
     daemon::Listener listener(io, socket());
+    std::optional<transport::NativeStream> peer;
+    asio::streambuf hello{daemon::max_handshake_line};
+    (void)hello.prepare(daemon::max_handshake_line);
+    std::atomic<bool> replied{false};
     listener.start([&](transport::NativeStream client) {
-        EXPECT_TRUE(daemon::read_line(client.native_handle(), daemon::max_handshake_line));
-        listener.close();
-        lock.reset(); // hand-off: the successor may start
-        const std::string line = daemon::encode(daemon::Reply{false, "0.0.0-old", 1});
-        EXPECT_TRUE(daemon::write_all(client.native_handle(), line));
+        peer.emplace(std::move(client));
+        asio::async_read_until(*peer, hello, '\n', [&](const std::error_code& error, std::size_t) {
+            EXPECT_FALSE(error);
+            listener.close();
+            lock.reset(); // hand-off: the successor may start
+            const std::string line = daemon::encode(daemon::Reply{false, "0.0.0-old", 1});
+            replied = !error && daemon::write_all(peer->native_handle(), line);
+            peer.reset();
+        });
     });
-    std::jthread old_daemon([&] { io.run(); });
+    std::jthread old_daemon([&](std::stop_token stop) {
+        const std::stop_callback cancel(stop, [&] { io.stop(); });
+        io.run();
+    });
     test::make_chain_repo(repo("a"), "alpha", 3);
     auto session = mcp(repo("a"));
     const std::string status = session.client->tool("status");
+    old_daemon.request_stop();
     old_daemon.join();
+    EXPECT_TRUE(replied);
     EXPECT_EQ(field(status, "version"), version_string());
     EXPECT_EQ(field(status, "mode"), "daemon");
     EXPECT_NE(field(status, "pid"), "1");

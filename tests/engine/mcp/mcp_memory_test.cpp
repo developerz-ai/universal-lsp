@@ -11,6 +11,8 @@
 //   second under an agent's edit storm, which the allocator turned into a
 //   steadily rising RSS (the nightly soak's slope, 3 MiB/min).
 #include "engine/cache/checkpoint.hpp"
+#include "engine/core/arena.hpp"
+#include "engine/core/thread_pool.hpp"
 #include "mcp_fixture.hpp"
 
 #include <algorithm>
@@ -31,6 +33,16 @@ namespace {
 constexpr std::size_t header = alignof(std::max_align_t);
 
 std::atomic<std::int64_t> g_live{0};
+// Blocks of exactly JobArena::block_size: each worker thread's arena, made on
+// that worker's first job and kept for its life. Which worker takes a round's
+// edit is the scheduler's choice, so a worker's first job (+1 MiB) can land
+// after warm-up on a loaded machine. Bounded by the threads, not the rounds:
+// counted apart from the live heap, and bounded by the thread count below.
+std::atomic<std::int64_t> g_arenas{0};
+
+bool arena_block(std::size_t n) {
+    return n == ulsp::core::JobArena::block_size;
+}
 
 void* counted(std::size_t n) {
     auto* p = static_cast<unsigned char*>(std::malloc(n + header));
@@ -38,7 +50,11 @@ void* counted(std::size_t n) {
         throw std::bad_alloc();
     }
     std::memcpy(p, &n, sizeof n);
-    g_live.fetch_add(static_cast<std::int64_t>(n), std::memory_order_relaxed);
+    if (arena_block(n)) {
+        g_arenas.fetch_add(1, std::memory_order_relaxed);
+    } else {
+        g_live.fetch_add(static_cast<std::int64_t>(n), std::memory_order_relaxed);
+    }
     return p + header;
 }
 
@@ -49,7 +65,11 @@ void release(void* user) noexcept {
     auto* p = static_cast<unsigned char*>(user) - header;
     std::size_t n = 0;
     std::memcpy(&n, p, sizeof n);
-    g_live.fetch_sub(static_cast<std::int64_t>(n), std::memory_order_relaxed);
+    if (arena_block(n)) {
+        g_arenas.fetch_sub(1, std::memory_order_relaxed);
+    } else {
+        g_live.fetch_sub(static_cast<std::int64_t>(n), std::memory_order_relaxed);
+    }
     std::free(p);
 }
 
@@ -172,6 +192,11 @@ TEST_F(McpMemoryTest, TheSoakOpMixPlateausTheLiveHeapAndWritesNoCheckpointPerEdi
     // the changed paths of its last workspace::EpochLog::retained epochs).
     EXPECT_LT(last - after_warmup, std::int64_t{256} * measured);
     EXPECT_LT(peak - after_warmup, std::int64_t{1} << 20);
+    // One arena per thread that ran an extract job, never one per round: the
+    // workspace pool's threads (McpFixture::start gives it 2) and `init`'s.
+    const auto arenas = g_arenas.load();
+    std::printf("job arenas: %lld\n", static_cast<long long>(arenas));
+    EXPECT_LE(arenas, static_cast<std::int64_t>(2 + core::default_thread_count()));
     EXPECT_EQ(checkpoint_sequence(), sequence)
         << "an edit storm checkpoints at docs/engine/cache.md's interval, not per edit";
 }

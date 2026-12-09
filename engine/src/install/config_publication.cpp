@@ -67,7 +67,7 @@ public:
         const int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_RDWR | creation;
         fd_ = core::UniqueFd(::open(lock.c_str(), flags, 0600));
         if (fd_.valid()) {
-            struct stat info{};
+            struct stat info {};
 
             if (::fstat(fd_.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
                 info.st_uid != ::geteuid() || info.st_nlink != 1 ||
@@ -124,7 +124,7 @@ bool private_storage(const fs::path& path) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 #else
-    struct stat info{};
+    struct stat info {};
 
     return ::lstat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode) &&
            info.st_uid == ::geteuid() && (info.st_mode & 0077) == 0;
@@ -142,7 +142,7 @@ bool owned_recovery_file(const fs::path& path) {
     const core::Handle<void, ::CloseHandle> file(raw);
     return core::owner_controls_recovery(file.get(), false);
 #else
-    struct stat info{};
+    struct stat info {};
 
     return ::lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == ::geteuid();
 #endif

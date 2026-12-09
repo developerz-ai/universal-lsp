@@ -15,11 +15,14 @@
 #define ULSP_ENGINE_CORE_COW_ARRAY_HPP
 
 #include "engine/core/error.hpp"
+#include "engine/core/packed_scalar_column.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <type_traits>
@@ -28,7 +31,7 @@
 
 namespace ulsp::core {
 
-template <class T>
+template <class T, bool packed = false>
 class CowArray {
 public:
     static constexpr std::size_t segment_bits = 12;
@@ -97,16 +100,45 @@ public:
         return out;
     }
 
+    static CowArray adopt_packed_segments(std::span<const PackedScalarColumn> segments,
+                                          const std::shared_ptr<const void>& keep)
+        requires packed
+    {
+        CowArray out;
+        for (std::size_t i = 0; i < segments.size(); ++i) {
+            const auto& segment = segments[i];
+            if (segment.size() > segment_size || segment.size() == 0 ||
+                (i + 1 < segments.size() && segment.size() != segment_size)) {
+                throw InvariantError("core::CowArray::adopt_packed_segments",
+                                     "invalid row count in segment " + std::to_string(i),
+                                     "store every segment but the last full");
+            }
+            out.segments_.push_back({std::shared_ptr<const T>(keep, nullptr), nullptr,
+                                     static_cast<std::uint32_t>(segment.size()), segment});
+            out.size_ += segment.size();
+        }
+        return out;
+    }
+
     std::size_t size() const noexcept { return size_; }
 
     bool empty() const noexcept { return size_ == 0; }
 
-    const T& operator[](std::size_t i) const noexcept {
-        return segments_[i >> segment_bits].data.get()[i & (segment_size - 1)];
+    using Read = std::conditional_t<packed, T, const T&>;
+
+    Read operator[](std::size_t i) const noexcept {
+        const auto& segment = segments_[i >> segment_bits];
+        const auto local = i & (segment_size - 1);
+        if constexpr (packed) {
+            if (segment.encoding) {
+                return decode(*segment.encoding, local);
+            }
+        }
+        return segment.data.get()[local];
     }
 
     /// Bounds-checked read: InvariantError past the end.
-    const T& at(std::size_t i) const {
+    Read at(std::size_t i) const {
         check(i, "at");
         return (*this)[i];
     }
@@ -149,11 +181,31 @@ public:
     /// how a cache writes the array without flattening it first.
     template <class F>
     void for_each_span(F&& fn) const {
-        std::size_t left = size_;
         for (const auto& s : segments_) {
-            const auto n = std::min<std::size_t>(left, segment_size);
-            fn(std::span<const T>(s.data.get(), n));
-            left -= n;
+            if constexpr (packed) {
+                if (s.encoding) {
+                    std::vector<T> values(s.filled);
+                    unpack(s, values.data());
+                    fn(std::span<const T>(values));
+                    continue;
+                }
+            }
+            fn(std::span<const T>(s.data.get(), s.filled));
+        }
+    }
+
+    /// The previously mapped encoding is passed through unchanged when a
+    /// checkpoint writes this version of the array again.
+    template <class F>
+    void for_each_segment(F&& fn) const
+        requires packed
+    {
+        for (const auto& s : segments_) {
+            if (s.encoding) {
+                fn(std::span<const T>{}, s.encoding->bytes());
+            } else {
+                fn(std::span<const T>(s.data.get(), s.filled), std::string_view{});
+            }
         }
     }
 
@@ -165,13 +217,36 @@ public:
     }
 
 private:
+    struct NoEncoding {};
+
     struct Segment {
         std::shared_ptr<const T> data;
         /// Non-null while this array alone may write the segment in place.
         T* mine = nullptr;
         /// Elements written (a clone copies these, not the capacity).
         std::uint32_t filled = 0;
+        [[no_unique_address]] std::conditional_t<packed, std::optional<PackedScalarColumn>,
+                                                 NoEncoding> encoding{};
     };
+
+    static T decode(const PackedScalarColumn& column, std::size_t i) noexcept
+        requires packed
+    {
+        const auto bits = column[i];
+        if constexpr (std::is_floating_point_v<T>) {
+            using Bits = std::conditional_t<sizeof(T) == 4, std::uint32_t, std::uint64_t>;
+            return std::bit_cast<T>(static_cast<Bits>(bits));
+        }
+        return static_cast<T>(bits);
+    }
+
+    static void unpack(const Segment& segment, T* values)
+        requires packed
+    {
+        for (std::size_t i = 0; i < segment.filled; ++i) {
+            values[i] = decode(*segment.encoding, i);
+        }
+    }
 
     void forget_writes() noexcept {
         for (auto& s : segments_) {
@@ -192,7 +267,16 @@ private:
         auto& s = segments_[seg];
         if (s.mine == nullptr) {
             auto fresh = std::make_shared<T[]>(segment_size);
-            std::copy_n(s.data.get(), s.filled, fresh.get());
+            if constexpr (packed) {
+                if (s.encoding) {
+                    unpack(s, fresh.get());
+                    s.encoding.reset();
+                } else {
+                    std::copy_n(s.data.get(), s.filled, fresh.get());
+                }
+            } else {
+                std::copy_n(s.data.get(), s.filled, fresh.get());
+            }
             s.mine = fresh.get();
             s.data = std::shared_ptr<const T>(std::move(fresh), s.mine);
         }
@@ -202,6 +286,9 @@ private:
     std::vector<Segment> segments_;
     std::size_t size_ = 0;
 };
+
+template <class T>
+using PackedCowArray = CowArray<T, true>;
 
 } // namespace ulsp::core
 

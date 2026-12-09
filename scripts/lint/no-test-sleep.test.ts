@@ -67,11 +67,14 @@ describe('no-test-sleep', () => {
     fx.dispose();
   });
 
-  it('allowlists exact files for their pinned count of waits, never a directory', async () => {
+  /** An allowlisted file's pinned waits, spelled as code. */
+  const pinned = (calls: string[]) => calls.map((c) => `${c}(x);\n`).join('');
+
+  it('allowlists exact files for their pinned calls, never a directory', async () => {
     const allowed = Object.entries(ALLOWLIST);
     expect(allowed.length).toBeGreaterThan(0);
     const files: Record<string, string> = { 'tests/engine/daemon/other_test.cpp': 'sleep(1);\n' };
-    for (const [path, { waits: n }] of allowed) files[path] = 'sleep(1);\n'.repeat(n);
+    for (const [path, { calls }] of allowed) files[path] = pinned(calls);
     const fx = await fixture(files);
     expect((await run(fx.root)).map((f) => f.file)).toEqual(['tests/engine/daemon/other_test.cpp']);
     fx.dispose();
@@ -79,8 +82,8 @@ describe('no-test-sleep', () => {
 
   it('a second wait in an allowlisted file fails like one anywhere else', async () => {
     const files: Record<string, string> = {};
-    for (const [path, { waits: n }] of Object.entries(ALLOWLIST)) {
-      files[path] = 'sleep(1);\n'.repeat(n + 1);
+    for (const [path, { calls }] of Object.entries(ALLOWLIST)) {
+      files[path] = `${pinned(calls)}sleep(1);\n`;
     }
     const fx = await fixture(files);
     const flagged = new Set((await run(fx.root)).map((f) => f.file));
@@ -88,11 +91,22 @@ describe('no-test-sleep', () => {
     fx.dispose();
   });
 
-  it('each allowlisted file holds exactly its pinned count of waits', async () => {
-    // A stale count is a hole: one more wait would pass silently.
-    for (const [path, { waits: n }] of Object.entries(ALLOWLIST)) {
+  it('a different wait in place of the pinned one fails too', async () => {
+    const files: Record<string, string> = {};
+    for (const [path, { calls }] of Object.entries(ALLOWLIST)) {
+      files[path] = 'sleep(1);\n'.repeat(calls.length);
+    }
+    const fx = await fixture(files);
+    const flagged = new Set((await run(fx.root)).map((f) => f.file));
+    expect([...flagged].sort()).toEqual(Object.keys(ALLOWLIST).sort());
+    fx.dispose();
+  });
+
+  it('each allowlisted file holds exactly its pinned calls', async () => {
+    // A stale pin is a hole: the next wait would pass silently.
+    for (const [path, { calls }] of Object.entries(ALLOWLIST)) {
       const text = await Bun.file(`${import.meta.dir}/../../${path}`).text();
-      expect(waits(stripComments(text).join('\n')).length).toBe(n);
+      expect(waits(stripComments(text).join('\n')).map((w) => w.call)).toEqual(calls);
     }
   });
 });

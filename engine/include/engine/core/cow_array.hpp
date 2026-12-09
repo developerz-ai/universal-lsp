@@ -192,7 +192,7 @@ public:
             if constexpr (packed) {
                 if (s.encoding) {
                     std::vector<T> values(s.filled);
-                    unpack(s, values.data());
+                    unpack(*s.encoding, values.data());
                     fn(std::span<const T>(values));
                     continue;
                 }
@@ -246,11 +246,11 @@ private:
         return static_cast<T>(bits);
     }
 
-    static void unpack(const Segment& segment, T* values)
+    static void unpack(const PackedScalarColumn& column, T* values)
         requires packed
     {
-        for (std::size_t i = 0; i < segment.filled; ++i) {
-            values[i] = decode(*segment.encoding, i);
+        for (std::size_t i = 0; i < column.size(); ++i) {
+            values[i] = decode(column, i);
         }
     }
 
@@ -275,7 +275,7 @@ private:
             auto fresh = std::make_shared<T[]>(segment_size);
             if constexpr (packed) {
                 if (s.encoding) {
-                    unpack(s, fresh.get());
+                    unpack(*s.encoding, fresh.get());
                     s.encoding.reset();
                 } else {
                     std::copy_n(s.data.get(), s.filled, fresh.get());

@@ -221,6 +221,8 @@ TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) 
         edge.node = 0;
     }
     const std::string in = indexer::QueryEdges::pack(endpoints);
+    EXPECT_LT(out.size(), edges); // less than one byte per edge for this ramp
+    EXPECT_LT(in.size(), edges);
     const std::array<std::uint64_t, 3> out_offsets{0, edges, edges};
     const std::array<std::uint64_t, 3> in_offsets{0, 0, edges};
     const auto packed_out_offsets = core::PackedScalarColumn::encode(out_offsets, 4);

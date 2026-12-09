@@ -7,13 +7,21 @@
 
 #include <cerrno>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #if defined(_WIN32)
+#include "daemon/socket.hpp"
+
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include <windows.h>
+
+#include <cstddef>
+#include <memory>
+#include <type_traits>
+#include <vector>
 #else
 #include <fcntl.h>
 #include <sys/wait.h>
@@ -30,6 +38,19 @@
 namespace ulsp::daemon {
 
 namespace fs = std::filesystem;
+
+#if defined(_WIN32)
+namespace {
+
+[[noreturn]] void spawn_failure(std::string_view operation, DWORD code) {
+    throw core::IoError("daemon::spawn_daemon",
+                        std::string(operation) + ": " +
+                            std::system_category().message(static_cast<int>(code)),
+                        "run with --no-daemon, or report the Windows version");
+}
+
+} // namespace
+#endif
 
 std::int64_t process_id() noexcept {
 #if defined(_WIN32)
@@ -82,20 +103,48 @@ fs::path self_executable() {
 
 void spawn_daemon(const fs::path& executable) {
 #if defined(_WIN32)
-    std::wstring command = L"\"" + executable.native() + L"\" daemon run";
-    STARTUPINFOW startup{};
-    startup.cb = sizeof(startup);
-    PROCESS_INFORMATION child{};
-    if (::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
-                         DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup,
-                         &child) == 0) {
-        const auto error = std::system_category().message(static_cast<int>(::GetLastError()));
-        throw core::IoError("daemon::spawn_daemon",
-                            "cannot start '" + executable.string() + "': " + error,
-                            "run with --no-daemon");
+    // The child validates all three stdio streams before entering daemon
+    // mode. Give it NUL without inheriting the shim's client pipe handles.
+    SECURITY_ATTRIBUTES inheritable{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE null =
+        ::CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE,
+                      &inheritable, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (null == INVALID_HANDLE_VALUE) {
+        spawn_failure("cannot open NUL", ::GetLastError());
     }
-    ::CloseHandle(child.hThread);
-    ::CloseHandle(child.hProcess);
+    const OwnedHandle owned_null(null);
+    SIZE_T bytes = 0;
+    (void)::InitializeProcThreadAttributeList(nullptr, 1, 0, &bytes);
+    std::vector<std::byte> storage(bytes);
+    auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(storage.data());
+    if (::InitializeProcThreadAttributeList(attributes, 1, 0, &bytes) == 0) {
+        spawn_failure("InitializeProcThreadAttributeList", ::GetLastError());
+    }
+    const std::unique_ptr<std::remove_pointer_t<LPPROC_THREAD_ATTRIBUTE_LIST>,
+                          decltype(&::DeleteProcThreadAttributeList)>
+        owned_attributes(attributes, ::DeleteProcThreadAttributeList);
+    if (::UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &null,
+                                    sizeof(null), nullptr, nullptr) == 0) {
+        spawn_failure("UpdateProcThreadAttribute for NUL", ::GetLastError());
+    }
+    STARTUPINFOEXW startup{};
+    startup.StartupInfo.cb = sizeof(startup);
+    startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    startup.StartupInfo.hStdInput = null;
+    startup.StartupInfo.hStdOutput = null;
+    startup.StartupInfo.hStdError = null;
+    startup.lpAttributeList = attributes;
+
+    std::wstring command = L"\"" + executable.native() + L"\" daemon run";
+    PROCESS_INFORMATION child{};
+    if (::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
+                         DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT,
+                         nullptr, nullptr, &startup.StartupInfo, &child) == 0) {
+        const DWORD code = ::GetLastError();
+        spawn_failure("cannot start '" + executable.string() + "'", code);
+    }
+    const OwnedHandle thread(child.hThread);
+    const OwnedHandle process(child.hProcess);
 #else
     // Everything the children need is built before fork: after it, only
     // async-signal-safe calls (the parent may have other threads).

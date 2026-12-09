@@ -12,7 +12,7 @@ std::int64_t process_id() noexcept;
 /// This process's own executable.
 std::filesystem::path self_executable();
 
-/// Starts `<executable> daemon run` detached, without inherited streams,
+/// Starts `<executable> daemon run` detached, with dedicated null streams,
 /// and returns once it is detached.
 void spawn_daemon(const std::filesystem::path& executable);
 

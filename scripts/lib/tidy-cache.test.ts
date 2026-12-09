@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm, symlink, utimes } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -159,79 +159,83 @@ describe('entriesInTree', () => {
   });
 });
 
-describe('fileChangedAt', () => {
-  // Real files, an hour apart: no assertion rides on a clock tick.
-  const hourAgo = new Date(Date.now() - 3_600_000);
+/**
+ * A filesystem whose times the test sets. A real one cannot show a link whose
+ * target keeps OLD times: utimes() itself makes the target's ctime new. Any
+ * path not listed is a directory unchanged since long ago.
+ */
+type FakeNode = { at: number; link?: string; gone?: boolean };
+const fakeFs = (nodes: Record<string, FakeNode>) => {
+  const node = (path: string) => {
+    const n = nodes[path] ?? { at: 1 };
+    if (n.gone) throw Object.assign(new Error(`ENOENT ${path}`), { code: 'ENOENT' });
+    return n;
+  };
+  return {
+    lstat: async (path: string) => {
+      const n = node(path);
+      return { mtimeMs: n.at, ctimeMs: n.at, isSymbolicLink: () => n.link !== undefined };
+    },
+    readlink: async (path: string) => node(path).link as string,
+  };
+};
 
-  it('sees a replacement that kept its old mtime (cp -p): its ctime is new', async () => {
-    await tree({ 'inc/a.hpp': '#error replaced\n' });
-    await utimes(join(root, 'inc/a.hpp'), hourAgo, hourAgo);
-    expect(await fileChangedAt(join(root, 'inc/a.hpp'))).toBeGreaterThan(hourAgo.getTime() + 1000);
+describe('fileChangedAt', () => {
+  it('a file: its own mtime and ctime', async () => {
+    expect(await fileChangedAt('/r/inc/a.hpp', fakeFs({ '/r/inc/a.hpp': { at: 5 } }))).toBe(5);
   });
 
-  /**
-   * A filesystem whose times the test sets: a symlink's target keeps its own
-   * (old) times, which real files cannot show — utimes() makes ctime new.
-   */
-  const fakeFs = (nodes: Record<string, { link?: boolean; at: number; born?: number }>) => {
-    const node = (path: string) => {
-      const n = nodes[path];
-      if (n === undefined) throw Object.assign(new Error(path), { code: 'ENOENT' });
-      return n;
-    };
-    const times = (n: { at: number; born?: number }, link: boolean) => ({
-      mtimeMs: n.at,
-      ctimeMs: n.at,
-      birthtimeMs: n.born ?? 1,
-      isSymbolicLink: () => link,
-    });
-    return {
-      // stat follows a link to the node named by `${path}->`.
-      stat: async (path: string) => {
-        const n = node(path);
-        return times(n.link ? node(`${path}->`) : n, false);
-      },
-      lstat: async (path: string) => {
-        const n = node(path);
-        return times(n, n.link === true);
-      },
-    };
-  };
-  const dirs = { '/': { at: 1 }, '/r': { at: 1 }, '/r/inc': { at: 1 } };
-
-  it('sees a symlink retargeted to an old file: the link itself changed', async () => {
+  it('a symlink retargeted to an old file: the link itself changed', async () => {
     const fs = fakeFs({
-      ...dirs,
-      '/r/inc/a.hpp': { link: true, at: 500 },
-      '/r/inc/a.hpp->': { at: 5 },
+      '/r/inc/a.hpp': { at: 500, link: 'other.hpp' },
+      '/r/inc/other.hpp': { at: 5 },
     });
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(500);
   });
 
-  it('sees a parent directory symlink retargeted: the include dir itself changed', async () => {
+  it('a parent directory link retargeted: the link above the header changed', async () => {
     const fs = fakeFs({
-      ...dirs,
-      '/r/inc': { link: true, at: 700 },
-      '/r/inc->': { at: 1 },
-      '/r/inc/a.hpp': { at: 5 },
+      '/r/inc': { at: 700, link: '/r/real' },
+      '/r/real/a.hpp': { at: 5 },
     });
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(700);
   });
 
-  it('sees a directory created where a symlink was: by its birth time', async () => {
-    const fs = fakeFs({ ...dirs, '/r/inc': { at: 1, born: 800 }, '/r/inc/a.hpp': { at: 5 } });
+  it('the middle link of a chain retargeted: every link traversed counts', async () => {
+    // inc -> current -> v2; only `current` was retargeted (to v2, itself old).
+    const fs = fakeFs({
+      '/r/inc': { at: 1, link: 'current' },
+      '/r/current': { at: 900, link: '/r/v2' },
+      '/r/v2/a.hpp': { at: 5 },
+    });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(900);
+  });
+
+  it('a directory moved into place: its change time moved', async () => {
+    const fs = fakeFs({ '/r/inc': { at: 800 }, '/r/inc/a.hpp': { at: 5 } });
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(800);
   });
 
-  it("ignores files added beside a header: a directory's own mtime moves on every add", async () => {
-    const fs = fakeFs({ ...dirs, '/r/inc': { at: 900, born: 2 }, '/r/inc/a.hpp': { at: 5 } });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(5);
+  it('is undefined for a path that is gone, a dangling link or a link loop', async () => {
+    const gone = fakeFs({ '/r/a.hpp': { at: 1, gone: true } });
+    expect(await fileChangedAt('/r/a.hpp', gone)).toBeUndefined();
+    const dangling = fakeFs({
+      '/r/a.hpp': { at: 1, link: 'b.hpp' },
+      '/r/b.hpp': { at: 1, gone: true },
+    });
+    expect(await fileChangedAt('/r/a.hpp', dangling)).toBeUndefined();
+    const loop = fakeFs({
+      '/r/a.hpp': { at: 1, link: 'b.hpp' },
+      '/r/b.hpp': { at: 1, link: 'a.hpp' },
+    });
+    expect(await fileChangedAt('/r/a.hpp', loop)).toBeUndefined();
   });
 
-  it('is undefined for a path that is gone, or a dangling link', async () => {
-    expect(await fileChangedAt(join(root, 'nope.hpp'))).toBeUndefined();
-    await symlink(join(root, 'gone.hpp'), join(root, 'dangling.hpp'));
-    expect(await fileChangedAt(join(root, 'dangling.hpp'))).toBeUndefined();
+  it('reads the real filesystem by default: a replacement that kept its mtime (cp -p)', async () => {
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    await tree({ 'inc/a.hpp': '#error replaced\n' });
+    await utimes(join(root, 'inc/a.hpp'), hourAgo, hourAgo);
+    expect(await fileChangedAt(join(root, 'inc/a.hpp'))).toBeGreaterThan(hourAgo.getTime() + 1000);
   });
 });
 
@@ -337,6 +341,27 @@ describe('TidyCache', () => {
     await tree({ ...FILES, '.clang-tidy': 'Checks: -*\n' });
     const changed = { 'src/a.cpp': 50, 'inc/a.hpp': 50, '.clang-tidy': 120 };
     await timed(changed, ['.clang-tidy']).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
+  });
+
+  it('stores nothing when a link in the chain to a header was retargeted mid-run', async () => {
+    await tree(FILES);
+    const fs = fakeFs({
+      [join(root, 'inc')]: { at: 1, link: 'current' },
+      [join(root, 'current')]: { at: 150, link: join(root, 'v2') },
+    });
+    const run = new TidyCache({
+      dir: join(root, 'cache'),
+      root,
+      config: 'config',
+      flags: compileFlags(DATABASE(), 'db'),
+      hash: fileHasher(),
+      tree: listing,
+      since: 100,
+      inputs: [],
+      changedAt: (path) => fileChangedAt(path, fs),
+    });
+    await run.store('src/a.cpp', ['inc/a.hpp'], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 

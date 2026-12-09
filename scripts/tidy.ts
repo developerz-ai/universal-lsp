@@ -30,7 +30,7 @@
  * Needs build/dev configured and its generated sources built; `bin/dev tidy`
  * does both first.
  */
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 
 import { run } from './lib/cmd.ts';
@@ -70,8 +70,6 @@ try {
   process.exit(2);
 }
 const { mode, jobs, shard, plan, extra } = args;
-// Before anything is read: an input modified after this is not cached (tidy-cache.ts).
-const began = Date.now();
 
 const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
 if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
@@ -81,6 +79,11 @@ if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
   );
   process.exit(1);
 }
+// Made before the run begins: creating it moves its parent's change time, and a
+// header under that parent would then never be cached.
+if (!plan) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
+// Before anything is read: an input changed after this is not cached (tidy-cache.ts).
+const began = Date.now();
 
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
 const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
@@ -183,7 +186,8 @@ const results = await runPool(files, jobs, async (file) => {
   if (result.code === 0) {
     ok(`${file} ${secs}`);
     if (result.stdout.trim()) console.log(result.stdout.trimEnd());
-    await cache?.store(file, headers, { stdout: result.stdout, stderr });
+    const stored = (await cache?.store(file, headers, { stdout: result.stdout, stderr })) ?? false;
+    return { file, code: result.code, cached: false, stored };
   } else {
     fail(`${file} ${secs}`);
     console.error(result.stdout.trimEnd());
@@ -202,4 +206,9 @@ if (failed.length > 0) {
   process.exit(1);
 }
 const hits = results.filter((r) => r.cached).length;
-ok(`clang-tidy clean: ${files.length} file(s), ${hits} unchanged since a clean run ${total}`);
+// A clean miss that was not stored had an input change during the run.
+const stored = results.filter((r) => 'stored' in r && r.stored).length;
+ok(
+  `clang-tidy clean: ${files.length} file(s), ${hits} unchanged since a clean run, ` +
+    `${stored} newly cached ${total}`,
+);

@@ -31,7 +31,7 @@
  * system one (a new runner image changes the binary's headers first).
  */
 import { existsSync } from 'node:fs';
-import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { lstat, mkdir, readdir, readlink, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, resolve } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
@@ -182,50 +182,66 @@ export interface TidyCacheOptions {
   changedAt?: (path: string) => Promise<number | undefined>;
 }
 
-interface StatTimes {
+interface LinkTimes {
   mtimeMs: number;
   ctimeMs: number;
-  birthtimeMs: number;
   isSymbolicLink(): boolean;
 }
 
 /** The two calls fileChangedAt makes; tests pass times they choose. */
-export interface StatFs {
-  stat(path: string): Promise<StatTimes>;
-  lstat(path: string): Promise<StatTimes>;
+export interface LinkFs {
+  lstat(path: string): Promise<LinkTimes>;
+  readlink(path: string): Promise<string>;
 }
+
+/** Symlinks one resolution may follow, as the kernel's ELOOP limit. */
+const MAX_LINKS = 40;
 
 /**
  * When what `path` names last changed, in ms since the epoch; undefined when
- * it is gone. The latest of:
- *   - the file's mtime and ctime: a replacement that kept an old mtime
- *     (`cp -p`, `rsync -t`) cannot keep an old ctime;
- *   - for the path and every directory above it that is a symlink, the link's
- *     own times: retargeting a link leaves its targets' times old;
- *   - for every directory above it that is not, its birth time: a directory
- *     made where a link was. Never a directory's mtime, which every file
- *     added beside the header moves.
+ * it does not resolve (gone, dangling, a link loop). The path is resolved by
+ * hand, one component at a time, and the latest mtime/ctime of EVERY node the
+ * resolution touches counts: each directory (one moved into place has a new
+ * ctime), each symlink, including links reached through other links (a link
+ * retargeted anywhere in a chain has a new ctime while its targets keep old
+ * ones), and the file (a replacement that kept an old mtime, `cp -p`, cannot
+ * keep an old ctime). A directory's times also move when a file is added in
+ * it: such a run is not cached, the safe direction.
  */
 export async function fileChangedAt(
   path: string,
-  fs: StatFs = { stat, lstat },
+  fs: LinkFs = { lstat, readlink },
 ): Promise<number | undefined> {
-  const gone = (error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined;
-    throw error;
+  let latest = 0;
+  let links = 0;
+  const walk = async (absolute: string): Promise<string | undefined> => {
+    let at = '/';
+    for (const part of absolute.split('/').filter((p) => p !== '' && p !== '.')) {
+      if (part === '..') {
+        at = dirname(at);
+        continue;
+      }
+      const next = at === '/' ? `/${part}` : `${at}/${part}`;
+      const node = await fs.lstat(next).catch((error: NodeJS.ErrnoException) => {
+        if (error.code === 'ENOENT' || error.code === 'ENOTDIR') return undefined;
+        throw error;
+      });
+      if (node === undefined) return undefined;
+      latest = Math.max(latest, node.mtimeMs, node.ctimeMs);
+      if (!node.isSymbolicLink()) {
+        at = next;
+        continue;
+      }
+      links += 1;
+      if (links > MAX_LINKS) return undefined;
+      const target = await fs.readlink(next);
+      const resolved = await walk(isAbsolute(target) ? target : `${at}/${target}`);
+      if (resolved === undefined) return undefined;
+      at = resolved;
+    }
+    return at;
   };
-  const target = await fs.stat(path).then((s) => Math.max(s.mtimeMs, s.ctimeMs), gone);
-  if (target === undefined) return undefined;
-  let latest = target;
-  for (let at = path, self = true; ; self = false) {
-    const link = await fs.lstat(at).then((s) => s, gone);
-    if (link === undefined) return undefined;
-    if (link.isSymbolicLink()) latest = Math.max(latest, link.mtimeMs, link.ctimeMs);
-    else if (!self) latest = Math.max(latest, link.birthtimeMs);
-    const parent = dirname(at);
-    if (parent === at) return latest;
-    at = parent;
-  }
+  return (await walk(resolve(path))) === undefined ? undefined : latest;
 }
 
 export class TidyCache {
@@ -277,9 +293,9 @@ export class TidyCache {
   /**
    * Record a CLEAN run of `file`, which opened `headers` (absolute or relative to
    * the root, as clang printed them). Written whole and renamed into place: a
-   * killed run leaves no half entry.
+   * killed run leaves no half entry. False when an input changed under the run.
    */
-  async store(file: string, headers: string[], output: TidyOutput): Promise<void> {
+  async store(file: string, headers: string[], output: TidyOutput): Promise<boolean> {
     const { dir, root, config, flags, hash, since, inputs } = this.options;
     const changedAt = this.options.changedAt ?? fileChangedAt;
     // Changed at or after the run began, or gone: the tree changed under clang-tidy.
@@ -293,11 +309,11 @@ export class TidyCache {
       const digest = await hash(dep);
       // Checked AFTER hashing: an edit before this stat shows in its mtime, and
       // an edit after it came after both clang-tidy's read and the digest.
-      if (digest === undefined || (await unstable(dep))) return;
+      if (digest === undefined || (await unstable(dep))) return false;
       deps[dep] = digest;
     }
     for (const input of inputs) {
-      if (await unstable(input)) return;
+      if (await unstable(input)) return false;
     }
     const entry: Entry = {
       file,
@@ -312,6 +328,7 @@ export class TidyCache {
     const temp = `${path}.${process.pid}.tmp`;
     await Bun.write(temp, JSON.stringify(entry));
     await rename(temp, path);
+    return true;
   }
 
   /** Drop every entry but the ones for `files`: what one CI shard hands on to be saved. */

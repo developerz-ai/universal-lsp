@@ -122,7 +122,7 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
     }
     const auto& o = rec(owner.file);
     std::vector<SymRef> found;
-    if (o.language == "java" || o.language == "kotlin") {
+    if (o.language == "java" || o.language == "kotlin" || (static_only && o.language == "csharp")) {
         const auto& defs = o.surface().defs;
         for (const auto row : o.by_name.find(consult(name))) {
             ++ws_.candidates_examined;
@@ -397,17 +397,6 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true);
     }
     const auto receiver_sid = consult(receiver);
-    if (self_.language == "csharp") {
-        auto type = imported(receiver_sid, receiver, RefContext::type, enclosing);
-        if (type.certain()) {
-            auto found = member_of(type.targets.front(), name, context, 0);
-            std::erase_if(found, [&](SymRef ref) { return !rec(ref.file).is_static(ref.def); });
-            return with(std::move(found), type.provenance);
-        }
-        if (type.kind != Outcome::Kind::none) {
-            return type;
-        }
-    }
     if (const auto rows = self_.imports_by_name.find(receiver_sid);
         self_.language != "csharp" && !rows.empty()) {
         for (const auto i : rows) {
@@ -434,7 +423,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 return with(std::move(found), Provenance::heuristic);
             }
-            return global(name_sid, context, true); // typed, but no such member
+            return self_.language == "csharp" ? Outcome{} : global(name_sid, context, true);
+        }
+        if (self_.language == "csharp") {
+            // A visible value shadows the alias even if its type is unresolved.
+            return {};
         }
         const auto defined = ws_.names.by_name(consult(type));
         const auto a_type = [&](const NameEntry& e) {
@@ -449,6 +442,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             Outcome o;
             o.kind = Outcome::Kind::parked;
             return o;
+        }
+    } else if (self_.language == "csharp") {
+        if (auto alias = csharp_alias_member(receiver_sid, receiver, name, context, enclosing);
+            alias.kind != Outcome::Kind::none) {
+            return alias;
         }
     }
     if (self_.language == "rust") {

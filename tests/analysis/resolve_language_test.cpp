@@ -92,6 +92,53 @@ TEST(Resolve, CSharpStaticReceiverUsesTheAliasFromItsNamespace) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CSharpValueReceiverShadowsTypeAlias) {
+    CodeGraph g;
+    test::load(g, {{"shapes.cs", "namespace Shapes { class Circle { static void Run() {} } }"},
+                   {"program.cs", "using T = Shapes.Circle; class Local { public void Run() {} } "
+                                  "class Empty {} class Program { void Use(Local T) => T.Run(); "
+                                  "void Missing(Empty T) => T.Run(); }"}});
+    EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls[heuristic]-> program.cs:Local.Run"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(
+        has_edge(g, "program.cs:Program.Use -calls[resolved]-> shapes.cs:Shapes.Circle.Run"));
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("program.cs:Program.Missing -calls")) << edge;
+    }
+}
+
+TEST(Resolve, CSharpAmbiguousAliasReturnsOnlyStaticMemberCandidates) {
+    CodeGraph g;
+    test::load(g, {{"first.cs", "namespace Shapes { class Circle { static void Run() {} } }"},
+                   {"second.cs", "namespace Shapes { class Circle { void Run() {} } }"},
+                   {"program.cs", "using T = Shapes.Circle; class Program { "
+                                  "void Use() => T.Run(); void Missing() => T.Unknown(); }"},
+                   {"unrelated.cs", "class Other { static void Unknown() {} }"}});
+    EXPECT_TRUE(has_edge(g, "program.cs:Program.Use -calls_candidate[heuristic of 1]-> "
+                            "first.cs:Shapes.Circle.Run"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        if (edge.starts_with("program.cs:Program.") && edge.find(" -calls") != std::string::npos) {
+            EXPECT_EQ(edge, "program.cs:Program.Use -calls_candidate[heuristic of 1]-> "
+                            "first.cs:Shapes.Circle.Run");
+        }
+    }
+}
+
+TEST(Resolve, CSharpAliasCallsRefreshWhenStaticModifierChanges) {
+    CodeGraph g;
+    const auto with_static = "namespace Shapes { class Circle { static void Run() {} } }";
+    test::load(
+        g, {{"shapes.cs", with_static},
+            {"program.cs", "using T = Shapes.Circle; class Program { void Use() => T.Run(); }"}});
+    const auto call = "program.cs:Program.Use -calls[resolved]-> shapes.cs:Shapes.Circle.Run";
+    EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
+    test::load(g, {{"shapes.cs", "namespace Shapes { class Circle { void Run() {} } }"}});
+    EXPECT_FALSE(has_edge(g, call)) << test::reference_edges(g);
+    test::load(g, {{"shapes.cs", with_static}});
+    EXPECT_TRUE(has_edge(g, call)) << test::reference_edges(g);
+}
+
 TEST(Resolve, ElixirListImplementationsOwnTheSameBodyCalls) {
     CodeGraph g;
     test::load(g, {{"impl.ex", "defmodule Helper do\n  def value(), do: 1\nend\n"

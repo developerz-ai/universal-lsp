@@ -30,7 +30,7 @@ std::vector<Entry> entries(const FileRecord& r) {
     const auto& defs = r.surface().defs;
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
-                         r.language == "java" && r.is_static(d),
+                         (r.language == "java" || r.language == "csharp") && r.is_static(d),
                          !r.header && defs.visibility[d] == extract::Visibility::file);
     }
     std::ranges::sort(out);

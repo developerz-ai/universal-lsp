@@ -138,6 +138,8 @@ private:
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
                   std::uint32_t enclosing);
+    Outcome csharp_alias_member(Sid receiver_sid, std::string_view receiver, std::string_view name,
+                                extract::RefContext context, std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
     Outcome member_of_type(std::string_view type, std::string_view name,

@@ -150,6 +150,7 @@ target_include_directories(ulsp_update PRIVATE "${_plugin_gen}")
 add_library(ulsp_install
     src/install/clients.cpp
     src/install/command.cpp
+    src/install/config_publication.cpp
     src/install/diff.cpp
     src/install/installer.cpp
     src/install/json_edit.cpp

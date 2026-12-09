@@ -28,8 +28,12 @@ public:
 
     const std::filesystem::path& path() const noexcept { return path_; }
 
+    /// Retain recoverable user files when a publication cannot restore them.
+    void keep_contents(bool keep) noexcept { keep_contents_ = keep; }
+
 private:
     std::filesystem::path path_;
+    bool keep_contents_ = false;
 #if defined(_WIN32)
     void* directory_ = nullptr;
 #else
@@ -42,6 +46,9 @@ private:
 /// symlinked `dest` or extended POSIX ACL is refused. Throws IoError naming
 /// the file.
 void replace_file(const std::filesystem::path& staged, const std::filesystem::path& dest);
+
+/// Preserve a regular file's ownership and access rules on its replacement.
+void copy_file_access(const std::filesystem::path& staged, const std::filesystem::path& source);
 
 /// Publishes `staged` as `dest`, which must not exist: an atomic no-clobber
 /// operation (the staged name goes with its PrivateDir). Throws IoError when

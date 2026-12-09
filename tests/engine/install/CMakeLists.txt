@@ -7,3 +7,4 @@ ulsp_add_test(engine_install_edit_test
 ulsp_add_test(engine_install_test
     SOURCES installer_test.cpp
     LINK    ulsp::install)
+target_include_directories(engine_install_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

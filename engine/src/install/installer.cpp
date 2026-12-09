@@ -1,5 +1,6 @@
 #include "engine/install/installer.hpp"
 
+#include "config_publication.hpp"
 #include "engine/core/handles.hpp"
 #include "engine/core/private_dir.hpp"
 #include "engine/core/stdio.hpp"
@@ -71,8 +72,7 @@ core::Result<std::optional<std::string>> read_config(const fs::path& path) {
 /// Staged in a private directory beside `path` (never a fixed name that may
 /// already hold someone's file), then renamed over it; an existing file keeps
 /// its permissions (~/.claude.json is often 0600, and must stay so).
-core::Result<std::monostate> write_file(const fs::path& path, std::string_view bytes,
-                                        const std::optional<std::string>* expected = nullptr) {
+core::Result<std::monostate> write_file(const fs::path& path, std::string_view bytes) {
     try {
         const core::PrivateDir staging(path.parent_path(), ".ulsp-install-");
         const fs::path staged = staging.path() / path.filename();
@@ -84,36 +84,28 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
                 return core::fail(io_error(staged, "cannot write"));
             }
         }
-        if (expected != nullptr) {
-            core::Result<std::optional<std::string>> now = read_config(path);
-            if (!now) {
-                return core::fail(now.error());
-            }
-            if (now.value() != *expected) {
-                return core::fail(core::ConfigError(
-                    "install", path.string() + " changed while ulsp was editing it",
-                    "nothing was written to it; run the command again"));
-            }
-        }
-        if (expected != nullptr && !expected->has_value()) {
-            core::publish_new(staged, path);
-        } else {
-            core::replace_file(staged, path);
-        }
+        core::replace_file(staged, path);
     } catch (const core::IoError& e) {
         return core::fail(io_error(path, e.problem()));
     }
     return std::monostate{};
 }
 
-/// write_file, published only if `path` still holds `expected` (nullopt: does
-/// not exist) — what the edit was planned from. Another program (Claude Code
-/// itself) may have written it since. For a new file, the publication itself
-/// enforces absence. For an existing file, the reread narrows the race since
-/// a filesystem rename cannot be conditional on file contents.
-core::Result<std::monostate> write_config(const fs::path& path, std::string_view bytes,
+/// Apply a config change to the captured contents, preserving a competing save.
+core::Result<std::monostate> write_config(const fs::path& path,
+                                          std::optional<std::string_view> bytes,
                                           const std::optional<std::string>& expected) {
-    return write_file(path, bytes, &expected);
+    try {
+        ConfigPublication publication(path, bytes);
+        if (expected) {
+            if (auto captured = publication.capture(*expected); !captured) {
+                return captured;
+            }
+        }
+        return publication.finish();
+    } catch (const core::IoError& e) {
+        return core::fail(e);
+    }
 }
 
 fs::path record_dir(const fs::path& records, const ClientPlan& plan) {
@@ -440,17 +432,12 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         if (dry_run || target == current) {
             continue;
         }
-        std::error_code error;
-        if (target) {
-            if (auto ok = write_config(entry.file, *target, current); !ok) {
-                return core::fail(ok.error());
-            }
-        } else {
-            fs::remove(entry.file, error);
-            if (error) {
-                return core::fail(io_error(entry.file, "cannot remove it (" + error.message() +
-                                                           "); the install record was kept"));
-            }
+        const auto bytes = target ? std::optional<std::string_view>(*target) : std::nullopt;
+        if (auto ok = write_config(entry.file, bytes, current); !ok) {
+            return core::fail(ok.error());
+        }
+        if (!target) {
+            std::error_code error;
             for (const fs::path& created : entry.created_dirs) {
                 if (fs::is_empty(created, error)) {
                     fs::remove(created, error);

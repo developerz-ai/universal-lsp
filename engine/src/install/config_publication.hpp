@@ -1,0 +1,36 @@
+#ifndef ULSP_ENGINE_SRC_INSTALL_CONFIG_PUBLICATION_HPP
+#define ULSP_ENGINE_SRC_INSTALL_CONFIG_PUBLICATION_HPP
+
+#include "engine/core/error.hpp"
+#include "engine/core/private_dir.hpp"
+
+#include <optional>
+#include <string_view>
+
+namespace ulsp::install {
+
+/// A staged config change. Capturing moves the actual destination into recovery
+/// storage before checking its contents. Publication only creates a vacant
+/// name, so a save by the editor during that interval always wins the name.
+class ConfigPublication {
+public:
+    ConfigPublication(const std::filesystem::path& file, std::optional<std::string_view> bytes);
+
+    core::Result<std::monostate> capture(std::string_view expected);
+    core::Result<std::monostate> finish();
+
+    const std::filesystem::path& backup() const noexcept { return backup_; }
+
+private:
+    core::Result<std::monostate> rollback(core::IoError failure);
+
+    std::filesystem::path file_;
+    core::PrivateDir staging_;
+    std::filesystem::path backup_;
+    std::filesystem::path replacement_;
+    bool captured_ = false;
+};
+
+} // namespace ulsp::install
+
+#endif // ULSP_ENGINE_SRC_INSTALL_CONFIG_PUBLICATION_HPP

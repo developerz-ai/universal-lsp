@@ -329,7 +329,7 @@ PrivateDir::~PrivateDir() {
 #if defined(_WIN32)
     // The open handle locks the root name. Remove its children first, then
     // mark the directory itself for deletion and close the handle.
-    if (same_directory(directory_, path_)) {
+    if (!keep_contents_ && same_directory(directory_, path_)) {
         clear_dir(directory_, path_);
         FILE_DISPOSITION_INFO disposition{TRUE};
         SetFileInformationByHandle(directory_, FileDispositionInfo, &disposition,
@@ -342,7 +342,7 @@ PrivateDir::~PrivateDir() {
     struct stat named {};
 
     const auto name = path_.filename();
-    if (::fstat(directory_.get(), &held) == 0 &&
+    if (!keep_contents_ && ::fstat(directory_.get(), &held) == 0 &&
         ::fstatat(parent_.get(), name.c_str(), &named, AT_SYMLINK_NOFOLLOW) == 0 &&
         held.st_dev == named.st_dev && held.st_ino == named.st_ino) {
         clear_dir(directory_.get());
@@ -375,6 +375,16 @@ void replace_file(const fs::path& staged, const fs::path& dest) {
         throw IoError("core::replace_file", dest.string() + ": cannot replace it",
                       "check the directory is writable");
     }
+}
+
+void copy_file_access(const fs::path& staged, const fs::path& source) {
+    std::error_code ec;
+    const auto status = fs::symlink_status(source, ec);
+    if (ec || !fs::is_regular_file(status)) {
+        throw IoError("core::copy_file_access", source.string() + " is not a regular file",
+                      "ensure the original is available and regular");
+    }
+    take_access(staged, source, status);
 }
 
 void publish_new(const fs::path& staged, const fs::path& dest) {

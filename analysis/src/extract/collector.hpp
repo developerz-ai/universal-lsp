@@ -24,11 +24,13 @@ enum class RoleKind : std::uint8_t {
     ref,
     ref_class,
     ref_parameter_read,
+    package,
     import,
     import_reexport,
     import_namespace,
     import_source,
     import_name,
+    import_wildcard,
     test,
     test_suite,
     literal,
@@ -39,7 +41,7 @@ struct Role {
     RoleKind kind = RoleKind::none;
     DefKind def_kind = DefKind::function;
     RefContext context = RefContext::call;
-    /// literal label (a view into the query's capture name).
+    /// literal label, or ".absolute" on a qualifier (a view into the capture name).
     std::string_view label;
 };
 
@@ -64,10 +66,15 @@ private:
         DefKind kind;
         TSNode node;
         TSNode name;
-        TSNode qualifier; // may be null
+        TSNode qualifier;      // may be null
+        TSNode qualifier_more; // a second @qualifier, joined after the first; may be null
         Span doc;
         const ExtractionRules* rules;
         bool from_rules;
+        bool absolute; // @qualifier.absolute: the qualifier is not under the enclosing def
+        bool prefix;   // @qualifier.prefix: the qualifier goes before the enclosing def's name
+        bool targets;  // @qualifier.targets: emit one definition per list element
+        bool section;  // @definition.module.section: following siblings are in the module
     };
 
     struct RawRef {
@@ -80,6 +87,7 @@ private:
         TSNode source; // null when the piece only carries a name
         TSNode name;   // null when the piece only carries the spec
         bool reexport = false;
+        bool wildcard = false; // `a.b.*`: the spec gets `.*`
         bool namespace_directive = false;
     };
 
@@ -94,6 +102,7 @@ private:
         TSNode node;
     };
 
+    TSNode package_{};
     std::string_view source_;
     std::pmr::memory_resource* scratch_;
     std::pmr::vector<RawDef> defs_;

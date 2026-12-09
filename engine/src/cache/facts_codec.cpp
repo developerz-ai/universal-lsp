@@ -65,6 +65,7 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
 void encode_body(ByteWriter& out, const FileFacts& f,
                  const std::vector<indexer::DefDigest>& digests) {
     out.str(f.language);
+    out.str(f.package);
     out.str(f.strings);
     out.u8(static_cast<std::uint8_t>((f.partial ? 1U : 0U) | (f.syntax_errors ? 2U : 0U) |
                                      (f.unparsed ? 4U : 0U)));
@@ -84,6 +85,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.ordinal);
     columns::put_column(out, d.type);
     columns::put_column(out, d.keyword_parameters);
+    columns::put_column(out, d.static_parameters);
 
     const auto& r = f.refs;
     columns::put_column(out, ref_flags(r));
@@ -133,6 +135,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
 /// Every column, up to the digests.
 void decode_facts(ByteReader& in, FileFacts& f) {
     f.language = std::string(in.str());
+    f.package = std::string(in.str());
     f.strings = std::string(in.str());
     const auto bits = in.u8();
     f.partial = (bits & 1U) != 0;
@@ -161,6 +164,10 @@ void decode_facts(ByteReader& in, FileFacts& f) {
             d.kind[row] != analysis::extract::DefKind::variable || d.parent[row] >= defs) {
             in.fail("invalid keyword parameter definition");
         }
+    }
+    d.static_parameters = columns::get_column<analysis::extract::StrRef>(in);
+    if (!d.static_parameters.empty() && d.static_parameters.size() != defs) {
+        in.fail("defs.static_parameters has the wrong number of rows");
     }
 
     auto& r = f.refs;
@@ -226,9 +233,9 @@ void decode_facts(ByteReader& in, FileFacts& f) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
     for (const auto* column :
-         {&d.name, &d.qualified_name, &d.type, &r.name, &r.receiver, &r.receiver_type, &i.spec,
-          &i.bound_names, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
-          &f.bindings.type}) {
+         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &r.name, &r.receiver,
+          &r.receiver_type, &i.spec, &i.bound_names, &f.literals.label, &f.literals.value,
+          &f.tests.name, &f.bindings.name, &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

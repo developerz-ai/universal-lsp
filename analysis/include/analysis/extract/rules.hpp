@@ -6,7 +6,19 @@
 //   @definition.<kind> + @name [+ @doc] [+ @qualifier]
 //                                         kind: see DefKind (to_string names);
 //                                         @qualifier: an explicit owner (Go
-//                                         receiver, Rust impl type, C++ Foo::)
+//                                         receiver, Rust impl type, C++ Foo::);
+//                                         a second one is joined after it;
+//                                         @qualifier.absolute: not under the
+//                                         enclosing definition (Elixir
+//                                         `defimpl Proto, for: T` is Proto.T);
+//                                         @qualifier.targets: one definition
+//                                         per element of a qualifier list.
+//                                         @qualifier.prefix: before the
+//                                         enclosing definition's qualified
+//                                         name, not after it (`defimpl Proto`
+//                                         inside `defmodule A.T` is Proto.A.T)
+//   @definition.module.section + @name   unbracketed module; includes following
+//                                         siblings until the next module header
 //   @definition.<kind> + @name.path       a name spelled as a path (C++17
 //                                         `namespace a::b {`): one definition
 //                                         per segment (its named leaves), each
@@ -14,7 +26,11 @@
 //   @reference.parameter_read             a bare return of a local Python parameter
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
+//   @file.package                        the declared package path
 //   @import + @import.source + @import.name   one statement, its spec, bound names
+//   @import.wildcard                      the statement imports `spec.*` (Kotlin,
+//                                         Java `a.b.*`: no node spells the star
+//                                         with the path)
 //   @import.namespace                     a namespace using-directive, not a file
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its

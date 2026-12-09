@@ -19,7 +19,7 @@ const extract::ExtractionRules& rules_of(std::string_view lang);
 
 // What a file's definitions look like to every other file's resolution:
 // their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool>;
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool, bool, std::string_view>;
 
 std::vector<Entry> entries(const FileRecord& r);
 

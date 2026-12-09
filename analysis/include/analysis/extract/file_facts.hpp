@@ -80,6 +80,8 @@ struct Defs {
     /// Tier 3: a function's return type, a field's or variable's type, as a
     /// nominal name the file spells; empty when unknown.
     std::vector<StrRef> type;
+    /// Definition rows eligible to receive a named argument, sorted.
+    std::vector<std::uint32_t> keyword_parameters;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -90,10 +92,12 @@ struct Refs {
     std::vector<Range> range;
     /// Innermost definition containing the reference, or kNone.
     std::vector<std::uint32_t> enclosing;
-    /// Syntactically owning call reference for a keyword label, or kNone.
-    std::vector<std::uint32_t> keyword_call;
-    /// True for a keyword label, including when its call has no resolvable callee.
-    std::vector<std::uint8_t> keyword_label;
+    /// Reference rows naming a keyword argument, sorted.
+    std::vector<std::uint32_t> keyword_labels;
+    /// The owning call reference per label, or kNone when the callee is unknown.
+    std::vector<std::uint32_t> keyword_calls;
+    /// Null for an ordinary reference; otherwise the call row or kNone.
+    const std::uint32_t* keyword_owner(std::uint32_t ref) const noexcept;
     /// What a member access hangs off (`obj` in `obj.m()`, `Mod` in `Mod::m`),
     /// read lexically; `?` for an expression receiver, empty for none.
     std::vector<StrRef> receiver;

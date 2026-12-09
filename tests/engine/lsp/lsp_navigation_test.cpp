@@ -79,6 +79,48 @@ TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
     EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/cross_family.py", 0, 0}})) << dump(r);
 }
 
+class LspKeywordArguments : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/keyword_calls.py", "def f(tags):\n    pass\n"
+                                              "def g(tags):\n    pass\n"
+                                              "tags = 0\n"
+                                              "def call():\n"
+                                              "    f(tags=tags)\n"
+                                              "    g(tags=tags)\n"
+                                              "    missing(tags=tags)\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
+    const auto calls = uri("pkg/keyword_calls.py");
+    open(calls, slurp(repo() / "pkg/keyword_calls.py"), "python");
+    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 7))),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6}}));
+    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 7, 7))),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 2, 6}}));
+    EXPECT_TRUE(locations(request("textDocument/definition", at(calls, 8, 13))).empty());
+
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
+                                  position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    EXPECT_EQ(locations(refs), (std::vector<Loc>{{"pkg/keyword_calls.py", 6, 6}}));
+
+    const auto rename =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
+                                           position(0, 6) + R"(,"newName":"options"})");
+    ASSERT_EQ(rename.error(), 0) << rename.message();
+    const auto edits = rename.result().require("changes").require(calls).elements();
+    ASSERT_EQ(edits.size(), 2U);
+    std::set<std::uint32_t> edited_lines;
+    for (const auto& item : edits) {
+        edited_lines.insert(item.require("range").require("start").require("line").as_uint32());
+    }
+    EXPECT_EQ(edited_lines, (std::set<std::uint32_t>{0, 6}));
+}
+
 TEST_F(LspNavigation, DefinitionCrossesFiles) {
     EXPECT_EQ(locations(request("textDocument/definition", at(main_, 4, 18))),
               (std::vector<Loc>{{"src/config.ts", 1, 16}}));

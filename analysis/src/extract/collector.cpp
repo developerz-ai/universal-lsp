@@ -346,6 +346,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
 
     auto& defs = f.defs;
+    const bool python = f.language == "python";
+    std::pmr::unordered_map<std::uint32_t, std::uint32_t> positional_cutoffs(scratch_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
     for (std::uint32_t i = 0; i < kept.size(); ++i) {
@@ -377,6 +379,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
         const auto head = head_attributes(d.node, d.name, source_, *d.rules);
 
+        if (python && d.kind == DefKind::variable && parent != kNone &&
+            is_keyword_parameter(d.name, positional_cutoffs)) {
+            defs.keyword_parameters.push_back(static_cast<std::uint32_t>(defs.size()));
+        }
         defs.kind.push_back(d.kind);
         defs.name.push_back(name);
         defs.qualified_name.push_back(qualified);
@@ -420,9 +426,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
         f.refs.range.push_back(range_of(r.name));
         f.refs.enclosing.push_back(stack.empty() ? kNone : stack.back());
-        record_keyword_owner(f.refs, f.language, r.name, call_refs);
-        if (r.context == RefContext::call) {
+        if (python && r.context == RefContext::call) {
             call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
+        } else if (python && r.context == RefContext::read) {
+            record_keyword_owner(f.refs, r.name, call_refs);
         }
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));

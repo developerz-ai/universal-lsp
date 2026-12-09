@@ -42,15 +42,15 @@ TEST_P(ResolveGolden, MatchesExpectedEdges) {
 TEST(ResolveFixtures, PythonKeywordLabelResolvesOnlyToANamedParameter) {
     graph::CodeGraph g(test::kFixtureRoot);
     test::load(g, {{"params.py", "def f(pos, /, named, *args, only, **rest):\n"
-                                "    pass\n"
-                                "def call():\n"
-                                "    f(1, pos=2, named=3, args=4, only=5, rest=6)\n"}});
+                                 "    _ = lambda ghost=None: ghost\n"
+                                 "def call():\n"
+                                 "    f(1, pos=2, named=3, args=4, only=5, rest=6, ghost=7)\n"}});
     const auto edges = test::reference_edges(g);
     EXPECT_NE(edges.find("params.py:call -reads[resolved]-> params.py:f.named"), std::string::npos)
         << edges;
     EXPECT_NE(edges.find("params.py:call -reads[resolved]-> params.py:f.only"), std::string::npos)
         << edges;
-    for (const auto* name : {"pos", "args", "rest"}) {
+    for (const auto* name : {"pos", "args", "rest", "ghost"}) {
         EXPECT_EQ(edges.find(std::string("params.py:call -reads[resolved]-> params.py:f.") + name),
                   std::string::npos)
             << edges;
@@ -78,10 +78,10 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     }
     ASSERT_NE(label, extract::kNone);
     ASSERT_NE(value, extract::kNone);
-    ASSERT_EQ(facts->refs.keyword_label[label], 1);
-    EXPECT_EQ(facts->refs.keyword_label[value], 0);
-    ASSERT_NE(facts->refs.keyword_call[label], extract::kNone);
-    EXPECT_EQ(facts->str(facts->refs.name[facts->refs.keyword_call[label]]), "outer");
+    EXPECT_EQ(facts->refs.keyword_labels, std::vector<std::uint32_t>{label});
+    ASSERT_EQ(facts->refs.keyword_calls.size(), 1U);
+    ASSERT_NE(facts->refs.keyword_calls.front(), extract::kNone);
+    EXPECT_EQ(facts->str(facts->refs.name[facts->refs.keyword_calls.front()]), "outer");
     resolve::Resolver resolver;
     const auto file = resolver.upsert("sample.py", facts);
     resolver.resolve([](auto, auto) {});

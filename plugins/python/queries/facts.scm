@@ -82,10 +82,6 @@
 (parameters (typed_default_parameter name: (identifier) @name @definition.variable))
 (parameters (list_splat_pattern (identifier) @name @definition.variable))
 (parameters (dictionary_splat_pattern (identifier) @name @definition.variable))
-(lambda_parameters (identifier) @name @definition.variable)
-(lambda_parameters (default_parameter name: (identifier) @name @definition.variable))
-(lambda_parameters (list_splat_pattern (identifier) @name @definition.variable))
-(lambda_parameters (dictionary_splat_pattern (identifier) @name @definition.variable))
 
 ; `f(tags=...)` names a parameter of the callee: it is a read ref, not a
 ; definition or a lexical local. This is what lands in FileFacts::refs.

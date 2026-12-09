@@ -109,6 +109,8 @@ files and rewrites only their edges.
   unique name. More than one target ⇒ candidate edges, capped at 32; past the
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
+  Matching is by name only: no arity or signature, so overloads and Elixir's
+  `f/0` vs `f/1` share one name (several of them ⇒ candidates).
 - **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the
   owner named by an `impl Foo` / Go receiver; an import namespace → its export
   table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →

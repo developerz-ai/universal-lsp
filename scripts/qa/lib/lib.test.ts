@@ -8,7 +8,16 @@ import { corpusDir, resolveLocal } from './paths.ts';
 import { parseProcStatus, parseTimeFile, type Timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
 import { argvFor, at, classify, list, num, parseEnvelope } from './ulsp.ts';
-import { census, countLines, languageOf, listFiles, shouldSkipDir } from './workspace.ts';
+import {
+  census,
+  copyFiles,
+  countLines,
+  languageOf,
+  listFiles,
+  shouldSkipDir,
+  snapshotIdentity,
+  snapshotTree,
+} from './workspace.ts';
 
 const T = (o: Partial<Timed>): Timed => ({
   argv: [],
@@ -132,6 +141,29 @@ describe('sampling', () => {
 });
 
 describe('workspace', () => {
+  it('keeps independently copied eval arms on the same captured source bytes', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'qa-arm-snapshot-'));
+    try {
+      const live = join(root, 'live');
+      mkdirSync(live);
+      writeFileSync(join(live, 'source.py'), 'before');
+      const source = await snapshotTree(live, join(root, 'source'));
+      const first = join(root, 'first');
+      copyFiles(source.root, source.files, first);
+      writeFileSync(join(live, 'source.py'), 'edited');
+      writeFileSync(join(first, 'source.py'), 'changed by arm');
+      const second = join(root, 'second');
+      copyFiles(source.root, source.files, second);
+      expect(await Bun.file(join(second, 'source.py')).text()).toBe('before');
+      const identity = await snapshotIdentity(source.root, source.files);
+      expect(await snapshotIdentity(second, source.files)).toBe(identity);
+      expect(await snapshotIdentity(live, source.files)).not.toBe(identity);
+      expect(await snapshotIdentity(first, source.files)).not.toBe(identity);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('labels languages and counts lines', () => {
     expect(languageOf('a/b.d.ts')).toBe('typescript');
     expect(languageOf('x.RS')).toBe('rust');

@@ -4,8 +4,9 @@ The LSP daemon core: transport, session and workspace management, worker pools,
 the scheduler, the filesystem-watch pipeline, Lua embedding, and the MCP
 front-end. Depends on graph-lite; graph-lite never depends back.
 
-> Pre-implementation. These documents are the design being built. Build phases in
-> [`../spec.md`](../spec.md) §14.
+> As of 2026-12: these documents are both the design and the contract the code is
+> held to. Build phases in [`../spec.md`](../spec.md) §14; execution plan in
+> `docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`.
 
 | Doc                                            | Read before                                               |
 | ---------------------------------------------- | --------------------------------------------------------- |
@@ -23,6 +24,7 @@ front-end. Depends on graph-lite; graph-lite never depends back.
 | [evals.md](evals.md)                           | claiming an agent wins tokens or calls with ulsp          |
 | [releasing.md](releasing.md)                   | cutting a release, or touching `docker/` or its workflows |
 | [distribution.md](distribution.md)             | install channels, `ulsp install`, `ulsp self-update`      |
+| [dz-cutover.md](dz-cutover.md)                 | changing anything developerz.ai relies on (dz contract)   |
 
 ## Shape
 

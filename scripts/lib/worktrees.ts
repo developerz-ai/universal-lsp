@@ -12,14 +12,31 @@
  * It stays a worktree, at its new path, until the person who knows what is in
  * it removes it.
  *
- * Only a clean worktree whose every commit is already in `origin/main` goes. A
- * squash-merged branch is stale (its upstream is gone) but its commits are not
- * ancestors of main, so it is reported with the command to run and left alone.
+ * Only a clean worktree whose work is already on `origin/main` goes: every
+ * commit an ancestor of it, or — this repo squash-merges, so that is the usual
+ * case — HEAD is the head of a merged pull request whose merge commit is still on
+ * `origin/main` (`mergedPrs`, from `gh`). A commit made after the merge exists nowhere else,
+ * so a HEAD that moved on keeps its worktree. A stale branch with neither is
+ * reported with the command to run and left alone.
  */
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 import { run } from './cmd.ts';
+
+/** The only ref merge proof may come from: a local branch or tag named `origin/main` is not it. */
+export const MAIN_REF = 'refs/remotes/origin/main';
+
+/**
+ * The commit `refs/remotes/origin/main` names, read as that exact ref
+ * (`show-ref --verify`); null when it does not exist. A rev-parse of the same
+ * name falls back to look-alike refs such as a tag spelled
+ * `refs/tags/refs/remotes/origin/main`.
+ */
+export async function mainCommit(repoRoot: string): Promise<string | null> {
+  const res = await run(['git', 'show-ref', '--verify', '--hash', MAIN_REF], repoRoot);
+  return res.code === 0 ? res.stdout.trim() || null : null;
+}
 
 /** Where `--fix` moves a worktree, relative to the main checkout. Ignored by git. */
 export const QUARANTINE = '.claude/worktrees-quarantine';
@@ -58,7 +75,7 @@ export async function listWorktrees(repoRoot: string, allowLegacy = false): Prom
   const literal = await run([...command, '-z'], repoRoot, { ...process.env, LC_ALL: 'C' });
   if (literal.code === 0) return parseWorktrees(literal.stdout);
   if (/unknown (?:switch|option).*['`]-?z['`]/.test(literal.stderr)) {
-    if (!allowLegacy) throw new Error('disk inventory needs Git 2.36 or later for literal paths');
+    if (!allowLegacy) throw new Error('literal worktree paths need Git 2.36 or later');
     const plain = await run(command, repoRoot);
     if (plain.code === 0) return parseWorktrees(plain.stdout);
     throw new Error(`git worktree list failed: ${plain.stderr.trim()}`);
@@ -73,6 +90,8 @@ export interface WorktreeFacts {
   merged: boolean;
   /** The branch tracks a remote branch that no longer exists. */
   upstreamGone: boolean;
+  /** The merged pull request whose head commit is exactly this HEAD, if any. */
+  mergedPr: number | null;
   /**
    * Why the tree cannot be called clean — modified or untracked files (ignored
    * ones do not count), or a status scan that failed; `null` when it is clean.
@@ -91,14 +110,18 @@ export type Verdict =
  */
 export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
   if (facts.current || wt.locked !== null) return { stale: false };
-  if (!facts.merged && !facts.upstreamGone) return { stale: false };
+  if (!facts.merged && !facts.upstreamGone && facts.mergedPr === null) return { stale: false };
 
   const name = wt.branch ?? `detached ${wt.head.slice(0, 7)}`;
-  const why = facts.merged ? `${name} is merged into origin/main` : `upstream of ${name} is gone`;
+  const why = facts.merged
+    ? `${name} is merged into origin/main`
+    : facts.mergedPr !== null
+      ? `${name} merged as PR #${facts.mergedPr}`
+      : `upstream of ${name} is gone`;
   if (facts.unclean !== null) {
     return { stale: true, why, removable: false, blocker: facts.unclean };
   }
-  if (!facts.merged) {
+  if (!facts.merged && facts.mergedPr === null) {
     return {
       stale: true,
       why,
@@ -118,15 +141,104 @@ export interface Judged {
   quarantine: string;
 }
 
+/** A merged pull request with its head and the commit GitHub landed. */
+export interface MergedPr {
+  number: number;
+  headRefName: string;
+  headRefOid: string;
+  mergeCommit: { oid: string } | null;
+}
+
+export const MERGED_PRS_LIMIT = 500;
+
+/**
+ * The merged PRs doctor takes as proof that work is on main: merged INTO main,
+ * in the repository `origin` points at. A PR squash-merged into another branch
+ * never reached main, and `gh` otherwise asks the repo GH_REPO or the current
+ * default names, which may be a fork.
+ */
+export function mergedPrsArgv(repo: string): string[] {
+  return [
+    'gh',
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--state',
+    'merged',
+    '--base',
+    'main',
+    '--limit',
+    String(MERGED_PRS_LIMIT),
+    '--json',
+    'number,headRefName,headRefOid,mergeCommit',
+  ];
+}
+
+/** `owner/name` of a GitHub remote URL (https or ssh); null for anything else. */
+export function githubRepoOf(url: string): string | null {
+  // The host exactly: `notgithub.com/...` is someone else's server.
+  const m =
+    /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(
+      url.trim(),
+    );
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** Prove ancestry using the stored commit graph, regardless of local replace refs. */
+export async function reachesMain(
+  repoRoot: string,
+  commit: string,
+  main: string,
+): Promise<boolean> {
+  return (
+    (
+      await run(
+        ['git', '--no-replace-objects', 'merge-base', '--is-ancestor', commit, main],
+        repoRoot,
+      )
+    ).code === 0
+  );
+}
+
+/** A PR is proof only while its exact head was landed on the current main history. */
+export async function mergedPrOf(
+  repoRoot: string,
+  main: string | null,
+  branch: string | null,
+  head: string,
+  prs: MergedPr[],
+): Promise<number | null> {
+  if (main === null || branch === null) return null;
+  for (const pr of prs) {
+    const merged = pr.mergeCommit?.oid;
+    if (
+      pr.headRefName === branch &&
+      pr.headRefOid === head &&
+      merged &&
+      /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(merged) &&
+      (await reachesMain(repoRoot, merged, main))
+    )
+      return pr.number;
+  }
+  return null;
+}
+
 /** Every worktree under `<main checkout>/.claude/worktrees/`, judged. */
-export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
+export async function inspectWorktrees(
+  repoRoot: string,
+  mergedPrs: MergedPr[] = [],
+  allowLegacy = false,
+): Promise<Judged[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   // The first entry is the main checkout, wherever this process runs from.
-  const all = await listWorktrees(repoRoot, true);
+  const all = await listWorktrees(repoRoot, allowLegacy);
   const main = all[0]?.path;
   const prefix = `${main}/.claude/worktrees/`;
   const here = realpathSync(repoRoot);
 
+  // The exact remote-tracking ref, never a look-alike (mainCommit).
+  const mainTip = await mainCommit(repoRoot);
   const judged: Judged[] = [];
   for (const worktree of all.filter((wt) => wt.path.startsWith(prefix))) {
     const track = worktree.branch
@@ -135,8 +247,9 @@ export async function inspectWorktrees(repoRoot: string): Promise<Judged[]> {
       : '';
     const facts: WorktreeFacts = {
       current: worktree.path === here,
-      merged: (await git('merge-base', '--is-ancestor', worktree.head, 'origin/main')).code === 0,
+      merged: mainTip !== null && (await reachesMain(repoRoot, worktree.head, mainTip)),
       upstreamGone: track.includes('gone'),
+      mergedPr: await mergedPrOf(repoRoot, mainTip, worktree.branch, worktree.head, mergedPrs),
       unclean: null,
     };
     // The status scan walks the whole checkout: only a worktree that would
@@ -178,14 +291,18 @@ export interface Removal {
  * Time passes between the report and the fix, and a worktree that was locked,
  * committed to or edited since then is no longer the one that was judged.
  */
-export async function removeStale(repoRoot: string, judged: Judged[]): Promise<Removal[]> {
+export async function removeStale(
+  repoRoot: string,
+  judged: Judged[],
+  mergedPrs: MergedPr[] = [],
+): Promise<Removal[]> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   const removals: Removal[] = [];
   for (const { worktree, verdict: reported, quarantine } of judged) {
     if (!reported.stale) continue;
     const kept = (note: string, failed: boolean) =>
       removals.push({ path: worktree.path, removed: false, note, failed });
-    const verdict = (await inspectWorktrees(repoRoot)).find(
+    const verdict = (await inspectWorktrees(repoRoot, mergedPrs)).find(
       (j) => j.worktree.path === worktree.path,
     )?.verdict;
     if (!verdict?.stale) {

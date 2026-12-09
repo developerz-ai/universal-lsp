@@ -9,23 +9,23 @@ allowed-tools: [Bash, Read, Edit]
 
 ## Which command
 
-| Question                                | Command                         |
-| --------------------------------------- | ------------------------------- |
-| did my edit format + pass the guards?   | `bin/check --files <paths>`     |
-| do the subsystems I touched still pass? | `bin/check --changed`           |
-| is the repo green? (once, before push)  | `bin/check`                     |
-| build only                              | `bin/dev build [preset]`        |
-| one test                                | `bin/dev test <regex>`          |
-| memory bugs                             | `bin/dev asan`                  |
-| data races (not in the gate)            | `bin/dev tsan [regex]`          |
-| graph-lite benchmark numbers            | `bin/dev bench`                 |
-| which compiles are slow?                | `bin/dev build-times [N]`       |
-| which headers cost the most? (clang)    | `bin/dev build-times --trace`   |
-| start a build tree over                 | `bin/dev clean [preset\|--all]` |
-| environment wrong? stale worktrees?     | `bin/dev doctor [--fix]`        |
+| Question                                                   | Command                              |
+| ---------------------------------------------------------- | ------------------------------------ |
+| did my edit format + pass the guards?                      | `bin/check --files <paths>`          |
+| do the subsystems I touched still pass?                    | `bin/check --changed`                |
+| is the repo green? (once, before push)                     | `bin/check`                          |
+| build only                                                 | `bin/dev build [preset]`             |
+| one test                                                   | `bin/dev test <regex>`               |
+| memory bugs                                                | `bin/dev asan`                       |
+| data races (not in the gate)                               | `bin/dev tsan [regex]`               |
+| graph-lite benchmark numbers                               | `bin/dev bench`                      |
+| which compiles are slow?                                   | `bin/dev build-times [N]`            |
+| which headers cost the most? (clang)                       | `bin/dev build-times --trace`        |
+| start a build tree over                                    | `bin/dev clean [preset\|--all]`      |
+| environment wrong? stale worktrees or branches? loop slow? | `bin/dev doctor [--fix] [--timings]` |
 
 Presets: `dev` (the gate) · `dev-lite` (`-Og -g1`, for a box under 16 GB RAM) ·
-`asan` · `tsan` · `fuzz` (clang + libFuzzer instrumentation; no targets yet) ·
+`asan` · `tsan` · `fuzz` (clang + libFuzzer; targets `fuzz_*` in `tests/engine/fuzz`, `tests/analysis`) ·
 `trace` (clang `-ftime-trace`) · `bench` (Release + frame pointers, builds
 `graph_lite_bench`) · `release`. ccache and mold/lld are used automatically when
 installed; the cache is shared across checkouts and worktrees, so paths in debug

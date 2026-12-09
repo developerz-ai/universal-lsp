@@ -5,8 +5,10 @@ import { join } from 'node:path';
 
 import { run } from './cmd.ts';
 import {
+  githubRepoOf,
   inspectWorktrees,
   judge,
+  mergedPrsArgv,
   parseWorktrees,
   QUARANTINE,
   removeStale,
@@ -89,6 +91,7 @@ describe('judge', () => {
     current: false,
     merged: false,
     upstreamGone: false,
+    mergedPr: null,
     unclean: null,
   };
 
@@ -125,12 +128,42 @@ describe('judge', () => {
     );
   });
 
+  it('a squash-merged PR whose head is this HEAD is stale and removable when clean', () => {
+    expect(judge(wt, { ...facts, upstreamGone: true, mergedPr: 114 })).toEqual({
+      stale: true,
+      why: 'feat/x merged as PR #114',
+      removable: true,
+    });
+    expect(judge(wt, { ...facts, mergedPr: 114, unclean: 'it has untracked files' })).toMatchObject(
+      { stale: true, removable: false, blocker: 'it has untracked files' },
+    );
+  });
+
   it('a locked worktree has a live owner: never stale, even merged and clean', () => {
     expect(judge({ ...wt, locked: '' }, { ...facts, merged: true })).toEqual({ stale: false });
   });
 
   it('the worktree this process runs in is never stale', () => {
     expect(judge(wt, { ...facts, current: true, merged: true })).toEqual({ stale: false });
+  });
+
+  it('takes only PRs merged into main, in the repo origin names, as proof', () => {
+    const argv = mergedPrsArgv('developerz-ai/universal-lsp');
+    expect(argv[argv.indexOf('--base') + 1]).toBe('main');
+    expect(argv[argv.indexOf('--repo') + 1]).toBe('developerz-ai/universal-lsp');
+  });
+
+  it('reads owner/name from an https or ssh GitHub remote, and nothing else', () => {
+    expect(githubRepoOf('https://github.com/developerz-ai/universal-lsp.git')).toBe(
+      'developerz-ai/universal-lsp',
+    );
+    expect(githubRepoOf('git@github.com:developerz-ai/universal-lsp.git')).toBe(
+      'developerz-ai/universal-lsp',
+    );
+    expect(githubRepoOf('https://gitlab.com/a/b.git')).toBeNull();
+    expect(githubRepoOf('https://notgithub.com/developerz-ai/universal-lsp.git')).toBeNull();
+    expect(githubRepoOf('git@evil.notgithub.com:a/b.git')).toBeNull();
+    expect(githubRepoOf('ssh://git@github.com/a/b.git')).toBe('a/b');
   });
 
   it('names a detached worktree by its commit', () => {
@@ -205,6 +238,71 @@ describe('inspectWorktrees + removeStale, against a real repository', () => {
       expect(existsSync(`${agents}/live`)).toBe(true);
       expect(existsSync(`${agents}/held`)).toBe(true);
       expect(existsSync(`${root}/elsewhere`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('quarantines a squash-merged worktree only while its HEAD is the merged PR head', async () => {
+    const { root, git, agents, quarantine } = await repository('');
+    try {
+      for (const name of ['squashed', 'moved-on']) {
+        await git('worktree', 'add', '--quiet', '-b', name, `${agents}/${name}`);
+        await git('-C', `${agents}/${name}`, 'commit', '--quiet', '--allow-empty', '-m', 'pr work');
+      }
+      const head = async (name: string) =>
+        (await git('-C', `${agents}/${name}`, 'rev-parse', 'HEAD')).trim();
+      await git('commit', '--quiet', '--allow-empty', '-m', 'squash on main');
+      const oid = (await git('rev-parse', 'HEAD')).trim();
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      const prs = [
+        {
+          number: 7,
+          headRefName: 'squashed',
+          headRefOid: await head('squashed'),
+          mergeCommit: { oid },
+        },
+        {
+          number: 8,
+          headRefName: 'moved-on',
+          headRefOid: await head('moved-on'),
+          mergeCommit: { oid },
+        },
+      ];
+      // Work committed after the merge exists nowhere else: that worktree stays.
+      await git('-C', `${agents}/moved-on`, 'commit', '--quiet', '--allow-empty', '-m', 'after');
+
+      const judged = await inspectWorktrees(root, prs);
+      expect(judged.map((j) => [j.worktree.branch, j.verdict.stale]).sort()).toEqual([
+        ['moved-on', false],
+        ['squashed', true],
+      ]);
+      const removals = await removeStale(root, judged, prs);
+      expect(removals.map((r) => [r.path, r.removed])).toEqual([[`${agents}/squashed`, true]]);
+      expect(removals[0]?.note).toContain('merged as PR #7');
+      expect(existsSync(`${quarantine}/squashed`)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('keeps a worktree when its squash merge leaves origin/main after inspection', async () => {
+    const { root, git, agents } = await repository('');
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'topic', `${agents}/topic`);
+      await git('-C', `${agents}/topic`, 'commit', '--quiet', '--allow-empty', '-m', 'topic');
+      const headRefOid = (await git('rev-parse', 'topic')).trim();
+      await git('commit', '--quiet', '--allow-empty', '-m', 'squash on main');
+      const oid = (await git('rev-parse', 'HEAD')).trim();
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      const prs = [{ number: 7, headRefName: 'topic', headRefOid, mergeCommit: { oid } }];
+      const inspected = await inspectWorktrees(root, prs);
+      expect(inspected[0]?.verdict).toMatchObject({ stale: true, removable: true });
+
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD^');
+      expect((await inspectWorktrees(root, prs))[0]?.verdict).toEqual({ stale: false });
+      expect((await removeStale(root, inspected, prs))[0]?.removed).toBe(false);
+      expect(existsSync(`${agents}/topic`)).toBe(true);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

@@ -11,9 +11,9 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
+#include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
 #include "keyword_args_fwd.hpp"
-#include "project_config.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 

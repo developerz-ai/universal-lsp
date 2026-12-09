@@ -375,6 +375,9 @@ exist the `npm` job **fails** with an error naming this section; it never skips.
    require two-factor authentication and disallow tokens.
 4. Re-run the failed `npm` job of the release that stopped, if any. Versions npm
    already holds are skipped.
+   A package that exists but lacks its Trusted Publisher (or names another
+   workflow or environment) fails at publish with `ENEEDAUTH`, and the job
+   says so: that is step 3 not done for that package. v0.2.1 stopped there.
 
 The job pins Node `22.14.0` (trusted publishing's floor) and npm `11.5.2`: npm
 11.6.x installs globally without a resolvable `sigstore` and a provenance publish

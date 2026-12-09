@@ -1,6 +1,10 @@
+add_library(analysis_astro_tag_cases OBJECT astro_tag_test.c)
+get_target_property(_astro_scanner_dirs ts_grammar_astro_scanner INCLUDE_DIRECTORIES)
+target_include_directories(analysis_astro_tag_cases SYSTEM PRIVATE ${_astro_scanner_dirs})
+target_link_libraries(analysis_astro_tag_cases PRIVATE ulsp_warnings ulsp_sanitizers)
 ulsp_add_test(analysis_grammar_registry_test
     SOURCES grammar_registry_test.cpp
-    LINK    ulsp::analysis)
+    LINK    ulsp::analysis analysis_astro_tag_cases)
 
 ulsp_add_test(analysis_file_facts_golden_test
     SOURCES file_facts_golden_test.cpp

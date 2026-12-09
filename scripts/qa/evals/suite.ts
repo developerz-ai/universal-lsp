@@ -152,3 +152,23 @@ export function parseTranscript(
   rec.mcpShare = total ? mcp / total : 0;
   return rec;
 }
+
+/**
+ * What a recorded answer was graded against, saved with every row by
+ * `bin/qa evals`: the question as asked, the rubric's path, and a sha256 of the
+ * rubric's text. `bin/qa judge` grades a row only while the current suite still
+ * matches (`staleGrading` in judge.ts).
+ */
+export interface GradingInputs {
+  question: string;
+  rubric: string;
+  rubricSha256: string;
+}
+
+export function gradingInputs(c: EvalCase, rubricText: string): GradingInputs {
+  return {
+    question: c.question,
+    rubric: c.rubric,
+    rubricSha256: new Bun.CryptoHasher('sha256').update(rubricText).digest('hex'),
+  };
+}

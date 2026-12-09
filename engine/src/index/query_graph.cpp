@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <vector>
 
 namespace ulsp::indexer {
 namespace {
@@ -131,25 +132,36 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
         max_id = std::max(max_id, c.ids[v]);
     }
     g.dense_of_.resize(max_id + 1, kNoIndex);
+    // Edge targets are dense node positions. Keep one bit per live node so
+    // neither direction needs to decode a packed ID for each edge.
+    std::vector<bool> live(n);
+    std::uint64_t out_start = 0;
+    std::uint64_t in_start = 0;
     for (std::uint32_t v = 0; v < n; ++v) {
-        if (c.out[v] > c.out[v + 1] || c.in[v] > c.in[v + 1]) {
+        const auto out_end = c.out[v + 1];
+        const auto in_end = c.in[v + 1];
+        if (out_start > out_end || in_start > in_end) {
             throw invalid_graph("node " + std::to_string(v) + " has descending edge offsets");
         }
-        if (c.ids[v] == 0) {
-            if (c.out[v] != c.out[v + 1] || c.in[v] != c.in[v + 1]) {
+        const auto id = c.ids[v];
+        if (id == 0) {
+            if (out_start != out_end || in_start != in_end) {
                 throw invalid_graph("tombstoned node " + std::to_string(v) + " has edges");
             }
             continue;
         }
-        if (g.dense_of_[c.ids[v]] != kNoIndex) {
-            throw invalid_graph("node id " + std::to_string(c.ids[v]) + " twice");
+        out_start = out_end;
+        in_start = in_end;
+        if (g.dense_of_[id] != kNoIndex) {
+            throw invalid_graph("node id " + std::to_string(id) + " twice");
         }
-        g.dense_of_.set(c.ids[v], v);
+        g.dense_of_.set(id, v);
+        live[v] = true;
         ++g.live_;
     }
     for (const auto direction : std::array{QueryEdges(c.out_edges), QueryEdges(c.in_edges)}) {
         for (const QueryEdge edge : direction) {
-            if (edge.node >= n || c.ids[edge.node] == 0 ||
+            if (edge.node >= n || !live[edge.node] ||
                 edge.kind > analysis::graph::EdgeKind::co_changes ||
                 edge.provenance > analysis::graph::Provenance::synthesized) {
                 throw invalid_graph("invalid edge naming node " + std::to_string(edge.node));

@@ -1,13 +1,16 @@
--- The official Swift plugin. Level: T1+tags (ADR 0005): highlights, folds,
--- outline, and definitions/references from queries/tags.scm (rewritten from
--- the grammar's tags.scm, whose member patterns tag the enclosing type).
--- `import` names a module, not a file, so imports carry no resolvers.
--- Every key: docs/plugins/schema.md.
+-- The official Swift plugin. Reference: plugins/lua/plugin.lua,
+-- docs/plugins/authoring.md; every key: docs/plugins/schema.md.
+-- queries/tags.scm is rewritten from the grammar's, whose member patterns tag
+-- the enclosing type.
+--
+-- `import` names a module, not a file: a module is a SwiftPM target, and its
+-- files see each other without importing. So imports carry no resolvers, and
+-- cross-file names resolve by the workspace's unique definitions.
 return {
   name = "swift",
   version = "0.1.0",
   engine = ">=0.0",
-  description = "Swift",
+  description = "Swift (XCTest, Swift Testing, Vapor)",
 
   languages = {
     { id = "swift", extensions = { ".swift" }, shebangs = { "swift" } },
@@ -18,6 +21,7 @@ return {
   queries = {
     tags = "queries/tags.scm",
     facts = "queries/facts.scm",
+    locals = "queries/locals.scm",
     highlights = "queries/highlights.scm",
     folds = "queries/folds.scm",
     outline = "queries/outline.scm",
@@ -36,15 +40,58 @@ return {
     },
   },
 
-  receivers = { implicit_self = true },
+  scopes = {
+    scopes = {
+      "source_file", "class_body", "enum_class_body", "protocol_body", "function_declaration",
+      "init_declaration", "function_body",
+      "lambda_literal", "computed_property", "for_statement", "if_statement",
+      "while_statement", "repeat_while_statement", "do_statement", "catch_block",
+    },
+    definitions = {
+      { node = "class_declaration", kind = "class" },
+      { node = "protocol_declaration", kind = "interface" },
+      { node = "function_declaration", kind = "function" },
+      { node = "protocol_function_declaration", kind = "method" },
+      { node = "init_declaration", kind = "method" },
+      { node = "typealias_declaration", kind = "type_alias" },
+      { node = "enum_entry", kind = "enum_member" },
+      { node = "property_declaration", kind = "variable" },
+      { node = "parameter", kind = "variable" },
+      { node = "lambda_parameter", kind = "variable" },
+    },
+    references = { "simple_identifier", "type_identifier" },
+  },
 
-  -- XCTest.
+  imports = { nodes = { "import_declaration" } },
+
+  -- `let c = Circle(radius: 2)` constructs: Swift has no `new`.
+  receivers = { constructions = { "type_call" }, implicit_self = true },
+
+  -- XCTest (test* methods), Swift Testing (@Test).
   test_markers = {
     files = { "Tests/**/*.swift", "**/*Tests.swift" },
     function_prefixes = { "test" },
+    annotations = { "Test" },
   },
 
   entrypoints = { files = { "main.swift", "Sources/*/main.swift" } },
+
+  frameworks = {
+    -- app.get("health") { req in ... }: the handler is the trailing closure.
+    -- Only a one-segment path is a route string; `app.get("users", ":id")`
+    -- spells the path in pieces and is left out.
+    {
+      name = "vapor",
+      detect = { "Package.swift" },
+      routes = {
+        { calls = { "app.get", "routes.get", "router.get" }, method = "GET" },
+        { calls = { "app.post", "routes.post", "router.post" }, method = "POST" },
+        { calls = { "app.put", "routes.put", "router.put" }, method = "PUT" },
+        { calls = { "app.patch", "routes.patch", "router.patch" }, method = "PATCH" },
+        { calls = { "app.delete", "routes.delete", "router.delete" }, method = "DELETE" },
+      },
+    },
+  },
 
   string_literals = {
     { kind = "env_var", calls = { "ProcessInfo.processInfo.environment", "getenv" } },

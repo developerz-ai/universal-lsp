@@ -5,7 +5,9 @@
 (enum_declaration name: (identifier) @name) @definition.class
 (field_declaration declarator: (variable_declarator name: (identifier) @name)) @definition.field
 (import_declaration (scoped_identifier) @import.source) @import
-(import_declaration (scoped_identifier name: (identifier) @import.name)) @import
+(import_declaration (scoped_identifier name: (identifier) @import.name) .) @import
+(import_declaration [(scoped_identifier) (identifier)] @import.source
+                    (asterisk) @import.wildcard) @import
 (marker_annotation name: (identifier) @name) @reference.decorate
 (annotation name: (identifier) @name) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write
@@ -57,3 +59,5 @@
     (element_value_pair
       key: (identifier) @_k (#eq? @_k "name")
       value: (string_literal) @literal.sql_table)))
+
+(package_declaration [(identifier) (scoped_identifier)] @file.package)

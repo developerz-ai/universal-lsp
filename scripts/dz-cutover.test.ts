@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, realpathSync } from 'node:fs';
+import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 import { inventoryProblems } from './dz-cutover-inventory.ts';
+import { run } from './lib/cmd.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './lib/dz-cutover.ts';
+import { fixture } from './lib/fixture.ts';
 import { REPO_ROOT } from './lib/git.ts';
 
 /**
@@ -12,7 +15,7 @@ import { REPO_ROOT } from './lib/git.ts';
  *
  * Reference forms, backticked in the Contract table:
  *   `path.cpp::Suite.Name`   TEST/TEST_F(Suite, Name) must be in that file
- *   `path.ts::words~of~it`   the it(...) title (`~` = space) must be in that file
+ *   `path.ts::words~of~it`   Bun must run exactly one test with that title (`~` = space)
  *   `CMakeLists.txt::name`   an add_test(NAME name ...) registration in that file
  *   `path`                   the file must exist
  * A row with no test says GAP.
@@ -23,18 +26,11 @@ const refs = [...rows.entries()].flatMap(([item, text]) => referencesIn(item, te
 const blank = (token: string) => token.replace(/[^\r\n]/g, ' ');
 
 /** Mask comments and literals without moving the source offsets. */
-function tokens(path: string, src: string, includeCommentsOnly = false): string {
+function tokens(path: string, src: string): string {
   const pattern = path.endsWith('CMakeLists.txt')
     ? /(#?\[(=*)\[[\s\S]*?\]\2\]|"(?:\\[\s\S]|[^"\\])*"|#[^\n]*)/g
     : /(\/\*[\s\S]*?\*\/|\/\/[^\n]*|R"([^\s()\\]{0,16})\([\s\S]*?\)\2"|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`)/g;
-  return src.replace(pattern, (token) =>
-    !includeCommentsOnly ||
-    token.startsWith('//') ||
-    token.startsWith('/*') ||
-    token.startsWith('#')
-      ? blank(token)
-      : token,
-  );
+  return src.replace(pattern, blank);
 }
 
 /**
@@ -77,31 +73,12 @@ function withoutInactiveArms(src: string): string {
   return out.join('\n');
 }
 
-/** Mask skipped Bun suites in code whose comments and literals are already blank. */
-function withoutSkippedSuites(code: string): string {
-  const starts = /\bdescribe\s*\.\s*skip\s*\(/g;
-  let from = 0;
-  let out = '';
-  for (let suite = starts.exec(code); suite !== null; suite = starts.exec(code)) {
-    let depth = 1;
-    let end = starts.lastIndex;
-    for (; end < code.length && depth > 0; ++end) {
-      if (code[end] === '(') ++depth;
-      if (code[end] === ')') --depth;
-    }
-    out += code.slice(from, suite.index) + blank(code.slice(suite.index, end));
-    from = end;
-    starts.lastIndex = end;
-  }
-  return out + code.slice(from);
-}
-
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
  * Why `name` is not declared in `src` (the file at `path`), or null when it is:
  * a gtest `Suite.Name` in a .cpp, an `add_test(NAME <name>` CTest registration
- * in a CMakeLists.txt, an `it(...)`/`test(...)` title (`~` = space) elsewhere.
+ * in a CMakeLists.txt.
  * Only live code counts.
  */
 function refProblem(path: string, name: string, src: string): string | null {
@@ -121,23 +98,100 @@ function refProblem(path: string, name: string, src: string): string | null {
       ? null
       : 'no add_test(NAME ...) registration with that name';
   }
-  if (!path.endsWith('.ts')) return 'unsupported named test reference';
-  const title = escapeRegExp(name.replaceAll('~', ' '));
-  const argumentsText = tokens(path, src, true);
-  const firstArg = new RegExp(`^\\s*(['"\`])${title}\\1(?=\\s*[,)])`);
-  const registered = [...withoutSkippedSuites(code).matchAll(/\b(?:it|test)\s*\(/g)].some((call) =>
-    firstArg.test(argumentsText.slice(call.index + call[0].length)),
-  );
-  return registered ? null : 'no it()/test() with that title';
+  return 'unsupported named test reference';
+}
+
+interface BunReference {
+  path: string;
+  title: string;
+  label: string;
+}
+
+const xmlEntities: Record<string, string> = {
+  '&amp;': '&',
+  '&apos;': "'",
+  '&quot;': '"',
+  '&lt;': '<',
+  '&gt;': '>',
+};
+
+function xmlAttribute(attrs: string, name: string): string | undefined {
+  const encoded = new RegExp(`(?:^|\\s)${name}="([^"]*)"`).exec(attrs)?.[1];
+  return encoded?.replace(/&(?:amp|apos|quot|lt|gt);/g, (entity) => xmlEntities[entity] ?? entity);
+}
+
+/** Bun's name filter includes suite names. The report identifies the exact
+ * leaf title, file and skipped status after loading the mapped files. */
+async function bunProblems(root: string, refs: BunReference[]): Promise<string[]> {
+  const cwd = realpathSync(root);
+  const problems: string[] = [];
+  const mapped = refs.flatMap((ref) => {
+    const file = realpathSync(resolve(cwd, ref.path));
+    const inside = relative(cwd, file);
+    if (isAbsolute(inside) || inside === '..' || inside.startsWith(`..${sep}`)) {
+      problems.push(`${ref.label} (Bun test must be inside the repository)`);
+      return [];
+    }
+    if (file === realpathSync(import.meta.path)) {
+      problems.push(`${ref.label} (the cutover guard cannot map itself)`);
+      return [];
+    }
+    return [{ ...ref, file }];
+  });
+  if (mapped.length === 0) return problems;
+
+  const files = [...new Set(mapped.map(({ file }) => file))];
+  const titles = [...new Set(mapped.map(({ title }) => escapeRegExp(title)))];
+  const temp = await fixture({});
+  try {
+    const output = join(temp.root, 'bun-tests.xml');
+    const result = await run(
+      [
+        process.execPath,
+        'test',
+        ...files,
+        '--test-name-pattern',
+        `(?:^| )(?:${titles.join('|')})$`,
+        '--reporter=junit',
+        '--reporter-outfile',
+        output,
+      ],
+      cwd,
+    );
+    if (result.code !== 0) {
+      return [...problems, `mapped Bun tests exited ${result.code}: ${result.stderr.trim()}`];
+    }
+
+    const counts = new Map<string, number>();
+    const key = (file: string, title: string) => JSON.stringify([file, title]);
+    // Bun omits the report entirely if no test registered.
+    const report = Bun.file(output);
+    const xml = (await report.exists()) ? await report.text() : '';
+    for (const [, attrs, body] of xml.matchAll(
+      /<testcase\s+([^>]*?)(?:\/>|>([\s\S]*?)<\/testcase>)/g,
+    )) {
+      if (!attrs || /<skipped(?:[\s/>])/.test(body ?? '')) continue;
+      const file = xmlAttribute(attrs, 'file');
+      const title = xmlAttribute(attrs, 'name');
+      if (!file || title === undefined) continue;
+      const id = key(resolve(cwd, file), title);
+      counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    for (const { file, title, label } of mapped) {
+      const count = counts.get(key(file, title)) ?? 0;
+      if (count === 0) problems.push(`${label} (no active Bun test with that title)`);
+      if (count > 1) problems.push(`${label} (${count} active Bun tests with that title)`);
+    }
+    return problems;
+  } finally {
+    temp.dispose();
+  }
 }
 
 describe('reference checks', () => {
   it('does not count registration text inside ordinary strings', () => {
     expect(
       refProblem('a.cpp', 'S.T', 'const auto fixture = R"abc(TEST(S, T) {})abc";'),
-    ).not.toBeNull();
-    expect(
-      refProblem('a.ts', 'mapped~test', 'const fixture = "it(\'mapped test\')";'),
     ).not.toBeNull();
     expect(
       refProblem('CMakeLists.txt', 'mapped', 'set(fixture [[add_test(NAME mapped COMMAND true)]])'),
@@ -150,16 +204,53 @@ describe('reference checks', () => {
     expect(refProblem('a.cpp', 'S.T', '#if (1)\n#else\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
   });
 
-  it('rejects direct and nested registrations in skipped Bun suites', () => {
-    const src = [
-      "describe.skip('disabled (suite)', () => {",
-      "  describe('nested', () => it('mapped test', () => {}));",
-      '});',
-    ].join('\n');
-    expect(refProblem('a.test.ts', 'mapped~test', src)).not.toBeNull();
-    expect(
-      refProblem('a.test.ts', 'mapped~test', `${src}\nit('mapped test', () => {});`),
-    ).toBeNull();
+  it('requires one active Bun registration per mapped file and leaf title', async () => {
+    const tree = await fixture({
+      'probe.test.ts': [
+        "import { describe, it } from 'bun:test';",
+        "if (false) it('unexecuted', () => {});",
+        "// it('commented out', () => {});",
+        `const example = "it('string only', () => {});";`,
+        "it('prefix' + ' changed', () => {});",
+        "it.skip('direct skip', () => {});",
+        "describe.skip('disabled (suite)', () => {",
+        "  describe('nested', () => it('suite skip', () => {}));",
+        `  it('active & "quoted"', () => {});`,
+        '});',
+        "describe('first', () => it('duplicate', () => {}));",
+        "describe('second', () => it('duplicate', () => {}));",
+        `it('active & "quoted"', () => {});`,
+        "it('unmapped', () => { throw new Error('must stay out of the filtered run'); });",
+      ].join('\n'),
+      'other.test.ts': [
+        "import { it } from 'bun:test';",
+        "it('second file', () => {});",
+        `it('active & "quoted"', () => {});`,
+      ].join('\n'),
+    });
+    const titles = [
+      'unexecuted',
+      'commented out',
+      'string only',
+      'prefix',
+      'direct skip',
+      'suite skip',
+      'duplicate',
+      'active & "quoted"',
+    ];
+    try {
+      expect(
+        await bunProblems(tree.root, [
+          ...titles.map((title) => ({ path: 'probe.test.ts', title, label: title })),
+          { path: 'other.test.ts', title: 'second file', label: 'second file' },
+        ]),
+      ).toEqual([
+        ...titles.slice(0, 6).map((title) => `${title} (no active Bun test with that title)`),
+        'duplicate (2 active Bun tests with that title)',
+      ]);
+    } finally {
+      tree.dispose();
+    }
   });
 
   it('requires a CMake mapping in the configured CTest inventory', () => {
@@ -245,12 +336,6 @@ describe('reference checks', () => {
     expect(inventoryProblems(doc, { backtraceGraph, tests: [test] }, '/repo')).toHaveLength(1);
   });
 
-  it('rejects a title that is only the prefix of the first argument', () => {
-    expect(
-      refProblem('a.test.ts', 'mapped~test', "it('mapped test' + ' renamed', fn);"),
-    ).not.toBeNull();
-  });
-
   it('a CTest reference must be registered by add_test(NAME ...) in that file', () => {
     const cmake = 'add_test(NAME engine_cli_smoke.version COMMAND ulsp --version)\n';
     expect(refProblem('t/CMakeLists.txt', 'engine_cli_smoke.version', cmake)).toBeNull();
@@ -307,10 +392,6 @@ describe('reference checks', () => {
     expect(
       refProblem('a.cpp', 'S.T', '#if 0\nold\n#elif 0\nTEST(S, T) {}\n#endif\n'),
     ).not.toBeNull();
-    expect(refProblem('a.test.ts', 'passes~it', "// it('passes it', () => {});\n")).not.toBeNull();
-    expect(refProblem('a.test.ts', 'passes~it', "  it('passes it', () => {});\n")).toBeNull();
-    // A title only mentioned in a string elsewhere is not a test.
-    expect(refProblem('a.test.ts', 'passes~it', "const x = 'passes it';\n")).not.toBeNull();
   });
 });
 
@@ -337,6 +418,7 @@ describe('dz-cutover doc', () => {
   it('every referenced file exists and contains the named test', async () => {
     expect(refs.length).toBeGreaterThan(0);
     const missing: string[] = [];
+    const bun: BunReference[] = [];
     for (const { item, path, name } of refs) {
       const label = `#${item} ${path}${name ? `::${name}` : ''}`;
       if (!existsSync(`${REPO_ROOT}/${path}`)) {
@@ -344,9 +426,13 @@ describe('dz-cutover doc', () => {
         continue;
       }
       if (name === undefined) continue;
+      if (path.endsWith('.ts')) {
+        bun.push({ path, title: name.replaceAll('~', ' '), label });
+        continue;
+      }
       const problem = refProblem(path, name, await Bun.file(`${REPO_ROOT}/${path}`).text());
       if (problem) missing.push(`${label} (${problem})`);
     }
-    expect(missing).toEqual([]);
+    expect([...missing, ...(await bunProblems(REPO_ROOT, bun))]).toEqual([]);
   });
 });

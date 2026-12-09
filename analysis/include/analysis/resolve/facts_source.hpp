@@ -9,8 +9,14 @@
 #include "analysis/extract/file_facts.hpp"
 
 #include <memory>
+#include <string_view>
 
 namespace ulsp::analysis::resolve {
+
+/// The native resolver uses definition and import spans to scope these imports.
+inline bool uses_scoped_namespace_imports(std::string_view language) noexcept {
+    return language == "csharp" || language == "php";
+}
 
 class FactsSource {
 public:
@@ -21,8 +27,9 @@ public:
     FactsSource(FactsSource&&) = delete;
     FactsSource& operator=(FactsSource&&) = delete;
 
-    /// Includes inheritance rows in `refs`. Other references and literals
-    /// may be omitted. The same object for the source's life.
+    /// Includes definition identities, imports, and inheritance rows in `refs`.
+    /// A cached surface may omit presentation coordinates and full-file references.
+    /// Use `full()` for complete facts. The same object for the source's life.
     virtual const extract::FileFacts& surface() const = 0;
 
     /// Every column. The pointer owns what it points at: a source may decode

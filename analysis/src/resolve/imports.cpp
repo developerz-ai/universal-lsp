@@ -1,6 +1,7 @@
 #include "imports.hpp"
 
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/resolve/facts_source.hpp"
 #include "engine/core/error.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
@@ -245,7 +246,7 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
 }
 
 void index_namespace_import_scopes(FileRecord& record) {
-    if (record.language != "csharp" && record.language != "php") {
+    if (!uses_scoped_namespace_imports(record.language)) {
         return;
     }
     const auto& facts = record.surface();

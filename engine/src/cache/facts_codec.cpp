@@ -1,8 +1,10 @@
 #include "engine/cache/facts_codec.hpp"
 
+#include "analysis/resolve/facts_source.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 
+#include <type_traits>
 #include <utility>
 
 namespace ulsp::cache {
@@ -254,9 +256,7 @@ void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
     column = std::move(kept);
 }
 
-/// resolve::FactsSource's surface: no literals, and of the references only
-/// the `inherit` ones — a class's bases, which another file's member lookup
-/// walks — in order, every column.
+/// Keep what a cross-file lookup needs, including inheritance in source order.
 void to_surface(FileFacts& f) {
     auto& r = f.refs;
     std::vector<std::uint32_t> bases;
@@ -267,13 +267,27 @@ void to_surface(FileFacts& f) {
     }
     keep_rows(r.context, bases);
     keep_rows(r.name, bases);
-    keep_rows(r.range, bases);
     keep_rows(r.enclosing, bases);
     keep_rows(r.receiver, bases);
     keep_rows(r.receiver_is_path, bases);
     keep_rows(r.receiver_type, bases);
     keep_rows(r.receiver_via, bases);
     f.literals = {};
+
+    // A complete file decode supplies presentation and source-local coordinates.
+    const auto discard = [](auto& column) { std::decay_t<decltype(column)>{}.swap(column); };
+    discard(f.defs.name_range);
+    discard(f.defs.signature);
+    discard(f.defs.doc);
+    discard(f.tests.range);
+    discard(r.range);
+    // These row indices refer to the full reference sequence.
+    discard(r.keyword_labels);
+    discard(r.keyword_calls);
+    if (!analysis::resolve::uses_scoped_namespace_imports(f.language)) {
+        discard(f.defs.range);
+        discard(f.imports.range);
+    }
 }
 
 indexer::Extracted::Body decode_body(std::string_view encoded) {

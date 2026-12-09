@@ -330,14 +330,18 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_EQ(surface.strings, want.strings);
     EXPECT_EQ(surface.defs.kind, want.defs.kind);
     EXPECT_EQ(surface.defs.parent, want.defs.parent);
-    EXPECT_EQ(surface.defs.range.size(), defs);
+    EXPECT_EQ(surface.defs.range.capacity(), 0U);
+    EXPECT_EQ(surface.defs.name_range.capacity(), 0U);
+    EXPECT_EQ(surface.defs.signature.capacity(), 0U);
+    EXPECT_EQ(surface.defs.doc.capacity(), 0U);
+    EXPECT_EQ(surface.imports.range.capacity(), 0U);
     EXPECT_EQ(surface.imports.size(), want.imports.size());
     EXPECT_EQ(surface.imports.bound_names.size(), want.imports.bound_names.size());
     EXPECT_EQ(surface.bindings.size(), want.bindings.size());
     EXPECT_EQ(surface.tests.size(), want.tests.size());
     EXPECT_TRUE(surface.literals.label.empty());
-    // A class's bases are what another file's member lookup reads: kept, in
-    // order, every column; nothing else.
+    // Another file's lookup needs the bases and their owners in source order.
+    EXPECT_EQ(surface.refs.range.capacity(), 0U);
     ASSERT_EQ(surface.refs.size(), inherits);
     EXPECT_EQ(surface.refs.context[0], analysis::extract::RefContext::inherit);
     EXPECT_EQ(surface.str(surface.refs.name[0]), "A");
@@ -345,6 +349,12 @@ TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
     EXPECT_EQ(surface.refs.receiver_via.size(), inherits);
 
     const auto full = back->full();
+    EXPECT_EQ(full->defs.range.size(), defs);
+    EXPECT_EQ(full->defs.name_range.size(), defs);
+    EXPECT_EQ(full->defs.signature, want.defs.signature);
+    EXPECT_EQ(full->defs.doc, want.defs.doc);
+    EXPECT_EQ(full->imports.range.size(), want.imports.range.size());
+    EXPECT_EQ(full->refs.range.size(), want.refs.range.size());
     EXPECT_EQ(full->refs.context, want.refs.context);
     EXPECT_EQ(full->refs.enclosing, want.refs.enclosing);
     EXPECT_EQ(full->literals.label.size(), want.literals.label.size());

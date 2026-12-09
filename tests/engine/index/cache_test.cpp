@@ -314,6 +314,52 @@ TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
     EXPECT_LT(w.index_bytes, 4'550U);
 }
 
+TEST_F(CacheTest, NamespaceImportsKeepTheirScopesInAResidentSurface) {
+    constexpr std::string_view csharp = "namespace One { using T = Shapes.Circle; "
+                                        "class First { T Make() => new T(); } } "
+                                        "namespace Two { using T = Shapes.Square; "
+                                        "class Second { T Make() => new T(); } }";
+    spit(repo() / "shapes.cs", "namespace Shapes { class Circle {} class Square {} }");
+    spit(repo() / "program.cs", std::string(csharp));
+    spit(repo() / "program.php",
+         "<?php namespace One { use Shapes\\Circle as T; function make() { new T(); } }");
+    std::string expected;
+    {
+        auto cold = open();
+        expected = edges(*cold->settle().snapshot);
+        EXPECT_NE(expected.find(" -instantiates-> shapes.cs:Shapes.Circle"), std::string::npos);
+        EXPECT_NE(expected.find(" -instantiates-> shapes.cs:Shapes.Square"), std::string::npos);
+        ASSERT_TRUE(cold->checkpoint().has_value());
+    }
+
+    auto warm = open();
+    warm->load_answers();
+    const auto restored = warm->snapshot();
+    EXPECT_EQ(edges(*restored), expected);
+    for (const auto* path : {"program.cs", "program.php"}) {
+        SCOPED_TRACE(path);
+        const auto file = restored->file_index(path);
+        ASSERT_TRUE(file.has_value());
+        const auto& extracted = *restored->files()[*file]->extracted;
+        const auto& surface = extracted.surface();
+        const auto full = extracted.full();
+        ASSERT_FALSE(full->defs.range.empty());
+        ASSERT_FALSE(full->imports.range.empty());
+        ASSERT_EQ(surface.defs.range.size(), full->defs.range.size());
+        ASSERT_EQ(surface.imports.range.size(), full->imports.range.size());
+        EXPECT_EQ(surface.defs.range.front().bytes, full->defs.range.front().bytes);
+        EXPECT_EQ(surface.imports.range.front().bytes, full->imports.range.front().bytes);
+        EXPECT_TRUE(surface.defs.name_range.empty());
+        EXPECT_FALSE(extracted.decoded());
+    }
+
+    warm->prepare_live().wait();
+    spit(repo() / "program.cs", std::string(csharp) + "\n// Updated description\n");
+    const auto updated = warm->settle();
+    EXPECT_EQ(updated.changed, 1U);
+    EXPECT_EQ(edges(*updated.snapshot), expected);
+}
+
 TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
     constexpr std::string_view caller = "import keyword_owner\nimport missing\n"
                                         "keyword_owner.f(tags=1)\nmissing.f(tags=2)\n";
@@ -328,6 +374,8 @@ TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
     ASSERT_TRUE(file.has_value());
     const auto& extracted = *old->files()[*file]->extracted;
     EXPECT_FALSE(extracted.decoded());
+    EXPECT_EQ(extracted.surface().refs.keyword_labels.capacity(), 0U);
+    EXPECT_EQ(extracted.surface().refs.keyword_calls.capacity(), 0U);
     const auto& refs = extracted.facts().refs;
     ASSERT_EQ(refs.keyword_labels.size(), 2U);
     const auto target = indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]);

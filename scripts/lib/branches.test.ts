@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -94,6 +94,44 @@ describe('deleteBranchAt', () => {
 
   // A rebase stopped on a conflict detaches its worktree; the branch it is
   // rewriting is still in use.
+  // A paused `rebase --update-refs` will move other branches too; it lists them.
+  it('never deletes a branch a paused rebase will update', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('branch', 'stacked');
+      const tip = await git('rev-parse', 'stacked');
+      const dir = (await git('rev-parse', '--absolute-git-dir')).trim();
+      mkdirSync(`${dir}/rebase-merge`, { recursive: true });
+      await Bun.write(`${dir}/rebase-merge/head-name`, 'refs/heads/other\n');
+      await Bun.write(`${dir}/rebase-merge/update-refs`, `refs/heads/stacked\n${tip}\n${tip}\n`);
+      const res = await deleteBranchAt(root, 'stacked', tip);
+      expect(res.deleted).toBe(false);
+      expect(res.why).toContain('rebase');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Commits only the branch's reflog still reaches would become garbage with it.
+  it('keeps reflog-only commits under a recovery ref before deleting', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('checkout', '--quiet', '-b', 'topic');
+      const merged = await git('rev-parse', 'HEAD');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'later local work');
+      const later = await git('rev-parse', 'HEAD');
+      await git('reset', '--quiet', '--hard', merged);
+      await git('checkout', '--quiet', 'main');
+      const res = await deleteBranchAt(root, 'topic', merged);
+      expect(res.deleted).toBe(true);
+      expect(res.why).toContain('refs/recovered/topic/');
+      const kept = await git('for-each-ref', '--format=%(objectname)', 'refs/recovered/topic/');
+      expect(kept.split('\n')).toContain(later);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('never deletes a branch an in-progress rebase is rewriting', async () => {
     const { root, git } = await repo();
     try {

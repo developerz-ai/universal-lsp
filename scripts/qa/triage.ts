@@ -10,6 +10,23 @@
  */
 export const TRIAGE_DIR = 'tests/qa/differential';
 
+/** Verdict files (`<repo>.json`) without their raw report (`<repo>.diff.json`), and the reverse. */
+export function unpaired(files: string[]): string[] {
+  const names = new Set(files.filter((f) => f.endsWith('.json')));
+  const out: string[] = [];
+  for (const f of names) {
+    const raw = f.endsWith('.diff.json');
+    const partner = raw ? f.replace(/\.diff\.json$/, '.json') : f.replace(/\.json$/, '.diff.json');
+    if (!names.has(partner))
+      out.push(
+        raw
+          ? `${f} has no verdicts: triage it into ${partner}`
+          : `${f} has no raw report ${partner}: check in the bin/qa diff-codegraph JSON it triages`,
+      );
+  }
+  return out;
+}
+
 const VERDICTS = ['ours_wrong', 'theirs_wrong', 'both_acceptable'];
 const SIDES = ['ours-only', 'theirs-only'];
 const KINDS = ['callers', 'callees', 'impact', 'search'];

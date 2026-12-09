@@ -43,7 +43,28 @@ const refs = [...rows.entries()].flatMap(([item, text]) =>
 function live(path: string, src: string): string {
   if (path.endsWith('CMakeLists.txt'))
     return src.replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, '').replace(/#.*$/gm, '');
-  return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  const uncommented = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
+  return path.endsWith('.cpp') ? withoutIfZero(uncommented) : uncommented;
+}
+
+/** C++ with every `#if 0 ... #endif` block dropped (nested conditionals counted). */
+function withoutIfZero(src: string): string {
+  const out: string[] = [];
+  let depth = 0; // > 0 while inside an `#if 0`
+  for (const line of src.split('\n')) {
+    const directive = /^\s*#\s*(if|ifdef|ifndef|endif)\b(.*)$/.exec(line);
+    if (depth > 0) {
+      if (directive?.[1]?.startsWith('if')) depth++;
+      else if (directive?.[1] === 'endif') depth--;
+      continue;
+    }
+    if (directive?.[1] === 'if' && /^\s*0\s*$/.test(directive[2] ?? '')) {
+      depth = 1;
+      continue;
+    }
+    out.push(line);
+  }
+  return out.join('\n');
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -103,6 +124,11 @@ describe('reference checks', () => {
     expect(refProblem('a.cpp', 'S.T', '// TEST(S, T) {\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '/*\nTEST_F(S, T) {}\n*/\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', 'TEST_F(S, T) {} // live\n')).toBeNull();
+    // `#if 0` compiles the test out as surely as a comment, nested #if included.
+    expect(
+      refProblem('a.cpp', 'S.T', '#if 0\n#ifdef X\n#endif\nTEST(S, T) {}\n#endif\n'),
+    ).not.toBeNull();
+    expect(refProblem('a.cpp', 'S.T', '#if 0\nold\n#endif\nTEST(S, T) {}\n')).toBeNull();
     expect(refProblem('a.test.ts', 'passes~it', "// it('passes it', () => {});\n")).not.toBeNull();
     expect(refProblem('a.test.ts', 'passes~it', "  it('passes it', () => {});\n")).toBeNull();
     // A title only mentioned in a string elsewhere is not a test.

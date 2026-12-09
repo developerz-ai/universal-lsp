@@ -132,6 +132,10 @@ async function inUse(repoRoot: string, name: string): Promise<string | null> {
       const held = (await f.text()).trim();
       if (held === ref || held === name) return `${what} in ${path} is using it`;
     }
+    // `rebase --update-refs` moves every branch it lists here when it finishes.
+    const updates = Bun.file(`${dir}/rebase-merge/update-refs`);
+    if ((await updates.exists()) && (await updates.text()).split('\n').includes(ref))
+      return `a rebase in ${path} will update it (--update-refs)`;
   }
   return null;
 }
@@ -169,6 +173,7 @@ export async function deleteBranchAt(
   const busy = await inUse(repoRoot, name);
   if (busy !== null) return { deleted: false, why: busy };
   await hooks.beforeDelete?.();
+  const kept = await keepReflogOnly(repoRoot, name);
   const res = await run(['git', 'update-ref', '--no-deref', '-d', ref, approved], repoRoot);
   if (res.code !== 0)
     return {
@@ -177,7 +182,35 @@ export async function deleteBranchAt(
     };
   if (await restoreIfInUse(repoRoot, name, approved))
     return { deleted: false, why: 'a worktree took it while it was being deleted; restored' };
-  return { deleted: true, why: '' };
+  return {
+    deleted: true,
+    why: kept.length ? `commits only its reflog reached are kept: ${kept.join(', ')}` : '',
+  };
+}
+
+/**
+ * Deleting a branch deletes its reflog, and commits only that reflog still
+ * reaches (work reset away after the merge) become garbage. Each such commit
+ * gets `refs/recovered/<name>/<short sha>` first. Returns the refs written.
+ */
+async function keepReflogOnly(repoRoot: string, name: string): Promise<string[]> {
+  const ref = `refs/heads/${name}`;
+  const log = await run(['git', 'reflog', 'show', '--format=%H', ref], repoRoot);
+  if (log.code !== 0) return [];
+  const kept: string[] = [];
+  for (const sha of [...new Set(log.stdout.split('\n').filter(Boolean))]) {
+    // Reachable from any other ref (this branch excluded) means nothing to keep.
+    const orphan = await run(
+      ['git', 'rev-list', '--max-count=1', sha, '--not', `--exclude=${ref}`, '--all'],
+      repoRoot,
+    );
+    if (orphan.code !== 0 || orphan.stdout.trim() === '') continue;
+    const keep = `refs/recovered/${name}/${sha.slice(0, 12)}`;
+    const res = await run(['git', 'update-ref', keep, sha], repoRoot);
+    if (res.code !== 0) throw new BranchError(`keeping ${sha} as ${keep}: ${res.stderr.trim()}`);
+    kept.push(keep);
+  }
+  return kept;
 }
 
 export interface Pruned {
@@ -223,7 +256,7 @@ export async function pruneBranches(
             name: branch.name,
             removed: true,
             failed: false,
-            note: `${verdict.why}; was ${branch.head.slice(0, 10)}`,
+            note: `${verdict.why}; was ${branch.head.slice(0, 10)}${res.why ? `; ${res.why}` : ''}`,
           }
         : { name: branch.name, removed: false, failed: false, note: res.why },
     );

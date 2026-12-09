@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
-import { checkTriage, coverage, globMatch, TRIAGE_DIR } from './triage.ts';
+import { checkTriage, coverage, globMatch, TRIAGE_DIR, unpaired } from './triage.ts';
 
 const record = {
   kind: 'callers',
@@ -141,6 +141,14 @@ describe('triage coverage of the raw differential', () => {
       ],
     });
     expect(stale.join('\n')).toContain('covers nothing');
+  });
+
+  // A verdict file with no raw report cannot be checked for coverage at all.
+  it('pairs every verdict file with its raw report, and every raw report with verdicts', () => {
+    expect(unpaired(['a.json', 'a.diff.json'])).toEqual([]);
+    expect(unpaired(['b.json']).join('\n')).toContain('b.diff.json');
+    expect(unpaired(['c.diff.json']).join('\n')).toContain('c.json');
+    expect(unpaired(readdirSync(join(REPO_ROOT, TRIAGE_DIR)))).toEqual([]);
   });
 
   it('every checked-in triage covers its raw differential exactly', () => {

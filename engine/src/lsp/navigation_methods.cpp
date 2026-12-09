@@ -80,7 +80,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     }
     const Context ctx = context_of(service, *view);
     auto import_result = type_import(service, facts, *view, path, ctx, *cursor, context.stop());
-    const auto* imported = import_result ? &*import_result : nullptr;
+    auto* imported = import_result ? &*import_result : nullptr;
     const bool local_alias = imported && !imported->local_alias.empty();
     if (local_alias) {
         path = imported->local_alias;
@@ -145,7 +145,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             return add(symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
         };
         if (imported && !local_alias) {
-            for (auto& symbol : import_result->targets) {
+            for (auto& symbol : imported->targets) {
                 if (!add(std::move(symbol))) {
                     break;
                 }

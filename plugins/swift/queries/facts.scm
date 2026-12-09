@@ -17,14 +17,21 @@
   (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "Test"))))
   name: (simple_identifier) @name) @test
 
-; Routes. Vapor: app.get("health") { req in ... }, one path segment only.
+; Vapor accepts one path segment with a trailing closure or a final use: handler.
 (call_expression
   (navigation_expression
     target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
     suffix: (navigation_suffix
       suffix: (simple_identifier) @_v (#any-of? @_v "get" "post" "put" "patch" "delete")))
   (call_suffix
-    (value_arguments "(" . (value_argument value: (line_string_literal) @literal.route) .)))
+    [
+      (value_arguments "(" . (value_argument value: (line_string_literal) @literal.route) .)
+      (value_arguments
+        "(" . (value_argument value: (line_string_literal) @literal.route)
+        . (value_argument
+            name: (value_argument_label (simple_identifier) @_use (#eq? @_use "use")))
+        .)
+    ]))
 
 ; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X").
 (call_expression

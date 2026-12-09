@@ -34,8 +34,9 @@ final class UserController {
 func routes(_ app: Application) throws {
     let users = UserController(repo: UserRepo())
     app.get("health") { req in "ok" }
-    let cached = handlers.get["health"]
+    app.get("status", use: healthHandler)
     app.post("users", ":id") { req in users.show(1).id }
+    app.get("users", ":id", use: healthHandler)
 }
 
 @Test func showsAUser() {

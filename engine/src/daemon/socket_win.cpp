@@ -19,6 +19,7 @@
 #include <sddl.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -244,7 +245,9 @@ struct Listener::Impl {
                                     os_error(::GetLastError()),
                                 "another user may hold the name; run with --no-daemon");
         }
-        waiting.emplace(io, pipe);
+        OwnedHandle owned(pipe);
+        waiting.emplace(io, owned.get());
+        (void)owned.release();
     }
 
     void accept_next() {

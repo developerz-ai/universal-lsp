@@ -85,6 +85,8 @@ TEST(EngineDaemonUnits, ProcessMemoryReportsAnonAndMappedApart) {
     ASSERT_TRUE(memory.has_value());
     const session::ProcessMemory got = memory.value_or(session::ProcessMemory{});
     EXPECT_GT(got.anon_rss + got.mapped_rss, 0U);
+#else
+    GTEST_SKIP() << "The memory breakdown reads Linux /proc accounting";
 #endif
 }
 

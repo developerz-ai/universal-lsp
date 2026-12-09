@@ -141,7 +141,7 @@ the disk. A locked worktree is in use and is never touched.
 
 ### Disk hygiene
 
-Run `bin/dev doctor --disk` from any checkout for free space on its volume,
+Run `bin/dev doctor --disk` with Git 2.36 or later for free space on the checkout volume,
 generated directory sizes across registered worktrees, and the shared compiler,
 dependency and QA corpus caches. The report includes quarantined worktrees
 while Git still registers them and identifies Git's worktree locks.

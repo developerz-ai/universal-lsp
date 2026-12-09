@@ -66,6 +66,13 @@ describe('parseWorktrees', () => {
     ]);
   });
 
+  it('reads ordinary legacy porcelain from Git releases before -z', () => {
+    const legacy = 'worktree /repo with spaces\nHEAD abc\nbranch refs/heads/main\n\n';
+    expect(parseWorktrees(legacy)).toEqual([
+      { path: '/repo with spaces', head: 'abc', branch: 'main', locked: null },
+    ]);
+  });
+
   it('returns nothing for empty output', () => {
     expect(parseWorktrees('')).toEqual([]);
   });

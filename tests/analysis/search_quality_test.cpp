@@ -31,7 +31,7 @@ std::unique_ptr<Corpus> load_corpus() {
         if (!id) {
             continue;
         }
-        const auto& facts = c->graph.resolver().facts(*id);
+        const auto& facts = c->graph.resolver().surface(*id);
         std::vector<std::uint64_t> nodes;
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             nodes.push_back(c->graph.materializer().node({*id, d}));

@@ -268,6 +268,74 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     }
 }
 
+// The resolver's view of a cached entry (resolve::FactsSource): a surface
+// that stays, references lent for one resolution and never kept.
+TEST(EngineFactsCodec, ALazyEntryKeepsOnlyItsSurfaceAndLendsItsReferences) {
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* ts = registry.find("typescript");
+    ASSERT_NE(ts, nullptr);
+    const std::string text = "import { A, helper } from './a';\n"
+                             "export class B extends A { run(x: number) { return helper(x); } }\n"
+                             "const label = 'text';\n";
+    const core::ArenaScope scope;
+    auto parsed = analysis::extract::extract_file_facts(
+        *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    const auto defs = parsed.value().defs.size();
+    const auto ex = std::make_shared<const indexer::Extracted>(
+        analysis::extract::facts_key(*ts, text), std::move(parsed).value(),
+        std::vector<indexer::DefDigest>(defs));
+    const auto& want = ex->facts();
+    const auto inherits =
+        static_cast<std::size_t>(std::count(want.refs.context.begin(), want.refs.context.end(),
+                                            analysis::extract::RefContext::inherit));
+    ASSERT_EQ(inherits, 1U);
+    ASSERT_GT(want.refs.size(), inherits);
+    EXPECT_EQ(&ex->surface(), &want) << "parsed: the surface is the facts";
+    EXPECT_EQ(ex->full().get(), &want);
+    cache::ByteWriter w;
+    cache::encode_extracted(w, *ex);
+    const auto bytes = std::make_shared<const std::string>(w.take());
+
+    const auto lazy = [&] {
+        cache::ByteReader r(*bytes, "EXTRACTED");
+        return cache::decode_extracted(r, bytes);
+    };
+    const auto back = lazy();
+    const auto& surface = back->surface();
+    EXPECT_FALSE(back->decoded()) << "a surface is not the facts";
+    EXPECT_EQ(&back->surface(), &surface) << "decoded once";
+    EXPECT_EQ(surface.language, want.language);
+    EXPECT_EQ(surface.strings, want.strings);
+    EXPECT_EQ(surface.defs.kind, want.defs.kind);
+    EXPECT_EQ(surface.defs.parent, want.defs.parent);
+    EXPECT_EQ(surface.defs.range.size(), defs);
+    EXPECT_EQ(surface.imports.size(), want.imports.size());
+    EXPECT_EQ(surface.imports.bound_names.size(), want.imports.bound_names.size());
+    EXPECT_EQ(surface.bindings.size(), want.bindings.size());
+    EXPECT_EQ(surface.tests.size(), want.tests.size());
+    EXPECT_TRUE(surface.literals.label.empty());
+    // A class's bases are what another file's member lookup reads: kept, in
+    // order, every column; nothing else.
+    ASSERT_EQ(surface.refs.size(), inherits);
+    EXPECT_EQ(surface.refs.context[0], analysis::extract::RefContext::inherit);
+    EXPECT_EQ(surface.str(surface.refs.name[0]), "A");
+    EXPECT_EQ(surface.refs.enclosing.size(), inherits);
+    EXPECT_EQ(surface.refs.receiver_via.size(), inherits);
+
+    const auto full = back->full();
+    EXPECT_EQ(full->refs.context, want.refs.context);
+    EXPECT_EQ(full->refs.enclosing, want.refs.enclosing);
+    EXPECT_EQ(full->literals.label.size(), want.literals.label.size());
+    EXPECT_FALSE(back->decoded()) << "lent, not kept";
+    EXPECT_NE(back->full().get(), full.get());
+
+    // Decoded for an answer first, the facts serve both.
+    const auto answered = lazy();
+    const auto& facts = answered->facts();
+    EXPECT_EQ(&answered->surface(), &facts);
+    EXPECT_EQ(answered->full().get(), &facts);
+}
+
 TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     // A column the codec forgets decodes empty, and the resolver indexes past it.
     const auto& registry = analysis::parse::LanguageRegistry::builtin();

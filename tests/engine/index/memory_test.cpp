@@ -109,7 +109,7 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
     // A warm answer: facts and records decode, the read model maps (zero-copy).
     const Counted answers = count([&] { warm->load_answers(); });
     // Going live: the graph loads, resolver and materializer restore — the
-    // resolver shares the records' facts, it copies none.
+    // resolver decodes each file's surface (resolve::FactsSource), no reference.
     const Counted live = count([&] { warm->prepare_live().wait(); });
     spit(repo() / "src/log.ts", slurp(repo() / "src/log.ts") + "\n// edit\n");
     const Counted save = count([&] { warm->settle(); });
@@ -126,9 +126,9 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
         static_cast<unsigned long long>(save.calls),
         static_cast<unsigned long long>(checkpoint.bytes),
         static_cast<unsigned long long>(checkpoint.calls));
-    EXPECT_LT(answers.bytes, 355'000U);      // measured 315'215 (gcc 13, dev)
-    EXPECT_LT(live.bytes, 105'000U);         // measured 89'591: no second edge-owner map
-    EXPECT_LT(save.bytes, 2'150'000U);       // measured 1'867'018
+    EXPECT_LT(answers.bytes, 342'000U); // measured 303'323 (gcc 13, dev): bodies behind pointers
+    EXPECT_LT(live.bytes, 94'000U);     // measured 81'372: surfaces only, no references
+    EXPECT_LT(save.bytes, 2'150'000U);  // measured 1'867'018
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
 }
 

@@ -47,7 +47,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
     if (rows.empty()) {
         return std::nullopt;
     }
-    const auto& b = self_.facts().bindings;
+    const auto& b = facts_.bindings;
     std::optional<std::uint32_t> best;
     int best_depth = -1;
     for (const auto row : rows) {
@@ -56,7 +56,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
             continue;
         }
         int depth = 0;
-        for (auto p = scope; p != extract::kNone; p = self_.facts().defs.parent[p]) {
+        for (auto p = scope; p != extract::kNone; p = facts_.defs.parent[p]) {
             ++depth;
         }
         if (depth > best_depth) {
@@ -68,7 +68,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
 }
 
 std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
-    const auto& defs = self_.facts().defs;
+    const auto& defs = facts_.defs;
     for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
         if (class_like(defs.kind[p])) {
             return SymRef{file_, p};
@@ -78,12 +78,11 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
         }
         // An explicit qualifier names the owner when the nesting does not:
         // its prefix differs from the parent's qualified name.
-        const auto q = self_.facts().str(defs.qualified_name[p]);
+        const auto q = facts_.str(defs.qualified_name[p]);
         const auto cut = q.rfind(self_.sep);
         const auto parent = defs.parent[p];
-        const auto parent_q = parent == extract::kNone
-                                  ? std::string_view{}
-                                  : self_.facts().str(defs.qualified_name[parent]);
+        const auto parent_q =
+            parent == extract::kNone ? std::string_view{} : facts_.str(defs.qualified_name[parent]);
         if (cut == std::string_view::npos || q.substr(0, cut) == parent_q) {
             continue;
         }
@@ -114,7 +113,7 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         return {};
     }
     const auto& o = rec(owner.file);
-    std::string q(o.facts().str(o.facts().defs.qualified_name[owner.def]));
+    std::string q(o.surface().str(o.surface().defs.qualified_name[owner.def]));
     q += o.sep;
     q += name;
     std::vector<SymRef> found;
@@ -131,14 +130,14 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         return found;
     }
     // Not declared here: the bases, resolved from the owner's own file.
-    Lookup there(ws_, owner.file, consulted_, stems_);
-    const auto& refs = o.facts().refs;
+    Lookup there(ws_, owner.file, o.surface(), consulted_, stems_);
+    const auto& refs = o.surface().refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
             continue;
         }
         Provenance ignored = Provenance::resolved;
-        if (const auto base = there.type_named(o.facts().str(refs.name[r]), owner.def, ignored)) {
+        if (const auto base = there.type_named(o.surface().str(refs.name[r]), owner.def, ignored)) {
             if (*base == owner) {
                 continue;
             }
@@ -163,14 +162,14 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
 
 Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
                           std::uint32_t enclosing) {
-    const auto& defs = self_.facts().defs;
+    const auto& defs = facts_.defs;
     auto scope = enclosing;
     while (scope != extract::kNone && !class_like(defs.kind[scope])) {
         scope = defs.parent[scope];
     }
     for (;;) {
         std::string q(scope == extract::kNone ? std::string_view{}
-                                              : self_.facts().str(defs.qualified_name[scope]));
+                                              : facts_.str(defs.qualified_name[scope]));
         if (!q.empty()) {
             q += self_.sep;
         }
@@ -227,12 +226,12 @@ Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext co
     if (target.def == extract::kNone) {
         return {};
     }
-    const auto& facts = rec(target.file).facts();
+    const auto& facts = rec(target.file).surface();
     const auto type = facts.str(facts.defs.type[target.def]);
     if (type.empty()) {
         return {};
     }
-    Lookup there(ws_, target.file, consulted_, stems_);
+    Lookup there(ws_, target.file, facts, consulted_, stems_);
     return there.member_of_type(type, name, context, target.def);
 }
 
@@ -259,14 +258,14 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             if (receiver != "super") {
                 found = member_of(*owner, name, context, 0);
             } else {
-                Lookup there(ws_, owner->file, consulted_, stems_);
                 const auto& o = rec(owner->file);
-                for (std::uint32_t r = 0; r < o.facts().refs.size() && found.empty(); ++r) {
-                    if (o.facts().refs.context[r] == RefContext::inherit &&
-                        o.facts().refs.enclosing[r] == owner->def) {
+                Lookup there(ws_, owner->file, o.surface(), consulted_, stems_);
+                for (std::uint32_t r = 0; r < o.surface().refs.size() && found.empty(); ++r) {
+                    if (o.surface().refs.context[r] == RefContext::inherit &&
+                        o.surface().refs.enclosing[r] == owner->def) {
                         Provenance p = Provenance::resolved;
                         if (const auto base = there.type_named(
-                                o.facts().str(o.facts().refs.name[r]), owner->def, p)) {
+                                o.surface().str(o.surface().refs.name[r]), owner->def, p)) {
                             found = member_of(*base, name, context, 1);
                         }
                     }
@@ -307,7 +306,7 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     // the same name (`const plugin::Plugin* plugin`) is not its receiver.
     if (const auto b = path ? std::nullopt : binding(receiver_sid, enclosing)) {
         Provenance p = Provenance::resolved;
-        const auto type = self_.facts().str(self_.facts().bindings.type[*b]);
+        const auto type = facts_.str(facts_.bindings.type[*b]);
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 return with(std::move(found), Provenance::heuristic);

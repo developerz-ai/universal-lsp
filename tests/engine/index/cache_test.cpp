@@ -173,7 +173,7 @@ TEST_F(CacheTest, NoGraphFileIsStoredAndAnOldOneIsRemoved) {
 // (references, imports, literals) leave the mapped segment until a consumer
 // reads them — what kept a warm `ulsp search` at 0.5 s CPU and 600 MB on a
 // 23k-file repository. Going live decodes them (the resolver reads every file).
-TEST_F(CacheTest, AWarmSearchDecodesNoFileFactsAndGoingLiveDecodesThem) {
+TEST_F(CacheTest, NeitherAWarmSearchNorGoingLiveDecodesFileFacts) {
     first_checkpoint();
     auto warm = open();
     warm->load_answers();
@@ -191,8 +191,10 @@ TEST_F(CacheTest, AWarmSearchDecodesNoFileFactsAndGoingLiveDecodesThem) {
     for (const auto& record : snap->files()) {
         sources += record->is_config() ? 0U : 1U;
     }
+    ASSERT_GT(sources, 0U);
+    // The resolver holds each file's surface only (resolve::FactsSource).
     warm->prepare_live().wait();
-    EXPECT_EQ(decoded(), sources);
+    EXPECT_EQ(decoded(), 0U);
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

@@ -6,6 +6,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_FILE_RECORD_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 #include "imports.hpp"
@@ -72,9 +73,10 @@ struct FileRecord {
     /// The directory's files share one namespace (Go, JVM packages).
     bool directory_package = false;
     /// Shared with whoever extracted them (the engine's records): one copy.
-    std::shared_ptr<const extract::FileFacts> facts_owner;
+    std::shared_ptr<const FactsSource> source;
 
-    const extract::FileFacts& facts() const { return *facts_owner; }
+    /// Definitions, imports, bindings, tests: never references (FactsSource).
+    const extract::FileFacts& surface() const { return source->surface(); }
 
     std::vector<Sid> def_name;
     std::vector<Sid> def_qname;

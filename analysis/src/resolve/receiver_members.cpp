@@ -9,6 +9,26 @@ namespace {
 
 using extract::DefKind;
 using extract::RefContext;
+using extract::Visibility;
+
+bool interface_member(const FileRecord& record, std::uint32_t member) {
+    const auto& defs = record.surface().defs;
+    const auto owner = defs.parent[member];
+    return owner != extract::kNone && defs.kind[owner] == DefKind::interface;
+}
+
+bool inherits_java_static(const FileRecord& derived, const FileRecord& declaring,
+                          std::uint32_t member) {
+    const auto& defs = declaring.surface().defs;
+    const bool from_interface = interface_member(declaring, member);
+    if (from_interface && defs.kind[member] == DefKind::method) {
+        return false;
+    }
+    const auto visibility = defs.visibility[member];
+    return visibility == Visibility::public_ || visibility == Visibility::protected_ ||
+           (visibility == Visibility::unspecified &&
+            (from_interface || derived.package == declaring.package));
+}
 
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
@@ -29,6 +49,15 @@ std::string_view take_parameter(std::string_view& parameters) {
 }
 
 } // namespace
+
+bool Lookup::java_static_import_visible(SymRef member) const {
+    const auto& declaring = rec(member.file);
+    const auto visibility = declaring.surface().defs.visibility[member.def];
+    return visibility == Visibility::public_ ||
+           (visibility == Visibility::unspecified && interface_member(declaring, member.def)) ||
+           (self_.package == declaring.package &&
+            (visibility == Visibility::unspecified || visibility == Visibility::protected_));
+}
 
 bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     auto left = rec(derived.file).surface().static_parameters(derived.def);
@@ -172,7 +201,8 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
     const std::size_t declared = found.size();
-    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
+    const bool java_static = static_only && o.language == "java";
+    const bool java_overloads = java_static && context == RefContext::call;
     if (!found.empty() && !java_overloads) {
         return found;
     }
@@ -191,6 +221,11 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
                 continue;
             }
             return std::nullopt;
+        }
+        if (java_static) {
+            std::erase_if(*inherited, [&](SymRef member) {
+                return !inherits_java_static(o, rec(member.file), member.def);
+            });
         }
         if (inherited->empty()) {
             continue;

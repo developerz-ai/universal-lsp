@@ -267,8 +267,12 @@ std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
             ++ws_.candidates_examined;
             if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
                 target.declares_import(type, row)) {
-                const auto matching = member_of({file, row}, name, context, member_depth_, true);
-                found.insert(found.end(), matching.begin(), matching.end());
+                for (const auto member :
+                     member_of({file, row}, name, context, member_depth_, true)) {
+                    if (java_static_import_visible(member)) {
+                        found.push_back(member);
+                    }
+                }
             }
         }
     }
@@ -294,6 +298,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             }
         }
     }
+    std::vector<SymRef> members;
     if (std::ranges::any_of(rows, in_scope)) {
         for (const auto i : rows) {
             if (!in_scope(i)) {
@@ -319,10 +324,8 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 const auto type = spec.substr(7, spec.rfind('.') - 7);
-                auto found = java_static_members(imp.targets, type, text, context);
-                if (!found.empty()) {
-                    return Outcome::of(std::move(found), graph::Provenance::resolved);
-                }
+                const auto matching = java_static_members(imp.targets, type, text, context);
+                members.insert(members.end(), matching.begin(), matching.end());
                 continue;
             }
             if (imp.declaring_only) {
@@ -349,6 +352,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 return o;
             }
         }
+        if (!members.empty()) {
+            return Outcome::of(std::move(members), graph::Provenance::resolved);
+        }
         // Bound by an import that names no such definition (a module alias,
         // a missing file): never fall through to an unrelated global name.
         Outcome o;
@@ -356,7 +362,6 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return o;
     }
     std::vector<FileId> wild;
-    std::vector<SymRef> members;
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
         if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {

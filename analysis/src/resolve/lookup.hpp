@@ -114,6 +114,7 @@ private:
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
+    bool java_static_import_visible(SymRef member) const;
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);

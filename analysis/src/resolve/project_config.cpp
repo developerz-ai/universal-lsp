@@ -86,7 +86,7 @@ std::vector<std::string> split_command(std::string_view command) {
 bool ProjectConfig::is_config(std::string_view path) noexcept {
     const auto base = paths::basename(path);
     return base == "tsconfig.json" || base == "jsconfig.json" || base == "package.json" ||
-           base == "go.mod" || base == "compile_commands.json";
+           base == "go.mod" || base == "compile_commands.json" || base == "composer.json";
 }
 
 std::string ProjectConfig::relativize(std::string_view dir, std::string_view path) const {
@@ -114,6 +114,8 @@ void ProjectConfig::remove(std::string_view path) {
         go_modules_.erase(key);
     } else if (base == "compile_commands.json") {
         compile_dbs_.erase(key);
+    } else if (base == "composer.json") {
+        composer_.erase(key);
     }
 }
 
@@ -238,6 +240,34 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
             entries.push_back(std::move(entry));
         }
         compile_dbs_[dir] = std::move(entries);
+    } else if (base == "composer.json") {
+        std::vector<Psr4> rules;
+        for (const char* section : {"autoload", "autoload-dev"}) {
+            yyjson_val* key = nullptr;
+            yyjson_obj_iter it =
+                yyjson_obj_iter_with(yyjson_obj_get(yyjson_obj_get(root, section), "psr-4"));
+            while ((key = yyjson_obj_iter_next(&it)) != nullptr) {
+                yyjson_val* v = yyjson_obj_iter_get_val(key);
+                // "Acme\\": "src/" or ["src/", "lib/"]
+                const auto add = [&](yyjson_val* d) {
+                    if (yyjson_is_str(d)) {
+                        rules.push_back(
+                            {.prefix = std::string(str(key)), .dir = relativize(dir, str(d))});
+                    }
+                };
+                if (yyjson_is_arr(v)) {
+                    std::size_t i = 0;
+                    std::size_t n = 0;
+                    yyjson_val* d = nullptr;
+                    yyjson_arr_foreach(v, i, n, d) {
+                        add(d);
+                    }
+                } else {
+                    add(v);
+                }
+            }
+        }
+        composer_[dir] = std::move(rules);
     }
     return true;
 }
@@ -293,6 +323,17 @@ ProjectConfig::go_module_for(std::string_view file) const {
         }
         dir = paths::dirname(dir);
     }
+}
+
+std::vector<Psr4> ProjectConfig::psr4() const {
+    std::vector<Psr4> out;
+    for (const auto& [dir, rules] : composer_) {
+        out.insert(out.end(), rules.begin(), rules.end());
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Psr4& a, const Psr4& b) {
+        return a.prefix.size() > b.prefix.size();
+    });
+    return out;
 }
 
 std::vector<std::string> ProjectConfig::include_dirs_for(std::string_view file) const {

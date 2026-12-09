@@ -42,13 +42,27 @@ def module Shop.Orders @5:1-62:2 name@5:11-5:22 sig="namespace Shop.Orders"
     def method Shop.Orders.FlatPricer.Price @47:9-50:10 name@47:24-47:29 vis=public sig="public decimal Price(Order order)"
   def class Shop.Orders.OrderTests @53:5-61:6 name@53:18-53:28 vis=public sig="public class OrderTests"
     def method Shop.Orders.OrderTests.AddsALine @55:9-60:10 name@56:21-56:30 vis=public sig="[Fact] public void AddsALine()"
+ref type Order @9:23-9:28 in=Shop.Orders.IPricer.Price
+ref type List @23:26-23:30 in=Shop.Orders.Order._lines
+ref type Line @23:31-23:35 in=Shop.Orders.Order._lines
+ref type List @23:50-23:54 in=Shop.Orders.Order._lines
+ref type Line @23:55-23:59 in=Shop.Orders.Order._lines
+ref type Status @25:16-25:22 in=Shop.Orders.Order.Status
+ref write Customer @29:13-29:21 in=Shop.Orders.Order.Order
+ref type Line @34:25-34:29 in=Shop.Orders.Order.Add
 ref call Add @36:20-36:23 in=Shop.Orders.Order.Add recv=_lines
 ref call GetEnvironmentVariable @41:32-41:54 in=Shop.Orders.Order.Region recv=Environment
 ref inherit IPricer @45:31-45:38 in=Shop.Orders.FlatPricer
+ref type Order @47:30-47:35 in=Shop.Orders.FlatPricer.Price
 ref call Region @49:26-49:32 in=Shop.Orders.FlatPricer.Price recv=Order
+ref decorate Fact @55:10-55:14 in=Shop.Orders.OrderTests.AddsALine
 ref instantiate Order @58:29-58:34 in=Shop.Orders.OrderTests.AddsALine
 ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order
 ref instantiate Line @59:27-59:31 in=Shop.Orders.OrderTests.AddsALine
+bind order: Order in=Shop.Orders.IPricer.Price
+bind _lines: List in=Shop.Orders.Order
+bind line: Line in=Shop.Orders.Order.Add
+bind order: Order in=Shop.Orders.FlatPricer.Price
 bind order: Order in=Shop.Orders.OrderTests.AddsALine
 import "System" @1:1-1:14
 import "System.Collections.Generic" @2:1-2:34
@@ -59,7 +73,13 @@ literal env_var "SHOP_REGION" @41:55-41:68
 ## edges
 Orders.cs:Shop.Orders.FlatPricer -extends[resolved]-> Orders.cs:Shop.Orders.IPricer
 Orders.cs:Shop.Orders.FlatPricer.Price -calls[resolved]-> Orders.cs:Shop.Orders.Order.Region
+Orders.cs:Shop.Orders.FlatPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
+Orders.cs:Shop.Orders.IPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.Order.Add -calls_candidate[heuristic of 1]-> Orders.cs:Shop.Orders.Order.Add
+Orders.cs:Shop.Orders.Order.Add -references[resolved]-> Orders.cs:Shop.Orders.Line
+Orders.cs:Shop.Orders.Order.Order -writes[resolved]-> Orders.cs:Shop.Orders.Order.Customer
+Orders.cs:Shop.Orders.Order.Status -references[resolved]-> Orders.cs:Shop.Orders.Status
+Orders.cs:Shop.Orders.Order._lines -references[resolved]-> Orders.cs:Shop.Orders.Line
 Orders.cs:Shop.Orders.OrderTests.AddsALine -calls[heuristic]-> Orders.cs:Shop.Orders.Order.Add
 Orders.cs:Shop.Orders.OrderTests.AddsALine -instantiates[resolved]-> Orders.cs:Shop.Orders.Line
 Orders.cs:Shop.Orders.OrderTests.AddsALine -instantiates[resolved]-> Orders.cs:Shop.Orders.Order

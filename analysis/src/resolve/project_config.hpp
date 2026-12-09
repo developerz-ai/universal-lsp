@@ -1,6 +1,7 @@
 // Build-system files that steer import resolution, read as data: tsconfig.json
 // (`baseUrl`, `paths`, `extends`), package.json (`name`, `exports`, `main`),
-// go.mod (`module`) and compile_commands.json (include directories). Never a
+// go.mod (`module`), composer.json (PSR-4 `autoload`) and
+// compile_commands.json (include directories). Never a
 // compiler or a package manager invocation — the doctrine is no external
 // processes (docs/spec.md).
 //
@@ -39,6 +40,13 @@ struct PackageJson {
     std::string main;
 };
 
+/// A composer.json PSR-4 rule: classes under `prefix` (`Acme\` as PHP spells it, with its
+/// trailing backslash) live under `dir`, workspace-relative.
+struct Psr4 {
+    std::string prefix;
+    std::string dir;
+};
+
 struct CompileEntry {
     std::string file;
     std::vector<std::string> include_dirs;
@@ -64,6 +72,9 @@ public:
     const PackageJson* package_named(std::string_view name) const;
     /// (module path, go.mod directory) of the module containing `file`.
     std::pair<std::string_view, std::string_view> go_module_for(std::string_view file) const;
+    /// Every composer.json's PSR-4 rules (`autoload` and `autoload-dev`),
+    /// longest prefix first.
+    std::vector<Psr4> psr4() const;
     /// Include directories for `file`: its own compile entry, else every
     /// entry's (a header has no entry of its own).
     std::vector<std::string> include_dirs_for(std::string_view file) const;
@@ -76,6 +87,7 @@ private:
     std::map<std::string, PackageJson, std::less<>> packages_;
     std::map<std::string, std::string, std::less<>> go_modules_;
     std::map<std::string, std::vector<CompileEntry>, std::less<>> compile_dbs_;
+    std::map<std::string, std::vector<Psr4>, std::less<>> composer_;
 };
 
 } // namespace ulsp::analysis::resolve

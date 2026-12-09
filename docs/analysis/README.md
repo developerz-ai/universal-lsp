@@ -67,7 +67,7 @@ Vue/Svelte/ERB injections wait for their grammars.
 ## Resolution (slice 10)
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
-files as data (`set_config`: tsconfig.json, package.json, go.mod,
+files as data (`set_config`: tsconfig.json, package.json, go.mod, composer.json,
 compile_commands.json — never a compiler), then `settle()` resolves the dirty
 files and rewrites only their edges.
 
@@ -95,7 +95,8 @@ files and rewrites only their edges.
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
-  `_test.go`); Java/Kotlin package path → class file, `.*` → directory; Ruby
+  `_test.go`); Java/Kotlin package path → class file, `.*` → directory; PHP
+  `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,

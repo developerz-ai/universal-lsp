@@ -378,6 +378,32 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
     return out;
 }
 
+ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
+                              const ProjectConfig& config) {
+    ImportResolution out;
+    std::string_view spec = r.spec;
+    if (spec.starts_with('\\')) {
+        spec.remove_prefix(1);
+    }
+    // The longest matching prefix decides; an empty prefix is the fallback
+    // namespace, as composer has it.
+    for (const auto& rule : config.psr4()) {
+        if (!spec.starts_with(rule.prefix)) {
+            continue;
+        }
+        std::string rel(spec.substr(rule.prefix.size()));
+        std::ranges::replace(rel, '\\', '/');
+        if (const auto p = paths::join(rule.dir, rel + ".php")) {
+            add_if(files, *p, out.targets);
+        }
+        if (!out.targets.empty()) {
+            break;
+        }
+    }
+    out.external = out.targets.empty();
+    return out;
+}
+
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config) {
     ImportResolution out;

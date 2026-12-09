@@ -57,16 +57,31 @@
   operand: (identifier) @name) @reference.read
 
 ; Calls: remote (Mod.fun), local, and piped into a bare name. Kernel special
-; forms and the definition keywords are not calls.
+; forms and the definition keywords are not calls. `user.name` with no
+; parentheses on a variable is a map field, not a call: a remote call has
+; arguments or a module on its left.
 (call
   target: (dot
+    right: (identifier) @name)
+  (arguments)) @reference.call
+(call
+  target: (dot
+    left: (alias)
     right: (identifier) @name)) @reference.call
 
 (call
   target: (identifier) @name
   (#not-any-of? @name "def" "defp" "defdelegate" "defguard" "defguardp" "defmacro" "defmacrop" "defn" "defnp" "defmodule" "defprotocol" "defimpl" "defstruct" "defexception" "defoverridable" "alias" "case" "cond" "else" "for" "if" "import" "quote" "raise" "receive" "require" "reraise" "super" "throw" "try" "unless" "unquote" "unquote_splicing" "use" "with"
+    ; ExUnit's describe/test/setup blocks, matched below when they are calls
+    "describe" "test" "setup" "setup_all"
     ; reserved module attributes (@doc "..." parses as a call to doc)
     "moduledoc" "doc" "typedoc" "spec" "type" "typep" "opaque" "callback" "macrocallback" "optional_callbacks" "impl" "behaviour" "derive" "enforce_keys" "deprecated" "since" "dialyzer" "compile" "before_compile" "after_compile" "on_load" "on_definition" "external_resource" "vsn" "tag" "moduletag" "describetag")) @reference.call
+
+; describe/test/setup are calls unless they are ExUnit's blocks
+; (`describe "greet/1" do`, `test "works", ctx do`, `setup do`).
+(call
+  target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")
+  (arguments . (_) @_first (#not-match? @_first "^[\"']"))) @reference.call
 
 (binary_operator
   operator: "|>"

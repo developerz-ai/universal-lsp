@@ -1,0 +1,77 @@
+## outline
+L5 namespace Shop.Web
+L7 class UserRepo
+L9 Find
+L12 record User
+L14 class UsersController
+L18 _repo
+L20 UsersController
+L25 Show
+L33 Audit
+L42 class Endpoints
+L44 Map
+
+## facts
+language csharp
+def module Shop.Web @5:1-5:20 name@5:11-5:19 sig="namespace Shop.Web;"
+def class UserRepo @7:1-10:2 name@7:14-7:22 vis=public sig="public class UserRepo"
+  def method UserRepo.Find @9:5-9:46 name@9:17-9:21 vis=public sig="public User Find(int id)"
+def class User @12:1-12:28 name@12:15-12:19 vis=public sig="public record User(int Id);"
+def class UsersController @14:1-40:2 name@16:14-16:29 vis=public sig="[ApiController] [Route(\"api/users\")] public class UsersCon..."
+  def field UsersController._repo @18:5-18:37 name@18:31-18:36 vis=private mods=readonly sig="private readonly UserRepo _repo;"
+  def method UsersController.UsersController @20:5-23:6 name@20:12-20:27 vis=public sig="public UsersController(UserRepo repo)"
+  def method UsersController.Show @25:5-31:6 name@26:17-26:21 vis=public sig="[HttpGet(\"{id}\")] public User Show(int id)"
+  def method UsersController.Audit @33:5-39:6 name@34:17-34:22 vis=public sig="[HttpPost] public void Audit(User user)"
+def class Endpoints @42:1-49:2 name@42:21-42:30 vis=public mods=static sig="public static class Endpoints"
+  def method Endpoints.Map @44:5-48:6 name@44:24-44:27 vis=public mods=static sig="public static void Map(WebApplication app)"
+ref import Json @3:7-3:11
+ref type User @9:12-9:16 in=UserRepo.Find
+ref instantiate User @9:37-9:41 in=UserRepo.Find
+ref decorate ApiController @14:2-14:15 in=UsersController
+ref decorate Route @15:2-15:7 in=UsersController
+ref inherit ControllerBase @16:32-16:46 in=UsersController
+ref type UserRepo @18:22-18:30 in=UsersController._repo
+ref type UserRepo @20:28-20:36 in=UsersController.UsersController
+ref write _repo @22:9-22:14 in=UsersController.UsersController
+ref decorate HttpGet @25:6-25:13 in=UsersController.Show
+ref type User @26:12-26:16 in=UsersController.Show
+ref instantiate UserRepo @28:25-28:33 in=UsersController.Show
+ref call Find @29:15-29:19 in=UsersController.Show recv=fresh
+ref call Find @30:22-30:26 in=UsersController.Show recv=_repo
+ref decorate HttpPost @33:6-33:14 in=UsersController.Audit
+ref type User @34:23-34:27 in=UsersController.Audit
+ref write count @37:9-37:14 in=UsersController.Audit
+ref call Show @38:9-38:13 in=UsersController.Audit
+ref type WebApplication @44:28-44:42 in=Endpoints.Map
+ref call MapGet @46:13-46:19 in=Endpoints.Map recv=app
+ref call MapPost @47:13-47:20 in=Endpoints.Map recv=app
+ref type UserRepo @47:32-47:40 in=Endpoints.Map
+ref call Find @47:55-47:59 in=Endpoints.Map recv=repo
+bind _repo: UserRepo in=UsersController
+bind repo: UserRepo in=UsersController.UsersController
+bind _repo: UserRepo in=UsersController.UsersController
+bind fresh: UserRepo in=UsersController.Show
+bind user: User in=UsersController.Audit
+bind app: WebApplication in=Endpoints.Map
+bind repo: UserRepo in=Endpoints.Map
+import "Microsoft.AspNetCore.Mvc" @1:1-1:32
+import "System.Math" @2:1-2:26
+import "System.Text.Json.JsonSerializer" @3:1-3:46 names=Json
+literal route "api/users" @15:8-15:19
+literal route "{id}" @25:14-25:20
+literal route "/health" @46:20-46:29
+literal route "/users" @47:21-47:29
+
+## edges
+UsersController.cs:Endpoints.Map -calls[heuristic]-> UsersController.cs:UserRepo.Find
+UsersController.cs:Endpoints.Map -references[resolved]-> UsersController.cs:UserRepo
+UsersController.cs:UserRepo.Find -instantiates[resolved]-> UsersController.cs:User
+UsersController.cs:UserRepo.Find -references[resolved]-> UsersController.cs:User
+UsersController.cs:UsersController.Audit -calls[resolved]-> UsersController.cs:UsersController.Show
+UsersController.cs:UsersController.Audit -references[resolved]-> UsersController.cs:User
+UsersController.cs:UsersController.Show -calls[heuristic]-> UsersController.cs:UserRepo.Find
+UsersController.cs:UsersController.Show -instantiates[resolved]-> UsersController.cs:UserRepo
+UsersController.cs:UsersController.Show -references[resolved]-> UsersController.cs:User
+UsersController.cs:UsersController.UsersController -references[resolved]-> UsersController.cs:UserRepo
+UsersController.cs:UsersController.UsersController -writes[resolved]-> UsersController.cs:UsersController._repo
+UsersController.cs:UsersController._repo -references[resolved]-> UsersController.cs:UserRepo

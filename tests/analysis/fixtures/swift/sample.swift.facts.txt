@@ -1,0 +1,44 @@
+language swift
+def interface Shape @3:1-5:2 name@3:10-3:15 sig="protocol Shape"
+  def method Shape.area @4:5-4:26 name@4:10-4:14 sig="func area() -> Double"
+def class Base @7:1-7:14 name@7:7-7:11 sig="class Base"
+def class Circle @9:1-25:2 name@9:13-9:19 mods=final sig="final class Circle: Base, Shape"
+  def field Circle.radius @10:5-10:31 name@10:17-10:23 vis=private sig="private let radius: Double"
+  def method Circle.init @12:5-14:6 name@12:5-12:9 sig="init(radius: Double)"
+  def method Circle.area @16:5-18:6 name@16:10-16:14 sig="func area() -> Double"
+  def method Circle.many @20:5-24:6 name@20:17-20:21 mods=static sig="static func many() -> [Shape]"
+def field Circle.diameter @28:5-28:40 name@28:9-28:17 sig="var diameter: Double { radius * 2 }"
+def function largest @31:1-37:2 name@31:6-31:13 sig="func largest(_ shapes: [Shape]) -> Shape?"
+def class CircleTests @39:1-44:2 name@39:13-39:24 mods=final sig="final class CircleTests: XCTestCase"
+  def method CircleTests.testAreaIsPositive @40:5-43:6 name@40:10-40:28 sig="func testAreaIsPositive()"
+ref type Double @4:20-4:26 in=Shape.area
+ref inherit Base @9:21-9:25 in=Circle
+ref inherit Shape @9:27-9:32 in=Circle
+ref type Double @10:25-10:31 in=Circle.radius
+ref type Double @12:18-12:24 in=Circle.init
+ref write radius @13:14-13:20 in=Circle.init recv=self
+ref type Double @16:20-16:26 in=Circle.area
+ref type Shape @20:28-20:33 in=Circle.many
+ref type Shape @21:19-21:24 in=Circle.many
+ref call append @22:13-22:19 in=Circle.many recv=out
+ref call Circle @22:20-22:26 in=Circle.many
+ref type Circle @27:11-27:17
+ref type Double @28:19-28:25 in=Circle.diameter
+ref type Shape @31:25-31:30 in=largest
+ref type Shape @31:36-31:41 in=largest
+ref type Shape @32:15-32:20 in=largest
+ref call area @33:44-33:48 in=largest recv=s
+ref call area @33:59-33:63 in=largest recv=?
+ref write best @34:9-34:13 in=largest
+ref inherit XCTestCase @39:26-39:36 in=CircleTests
+ref call Circle @41:17-41:23 in=CircleTests.testAreaIsPositive
+ref call XCTAssertTrue @42:9-42:22 in=CircleTests.testAreaIsPositive
+ref call area @42:25-42:29 in=CircleTests.testAreaIsPositive recv=c
+bind radius: Double in=Circle
+bind radius: Double in=Circle.init
+bind radius: Double in=Circle
+bind diameter: Double
+bind best: Shape in=largest
+bind c: Circle in=CircleTests.testAreaIsPositive
+import "Foundation" @1:1-1:18
+test test "testAreaIsPositive" @40:5-43:6 def=CircleTests.testAreaIsPositive

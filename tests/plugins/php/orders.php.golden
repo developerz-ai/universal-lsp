@@ -33,20 +33,28 @@ def function region_rate @52:1-56:2 name@52:10-52:21 sig="function region_rate()
 def class OrderTest @61:1-67:2 name@61:7-61:16 sig="class OrderTest extends TestCase"
   def method OrderTest::testAddKeepsTheLine @63:5-66:6 name@63:21-63:40 vis=public sig="public function testAddKeepsTheLine(): void"
 ref import Amount @8:16-8:22
+ref type Order @12:27-12:32 in=Pricer::price
 ref call error_log @19:9-19:18 in=Loggable::log
 ref inherit Pricer @23:24-23:30 in=Order
-ref call log @38:16-38:19 in=Order::add
+ref inherit Loggable @25:9-25:17 in=Order
+ref call log @38:16-38:19 in=Order::add recv=$this
+ref type Order @41:27-41:32 in=Order::price
 ref call count @43:16-43:21 in=Order::price
 ref call region_rate @43:38-43:49 in=Order::price
+ref type Order @46:52-46:57 in=Order::open
 ref instantiate Order @48:20-48:25 in=Order::open
+ref write $region @54:5-54:12 in=region_rate
 ref call getenv @54:15-54:21 in=region_rate
+ref write $order @58:1-58:7
 ref call open @58:17-58:21 recv=Order
-ref call add @59:9-59:12
+ref call add @59:9-59:12 recv=$order
 ref inherit TestCase @61:25-61:33 in=OrderTest
-ref call assertSame @65:16-65:26 in=OrderTest::testAddKeepsTheLine
+ref call assertSame @65:16-65:26 in=OrderTest::testAddKeepsTheLine recv=$this
 ref call open @65:38-65:42 in=OrderTest::testAddKeepsTheLine recv=Order
-ref call price @65:51-65:56 in=OrderTest::testAddKeepsTheLine
+ref call price @65:51-65:56 in=OrderTest::testAddKeepsTheLine recv=?
 ref instantiate Order @65:61-65:66 in=OrderTest::testAddKeepsTheLine
+bind $order: Order in=Pricer::price
+bind $order: Order in=Order::price
 import "lib/pricer.php" @6:1-6:25
 import "Shop\\Money\\Amount" @8:1-8:23 names=Amount
 test test "testAddKeepsTheLine" @63:5-66:6 def=OrderTest::testAddKeepsTheLine
@@ -54,8 +62,16 @@ literal env_var "SHOP_REGION" @54:22-54:35
 
 ## edges
 orders.php -calls[resolved]-> orders.php:Order::open
+orders.php -calls_candidate[heuristic of 1]-> orders.php:Order::add
+orders.php:Order -extends[resolved]-> orders.php:Loggable
 orders.php:Order -extends[resolved]-> orders.php:Pricer
+orders.php:Order::add -calls[resolved]-> orders.php:Loggable::log
 orders.php:Order::open -instantiates[resolved]-> orders.php:Order
+orders.php:Order::open -references[resolved]-> orders.php:Order
 orders.php:Order::price -calls[resolved]-> orders.php:region_rate
+orders.php:Order::price -references[resolved]-> orders.php:Order
 orders.php:OrderTest::testAddKeepsTheLine -calls[resolved]-> orders.php:Order::open
+orders.php:OrderTest::testAddKeepsTheLine -calls_candidate[heuristic of 2]-> orders.php:Order::price
+orders.php:OrderTest::testAddKeepsTheLine -calls_candidate[heuristic of 2]-> orders.php:Pricer::price
 orders.php:OrderTest::testAddKeepsTheLine -instantiates[resolved]-> orders.php:Order
+orders.php:Pricer::price -references[resolved]-> orders.php:Order

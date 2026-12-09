@@ -180,6 +180,11 @@ ImportResolution resolve_import(const ImportRequest& request, const FileSet& fil
     if (lang == "c" || lang == "cpp") {
         return native([&] { return detail::resolve_c(request, files, config); });
     }
+    if (lang == "php" && request.spec.find('\\') != std::string_view::npos) {
+        // `use A\B\C` names a class, not a path: composer's PSR-4 rules. A
+        // `require` path keeps the plugin's resolvers.
+        return detail::resolve_psr4(request, files, config);
+    }
     if (language == nullptr) {
         return {.targets = {},
                 .external = true,
@@ -201,7 +206,8 @@ std::vector<std::string> import_stems(std::string_view spec) {
         cur.clear();
     };
     for (const char c : spec) {
-        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ') {
+        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ' ||
+            c == '\\') {
             flush();
         } else {
             cur += c;

@@ -71,3 +71,17 @@
   (navigation_expression
     suffix: (navigation_suffix suffix: (simple_identifier) @name))
   (call_suffix (value_arguments "("))) @reference.call
+
+; Types in annotations (`order: Order`), attributes, and plain writes.
+; A qualified type (`a.b.Shape`) is a reference to its last name only.
+(user_type (type_identifier) @name .) @reference.type
+(user_type (type_identifier) @name . (type_arguments)) @reference.type
+(attribute (user_type (type_identifier) @name)) @reference.decorate
+(assignment
+  target: (directly_assignable_expression
+    (simple_identifier) @name (#not-eq? @name "_"))) @reference.write
+(assignment
+  target: (directly_assignable_expression
+    (navigation_expression
+      target: (self_expression)
+      suffix: (navigation_suffix suffix: (simple_identifier) @name)))) @reference.write

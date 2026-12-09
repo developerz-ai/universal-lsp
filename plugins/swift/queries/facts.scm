@@ -12,6 +12,20 @@
     (function_declaration
       name: (simple_identifier) @name (#match? @name "^test")) @test))
 
+; Swift Testing: @Test func.
+(function_declaration
+  (modifiers (attribute (user_type (type_identifier) @_a (#eq? @_a "Test"))))
+  name: (simple_identifier) @name) @test
+
+; Routes. Vapor: app.get("health") { req in ... }, one path segment only.
+(call_expression
+  (navigation_expression
+    target: (simple_identifier) @_r (#any-of? @_r "app" "routes" "router")
+    suffix: (navigation_suffix
+      suffix: (simple_identifier) @_v (#any-of? @_v "get" "post" "put" "patch" "delete")))
+  (call_suffix
+    (value_arguments . (value_argument value: (line_string_literal) @literal.route) .)))
+
 ; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X").
 (call_expression
   (navigation_expression

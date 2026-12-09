@@ -12,15 +12,29 @@
 ]) @import
 
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file.
+; `use X\Route as R;` binds R.
 (namespace_use_declaration
   (namespace_use_clause
-    (qualified_name (name) @import.name .) @import.source)) @import
+    . (qualified_name (name) @import.name .) @import.source .)) @import
+(namespace_use_declaration
+  (namespace_use_clause
+    (qualified_name) @import.source
+    alias: (name) @import.name)) @import
 
 ; PHPUnit naming: a test* method of a *Test class.
 (class_declaration
   name: (name) @_c (#match? @_c "Test$")
   body: (declaration_list
     (method_declaration name: (name) @name (#match? @name "^test")) @test))
+
+; Routes. Laravel: Route::get('/users/{id}', ...); Symfony: #[Route('/users')].
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "any" "match")
+  arguments: (arguments . (argument (string) @literal.route)))
+(attribute
+  [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
+  parameters: (arguments . (argument (string) @literal.route)))
 
 ; Environment variables: getenv('X'), env('X') (Laravel), $_ENV['X'].
 (function_call_expression

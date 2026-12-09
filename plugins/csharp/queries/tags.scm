@@ -37,3 +37,12 @@
 
 (invocation_expression function: (member_access_expression name: (identifier) @name)) @reference.call
 (invocation_expression function: (identifier) @name) @reference.call
+
+; Parameter, return and property types (`UserRepo repo`), attributes, writes.
+(parameter type: (identifier) @name) @reference.type
+(method_declaration returns: (identifier) @name) @reference.type
+(property_declaration type: (identifier) @name) @reference.type
+(generic_name (identifier) @name) @reference.type
+(type_argument_list (identifier) @name) @reference.type
+(attribute name: (identifier) @name) @reference.decorate
+(assignment_expression left: (identifier) @name) @reference.write

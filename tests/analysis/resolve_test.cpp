@@ -271,6 +271,29 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
         << test::reference_edges(g);
 }
 
+// PHP `use` names a class through composer's PSR-4 autoload map; the longest
+// prefix wins, and a class no rule maps is external, not a guess.
+TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
+    CodeGraph g;
+    test::load(g,
+               {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "src/",
+                                         "Acme\\Billing\\": "billing/src/"}}})"},
+                {"src/Shapes/Circle.php", "<?php\nnamespace Acme\\Shapes;\nclass Circle {}\n"},
+                {"billing/src/Invoice.php", "<?php\nnamespace Acme\\Billing;\nclass Invoice {}\n"},
+                {"index.php", "<?php\nuse Acme\\Shapes\\Circle;\nuse Acme\\Billing\\Invoice;\n"
+                              "use Vendor\\Lib\\Thing;\n"
+                              "new Circle();\nnew Invoice();\nnew Thing();\n"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/Shapes/Circle.php"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> billing/src/Invoice.php"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Circle"))
+        << test::reference_edges(g);
+    for (const auto& line : g.dump_edges()) {
+        EXPECT_EQ(line.find("Thing"), std::string::npos) << line;
+    }
+}
+
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
     CodeGraph g;
     const auto r = g.set_config("tsconfig.json", "{ not json");

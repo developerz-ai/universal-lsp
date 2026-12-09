@@ -1,6 +1,7 @@
 // P1 import resolution: an import spec as written -> the workspace files it
 // names. Families with project semantics (tsconfig paths, Python packages,
-// Rust crates, Go modules, Java packages, C include dirs) resolve natively;
+// Rust crates, Go modules, Java packages, C include dirs, PHP namespaces by
+// composer.json PSR-4) resolve natively;
 // every other language by its plugin's `imports.resolvers` table. Either way a
 // fixed rule set over the file set and the project's build files
 // (project_config) — never a guess across the whole workspace. A spec that
@@ -59,6 +60,10 @@ ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files);
 ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files);
+/// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
+/// plugin's.
+ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
+                              const ProjectConfig& config);
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config);
 } // namespace detail

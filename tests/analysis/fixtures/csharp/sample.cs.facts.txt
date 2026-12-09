@@ -1,0 +1,31 @@
+language csharp
+def module Example.Shapes @4:1-39:2 name@4:11-4:25 sig="namespace Example.Shapes"
+  def interface Example.Shapes.IShape @6:5-9:6 name@6:22-6:28 vis=public sig="public interface IShape"
+    def method Example.Shapes.IShape.Area @8:9-8:23 name@8:16-8:20 sig="double Area();"
+  def class Example.Shapes.Circle @11:5-28:6 name@11:18-11:24 vis=public sig="public class Circle : Base, IShape"
+    def field Example.Shapes.Circle._radius @13:9-13:41 name@13:33-13:40 vis=private mods=readonly sig="private readonly double _radius;"
+    def method Example.Shapes.Circle.Circle @15:9-18:10 name@15:16-15:22 vis=public sig="public Circle(double radius)"
+    def method Example.Shapes.Circle.Area @20:9-20:61 name@20:23-20:27 vis=public sig="public double Area()"
+    def method Example.Shapes.Circle.Many @22:9-27:10 name@22:36-22:40 vis=public mods=static sig="public static List<IShape> Many()"
+  def class Example.Shapes.CircleTests @30:5-38:6 name@30:18-30:29 vis=public sig="public class CircleTests"
+    def method Example.Shapes.CircleTests.AreaIsPositive @32:9-37:10 name@33:21-33:35 vis=public sig="[Fact] public void AreaIsPositive()"
+ref inherit Base @11:27-11:31 in=Example.Shapes.Circle
+ref inherit IShape @11:33-11:39 in=Example.Shapes.Circle
+ref write _radius @17:13-17:20 in=Example.Shapes.Circle.Circle
+ref type List @22:23-22:27 in=Example.Shapes.Circle.Many
+ref type IShape @22:28-22:34 in=Example.Shapes.Circle.Many
+ref type List @24:13-24:17 in=Example.Shapes.Circle.Many
+ref type IShape @24:18-24:24 in=Example.Shapes.Circle.Many
+ref type List @24:39-24:43 in=Example.Shapes.Circle.Many
+ref type IShape @24:44-24:50 in=Example.Shapes.Circle.Many
+ref call Add @25:20-25:23 in=Example.Shapes.Circle.Many recv=output
+ref instantiate Circle @25:28-25:34 in=Example.Shapes.Circle.Many
+ref decorate Fact @32:10-32:14 in=Example.Shapes.CircleTests.AreaIsPositive
+ref instantiate Circle @35:25-35:31 in=Example.Shapes.CircleTests.AreaIsPositive
+ref call True @36:20-36:24 in=Example.Shapes.CircleTests.AreaIsPositive recv=Assert
+ref call Area @36:27-36:31 in=Example.Shapes.CircleTests.AreaIsPositive recv=c
+bind output: List in=Example.Shapes.Circle.Many
+bind c: Circle in=Example.Shapes.CircleTests.AreaIsPositive
+import "System" @1:1-1:14
+import "System.Collections.Generic" @2:1-2:34
+test test "AreaIsPositive" @32:9-37:10 def=Example.Shapes.CircleTests.AreaIsPositive

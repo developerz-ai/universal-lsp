@@ -1,0 +1,19 @@
+; Scopes and local bindings for PHP. Only functions open a scope: blocks do not.
+
+[
+  (program)
+  (declaration_list)
+  (function_definition)
+  (method_declaration)
+  (anonymous_function)
+  (arrow_function)
+] @local.scope
+
+(simple_parameter name: (variable_name) @local.definition)
+(variadic_parameter name: (variable_name) @local.definition)
+(catch_clause name: (variable_name) @local.definition)
+(assignment_expression left: (variable_name) @local.definition)
+(foreach_statement (pair (variable_name) @local.definition))
+(foreach_statement (variable_name) (variable_name) @local.definition)
+
+(variable_name) @local.reference

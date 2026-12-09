@@ -1,0 +1,60 @@
+## outline
+L3 namespace App\Http\Controllers
+L9 class UserRepo
+L11 function find
+L17 class UserController
+L19 $repo
+L21 function __construct
+L26 function show
+L34 function audit
+
+## facts
+language php
+def module App\Http\Controllers @3:1-3:32 name@3:11-3:31 sig="namespace App\\Http\\Controllers;"
+def class UserRepo @9:1-15:2 name@9:7-9:15 sig="class UserRepo"
+  def method UserRepo::find @11:5-14:6 name@11:21-11:25 vis=public sig="public function find(int $id): User"
+def class UserController @17:1-40:2 name@17:7-17:21 sig="class UserController"
+  def field UserController::repo @19:5-19:28 name@19:23-19:27 vis=private sig="private UserRepo $repo;"
+  def method UserController::__construct @21:5-24:6 name@21:21-21:32 vis=public sig="public function __construct(UserRepo $repo)"
+  def method UserController::show @26:5-32:6 name@27:21-27:25 vis=public sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
+  def method UserController::audit @34:5-39:6 name@34:21-34:26 vis=public sig="public function audit(User $user): void"
+ref import User @5:16-5:20
+ref import Logger @6:32-6:38
+ref import Route @7:41-7:46
+ref type User @11:36-11:40 in=UserRepo::find
+ref instantiate User @13:20-13:24 in=UserRepo::find
+ref type UserRepo @19:13-19:21 in=UserController::repo
+ref type UserRepo @21:33-21:41 in=UserController::__construct
+ref write repo @23:16-23:20 in=UserController::__construct recv=$this
+ref decorate Route @26:7-26:12 in=UserController::show
+ref type User @27:36-27:40 in=UserController::show
+ref write $fresh @29:9-29:15 in=UserController::show
+ref instantiate UserRepo @29:22-29:30 in=UserController::show
+ref call find @30:17-30:21 in=UserController::show recv=$fresh
+ref call find @31:29-31:33 in=UserController::show recv=repo
+ref type User @34:27-34:31 in=UserController::audit
+ref write $count @36:9-36:15 in=UserController::audit
+ref write $count @37:9-37:15 in=UserController::audit
+ref call show @38:16-38:20 in=UserController::audit recv=$this
+ref call get @42:8-42:11 recv=Route
+ref call post @43:8-43:12 recv=Route
+bind $repo: UserRepo in=UserController
+bind $repo: UserRepo in=UserController::__construct
+bind repo: UserRepo in=UserController
+bind $fresh: UserRepo in=UserController::show
+bind $fresh: UserRepo in=UserController::show
+bind $user: User in=UserController::audit
+import "App\\Models\\User" @5:1-5:21 names=User
+import "Psr\\Log\\LoggerInterface" @6:1-6:39 names=Logger
+import "Symfony\\Component\\Routing\\Attribute\\Route" @7:1-7:47 names=Route
+literal route "/users/{id}" @26:13-26:26
+literal route "/users/{id}" @42:12-42:25
+literal route "/users" @43:13-43:21
+
+## edges
+UserController.php:UserController::__construct -references[resolved]-> UserController.php:UserRepo
+UserController.php:UserController::__construct -writes[resolved]-> UserController.php:UserController::repo
+UserController.php:UserController::audit -calls[resolved]-> UserController.php:UserController::show
+UserController.php:UserController::repo -references[resolved]-> UserController.php:UserRepo
+UserController.php:UserController::show -calls[heuristic]-> UserController.php:UserRepo::find
+UserController.php:UserController::show -instantiates[resolved]-> UserController.php:UserRepo

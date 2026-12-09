@@ -5,7 +5,6 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
-#include "engine/cache/marker.hpp"
 #include "engine/cache/merkle.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/core/arena.hpp"
@@ -386,6 +385,34 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     EXPECT_EQ(back->facts().refs.receiver_via, refs.receiver_via);
 }
 
+TEST(EngineFactsCodec, PythonKeywordMetadataSurvivesCheckpointEncoding) {
+    constexpr std::string_view text = "def f(pos, /, named):\n"
+                                      "    pass\n"
+                                      "f(1, named=2)\n";
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* python = registry.find("python");
+    ASSERT_NE(python, nullptr);
+    const core::ArenaScope scope;
+    auto facts = analysis::extract::extract_file_facts(
+        *python, text,
+        {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    ASSERT_TRUE(facts.has_value());
+    const auto defs = facts.value().defs.size();
+    const indexer::Extracted ex(analysis::extract::facts_key(*python, text),
+                                std::move(facts).value(), std::vector<indexer::DefDigest>(defs));
+    ASSERT_EQ(ex.facts().defs.keyword_parameters.size(), 1U);
+    ASSERT_EQ(ex.facts().refs.keyword_labels.size(), 1U);
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, ex);
+    const std::string bytes = writer.take();
+    cache::ByteReader reader(bytes, "EXTRACTED");
+    const auto restored = cache::decode_extracted(reader);
+    EXPECT_TRUE(reader.done());
+    EXPECT_EQ(restored->facts().defs.keyword_parameters, ex.facts().defs.keyword_parameters);
+    EXPECT_EQ(restored->facts().refs.keyword_labels, ex.facts().refs.keyword_labels);
+    EXPECT_EQ(restored->facts().refs.keyword_calls, ex.facts().refs.keyword_calls);
+}
+
 core::Hash128 h(std::uint64_t v) {
     return {v, v};
 }
@@ -413,27 +440,6 @@ TEST(EngineMerkle, EqualTreesShareARootAndDiffWalksOnlyWhatDiffers) {
     const auto restored = cache::MerkleTree::from_entries({b.entries().begin(), b.entries().end()});
     EXPECT_EQ(restored.root(), b.root());
     EXPECT_THROW(cache::MerkleTree::build({{"a", h(1)}, {"a", h(2)}}), core::InvariantError);
-}
-
-TEST(EngineMarker, RoundTripsAndIgnoresItself) {
-    const TempDir dir;
-    EXPECT_FALSE(cache::usable(cache::read_marker(dir.path())));
-    EXPECT_NE(cache::read_marker(dir.path()).problem.find("ulsp init"), std::string::npos);
-    const cache::Marker m{cache::marker_format, "1.2.3", "/c", 9, true};
-    cache::write_marker(dir.path(), m);
-    const auto read = cache::read_marker(dir.path());
-    ASSERT_TRUE(read.marker.has_value());
-    EXPECT_EQ(read.marker, std::optional<cache::Marker>(m));
-    EXPECT_TRUE(cache::usable(read));
-    EXPECT_EQ(read_all(dir.path() / ".ulsp" / ".gitignore"), "*\n");
-    write_all(cache::marker_path(dir.path()), "{\"format\":1,\"engine_version\":\"1\","
-                                              "\"cache_dir\":\"/c\",\"epoch\":1,\"complete\":false,"
-                                              "\"future_field\":[1]}");
-    const auto incomplete = cache::read_marker(dir.path());
-    ASSERT_TRUE(incomplete.marker.has_value()); // unknown fields are ignored
-    EXPECT_FALSE(cache::usable(incomplete));
-    write_all(cache::marker_path(dir.path()), "{not json");
-    EXPECT_FALSE(cache::read_marker(dir.path()).marker.has_value());
 }
 
 } // namespace

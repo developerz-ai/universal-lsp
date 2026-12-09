@@ -49,6 +49,11 @@ render::Frame rename(const ToolEnv& env, const RenameParams& p) {
         throw BadArgument("rename", "new_name \"" + p.new_name + "\" is not a new identifier",
                           "pass a valid identifier different from \"" + old_name + "\"");
     }
+    if (indexer::is_python_parameter(snap, *row)) {
+        f.status = "refused";
+        f.summary = "Python parameter rename is unavailable: the index can miss reads in the body";
+        return f;
+    }
     const auto node = snap.row_node(*row);
     const auto file = snap.row_file(*row);
     const auto& facts = snap.files()[file]->extracted->facts();

@@ -13,6 +13,7 @@
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/interactive_tree.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/locals.hpp"
 #include "engine/lsp/document_store.hpp"
 #include "lsp/wire.hpp"
 
@@ -67,6 +68,9 @@ public:
     /// Throws `Cancelled` when `stop` fires first (the next caller retries).
     const analysis::extract::FileFacts& facts(const std::stop_token& stop) const;
 
+    /// Scope bindings collected on demand from this immutable buffer.
+    const analysis::parse::LocalsIndex* locals(const std::stop_token& stop) const;
+
     const Locator& locator() const noexcept { return locator_; }
 
 private:
@@ -80,6 +84,8 @@ private:
     Locator locator_;
     mutable std::once_flag facts_once_;
     mutable analysis::extract::FileFacts facts_;
+    mutable std::once_flag locals_once_;
+    mutable std::optional<analysis::parse::LocalsIndex> locals_;
 };
 
 using ViewPtr = std::shared_ptr<const DocView>;

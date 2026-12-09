@@ -33,6 +33,7 @@ Sections:
 | FILES              | path, stat, content hash, verified time                                                   | reconcile (no-op `sync`)    |
 | FACTS              | the facts segments this checkpoint names, with their keys                                 | answers                     |
 | RECORDS            | path → facts key, graph node ids                                                          | answers                     |
+| KEYWORD_TARGETS    | resolved Python keyword-label reference rows and their parameter node ids                 | navigation                  |
 | VIEW (30 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems        | going live (integrating)    |
@@ -107,7 +108,7 @@ No WAL: the source tree is the log.
    SEARCH, and read each facts entry's header only — key, `FactsSummary` (language,
    definition count, unparsed / syntax-error flags) and failure. The facts themselves
    stay encoded in the mapped segment until a consumer calls `Extracted::facts()`
-   (`ulix_format` 11; `engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
+   (`engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
    `ulsp search` on developerz.ai went from 0.54 s CPU / 600 MB to 0.20 s / 445 MB, and
    a daemon's answers-only heap from 272 MB to 60 MB. A checkpoint copies an undecoded
    entry's bytes as they are. Nothing is

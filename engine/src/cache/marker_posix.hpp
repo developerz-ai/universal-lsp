@@ -1,0 +1,46 @@
+#ifndef ULSP_ENGINE_CACHE_MARKER_POSIX_HPP
+#define ULSP_ENGINE_CACHE_MARKER_POSIX_HPP
+
+#include "engine/core/handles.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+
+#include <filesystem>
+#include <string>
+#include <string_view>
+
+namespace ulsp::cache::detail {
+
+struct MarkerHooks;
+
+namespace marker_posix {
+
+inline constexpr int dir_flags = O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC;
+#if defined(O_PATH)
+inline constexpr int search_flags = O_PATH | dir_flags;
+#elif defined(O_SEARCH)
+inline constexpr int search_flags = O_SEARCH | dir_flags;
+#else
+inline constexpr int search_flags = O_RDONLY | dir_flags;
+#endif
+
+[[noreturn]] void fail(std::string_view action, const std::filesystem::path& path);
+struct stat directory_info(int directory, const std::filesystem::path& path);
+int chmod_directory(int directory, mode_t mode);
+bool protects_staging_names(int directory, const struct stat& info);
+core::UniqueFd pin_private_staging(int directory, const std::string& folder,
+                                   const std::filesystem::path& path);
+
+#if defined(__linux__)
+bool uses_vfs_directory_group(long filesystem_type);
+std::string descriptor_path(int directory);
+core::UniqueFd prepare_marker_directory(int checkout, const std::filesystem::path& root,
+                                        const std::filesystem::path& index_cache,
+                                        const MarkerHooks& hooks);
+#endif
+
+} // namespace marker_posix
+} // namespace ulsp::cache::detail
+
+#endif

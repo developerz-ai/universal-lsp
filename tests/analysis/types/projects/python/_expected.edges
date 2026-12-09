@@ -16,3 +16,5 @@ shop/repo.py:Repo.find -references[resolved]-> shop/store.py:Store
 shop/repo.py:make_repo -calls[resolved]-> shop/repo.py:Repo
 shop/repo.py:make_repo -calls[resolved]-> shop/store.py:Store
 shop/repo.py:make_repo -references[resolved]-> shop/repo.py:Repo
+shop/store.py:Cache.get -reads[resolved]-> shop/store.py:Cache.get.key
+shop/store.py:Store.get -reads[resolved]-> shop/store.py:Store.get.key

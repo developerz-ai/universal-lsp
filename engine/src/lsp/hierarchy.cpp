@@ -118,8 +118,9 @@ uses_in(Service& service, Places& places, const Node& n, std::uint32_t source,
         const FileFacts& live = open->facts(stop);
         const std::uint32_t scope =
             ref.row == indexer::kNoIndex ? kNone : live_def(snap, ref.row, live);
-        for (std::size_t i = 0; i < live.refs.size(); ++i) {
-            if (live.refs.enclosing[i] == scope && live.str(live.refs.name[i]) == name) {
+        for (std::uint32_t i = 0; i < live.refs.size(); ++i) {
+            if (live.refs.keyword_owner(i) == nullptr && live.refs.enclosing[i] == scope &&
+                live.str(live.refs.name[i]) == name) {
                 spans.push_back(identifier_in(open->text(), live.refs.range[i].bytes, name));
             }
         }

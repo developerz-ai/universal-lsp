@@ -19,7 +19,9 @@ namespace ulsp::test {
 
 class TempDir {
 public:
-    TempDir() {
+    TempDir() : TempDir(std::filesystem::temp_directory_path()) {}
+
+    explicit TempDir(const std::filesystem::path& parent) {
         const auto* info = testing::UnitTest::GetInstance()->current_test_info();
         // Random suffix: the dev and asan suites may run the same test at once.
         // `create_directory` claims the name — it reports false for one that
@@ -29,8 +31,7 @@ public:
         std::replace(name.begin(), name.end(), '/', '_');
         std::random_device random;
         for (int attempt = 0; attempt < 100; ++attempt) {
-            auto candidate = std::filesystem::temp_directory_path() /
-                             ("ulsp_test_" + name + "_" + std::to_string(random()));
+            auto candidate = parent / ("ulsp_test_" + name + "_" + std::to_string(random()));
             if (std::filesystem::create_directory(candidate)) {
                 path_ = std::move(candidate);
                 return;

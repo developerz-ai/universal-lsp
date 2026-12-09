@@ -59,9 +59,9 @@ public:
 
     /// The locals query when tags or facts use `#is? local`; nullptr otherwise,
     /// so a language pays for scope analysis only when a predicate reads it.
-    const CompiledQuery* locals() const {
-        return compiled_->locals_used ? opt(compiled_->locals) : nullptr;
-    }
+    const CompiledQuery* locals() const { return compiled_->locals_used ? scope_query() : nullptr; }
+
+    const CompiledQuery* scope_query() const { return opt(compiled_->locals); }
 
     const CompiledQuery* injections() const { return opt(compiled_->injections); }
 

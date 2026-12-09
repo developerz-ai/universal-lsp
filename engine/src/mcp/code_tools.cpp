@@ -102,7 +102,13 @@ void mark_cut_short(render::Frame& frame) {
     frame.status = "partial";
     frame.retry_after_s = 1;
     frame.summary += " (indexing the files this call needs is still running)";
-    frame.next.insert(frame.next.begin(), "settle {}");
+    std::vector<std::string> next;
+    next.reserve(frame.next.size() + 1);
+    next.emplace_back("settle {}");
+    for (const std::string& step : frame.next) {
+        next.push_back(step);
+    }
+    frame.next = std::move(next);
 }
 
 ToolSpec status_tool(const ToolContext& ctx) {

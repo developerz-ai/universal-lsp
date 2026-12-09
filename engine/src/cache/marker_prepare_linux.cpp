@@ -3,13 +3,19 @@
 
 #include <linux/fs.h>
 #include <linux/limits.h>
+#include <linux/magic.h>
+#include <sys/statfs.h>
 #include <sys/syscall.h>
+#include <sys/sysmacros.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
 #include <array>
 #include <cerrno>
 #include <fstream>
+#include <optional>
+#include <ranges>
+#include <sstream>
 
 namespace ulsp::cache::detail::marker_posix {
 namespace {
@@ -93,6 +99,88 @@ core::UniqueFd publish_marker_directory(int checkout, int staging, const struct 
     return directory;
 }
 
+std::optional<bool> writer_group_option(std::string_view option) {
+    if (option == "nogrpid" || option == "sysvgroups") {
+        return true;
+    }
+    if (option == "grpid" || option == "bsdgroups") {
+        return false;
+    }
+    return std::nullopt;
+}
+
+bool uses_writer_group(int checkout, const struct stat& root_info) {
+    if ((root_info.st_mode & S_ISGID) != 0) {
+        return false;
+    }
+
+    struct statfs filesystem {};
+
+    if (::fstatfs(checkout, &filesystem) != 0) {
+        return false;
+    }
+    // These filesystems use inode_init_owner without a grpid option.
+    if (filesystem.f_type == TMPFS_MAGIC || filesystem.f_type == RAMFS_MAGIC) {
+        return true;
+    }
+    if (filesystem.f_type != EXT4_SUPER_MAGIC && filesystem.f_type != XFS_SUPER_MAGIC) {
+        return false;
+    }
+
+    struct statx info {};
+
+    if (::statx(checkout, "", AT_EMPTY_PATH, STATX_MNT_ID, &info) != 0 ||
+        (info.stx_mask & STATX_MNT_ID) == 0) {
+        return false;
+    }
+    const auto prefix = std::to_string(info.stx_mnt_id) + " ";
+    std::ifstream mounts("/proc/self/mountinfo");
+    for (std::string line; std::getline(mounts, line);) {
+        if (!line.starts_with(prefix)) {
+            continue;
+        }
+        const auto separator = line.find(" - ");
+        if (separator == std::string::npos) {
+            return false;
+        }
+        std::istringstream fields(line.substr(separator + 3));
+        std::string filesystem_name;
+        std::string source;
+        std::string options;
+        const auto expected = filesystem.f_type == EXT4_SUPER_MAGIC ? "ext4" : "xfs";
+        if (!(fields >> filesystem_name >> source >> options) || filesystem_name != expected) {
+            return false;
+        }
+        for (const auto token : options | std::views::split(',')) {
+            if (const auto policy =
+                    writer_group_option(std::string_view(token.begin(), token.end()));
+                policy) {
+                return *policy;
+            }
+        }
+        if (filesystem_name == "xfs") {
+            return true; // XFS reports grpid whenever it is enabled.
+        }
+        // ext4 can omit options matching a superblock default. Its per-device
+        // options file reports the active policy, including those defaults.
+        const auto device =
+            std::to_string(major(root_info.st_dev)) + ":" + std::to_string(minor(root_info.st_dev));
+        std::error_code error;
+        const auto name = fs::read_symlink(fs::path("/sys/dev/block") / device, error).filename();
+        if (error || name.empty() || name == "." || name == "..") {
+            return false;
+        }
+        std::ifstream ext4(fs::path("/proc/fs/ext4") / name / "options");
+        for (std::string option; std::getline(ext4, option);) {
+            if (const auto policy = writer_group_option(option); policy) {
+                return *policy;
+            }
+        }
+        return false;
+    }
+    return false;
+}
+
 bool known_checkout_group(gid_t group) {
     // Stat can report the same overflow ID for different groups outside a
     // user namespace's mapping. Their numeric equality proves nothing.
@@ -105,9 +193,10 @@ bool known_checkout_group(gid_t group) {
     return group != overflow;
 }
 
-bool match_checkout_group(int staging, const struct stat& root_info, const fs::path& path) {
+bool match_checkout_group(int staging, const struct stat& root_info, bool writer_group,
+                          const fs::path& path) {
     const auto info = directory_info(staging, path);
-    const bool different_group = info.st_gid != root_info.st_gid;
+    const bool different_group = !writer_group && info.st_gid != root_info.st_gid;
     // With grpid, mkdir inherits its parent's group even without setgid.
     // Provide the kernel the same inputs as mkdir in the checkout.
     if (different_group && ::fchown(staging, static_cast<uid_t>(-1), root_info.st_gid) != 0) {
@@ -123,7 +212,8 @@ bool match_checkout_group(int staging, const struct stat& root_info, const fs::p
     }
     // A chmod can silently clear setgid for a group to which we do not belong.
     const auto verified = directory_info(staging, path);
-    return verified.st_gid == root_info.st_gid && (verified.st_mode & S_ISGID) == group_mode;
+    return (writer_group || verified.st_gid == root_info.st_gid) &&
+           (verified.st_mode & S_ISGID) == group_mode;
 }
 
 void copy_checkout_acl(int checkout, int staging, const fs::path& path) {
@@ -156,7 +246,8 @@ void copy_checkout_acl(int checkout, int staging, const fs::path& path) {
 core::UniqueFd prepare_marker_directory(int checkout, const fs::path& root,
                                         const fs::path& index_cache, const MarkerHooks& hooks) {
     const auto checkout_info = directory_info(checkout, root);
-    const auto try_prepare = [&](int parent, const fs::path& path) -> core::UniqueFd {
+    const auto try_prepare = [&](int parent, const fs::path& path,
+                                 bool writer_group) -> core::UniqueFd {
         const bool off_checkout = parent != checkout;
         if (parent < 0) {
             return {};
@@ -176,7 +267,7 @@ core::UniqueFd prepare_marker_directory(int checkout, const fs::path& root,
             if (!writable.valid()) {
                 fail("cannot open prepared marker parent", stage_path);
             }
-            if (!match_checkout_group(writable.get(), checkout_info, stage_path)) {
+            if (!match_checkout_group(writable.get(), checkout_info, writer_group, stage_path)) {
                 return {};
             }
             if (off_checkout) {
@@ -185,27 +276,30 @@ core::UniqueFd prepare_marker_directory(int checkout, const fs::path& root,
         }
         return publish_marker_directory(checkout, staging.get(), checkout_info, root, hooks);
     };
-    if (auto directory = try_prepare(checkout, root); directory.valid()) {
+    if (auto directory = try_prepare(checkout, root, false); directory.valid()) {
         return directory;
     }
-    if (!known_checkout_group(checkout_info.st_gid)) {
+    const bool writer_group = uses_writer_group(checkout, checkout_info);
+    if (!writer_group && !known_checkout_group(checkout_info.st_gid)) {
         marker_io_error("cannot verify the checkout group for marker preparation at", root,
                         std::make_error_code(std::errc::permission_denied));
     }
     if (!index_cache.empty()) {
         const core::UniqueFd cache(::open(index_cache.c_str(), search_flags));
-        if (auto directory = try_prepare(cache.get(), index_cache); directory.valid()) {
+        if (auto directory = try_prepare(cache.get(), index_cache, writer_group);
+            directory.valid()) {
             return directory;
         }
     }
     const core::UniqueFd parent(::openat(checkout, "..", search_flags));
-    if (auto directory = try_prepare(parent.get(), root.parent_path()); directory.valid()) {
+    if (auto directory = try_prepare(parent.get(), root.parent_path(), writer_group);
+        directory.valid()) {
         return directory;
     }
     std::error_code error;
     const auto temp = fs::temp_directory_path(error);
     const core::UniqueFd scratch(error ? -1 : ::open(temp.c_str(), search_flags));
-    if (auto directory = try_prepare(scratch.get(), temp); directory.valid()) {
+    if (auto directory = try_prepare(scratch.get(), temp, writer_group); directory.valid()) {
         return directory;
     }
     marker_io_error("cannot safely prepare a marker directory on the checkout filesystem at", root,

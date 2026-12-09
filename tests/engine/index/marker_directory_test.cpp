@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cerrno>
+#include <cstdlib>
 #include <iterator>
 #include <vector>
 
@@ -159,26 +160,36 @@ TEST(EngineMarker, FirstPublicationCanUseThePrivateIndexCache) {
     fs::permissions(parent.path(), fs::perms::all);
     const auto checkout = parent.path() / "checkout";
     const auto index_cache = parent.path() / "cache";
+    const auto scratch = parent.path() / "scratch";
     fs::create_directory(checkout);
     fs::create_directory(index_cache);
+    fs::create_directory(scratch);
     fs::permissions(checkout, fs::perms::all);
     fs::permissions(index_cache, fs::perms::owner_all);
+    fs::permissions(scratch, fs::perms::all);
 
-    bool prepared = false;
-    const cache::detail::MarkerHooks hooks{
-        .next_temp_name = {},
-        .staged = {},
-        .preparing_directory = [&] { prepared = !fs::is_empty(index_cache); },
-    };
-    ASSERT_NO_THROW(
-        cache::detail::write_marker_files(checkout, "{}\n", hooks, index_cache.native()));
-    EXPECT_TRUE(prepared);
+    const cache::Marker marker{cache::marker_format, "1.2.3", index_cache.string(), 1, true};
+    EXPECT_EXIT(
+        {
+            if (::setenv("TMPDIR", scratch.c_str(), 1) != 0) {
+                ::_exit(24);
+            }
+            try {
+                cache::write_marker(checkout, {});
+                ::_exit(25);
+            } catch (const core::IoError&) {
+            }
+            cache::write_marker(checkout, marker);
+            ::_exit(0);
+        },
+        ::testing::ExitedWithCode(0), "");
+    EXPECT_EQ(cache::read_marker(checkout).marker, marker);
     EXPECT_TRUE(fs::is_empty(index_cache));
+    EXPECT_TRUE(fs::is_empty(scratch));
     EXPECT_EQ(std::distance(fs::directory_iterator(checkout), fs::directory_iterator{}), 1);
-    EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout)));
 }
 
-TEST(EngineMarker, OffCheckoutPreparationUsesTheCheckoutGroupWithoutSetgid) {
+TEST(EngineMarker, OffCheckoutPreparationInheritsADistinctSetgidCheckoutGroup) {
     const int count = ::getgroups(0, nullptr);
     ASSERT_GE(count, 0);
     std::vector<gid_t> groups(static_cast<std::size_t>(count));
@@ -193,7 +204,7 @@ TEST(EngineMarker, OffCheckoutPreparationUsesTheCheckoutGroupWithoutSetgid) {
     const auto checkout = parent.path() / "checkout";
     fs::create_directory(checkout);
     ASSERT_EQ(::chown(checkout.c_str(), static_cast<uid_t>(-1), *group), 0);
-    fs::permissions(checkout, fs::perms::all);
+    fs::permissions(checkout, fs::perms::all | fs::perms::set_gid);
     ASSERT_EQ(::mkdir((checkout / "native").c_str(), 0777), 0);
 
     const cache::detail::MarkerHooks hooks{
@@ -234,15 +245,26 @@ TEST(EngineMarker, FirstPublicationWithReadableCheckoutDoesNotRequireProcfs) {
     fs::create_directory(checkout);
     fs::permissions(checkout, fs::perms::all);
 
+    bool capability_denied = false;
+    const auto published_or_denied = [&](int status) {
+        capability_denied = ::testing::ExitedWithCode(77)(status);
+        return capability_denied || ::testing::ExitedWithCode(0)(status);
+    };
     EXPECT_EXIT(
         {
-            if (::chroot(sandbox.path().c_str()) != 0 || ::chdir("/") != 0) {
+            if (::chroot(sandbox.path().c_str()) != 0) {
+                ::_exit(errno == EPERM ? 77 : 24);
+            }
+            if (::chdir("/") != 0) {
                 ::_exit(24);
             }
             cache::write_marker("/checkout", {});
             ::_exit(0);
         },
-        ::testing::ExitedWithCode(0), "");
+        published_or_denied, "");
+    if (capability_denied) {
+        GTEST_SKIP() << "the process lacks chroot capability";
+    }
     EXPECT_TRUE(cache::read_marker(checkout).marker.has_value());
 }
 

@@ -182,6 +182,8 @@ private:
                                                    bool static_only = false);
     std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
                                        extract::RefContext context, bool static_only);
+    void remove_shadowed_java_imports(std::span<const SymRef> named,
+                                      std::vector<SymRef>& on_demand);
     bool same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go

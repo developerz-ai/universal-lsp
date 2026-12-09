@@ -20,7 +20,10 @@ const file = (records: unknown[]) => ({
   symbols: 8,
   records,
 });
-const exists = (p: string) => p === 'tests/engine/mcp/mcp_tools_test.cpp' || p === 'README.md';
+const exists = (p: string) =>
+  ['tests/engine/mcp/mcp_tools_test.cpp', 'README.md', 'tests/corpus/scip/baseline.json'].includes(
+    p,
+  );
 
 describe('differential triage records', () => {
   it('accepts a complete record', () => {
@@ -43,6 +46,10 @@ describe('differential triage records', () => {
     expect(checkTriage(file([{ ...ours, fix: 'tests/nope_test.cpp' }]), exists)).toHaveLength(1);
     // An existing file that is no test proves nothing was pinned.
     expect(checkTriage(file([{ ...ours, fix: 'README.md' }]), exists)).toHaveLength(1);
+    // Under tests/ is not enough: a baseline or fixture is data, not a test.
+    expect(
+      checkTriage(file([{ ...ours, fix: 'tests/corpus/scip/baseline.json' }]), exists),
+    ).toHaveLength(1);
     expect(
       checkTriage(file([{ ...ours, fix: 'tests/engine/mcp/mcp_tools_test.cpp' }]), exists),
     ).toEqual([]);

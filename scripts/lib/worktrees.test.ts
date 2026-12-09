@@ -154,6 +154,9 @@ describe('judge', () => {
       'developerz-ai/universal-lsp',
     );
     expect(githubRepoOf('https://gitlab.com/a/b.git')).toBeNull();
+    expect(githubRepoOf('https://notgithub.com/developerz-ai/universal-lsp.git')).toBeNull();
+    expect(githubRepoOf('git@evil.notgithub.com:a/b.git')).toBeNull();
+    expect(githubRepoOf('ssh://git@github.com/a/b.git')).toBe('a/b');
   });
 
   it('names a detached worktree by its commit', () => {

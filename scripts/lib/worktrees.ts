@@ -27,6 +27,17 @@ import { run } from './cmd.ts';
 /** The only ref merge proof may come from: a local branch or tag named `origin/main` is not it. */
 export const MAIN_REF = 'refs/remotes/origin/main';
 
+/**
+ * The commit `refs/remotes/origin/main` names, read as that exact ref
+ * (`show-ref --verify`); null when it does not exist. A rev-parse of the same
+ * name falls back to look-alike refs such as a tag spelled
+ * `refs/tags/refs/remotes/origin/main`.
+ */
+export async function mainCommit(repoRoot: string): Promise<string | null> {
+  const res = await run(['git', 'show-ref', '--verify', '--hash', MAIN_REF], repoRoot);
+  return res.code === 0 ? res.stdout.trim() || null : null;
+}
+
 /** Where `--fix` moves a worktree, relative to the main checkout. Ignored by git. */
 export const QUARANTINE = '.claude/worktrees-quarantine';
 
@@ -149,7 +160,11 @@ export function mergedPrsArgv(repo: string): string[] {
 
 /** `owner/name` of a GitHub remote URL (https or ssh); null for anything else. */
 export function githubRepoOf(url: string): string | null {
-  const m = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url.trim());
+  // The host exactly: `notgithub.com/...` is someone else's server.
+  const m =
+    /^(?:https:\/\/(?:[^@/]+@)?github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:)([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(
+      url.trim(),
+    );
   return m ? `${m[1]}/${m[2]}` : null;
 }
 
@@ -170,6 +185,8 @@ export async function inspectWorktrees(
   const prefix = `${main}/.claude/worktrees/`;
   const here = realpathSync(repoRoot);
 
+  // The exact remote-tracking ref, never a look-alike (mainCommit).
+  const mainTip = await mainCommit(repoRoot);
   const judged: Judged[] = [];
   for (const worktree of all.filter((wt) => wt.path.startsWith(prefix))) {
     const track = worktree.branch
@@ -178,7 +195,9 @@ export async function inspectWorktrees(
       : '';
     const facts: WorktreeFacts = {
       current: worktree.path === here,
-      merged: (await git('merge-base', '--is-ancestor', worktree.head, MAIN_REF)).code === 0,
+      merged:
+        mainTip !== null &&
+        (await git('merge-base', '--is-ancestor', worktree.head, mainTip)).code === 0,
       upstreamGone: track.includes('gone'),
       mergedPr: mergedPrOf(worktree.branch, worktree.head, mergedPrs),
       unclean: null,

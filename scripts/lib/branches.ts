@@ -13,7 +13,7 @@
  * with the command to run, never deleted.
  */
 import { run } from './cmd.ts';
-import { MAIN_REF, type MergedPr, mergedPrOf } from './worktrees.ts';
+import { MAIN_REF, type MergedPr, mainCommit, mergedPrOf } from './worktrees.ts';
 
 export interface Branch {
   name: string;
@@ -63,38 +63,41 @@ export async function inspectBranches(
   const refs = await git(
     'for-each-ref',
     'refs/heads',
-    '--format=%(refname:short)%00%(objectname)%00%(upstream:track)%00%(worktreepath)',
+    '--format=%(refname:short)%00%(objectname)%00%(upstream:track)%00%(worktreepath)%00%(symref)',
   );
   if (refs.code !== 0) throw new BranchError(`git for-each-ref failed: ${refs.stderr.trim()}`);
   // No origin/main (a single-branch clone): no ancestry proof, not a failure.
   let problem: string | null = null;
-  let mergedNames = new Set<string>();
-  if ((await git('rev-parse', '--verify', '--quiet', MAIN_REF)).code !== 0) {
+  // Keyed by name AND commit: proof for one tip never vouches for another.
+  let mergedTips = new Set<string>();
+  const main = await mainCommit(repoRoot);
+  if (main === null) {
     problem = `${MAIN_REF} does not exist, so no branch is proven merged by ancestry — fix: git fetch origin main`;
   } else {
     // One call for every branch, not a merge-base process per branch.
     const merged = await git(
       'for-each-ref',
       '--merged',
-      MAIN_REF,
-      '--format=%(refname:short)',
+      main,
+      '--format=%(refname:short)%00%(objectname)',
       'refs/heads',
     );
     if (merged.code !== 0)
       throw new BranchError(`git for-each-ref --merged failed: ${merged.stderr.trim()}`);
-    mergedNames = new Set(merged.stdout.split('\n').filter(Boolean));
+    mergedTips = new Set(merged.stdout.split('\n').filter(Boolean));
   }
   const branches: JudgedBranch[] = [];
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
-    const [name = '', head = '', track = '', worktree = ''] = line.split('\0');
+    const [name = '', head = '', track = '', worktree = '', symref = ''] = line.split('\0');
     const branch = {
       name,
       head,
       upstreamGone: track.includes('gone'),
-      checkedOut: worktree !== '',
+      // A symbolic branch is an alias of another: never a cleanup candidate.
+      checkedOut: worktree !== '' || symref !== '',
     };
     const facts = {
-      merged: mergedNames.has(name),
+      merged: mergedTips.has(`${name}\0${head}`),
       mergedPr: mergedPrOf(name, head, mergedPrs),
     };
     branches.push({ branch, verdict: judgeBranch(branch, facts) });
@@ -104,27 +107,38 @@ export async function inspectBranches(
 
 export class BranchError extends Error {}
 
-/** Worktrees whose HEAD is `refs/heads/<name>`, from `git worktree list --porcelain`. */
-async function checkedOutIn(repoRoot: string, name: string): Promise<string[]> {
+/**
+ * Why `name` is in use, or null: checked out in a worktree, or the branch an
+ * in-progress rebase or bisect in any worktree will return to (those detach
+ * HEAD, so the worktree list alone does not show them).
+ */
+async function inUse(repoRoot: string, name: string): Promise<string | null> {
   const list = await run(['git', 'worktree', 'list', '--porcelain'], repoRoot);
   if (list.code !== 0) throw new BranchError(`git worktree list failed: ${list.stderr.trim()}`);
-  return list.stdout
-    .split('\n\n')
-    .filter((block) => block.split('\n').includes(`branch refs/heads/${name}`))
-    .map((block) => block.split('\n')[0]?.replace(/^worktree /, '') ?? '');
+  const ref = `refs/heads/${name}`;
+  for (const block of list.stdout.split('\n\n').filter(Boolean)) {
+    const path = block.split('\n')[0]?.replace(/^worktree /, '') ?? '';
+    if (block.split('\n').includes(`branch ${ref}`)) return `checked out in ${path}`;
+    const gitDir = await run(['git', '-C', path, 'rev-parse', '--absolute-git-dir'], repoRoot);
+    if (gitDir.code !== 0) continue;
+    const dir = gitDir.stdout.trim();
+    for (const [file, what] of [
+      ['rebase-merge/head-name', 'a rebase'],
+      ['rebase-apply/head-name', 'a rebase'],
+      ['BISECT_START', 'a bisect'],
+    ] as const) {
+      const f = Bun.file(`${dir}/${file}`);
+      if (!(await f.exists())) continue;
+      const held = (await f.text()).trim();
+      if (held === ref || held === name) return `${what} in ${path} is using it`;
+    }
+  }
+  return null;
 }
 
-/**
- * A branch deleted just as a worktree checked it out leaves that worktree on a
- * missing ref. Its tip was `approved`, so recreating the ref there restores
- * exactly what the worktree expects. True when it had to.
- */
-export async function restoreIfCheckedOut(
-  repoRoot: string,
-  name: string,
-  approved: string,
-): Promise<boolean> {
-  if ((await checkedOutIn(repoRoot, name)).length === 0) return false;
+/** Recreate `refs/heads/<name>` at `approved` if a worktree now uses it. True when it had to. */
+async function restoreIfInUse(repoRoot: string, name: string, approved: string): Promise<boolean> {
+  if ((await inUse(repoRoot, name)) === null) return false;
   // Create-only (old value all zeros): never overwrite a ref someone recreated.
   const res = await run(
     ['git', 'update-ref', `refs/heads/${name}`, approved, '0'.repeat(approved.length)],
@@ -135,28 +149,34 @@ export async function restoreIfCheckedOut(
 }
 
 /**
- * Delete `name` only while its tip is still `approved` and no worktree has it
- * checked out. `git branch -D` takes neither condition. `update-ref -d` with
- * the old value is atomic on the tip; checkout cannot be locked against, so it
- * is checked before and after, and a checkout that raced in gets the ref back
- * at the same commit (`restoreIfCheckedOut`).
+ * Delete `name` only while its tip is still `approved` and nothing uses it.
+ * `git branch -D` takes neither condition. `update-ref --no-deref -d` with the
+ * old value is atomic on the tip and never follows a symbolic ref to its
+ * target. Use cannot be locked against, so it is checked before and after, and
+ * a checkout that raced in gets the ref back at the same commit.
+ * `hooks.beforeDelete` exists for the test that drives that race.
  */
 export async function deleteBranchAt(
   repoRoot: string,
   name: string,
   approved: string,
+  hooks: { beforeDelete?: () => Promise<void> } = {},
 ): Promise<{ deleted: boolean; why: string }> {
   const ref = `refs/heads/${name}`;
-  const before = await checkedOutIn(repoRoot, name);
-  if (before.length > 0) return { deleted: false, why: `checked out in ${before.join(', ')}` };
-  const res = await run(['git', 'update-ref', '-d', ref, approved], repoRoot);
+  const symref = await run(['git', 'symbolic-ref', '--quiet', ref], repoRoot);
+  if (symref.code === 0)
+    return { deleted: false, why: `it is a symbolic ref to ${symref.stdout.trim()}` };
+  const busy = await inUse(repoRoot, name);
+  if (busy !== null) return { deleted: false, why: busy };
+  await hooks.beforeDelete?.();
+  const res = await run(['git', 'update-ref', '--no-deref', '-d', ref, approved], repoRoot);
   if (res.code !== 0)
     return {
       deleted: false,
       why: `its tip is no longer ${approved.slice(0, 10)}: ${res.stderr.trim()}`,
     };
-  if (await restoreIfCheckedOut(repoRoot, name, approved))
-    return { deleted: false, why: 'a worktree checked it out while it was deleted; restored' };
+  if (await restoreIfInUse(repoRoot, name, approved))
+    return { deleted: false, why: 'a worktree took it while it was being deleted; restored' };
   return { deleted: true, why: '' };
 }
 

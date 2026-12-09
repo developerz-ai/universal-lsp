@@ -3,13 +3,7 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import {
-  deleteBranchAt,
-  inspectBranches,
-  judgeBranch,
-  pruneBranches,
-  restoreIfCheckedOut,
-} from './branches.ts';
+import { deleteBranchAt, inspectBranches, judgeBranch, pruneBranches } from './branches.ts';
 import { run } from './cmd.ts';
 
 describe('deleteBranchAt', () => {
@@ -62,15 +56,65 @@ describe('deleteBranchAt', () => {
 
   // The race doctor cannot lock out: a worktree checks the branch out right as
   // the ref goes. The ref comes back at the same commit, so nothing is lost.
+  // The race doctor cannot lock out, driven through deleteBranchAt itself: a
+  // worktree checks the branch out after the first check, before the delete.
   it('restores a branch a worktree checked out while it was being deleted', async () => {
     const { root, git } = await repo();
     try {
-      await git('worktree', 'add', '--quiet', '-b', 'raced', `${root}/wt`);
+      await git('branch', 'raced');
       const tip = await git('rev-parse', 'raced');
-      await git('update-ref', '-d', 'refs/heads/raced', tip);
-      expect(await restoreIfCheckedOut(root, 'raced', tip)).toBe(true);
+      const res = await deleteBranchAt(root, 'raced', tip, {
+        beforeDelete: async () => {
+          await git('worktree', 'add', '--quiet', `${root}/wt`, 'raced');
+        },
+      });
+      expect(res).toMatchObject({ deleted: false });
+      expect(res.why).toContain('restored');
       expect(await git('rev-parse', 'raced')).toBe(tip);
-      expect(await restoreIfCheckedOut(root, 'nobody', tip)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A symbolic ref is never deleted through: `alias -> main` must leave main.
+  it('never deletes the target of a symbolic branch', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('symbolic-ref', 'refs/heads/alias', 'refs/heads/main');
+      const tip = await git('rev-parse', 'main');
+      const res = await deleteBranchAt(root, 'alias', tip);
+      expect(res.deleted).toBe(false);
+      expect(await git('rev-parse', '--verify', 'refs/heads/main')).toBe(tip);
+      const { branches } = await inspectBranches(root);
+      expect(branches.find((j) => j.branch.name === 'alias')?.verdict.stale).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A rebase stopped on a conflict detaches its worktree; the branch it is
+  // rewriting is still in use.
+  it('never deletes a branch an in-progress rebase is rewriting', async () => {
+    const { root, git } = await repo();
+    try {
+      await Bun.write(`${root}/f.txt`, 'base\n');
+      await git('add', 'f.txt');
+      await git('commit', '--quiet', '-m', 'f');
+      await git('checkout', '--quiet', '-b', 'topic');
+      await Bun.write(`${root}/f.txt`, 'topic\n');
+      await git('commit', '--quiet', '-am', 'topic');
+      const tip = await git('rev-parse', 'topic');
+      await git('checkout', '--quiet', 'main');
+      await Bun.write(`${root}/f.txt`, 'main\n');
+      await git('commit', '--quiet', '-am', 'main');
+      await git('checkout', '--quiet', 'topic');
+      await run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'rebase', 'main'],
+        root,
+      );
+      const res = await deleteBranchAt(root, 'topic', tip);
+      expect(res.deleted).toBe(false);
+      expect(res.why).toContain('rebase');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -137,6 +181,23 @@ describe('merge proof comes from the remote-tracking ref only', () => {
       await git('update-ref', 'refs/tags/origin/main', 'feat');
       await git('checkout', '--quiet', 'main');
       const { branches } = await inspectBranches(root);
+      expect(branches.find((j) => j.branch.name === 'feat')?.verdict.stale).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // With the real ref missing, git's lookup rules would find a tag spelled
+  // refs/tags/refs/remotes/origin/main: only the exact ref counts.
+  it('never resolves the proof ref through a look-alike tag', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('checkout', '--quiet', '-b', 'feat');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'unpushed');
+      await git('update-ref', 'refs/tags/refs/remotes/origin/main', 'feat');
+      await git('checkout', '--quiet', 'main');
+      const { branches, problem } = await inspectBranches(root);
+      expect(problem).toContain('does not exist');
       expect(branches.find((j) => j.branch.name === 'feat')?.verdict.stale).toBe(false);
     } finally {
       rmSync(root, { recursive: true, force: true });

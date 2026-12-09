@@ -112,13 +112,33 @@ bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
     }
 }
 
-bool scope_contains(const indexer::IndexSnapshot& snap, Row scope, Row source) {
-    for (auto row = source; row != kNoRow; row = snap.symbols().parent[row]) {
-        if (row == scope) {
-            return true;
+std::uint32_t nearest_python_parameter(const FileFacts& facts, const Cursor& cursor) {
+    auto nearest = kNone;
+    for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+        if (facts.str(facts.defs.name[d]) == cursor.name &&
+            indexer::is_python_parameter(facts, d) && visible_from(facts, d, cursor.enclosing) &&
+            (nearest == kNone || facts.defs.parent[d] > facts.defs.parent[nearest])) {
+            // The enclosing definitions are in document order, outermost first.
+            nearest = d;
         }
     }
-    return false;
+    return nearest;
+}
+
+bool keyword_label_matches_live_parameter(const Symbol& symbol, const std::stop_token& stop) {
+    return !symbol.view || (symbol.def != kNone &&
+                            std::ranges::binary_search(
+                                symbol.view->facts(stop).defs.keyword_parameters, symbol.def));
+}
+
+bool parameter_use(const FileFacts& facts, const Cursor& cursor) {
+    if (cursor.kind == Cursor::Kind::word) {
+        return true;
+    }
+    const auto context = facts.refs.context[cursor.index];
+    return context == analysis::extract::RefContext::read ||
+           context == analysis::extract::RefContext::write ||
+           context == analysis::extract::RefContext::call;
 }
 
 } // namespace
@@ -274,10 +294,21 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
             core::hash128(view->text()) == ctx.snap->files()[*ctx.file]->content) {
             const Row row = indexer::keyword_parameter(*ctx.snap, *ctx.file, cursor.index);
             if (row != kNoRow) {
-                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop));
+                auto target = symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop);
+                if (keyword_label_matches_live_parameter(target, stop)) {
+                    out.push_back(std::move(target));
+                }
             }
         }
         return out;
+    }
+    const bool python = facts.language == "python";
+    const bool selector = python && python_attribute_selector(*view, cursor);
+    if (python && !selector && parameter_use(facts, cursor)) {
+        if (const auto param = nearest_python_parameter(facts, cursor); param != kNone) {
+            live(param, true);
+            return out;
+        }
     }
     if (ctx.snap && ctx.file) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
@@ -288,18 +319,15 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         }
         std::set<Row> seen;
         if (source != indexer::kNoIndex && cursor.kind == Cursor::Kind::reference) {
+            // Graph edges aggregate every occurrence in a definition. Python
+            // parameter uses need the current label or lexical binding above.
             for (const indexer::QueryEdge& e : snap.graph().out(source)) {
                 const indexer::NodeRef& target = snap.graph().ref(e.node);
                 if (!indexer::is_dependency(e.kind) || target.row == indexer::kNoIndex ||
                     snap.symbols().name(target.row) != cursor.name ||
+                    (facts.language == "python" &&
+                     indexer::is_python_parameter(snap, target.row)) ||
                     !seen.insert(target.row).second) {
-                    continue;
-                }
-                // Keyword labels may share the graph source and spelling of a
-                // value expression. A bare name can only read an enclosing parameter.
-                if (facts.language == "python" && indexer::is_python_parameter(snap, target.row) &&
-                    !scope_contains(snap, snap.symbols().parent[target.row],
-                                    snap.graph().ref(source).row)) {
                     continue;
                 }
                 out.push_back(
@@ -307,17 +335,16 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
             }
         }
     }
-    if (out.empty()) {
+    if (out.empty() && !selector) {
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             if (facts.str(facts.defs.name[d]) == cursor.name &&
                 visible_from(facts, d, cursor.enclosing) &&
-                !(indexer::is_python_parameter(facts, d) &&
-                  python_attribute_selector(*view, cursor))) {
+                !indexer::is_python_parameter(facts, d)) {
                 live(d, true);
             }
         }
     }
-    if (out.empty() && ctx.snap) {
+    if (out.empty() && ctx.snap && !selector) {
         for (const Row row : ctx.snap->exact(cursor.name)) {
             if (out.size() >= 50) {
                 break;

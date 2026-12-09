@@ -105,8 +105,8 @@ TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindParametersByName) {
               (std::vector<Loc>{{"pkg/parameter_scope.py", 0, 11}}));
     EXPECT_TRUE(locations(request("textDocument/definition", at(source, 2, 19))).empty());
     EXPECT_TRUE(locations(request("textDocument/definition", at(source, 4, 16))).empty());
-    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 8, 20))).empty());
-    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 9, 9))).empty());
+    EXPECT_EQ(locations(request("textDocument/definition", at(source, 8, 20))), std::vector<Loc>{});
+    EXPECT_EQ(locations(request("textDocument/definition", at(source, 9, 9))), std::vector<Loc>{});
 }
 
 TEST_F(LspNavigation, UnindexedPythonUsesTheNearestParameter) {

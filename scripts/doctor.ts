@@ -5,16 +5,28 @@
  * is "the box is wrong", and a doctor that lies costs more than no doctor.
  *
  * `--fix` moves the stale agent worktrees that are clean and merged into a
- * quarantine directory (scripts/lib/worktrees.ts) and says why it left the others.
+ * quarantine directory (scripts/lib/worktrees.ts) and reports local branches
+ * for manual review. A squash merge also qualifies when the exact merged PR
+ * head matches and its merge commit is still reachable from origin/main.
+ * `--timings` also runs the inner loops of docs/standards/dev-loop.md and judges
+ * each against its budget there (scripts/lib/timings.ts).
  */
 import { existsSync, statSync } from 'node:fs';
-
+import { inspectBranches } from './lib/branches.ts';
 import { has, run } from './lib/cmd.ts';
 import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes.ts';
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
-import { inspectWorktrees, removeStale } from './lib/worktrees.ts';
+import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/timings.ts';
+import {
+  githubRepoOf,
+  inspectWorktrees,
+  MERGED_PRS_LIMIT,
+  type MergedPr,
+  mergedPrsArgv,
+  removeStale,
+} from './lib/worktrees.ts';
 
 interface Row {
   name: string;
@@ -24,7 +36,26 @@ interface Row {
 const version = async (bin: string) => (await run([bin, '--version'])).stdout.split('\n')[0] ?? '';
 
 const COMPILE_DB = 'build/dev/compile_commands.json';
-const worktrees = await inspectWorktrees(REPO_ROOT);
+/** Merged PRs with their head commits; empty, with the reason, when gh cannot answer. */
+async function mergedPrs(): Promise<{ prs: MergedPr[]; problem: string | null }> {
+  if (!(await has('gh'))) return { prs: [], problem: 'gh is not installed' };
+  const origin = await run(['git', 'remote', 'get-url', 'origin'], REPO_ROOT);
+  const repo = origin.code === 0 ? githubRepoOf(origin.stdout) : null;
+  if (!repo) return { prs: [], problem: 'origin is not a GitHub remote' };
+  const res = await run(mergedPrsArgv(repo), REPO_ROOT);
+  if (res.code !== 0) return { prs: [], problem: `gh pr list failed: ${res.stderr.trim()}` };
+  return { prs: JSON.parse(res.stdout) as MergedPr[], problem: null };
+}
+const merged = await mergedPrs();
+const worktrees = await inspectWorktrees(REPO_ROOT, merged.prs);
+const { branches, problem: proofProblem } = await inspectBranches(REPO_ROOT, merged.prs);
+const staleBranches = branches.filter((b) => b.verdict.stale);
+const squashNote =
+  (merged.problem ? ` (squash merges not detected: ${merged.problem} — fix: gh auth login)` : '') +
+  (merged.prs.length >= MERGED_PRS_LIMIT
+    ? ` (squash-merge lookup limited to ${MERGED_PRS_LIMIT} PRs; older PRs may be missing)`
+    : '') +
+  (proofProblem ? ` (${proofProblem})` : '');
 const staleWorktrees = worktrees.filter((w) => w.verdict.stale);
 
 const ROWS: Row[] = [
@@ -157,7 +188,8 @@ const ROWS: Row[] = [
     name: 'worktrees',
     probe: async () => {
       const count = `${worktrees.length} under .claude/worktrees`;
-      if (staleWorktrees.length === 0) return { good: true, detail: `${count}, none stale` };
+      if (staleWorktrees.length === 0)
+        return { good: true, detail: `${count}, none stale${squashNote}` };
       const list = staleWorktrees
         .map(
           ({ worktree, verdict }) => `\n      ${worktree.path} — ${verdict.stale && verdict.why}`,
@@ -166,7 +198,23 @@ const ROWS: Row[] = [
       return {
         good: false,
         optional: true,
-        detail: `${count}, ${staleWorktrees.length} stale — bin/dev doctor --fix${list}`,
+        detail: `${count}, ${staleWorktrees.length} stale — bin/dev doctor --fix${squashNote}${list}`,
+      };
+    },
+  },
+  {
+    name: 'branches',
+    probe: async () => {
+      const count = `${branches.length} local`;
+      if (staleBranches.length === 0)
+        return { good: true, detail: `${count}, none stale${squashNote}` };
+      const list = staleBranches
+        .map(({ branch, verdict }) => `\n      ${branch.name} — ${verdict.stale && verdict.why}`)
+        .join('');
+      return {
+        good: false,
+        optional: true,
+        detail: `${count}, ${staleBranches.length} stale — review branches manually${squashNote}${list}`,
       };
     },
   },
@@ -185,12 +233,37 @@ for (const row of ROWS) {
 
 if (process.argv.includes('--fix')) {
   step(`Quarantining stale worktrees (${staleWorktrees.length})`);
-  for (const r of await removeStale(REPO_ROOT, staleWorktrees)) {
+  for (const r of await removeStale(REPO_ROOT, staleWorktrees, merged.prs)) {
     if (r.removed) ok(`moved   ${r.path} — ${r.note}`);
     else if (r.failed) {
       fail(`${r.path} — ${r.note}`);
       bad++;
     } else warn(`kept    ${r.path} — ${r.note}`);
+  }
+}
+
+if (process.argv.includes('--timings')) {
+  step('Timing the inner loops against docs/standards/dev-loop.md §Speed budgets');
+  const table = budgetsFromDoc(await Bun.file(`${REPO_ROOT}/${DEV_LOOP_DOC}`).text());
+  for (const b of LOOPS) {
+    const budgetS = budgetFor(table, b.loop);
+    const started = performance.now();
+    let failed = '';
+    for (const argv of b.argv) {
+      const res = await run(argv, REPO_ROOT);
+      if (res.code !== 0) {
+        failed = `\`${argv.join(' ')}\` exited ${res.code}: ${res.stderr.trim().slice(-300)}`;
+        break;
+      }
+    }
+    const { good, detail } = failed
+      ? { good: false, detail: failed }
+      : judge(performance.now() - started, budgetS);
+    if (good) ok(`${b.loop.padEnd(44)} ${detail}`);
+    else {
+      fail(`${b.loop.padEnd(44)} ${detail}`);
+      bad++;
+    }
   }
 }
 

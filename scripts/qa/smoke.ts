@@ -4,7 +4,7 @@
  * scratch dir first; the engine cache lives there too. Prints a table, writes JSON
  * to tmp/qa/<date>/smoke-<repo>.json, exits 1 when any check fails.
  */
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
@@ -20,6 +20,7 @@ import {
   answered,
   type Check,
   evaluate,
+  impactProbeProblem,
   parseSmokeBaseline,
   type QueryRun,
   type SmokeMeasure,
@@ -51,6 +52,24 @@ async function smokeBaseline(target: Target): Promise<Baseline | null> {
     smokeBaselineFile(target.name),
     smokeCorpus(target.name, target.pin),
   );
+}
+
+/** Ground the default impact check independently of which corpus symbols rank highest. */
+async function probeImpact(ctx: Ctx): Promise<string | null> {
+  const root = join(ctx.scratch, 'impact-probe');
+  mkdirSync(root);
+  await Bun.write(
+    join(root, 'calls.py'),
+    'class Alpha:\n    def fetch(self):\n        return 1\n\n' +
+      'class Beta:\n    def fetch(self):\n        return 2\n\n' +
+      'def proven():\n    return Alpha.fetch(Alpha())\n\n' +
+      'def guessed(x):\n    return x.fetch()\n',
+  );
+  const probe = { ...ctx, root };
+  const init = await ulsp(probe, 'init');
+  if (init.problem) return `impact fixture init: ${init.problem}`;
+  const impact = await ulsp(probe, 'impact', ['Alpha.fetch', '--depth', '1']);
+  return impact.problem ?? impactProbeProblem(impact.envelope?.data);
 }
 
 export async function smokeRepo(target: Target): Promise<SmokeReport> {
@@ -87,7 +106,7 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
   step(`${target.name}: query mix on ${sample.picked.map((p) => p.name).join(', ') || 'nothing'}`);
   const queries: QueryRun[] = [];
   const ask = async (verb: string, args: string[], mayBeEmpty = false) => {
-    const c = await ulsp(ctx, verb, args, mayBeEmpty ? ['ok', 'false'] : ['ok']);
+    const c = await ulsp(ctx, verb, args, verb === 'path' ? ['ok', 'false'] : ['ok']);
     queries.push({
       verb,
       args,
@@ -100,8 +119,9 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
   for (const p of sample.picked) {
     await ask('search', [p.name.split(/::|\./).at(-1) ?? p.name, '--limit', '10']);
     await ask('symbol', [p.handle]);
-    await ask('relations', [p.handle]);
-    await ask('impact', [p.handle, '--depth', '3', '--limit', '50']);
+    // PageRank does not prove that the graph has any certain edges for this symbol.
+    await ask('relations', [p.handle], true);
+    await ask('impact', [p.handle, '--depth', '3', '--limit', '50'], true);
   }
   const [a, b] = sample.picked;
   if (a && b) await ask('path', [a.handle, b.handle], true);
@@ -127,6 +147,7 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
     },
     queries,
     sampleProblems: sample.problems,
+    impactProblem: await probeImpact(ctx),
   };
   return {
     repo: target.name,

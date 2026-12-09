@@ -1,0 +1,30 @@
+name: CI minutes
+
+# Where yesterday's Actions minutes went, per workflow + job, in this run's job
+# summary (scripts/ci-minutes.ts). Visibility only: nothing gates on it. Daily,
+# because one request per run keeps a day inside GITHUB_TOKEN's hourly limit.
+
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  minutes:
+    name: Billed minutes (last day)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+      - name: Summarize
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bun run scripts/ci-minutes.ts --days 1 >> "$GITHUB_STEP_SUMMARY"

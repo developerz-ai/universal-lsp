@@ -4,5 +4,7 @@
 #   bin/check --changed         after a slice compiles
 #   bin/check                   once, before push (sanitizers included)
 set -euo pipefail
+# --files paths are read relative to where you typed them (scripts/lib/narrow.ts).
+export BIN_CHECK_CWD="$PWD"
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 exec bun run scripts/check.ts "$@"

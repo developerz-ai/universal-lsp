@@ -1,10 +1,11 @@
 // Import resolution for the JVM (Java/Kotlin packages over source roots) and
 // PHP (composer PSR-4): languages whose imports name a package or a class,
 // never a file.
+#include "analysis/resolve/jvm_source_roots.hpp"
+#include "analysis/resolve/project_config.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
-#include "project_config.hpp"
 
 #include <algorithm>
 #include <iterator>
@@ -14,9 +15,7 @@
 #include <utility>
 #include <vector>
 
-namespace ulsp::analysis::resolve::detail {
-
-namespace {
+namespace ulsp::analysis::resolve {
 
 // The JVM source roots `importer` sees. In a Gradle/Maven source set
 // (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): both
@@ -24,12 +23,7 @@ namespace {
 // and Kotlin and Java; nothing above `<p>`, which is another tree
 // (`all` = true: every root counts). Elsewhere: the importer's ancestors,
 // nearest first (`all` = false: the nearest root holding the name wins).
-struct Roots {
-    std::vector<std::string> dirs;
-    bool all = false;
-};
-
-Roots visible_roots(std::string_view importer) {
+JvmSourceRoots jvm_source_roots(std::string_view importer) {
     for (auto at = importer.find("src/"); at != std::string_view::npos;
          at = importer.find("src/", at + 1)) {
         if (at != 0 && importer[at - 1] != '/') {
@@ -47,7 +41,7 @@ Roots visible_roots(std::string_view importer) {
         }
         const std::string project(importer.substr(0, at));
         const auto set = importer.substr(at + 4, set_end - at - 4);
-        Roots out{.dirs = {}, .all = true};
+        JvmSourceRoots out{.dirs = {}, .all = true};
         for (const std::string_view s : {set, std::string_view{"main"}}) {
             for (const std::string_view l : {"kotlin", "java"}) {
                 auto dir = project + "src/" + std::string(s) + "/" + std::string(l);
@@ -58,7 +52,7 @@ Roots visible_roots(std::string_view importer) {
         }
         return out;
     }
-    Roots out;
+    JvmSourceRoots out;
     for (std::string_view dir = paths::dirname(importer);; dir = paths::dirname(dir)) {
         out.dirs.emplace_back(dir);
         if (dir.empty()) {
@@ -66,6 +60,12 @@ Roots visible_roots(std::string_view importer) {
         }
     }
 }
+
+} // namespace ulsp::analysis::resolve
+
+namespace ulsp::analysis::resolve::detail {
+
+namespace {
 
 bool jvm_file(const FileRecord& target) {
     return target.language == "kotlin" || target.language == "java";
@@ -76,30 +76,13 @@ std::string_view last_segment(std::string_view spec) {
 }
 
 // Lookup by declared identity first, then apply the source-root boundary.
-std::vector<FileId> visible_files(const Workspace& ws, const Roots& roots,
+std::vector<FileId> visible_files(const Workspace& ws, const JvmSourceRoots& roots,
                                   std::vector<FileId> candidates, bool unique_external) {
     std::ranges::sort(candidates);
     const auto duplicates = std::ranges::unique(candidates);
     candidates.erase(duplicates.begin(), duplicates.end());
-    std::vector<FileId> out;
-    for (const auto& root : roots.dirs) {
-        const auto prefix = root.empty() ? std::string{} : root + '/';
-        for (const auto file : candidates) {
-            if (ws.files.path(file).starts_with(prefix)) {
-                out.push_back(file);
-            }
-        }
-        if (!roots.all && !out.empty()) {
-            break;
-        }
-    }
-    if (out.empty() && unique_external && candidates.size() == 1) {
-        return candidates;
-    }
-    std::ranges::sort(out);
-    const auto repeated = std::ranges::unique(out);
-    out.erase(repeated.begin(), repeated.end());
-    return out;
+    roots.restrict(candidates, [&](FileId file) { return ws.files.path(file); }, unique_external);
+    return candidates;
 }
 
 std::vector<FileId> declaring_files(Workspace& ws, std::string_view spec, bool must_be_type) {
@@ -161,7 +144,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     if (static_import) {
         spec.remove_prefix(7);
     }
-    const auto roots = visible_roots(r.importer);
+    const auto roots = jvm_source_roots(r.importer);
     out.wildcard = spec.ends_with(".*");
     if (out.wildcard) {
         spec.remove_suffix(2);

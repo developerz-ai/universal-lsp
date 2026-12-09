@@ -158,3 +158,16 @@ export async function snapshotTree(
   copyFiles(src, files, dest);
   return { root: join(dest, prefix), files: files.map((f) => f.slice(prefix.length)) };
 }
+
+/** Digest the paths and actual bytes in a private, completed snapshot. */
+export async function snapshotIdentity(root: string, files: readonly string[]): Promise<string> {
+  const hash = new Bun.CryptoHasher('sha256');
+  for (const rel of [...new Set(files)].sort()) {
+    const file = Bun.file(join(root, rel));
+    if (!(await file.exists())) continue;
+    const bytes = await file.arrayBuffer();
+    hash.update(JSON.stringify([rel, bytes.byteLength]));
+    hash.update(bytes);
+  }
+  return hash.digest('hex');
+}

@@ -40,15 +40,13 @@
           (call target: (identifier) @name)
           (binary_operator left: (call target: (identifier) @name) operator: "when")
         ])) @definition.function))
-; `for: [A, B]` defines one module per type, but one function node holds one
-; name: it is owned by the list as written, Proto.[A, B].f, never by the
-; protocol alone.
+; `for: [A, B]` defines a separate implementation module for each target.
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
   (arguments
     . (alias) @qualifier.absolute
     (keywords
-      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (list) @qualifier.absolute)))
+      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (list) @qualifier.targets)))
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")

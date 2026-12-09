@@ -82,6 +82,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     TSNode qualifier_more{};
     bool absolute = false;
     bool prefix = false;
+    bool targets = false;
     TSNode def{};
     TSNode ref{};
     TSNode statement{};
@@ -104,8 +105,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::qualifier:
             (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
-            absolute = absolute || role.label == ".absolute";
+            absolute = absolute || role.label == ".absolute" || role.label == ".targets";
             prefix = prefix || role.label == ".prefix";
+            targets = targets || role.label == ".targets";
             break;
         case RoleKind::doc:
             doc = doc.empty() ? span_of(c.node)
@@ -158,7 +160,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     // use, and a nameless definition has no key.
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
         defs_.push_back({def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules,
-                         from_rules, absolute, prefix});
+                         from_rules, absolute, prefix, targets});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -167,7 +169,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         for (const TSNode segment : named_leaves(name_path, scratch_)) {
             if (!zero_width(segment)) {
                 defs_.push_back({def_role.def_kind, def, segment, TSNode{}, TSNode{}, doc, &rules,
-                                 from_rules, false, false});
+                                 from_rules, false, false, false});
             }
         }
     }
@@ -234,6 +236,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                 k.qualifier_more = d.qualifier_more;
                 k.absolute = d.absolute;
                 k.prefix = d.prefix;
+                k.targets = d.targets;
             }
             if (d.from_rules && !k.from_rules) {
                 k.kind = d.kind; // the language's rules know better than generic tags.scm
@@ -244,60 +247,76 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     auto& defs = f.defs;
     std::pmr::vector<std::uint32_t> stack(scratch_);
+    // Several symbols may share one declaration. Its first emitted symbol
+    // owns the physical source span used for lexical ownership.
+    std::pmr::vector<std::uint32_t> emitted(scratch_);
     std::pmr::unordered_map<std::uint64_t, std::uint32_t> ordinals(scratch_);
     for (std::uint32_t i = 0; i < kept.size(); ++i) {
         const RawDef& d = *kept[i];
         while (!stack.empty() && !contains(kept[stack.back()]->node, d.node)) {
             stack.pop_back();
         }
-        const auto parent = stack.empty() ? kNone : stack.back();
+        const auto parent = stack.empty() ? kNone : emitted[stack.back()];
         stack.push_back(i);
 
         const auto name_text = parse::node_text(d.name, source_);
         const StrRef name = intern(name_text);
-        StrRef qualified = name;
-        if (parent != kNone || !ts_node_is_null(d.qualifier)) {
-            // parent.qualified [⟂ explicit qualifier: receiver, impl type, Foo:: scope] ⟂ name
-            // (a prefix qualifier goes before parent.qualified instead).
-            std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
-                                                         : std::string_view{});
-            if (d.prefix) {
-                std::string outer(parse::node_text(d.qualifier, source_));
-                if (!q.empty()) {
-                    outer += d.rules->qualifier;
-                    outer += q;
+        std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
+                                                     : std::string_view{});
+        if (d.prefix) {
+            std::string outer(parse::node_text(d.qualifier, source_));
+            if (!q.empty()) {
+                outer += d.rules->qualifier;
+                outer += q;
+            }
+            q = std::move(outer);
+        } else if (!ts_node_is_null(d.qualifier)) {
+            if (!q.empty()) {
+                q += d.rules->qualifier;
+            }
+            q += parse::node_text(d.qualifier, source_);
+        }
+        const auto head = head_attributes(d.node, d.name, source_, *d.rules);
+        const auto emit = [&](TSNode extra) {
+            auto qualified = name;
+            if (!q.empty()) {
+                std::string full = q;
+                if (!ts_node_is_null(extra)) {
+                    full += d.rules->qualifier;
+                    full += parse::node_text(extra, source_);
                 }
-                q = std::move(outer);
-            } else if (!ts_node_is_null(d.qualifier)) {
-                if (!q.empty()) {
-                    q += d.rules->qualifier;
-                }
-                q += parse::node_text(d.qualifier, source_);
-                if (!ts_node_is_null(d.qualifier_more)) {
-                    q += d.rules->qualifier;
-                    q += parse::node_text(d.qualifier_more, source_);
+                full += d.rules->qualifier;
+                full += name_text;
+                qualified = intern(full);
+            }
+            const auto key =
+                (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
+            defs.kind.push_back(d.kind);
+            defs.name.push_back(name);
+            defs.qualified_name.push_back(qualified);
+            defs.range.push_back(range_of(d.node));
+            defs.name_range.push_back(range_of(d.name));
+            defs.signature.push_back(signature_span(d.node, d.name, source_));
+            defs.doc.push_back(d.doc);
+            defs.visibility.push_back(head.visibility);
+            defs.modifiers.push_back(head.modifiers);
+            defs.parent.push_back(parent);
+            defs.ordinal.push_back(ordinals[key]++);
+            defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+        };
+        const auto first = static_cast<std::uint32_t>(defs.size());
+        if (d.targets) {
+            for (std::uint32_t child = 0; child < ts_node_named_child_count(d.qualifier_more);
+                 ++child) {
+                const auto target = ts_node_named_child(d.qualifier_more, child);
+                if (!ts_node_is_extra(target) && !zero_width(target)) {
+                    emit(target);
                 }
             }
-            q += d.rules->qualifier;
-            q += name_text;
-            qualified = intern(q);
+        } else {
+            emit(d.qualifier_more);
         }
-        const auto key =
-            (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
-        const auto head = head_attributes(d.node, d.name, source_, *d.rules);
-
-        defs.kind.push_back(d.kind);
-        defs.name.push_back(name);
-        defs.qualified_name.push_back(qualified);
-        defs.range.push_back(range_of(d.node));
-        defs.name_range.push_back(range_of(d.name));
-        defs.signature.push_back(signature_span(d.node, d.name, source_));
-        defs.doc.push_back(d.doc);
-        defs.visibility.push_back(head.visibility);
-        defs.modifiers.push_back(head.modifiers);
-        defs.parent.push_back(parent);
-        defs.ordinal.push_back(ordinals[key]++);
-        defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+        emitted.push_back(first == defs.size() ? parent : first);
     }
 
     // ---- references: one per name span, most specific context; never a def's own name.
@@ -327,7 +346,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.refs.context.push_back(r.context);
         f.refs.name.push_back(intern(parse::node_text(r.name, source_)));
         f.refs.range.push_back(range_of(r.name));
-        f.refs.enclosing.push_back(stack.empty() ? kNone : stack.back());
+        f.refs.enclosing.push_back(stack.empty() ? kNone : emitted[stack.back()]);
         const auto receiver = receiver_before(source_, at, syntax);
         f.refs.receiver.push_back(intern(receiver.text));
         f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
@@ -379,10 +398,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     for (const auto& t : tests_) {
         auto def = kNone;
         if (const auto it = by_node_span.find(span_key(t.node)); it != by_node_span.end()) {
-            def = it->second;
+            def = emitted[it->second];
         } else if (!ts_node_is_null(t.name)) {
             if (const auto n = by_name_span.find(span_key(t.name)); n != by_name_span.end()) {
-                def = n->second;
+                def = emitted[n->second];
             }
         }
         f.tests.kind.push_back(t.kind);

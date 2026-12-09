@@ -11,6 +11,8 @@
 //                                         @qualifier.absolute: not under the
 //                                         enclosing definition (Elixir
 //                                         `defimpl Proto, for: T` is Proto.T);
+//                                         @qualifier.targets: one definition
+//                                         per element of a qualifier list.
 //                                         @qualifier.prefix: before the
 //                                         enclosing definition's qualified
 //                                         name, not after it (`defimpl Proto`

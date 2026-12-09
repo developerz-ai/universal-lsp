@@ -70,6 +70,7 @@ private:
         bool from_rules;
         bool absolute; // @qualifier.absolute: the qualifier is not under the enclosing def
         bool prefix;   // @qualifier.prefix: the qualifier goes before the enclosing def's name
+        bool targets;  // @qualifier.targets: emit one definition per list element
     };
 
     struct RawRef {

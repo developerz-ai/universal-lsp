@@ -85,7 +85,9 @@ TEST_F(CliAgent, ChangesSinceASnapshot) {
         << r.out;
     EXPECT_NE(r.out.find("added  function close_store (pkg/store.py:10)"), std::string::npos)
         << r.out;
-    EXPECT_NE(r.out.find("summary: 3 definitions changed since"), std::string::npos) << r.out;
+    EXPECT_NE(r.out.find("added  variable Store.get.default (pkg/store.py:2)"), std::string::npos)
+        << r.out;
+    EXPECT_NE(r.out.find("summary: 4 definitions changed since"), std::string::npos) << r.out;
     EXPECT_EQ(run({"changes"}).exit, Exit::usage);
     EXPECT_EQ(run({"changes", "--since", (scratch_.path() / "nope").string()}).exit,
               Exit::unusable);

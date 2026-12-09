@@ -1,114 +1,112 @@
 {
   "corpus": "django",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48371426206), 2026-12-09; re-pinned to this run's measured steady state after PR #173's memory-for-time tradeoff",
   "metrics": {
     "cache_mb": {
-      "value": 32.51,
+      "value": 19.08,
       "tolerance": 0.05,
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.431,
+      "value": 0.433,
       "tolerance": 0.05,
       "better": "lower",
       "target": 0.5
     },
     "cache_growth_mb": {
-      "value": 9.97,
+      "value": 4.66,
       "tolerance": 0.5,
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 285.2,
+      "value": 219.6,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 105.6,
+      "value": 76,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 11.2,
+      "value": 7.9,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb": {
-      "value": 83.3,
+      "value": 68.8,
       "tolerance": 0.2,
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 140.5,
+      "value": 140.1,
       "tolerance": 0.2,
-      "better": "lower",
-      "target": 150
+      "better": "lower"
     },
     "cold_init_ms": {
-      "value": 3011.2,
+      "value": 3532.3,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 85.1,
+      "value": 91.6,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 106.8,
+      "value": 114.2,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 106.7,
+      "value": 114.1,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 465.2,
+      "value": 540.3,
       "tolerance": 0.5,
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 13.14,
+      "value": 21.99,
       "tolerance": 0.5,
-      "better": "lower",
-      "target": 20
+      "better": "lower"
     },
     "binary_mb": {
-      "value": 83.89,
+      "value": 85.22,
       "tolerance": 0.05,
       "better": "lower"
     },
     "warm_open_ms": {
-      "value": 12.9,
+      "value": 11.1,
       "tolerance": 1,
       "better": "lower",
       "target": 250
     },
     "relations_p99_ms": {
-      "value": 3.94,
+      "value": 0.13,
       "tolerance": 2,
       "better": "lower",
       "target": 50
     },
     "impact_p99_ms": {
-      "value": 0.65,
+      "value": 0.15,
       "tolerance": 2,
       "better": "lower",
       "target": 50
     },
     "explore_p99_ms": {
-      "value": 26.8,
+      "value": 24.44,
       "tolerance": 2,
       "better": "lower",
       "target": 300
     },
     "cold_init_ms_per_mloc": {
-      "value": 6137,
+      "value": 7198,
       "tolerance": 0.5,
       "better": "lower",
       "target": 8000

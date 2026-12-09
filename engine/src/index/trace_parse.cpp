@@ -103,9 +103,12 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     if (line.starts_with("--> ")) {
         line.remove_prefix(4);
     }
-    const bool rust = line.starts_with("at ");
+    constexpr std::string_view panic = "' panicked at ";
+    const auto panic_start =
+        line.starts_with("thread '") ? line.find(panic, 8) : std::string_view::npos;
+    const bool rust = line.starts_with("at ") || panic_start != std::string_view::npos;
     if (rust) {
-        line.remove_prefix(3);
+        line.remove_prefix(panic_start == std::string_view::npos ? 3 : panic_start + panic.size());
     }
     const bool drive = line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/');
     // Colons are valid in these paths only in the drive prefix. If the first
@@ -198,6 +201,13 @@ std::optional<TraceFrame> asan_frame(std::string_view line) {
             start = missing;
         }
     }
+    const auto address_end = line.find(' ', space + 1);
+    if (address_end != missing && line.substr(address_end).starts_with(" in ")) {
+        const auto symbol_end = line.find(' ', address_end + 4);
+        if (symbol_end != missing) {
+            return location_frame(line.substr(symbol_end + 1));
+        }
+    }
     return std::nullopt;
 }
 
@@ -213,12 +223,50 @@ bool v8_location(std::string_view line, std::string_view path) {
            ext == ".mts" || ext == ".cts" || ext == ".tsx";
 }
 
+std::optional<TraceFrame> file_url_frame(std::string_view token, std::string_view line) {
+    // File URLs carry the location at the end of the frame. Query/fragment
+    // fields may contain colons, so bound the number of numeric suffix reads.
+    auto colon = token.rfind(':');
+    if (colon == std::string_view::npos) {
+        return std::nullopt;
+    }
+    auto line_number = number(token.substr(colon + 1)).value_or(0);
+    if (line_number == 0) {
+        return std::nullopt;
+    }
+    std::uint32_t column = 0;
+    const auto prefix = token.substr(0, colon);
+    const auto previous = prefix.rfind(':');
+    if (previous != std::string_view::npos) {
+        const auto first = number(prefix.substr(previous + 1)).value_or(0);
+        if (first != 0) {
+            column = line_number;
+            line_number = first;
+            colon = previous;
+        }
+    }
+    auto path = token.substr(0, colon);
+    path = path.substr(0, path.find_first_of("?#"));
+    if (!has_extension(path)) {
+        return std::nullopt;
+    }
+    std::string decoded = percent_decoded(path);
+#if defined(_WIN32)
+    if (decoded.size() > 3 && decoded[0] == '/' && decoded[2] == ':' && decoded[3] == '/' &&
+        std::isalpha(static_cast<unsigned char>(decoded[1])) != 0) {
+        decoded.erase(0, 1);
+    }
+#endif
+    const bool v8 = v8_location(line, decoded);
+    return TraceFrame{std::move(decoded), line_number, 0, column, v8};
+}
+
 std::optional<TraceFrame> path_frame(std::string_view token, std::string_view line) {
     constexpr std::string_view file_scheme = "file://";
-    const bool url = token.starts_with(file_scheme);
-    if (url) {
-        token.remove_prefix(file_scheme.size());
-    } else if (token.find("://") != std::string_view::npos) {
+    if (token.starts_with(file_scheme)) {
+        return file_url_frame(token.substr(file_scheme.size()), line);
+    }
+    if (token.find("://") != std::string_view::npos) {
         return std::nullopt;
     }
     // <path>:<line>[:<col>][:]: split at the first ':' followed by digits
@@ -226,7 +274,7 @@ std::optional<TraceFrame> path_frame(std::string_view token, std::string_view li
     for (std::size_t colon = token.find(':'); colon != std::string_view::npos;
          colon = token.find(':', colon + 1)) {
         if (colon == 1 && std::isalpha(static_cast<unsigned char>(token[0])) != 0) {
-            continue; // C:\...
+            continue; // Windows drive
         }
         std::size_t n = colon + 1;
         while (n < token.size() && digit(token[n])) {
@@ -235,35 +283,20 @@ std::optional<TraceFrame> path_frame(std::string_view token, std::string_view li
         if (n == colon + 1 || (n < token.size() && token[n] != ':')) {
             continue;
         }
-        auto path = token.substr(0, colon);
-        if (url) {
-            path = path.substr(0, path.find_first_of("?#"));
+        const auto path = token.substr(0, colon);
+        const auto line_number = number(token.substr(colon + 1, n - colon - 1)).value_or(0);
+        if (line_number == 0 || !has_extension(path)) {
+            return std::nullopt;
         }
-        const auto num = number(token.substr(colon + 1, n - colon - 1));
-        if (num && has_extension(path)) {
-            const std::uint32_t line_number = *num;
-            std::uint32_t column = 0;
-            if (n < token.size()) { // `:<col>` after the line
-                std::size_t c = n + 1;
-                while (c < token.size() && digit(token[c])) {
-                    ++c;
-                }
-                if (url && c != token.size()) {
-                    continue;
-                }
-                column = number(token.substr(n + 1, c - n - 1)).value_or(0);
+        std::uint32_t column = 0;
+        if (n < token.size()) {
+            std::size_t c = n + 1;
+            while (c < token.size() && digit(token[c])) {
+                ++c;
             }
-            std::string decoded = url ? percent_decoded(path) : std::string(path);
-#if defined(_WIN32)
-            if (url && decoded.size() > 3 && decoded[0] == '/' && decoded[2] == ':' &&
-                decoded[3] == '/' && std::isalpha(static_cast<unsigned char>(decoded[1])) != 0) {
-                decoded.erase(0, 1);
-            }
-#endif
-            const bool v8 = v8_location(line, decoded);
-            return TraceFrame{std::move(decoded), line_number, 0, column, v8};
+            column = number(token.substr(n + 1, c - n - 1)).value_or(0);
         }
-        break;
+        return TraceFrame{std::string(path), line_number, 0, column, v8_location(line, path)};
     }
     return std::nullopt;
 }

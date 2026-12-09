@@ -114,6 +114,27 @@ TEST(EngineTraceParse, RustBacktracePreservesSpacesAndNonV8Columns) {
     EXPECT_FALSE(parsed[0].v8_column);
 }
 
+TEST(EngineTraceParse, PanicAndRelativeAsanLocationsPreservePaths) {
+    const auto parsed = parse_trace("thread 'main' panicked at my repo/src/lib.rs:7:5:\n"
+                                    "  #0 0x123 in main src/app.cc:7:4\n"
+                                    "  #1 0x123 in main ./my repo/src/main.cc:8:6\n");
+    ASSERT_EQ(parsed.size(), 3U);
+    EXPECT_EQ(parsed[0].path, "my repo/src/lib.rs");
+    EXPECT_EQ(parsed[0].column, 5U);
+    EXPECT_EQ(parsed[1].path, "src/app.cc");
+    EXPECT_EQ(parsed[1].column, 4U);
+    EXPECT_EQ(parsed[2].path, "./my repo/src/main.cc");
+    EXPECT_EQ(parsed[2].column, 6U);
+}
+
+TEST(EngineTraceParse, FileUrlUsesTrailingLineAndColumnAfterQueryFields) {
+    const auto parsed = parse_trace("  at file:///repo/main.js?version=1:2:3:17:19\n");
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].path, "/repo/main.js");
+    EXPECT_EQ(parsed[0].line, 17U);
+    EXPECT_EQ(parsed[0].column, 19U);
+}
+
 TEST(EngineTraceParse, CompilerPrefersThePrimaryLocationToItsNote) {
     const auto parsed = parse_trace("src/a.cpp:3:10: note: see declaration (src/b.hpp:5)\n");
     ASSERT_EQ(parsed.size(), 1U);

@@ -3,7 +3,7 @@
  *  local `--changed` tier call the SAME computeAffected(), so they cannot drift. */
 import { appendFileSync } from 'node:fs';
 
-import { computeAffected } from './lib/affected.ts';
+import { computeAffected, portabilityRunners } from './lib/affected.ts';
 import { changedFiles } from './lib/git.ts';
 
 const baseRef = process.env.BASE_REF || 'origin/main';
@@ -17,6 +17,6 @@ console.log(JSON.stringify({ ...affected, changedFiles: files.length }, null, 2)
 if (process.env.GITHUB_OUTPUT) {
   appendFileSync(
     process.env.GITHUB_OUTPUT,
-    `build_needed=${affected.buildNeeded}\nctest_filter=${affected.ctestFilter}\nsubsystems=${affected.subsystems.join(',')}\n`,
+    `build_needed=${affected.buildNeeded}\nctest_filter=${affected.ctestFilter}\nsubsystems=${affected.subsystems.join(',')}\nportability_runners=${JSON.stringify(portabilityRunners(affected.subsystems))}\n`,
   );
 }

@@ -81,13 +81,15 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     }
     MappedFile result(small_buffer);
     if (bytes < mmap_threshold || bytes == 0) {
-        result.buffer_.resize(static_cast<std::size_t>(bytes));
+        if (bytes == 0) {
+            return result;
+        }
+        auto* data = result.allocate_buffer(static_cast<std::size_t>(bytes));
         DWORD got = 0;
-        if (!ReadFile(file.handle, result.buffer_.data(), static_cast<DWORD>(bytes), &got,
-                      nullptr)) {
+        if (!ReadFile(file.handle, data, static_cast<DWORD>(bytes), &got, nullptr)) {
             return io_failure(path, "read", last_error());
         }
-        result.buffer_.resize(got);
+        result.buffer_size_ = got;
         return result;
     }
     const WinHandle mapping{CreateFileMappingW(file.handle, nullptr, PAGE_READONLY, 0, 0, nullptr)};
@@ -139,11 +141,14 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
     if (bytes < mmap_threshold) {
         // Size is a hint, not a promise: an agent may be rewriting the file
         // right now. Read to EOF or to the stat size, whichever comes first.
-        result.buffer_.resize(static_cast<std::size_t>(bytes));
+        const auto size = static_cast<std::size_t>(bytes);
+        if (size == 0) {
+            return result;
+        }
+        auto* data = result.allocate_buffer(size);
         std::size_t got = 0;
-        while (got < result.buffer_.size()) {
-            const ssize_t n =
-                ::read(fd.get(), result.buffer_.data() + got, result.buffer_.size() - got);
+        while (got < size) {
+            const ssize_t n = ::read(fd.get(), data + got, size - got);
             if (n < 0 && errno == EINTR) {
                 continue;
             }
@@ -155,7 +160,7 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
             }
             got += static_cast<std::size_t>(n);
         }
-        result.buffer_.resize(got);
+        result.buffer_size_ = got;
         return result;
     }
     void* view =
@@ -178,23 +183,27 @@ void MappedFile::unmap() noexcept {
 
 #endif
 
+char* MappedFile::allocate_buffer(std::size_t size) {
+    auto* resource = buffer_.get_deleter().resource;
+    auto* data = static_cast<char*>(resource->allocate(size, alignof(char)));
+    buffer_ = decltype(buffer_)(data, BufferRelease{resource, size});
+    return data;
+}
+
 MappedFile::~MappedFile() {
     unmap();
 }
 
 MappedFile::MappedFile(MappedFile&& other) noexcept
-    : buffer_(std::move(other.buffer_)), mapping_(std::exchange(other.mapping_, nullptr)),
+    : buffer_(std::move(other.buffer_)), buffer_size_(std::exchange(other.buffer_size_, 0)),
+      mapping_(std::exchange(other.mapping_, nullptr)),
       mapped_size_(std::exchange(other.mapped_size_, 0)) {}
 
 MappedFile& MappedFile::operator=(MappedFile&& other) noexcept {
     if (this != &other) {
         unmap();
-        // Not `buffer_ = std::move(...)`: polymorphic_allocator does not
-        // propagate on assignment, so across two resources that copies — an
-        // allocation that can throw inside noexcept. Re-constructing takes
-        // `other`'s allocator with its buffer, which never allocates.
-        std::destroy_at(&buffer_);
-        std::construct_at(&buffer_, std::move(other.buffer_));
+        buffer_ = std::move(other.buffer_);
+        buffer_size_ = std::exchange(other.buffer_size_, 0);
         mapping_ = std::exchange(other.mapping_, nullptr);
         mapped_size_ = std::exchange(other.mapped_size_, 0);
     }
@@ -205,7 +214,7 @@ std::string_view MappedFile::view() const noexcept {
     if (mapping_ != nullptr) {
         return {mapping_, mapped_size_};
     }
-    return buffer_;
+    return buffer_ ? std::string_view(buffer_.get(), buffer_size_) : std::string_view{};
 }
 
 } // namespace ulsp::core

@@ -49,7 +49,10 @@ void JobArena::open() {
 }
 
 void JobArena::release() noexcept {
-    resource_.release();
+    // Reconstruct from the original slab. Some standard libraries leave
+    // the initial position advanced when release() has no overflow blocks.
+    std::destroy_at(&resource_);
+    std::construct_at(&resource_, block_.get(), block_size, std::pmr::new_delete_resource());
     poison(block_.get(), block_size);
     in_scope_ = false;
 }

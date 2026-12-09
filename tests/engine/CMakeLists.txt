@@ -4,9 +4,7 @@ ulsp_add_test(engine_version_test
 
 add_subdirectory(cli)
 add_subdirectory(core)
-if(NOT WIN32)
-    add_subdirectory(daemon)
-endif()
+add_subdirectory(daemon)
 add_subdirectory(dz_contract)
 add_subdirectory(index)
 add_subdirectory(install)

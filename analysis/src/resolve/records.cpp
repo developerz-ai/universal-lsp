@@ -21,11 +21,13 @@ std::vector<Entry> entries(const FileRecord& r) {
     const auto& defs = r.surface().defs;
     auto keyword = defs.keyword_parameters.begin();
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        // Linkage too: hiding a definition changes what other files may land on.
         const bool accepts_keyword = keyword != defs.keyword_parameters.end() && *keyword == d;
-        const bool file_local = !r.header && defs.visibility[d] == extract::Visibility::file;
-        out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
-                         accepts_keyword, file_local);
+        out.emplace_back(
+            r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d], accepts_keyword,
+            (r.language == "java" || r.language == "csharp") && r.is_static(d),
+            !r.header && defs.visibility[d] == extract::Visibility::file,
+            r.surface().static_parameters(d),
+            r.language == "java" ? defs.visibility[d] : extract::Visibility::unspecified);
         keyword += accepts_keyword;
     }
     std::ranges::sort(out);
@@ -45,6 +47,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.members_only = rules.receivers.members_only;
     r.header = paths::c_header(path);
     r.source = std::move(facts);
+    r.package = ws.strings.intern(r.surface().package);
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;

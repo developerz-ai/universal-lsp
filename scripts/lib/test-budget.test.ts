@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 
-import { BUDGET_SECONDS, EXEMPT, overBudget, parseLastTestLog } from './test-budget.ts';
+import {
+  BUDGET_SECONDS,
+  EXEMPT,
+  overBudget,
+  overBudgetAlone,
+  parseLastTestLog,
+} from './test-budget.ts';
 
 /** The shape `ctest` writes to Testing/Temporary/LastTest.log, trimmed. */
 const log = (entries: Array<[string, number]>) =>
@@ -65,5 +71,30 @@ describe('test budget', () => {
       expect(name).toMatch(/^\w+\.\S+$/);
       expect(reason.length).toBeGreaterThan(20);
     }
+  });
+
+  it('re-measures an overrun alone: a busy machine is not a slow test', async () => {
+    const times = new Map([
+      ['loaded.L.onlySlowUnderLoad', 10.31],
+      ['slow.S.slowAlone', 14],
+      ['fast.F.fast', 0.2],
+    ]);
+    const measured: string[] = [];
+    const alone = { 'loaded.L.onlySlowUnderLoad': 3.5, 'slow.S.slowAlone': 12.5 };
+    const over = await overBudgetAlone(times, async (name) => {
+      measured.push(name);
+      return alone[name as keyof typeof alone] ?? 0;
+    });
+    // Only the overruns cost a second run; only the one slow on its own fails.
+    expect(measured.sort()).toEqual(['loaded.L.onlySlowUnderLoad', 'slow.S.slowAlone']);
+    expect(over).toEqual([{ name: 'slow.S.slowAlone', seconds: 14, alone: 12.5 }]);
+  });
+
+  it('never re-measures an exempt test', async () => {
+    const name = Object.keys(EXEMPT)[0] as string;
+    const over = await overBudgetAlone(new Map([[name, BUDGET_SECONDS + 5]]), async () => {
+      throw new Error('measured an exempt test');
+    });
+    expect(over).toEqual([]);
   });
 });

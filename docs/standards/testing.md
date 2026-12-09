@@ -59,7 +59,9 @@ one red shard locally: `bin/dev asan` builds, then `ctest --preset asan -I 2,,2`
   quiet window, which is the measurement).
 - **No test over 10 s in the dev build.** ctest runs one process per test on
   every core, so the slowest test bounds the suite's wall time. `bin/check` and
-  CI's build job run `scripts/test-budget.ts` over the last run. Over budget:
+  CI's build job run `scripts/test-budget.ts` over the last run; a test over
+  budget there is run again alone, and only that time is judged, so a loaded
+  machine does not fail the gate and a test slow by itself always does. Over budget:
   make it cheaper (fake clock, smaller input whose size is not the property),
   or split it — a loop over every language or seed becomes a `TEST_P`, one
   ctest entry each. Only when the cost IS the property, name the test in

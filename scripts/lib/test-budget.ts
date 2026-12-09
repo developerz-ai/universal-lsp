@@ -9,6 +9,13 @@
  *
  * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
  * times of the last run.
+ *
+ * MEASURED ALONE: a suite run's wall time is the test's cost plus whatever else
+ * held the cores — its siblings at -j nproc, another checkout's build. Each
+ * test over the budget there is run again by itself, and only that time is
+ * judged. A test slow on its own still fails, every time; one that only
+ * looked slow beside a loaded machine (10.3 s in a parallel gate, 3.5 s
+ * alone) no longer fails a gate for the machine's sake.
  */
 
 /**
@@ -59,6 +66,29 @@ export function parseLastTestLog(text: string): Map<string, number> {
 export interface Overrun {
   name: string;
   seconds: number;
+}
+
+export interface AloneOverrun extends Overrun {
+  /** Wall seconds of the test run again with nothing else from the suite. */
+  alone: number;
+}
+
+/**
+ * Every unexempt test over the budget in the suite run AND again when
+ * `measure` runs it alone, slowest first. Only suite overruns are re-run.
+ */
+export async function overBudgetAlone(
+  times: Map<string, number>,
+  measure: (name: string) => Promise<number>,
+  exempt: Record<string, string> = EXEMPT,
+): Promise<AloneOverrun[]> {
+  const over: AloneOverrun[] = [];
+  // One at a time: two re-runs side by side would be the load again.
+  for (const { name, seconds } of overBudget(times, exempt)) {
+    const alone = await measure(name);
+    if (alone > BUDGET_SECONDS) over.push({ name, seconds, alone });
+  }
+  return over;
 }
 
 /** Every unexempt test over the budget, slowest first. */

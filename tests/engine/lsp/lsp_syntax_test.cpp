@@ -74,9 +74,10 @@ TEST_F(LspSyntax, UnindexedPythonParameterReferencesSkipShadowingParameters) {
     EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 3);
 }
 
-TEST_F(LspSyntax, EditedPythonParameterReferencesSkipShadowingLambdaParameters) {
+TEST_F(LspFixture, EditedPythonParameterReferencesSkipShadowingLambdaParameters) {
     const std::string original = "def outer(x):\n    return x\n";
     spit(repo() / "pkg/references.py", original);
+    start(R"(["utf-16"])");
     settle_index();
     const auto source = uri("pkg/references.py");
     open(source, original, "python");
@@ -94,12 +95,13 @@ TEST_F(LspSyntax, EditedPythonParameterReferencesSkipShadowingLambdaParameters) 
     EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 2);
 }
 
-TEST_F(LspSyntax, PythonParameterReferencesRequireCurrentKeywordEvidence) {
+TEST_F(LspFixture, PythonParameterReferencesRequireCurrentKeywordEvidence) {
     const std::string owner = "def f(tags):\n    return tags\n";
     const std::string caller = "from keyword_owner import f\nf(tags=1)\n";
     spit(repo() / "keyword_owner.py", owner);
     const auto call_path = repo() / "keyword_call.py";
     spit(call_path, caller);
+    start(R"(["utf-16"])");
     settle_index();
     const auto source = uri("keyword_owner.py");
     open(source, owner, "python");
@@ -168,7 +170,7 @@ TEST_F(LspFixture, PythonLocalImportsNavigateToTheImportedDefinition) {
     spit(repo() / "pkg/entity.py", "class Entity: pass\n");
     const std::string text = "def use():\n    from pkg.entity import Entity\n    return Entity()\n";
     spit(repo() / "pkg/use.py", text);
-    start();
+    start(R"(["utf-16"])");
     settle_index();
     const auto source = uri("pkg/use.py");
     open(source, text, "python");

@@ -99,7 +99,7 @@ int main(int argc, char** argv) {
         std::cerr << "no symbols with dependents in " << args[1] << "\n";
         return 1;
     }
-    const std::size_t stride = std::max<std::size_t>(rows.size() / samples, 1);
+
     std::printf("index: %zu files, %zu symbols, %zu edges; sampling %zu symbols\n",
                 snap->files().size(), snap->symbol_count(), snap->graph().edge_count(),
                 std::min(samples, rows.size()));
@@ -107,7 +107,10 @@ int main(int argc, char** argv) {
     Tool relations{registry.find("relations"), {}, 0};
     Tool impact{registry.find("impact"), {}, 0};
     Tool explore{registry.find("explore"), {}, 0};
-    for (std::size_t i = 0, n = 0; i < rows.size() && n < samples; i += stride, ++n) {
+    // Evenly spread over every eligible row, the last ones included.
+    const std::size_t taken = std::min(samples, rows.size());
+    for (std::size_t n = 0; n < taken; ++n) {
+        const std::size_t i = n * rows.size() / taken;
         const auto handle = ulsp::indexer::symbol_handle(*snap, rows[i]);
         const std::string name(snap->symbols().name(rows[i]));
         call(relations, R"({"handle":")" + handle + R"(","direction":"callers","depth":5})");

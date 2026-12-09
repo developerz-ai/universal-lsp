@@ -20,6 +20,7 @@ on:
       - analysis/include/analysis/search/**
       - analysis/src/index/**
       - analysis/include/analysis/index/**
+      - analysis/include/analysis/extract/**
       - tests/engine/perf/**
       - scripts/perf/**
       - bench/baselines/micro.json

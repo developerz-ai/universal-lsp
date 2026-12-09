@@ -43,12 +43,14 @@ export const KERNEL_SOURCES: Record<string, string[]> = {
     'analysis/include/analysis/search/',
     'analysis/src/index/',
     'analysis/include/analysis/index/',
+    'analysis/include/analysis/extract/',
   ],
   search_query: [
     'analysis/src/search/',
     'analysis/include/analysis/search/',
     'analysis/src/index/',
     'analysis/include/analysis/index/',
+    'analysis/include/analysis/extract/',
   ],
 };
 
@@ -152,6 +154,15 @@ export function verdicts(measured: Measured, baseline: Baseline & { toolchain?: 
 export const microFailed = (rows: Row[]) => rows.some((r) => r.verdict !== 'ok');
 
 /**
+ * Kernels the baseline pins that the bench no longer lists: a removed or
+ * renamed kernel must take its pins with it, or they silently stop gating.
+ */
+export function orphanedPins(baseline: Baseline, listed: string[]): string[] {
+  const kernels = new Set(Object.keys(baseline.metrics).map((m) => m.split('.')[0] ?? ''));
+  return [...kernels].filter((k) => !listed.includes(k)).sort();
+}
+
+/**
  * A baseline pinning `measured`, for --record: the measured counts over
  * `previous`'s pins, so a scoped run's block is still a whole baseline. A
  * toolchain change keeps nothing: counts never mix compilers.
@@ -219,6 +230,19 @@ async function main(argv: string[]): Promise<number> {
     .split('\n')
     .filter(Boolean)
     .map((l) => l.split('\t')[0] ?? '');
+  if (!argv.includes('--record') && (await Bun.file(baselineFile).exists())) {
+    const orphans = orphanedPins(
+      parseBaseline(await Bun.file(baselineFile).json(), baselineFile),
+      all,
+    );
+    if (orphans.length > 0) {
+      console.error(
+        `micro gate: ${baselineFile} pins kernels the bench no longer lists: ${orphans.join(', ')}. ` +
+          'Remove their pins in the PR that removed or renamed them.',
+      );
+      return 1;
+    }
+  }
   const kernels = changedFrom ? affectedKernels(await changedFiles(changedFrom), all) : all;
   if (kernels.length === 0) {
     console.log('micro gate: the change reaches no kernel; nothing to measure');

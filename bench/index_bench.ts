@@ -238,9 +238,11 @@ function measure(args: Args, corpus: string, env: Record<string, string>, xdg: s
       const s = run([args.settleBench, corpus, args.edit, '40'], env);
       Object.assign(metrics, jsonLine(args.settleBench, s.stdout));
       // spec §13: a full index <= 8 s per 1M LOC (the lines the index parsed).
-      metrics.cold_init_ms_per_mloc = Math.round(
-        metrics.cold_init_ms / ((metrics.indexed_kloc ?? Number.NaN) / 1e3),
-      );
+      // Under 1k lines the ratio is the process's fixed cost, not a rate: omitted.
+      const kloc = metrics.indexed_kloc ?? 0;
+      if (kloc >= 1) {
+        metrics.cold_init_ms_per_mloc = Math.round(metrics.cold_init_ms / (kloc / 1e3));
+      }
     }
   }
   if (args.searchBench) {

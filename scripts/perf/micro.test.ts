@@ -10,6 +10,7 @@ import {
   KERNEL_SOURCES,
   type Measured,
   microFailed,
+  orphanedPins,
   record,
   verdicts,
 } from './micro.ts';
@@ -106,6 +107,11 @@ describe('micro gate: verdicts', () => {
     expect(microFailed(verdicts(down, baseline))).toBe(true);
     const within = { ...measured, metrics: { ...measured.metrics, 'position.instructions': 1029 } };
     expect(microFailed(verdicts(within, baseline))).toBe(false);
+  });
+
+  it('names pinned kernels the bench no longer lists', () => {
+    expect(orphanedPins(baseline, ['position', 'interner'])).toEqual([]);
+    expect(orphanedPins(baseline, ['interner'])).toEqual(['position']);
   });
 
   it('refuses to compare counts of another toolchain', () => {

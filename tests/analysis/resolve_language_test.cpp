@@ -107,6 +107,27 @@ TEST(Resolve, CSharpValueReceiverShadowsTypeAlias) {
     }
 }
 
+TEST(Resolve, CSharpConflictingLocalReceiverTypesStillHideTheAlias) {
+    CodeGraph g;
+    test::load(g,
+               {{"shapes.cs", "namespace Shapes { class Circle { public static void Run() {} } }"},
+                {"program.cs", "using T = Shapes.Circle; "
+                               "class Left { public void Run() {} } "
+                               "class Right { public void Run() {} } "
+                               "class Program { "
+                               "void Use() { { Left T = new Left(); T.Run(); } "
+                               "{ Right T = new Right(); T.Run(); } } "
+                               "void AliasOnly() => T.Run(); }"}});
+    EXPECT_TRUE(has_edge(g, "program.cs:Program.AliasOnly -calls[resolved]-> "
+                            "shapes.cs:Shapes.Circle.Run"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("program.cs:Program.Use -calls") &&
+                     edge.ends_with("shapes.cs:Shapes.Circle.Run"))
+            << edge;
+    }
+}
+
 TEST(Resolve, CSharpAmbiguousAliasReturnsOnlyStaticMemberCandidates) {
     CodeGraph g;
     test::load(g, {{"first.cs", "namespace Shapes { class Circle { static void Run() {} } }"},

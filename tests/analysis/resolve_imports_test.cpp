@@ -437,12 +437,13 @@ TEST(Resolve, KotlinWildcardImportsOnlyJvmFiles) {
 TEST(Resolve, JavaStaticImportsReachTheOwnerMembers) {
     CodeGraph g;
     test::load(
-        g, {{"lib/src/main/java/com/acme/Tools.java",
-             "package com.acme; class Tools { static void run() {} void nope() {} }"},
-            {"app/src/main/java/app/Wild.java", "package app; import static com.acme.Tools.*; "
-                                                "class Wild { void go() { run(); nope(); } }"},
-            {"app/src/main/java/app/Named.java", "package app; import static com.acme.Tools.run; "
-                                                 "class Named { void go() { run(); } }"}});
+        g,
+        {{"lib/src/main/java/com/acme/Tools.java", "package com.acme; public class Tools { public "
+                                                   "static void run() {} public void nope() {} }"},
+         {"app/src/main/java/app/Wild.java", "package app; import static com.acme.Tools.*; "
+                                             "class Wild { void go() { run(); nope(); } }"},
+         {"app/src/main/java/app/Named.java", "package app; import static com.acme.Tools.run; "
+                                              "class Named { void go() { run(); } }"}});
     const std::string target = "lib/src/main/java/com/acme/Tools.java:Tools.run";
     for (const auto name : {"Wild", "Named"}) {
         EXPECT_TRUE(has_edge(g, "app/src/main/java/app/" + std::string(name) + ".java:" + name +

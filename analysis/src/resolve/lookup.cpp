@@ -425,7 +425,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
     return {};
 }
 
-Outcome Lookup::global(Sid name, RefContext context, bool member) {
+Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_only) {
     const auto entries = ws_.names.by_name(name);
     Outcome o;
     if (entries.empty()) {
@@ -451,6 +451,9 @@ Outcome Lookup::global(Sid name, RefContext context, bool member) {
         if (member && self_.members_only && e.kind == DefKind::function &&
             !in_class(rec(e.ref.file).surface(), e.ref.def)) {
             continue; // C++ `x.f()` / `x->f()` is a member: never a free function
+        }
+        if (instance_only && rec(e.ref.file).is_static(e.ref.def)) {
+            continue;
         }
         found.push_back(e.ref);
     }

@@ -9,6 +9,26 @@ namespace {
 
 using extract::DefKind;
 using extract::RefContext;
+using extract::Visibility;
+
+bool interface_member(const FileRecord& record, std::uint32_t member) {
+    const auto& defs = record.surface().defs;
+    const auto owner = defs.parent[member];
+    return owner != extract::kNone && defs.kind[owner] == DefKind::interface;
+}
+
+bool inherits_java_static(const FileRecord& derived, const FileRecord& declaring,
+                          std::uint32_t member) {
+    const auto& defs = declaring.surface().defs;
+    const bool from_interface = interface_member(declaring, member);
+    if (from_interface && defs.kind[member] == DefKind::method) {
+        return false;
+    }
+    const auto visibility = defs.visibility[member];
+    return visibility == Visibility::public_ || visibility == Visibility::protected_ ||
+           (visibility == Visibility::unspecified &&
+            (from_interface || derived.package == declaring.package));
+}
 
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
@@ -29,6 +49,48 @@ std::string_view take_parameter(std::string_view& parameters) {
 }
 
 } // namespace
+
+bool Lookup::java_static_import_visible(SymRef member) const {
+    const auto& declaring = rec(member.file);
+    const auto visibility = declaring.surface().defs.visibility[member.def];
+    return visibility == Visibility::public_ ||
+           (visibility == Visibility::unspecified && interface_member(declaring, member.def)) ||
+           (self_.package == declaring.package &&
+            (visibility == Visibility::unspecified || visibility == Visibility::protected_));
+}
+
+std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
+                                                std::string_view type, std::string_view name,
+                                                extract::RefContext context) {
+    const auto owner = consult(type.substr(type.rfind('.') + 1));
+    const auto owner_visible = [&](FileId file, std::uint32_t row) {
+        const auto& facts = rec(file).surface();
+        for (; row != extract::kNone; row = facts.defs.parent[row]) {
+            consult(facts.str(facts.defs.name[row]));
+            if (!java_static_import_visible({file, row})) {
+                return false;
+            }
+        }
+        return true;
+    };
+    std::vector<SymRef> found;
+    for (const auto file : files) {
+        const auto& target = rec(file);
+        for (const auto row : target.by_name.find(owner)) {
+            ++ws_.candidates_examined;
+            if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
+                target.declares_import(type, row) && owner_visible(file, row)) {
+                for (const auto member :
+                     member_of({file, row}, name, context, member_depth_, true)) {
+                    if (java_static_import_visible(member)) {
+                        found.push_back(member);
+                    }
+                }
+            }
+        }
+    }
+    return found;
+}
 
 bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     auto left = rec(derived.file).surface().static_parameters(derived.def);
@@ -172,7 +234,8 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     const auto& o = rec(owner.file);
     auto found = direct_members(owner, name, context, static_only);
     const std::size_t declared = found.size();
-    const bool java_overloads = static_only && o.language == "java" && context == RefContext::call;
+    const bool java_static = static_only && o.language == "java";
+    const bool java_overloads = java_static && context == RefContext::call;
     if (!found.empty() && !java_overloads) {
         return found;
     }
@@ -181,10 +244,9 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     there.member_depth_ = depth + 1;
     const auto parents = o.bases.find(owner.def);
     for (const auto r : parents) {
-        const auto base = there.proven_base(r);
-        auto inherited = base && *base != owner
-                             ? find_member(*base, name, context, depth + 1, static_only)
-                             : std::nullopt;
+        const auto base = there.proven_base(r).value_or(owner);
+        auto inherited =
+            base != owner ? find_member(base, name, context, depth + 1, static_only) : std::nullopt;
         if (!inherited) {
             // An unavailable ancestor cannot erase the Java overloads we know.
             // For ordered lookup, an unknown earlier base may shadow later ones.
@@ -192,6 +254,11 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
                 continue;
             }
             return std::nullopt;
+        }
+        if (java_static) {
+            std::erase_if(*inherited, [&](SymRef member) {
+                return !inherits_java_static(o, rec(member.file), member.def);
+            });
         }
         if (inherited->empty()) {
             continue;
@@ -205,7 +272,7 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
                 }
             }
         } else {
-            if (!ordered_python_member(o.language, parents.size(), *base, *inherited)) {
+            if (!ordered_python_member(o.language, parents.size(), base, *inherited)) {
                 return std::nullopt;
             }
             return inherited;

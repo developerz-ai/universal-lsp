@@ -66,7 +66,7 @@ existing tool can, in one call:
 | Tool               | Kind | Purpose                                                                                                                    |
 | ------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------- |
 | `changes_since`    | read | `epoch` → per-definition changes since then: added, removed, signature, body (keyed by symbol key, so a move is no change) |
-| `trace_to_symbols` | read | `trace` (a pasted stack trace or crash log) → each in-workspace frame's enclosing definition, handle and callers            |
+| `trace_to_symbols` | read | `trace` (a pasted stack trace or crash log) → each in-workspace frame's enclosing definition, handle and callers           |
 
 `map` gains the mode `unreferenced` (definitions with no static reference; never
 "dead"), and `architecture` adds declared layer violations (`ulsp.toml [layers.*]`)

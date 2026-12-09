@@ -18,22 +18,22 @@ below (fetched at configure time, not committed), and below (SQLite, export only
 
 ## Decision
 
-| Dependency                                          | License                | Linked into                                                         |
-| --------------------------------------------------- | ---------------------- | ------------------------------------------------------------------- |
-| tree-sitter runtime (≥ 0.25)                        | MIT                    | analysis                                                            |
-| grammars (`parser.c`, `scanner.c`, `queries/*.scm`) | MIT / Apache-2.0 / CC0 | analysis                                                            |
-| xxHash                                              | BSD-2                  | graph-lite (own copy, [0007](0007-graph-lite-format-v2.md)), engine |
-| yyjson                                              | MIT                    | engine                                                              |
-| ankerl::unordered_dense                             | MIT                    | engine, analysis                                                    |
-| Lua 5.4 (PUC)                                       | MIT                    | engine                                                              |
-| Asio standalone (not Boost)                         | BSL-1.0                | engine, daemon                                                      |
-| mimalloc                                            | MIT                    | daemon and cli binaries only                                        |
-| mbedTLS 3.6 LTS (0016)                              | Apache-2.0             | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
-| Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0 | `ulsp_update` only                                                  |
-| tinf (0016)                                         | Zlib                   | `ulsp_update` only                                                  |
-| SQLite amalgamation (amendment below)               | blessing (public domain) | `ulsp export --sqlite` only (`engine/src/export/`)                |
-| google-benchmark                                    | Apache-2.0             | bench targets only                                                  |
-| GoogleTest (existing)                               | BSD-3                  | tests only                                                          |
+| Dependency                                          | License                  | Linked into                                                         |
+| --------------------------------------------------- | ------------------------ | ------------------------------------------------------------------- |
+| tree-sitter runtime (≥ 0.25)                        | MIT                      | analysis                                                            |
+| grammars (`parser.c`, `scanner.c`, `queries/*.scm`) | MIT / Apache-2.0 / CC0   | analysis                                                            |
+| xxHash                                              | BSD-2                    | graph-lite (own copy, [0007](0007-graph-lite-format-v2.md)), engine |
+| yyjson                                              | MIT                      | engine                                                              |
+| ankerl::unordered_dense                             | MIT                      | engine, analysis                                                    |
+| Lua 5.4 (PUC)                                       | MIT                      | engine                                                              |
+| Asio standalone (not Boost)                         | BSL-1.0                  | engine, daemon                                                      |
+| mimalloc                                            | MIT                      | daemon and cli binaries only                                        |
+| mbedTLS 3.6 LTS (0016)                              | Apache-2.0               | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
+| Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0   | `ulsp_update` only                                                  |
+| tinf (0016)                                         | Zlib                     | `ulsp_update` only                                                  |
+| SQLite amalgamation (amendment below)               | blessing (public domain) | `ulsp export --sqlite` only (`engine/src/export/`)                  |
+| google-benchmark                                    | Apache-2.0               | bench targets only                                                  |
+| GoogleTest (existing)                               | BSD-3                    | tests only                                                          |
 
 - **One manifest**, `third_party/manifest.json`: name, upstream URL, commit,
   SPDX id, path, kept files. Single source of truth.

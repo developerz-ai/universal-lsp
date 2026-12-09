@@ -34,11 +34,11 @@ TEST(EngineTraceParse, ReadsEveryCommonFrameShape) {
                      "\tat java.base/jdk.internal.Native.invoke(Native Method)\n"),
               (std::vector<std::string>{"Store.java:12@2", "Main.java:5@3"}));
     EXPECT_EQ(frames("TypeError: x is undefined\n"
-                     "    at parseConfig (/home/ci/repo/src/config.ts:3:10)\n"
-                     "    at file:///home/ci/repo/src/main.ts:5:18\n"
+                     "    at parseConfig (/ci/repo/src/config.ts:3:10)\n"
+                     "    at file:///ci/repo/src/main.ts:5:18\n"
                      "    at node:internal/main:1:1\n"),
-              (std::vector<std::string>{"/home/ci/repo/src/config.ts:3@2",
-                                        "/home/ci/repo/src/main.ts:5@3"}));
+              (std::vector<std::string>{"/ci/repo/src/config.ts:3@2",
+                                        "/ci/repo/src/main.ts:5@3"}));
     EXPECT_EQ(frames("goroutine 1 [running]:\n"
                      "main.greet(...)\n"
                      "\t/go/src/app/go/main.go:4 +0x1d\n"),
@@ -116,7 +116,7 @@ protected:
 TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     const auto resolved = indexer::resolve_trace(
         *snap_, parse_trace("  File \"/srv/app/pkg/store.py\", line 3, in get\n"
-                            "    at parseConfig (/home/ci/repo/src/config.ts:3:10)\n"
+                            "    at parseConfig (/ci/repo/src/config.ts:3:10)\n"
                             "  File \"/usr/lib/python3.12/json/decoder.py\", line 5\n"
                             "store.py:7\n"
                             "main.ts:4\n"));

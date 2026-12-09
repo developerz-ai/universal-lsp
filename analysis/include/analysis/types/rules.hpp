@@ -1,8 +1,7 @@
 // Tier 3 type rules: what each node type of a grammar means to the
-// constraint generator. Declarative, one row per node type, so a plugin's
-// `types` table (docs/plugins/schema.md) and a built-in table are the same
-// data: Lua's come from plugins/lua/plugin.lua, TypeScript's are built in
-// until its plugin lands (rules_typescript.cpp).
+// constraint generator. Declarative, one row per node type, compiled from a
+// plugin's `types` table (docs/plugins/schema.md): plugins/lua, plugins/
+// typescript, plugins/tsx, plugins/python.
 //
 // A construct no row describes is unknown, never guessed (spec §6.1).
 #ifndef ULSP_ANALYSIS_TYPES_RULES_HPP
@@ -93,14 +92,14 @@ enum class AnnotationForm : std::uint8_t {
     literal,
 };
 
-enum class Style : std::uint8_t { typescript, lua };
+enum class Style : std::uint8_t { typescript, lua, python };
 
 // The plugin schema spells roles, forms and styles; these enums follow its
 // name tables' order.
 static_assert(plugin::type_role_names.size() == static_cast<std::size_t>(Role::declares) + 1);
 static_assert(plugin::type_form_names.size() ==
               static_cast<std::size_t>(AnnotationForm::literal) + 1);
-static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::lua) + 1);
+static_assert(plugin::type_style_names.size() == static_cast<std::size_t>(Style::python) + 1);
 
 struct NodeRule {
     std::string node;
@@ -149,11 +148,25 @@ struct TypeRules {
     std::vector<std::string> opaque;
     std::string array_type;
     std::string promise_type;
+    /// Annotation names that are primitives (Python `int`), not nominals.
+    std::vector<std::string> primitives;
+    /// `Optional[T]`: T or the first nullish type; `Union[A, B]`: A | B.
+    std::string optional_type;
+    std::string union_type;
+    /// Classes declare every instance member: reading one a class and its
+    /// bases lack is a diagnostic (TypeScript; not Python, not Lua).
+    bool closed_classes = false;
+    /// Members every instance has (`toString`): never a diagnostic.
+    std::vector<std::string> object_members;
+    /// A call passes exactly what the declaration takes (TypeScript, Python;
+    /// not Lua, where a missing argument is nil): a count outside it is a
+    /// diagnostic.
+    bool strict_arity = false;
 };
 
 /// The rules for `language_id`, or null: the language has no Tier 3.
 /// Throws `ConfigError` (seam types::builtin_type_rules) when a rule table
-/// names one node type twice.
+/// names one node type twice (one `annotation` row beside another is allowed).
 const TypeRules* builtin_type_rules(std::string_view language_id);
 
 /// A plugin's compiled `types` table as rules. Throws `ConfigError` for a

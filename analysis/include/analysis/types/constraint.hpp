@@ -38,7 +38,7 @@ enum class ConstraintKind : std::uint8_t {
     call,
     /// b = an instance of a (`new a(...)`).
     construct,
-    /// b = a awaited: T of Promise<T>, else a itself.
+    /// b = a awaited according to the language's promise or coroutine rules.
     await_,
     /// b = the element type of the array a.
     element,

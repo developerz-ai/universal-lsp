@@ -20,7 +20,8 @@ namespace ulsp::analysis::types {
 bool Solver::same_shape(TermId x, TermId y) const {
     const Term& a = store_.term(x);
     const Term& b = store_.term(y);
-    if (a.kind != b.kind || a.name != b.name || a.count != b.count) {
+    if (a.kind != b.kind || a.count != b.count ||
+        (a.kind != TermKind::function && a.name != b.name)) {
         return false;
     }
     switch (a.kind) {
@@ -36,6 +37,7 @@ bool Solver::same_shape(TermId x, TermId y) const {
     case TermKind::table:
     case TermKind::union_:
     case TermKind::external:
+    case TermKind::foreign:
         return false; // equal ones are the same hash-consed term
     }
     return false;
@@ -67,7 +69,7 @@ TermId Solver::flatten(TermId t, std::uint32_t level, std::uint32_t reason) {
     if (term.kind == TermKind::function) {
         const auto result = args.back();
         args.pop_back();
-        return store_.function(args, result);
+        return store_.function(args, result, term.name);
     }
     const auto labels = store_.labels(t);
     const std::vector<Sym> ls(labels.begin(), labels.end());

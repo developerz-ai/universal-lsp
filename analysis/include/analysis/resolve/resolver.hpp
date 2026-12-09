@@ -88,7 +88,9 @@ public:
     std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:
-    void resolve_file(FileId file);
+    /// A file's imports, resolved and indexed; returns their spec stems.
+    std::vector<std::string> resolve_imports(FileId file);
+    void resolve_file(FileId file, std::vector<std::string> stems);
     /// Rebuilds the per-import lookup tables from rec.imports.
     void index_imports(FileId file);
 

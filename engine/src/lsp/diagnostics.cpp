@@ -1,6 +1,7 @@
 #include "lsp/diagnostics.hpp"
 
 #include "analysis/parse/ts_handles.hpp"
+#include "analysis/types/infer.hpp"
 #include "lsp/features.hpp"
 
 #include <algorithm>
@@ -79,6 +80,20 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
         out.set(diagnostic, "code", out.string("syntax"));
         out.set(diagnostic, "message", out.string(error.message));
         out.push(list, diagnostic);
+    }
+    // Tier 3: only what the type engine is certain of (none beside a syntax
+    // error: infer() reports nothing for a tree with one).
+    if (const auto types = infer_types(view, {})) {
+        for (const auto& found : types->diagnostics()) {
+            rpc::MutVal diagnostic = out.object();
+            out.set(diagnostic, "range",
+                    range_json(out, view.locator(), found.span.begin, found.span.end, encoding));
+            out.set(diagnostic, "severity", out.integer(2));
+            out.set(diagnostic, "source", out.string("ulsp"));
+            out.set(diagnostic, "code", out.string(found.code));
+            out.set(diagnostic, "message", out.string(found.message));
+            out.push(list, diagnostic);
+        }
     }
     rpc::MutVal params = out.object();
     out.set(params, "uri", out.string(view.uri()));

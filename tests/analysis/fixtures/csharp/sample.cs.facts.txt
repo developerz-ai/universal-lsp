@@ -16,7 +16,7 @@ ref type List @22:23-22:27 in=Example.Shapes.Circle.Many
 ref type IShape @22:28-22:34 in=Example.Shapes.Circle.Many
 ref type List @24:13-24:17 in=Example.Shapes.Circle.Many
 ref type IShape @24:18-24:24 in=Example.Shapes.Circle.Many
-ref type List @24:39-24:43 in=Example.Shapes.Circle.Many
+ref instantiate List @24:39-24:43 in=Example.Shapes.Circle.Many
 ref type IShape @24:44-24:50 in=Example.Shapes.Circle.Many
 ref call Add @25:20-25:23 in=Example.Shapes.Circle.Many recv=output
 ref instantiate Circle @25:28-25:34 in=Example.Shapes.Circle.Many

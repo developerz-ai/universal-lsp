@@ -153,19 +153,38 @@ TEST(Resolve, KotlinImportsTopLevelDeclarationsAndWildcards) {
 // under src/main/kotlin, yet `com.acme.assist` lives there.
 TEST(Resolve, KotlinTestSourcesSeeMainSources) {
     CodeGraph g;
-    test::load(g,
-               {{"lib/src/main/kotlin/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
-                {"lib/src/main/kotlin/com/acme/shapes/Circle.kt",
-                 "package com.acme.shapes\n\nclass Circle\n"},
-                {"lib/src/test/kotlin/app/AppTest.kt",
-                 "package app\n\nimport com.acme.assist\nimport com.acme.shapes.*\n\n"
-                 "fun check() {\n    assist()\n}\n"}});
+    test::load(
+        g,
+        {{"lib/src/main/kotlin/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
+         {"lib/src/main/kotlin/com/acme/shapes/Circle.kt",
+          "package com.acme.shapes\n\nclass Circle\n"},
+         // The test source set declares the same packages: both roots count.
+         {"lib/src/test/kotlin/com/acme/TestOnly.kt", "package com.acme\n\nfun testOnly() {}\n"},
+         {"lib/src/test/kotlin/com/acme/shapes/Fake.kt", "package com.acme.shapes\n\nclass Fake\n"},
+         {"lib/src/test/kotlin/app/AppTest.kt",
+          "package app\n\nimport com.acme.assist\nimport com.acme.shapes.*\n\n"
+          "fun check() {\n    assist()\n}\n"}});
     EXPECT_TRUE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt:check -calls[resolved]-> "
                             "lib/src/main/kotlin/com/acme/Helper.kt:assist"))
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
                             "lib/src/main/kotlin/com/acme/shapes/Circle.kt"))
         << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
+                            "lib/src/test/kotlin/com/acme/shapes/Fake.kt"))
+        << test::reference_edges(g);
+}
+
+// PSR-4 autoloads classes: `use function` / `use const` are not class imports.
+TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
+    CodeGraph g;
+    test::load(g,
+               {{"composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
+                {"src/format.php", "<?php\nnamespace App;\nfunction format() {}\n"},
+                {"index.php", "<?php\nuse function App\\format as fmt;\nuse const App\\LIMIT;\n"}});
+    for (const auto& line : g.dump_edges()) {
+        EXPECT_EQ(line.find("-imports"), std::string::npos) << line;
+    }
 }
 
 } // namespace

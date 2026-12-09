@@ -332,8 +332,8 @@ namespace {
 // The JVM class files of package directory `package` (`com/acme`), under the
 // source roots the importer sees: each of its ancestor directories, then,
 // from a Gradle/Maven source set (`<p>/src/test/kotlin/...`), the project's
-// main roots (`<p>/src/main/kotlin`, `<p>/src/main/java`). A few directory
-// probes, never a workspace scan; a package under an unrelated project stays
+// main roots (`<p>/src/main/kotlin`, `<p>/src/main/java`). One directory
+// probe per root, never a workspace scan; a package under an unrelated project stays
 // unresolved.
 void package_files(const ImportRequest& r, const FileSet& files, std::string_view package,
                    bool kotlin_only, std::vector<FileId>& out) {
@@ -346,22 +346,22 @@ void package_files(const ImportRequest& r, const FileSet& files, std::string_vie
                 }
             }
         }
-        return !out.empty();
     };
+    // A package spans every source root it appears under (main and test both
+    // declare `com.acme`): collect all of them, never stop at the first.
     for (std::string_view root = paths::dirname(r.importer);; root = paths::dirname(root)) {
-        if (probe(root) || root.empty()) {
+        probe(root);
+        if (root.empty()) {
             break;
         }
     }
     const auto src = r.importer.starts_with("src/") ? 0 : r.importer.rfind("/src/");
-    if (!out.empty() || src == std::string_view::npos) {
+    if (src == std::string_view::npos) {
         return;
     }
     const auto project = r.importer.substr(0, src == 0 ? 0 : src + 1);
     for (const std::string_view main : {"src/main/kotlin", "src/main/java"}) {
-        if (probe(std::string(project) + std::string(main))) {
-            return;
-        }
+        probe(std::string(project) + std::string(main));
     }
 }
 

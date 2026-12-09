@@ -24,7 +24,7 @@
     suffix: (navigation_suffix
       suffix: (simple_identifier) @_v (#any-of? @_v "get" "post" "put" "patch" "delete")))
   (call_suffix
-    (value_arguments . (value_argument value: (line_string_literal) @literal.route) .)))
+    (value_arguments "(" . (value_argument value: (line_string_literal) @literal.route) .)))
 
 ; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X").
 (call_expression

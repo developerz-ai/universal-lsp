@@ -5,6 +5,8 @@
   (class_body)
   (enum_class_body)
   (protocol_body)
+  (function_declaration)
+  (init_declaration)
   (function_body)
   (lambda_literal)
   (computed_property)

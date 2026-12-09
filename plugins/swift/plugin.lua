@@ -42,7 +42,8 @@ return {
 
   scopes = {
     scopes = {
-      "source_file", "class_body", "enum_class_body", "protocol_body", "function_body",
+      "source_file", "class_body", "enum_class_body", "protocol_body", "function_declaration",
+      "init_declaration", "function_body",
       "lambda_literal", "computed_property", "for_statement", "if_statement",
       "while_statement", "repeat_while_statement", "do_statement", "catch_block",
     },

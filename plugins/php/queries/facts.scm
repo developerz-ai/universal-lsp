@@ -13,12 +13,18 @@
 
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare
-; `use Foo;` is a global class (composer's "" prefix may map it).
-(namespace_use_clause . (qualified_name (name) @import.name .) @import.source .) @import
-(namespace_use_clause
-  . [(name) (qualified_name)] @import.source
-  alias: (name) @import.name) @import
-(namespace_use_clause . (name) @import.source @import.name .) @import
+; `use Foo;` is a global class (composer's "" prefix may map it). Left out:
+; `use function` / `use const` (PSR-4 autoloads classes only) and a group,
+; `use A\{B, C}`, whose clause does not spell its prefix (names stay unbound).
+(namespace_use_declaration
+  (namespace_use_clause
+    !type . (qualified_name (name) @import.name .) @import.source .) @import)
+(namespace_use_declaration
+  (namespace_use_clause
+    !type . [(name) (qualified_name)] @import.source
+    alias: (name) @import.name) @import)
+(namespace_use_declaration
+  (namespace_use_clause !type . (name) @import.source @import.name .) @import)
 
 ; PHPUnit naming: a test* method of a *Test class.
 (class_declaration

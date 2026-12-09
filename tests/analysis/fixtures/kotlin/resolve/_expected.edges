@@ -1,7 +1,5 @@
 src/main/kotlin/com/acme/App.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
-src/main/kotlin/com/acme/App.kt:describe -calls_candidate[heuristic of 3]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
-src/main/kotlin/com/acme/App.kt:describe -calls_candidate[heuristic of 3]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
-src/main/kotlin/com/acme/App.kt:describe -calls_candidate[heuristic of 3]-> src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area
+src/main/kotlin/com/acme/App.kt:describe -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
 src/main/kotlin/com/acme/App.kt:main -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/App.kt:describe
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/Helper.kt:assist

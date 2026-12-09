@@ -28,6 +28,7 @@
 (interface_declaration (base_list (identifier) @name)) @reference.inherit
 
 (object_creation_expression type: (identifier) @name) @reference.instantiate
+(object_creation_expression type: (generic_name (identifier) @name)) @reference.instantiate
 
 (type_parameter_constraints_clause (identifier) @name) @reference.type
 

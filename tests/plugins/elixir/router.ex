@@ -67,4 +67,6 @@ defmodule Shop.ReportTest do
   test "runs", do: :ok
 
   test "with context", ctx, do: ctx
+
+  test "with a map", %{user: user}, do: user
 end

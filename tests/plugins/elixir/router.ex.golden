@@ -43,7 +43,7 @@ def module Helpers @48:1-62:4 name@48:11-48:18 sig="defmodule Helpers do"
   def function Helpers.label @57:3-57:45 name@57:7-57:12 sig="def label(kind_end), do: describe kind_end"
   def function Helpers.quoted @59:3-59:38 name@59:7-59:13 sig="def quoted, do: describe(\"a do: b\")"
   def function Helpers.describe @61:3-61:32 name@61:8-61:16 vis=private sig="defp describe(kind), do: kind"
-def module Shop.ReportTest @64:1-70:4 name@64:11-64:26 sig="defmodule Shop.ReportTest do"
+def module Shop.ReportTest @64:1-72:4 name@64:11-64:26 sig="defmodule Shop.ReportTest do"
 ref call scope @4:3-4:8 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
 ref call post @6:5-6:9 in=ShopWeb.Router
@@ -68,6 +68,7 @@ import "Phoenix.Controller" @20:3-20:25
 import "ExUnit.Case" @65:3-65:18
 test test "runs" @67:3-67:23
 test test "with context" @69:3-69:36
+test test "with a map" @71:3-71:45
 literal route "/users/:id" @5:9-5:21
 literal route "/users" @6:10-6:18
 literal route "/orders" @7:15-7:24

@@ -1,47 +1,47 @@
 ## outline
 L3 namespace App\Http\Controllers
-L13 class UserRepo
-L15 function find
-L21 class UserController
-L23 $repo
-L25 function __construct
-L30 function show
-L38 function audit
+L15 class UserRepo
+L17 function find
+L23 class UserController
+L25 $repo
+L27 function __construct
+L32 function show
+L40 function audit
 
 ## facts
 language php
 def module App\Http\Controllers @3:1-3:32 name@3:11-3:31 sig="namespace App\\Http\\Controllers;"
-def class UserRepo @13:1-19:2 name@13:7-13:15 sig="class UserRepo"
-  def method UserRepo::find @15:5-18:6 name@15:21-15:25 vis=public sig="public function find(int $id): User"
-def class UserController @21:1-44:2 name@21:7-21:21 sig="class UserController"
-  def field UserController::repo @23:5-23:28 name@23:23-23:27 vis=private sig="private UserRepo $repo;"
-  def method UserController::__construct @25:5-28:6 name@25:21-25:32 vis=public sig="public function __construct(UserRepo $repo)"
-  def method UserController::show @30:5-36:6 name@31:21-31:25 vis=public sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
-  def method UserController::audit @38:5-43:6 name@38:21-38:26 vis=public sig="public function audit(User $user): void"
+def class UserRepo @15:1-21:2 name@15:7-15:15 sig="class UserRepo"
+  def method UserRepo::find @17:5-20:6 name@17:21-17:25 vis=public sig="public function find(int $id): User"
+def class UserController @23:1-46:2 name@23:7-23:21 sig="class UserController"
+  def field UserController::repo @25:5-25:28 name@25:23-25:27 vis=private sig="private UserRepo $repo;"
+  def method UserController::__construct @27:5-30:6 name@27:21-27:32 vis=public sig="public function __construct(UserRepo $repo)"
+  def method UserController::show @32:5-38:6 name@33:21-33:25 vis=public sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
+  def method UserController::audit @40:5-45:6 name@40:21-40:26 vis=public sig="public function audit(User $user): void"
 ref import User @5:16-5:20
 ref import Logger @6:32-6:38
 ref import Countable @7:5-7:14
 ref import Stringable @7:16-7:26
 ref import Access @8:20-8:26
-ref import Route @11:41-11:46
-ref type User @15:36-15:40 in=UserRepo::find
-ref instantiate User @17:20-17:24 in=UserRepo::find
-ref type UserRepo @23:13-23:21 in=UserController::repo
-ref type UserRepo @25:33-25:41 in=UserController::__construct
-ref write repo @27:16-27:20 in=UserController::__construct recv=$this
-ref decorate Route @30:7-30:12 in=UserController::show
-ref type User @31:36-31:40 in=UserController::show
-ref write $fresh @33:9-33:15 in=UserController::show
-ref instantiate UserRepo @33:22-33:30 in=UserController::show
-ref call find @34:17-34:21 in=UserController::show recv=$fresh
-ref call find @35:29-35:33 in=UserController::show recv=repo
-ref type User @38:27-38:31 in=UserController::audit
-ref write $count @40:9-40:15 in=UserController::audit
-ref write $count @41:9-41:15 in=UserController::audit
-ref call show @42:16-42:20 in=UserController::audit recv=$this
-ref call get @46:8-46:11 recv=Route
-ref call post @47:8-47:12 recv=Route
-ref call match @48:8-48:13 recv=Route
+ref import Route @13:41-13:46
+ref type User @17:36-17:40 in=UserRepo::find
+ref instantiate User @19:20-19:24 in=UserRepo::find
+ref type UserRepo @25:13-25:21 in=UserController::repo
+ref type UserRepo @27:33-27:41 in=UserController::__construct
+ref write repo @29:16-29:20 in=UserController::__construct recv=$this
+ref decorate Route @32:7-32:12 in=UserController::show
+ref type User @33:36-33:40 in=UserController::show
+ref write $fresh @35:9-35:15 in=UserController::show
+ref instantiate UserRepo @35:22-35:30 in=UserController::show
+ref call find @36:17-36:21 in=UserController::show recv=$fresh
+ref call find @37:29-37:33 in=UserController::show recv=repo
+ref type User @40:27-40:31 in=UserController::audit
+ref write $count @42:9-42:15 in=UserController::audit
+ref write $count @43:9-43:15 in=UserController::audit
+ref call show @44:16-44:20 in=UserController::audit recv=$this
+ref call get @48:8-48:11 recv=Route
+ref call post @49:8-49:12 recv=Route
+ref call match @50:8-50:13 recv=Route
 bind $repo: UserRepo in=UserController
 bind $repo: UserRepo in=UserController::__construct
 bind repo: UserRepo in=UserController
@@ -53,12 +53,12 @@ import "Psr\\Log\\LoggerInterface" @6:5-6:38 names=Logger
 import "Countable" @7:5-7:14 names=Countable
 import "Stringable" @7:16-7:26 names=Stringable
 import "ArrayAccess" @8:5-8:26 names=Access
-import "bootstrap" @10:1-10:20
-import "Symfony\\Component\\Routing\\Attribute\\Route" @11:5-11:46 names=Route
-literal route "/users/{id}" @30:13-30:26
-literal route "/users/{id}" @46:12-46:25
-literal route "/users" @47:13-47:21
-literal route "/users/search" @48:31-48:46
+import "bootstrap" @12:1-12:20
+import "Symfony\\Component\\Routing\\Attribute\\Route" @13:5-13:46 names=Route
+literal route "/users/{id}" @32:13-32:26
+literal route "/users/{id}" @48:12-48:25
+literal route "/users" @49:13-49:21
+literal route "/users/search" @50:31-50:46
 
 ## edges
 UserController.php:UserController::__construct -references[resolved]-> UserController.php:UserRepo

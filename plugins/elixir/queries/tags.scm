@@ -82,13 +82,14 @@
     "moduledoc" "doc" "typedoc" "spec" "type" "typep" "opaque" "callback" "macrocallback" "optional_callbacks" "impl" "behaviour" "derive" "enforce_keys" "deprecated" "since" "dialyzer" "compile" "before_compile" "after_compile" "on_load" "on_definition" "external_resource" "vsn" "tag" "moduletag" "describetag")) @reference.call
 
 ; describe/test/setup are calls unless they are ExUnit's blocks: a block has
-; a `do ... end` after its arguments (`describe "x" do`, `setup do`) or, after
-; its name string, a `do:` keyword (`test "x", do: :ok`, `test "x", ctx, do:`).
-; `describe("invoice")` and `describe("a do: b")` are calls.
+; a `do ... end` after its arguments (`describe "x" do`, `setup do`) or ends
+; its arguments with a `do:` keyword (`test "x", do:`, `test "x", %{u: u}, do:`).
+; `describe("invoice")` and `describe("a do: b")` (a string, not keywords) are
+; calls.
 ((call
   target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")
-  (arguments) @_args .) @reference.call
-  (#not-match? @_args "\"\\s*(,\\s*[A-Za-z_][A-Za-z0-9_]*)?\\s*,\\s*do: "))
+  (arguments (_) @_last .) .) @reference.call
+  (#not-match? @_last "^([a-z_][A-Za-z0-9_?!]*: [^,]*, )*do: "))
 
 (binary_operator
   operator: "|>"

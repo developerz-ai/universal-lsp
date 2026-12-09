@@ -1,5 +1,5 @@
 // Receiver typing: resolve `x.m()` from what is known about `x`:
-//   self / this / @ / Self  -> the enclosing class (or the qualified owner of
+//   self / this / $this / @ / Self -> the enclosing class (or the qualified owner of
 //                              an `impl` / Go receiver method);
 //   a Tier 3 type           -> the type engine proved `x: T` (types/annotate),
 //                              or `x` is what a function returns whose
@@ -29,7 +29,7 @@ bool class_like(DefKind kind) {
 }
 
 bool is_self(std::string_view r) {
-    return r == "self" || r == "this" || r == "@" || r == "Self" || r == "super";
+    return r == "self" || r == "this" || r == "$this" || r == "@" || r == "Self" || r == "super";
 }
 
 // The entries of one file, when any are there: a qualified name is first
@@ -275,6 +275,17 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             if (!found.empty()) {
                 return with(std::move(found), Provenance::resolved);
             }
+        }
+        return global(name_sid, context, true);
+    }
+    if (const auto cut = receiver.find_last_of(".>"); !path && cut != std::string_view::npos) {
+        // A chain of names (`other.repo.m`, `data.aws_ami.m`): not a local,
+        // an import or self. Only its last name may still be a qualified
+        // owner (`aws_ami.ubuntu`), looked up from the top level: the
+        // enclosing scopes' `repo` is not the chain's.
+        if (auto o = qualified(receiver.substr(cut + 1), name, context, extract::kNone);
+            o.kind != Outcome::Kind::none) {
+            return o;
         }
         return global(name_sid, context, true);
     }

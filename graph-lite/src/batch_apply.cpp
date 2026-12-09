@@ -36,9 +36,11 @@ public:
     graph_lite_status validate(uint64_t* error_op) {
         size_t nodes = 0;
         size_t edges = 0;
+        size_t sets = 0;
         for (const BatchOp& op : batch_.ops) {
             nodes += op.type == OpType::add_node;
             edges += op.type == OpType::add_edge;
+            sets += op.type == OpType::set;
         }
         fresh_nodes_ = FreshIndex(nodes);
         fresh_edges_ = FreshIndex(edges);
@@ -50,9 +52,9 @@ public:
         rows_.edge_to.reserve(edges);
         rows_.edge_tags.reserve(edges);
         rows_.edge_alive.reserve(edges);
-        owner_.assign(batch_.ops.size(), kNone);
+        owners_.reserve(sets);
         for (size_t i = 0; i < batch_.ops.size(); ++i) {
-            const graph_lite_status status = step(batch_.ops[i], owner_[i]);
+            const graph_lite_status status = step(batch_.ops[i]);
             if (status != GRAPH_LITE_OK) {
                 if (error_op)
                     *error_op = i;
@@ -82,17 +84,17 @@ public:
                 properties.erase_owner(GRAPH_LITE_EDGE, edge);
         properties.adopt(properties.remapped(built.next.node_remap, built.next.base->node_count(),
                                              built.next.edge_remap, built.next.base->edge_count()));
-        for (size_t i = 0; i < batch_.ops.size(); ++i) {
+        for (size_t i = 0, set = 0; i < batch_.ops.size(); ++i) {
             const BatchOp& op = batch_.ops[i];
             if (op.type != OpType::set)
                 continue;
+            const uint64_t ref = owners_[set++];
             const bool node = op.owner_kind == GRAPH_LITE_NODE;
             const std::vector<uint32_t>& remap =
                 node ? built.next.node_remap : built.next.edge_remap;
             const std::vector<uint32_t>& fresh = node ? built.fresh_node : built.fresh_edge;
-            const uint32_t owner = owner_[i] < kFreshRef
-                                       ? remap[static_cast<uint32_t>(owner_[i])]
-                                       : fresh[static_cast<size_t>(owner_[i] - kFreshRef)];
+            const uint32_t owner = ref < kFreshRef ? remap[static_cast<uint32_t>(ref)]
+                                                   : fresh[static_cast<size_t>(ref - kFreshRef)];
             if (owner == kNoIndex)
                 continue; // the owner died later in the batch
             properties.set(op.owner_kind, owner,
@@ -224,9 +226,9 @@ private:
     // counting them as many would tip a sparse column dense for nothing.
     [[nodiscard]] std::array<std::vector<uint64_t>, 2> distinct_owners() const {
         std::array<std::vector<std::pair<uint32_t, uint64_t>>, 2> pairs; // (key, owner ref)
-        for (size_t i = 0; i < batch_.ops.size(); ++i)
+        for (size_t i = 0, set = 0; i < batch_.ops.size(); ++i)
             if (batch_.ops[i].type == OpType::set)
-                pairs[batch_.ops[i].owner_kind].emplace_back(batch_.ops[i].key, owner_[i]);
+                pairs[batch_.ops[i].owner_kind].emplace_back(batch_.ops[i].key, owners_[set++]);
         std::array<std::vector<uint64_t>, 2> owners{std::vector<uint64_t>(batch_.keys.size(), 0),
                                                     std::vector<uint64_t>(batch_.keys.size(), 0)};
         for (unsigned kind = 0; kind < 2; ++kind) {
@@ -292,7 +294,7 @@ private:
         store_.commit_node_remove(node);
     }
 
-    graph_lite_status step(const BatchOp& op, uint64_t& owner) {
+    graph_lite_status step(const BatchOp& op) {
         switch (op.type) {
         case OpType::add_node:
             if (!coord_.reserved_nodes.contains(op.id) || fresh_nodes_.find(op.id) != kNone)
@@ -336,7 +338,7 @@ private:
             const uint64_t ref = node ? node_ref(op.id) : edge_ref(op.id);
             if (!(node ? node_alive(ref) : edge_alive(ref)))
                 return GRAPH_LITE_ERR_NOT_FOUND;
-            owner = ref;
+            owners_.push_back(ref); // reserved: cannot throw
             return GRAPH_LITE_OK;
         }
         }
@@ -432,7 +434,7 @@ private:
     BulkRows rows_;
     FreshIndex fresh_nodes_{0};
     FreshIndex fresh_edges_{0};
-    std::vector<uint64_t> owner_; // per set op: its owner's ref
+    std::vector<uint64_t> owners_; // per set op, in op order: its owner's ref
 };
 
 } // namespace

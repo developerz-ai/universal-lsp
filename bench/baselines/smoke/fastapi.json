@@ -1,0 +1,21 @@
+{
+  "corpus": "fastapi 0.115.6@bb8c2a64981d",
+  "box": "GitHub ubuntu-latest, release preset, Nightly QA `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08",
+  "metrics": {
+    "index_ms": {
+      "value": 1290,
+      "tolerance": 0.5,
+      "better": "lower"
+    },
+    "init_rss_mib": {
+      "value": 139,
+      "tolerance": 0.15,
+      "better": "lower"
+    },
+    "index_to_source": {
+      "value": 2.456,
+      "tolerance": 0.05,
+      "better": "lower"
+    }
+  }
+}

@@ -108,6 +108,16 @@ std::vector<float> pagerank(const graph_lite_graph* g, double d, uint32_t rounds
     return scores;
 }
 
+// Off-thread compaction, installed by the next write (a property write adds
+// no entity, so the graph is left exactly compacted).
+void compact(graph_lite_graph* g) {
+    ASSERT_EQ(graph_lite_compact(g), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_int(g, GRAPH_LITE_NODE, 1, "installed", 1), GRAPH_LITE_OK);
+    double debt = 1;
+    ASSERT_EQ(graph_lite_compaction_debt(g, &debt), GRAPH_LITE_OK);
+    ASSERT_EQ(debt, 0.0);
+}
+
 uint64_t distinct(const Ids& labels) {
     return std::set<graph_lite_id>(labels.begin(), labels.end()).size();
 }
@@ -264,6 +274,79 @@ TEST(GraphLiteAlgo, Fixtures) {
     const std::vector<double> want = ref::pagerank(ref::Model(p.get()), 0.85, 50);
     for (size_t v = 0; v < 3; ++v)
         EXPECT_NEAR(pr[v], want[v], 1e-6);
+}
+
+// One logical graph — same ids, same edges — in three storage states: an
+// overlay over a base with no tombstones, late ids (a batch slotting node ids
+// reserved before the base's), and freshly compacted. Each state takes its own
+// copy path into the algorithms; none may change an answer by a single bit.
+TEST(GraphLiteAlgo, StorageStateNeverChangesAnAnswer) {
+    constexpr uint64_t kHalf = 400; // ordinals below it are the late half
+    std::mt19937_64 rng(51);
+    // Edges as node ordinals, in id order: 2000 within the high half (the late
+    // graph's base), then 600 from the low half (its late batch, small enough
+    // against that base to land in the overlay rather than rebuild it).
+    std::vector<std::pair<uint64_t, uint64_t>> edges;
+    for (int i = 0; i < 2000; ++i)
+        edges.emplace_back(kHalf + rng() % kHalf, kHalf + rng() % kHalf);
+    const size_t high = edges.size();
+    for (int i = 0; i < 600; ++i)
+        edges.emplace_back(rng() % kHalf, rng() % (2 * kHalf));
+
+    const auto per_call = [&](bool compact_halfway) {
+        GraphPtr g = make_graph();
+        Ids nodes;
+        for (uint64_t i = 0; i < 2 * kHalf; ++i)
+            nodes.push_back(add_node(g.get(), i % 3));
+        for (size_t i = 0; i < edges.size(); ++i) {
+            if (compact_halfway && i == edges.size() / 2)
+                compact(g.get());
+            (void)add_edge(g.get(), nodes[edges[i].first], nodes[edges[i].second]);
+        }
+        return g;
+    };
+    GraphPtr overlay = per_call(true);
+    GraphPtr compacted = per_call(false);
+    compact(compacted.get());
+
+    GraphPtr late = make_graph();
+    graph_lite_id low = 0, top = 0, first_edge = 0;
+    ASSERT_EQ(graph_lite_reserve_node_ids(late.get(), kHalf, &low), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_reserve_node_ids(late.get(), kHalf, &top), GRAPH_LITE_OK);
+    ASSERT_EQ(top, low + kHalf);
+    ASSERT_EQ(graph_lite_reserve_edge_ids(late.get(), edges.size(), &first_edge), GRAPH_LITE_OK);
+    const auto apply = [&](uint64_t first_ordinal, size_t edge_begin, size_t edge_end) {
+        graph_lite_batch* raw = nullptr;
+        ASSERT_EQ(graph_lite_batch_create(&raw), GRAPH_LITE_OK);
+        for (uint64_t i = first_ordinal; i < first_ordinal + kHalf; ++i)
+            ASSERT_EQ(graph_lite_batch_add_node(raw, low + i, i % 3), GRAPH_LITE_OK);
+        for (size_t i = edge_begin; i < edge_end; ++i)
+            ASSERT_EQ(graph_lite_batch_add_edge(raw, first_edge + i, low + edges[i].first,
+                                                low + edges[i].second, 0),
+                      GRAPH_LITE_OK);
+        ASSERT_EQ(graph_lite_batch_apply(late.get(), raw, nullptr), GRAPH_LITE_OK);
+        graph_lite_batch_destroy(raw);
+    };
+    apply(kHalf, 0, high);        // onto the empty graph: a bulk-built base
+    apply(0, high, edges.size()); // smaller than that base: late overlay slots
+    double debt = 0;
+    ASSERT_EQ(graph_lite_compaction_debt(late.get(), &debt), GRAPH_LITE_OK);
+    ASSERT_GT(debt, 0.0) << "the late batch must land in the overlay, not a new base";
+
+    const ref::Model model(compacted.get());
+    const std::vector<float> want_rank = pagerank(compacted.get(), 0.85, 30);
+    const std::vector<double> reference = ref::pagerank(model, 0.85, 30);
+    for (size_t v = 0; v < reference.size(); ++v)
+        ASSERT_NEAR(want_rank[v], reference[v], 1e-6);
+    for (const graph_lite_graph* g : {overlay.get(), late.get()}) {
+        Ids ids;
+        const std::vector<float> rank = pagerank(g, 0.85, 30, {}, nullptr, &ids);
+        EXPECT_EQ(ids, model.ids);
+        EXPECT_EQ(rank, want_rank) << "PageRank differs in at least one bit";
+        EXPECT_EQ(scc(g).labels, ref::scc(model));
+        EXPECT_EQ(wcc(g).labels, ref::wcc(model));
+        EXPECT_EQ(lpa(g, 10).labels, ref::label_propagation(model, 10));
+    }
 }
 
 TEST(GraphLiteAlgo, BufferConventionAndArguments) {

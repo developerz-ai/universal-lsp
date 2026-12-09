@@ -59,6 +59,8 @@ return {
 
   imports = { nodes = { "use_declaration", "mod_item", "extern_crate_declaration" } },
 
+  receivers = { constructions = { "literal", "new_method" } },
+
   test_markers = {
     files = { "tests/**/*.rs", "benches/**/*.rs" },
     annotations = { "test", "tokio::test", "rstest", "bench" },

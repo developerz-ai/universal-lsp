@@ -132,10 +132,16 @@ value, if any, to the strings section in record order.
 - **The block table** holds one xxh3-64 per 64 KiB block of every section except
   itself, in row order, each section's blocks starting at the section's first byte.
   Its own hash is in its row.
-- **Verification is eager.** A load hashes every byte once — each block, and the
-  section stream alongside it while the block is still in cache — before any
-  section is interpreted. Corruption found later, mid-walk, after results were
-  returned, is the failure this format exists to prevent.
+- **Verification is eager.** A load hashes every byte once, before any section is
+  interpreted: the header, the table, the block table against its row hash, and
+  every other section block by block. Corruption found later, mid-walk, after
+  results were returned, is the failure this format exists to prevent.
+- **A reader does not re-hash a data section whole.** Its block hashes already
+  cover every one of its bytes, so the row's section hash would hash them a second
+  time and prove nothing more. The writer still records it (for tools that read a
+  section without the block table); a load does not check it, so a row whose
+  section hash alone is wrong, under a valid table hash, loads
+  (`BlockHashesAloneVouchForSectionBytes`).
 - **Then structure.** Checksums prove the bytes are the bytes the writer hashed, not
   that the writer was honest. Every count, index, order and cross-array relation
   above is checked before the arrays are used, so a crafted file with valid
@@ -293,6 +299,6 @@ algorithms fail visibly, this fails invisibly.
 | Mapped graph behaviour | A loaded graph mutates, compacts and saves exactly like one built in memory                        | `persistence_mapping_test.cpp`  |
 | Big file               | A file over 256 MiB loads with near-zero resident growth (label `integration`)                     | `persistence_big_file_test.cpp` |
 
-The fuzz targets build only with `-DGRAPH_LITE_FUZZ=ON` and Clang; see
+The fuzz targets build only with `-DULSP_BUILD_FUZZ=ON` and Clang; see
 `tests/graph-lite/fuzz/CMakeLists.txt` for the configure line. Their seed corpora
 are checked in and replayed by CTest under the `fuzz` label.

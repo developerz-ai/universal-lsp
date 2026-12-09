@@ -18,6 +18,7 @@
 | `extraction`      | table         | no       | How definitions read: name qualification, head keywords, visibility by spelling.                                                       |
 | `scopes`          | table         | no       | Tier 2: lexical scopes and bindings by node type.                                                                                      |
 | `imports`         | table         | no       | Tier 2: import forms and how a spec resolves to a file.                                                                                |
+| `receivers`       | table         | no       | Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.                        |
 | `test_markers`    | table         | no       | What makes a file or function a test.                                                                                                  |
 | `entrypoints`     | table         | no       | Where execution starts: roots for dead-code and reachability answers.                                                                  |
 | `frameworks`      | list of table | no       | Framework conventions that synthesize edges, e.g. route string to handler.                                                             |
@@ -111,6 +112,18 @@ Tier 2: import forms and how a spec resolves to a file.
 | `imports.resolvers[].roots`     | list of string                                            | no       | `rooted`/`module`: dirs relative to the workspace root; `""` is the root. Default `{ "" }`.                                                                                                                              |
 | `imports.resolvers[].suffixes`  | list of string                                            | no       | Candidates appended in order, e.g. `.lua`, `/init.lua`; one the spec already ends with is not appended again. The first root with any existing candidate wins, with all of its candidates. Default: the spec as written. |
 | `imports.resolvers[].fn`        | function                                                  | no       | `callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.                                                                                                                       |
+
+## `receivers`
+
+Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.
+
+| Key                           | Type                                                                            | Required | Meaning                                                                                                  |
+| ----------------------------- | ------------------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------- |
+| `receivers.member_access`     | list of string: one of `arrow`, `colon`                                         | no       | Member-access spellings beyond `.`, `?.` and `::`.                                                       |
+| `receivers.constructions`     | list of string: one of `type_call`, `literal`, `any_case_literal`, `new_method` | no       | Constructor-shaped initializers beyond `new Foo(` that bind `x = ...` to a capitalized type.             |
+| `receivers.declarations`      | string: one of `type_name`, `name_type`                                         | no       | A typed declaration beyond `x: Foo`: `type_name` is `Foo x` (Java, C#, C), `name_type` is `x Foo` (Go).  |
+| `receivers.implicit_self`     | boolean                                                                         | no       | A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.               |
+| `receivers.directory_package` | boolean                                                                         | no       | Files in one directory share a namespace without importing each other (Go, JVM packages); default false. |
 
 ## `test_markers`
 

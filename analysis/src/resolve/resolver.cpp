@@ -15,14 +15,10 @@ using extract::kNone;
 using graph::EdgeKind;
 using graph::Provenance;
 
-bool implicit_self_language(std::string_view lang) {
-    return lang == "java" || lang == "kotlin" || lang == "cpp" || lang == "c_sharp" ||
-           lang == "ruby" || lang == "swift" || lang == "scala";
-}
-
-std::string separator(std::string_view lang) {
+const extract::ExtractionRules& rules_of(std::string_view lang) {
+    static const extract::ExtractionRules none;
     const auto* language = parse::LanguageRegistry::builtin().find(lang);
-    return language == nullptr ? "." : language->rules().qualifier;
+    return language == nullptr ? none : language->rules();
 }
 
 // What a file's definitions look like to every other file's resolution:
@@ -43,8 +39,10 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.live = true;
     r.language = facts->language;
     r.family = ws.strings.intern(family(r.language));
-    r.sep = separator(r.language);
-    r.implicit_self = implicit_self_language(r.language);
+    const auto& rules = rules_of(r.language);
+    r.sep = rules.qualifier;
+    r.implicit_self = rules.receivers.implicit_self;
+    r.directory_package = rules.receivers.directory_package;
     r.facts_owner = std::move(facts);
     const auto& defs = r.facts().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;

@@ -22,7 +22,7 @@ ref import formatTotal @4:10-4:21
 ref call defineProps @11:15-11:26
 ref call ref @12:16-12:19
 ref call computed @14:15-14:23
-ref call reduce @14:43-14:49 recv=orders
+ref call reduce @14:43-14:49 recv=props.orders
 ref call clearFilter @24:21-24:32
 ref call OrderRow @25:6-25:14
 ref call formatTotal @26:25-26:36

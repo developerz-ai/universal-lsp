@@ -56,6 +56,8 @@ return {
     },
   },
 
+  receivers = { constructions = { "new_method" }, implicit_self = true },
+
   test_markers = {
     files = { "spec/**/*_spec.rb", "test/**/*_test.rb", "test/**/test_*.rb" },
     calls = { "describe", "context", "it", "specify", "test" },

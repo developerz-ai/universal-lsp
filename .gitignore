@@ -18,7 +18,9 @@ compile_commands.json
 /tmp/
 /node_modules/
 /.cache/
-# Stale worktrees `bin/dev doctor --fix` moved aside instead of deleting
+# Agent worktrees (one per in-flight branch), and the stale ones
+# `bin/dev doctor --fix` moved aside instead of deleting
+/.claude/worktrees/
 /.claude/worktrees-quarantine/
 
 # Local overrides (see .env.example)

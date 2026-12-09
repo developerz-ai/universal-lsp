@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-
+import type { Baseline } from '../perf/gate.ts';
 import {
   type CorpusRepo,
   type Manifest,
@@ -7,7 +7,16 @@ import {
   tarballUrl,
   validateManifest,
 } from './corpus-manifest.ts';
-import { answered, capList, evaluate, type SmokeMeasure, statusGaps } from './smoke-checks.ts';
+import { smokeBaselineFile } from './smoke.ts';
+import {
+  answered,
+  capList,
+  evaluate,
+  parseSmokeBaseline,
+  type SmokeMeasure,
+  smokeCorpus,
+  statusGaps,
+} from './smoke-checks.ts';
 
 const good = (): SmokeMeasure => ({
   census: { python: { files: 10, loc: 10_000, bytes: 400_000 } },
@@ -98,6 +107,84 @@ describe('smoke checks', () => {
   });
 });
 
+describe('smoke baselines', () => {
+  // good(): 10k LOC → 1 s index budget, 64 MiB RSS budget, 0.5× ratio budget.
+  const pinned = (index = 1300): Baseline => ({
+    corpus: 'x v1@abc',
+    box: 'test',
+    metrics: {
+      index_ms: { value: index, tolerance: 0.5, better: 'lower' },
+      init_rss_mib: { value: 139, tolerance: 0.15, better: 'lower' },
+      index_to_source: { value: 2.456, tolerance: 0.05, better: 'lower' },
+    },
+  });
+  const unmet = (): SmokeMeasure => {
+    const m = good();
+    m.init.ms = 1342;
+    m.init.rssKib = 133 * 1024;
+    m.init.data = { ...(m.init.data as object), checkpoint_bytes: 982_400 };
+    return m;
+  };
+  const check = (m: SmokeMeasure, prefix: string, b: Baseline | null) => {
+    const c = evaluate(m, b).find((x) => x.name.startsWith(prefix));
+    if (!c) throw new Error(`no check ${prefix}`);
+    return c;
+  };
+
+  it('fails an unmet spec budget when the corpus has no baseline', () => {
+    for (const prefix of ['full index', 'init peak RSS', 'on-disk index']) {
+      expect(check(unmet(), prefix, null).verdict).toBe('fail');
+    }
+  });
+
+  it('grades a pinned corpus against its baseline, naming the unmet budget', () => {
+    for (const prefix of ['full index', 'init peak RSS', 'on-disk index']) {
+      const c = check(unmet(), prefix, pinned());
+      expect(c.verdict).toBe('pass');
+      expect(c.detail).toContain('not met yet');
+      expect(c.detail).toContain('x v1@abc');
+    }
+  });
+
+  it('fails a regression past the pinned tolerance', () => {
+    const m = unmet();
+    m.init.ms = 1300 * 1.6;
+    m.init.rssKib = 139 * 1.2 * 1024;
+    m.init.data = { ...(m.init.data as object), checkpoint_bytes: 2.456 * 1.1 * 400_000 };
+    for (const prefix of ['full index', 'init peak RSS', 'on-disk index']) {
+      const c = check(m, prefix, pinned());
+      expect(c.verdict).toBe('fail');
+      expect(c.detail).toContain('regressed');
+    }
+  });
+
+  it('holds a budget the pin meets as a hard ceiling, inside the tolerance too', () => {
+    const m = good();
+    m.init.ms = 1100; // +22% of 900: within ±50%, but over the 1 s budget 900 meets
+    const c = check(m, 'full index', pinned(900));
+    expect(c.verdict).toBe('fail');
+    expect(c.detail).toContain('held as a ceiling');
+  });
+
+  it('passes an improvement past the tolerance and asks for a re-pin', () => {
+    const m = unmet();
+    m.init.rssKib = 100 * 1024;
+    const c = check(m, 'init peak RSS', pinned());
+    expect(c.verdict).toBe('pass');
+    expect(c.detail).toContain('re-pin');
+  });
+
+  it('rejects a baseline for another pin, a stored target or a missing metric', () => {
+    expect(() => parseSmokeBaseline(pinned(), 'x.json', 'x v2@def')).toThrow('pin moved');
+    const target = pinned();
+    (target.metrics.index_ms as { target?: number }).target = 2000;
+    expect(() => parseSmokeBaseline(target, 'x.json', 'x v1@abc')).toThrow('no "target"');
+    const partial = pinned();
+    delete partial.metrics.index_to_source;
+    expect(() => parseSmokeBaseline(partial, 'x.json', 'x v1@abc')).toThrow('pins exactly');
+  });
+});
+
 describe('corpus manifest', () => {
   const sha = 'a'.repeat(40);
   const h = 'b'.repeat(64);
@@ -161,6 +248,17 @@ describe('the pinned manifest', () => {
     ).json()) as Manifest;
     expect(validateManifest(m)).toEqual([]);
     expect(m.repos.filter((r) => r.nightly).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('pins a smoke baseline for every nightly repo at its current pin', async () => {
+    const m = (await Bun.file(
+      `${import.meta.dir}/../../tests/corpus/manifest.json`,
+    ).json()) as Manifest;
+    for (const r of m.repos.filter((x) => x.nightly)) {
+      const file = smokeBaselineFile(r.name);
+      const pin = `${r.tag}@${r.commit?.slice(0, 12)}`;
+      parseSmokeBaseline(await Bun.file(file).json(), file, smokeCorpus(r.name, pin));
+    }
   });
 });
 

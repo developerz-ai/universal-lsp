@@ -1,5 +1,7 @@
 #include "graph-lite.h"
 
+#include <cstring>
+
 extern "C" {
 
 void graph_lite_version(int* major, int* minor, int* patch) {
@@ -47,7 +49,11 @@ const char* graph_lite_status_string(graph_lite_status status) {
         "unsupported on this platform",
         "read only",
     };
-    const int code = static_cast<int>(status);
+    // Read the bits, never load the enum: a negative code is outside the enum's
+    // C++ value range (0..INT_MAX), so even loading it is UB (clang -fsanitize=enum).
+    static_assert(sizeof(int) == sizeof(graph_lite_status));
+    int code = 0;
+    std::memcpy(&code, &status, sizeof code);
     const int count = static_cast<int>(sizeof(kMessages) / sizeof(kMessages[0]));
 
     if (code < 0 || code >= count) {

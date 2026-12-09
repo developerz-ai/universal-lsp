@@ -127,4 +127,15 @@ TEST(LanguageRegistry, ExtractorVersionChangesWithRules) {
               test::language("python").extractor_version());
 }
 
+// Receiver rules change which receivers and bindings a file's facts hold.
+TEST(LanguageRegistry, ExtractorVersionChangesWithReceiverRules) {
+    const auto base = test::language("python").extractor_version();
+    auto spec = test::language("python").spec();
+    spec.rules.receivers.arrow = true;
+    std::vector<parse::LanguageSpec> specs;
+    specs.push_back(std::move(spec));
+    const parse::LanguageRegistry registry(std::move(specs));
+    EXPECT_NE(registry.find("python")->extractor_version(), base);
+}
+
 } // namespace

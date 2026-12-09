@@ -21,7 +21,7 @@ def class aws_instance.web @31:1-36:2 name@31:26-31:29 sig="resource \"aws_insta
 def field web_ip @38:1-40:2 name@38:9-38:15 sig="output \"web_ip\" {"
 ref read region @11:28-11:34 in=name_prefix recv=var
 ref read region @18:16-18:22 recv=var
-ref read ubuntu @32:32-32:38 in=aws_instance.web recv=aws_ami
+ref read ubuntu @32:32-32:38 in=aws_instance.web recv=data.aws_ami
 ref read network @34:26-34:33 in=aws_instance.web recv=module
 ref read tags @35:31-35:35 in=aws_instance.web recv=local
 ref read name_prefix @35:55-35:66 in=aws_instance.web recv=local

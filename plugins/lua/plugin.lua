@@ -68,6 +68,8 @@ return {
     },
   },
 
+  receivers = { member_access = { "colon" }, constructions = { "new_method" } },
+
   test_markers = {
     files = { "spec/**/*_spec.lua", "**/*_spec.lua", "test/**/*.lua", "tests/**/*.lua" },
     calls = { "describe", "it", "test" },

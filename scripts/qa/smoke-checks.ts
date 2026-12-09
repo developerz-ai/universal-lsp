@@ -4,7 +4,14 @@
  *
  * Three verdicts: `pass`, `fail` (a defect or a missed budget) and `gap` (the engine
  * does not report the number yet, so nothing can be checked — itself a finding).
+ *
+ * The three macro numbers (full index time, init peak RSS, on-disk index ratio) of a
+ * corpus with a smoke baseline (bench/baselines/smoke/<repo>.json) are graded the way
+ * scripts/perf/gate.ts grades a bench, because performance.md §Gates makes macro
+ * numbers a trend, never an absolute gate: past the pinned value's tolerance fails, and
+ * the spec budget is a hard ceiling as soon as the pinned value meets it.
  */
+import { type Baseline, compare, parseBaseline } from '../perf/gate.ts';
 import { at } from './lib/ulsp.ts';
 import type { LanguageCensus } from './lib/workspace.ts';
 
@@ -29,6 +36,45 @@ export const BUDGET = {
 } as const;
 
 export type Verdict = 'pass' | 'fail' | 'gap';
+
+/** What a smoke baseline pins: exactly these, all `better: "lower"`, no stored `target`. */
+export const SMOKE_METRICS = ['index_ms', 'init_rss_mib', 'index_to_source'] as const;
+type SmokeMetric = (typeof SMOKE_METRICS)[number];
+
+export class SmokeBaselineError extends Error {}
+
+/** The `corpus` a smoke baseline names: the repo and its pin, so a pin bump forces a re-pin. */
+export const smokeCorpus = (repo: string, pin: string) => `${repo} ${pin}`;
+
+/**
+ * Validates a smoke baseline at the seam where it enters. The spec budget is not stored:
+ * it is computed per run and held as a ceiling whenever the pinned value meets it, so a
+ * baseline can neither carry a stale target nor quietly drop a met one.
+ */
+export function parseSmokeBaseline(raw: unknown, file: string, corpus: string): Baseline {
+  const b = parseBaseline(raw, file);
+  const fix = 're-measure on the nightly runner and re-pin in a PR that says why';
+  if (b.corpus !== corpus) {
+    throw new SmokeBaselineError(
+      `${file}: pinned for "${b.corpus}", the run is "${corpus}" — the corpus pin moved; ${fix}`,
+    );
+  }
+  const names = Object.keys(b.metrics).sort();
+  if (names.join() !== [...SMOKE_METRICS].sort().join()) {
+    throw new SmokeBaselineError(
+      `${file}: pins [${names.join(', ')}]; a smoke baseline pins exactly [${SMOKE_METRICS.join(', ')}]`,
+    );
+  }
+  for (const [name, p] of Object.entries(b.metrics)) {
+    if (p.better !== 'lower' || p.target !== undefined) {
+      throw new SmokeBaselineError(
+        `${file}: metric "${name}" must be better "lower" with no "target" — the spec budget is ` +
+          'computed per run (scripts/qa/smoke-checks.ts BUDGET)',
+      );
+    }
+  }
+  return b;
+}
 
 export interface Check {
   name: string;
@@ -81,7 +127,57 @@ export function capList(items: string[], k: number): string {
 
 const n = (v: unknown) => (typeof v === 'number' ? v : null);
 
-export function evaluate(m: SmokeMeasure): Check[] {
+const pct = (x: number) => `${x >= 0 ? '+' : ''}${(x * 100).toFixed(1)}%`;
+
+const NOTE = {
+  ok: '',
+  improved: ' — improved past the tolerance: re-pin',
+  regressed: ' — regressed past the tolerance',
+  'off target': ' — over the spec budget the pin meets',
+  missing: '',
+} as const;
+
+/**
+ * One macro number. With no baseline, its spec budget is the check. With one, it is
+ * graded by scripts/perf/gate.ts's compare(): a regression past the pinned tolerance
+ * fails, an improvement past it passes and asks for a re-pin, and the budget is a
+ * hard ceiling once the pinned value meets it.
+ */
+function macro(
+  title: string,
+  metric: SmokeMetric,
+  measured: number,
+  budget: number,
+  show: (v: number) => string,
+  context: string,
+  baseline: Baseline | null,
+): Check {
+  const pin = baseline?.metrics[metric];
+  if (!baseline || !pin) {
+    return {
+      name: `${title} ≤ ${show(budget)}`,
+      verdict: measured <= budget ? 'pass' : 'fail',
+      detail: `${show(measured)}${context}`,
+    };
+  }
+  const held = pin.value <= budget;
+  const [row] = compare(
+    { corpus: baseline.corpus, metrics: { [metric]: measured } },
+    { ...baseline, metrics: { [metric]: { ...pin, target: held ? budget : undefined } } },
+  );
+  if (!row || row.delta === null) {
+    throw new SmokeBaselineError(`${metric}: ${measured} graded to no row`);
+  }
+  return {
+    name: `${title} within pinned ${show(pin.value)} ±${Math.round(pin.tolerance * 100)}%`,
+    verdict: row.verdict === 'ok' || row.verdict === 'improved' ? 'pass' : 'fail',
+    detail:
+      `${show(measured)}${context}, ${pct(row.delta)} vs ${baseline.corpus}; spec ≤ ` +
+      `${show(budget)} ${held ? 'held as a ceiling' : 'not met yet'}${NOTE[row.verdict]}`,
+  };
+}
+
+export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Check[] {
   const out: Check[] = [];
   const add = (name: string, ok: boolean, detail: string) =>
     out.push({ name, verdict: ok ? 'pass' : 'fail', detail });
@@ -127,26 +223,42 @@ export function evaluate(m: SmokeMeasure): Check[] {
     detail: gaps.length ? `not reported: ${gaps.join(', ')}` : 'reported',
   });
 
-  const indexBudget = Math.max(BUDGET.indexFloorMs, BUDGET.indexMsPerMloc * mloc);
-  add(
-    `full index ≤ ${Math.round(indexBudget)} ms (8 s/MLOC)`,
-    m.init.ms <= indexBudget,
-    `${Math.round(m.init.ms)} ms for ${t.loc} LOC`,
+  out.push(
+    macro(
+      'full index (8 s/MLOC)',
+      'index_ms',
+      m.init.ms,
+      Math.max(BUDGET.indexFloorMs, BUDGET.indexMsPerMloc * mloc),
+      (v) => `${Math.round(v)} ms`,
+      ` for ${t.loc} LOC`,
+      baseline,
+    ),
   );
   if (m.init.rssKib !== null) {
-    const rssBudget = Math.max(BUDGET.rssFloorMib, BUDGET.rssMibPerMloc * mloc);
-    add(
-      `init peak RSS ≤ ${Math.round(rssBudget)} MiB`,
-      m.init.rssKib / 1024 <= rssBudget,
-      `${Math.round(m.init.rssKib / 1024)} MiB`,
+    out.push(
+      macro(
+        'init peak RSS',
+        'init_rss_mib',
+        m.init.rssKib / 1024,
+        Math.max(BUDGET.rssFloorMib, BUDGET.rssMibPerMloc * mloc),
+        (v) => `${Math.round(v)} MiB`,
+        '',
+        baseline,
+      ),
     );
   }
   const bytes = n(at(m.init.data, 'checkpoint_bytes'));
   if (bytes !== null && t.bytes > 0) {
-    add(
-      `on-disk index ≤ ${BUDGET.indexToSource}× source`,
-      bytes <= BUDGET.indexToSource * t.bytes,
-      `${(bytes / t.bytes).toFixed(2)}× (${bytes} B for ${t.bytes} B of source)`,
+    out.push(
+      macro(
+        'on-disk index / source',
+        'index_to_source',
+        bytes / t.bytes,
+        BUDGET.indexToSource,
+        (v) => `${v.toFixed(2)}×`,
+        ` (${bytes} B for ${t.bytes} B of source)`,
+        baseline,
+      ),
     );
   }
 

@@ -19,12 +19,14 @@ std::vector<uint64_t> bucket_offsets(std::span<const uint32_t> keys, uint32_t bu
 }
 
 // Second counting-sort pass: element i lands at the next free cell of bucket
-// keys[i]. Visiting i ascending keeps every bucket ascending.
+// keys[i]. Visiting i ascending keeps every bucket ascending. Cursors are
+// u32 — a segment holds at most kMaxSlots elements — so the randomly written
+// cursor array is half the size of the offsets.
 std::vector<uint32_t> scatter(std::span<const uint32_t> keys, std::span<const uint64_t> offsets) {
     std::vector<uint32_t> members(keys.size());
-    std::vector<uint64_t> cursor(offsets.begin(), offsets.end() - 1);
+    std::vector<uint32_t> cursor(offsets.begin(), offsets.end() - 1);
     for (size_t i = 0; i < keys.size(); ++i)
-        members[static_cast<size_t>(cursor[keys[i]]++)] = static_cast<uint32_t>(i);
+        members[cursor[keys[i]]++] = static_cast<uint32_t>(i);
     return members;
 }
 

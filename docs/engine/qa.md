@@ -43,6 +43,16 @@ Budgets come from [performance.md](performance.md). A one-shot CLI question is a
 cold process, so its budget is "warm restart → first answer ≤ 250 ms", not the
 in-process query targets; the full-index budget is scaled by the copy's LOC.
 
+Full-index time, init peak RSS and the on-disk index ratio are macro numbers, which
+[performance.md §Gates](performance.md#gates) makes a trend, never an absolute gate. A
+corpus with a smoke baseline (`bench/baselines/smoke/<repo>.json`, the
+[`scripts/perf/gate.ts`](../../scripts/perf/gate.ts) format, its `corpus` the repo and
+pin) is graded by that gate's rules: past the pinned tolerance fails, an improvement past
+it asks for a re-pin, and the spec budget stays a hard ceiling whenever the pinned value
+meets it. The budget a pin does not meet yet is printed in the detail, not hidden. Every
+`nightly` row needs a baseline at its current pin (`scripts/qa/smoke.test.ts`), so a pin
+bump re-measures; other targets keep the absolute budgets.
+
 ## The soak's memory gate
 
 The soak gates the slope of the **anonymous RSS floor**: RssAnon (heap and stacks)

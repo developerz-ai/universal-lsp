@@ -22,7 +22,7 @@ ref call expect @26:5-26:11
 ref call Shapes @26:12-26:18
 ref call Circle @26:20-26:26 recv=Shapes
 ref call unit @26:27-26:31 recv=Circle
-ref call area @26:32-26:36 recv=unit
+ref call area @26:32-26:36 recv=Circle.unit
 ref call to @26:38-26:40 recv=?
 ref call be @26:41-26:43
 ref call Minitest @30:20-30:28 in=CircleTest
@@ -31,7 +31,7 @@ ref call assert @32:5-32:11 in=CircleTest::test_area
 ref call Shapes @32:12-32:18 in=CircleTest::test_area
 ref call Circle @32:20-32:26 in=CircleTest::test_area recv=Shapes
 ref call unit @32:27-32:31 in=CircleTest::test_area recv=Circle
-ref call area @32:32-32:36 in=CircleTest::test_area recv=unit
+ref call area @32:32-32:36 in=CircleTest::test_area recv=Circle.unit
 import "json" @1:1-1:15
 import "base" @2:1-2:24
 test suite "Shapes::Circle" @24:1-28:4

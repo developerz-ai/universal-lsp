@@ -60,12 +60,14 @@ public:
         std::vector<uint8_t> table_; // one byte per stored code, for two tags or more
     };
 
+    // An unfiltered kind answers before the tag code is read: on a walk that
+    // is one random load per edge saved, not a compare saved.
     [[nodiscard]] bool admits_node(const Store& store, uint32_t node) const noexcept {
-        return nodes_.admits(store.node_tag_code(node));
+        return nodes_.admits_all() || nodes_.admits(store.node_tag_code(node));
     }
 
     [[nodiscard]] bool admits_edge(const Store& store, uint32_t edge) const noexcept {
-        return edges_.admits(store.edge_tag_code(edge));
+        return edges_.admits_all() || edges_.admits(store.edge_tag_code(edge));
     }
 
     [[nodiscard]] bool admits_every_node() const noexcept { return nodes_.admits_all(); }

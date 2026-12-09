@@ -57,6 +57,8 @@ return {
 
   imports = { nodes = { "import_declaration" } },
 
+  receivers = { declarations = "type_name", implicit_self = true, directory_package = true },
+
   -- JUnit 4/5, TestNG.
   test_markers = {
     files = { "src/test/**/*.java", "**/*Test.java", "**/*Tests.java", "**/*IT.java" },

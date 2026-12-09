@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <new>
+#include <random>
 #include <vector>
 
 namespace {
@@ -85,6 +86,34 @@ TEST(IdRankTest, DenseIdsStayDirect) {
     const IdRank built = IdRank::build(ids);
     EXPECT_TRUE(built.direct());
     expect_ranks(built, ids);
+}
+
+// build() sets runs of consecutive ids a word at a time. Runs that start,
+// end and span block and word edges, single ids between them, and gaps of
+// whole blocks must rank exactly as ids appended one at a time do.
+TEST(IdRankTest, BuildMatchesAppendsOverRunsAndGaps) {
+    std::mt19937_64 rng(7);
+    for (int round = 0; round < 16; ++round) {
+        std::vector<uint64_t> ids;
+        uint64_t id = 1 + rng() % 2048;
+        while (ids.size() < 6000) {
+            const uint64_t run = round % 4 == 0 ? 1 + rng() % 3 : 1 + rng() % 3000;
+            for (uint64_t k = 0; k < run; ++k)
+                ids.push_back(id++);
+            id += rng() % 5 == 0 ? 1 + rng() % 5000 : 1 + rng() % 70;
+        }
+        IdRank appended;
+        for (const uint64_t each : ids) {
+            appended.prepare(each);
+            appended.commit(each);
+        }
+        const IdRank built = IdRank::build(ids);
+        ASSERT_EQ(built.size(), appended.size());
+        EXPECT_EQ(built.direct(), appended.direct());
+        for (uint64_t probe = 0; probe <= ids.back() + 1100; ++probe)
+            ASSERT_EQ(built.lookup(probe), appended.lookup(probe))
+                << "round " << round << ", id " << probe;
+    }
 }
 
 TEST(IdRankTest, AbandonedPrepareIsInvisible) {

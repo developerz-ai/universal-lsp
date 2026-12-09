@@ -36,6 +36,8 @@ return {
     },
   },
 
+  receivers = { implicit_self = true },
+
   -- XCTest.
   test_markers = {
     files = { "Tests/**/*.swift", "**/*Tests.swift" },

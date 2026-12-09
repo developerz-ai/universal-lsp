@@ -31,11 +31,11 @@ ref call get @16:10-16:13 in=Shop.Accounts.get recv=Repo
 ref call display_name @21:8-21:20 in=Shop.Accounts.greet
 ref call upcase @22:15-22:21 in=Shop.Accounts.greet recv=String
 ref inherit Shop.Describable @38:9-38:25
-ref call greet @39:44-39:49 in=describe recv=Accounts
+ref call greet @39:44-39:49 in=describe recv=Shop.Accounts
 ref call describe @45:3-45:11 in=Shop.AccountsTest
 ref call test @46:5-46:9 in=Shop.AccountsTest
 ref call assert @47:7-47:13 in=Shop.AccountsTest
-ref call greet @47:28-47:33 in=Shop.AccountsTest recv=Accounts
+ref call greet @47:28-47:33 in=Shop.AccountsTest recv=Shop.Accounts
 import "Shop.Repo" @4:3-4:18
 import "Ecto.Query" @5:3-5:37
 import "ExUnit.Case" @43:3-43:18
@@ -47,6 +47,6 @@ literal env_var "SHOP_REGION" @12:20-12:33
 accounts.ex:Shop.Accounts.get -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.get
 accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.display_name
 accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
+accounts.ex:Shop.AccountsTest -calls[resolved]-> accounts.ex:Shop.Accounts.greet
 accounts.ex:Shop.AccountsTest -calls[resolved]-> accounts.ex:describe
-accounts.ex:Shop.AccountsTest -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.greet
-accounts.ex:describe -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.greet
+accounts.ex:describe -calls[resolved]-> accounts.ex:Shop.Accounts.greet

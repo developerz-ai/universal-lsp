@@ -377,8 +377,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
 Outcome Lookup::same_module(Sid name, RefContext context) {
     // A package is a directory in Go and the JVM languages: its files share
     // one namespace without importing each other.
-    const auto& lang = self_.language;
-    if (lang != "go" && lang != "java" && lang != "kotlin") {
+    if (!self_.directory_package) {
         return {};
     }
     std::vector<SymRef> found;

@@ -14,6 +14,25 @@ using extract::kNone;
 using test::extract;
 using test::find_def;
 
+TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
+    constexpr std::string_view source = "#include \"algo_support.hpp\"\n"
+                                        "namespace {\nusing namespace graph_lite::internal;\n"
+                                        "int rank(const Store& store);\n}\n"
+                                        "namespace sibling { using namespace other; }\n";
+    const auto f = extract("cpp", source);
+    ASSERT_EQ(f.imports.size(), 1U);
+    EXPECT_EQ(f.str(f.imports.spec[0]), "algo_support.hpp");
+    ASSERT_EQ(f.namespace_directives.size(), 2U);
+    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "graph_lite::internal");
+    const auto at = f.namespace_directives.statement[0];
+    const auto scope = f.namespace_directives.scope[0];
+    EXPECT_EQ(source.substr(at.begin, at.end - at.begin), "using namespace graph_lite::internal;");
+    EXPECT_EQ(source.substr(scope.begin, scope.end - scope.begin),
+              "{\nusing namespace graph_lite::internal;\nint rank(const Store& store);\n}");
+    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "other");
+    EXPECT_LT(scope.end, f.namespace_directives.scope[1].begin);
+}
+
 TEST(FileFacts, QualifiesNestedDefinitionsAndLinksParents) {
     const auto f = extract(
         "python", "class A:\n    def run(self):\n        helper()\n\ndef helper():\n    pass\n");

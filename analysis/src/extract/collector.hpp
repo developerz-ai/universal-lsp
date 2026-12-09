@@ -25,6 +25,7 @@ enum class RoleKind : std::uint8_t {
     ref_class,
     import,
     import_reexport,
+    import_namespace,
     import_source,
     import_name,
     test,
@@ -78,6 +79,7 @@ private:
         TSNode source; // null when the piece only carries a name
         TSNode name;   // null when the piece only carries the spec
         bool reexport = false;
+        bool namespace_directive = false;
     };
 
     struct RawTest {

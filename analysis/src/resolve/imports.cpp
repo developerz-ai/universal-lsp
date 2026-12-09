@@ -355,6 +355,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                                          Outcome::Kind::parked);
         }
     }
+    const auto named_members = members.size();
     std::vector<FileId> wild;
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
@@ -362,9 +363,9 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 external_static = external_static || (java_call && imp.external);
-                const auto inherited =
-                    java_static_members(imp.targets, imp.original, text, context);
-                members.insert(members.end(), inherited.begin(), inherited.end());
+                auto on_demand = java_static_members(imp.targets, imp.original, text, context);
+                remove_shadowed_java_imports(std::span(members).first(named_members), on_demand);
+                members.insert(members.end(), on_demand.begin(), on_demand.end());
                 continue;
             }
             if (named_static) {

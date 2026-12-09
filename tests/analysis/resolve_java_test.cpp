@@ -176,6 +176,48 @@ TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesWithoutApplicab
     }
 }
 
+TEST(Resolve, JavaNamedStaticImportShadowsWildcardWithTheSameParameters) {
+    CodeGraph g;
+    test::load(g,
+               {{"src/p/A.java", "package p; public class A { public static void run(int x) {} }"},
+                {"src/p/B.java", "package p; public class B { public static void run(int y) {} }"},
+                {"src/app/Main.java", "package app; import static p.B.*; import static p.A.run; "
+                                      "class Main { void go() { run(1); } }"}});
+    EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> src/p/A.java:A.run"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(
+        g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> src/p/B.java:B.run"));
+}
+
+TEST(Resolve, JavaNamedStaticImportKeepsWildcardWithUnknownParameterType) {
+    CodeGraph g;
+    test::load(g, {{"src/p/A.java", "package p; import left.*; public class A { "
+                                    "public static void run(Value x) {} }"},
+                   {"src/p/B.java", "package p; import right.*; public class B { "
+                                    "public static void run(Value y) {} }"},
+                   {"src/app/Main.java", "package app; import static p.A.run; import static p.B.*; "
+                                         "class Main { void go() { run(null); } }"}});
+    for (const auto* owner : {"A", "B"}) {
+        EXPECT_TRUE(has_edge(g, std::string("src/app/Main.java:Main.go "
+                                            "-calls_candidate[heuristic of 2]-> src/p/") +
+                                    owner + ".java:" + owner + ".run"))
+            << test::reference_edges(g);
+    }
+}
+
+TEST(Resolve, JavaSingleIdentifierWildcardImportsPackageTypes) {
+    constexpr std::string_view source = "package app; import p.*; class Main extends Base {}";
+    const auto facts = test::extract("java", source);
+    ASSERT_EQ(facts.imports.size(), 1U);
+    EXPECT_EQ(facts.str(facts.imports.spec.front()), "p.*");
+
+    CodeGraph g;
+    test::load(g, {{"src/p/Base.java", "package p; public class Base {}"},
+                   {"src/app/Main.java", std::string(source)}});
+    EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main -extends[resolved]-> src/p/Base.java:Base"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, JavaExternalStaticWildcardsKeepIndexedCallsUncertain) {
     for (const auto* spec : {"max", "*"}) {
         SCOPED_TRACE(spec);

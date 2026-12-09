@@ -40,66 +40,6 @@ void prefer_file(std::vector<SymRef>& refs, FileId file) {
     }
 }
 
-std::vector<FileId> import_targets(const FileRecord& record) {
-    std::vector<FileId> out;
-    for (const auto& i : record.imports) {
-        out.insert(out.end(), i.targets.begin(), i.targets.end());
-    }
-    std::ranges::sort(out);
-    out.erase(std::ranges::unique(out).begin(), out.end());
-    return out;
-}
-
-/// Whether `record` spells an import of `path` (`#include "parse/pool.hpp"`
-/// names `analysis/include/parse/pool.hpp`). Read off its facts, so the
-/// answer never depends on which file this batch resolved first.
-bool spells_import_of(const FileRecord& record, std::string_view path) {
-    const auto& im = record.facts().imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        const auto spec = record.facts().str(im.spec[i]);
-        if (!spec.empty() && path.ends_with(spec) &&
-            (path.size() == spec.size() || path[path.size() - spec.size() - 1] == '/')) {
-            return true;
-        }
-    }
-    return false;
-}
-
-// Several entries for one qualified name and none here: a header's
-// declaration and the source file defining it (`ns::f`, the source includes
-// the header). When every entry this file does not import lives in a file
-// that imports one it does, the imported ones are what it names. Anything
-// else (an overload in a header the imported one pulls in) stays a
-// candidate set.
-void prefer_imported(std::vector<SymRef>& refs, const FileRecord& self, const Workspace& ws) {
-    if (refs.size() < 2) {
-        return;
-    }
-    const auto imported = import_targets(self);
-    const auto is_imported = [&](SymRef r) { return std::ranges::binary_search(imported, r.file); };
-    std::vector<FileId> kept;
-    for (const auto r : refs) {
-        if (is_imported(r)) {
-            kept.push_back(r.file);
-        }
-    }
-    if (kept.empty() || kept.size() == refs.size()) {
-        return;
-    }
-    for (const auto r : refs) {
-        if (is_imported(r)) {
-            continue;
-        }
-        const auto& other = ws.records[r.file];
-        const auto defines = std::ranges::any_of(
-            kept, [&](FileId f) { return spells_import_of(other, ws.files.path(f)); });
-        if (!defines) {
-            return;
-        }
-    }
-    std::erase_if(refs, [&](SymRef r) { return !is_imported(r); });
-}
-
 } // namespace
 
 std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) const {
@@ -246,7 +186,6 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 }
             }
             prefer_file(found, file_);
-            prefer_imported(found, self_, ws_);
             if (auto o = Outcome::of(std::move(found), Provenance::resolved);
                 o.kind != Outcome::Kind::none) {
                 return o;

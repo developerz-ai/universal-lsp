@@ -108,15 +108,21 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (p.direction == "imports" || p.direction == "importers") {
         start = snap.file_node(snap.row_file(*row));
     }
-    auto [reached, heuristic] = walk(snap, start, p.direction, p.depth, !p.allow_heuristic);
+    // Certain first: a node a certain route reaches keeps that route's depth
+    // and edge; with allow_heuristic the wider walk adds the rest, uncertain.
+    auto [reached, heuristic] = walk(snap, start, p.direction, p.depth, true);
     if (p.allow_heuristic) {
         std::set<std::uint32_t> proven;
-        for (const auto& r : walk(snap, start, p.direction, p.depth, true).reached) {
+        for (const auto& r : reached) {
             proven.insert(r.node);
         }
-        for (auto& r : reached) {
-            r.uncertain = !proven.contains(r.node);
+        for (auto r : walk(snap, start, p.direction, p.depth, false).reached) {
+            if (!proven.contains(r.node)) {
+                r.uncertain = true;
+                reached.push_back(r);
+            }
         }
+        heuristic = 0;
     }
     if (p.direction == "tests") {
         std::erase_if(reached, [&](const Reached& r) {
@@ -170,7 +176,8 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
         }
         f.body += "  " + std::to_string(r.depth) + " " +
                   std::string(analysis::graph::to_string(r.edge.kind)) + "  " +
-                  detail::node_line(snap, r.node) + detail::provenance(r.edge) + "\n";
+                  detail::node_line(snap, r.node) + detail::provenance(r.edge) +
+                  (r.uncertain && indexer::certain(r.edge) ? " (via an uncertain hop)" : "") + "\n";
     }
     f.summary = std::to_string(reached.size()) + " " + p.direction + " within " +
                 std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops") + " (" +

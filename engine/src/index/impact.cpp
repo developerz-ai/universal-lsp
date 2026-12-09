@@ -94,19 +94,31 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     std::sort(seeds.begin(), seeds.end());
     seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
     out.seeds = seeds;
-    reverse_walk(g, seeds, depth, limit, !allow_heuristic, out);
-    if (allow_heuristic) {
-        // A dependent is certain when a certain route reaches it within the
-        // depth, whatever edge the wider walk happened to reach it over.
-        Impact sure;
-        reverse_walk(g, seeds, depth, std::numeric_limits<std::size_t>::max(), true, sure);
+    reverse_walk(g, seeds, depth, limit, true, out);
+    if (allow_heuristic && out.items.size() < limit) {
+        // A dependent a certain route reaches keeps that route's depth and
+        // edge; the wider walk adds only the ones no certain route reaches.
+        // The certain walk ended under the limit, so it holds every certain
+        // dependent within the depth: `limit` more from the wider walk is enough.
+        Impact wide;
+        reverse_walk(g, seeds, depth, limit + out.items.size(), false, wide);
         std::vector<bool> proven(g.size(), false);
-        for (const auto& item : sure.items) {
+        for (const auto& item : out.items) {
             proven[item.node] = true;
         }
-        for (auto& item : out.items) {
-            item.heuristic = !proven[item.node];
+        for (auto item : wide.items) {
+            if (proven[item.node]) {
+                continue;
+            }
+            if (out.items.size() == limit) {
+                out.truncated = true;
+                break;
+            }
+            item.heuristic = true;
+            out.items.push_back(item);
         }
+        out.truncated = out.truncated || wide.truncated;
+        out.uncertain = 0;
     }
     std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;
     for (std::size_t i = 0; i < out.items.size(); ++i) {

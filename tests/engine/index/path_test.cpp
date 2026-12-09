@@ -31,10 +31,25 @@ constexpr const char* kGuesses = "class Alpha:\n"
                                  "    a = Alpha()\n"
                                  "    return a.fetch()\n";
 
+// `both` calls Gamma.load as a guess (one hop) and certainly through
+// `direct` (two hops).
+constexpr const char* kRoutes = "class Gamma:\n"
+                                "    def load(self):\n"
+                                "        return 1\n\n\n"
+                                "class Delta:\n"
+                                "    def load(self):\n"
+                                "        return 2\n\n\n"
+                                "def direct():\n"
+                                "    return Gamma.load(Gamma())\n\n\n"
+                                "def both(x):\n"
+                                "    x.load()\n"
+                                "    return direct()\n";
+
 class DependencyPath : public IndexFixture {
 protected:
     void SetUp() override {
         spit(repo() / "guesses/m.py", kGuesses);
+        spit(repo() / "guesses/routes.py", kRoutes);
         index_ = open();
         snap_ = index_->settle().snapshot;
     }
@@ -112,6 +127,26 @@ TEST_F(DependencyPath, ImpactCallsADependentCertainWhenACertainRouteReachesIt) {
         EXPECT_EQ(indexer::view(*snap_, im.items[0].node).name, "sure");
         EXPECT_FALSE(im.items[0].heuristic) << allow;
     }
+}
+
+TEST_F(DependencyPath, ImpactGivesAProvenDependentItsCertainRoute) {
+    const auto item = [&](const indexer::Impact& im, std::string_view name) {
+        const auto it = std::ranges::find_if(
+            im.items, [&](const auto& i) { return indexer::view(*snap_, i.node).name == name; });
+        EXPECT_NE(it, im.items.end()) << name;
+        return it == im.items.end() ? indexer::ImpactItem{} : *it;
+    };
+    // Depth 1: only the guess reaches `both`.
+    const auto shallow = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, true);
+    EXPECT_FALSE(item(shallow, "direct").heuristic);
+    EXPECT_TRUE(item(shallow, "both").heuristic);
+    // Depth 2: the certain route through `direct` proves it; its depth and
+    // edge are that route's, not the guess's.
+    const auto deep = indexer::impact(*snap_, {node("Gamma.load")}, 2, 100, true);
+    const auto both = item(deep, "both");
+    EXPECT_FALSE(both.heuristic);
+    EXPECT_EQ(both.depth, 2U);
+    EXPECT_EQ(both.via, analysis::graph::EdgeKind::calls);
 }
 
 TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {

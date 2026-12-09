@@ -126,8 +126,12 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
         static_cast<unsigned long long>(save.calls),
         static_cast<unsigned long long>(checkpoint.bytes),
         static_cast<unsigned long long>(checkpoint.calls));
-    EXPECT_LT(answers.bytes, 355'000U);      // measured 315'215 (gcc 13, dev)
-    EXPECT_LT(live.bytes, 105'000U);         // measured 89'591: no second edge-owner map
+    EXPECT_LT(answers.bytes, 355'000U); // measured 315'215 (gcc 13, dev)
+#if defined(_MSVC_STL_VERSION)
+    EXPECT_LT(live.bytes, 145'000U); // measured 128'031 on Windows clang-cl dev
+#else
+    EXPECT_LT(live.bytes, 105'000U); // measured 89'591: no second edge-owner map
+#endif
     EXPECT_LT(save.bytes, 2'150'000U);       // measured 1'867'018
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
 }

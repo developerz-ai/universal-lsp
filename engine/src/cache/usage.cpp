@@ -13,7 +13,12 @@
 #include <utility>
 
 #if defined(_WIN32)
+#include "win_file_time.hpp"
+
 #include <process.h>
+#include <windows.h>
+
+#include <memory>
 #else
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -88,18 +93,39 @@ std::string describe(const RootIdentity& id) {
 
 std::optional<RootIdentity> root_identity(const fs::path& root) {
 #if defined(_WIN32)
-    std::error_code ec;
-    const bool there = fs::is_directory(root, ec);
-    if (ec && ec != std::errc::no_such_file_or_directory) {
+    const HANDLE handle = ::CreateFileW(
+        root.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        const DWORD error = ::GetLastError();
+        if (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND ||
+            error == ERROR_DIRECTORY) {
+            return std::nullopt;
+        }
         throw core::IoError("cache::root_identity",
-                            "cannot stat '" + root.string() + "': " + ec.message(),
+                            "cannot open '" + root.string() +
+                                "': " + std::system_category().message(static_cast<int>(error)),
+                            "check the permissions of the path's parents");
+    }
+    const std::unique_ptr<void, decltype(&::CloseHandle)> dir(handle, ::CloseHandle);
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileInformationByHandle(dir.get(), &info) == 0) {
+        const DWORD error = ::GetLastError();
+        throw core::IoError("cache::root_identity",
+                            "cannot read the identity of '" + root.string() +
+                                "': " + std::system_category().message(static_cast<int>(error)),
                             "check the path's permissions");
     }
-    return there ? std::optional<RootIdentity>(RootIdentity{}) : std::nullopt;
+    if ((info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0U) {
+        return std::nullopt;
+    }
+    return RootIdentity{info.dwVolumeSerialNumber,
+                        detail::join_words(info.nFileIndexHigh, info.nFileIndexLow),
+                        detail::since_unix_epoch<nanoseconds>(info.ftCreationTime).count()};
 #else
     RootIdentity id;
 #if defined(__linux__) && defined(STATX_BTIME)
-    struct statx stx {};
+    struct statx stx{};
 
     if (::statx(AT_FDCWD, root.c_str(), 0, STATX_INO | STATX_BTIME, &stx) != 0) {
         const int error = errno;
@@ -117,7 +143,7 @@ std::optional<RootIdentity> root_identity(const fs::path& root) {
             static_cast<std::int64_t>(stx.stx_btime.tv_sec) * 1'000'000'000 + stx.stx_btime.tv_nsec;
     }
 #else
-    struct stat st {};
+    struct stat st{};
 
     if (::stat(root.c_str(), &st) != 0) {
         const int error = errno;
@@ -148,7 +174,7 @@ std::optional<WallTime> modified_time(const fs::path& path) {
     }
     return std::chrono::clock_cast<std::chrono::system_clock>(time);
 #else
-    struct stat st {};
+    struct stat st{};
 
     if (::lstat(path.c_str(), &st) != 0) {
         return std::nullopt;

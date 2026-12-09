@@ -12,7 +12,13 @@
 #include <system_error>
 #include <utility>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include "win_file_time.hpp"
+
+#include <windows.h>
+
+#include <memory>
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <sys/stat.h>
@@ -59,7 +65,7 @@ std::string unsafe(const fs::path& path, std::optional<std::uint32_t> owner) {
     }
     return {};
 #else
-    struct stat st {};
+    struct stat st{};
 
     if (::lstat(path.c_str(), &st) != 0) {
         return "'" + path.string() +
@@ -314,12 +320,63 @@ SweepReport sweep(const fs::path& base, const SweepPolicy& policy) {
 
 #if defined(_WIN32)
 
-std::optional<SweepGate> SweepGate::claim(const fs::path& /*base*/, WallTime /*now*/,
-                                          seconds /*interval*/) {
-    return std::nullopt; // no automatic sweep on Windows yet: `ulsp cache prune`
+std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, seconds interval) {
+    const fs::path path = base / sweep_stamp_file;
+    const HANDLE handle = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                                        FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (handle == INVALID_HANDLE_VALUE) {
+        const DWORD error = ::GetLastError();
+        throw core::IoError("cache::SweepGate",
+                            "cannot open '" + path.string() +
+                                "': " + std::system_category().message(static_cast<int>(error)),
+                            "check that the stamp is a regular file you can write");
+    }
+    std::unique_ptr<void, decltype(&::CloseHandle)> file(handle, ::CloseHandle);
+    OVERLAPPED region{};
+    if (::LockFileEx(handle, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0,
+                     &region) == 0) {
+        return std::nullopt;
+    }
+    SweepGate gate(file.release());
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileInformationByHandle(handle, &info) == 0 ||
+        (info.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY)) != 0) {
+        return std::nullopt;
+    }
+    if (info.nFileSizeHigh != 0 || info.nFileSizeLow != 0) {
+        const WallTime last{detail::since_unix_epoch<WallTime::duration>(info.ftLastWriteTime)};
+        if (last > now - interval) {
+            return std::nullopt;
+        }
+    } else {
+        constexpr char marker[] = "swept\n";
+        constexpr DWORD size = sizeof(marker) - 1;
+        DWORD written = 0;
+        if (::WriteFile(handle, marker, size, &written, nullptr) == 0 || written != size) {
+            return std::nullopt;
+        }
+    }
+    const auto time = detail::windows_time(now);
+    if (::SetFileTime(handle, nullptr, nullptr, &time) == 0) {
+        const DWORD error = ::GetLastError();
+        throw core::IoError("cache::SweepGate",
+                            "cannot stamp '" + path.string() +
+                                "': " + std::system_category().message(static_cast<int>(error)),
+                            "check the cache directory's permissions");
+    }
+    return gate;
 }
 
-SweepGate::~SweepGate() = default;
+SweepGate::~SweepGate() {
+    if (handle_ != nullptr) {
+        OVERLAPPED region{};
+        ::UnlockFileEx(handle_, 0, 1, 0, &region);
+        ::CloseHandle(handle_);
+    }
+}
+
+SweepGate::SweepGate(SweepGate&& other) noexcept : handle_(std::exchange(other.handle_, nullptr)) {}
 
 #else
 
@@ -337,7 +394,7 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
         return std::nullopt; // another process sweeps right now
     }
 
-    struct stat st {};
+    struct stat st{};
 
     if (::fstat(fd, &st) != 0) {
         return std::nullopt;
@@ -361,9 +418,9 @@ SweepGate::~SweepGate() {
     }
 }
 
-#endif
-
 SweepGate::SweepGate(SweepGate&& other) noexcept : fd_(std::exchange(other.fd_, -1)) {}
+
+#endif
 
 std::optional<SweepReport> sweep_if_due(const fs::path& base, const SweepPolicy& policy) {
     std::error_code ec;

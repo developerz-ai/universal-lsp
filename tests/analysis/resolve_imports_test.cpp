@@ -244,14 +244,33 @@ TEST(Resolve, JvmClassOutsideTheVisibleRootsNeedsOneCopy) {
     test::load(
         g, {{"lib/src/main/java/com/acme/Circle.java", "package com.acme;\n\nclass Circle {}\n"},
             {"app/src/main/java/app/Main.java",
-             "package app;\n\nimport com.acme.Circle;\nimport com.acme.Twin;\n"},
+             "package app;\n\nimport com.acme.Circle;\nimport com.acme.Twin;\n"
+             "import com.acme.Gear;\n"},
             {"a/com/acme/Twin.java", "package com.acme;\n\nclass Twin {}\n"},
-            {"b/com/acme/Twin.java", "package com.acme;\n\nclass Twin {}\n"}});
+            {"b/com/acme/Twin.java", "package com.acme;\n\nclass Twin {}\n"},
+            // Same basename, another package: not `com.acme.Gear`.
+            {"x/com/other/Gear.java", "package com.other;\n\nclass Gear {}\n"}});
     const std::string from = "app/src/main/java/app/Main.java -imports[resolved]-> ";
     EXPECT_TRUE(has_edge(g, from + "lib/src/main/java/com/acme/Circle.java"))
         << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, from + "a/com/acme/Twin.java")) << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, from + "b/com/acme/Twin.java")) << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "x/com/other/Gear.java")) << test::reference_edges(g);
+}
+
+// A Java class in the package is found even when a Kotlin file of that
+// package is nearer; an UPPER_CASE top-level `const val` is a declaration of
+// the package, not a class file.
+TEST(Resolve, KotlinImportsReachJavaClassesAndConstants) {
+    CodeGraph g;
+    test::load(g,
+               {{"src/com/acme/Limits.kt", "package com.acme\n\nconst val MAX = 1\n"},
+                {"src/com/acme/helper.java", "package com.acme;\n\nclass helper {}\n"},
+                {"src/app/Main.kt", "package app\n\nimport com.acme.helper\nimport com.acme.MAX\n\n"
+                                    "fun main() {\n    helper()\n    println(MAX)\n}\n"}});
+    const std::string from = "src/app/Main.kt -imports[resolved]-> ";
+    EXPECT_TRUE(has_edge(g, from + "src/com/acme/helper.java")) << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, from + "src/com/acme/Limits.kt")) << test::reference_edges(g);
 }
 
 // A Kotlin file is not named after its declarations: `assist.kt` declaring

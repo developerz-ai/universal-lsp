@@ -288,6 +288,11 @@ TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
                              "A.cs:A.M -calls[heuristic]-> A.cs:Cache.Find"}) {
         EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
     }
+    // The calls survive, untyped: both Finds stay candidates.
+    for (const auto* line : {"A.cs:A.M -calls_candidate[heuristic of 2]-> A.cs:Repo.Find",
+                             "A.cs:A.M -calls_candidate[heuristic of 2]-> A.cs:Cache.Find"}) {
+        EXPECT_TRUE(has_edge(g, line)) << test::reference_edges(g);
+    }
 }
 
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {

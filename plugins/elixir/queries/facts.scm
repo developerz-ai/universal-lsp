@@ -59,20 +59,23 @@
           (binary_operator left: (call target: (identifier) @name) operator: "when")
         ])) @definition.function))
 ; Without `for:` (inside the implementing module) the module is
-; Proto.<Enclosing>, which a capture cannot spell in that order: owned by the
-; protocol alone, Proto.f, never by Enclosing.Proto.
+; Proto.<Enclosing>: the enclosing alias is joined last, after the protocol.
 (call
-  target: (identifier) @_k (#eq? @_k "defimpl")
-  (arguments . (alias) @qualifier.absolute .)
+  target: (identifier) @_m (#eq? @_m "defmodule")
+  (arguments . (alias) @qualifier.last)
   (do_block
     (call
-      target: (identifier) @_d (#any-of? @_d "def" "defp")
-      (arguments
-        [
-          (identifier) @name
-          (call target: (identifier) @name)
-          (binary_operator left: (call target: (identifier) @name) operator: "when")
-        ])) @definition.function))
+      target: (identifier) @_k (#eq? @_k "defimpl")
+      (arguments . (alias) @qualifier.absolute .)
+      (do_block
+        (call
+          target: (identifier) @_d (#any-of? @_d "def" "defp")
+          (arguments
+            [
+              (identifier) @name
+              (call target: (identifier) @name)
+              (binary_operator left: (call target: (identifier) @name) operator: "when")
+            ])) @definition.function))))
 
 ; Routes. Phoenix: get "/users/:id", UserController, :show.
 (call

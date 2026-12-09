@@ -65,12 +65,14 @@ Roots visible_roots(std::string_view importer) {
     }
 }
 
-// Runs `probe(root)` over the visible roots; it appends to `found`.
+// Runs `probe(root)` over the visible roots; it appends to `found`. Nearest
+// first, it stops at the first root where this probe added something.
 template <class Probe>
 void over_roots(const Roots& roots, const std::vector<FileId>& found, Probe probe) {
     for (const auto& dir : roots.dirs) {
+        const auto before = found.size();
         probe(dir);
-        if (!roots.all && !found.empty()) {
+        if (!roots.all && found.size() != before) {
             return;
         }
     }
@@ -167,17 +169,19 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
             class_files(roots, files, path, out.targets);
         }
     } else if (const auto [owner, member] = split_last(path); r.language == "kotlin") {
-        // `import a.b.Circle`: the class file a/b/Circle. `import a.b.assist`
-        // (lowerCamel, Kotlin's spelling of a top-level function or property):
-        // any Kotlin file of package a/b, whatever it is named (the lookup
-        // picks the one declaring it), or a Java class a/b/assist. Else
-        // `a.b.C.m`, a member of C.
+        // `import a.b.Circle`: the class file a/b/Circle when there is one.
+        // Otherwise, and always for `import a.b.assist` (lowerCamel, Kotlin's
+        // spelling of a top-level function or property, whatever its file is
+        // named): any Kotlin file of package a/b (the lookup picks the one
+        // declaring it), or a Java class a/b/assist. Else `a.b.C.m`, a member
+        // of C.
         out.original = member;
-        if (!member.empty() && std::islower(static_cast<unsigned char>(member.front())) != 0) {
+        if (member.empty() || std::islower(static_cast<unsigned char>(member.front())) == 0) {
+            class_files(roots, files, path, out.targets);
+        }
+        if (out.targets.empty()) {
             package_files(roots, files, owner, true, out.targets);
             java_class_files(roots, files, path, out.targets);
-        } else {
-            class_files(roots, files, path, out.targets);
         }
         if (out.targets.empty() && !owner.empty()) {
             class_files(roots, files, owner, out.targets);

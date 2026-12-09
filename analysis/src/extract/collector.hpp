@@ -67,7 +67,7 @@ private:
         Span doc;
         const ExtractionRules* rules;
         bool from_rules;
-        bool absolute; // @qualifier.absolute: the qualifier is not under the enclosing def
+        bool absolute; // @qualifier.absolute/.last: the qualifier is not under the enclosing def
     };
 
     struct RawRef {

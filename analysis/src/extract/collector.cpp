@@ -101,7 +101,11 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             name_path = c.node;
             break;
         case RoleKind::qualifier:
-            (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
+            if (role.label == ".last") {
+                qualifier_more = c.node;
+            } else {
+                (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
+            }
             absolute = absolute || !role.label.empty();
             break;
         case RoleKind::doc:

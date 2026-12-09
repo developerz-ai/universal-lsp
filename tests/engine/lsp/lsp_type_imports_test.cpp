@@ -158,7 +158,12 @@ TEST_F(LspTypeImports, AnOpenJvmBufferCanMoveToTheImportedPackage) {
     settle_index();
 
     const auto source = uri("jvm/Use.java");
-    open(uri("jvm/Widget.java"), "package after; public class Widget {}\n", "java");
+    const auto target = uri("jvm/Widget.java");
+    open(target, "package after; public class Widget {}\n", "java");
+    ASSERT_EQ(
+        request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + target + R"("}})")
+            .error(),
+        0);
     open(source,
          "import after.Widget;\n"
          "class Use { void use(Widget value) { value.toString(); } }\n",

@@ -107,8 +107,12 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
                              bool include_declaration, const std::stop_token& stop) {
     std::vector<Site> out;
-    if (include_declaration) {
-        if (const auto defined = place(places, symbol, stop)) {
+    if (include_declaration || symbol.requires_exact_text) {
+        const auto defined = place(places, symbol, stop);
+        if (!defined && symbol.requires_exact_text) {
+            return out;
+        }
+        if (defined && include_declaration) {
             out.push_back({defined->text, defined->name, true, false, true});
         }
     }

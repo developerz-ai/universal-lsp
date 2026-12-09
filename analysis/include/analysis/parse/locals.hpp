@@ -11,6 +11,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -32,7 +33,8 @@ public:
     };
 
     /// The first binding in the innermost visible scope with this name.
-    std::optional<Site> definition_site(TSNode node, std::string_view source) const;
+    std::optional<Site> definition_site(TSNode node, std::string_view source,
+                                        std::span<const TSNode> excluded_scopes) const;
 
 private:
     struct Scope {

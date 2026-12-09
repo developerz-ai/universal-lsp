@@ -46,6 +46,20 @@ TEST_F(LspSyntax, UnindexedPythonUsesOnlyTheNearestLexicalBinding) {
     EXPECT_TRUE(definitions(6, 12).empty());
 }
 
+TEST_F(LspSyntax, PythonDefaultsReadBindingsFromTheEnclosingFunction) {
+    const std::string source = "untitled:defaults.py";
+    const std::string header = "    def inner(x, y=x, z: int=x, cb=(lambda x=x: x)):\n";
+    open(source, "def outer(x):\n" + header + "        return x\n    return inner\n", "python");
+    for (const auto column :
+         {header.find("y=x") + 2, header.find("int=x") + 4, header.find("x=x") + 2}) {
+        const auto reply =
+            request("textDocument/definition", at(source, 1, static_cast<std::uint32_t>(column)));
+        const auto locations = reply.result().elements();
+        ASSERT_EQ(locations.size(), 1U);
+        EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 0);
+    }
+}
+
 TEST_F(LspSyntax, QuotedPythonTypeAnnotationsKeepDefinitionNavigation) {
     const std::string source = "untitled:annotation.py";
     open(source, "class Target: pass\ndef use() -> \"Target\": pass\n", "python");

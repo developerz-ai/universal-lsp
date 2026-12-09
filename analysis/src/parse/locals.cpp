@@ -67,8 +67,9 @@ bool LocalsIndex::is_local(TSNode node, std::string_view source) const {
     return false;
 }
 
-std::optional<LocalsIndex::Site> LocalsIndex::definition_site(TSNode node,
-                                                              std::string_view source) const {
+std::optional<LocalsIndex::Site>
+LocalsIndex::definition_site(TSNode node, std::string_view source,
+                             std::span<const TSNode> excluded_scopes) const {
     const auto name = node_text(node, source);
     const auto at = ts_node_start_byte(node);
     const auto [first, last] = std::ranges::equal_range(definitions_, name, {}, &Definition::name);
@@ -76,7 +77,11 @@ std::optional<LocalsIndex::Site> LocalsIndex::definition_site(TSNode node,
     for (auto it = first; it != last && it->position <= at; ++it) {
         const auto& scope = scopes_[it->scope];
         if (scope.begin <= at && at < scope.end &&
-            (nearest == nullptr || nearest->scope < it->scope)) {
+            (nearest == nullptr || nearest->scope < it->scope) &&
+            std::ranges::none_of(excluded_scopes, [&](TSNode excluded) {
+                return scope.begin == ts_node_start_byte(excluded) &&
+                       scope.end == ts_node_end_byte(excluded);
+            })) {
             nearest = &*it;
         }
     }

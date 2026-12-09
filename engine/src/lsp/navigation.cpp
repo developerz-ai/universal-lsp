@@ -138,7 +138,20 @@ std::optional<Span> python_local_definition(const DocView& view, const FileFacts
         return {};
     }
     if (const auto* locals = view.locals(stop)) {
-        if (const auto site = locals->definition_site(node, view.text());
+        // Defaults execute before the owning function or lambda binds its parameters.
+        std::vector<TSNode> excluded_scopes;
+        for (auto parent = ts_node_parent(node); !ts_node_is_null(parent);
+             parent = ts_node_parent(parent)) {
+            const std::string_view kind(ts_node_type(parent));
+            if (kind == "default_parameter" || kind == "typed_default_parameter") {
+                const auto value = ts_node_child_by_field_name(parent, "value", 5);
+                if (!ts_node_is_null(value) && ts_node_start_byte(value) <= cursor.begin &&
+                    cursor.end <= ts_node_end_byte(value)) {
+                    excluded_scopes.push_back(ts_node_parent(ts_node_parent(parent)));
+                }
+            }
+        }
+        if (const auto site = locals->definition_site(node, view.text(), excluded_scopes);
             site && !site->file_scope) {
             // Imports already carry the resolved destination of their binding.
             if (std::ranges::none_of(facts.imports.range, [&](const auto& range) {
@@ -305,6 +318,7 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
                 auto target = symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop);
                 const auto& indexed = ctx.snap->files()[ctx.snap->row_file(row)];
                 if (!target.view || core::hash128(target.view->text()) == indexed->content) {
+                    target.requires_exact_text = true;
                     out.push_back(std::move(target));
                 }
             }
@@ -408,12 +422,17 @@ std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::s
         out.text = places.doc(symbol.view);
     } else if (symbol.snap && symbol.row != kNoRow) {
         const std::uint32_t file = symbol.snap->row_file(symbol.row);
-        out.facts = snapshot_facts(*symbol.snap, file);
-        out.def = symbol.snap->row_def(symbol.row);
-        auto text = places.file(*symbol.folder, symbol.snap->files()[file]->path);
-        if (!text || out.facts == nullptr) {
+        const auto& indexed = symbol.snap->files()[file];
+        auto text = places.file(*symbol.folder, indexed->path);
+        if (!text || (symbol.requires_exact_text &&
+                      core::hash128(text->locator->text()) != indexed->content)) {
             return std::nullopt;
         }
+        out.facts = snapshot_facts(*symbol.snap, file);
+        if (out.facts == nullptr) {
+            return std::nullopt;
+        }
+        out.def = symbol.snap->row_def(symbol.row);
         out.text = *text;
     } else {
         return std::nullopt;

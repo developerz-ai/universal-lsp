@@ -99,9 +99,10 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
                                   "2222222222222222222222222222222222222222 2 7 1\nauthor "
                                   "Bob\nauthor-time 50\ncommitter-time 200\n"
                                   "filename repo-root/pkg/store.py\n\t    return Store()\n";
-    const auto store = *snap_->file_index("pkg/store.py");
+    const auto store = snap_->file_index("pkg/store.py");
+    ASSERT_TRUE(store);
     const auto blame =
-        indexer::parse_blame(porcelain, *snap_, store, slurp(repo() / "pkg/store.py"));
+        indexer::parse_blame(porcelain, *snap_, *store, slurp(repo() / "pkg/store.py"));
     ASSERT_EQ(blame.size(), 1U);
     EXPECT_EQ(blame[0].name, "open_store");
     EXPECT_EQ(blame[0].author, "Bob");
@@ -114,9 +115,11 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
 
     // SHA-256 object ids; another file's ingest keeps this file's rows.
     const std::string sha256(64, 'a');
+    const auto service_file = snap_->file_index("pkg/service.py");
+    ASSERT_TRUE(service_file);
     const auto service = indexer::parse_blame(
         sha256 + " 4 4 1\nauthor Cy\nauthor-time 300\nfilename old/name.py\n\tdef serve():\n",
-        *snap_, *snap_->file_index("pkg/service.py"), slurp(repo() / "pkg/service.py"));
+        *snap_, *service_file, slurp(repo() / "pkg/service.py"));
     ASSERT_EQ(service.size(), 1U) << "the line's final position, whatever file it came from";
     EXPECT_EQ(service[0].name, "serve");
     indexer::History::save(cache(), service, "pkg/service.py");

@@ -59,6 +59,7 @@ indexer::Row one_symbol(const IndexSnapshot& snap, const std::string& spec) {
 /// Paths as given (relative to cwd or absolute) made workspace-relative.
 std::vector<std::string> workspace_paths(const Session& s, const std::vector<std::string>& in) {
     std::vector<std::string> out;
+    out.reserve(in.size());
     for (const auto& p : in) {
         out.push_back(s.workspace_path(p));
     }

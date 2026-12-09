@@ -26,13 +26,13 @@ struct RecordEntry {
     std::string installed_sha256;
     /// The JSON container (e.g. `mcpServers`) did not exist before install.
     bool created_container = false;
-    /// Directories install created for the file, deepest first.
     std::vector<fs::path> created_dirs;
     /// sha256 of a RawJson member's value as install wrote it (the hook): the
     /// value regenerated at uninstall may differ (another binary path, another
     /// model) and still be ours.
     std::string raw_sha256;
     bool applied = false; // published to the client's configuration
+    std::string operation;
 };
 
 core::IoError io_error(const fs::path& path, const std::string& problem) {
@@ -54,7 +54,6 @@ core::Result<std::optional<std::string>> read_config(const fs::path& path) {
         return core::fail(io_error(path, "cannot inspect it (" + ec.message() + ")"));
     }
     if (fs::is_symlink(link)) {
-        // Writing would replace the link with a file; uninstall could not undo that.
         return core::fail(io_error(path, "is a symbolic link; install edits regular files only "
                                          "(edit the file it points at by hand)"));
     }
@@ -92,13 +91,12 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
 }
 
 /// Apply a config change to the captured contents, preserving a competing save.
-core::Result<std::monostate> write_config(const fs::path& path,
-                                          std::optional<std::string_view> bytes,
-                                          const std::optional<std::string>& expected,
-                                          const fs::path& recovery = {},
-                                          std::string* report = nullptr) {
+core::Result<std::monostate>
+write_config(const fs::path& path, std::optional<std::string_view> bytes,
+             const std::optional<std::string>& expected, const fs::path& recovery = {},
+             std::string* report = nullptr, std::string_view operation = {}) {
     try {
-        ConfigPublication publication(path, bytes, recovery);
+        ConfigPublication publication(path, bytes, recovery, operation);
         if (expected) {
             if (auto captured = publication.capture(*expected); !captured) {
                 return captured;
@@ -127,6 +125,7 @@ std::string record_json(const std::vector<RecordEntry>& entries) {
         out += "{\"path\":" + json_quote(e.file.string()) +
                ",\"existed\":" + (e.existed ? "true" : "false") +
                ",\"applied\":" + (e.applied ? "true" : "false") +
+               ",\"operation\":" + json_quote(e.operation) +
                ",\"installed_sha256\":" + json_quote(e.installed_sha256) +
                ",\"created_container\":" + (e.created_container ? "true" : "false") +
                ",\"raw_sha256\":" + json_quote(e.raw_sha256) + ",\"created_dirs\":[";
@@ -167,6 +166,8 @@ core::Result<std::vector<RecordEntry>> load_record(const fs::path& dir) {
         entry.installed_sha256 = sha == nullptr ? "" : sha;
         const char* raw = yyjson_get_str(yyjson_obj_get(item, "raw_sha256"));
         entry.raw_sha256 = raw == nullptr ? "" : raw;
+        const char* operation = yyjson_get_str(yyjson_obj_get(item, "operation"));
+        entry.operation = operation == nullptr ? "" : operation;
         entry.existed = yyjson_get_bool(yyjson_obj_get(item, "existed"));
         const auto* applied = yyjson_obj_get(item, "applied");
         entry.applied = applied == nullptr || yyjson_get_bool(applied); // older records
@@ -221,31 +222,25 @@ core::Result<std::string> apply_edit(const FileEdit& edit, std::string_view text
     return append_block(text, block.markers, block.body);
 }
 
-/// A RawJson member (a hook list) present and not provably ours: its digest
-/// differs from the one recorded at install, or there is no record at all —
-/// a list that merely equals what install would write may be the user's.
-bool kept_raw(const FileEdit& edit, std::string_view text, std::string_view recorded_sha256) {
+enum class RawOwner { absent, ours, other };
+
+RawOwner raw_owner(const FileEdit& edit, std::string_view text, std::string_view recorded_sha256) {
     const auto* json = std::get_if<JsonEdit>(&edit.edit);
-    const auto* raw = json == nullptr ? nullptr : std::get_if<RawJson>(&json->value);
-    if (raw == nullptr) {
-        return false;
+    if (json == nullptr || !std::holds_alternative<RawJson>(json->value)) {
+        return RawOwner::absent;
     }
-    core::Result<std::optional<std::string>> now = member_value(text, json->path, json->name);
-    if (!now) {
-        return false;
+    const auto now = member_value(text, json->path, json->name);
+    if (!now || !now.value()) {
+        return RawOwner::absent;
     }
-    const std::optional<std::string>& value = now.value();
-    if (!value) {
-        return false;
-    }
-    return recorded_sha256.empty() || update::sha256_hex(*value) != recorded_sha256;
+    return update::sha256_hex(*now.value()) == recorded_sha256 ? RawOwner::ours : RawOwner::other;
 }
 
 /// Removes only the ulsp entry, for a file that changed after install.
 core::Result<std::string> unapply_edit(const FileEdit& edit, std::string_view text,
                                        bool created_container, std::string_view raw_sha256) {
     if (const auto* json = std::get_if<JsonEdit>(&edit.edit)) {
-        if (kept_raw(edit, text, raw_sha256)) {
+        if (raw_owner(edit, text, raw_sha256) == RawOwner::other) {
             return std::string(text); // the user's list now: left alone, reported
         }
         core::Result<std::string> out = remove_member(text, json->path, json->name);
@@ -279,7 +274,9 @@ const FileEdit* edit_for(const ClientPlan& plan, const fs::path& file) {
 } // namespace
 
 core::Result<std::string> install_client(const ClientPlan& plan, const fs::path& records,
-                                         bool dry_run) {
+                                         bool dry_run) try {
+    const ClientInstallLock lease(
+        records.parent_path() / (records.filename().string() + "-locks") / plan.client, dry_run);
     const fs::path dir = record_dir(records, plan);
     std::error_code error;
     if (fs::exists(dir / "record.json", error)) {
@@ -298,7 +295,6 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         const std::optional<std::string> before = std::move(read).value();
         core::Result<std::string> after = apply_edit(edit, before.value_or(""));
         if (!after) {
-            // The edit's own fix names what to do; the file names where.
             return core::fail(core::ConfigError("install",
                                                 edit.file.string() + ": " + after.error().problem(),
                                                 after.error().fix()));
@@ -310,9 +306,14 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         report += unified_diff(edit.file.string(), before.value_or(""), after.value());
         const auto* json = std::get_if<JsonEdit>(&edit.edit);
         const auto* raw = json == nullptr ? nullptr : std::get_if<RawJson>(&json->value);
-        entries.push_back({edit.file, before.has_value(), update::sha256_hex(after.value()),
-                           !had_container.value(), missing_dirs(edit.file),
-                           raw == nullptr ? "" : update::sha256_hex(raw->text)});
+        entries.push_back({edit.file,
+                           before.has_value(),
+                           update::sha256_hex(after.value()),
+                           !had_container.value(),
+                           missing_dirs(edit.file),
+                           raw == nullptr ? "" : update::sha256_hex(raw->text),
+                           false,
+                           {}});
         originals.push_back(before);
         results.push_back(std::move(after).value());
     }
@@ -326,6 +327,10 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
     fs::permissions(dir, fs::perms::owner_all, error);
     if (error) {
         return core::fail(io_error(dir, "cannot protect the install record directory"));
+    }
+    const auto operation = config_operation_id();
+    for (auto& entry : entries) {
+        entry.operation = operation;
     }
     if (auto ok = write_config(dir / "record.json", record_json(entries), std::nullopt); !ok) {
         return core::fail(ok.error());
@@ -351,7 +356,7 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
                                             retry));
         }
         if (auto ok = write_config(entries[i].file, results[i], originals[i],
-                                   records.parent_path() / "recoveries", &done);
+                                   records.parent_path() / "recoveries", &done, operation);
             !ok) {
             return core::fail(core::IoError("install", ok.error().problem(), retry));
         }
@@ -367,10 +372,15 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         done += "wrote " + entries[i].file.string() + "\n";
     }
     return done + "next: " + plan.next_steps + "\n";
+} catch (const core::IoError& error) {
+
+    return core::fail(error);
 }
 
 core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::path& records,
-                                           bool dry_run) {
+                                           bool dry_run) try {
+    const ClientInstallLock lease(
+        records.parent_path() / (records.filename().string() + "-locks") / plan.client, dry_run);
     const fs::path dir = record_dir(records, plan);
     core::Result<std::vector<RecordEntry>> loaded = load_record(dir);
     if (!loaded) {
@@ -384,7 +394,7 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
             if (json != nullptr && std::holds_alternative<RawJson>(json->value)) {
                 continue; // without an ownership record, a hook list is always the user's
             }
-            entries.push_back({edit.file, true, "", false, {}, "", true});
+            entries.push_back({edit.file, true, "", false, {}, "", true, {}});
         }
     }
     std::string report;
@@ -398,7 +408,8 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         std::optional<std::string> current = std::move(read).value();
         if (!current && recorded && !dry_run) {
             const auto original = entry.existed ? dir / (std::to_string(i) + ".orig") : fs::path{};
-            if (auto recovered = recover_config(entry.file, entry.installed_sha256, original);
+            if (auto recovered =
+                    recover_config(entry.file, entry.installed_sha256, original, entry.operation);
                 !recovered) {
                 return core::fail(recovered.error());
             }
@@ -412,9 +423,10 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
             continue; // already gone
         }
         const bool installed = recorded && update::sha256_hex(*current) == entry.installed_sha256;
-        // A crash can leave the published bytes in place before the record
-        // marks them applied. A different file is not proven to be ours.
-        if (!entry.applied && !installed) {
+        const FileEdit* edit = edit_for(plan, entry.file);
+        const bool owns_hook =
+            edit != nullptr && raw_owner(*edit, *current, entry.raw_sha256) == RawOwner::ours;
+        if (!entry.applied && !installed && !owns_hook) {
             continue;
         }
         std::optional<std::string> target; // nullopt: delete the file
@@ -427,7 +439,6 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
                 }
             }
         } else {
-            const FileEdit* edit = edit_for(plan, entry.file);
             if (edit == nullptr) {
                 done +=
                     "left " + entry.file.string() + " unchanged: remove its ulsp entry by hand\n";
@@ -439,7 +450,7 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
                 return core::fail(io_error(entry.file, stripped.error().problem()));
             }
             target = std::move(stripped).value();
-            if (kept_raw(*edit, *current, entry.raw_sha256)) {
+            if (raw_owner(*edit, *current, entry.raw_sha256) == RawOwner::other) {
                 done += entry.file.string() + ": hooks.PreToolUse changed since install; left " +
                         "unchanged: remove the ulsp hook from it by hand\n";
                 continue;
@@ -455,7 +466,7 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         }
         const auto bytes = target ? std::optional<std::string_view>(*target) : std::nullopt;
         if (auto ok = write_config(entry.file, bytes, current, records.parent_path() / "recoveries",
-                                   &done);
+                                   &done, entry.operation);
             !ok) {
             return core::fail(ok.error());
         }
@@ -478,6 +489,9 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         return "ulsp was not installed for " + plan.client + "\n";
     }
     return done;
+} catch (const core::IoError& error) {
+
+    return core::fail(error);
 }
 
 } // namespace ulsp::install

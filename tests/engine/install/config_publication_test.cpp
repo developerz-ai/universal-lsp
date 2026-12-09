@@ -47,7 +47,8 @@ TEST(ConfigPublicationTest, AConcurrentSaveAfterCaptureIsNeverDeleted) {
     ASSERT_TRUE(removal.capture("installed"));
     temp.write("settings.json", "concurrent settings");
 
-    ASSERT_TRUE(removal.finish());
+    ASSERT_FALSE(removal.finish());
+    EXPECT_EQ(slurp(removal.backup()), "installed");
     EXPECT_EQ(slurp(file), "concurrent settings");
 }
 

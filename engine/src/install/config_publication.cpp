@@ -5,6 +5,7 @@
 #include "engine/update/verify.hpp"
 
 #include <fstream>
+#include <random>
 #include <utility>
 
 #ifdef _WIN32
@@ -21,9 +22,11 @@ namespace fs = std::filesystem;
 
 class ConfigLease {
 public:
-    ConfigLease(const fs::path& lock, bool create) {
+    enum class Mode { capture, inspect, client };
+
+    ConfigLease(const fs::path& lock, Mode mode) {
 #ifdef _WIN32
-        if (!create) {
+        if (mode == Mode::inspect) {
             const HANDLE folder =
                 ::CreateFileW(lock.parent_path().c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES,
                               FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
@@ -38,14 +41,35 @@ public:
                 return;
             }
         }
-        handle_ = CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                              create ? CREATE_NEW : OPEN_EXISTING,
+        const auto disposition = mode == Mode::client    ? OPEN_ALWAYS
+                                 : mode == Mode::capture ? CREATE_NEW
+                                                         : OPEN_EXISTING;
+        handle_ = CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, disposition,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (mode == Mode::client && valid()) {
+            BY_HANDLE_FILE_INFORMATION info{};
+            if (!::GetFileInformationByHandle(handle_, &info) ||
+                (info.dwFileAttributes &
+                 (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)) != 0 ||
+                info.nNumberOfLinks != 1) {
+                ::CloseHandle(handle_);
+                handle_ = INVALID_HANDLE_VALUE;
+            }
+        }
 #else
-        const int flags = O_CLOEXEC | O_NOFOLLOW | O_RDWR | (create ? O_CREAT | O_EXCL : 0);
+        const int creation = mode == Mode::client    ? O_CREAT
+                             : mode == Mode::capture ? O_CREAT | O_EXCL
+                                                     : 0;
+        const int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_RDWR | creation;
         fd_ = core::UniqueFd(::open(lock.c_str(), flags, 0600));
-        if (fd_.valid() && ::flock(fd_.get(), LOCK_EX | LOCK_NB) != 0) {
-            fd_ = core::UniqueFd();
+        if (fd_.valid()) {
+            struct stat info {};
+
+            if (::fstat(fd_.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
+                info.st_uid != ::geteuid() || info.st_nlink != 1 ||
+                ::flock(fd_.get(), LOCK_EX | LOCK_NB) != 0) {
+                fd_ = core::UniqueFd();
+            }
         }
 #endif
     }
@@ -131,10 +155,40 @@ std::optional<std::string> read_regular(const fs::path& path) {
 
 } // namespace
 
+ClientInstallLock::ClientInstallLock(const fs::path& lock, bool dry_run) {
+    if (dry_run) {
+        return;
+    }
+    std::error_code error;
+    fs::create_directories(lock.parent_path(), error);
+    if (error) {
+        throw failed(lock, "cannot prepare the client lock (" + error.message() + ")");
+    }
+    lease_ = std::make_unique<ConfigLease>(lock, ConfigLease::Mode::client);
+    if (!lease_->valid()) {
+        throw failed(lock, "cannot lock the client; another install or uninstall may be running");
+    }
+}
+
+ClientInstallLock::~ClientInstallLock() = default;
+
+std::string config_operation_id() {
+    constexpr std::string_view digits = "0123456789abcdef";
+    std::random_device random;
+    std::string id;
+    for (int i = 0; i < 16; ++i) {
+        const auto byte = static_cast<unsigned char>(random());
+        id += digits[byte >> 4U];
+        id += digits[byte & 15U];
+    }
+    return id;
+}
+
 ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::string_view> bytes,
-                                     fs::path retention)
+                                     fs::path retention, std::string_view operation)
     : file_(file), staging_(file.parent_path(), ".ulsp-edit-"),
-      backup_(staging_.path() / "previous"), retention_(std::move(retention)) {
+      backup_(staging_.path() / "previous"), retention_(std::move(retention)),
+      operation_(operation) {
     if (bytes) {
         replacement_ = staging_.path() / "replacement";
         std::ofstream out(replacement_, std::ios::binary | std::ios::trunc);
@@ -153,14 +207,14 @@ core::Result<std::monostate> ConfigPublication::capture(std::string_view expecte
         return core::fail(
             failed(file_, "cannot safely recover the existing owner and access rules"));
     }
-    lease_ = std::make_unique<ConfigLease>(staging_.path() / "lease", true);
+    lease_ = std::make_unique<ConfigLease>(staging_.path() / "lease", ConfigLease::Mode::capture);
     if (!lease_->valid()) {
         return core::fail(failed(file_, "could not lock its recovery directory"));
     }
     // Write both the destination and expected bytes before moving its name.
     {
         std::ofstream original_name(staging_.path() / "destination", std::ios::binary);
-        original_name << file_.filename().string() << '\n';
+        original_name << file_.filename().string() << '\n' << operation_;
         original_name.close();
         if (!original_name) {
             return core::fail(failed(file_, "could not record its recovery destination"));
@@ -201,6 +255,12 @@ core::Result<std::monostate> ConfigPublication::finish() {
             core::publish_new(replacement_, file_);
         } catch (const core::IoError& failure) {
             return rollback(failed(file_, failure.problem()));
+        }
+    } else if (captured_) {
+        std::error_code error;
+        const auto state = fs::symlink_status(file_, error);
+        if (fs::exists(state) || (error && error != std::errc::no_such_file_or_directory)) {
+            return rollback(failed(file_, "reappeared while ulsp was removing it"));
         }
     }
     if (captured_) {
@@ -261,12 +321,12 @@ core::Result<std::monostate> ConfigPublication::rollback(core::IoError failure) 
 }
 
 core::Result<std::monostate> recover_config(const fs::path& file, std::string_view installed_sha256,
-                                            const fs::path& original) {
+                                            const fs::path& original, std::string_view operation) {
     std::error_code error;
     if (!fs::is_directory(file.parent_path(), error)) {
         return std::monostate{};
     }
-    const auto marker = file.filename().string() + '\n';
+    const auto marker = file.filename().string() + '\n' + std::string(operation);
     const auto original_bytes = original.empty() ? std::nullopt : read_regular(original);
     fs::path backup;
     std::unique_ptr<ConfigLease> lease;
@@ -277,7 +337,7 @@ core::Result<std::monostate> recover_config(const fs::path& file, std::string_vi
         if (!path.filename().native().starts_with(prefix) || !private_storage(path)) {
             continue;
         }
-        auto candidate = std::make_unique<ConfigLease>(path / "lease", false);
+        auto candidate = std::make_unique<ConfigLease>(path / "lease", ConfigLease::Mode::inspect);
         if (candidate->busy()) {
             return core::fail(
                 failed(file, "another operation holds recovery directory " + path.string()));

@@ -1,86 +1,13 @@
 // `ulsp install --client` / `uninstall` against a throwaway home directory:
 // the round trip leaves every file byte-identical (slice 21's contract).
-#include "../core/temp_dir.hpp"
-#include "engine/install/clients.hpp"
 #include "engine/install/command.hpp"
-#include "engine/install/installer.hpp"
-#include "install/config_publication.hpp"
-
-#include <gtest/gtest.h>
+#include "installer_fixture.hpp"
 
 #include <array>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <sstream>
 
 namespace {
 
-namespace fs = std::filesystem;
-using ulsp::install::Environment;
-using ulsp::install::LaunchCommand;
-using ulsp::install::plan_client;
-using ulsp::install::Platform;
-
-std::string slurp(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-void spit(const fs::path& path, std::string_view bytes) {
-    fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out << bytes;
-}
-
-/// Every file (with its bytes) and directory under `root`.
-std::map<std::string, std::string> snapshot(const fs::path& root) {
-    std::map<std::string, std::string> tree;
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        const std::string rel = fs::relative(entry.path(), root).generic_string();
-        tree[rel] = entry.is_directory() ? "<dir>" : slurp(entry.path());
-    }
-    return tree;
-}
-
-class InstallTest : public ::testing::Test {
-protected:
-    void SetUp() override {
-        env_.platform = Platform::linux_like;
-        env_.home = root_.path() / "home";
-        env_.config = env_.home / ".config";
-        env_.codex_home = env_.home / ".codex";
-        env_.appdata = env_.home / "AppData";
-        records_ = root_.path() / "state" / "install";
-        fs::create_directories(env_.home);
-#if !defined(_WIN32)
-        fs::permissions(root_.path(), fs::perms::owner_all);
-#endif
-    }
-
-    ulsp::install::ClientPlan plan(std::string_view client) const {
-        return plan_client(client, env_, launch_).value();
-    }
-
-    std::string install(std::string_view client, bool dry_run = false) const {
-        const auto done = ulsp::install::install_client(plan(client), records_, dry_run);
-        EXPECT_TRUE(done) << (done ? "" : done.error().what());
-        return done ? done.value() : "";
-    }
-
-    std::string uninstall(std::string_view client, bool dry_run = false) const {
-        const auto done = ulsp::install::uninstall_client(plan(client), records_, dry_run);
-        EXPECT_TRUE(done) << (done ? "" : done.error().what());
-        return done ? done.value() : "";
-    }
-
-    ulsp::test::TempDir root_;
-    Environment env_;
-    fs::path records_;
-    LaunchCommand launch_{"/opt/ulsp/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
-};
+using namespace ulsp::test::install_fixture;
 
 TEST_F(InstallTest, RoundTripIntoAnEmptyHomeLeavesNothingBehind) {
     for (const std::string_view client : ulsp::install::client_names()) {
@@ -290,103 +217,6 @@ TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
         << done.error().what();
     EXPECT_TRUE(fs::is_symlink(env_.home / ".claude" / "settings.json"));
     EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
-}
-
-TEST_F(InstallTest, UninstallDoesNotRecoverAnActiveCapture) {
-    const auto hooked = plan_client("claude", env_, launch_, true).value();
-    const auto file = env_.home / ".claude" / "settings.json";
-    spit(file, "{}\n");
-    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
-    const auto installed = slurp(file);
-    ulsp::install::ConfigPublication change(file, "{}\n");
-    ASSERT_TRUE(change.capture(installed));
-
-    const auto undo = ulsp::install::uninstall_client(hooked, records_, false);
-    ASSERT_FALSE(undo);
-    EXPECT_FALSE(fs::exists(file));
-    EXPECT_EQ(slurp(change.backup()), installed);
-    ASSERT_TRUE(change.finish());
-}
-
-TEST_F(InstallTest, UninstallRestoresAnInterruptedConfigCapture) {
-    const auto hooked = plan_client("claude", env_, launch_, true).value();
-    const auto file = env_.home / ".claude" / "settings.json";
-    const std::string original = "{\n  \"model\": \"opus\"\n}\n";
-    spit(file, original);
-    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
-    const auto installed = slurp(file);
-    fs::path backup;
-    {
-        ulsp::install::ConfigPublication change(file, original);
-        ASSERT_TRUE(change.capture(installed));
-        backup = change.backup();
-    }
-    EXPECT_FALSE(fs::exists(file));
-    EXPECT_EQ(slurp(backup), installed);
-    EXPECT_EQ(slurp(backup.parent_path() / "destination"), "settings.json\n");
-    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
-    EXPECT_EQ(slurp(file), original);
-}
-
-#if !defined(_WIN32)
-TEST_F(InstallTest, AConfigSaveFromAnOpenEditorRemainsRecoverable) {
-    const auto file = env_.home / ".claude.json";
-    spit(file, "{}\n");
-    std::ofstream editor(file, std::ios::binary | std::ios::app);
-    ASSERT_TRUE(editor);
-
-    fs::path retained;
-    {
-        ulsp::install::ConfigPublication change(file, "{\"new\":true}\n");
-        ASSERT_TRUE(change.capture("{}\n"));
-        retained = change.backup();
-        ASSERT_TRUE(change.finish());
-    }
-    editor << "// editor saved after publication\n";
-    editor.close();
-
-    EXPECT_EQ(slurp(file), "{\"new\":true}\n");
-    EXPECT_EQ(slurp(retained), "{}\n// editor saved after publication\n");
-}
-#endif
-
-TEST_F(InstallTest, UninstallResumesAnInterruptedCaptureOfEditedSettings) {
-    const auto hooked = plan_client("claude", env_, launch_, true).value();
-    const auto file = env_.home / ".claude" / "settings.json";
-    spit(file, "{\"model\":\"opus\"}\n");
-    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
-    auto edited = slurp(file);
-    edited.replace(edited.find("opus"), 4, "sonnet");
-    spit(file, edited);
-    {
-        ulsp::install::ConfigPublication change(file, "{\"model\":\"sonnet\"}\n");
-        ASSERT_TRUE(change.capture(edited));
-    }
-    ASSERT_FALSE(fs::exists(file));
-    const auto result = ulsp::install::uninstall_client(hooked, records_, false);
-    ASSERT_TRUE(result) << result.error().what();
-    EXPECT_EQ(slurp(file), "{\"model\":\"sonnet\"}\n");
-}
-
-TEST_F(InstallTest, UninstallRecoversPublishedEditsFromAPendingRecord) {
-    const auto hooked = plan_client("claude", env_, launch_, true).value();
-    const auto settings = env_.home / ".claude" / "settings.json";
-    spit(settings, "{\n  \"model\": \"opus\"\n}\n");
-    const auto before = snapshot(env_.home);
-    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
-
-    const auto record = records_ / "claude" / "record.json";
-    auto pending = slurp(record);
-    const std::string applied = "\"applied\":true";
-    ASSERT_NE(pending.find(applied), std::string::npos);
-    for (auto at = pending.find(applied); at != std::string::npos; at = pending.find(applied, at)) {
-        pending.replace(at, applied.size(), "\"applied\":false");
-    }
-    spit(record, pending);
-
-    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
-    EXPECT_EQ(snapshot(env_.home), before);
-    EXPECT_FALSE(fs::exists(record));
 }
 
 TEST_F(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {

@@ -8,6 +8,7 @@
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <tuple>
 
 namespace ulsp::indexer {
@@ -48,6 +49,13 @@ void spans_of_line(std::string_view line, std::uint32_t number, const std::strin
             }
             i = end + 3;
             in_comment = false;
+            continue;
+        }
+        // CommonMark backslash escapes apply to ASCII punctuation outside code spans.
+        if (line[i] == '\\' && i + 1 < line.size() &&
+            static_cast<unsigned char>(line[i + 1]) < 0x80 &&
+            std::ispunct(static_cast<unsigned char>(line[i + 1])) != 0) {
+            i += 2;
             continue;
         }
         if (line.substr(i).starts_with("<!--")) {

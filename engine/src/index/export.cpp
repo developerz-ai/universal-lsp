@@ -1,5 +1,6 @@
 #include "engine/index/export.hpp"
 
+#include "engine/core/utf8.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "engine/lsp/uri.hpp"
@@ -15,6 +16,21 @@ namespace ulsp::indexer {
 namespace {
 
 using analysis::graph::NodeKind;
+
+void validate_xml(std::string_view text) {
+    for (std::size_t i = 0; i < text.size();) {
+        const auto seq = core::utf8::decode(text, i);
+        const auto c = static_cast<unsigned char>(text[i]);
+        const auto bytes = text.substr(i, seq.bytes);
+        if (!seq.valid || bytes == "\xEF\xBF\xBE" || bytes == "\xEF\xBF\xBF" ||
+            (c < 0x20 && c != '\t' && c != '\n' && c != '\r')) {
+            throw core::ConfigError("GraphML export",
+                                    "an indexed path or symbol contains text forbidden in XML 1.0",
+                                    "rename the file or symbol, or export in another format");
+        }
+        i += seq.bytes;
+    }
+}
 
 std::string xml(std::string_view text) {
     std::string out;
@@ -32,9 +48,11 @@ std::string xml(std::string_view text) {
         case '"':
             out += "&quot;";
             break;
+        case '\r':
+            out += "&#13;";
+            break;
         default:
-            // XML 1.0 forbids most control characters even escaped.
-            out += (static_cast<unsigned char>(c) < 0x20 && c != '\t' && c != '\n') ? '?' : c;
+            out += c;
         }
     }
     return out;
@@ -203,6 +221,18 @@ ExportCounts export_jsonl(const IndexSnapshot& snap, std::ostream& out) {
 }
 
 ExportCounts export_graphml(const IndexSnapshot& snap, std::ostream& out) {
+    const auto& g = snap.graph();
+    // Validate before writing the header, including when stdout is the destination.
+    for (std::uint32_t n = 0; n < g.size(); ++n) {
+        if (g.live(n)) {
+            const auto& ref = g.ref(n);
+            if (ref.row == kNoIndex) {
+                validate_xml(snap.files()[ref.file]->path);
+            } else {
+                validate_xml(snap.symbols().qualified_name(ref.row));
+            }
+        }
+    }
     ExportCounts counts;
     out << "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
            "<graphml xmlns=\"http://graphml.graphdrawing.org/xmlns\">\n"
@@ -217,7 +247,6 @@ ExportCounts export_graphml(const IndexSnapshot& snap, std::ostream& out) {
            "  <key id=\"candidates\" for=\"edge\" attr.name=\"candidates\" attr.type=\"int\"/>\n"
            "  <key id=\"certain\" for=\"edge\" attr.name=\"certain\" attr.type=\"boolean\"/>\n"
            "  <graph id=\"ulsp\" edgedefault=\"directed\">\n";
-    const auto& g = snap.graph();
     for (std::uint32_t n = 0; n < g.size(); ++n) {
         if (!g.live(n)) {
             continue;

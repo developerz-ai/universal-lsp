@@ -57,6 +57,9 @@ protected:
         env_.appdata = env_.home / "AppData";
         records_ = root_ / "state" / "install";
         fs::create_directories(env_.home);
+#if !defined(_WIN32)
+        fs::permissions(root_, fs::perms::owner_all);
+#endif
     }
 
     void TearDown() override { fs::remove_all(root_); }
@@ -286,6 +289,36 @@ TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
         << done.error().what();
     EXPECT_TRUE(fs::is_symlink(env_.home / ".claude" / "settings.json"));
     EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
+}
+
+TEST_F(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {
+    const auto file = env_.home / ".claude.json";
+    const std::string mine = R"({"mcpServers":{"ulsp":{"command":"my-own-tool"}}})";
+    spit(file, mine);
+    spit(records_ / "claude" / "record.json",
+         "{\"files\":[{\"path\":" + ulsp::install::json_quote(file.string()) +
+             ",\"existed\":true,\"applied\":false,\"installed_sha256\":\"never-published\"}]}");
+    const auto preview = ulsp::install::uninstall_client(plan("claude"), records_, true);
+    ASSERT_TRUE(preview);
+    EXPECT_EQ(preview.value(), "dry run: nothing written\n");
+    EXPECT_EQ(slurp(file), mine);
+}
+
+TEST_F(InstallTest, WithoutARecordUninstallSkipsASymlinkedHookConfig) {
+    const auto file = env_.home / "settings.json";
+    const auto hook = env_.home / ".claude" / "settings.json";
+    spit(file, "{}\n");
+    fs::create_directories(hook.parent_path());
+    std::error_code ec;
+    fs::create_symlink(file, hook, ec);
+    if (ec) {
+        GTEST_SKIP() << ec.message();
+    }
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto done = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(done) << done.error().what();
+    EXPECT_TRUE(fs::is_symlink(hook));
+    EXPECT_EQ(slurp(file), "{}\n");
 }
 
 TEST_F(InstallTest, WithoutARecordAHookListIsNeverRemoved) {

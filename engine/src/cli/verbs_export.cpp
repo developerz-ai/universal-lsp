@@ -105,7 +105,7 @@ Answer verb_export(Session& s) {
     {
         std::ofstream file(staged, std::ios::binary | std::ios::trunc);
         counts = write_to(file);
-        file.flush();
+        file.close();
         if (!file) {
             throw core::IoError("ulsp export", "cannot write " + staged.string(),
                                 "check the disk has space");

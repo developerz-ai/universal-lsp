@@ -6,6 +6,10 @@
 #ifndef ULSP_ENGINE_CORE_PRIVATE_DIR_HPP
 #define ULSP_ENGINE_CORE_PRIVATE_DIR_HPP
 
+#if !defined(_WIN32)
+#include "engine/core/handles.hpp"
+#endif
+
 #include <filesystem>
 #include <string_view>
 
@@ -26,6 +30,12 @@ public:
 
 private:
     std::filesystem::path path_;
+#if defined(_WIN32)
+    void* directory_ = nullptr;
+#else
+    UniqueFd parent_;
+    UniqueFd directory_;
+#endif
 };
 
 /// Renames `staged` over `dest`, which keeps its mode when it exists. A

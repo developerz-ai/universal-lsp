@@ -54,6 +54,9 @@ std::vector<Example> examples(const fs::path& doc) {
     bool block = false;
     while (std::getline(in, line)) {
         ++number;
+        if (line.ends_with('\r')) {
+            line.pop_back();
+        }
         if (line.starts_with("## ")) {
             section = line.starts_with("## Examples");
             continue;
@@ -109,6 +112,15 @@ class CliDocExamples : public CliFixture {
 protected:
     void SetUp() override { ASSERT_EQ(run({"init", "--no-marker"}).exit, cli::Exit::ok); }
 };
+
+TEST_F(CliDocExamples, ParsesCrLfConsoleBlocks) {
+    const auto doc = scratch_.path() / "example.md";
+    spit(doc, "## Examples\r\n\r\n```console\r\n$ ulsp --version\r\nversion\r\n```\r\n");
+    const auto parsed = examples(doc);
+    ASSERT_EQ(parsed.size(), 1U);
+    EXPECT_EQ(parsed[0].args, (std::vector<std::string>{"ulsp", "--version"}));
+    EXPECT_EQ(parsed[0].expected, "version\n");
+}
 
 TEST_F(CliDocExamples, EveryExampleInCliMdReplays) {
     const auto all = examples(ULSP_CLI_DOC);

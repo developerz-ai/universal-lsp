@@ -1,12 +1,11 @@
 #include "cli/session.hpp"
 
 #include "engine/cache/overlay.hpp"
+#include "engine/core/stdio.hpp"
 #include "engine/index/index_stats.hpp"
 
 #include <fstream>
-#include <iterator>
 #include <ostream>
-#include <sstream>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -142,22 +141,21 @@ void Session::require_fresh(const indexer::IndexSnapshot& snap) {
 
 std::string Session::read_input(const std::string& path) const {
     if (path == "-") {
-        std::ostringstream text;
-        text << env_.in.rdbuf();
-        return text.str();
+        if (auto text = core::read_stream(env_.in)) {
+            return std::move(*text);
+        }
+        throw VerbFailure(Exit::usage, "cannot read stdin", "pass readable input or a file path");
     }
     fs::path file = path;
     if (file.is_relative()) {
         file = env_.cwd / file;
     }
     std::ifstream in(file, std::ios::binary);
-    if (!in) {
-        throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
-                          "pass a readable file, or - for stdin");
+    if (auto text = core::read_stream(in)) {
+        return std::move(*text);
     }
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
+    throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
+                      "pass a readable file, or - for stdin");
 }
 
 indexer::WorkspaceIndex& Session::open_warm() {

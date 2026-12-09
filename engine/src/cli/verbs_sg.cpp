@@ -12,6 +12,7 @@
 #include "workspace/toml_lite.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <optional>
 
 namespace ulsp::cli {
@@ -45,9 +46,7 @@ std::string join(const Parts&... parts) {
     return out;
 }
 
-/// `path` is `prefix` or inside it: `src` covers `src/a.ts`, never
-/// `src-old/a.ts`; `./src/` and `src` are the same prefix.
-bool inside(std::string_view path, std::string_view given) {
+std::string scope_prefix(std::string_view given) {
     const fs::path scope(given);
     if (scope.has_root_directory() || scope.has_root_name()) {
         throw UsageError("scope '" + std::string(given) + "' is absolute",
@@ -60,6 +59,11 @@ bool inside(std::string_view path, std::string_view given) {
     if (prefix == ".") {
         prefix.clear();
     }
+    return prefix;
+}
+
+/// A prefix matches itself or a whole directory component.
+bool inside(std::string_view path, std::string_view prefix) {
     return prefix.empty() || path == prefix ||
            (path.starts_with(prefix) && path[prefix.size()] == '/');
 }
@@ -72,8 +76,11 @@ bool under(std::string_view path, const std::vector<std::string>& prefixes) {
 /// Indexed files of `lang` under `prefixes`, with their text on disk now.
 template <class F>
 void each_file(const indexer::IndexSnapshot& snap, const fs::path& root,
-               const analysis::parse::Language& lang, const std::vector<std::string>& prefixes,
+               const analysis::parse::Language& lang, const std::vector<std::string>& paths,
                F&& fn) {
+    std::vector<std::string> prefixes;
+    prefixes.reserve(paths.size());
+    std::ranges::transform(paths, std::back_inserter(prefixes), scope_prefix);
     for (const auto& rec : snap.files()) {
         if (!rec->extracted || rec->extracted->facts().language != lang.id() ||
             !under(rec->path, prefixes)) {

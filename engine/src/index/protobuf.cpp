@@ -42,6 +42,10 @@ std::uint64_t Reader::varint() {
                                 "pass a complete protobuf file");
         }
         const auto byte = static_cast<std::uint8_t>(data_[pos_++]);
+        if (shift == 63 && byte > 1) {
+            throw ProtobufError("varint exceeds uint64 at byte " + std::to_string(pos_),
+                                "pass a protobuf file");
+        }
         value |= static_cast<std::uint64_t>(byte & 0x7FU) << shift;
         if ((byte & 0x80U) == 0) {
             return value;

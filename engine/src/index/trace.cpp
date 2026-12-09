@@ -141,8 +141,67 @@ bool v8_location(std::string_view line, std::string_view path) {
            ext == ".mts" || ext == ".cts" || ext == ".tsx";
 }
 
-/// The first `<path>:<line>` token whose path has an extension. File URLs
-/// (Node ESM frames) are decoded before matching the indexed path.
+std::optional<TraceFrame> path_frame(std::string_view token, std::string_view line) {
+    constexpr std::string_view file_scheme = "file://";
+    const bool url = token.starts_with(file_scheme);
+    if (url) {
+        token.remove_prefix(file_scheme.size());
+    } else if (token.find("://") != std::string_view::npos) {
+        return std::nullopt;
+    }
+    // <path>:<line>[:<col>][:]: split at the first ':' followed by digits
+    // that is not a Windows drive letter.
+    for (std::size_t colon = token.find(':'); colon != std::string_view::npos;
+         colon = token.find(':', colon + 1)) {
+        if (colon == 1 && std::isalpha(static_cast<unsigned char>(token[0])) != 0) {
+            continue; // C:\...
+        }
+        std::size_t n = colon + 1;
+        while (n < token.size() && digit(token[n])) {
+            ++n;
+        }
+        if (n == colon + 1 || (n < token.size() && token[n] != ':')) {
+            continue;
+        }
+        const std::string_view path = token.substr(0, colon);
+        const auto num = number(token.substr(colon + 1, n - colon - 1));
+        if (num && has_extension(path)) {
+            const std::uint32_t line_number = *num;
+            std::uint32_t column = 0;
+            if (n < token.size()) { // `:<col>` after the line
+                std::size_t c = n + 1;
+                while (c < token.size() && digit(token[c])) {
+                    ++c;
+                }
+                column = number(token.substr(n + 1, c - n - 1)).value_or(0);
+            }
+            std::string decoded = url ? percent_decoded(path) : std::string(path);
+#if defined(_WIN32)
+            if (url && decoded.size() > 3 && decoded[0] == '/' && decoded[2] == ':' &&
+                decoded[3] == '/' && std::isalpha(static_cast<unsigned char>(decoded[1])) != 0) {
+                decoded.erase(0, 1);
+            }
+#endif
+            const bool v8 = v8_location(line, decoded);
+            return TraceFrame{std::move(decoded), line_number, 0, column, v8};
+        }
+        break;
+    }
+    return std::nullopt;
+}
+
+/// V8 parenthesizes the entire location, including any spaces in its path.
+std::optional<TraceFrame> parenthesized_v8_frame(std::string_view line) {
+    const auto start = line.find(" (");
+    const auto end = line.rfind(')');
+    if (start == std::string_view::npos || end == std::string_view::npos || end <= start + 2) {
+        return std::nullopt;
+    }
+    auto frame = path_frame(line.substr(start + 2, end - start - 2), line);
+    return frame && frame->v8_column ? std::move(frame) : std::nullopt;
+}
+
+/// The first `<path>:<line>` token whose path has an extension.
 std::optional<TraceFrame> generic_frame(std::string_view line) {
     if (auto at = location_frame(line)) {
         return at;
@@ -157,47 +216,10 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
         while (end < line.size() && path_char(line[end])) {
             ++end;
         }
-        std::string_view token = line.substr(i, end - i);
+        if (auto frame = path_frame(line.substr(i, end - i), line)) {
+            return frame;
+        }
         i = end;
-        constexpr std::string_view file_scheme = "file://";
-        const bool url = token.starts_with(file_scheme);
-        if (url) {
-            token.remove_prefix(file_scheme.size());
-        } else if (token.find("://") != std::string_view::npos) {
-            continue;
-        }
-        // <path>:<line>[:<col>][:]: split at the first ':' followed by digits
-        // that is not a Windows drive letter.
-        for (std::size_t colon = token.find(':'); colon != std::string_view::npos;
-             colon = token.find(':', colon + 1)) {
-            if (colon == 1 && std::isalpha(static_cast<unsigned char>(token[0])) != 0) {
-                continue; // C:\...
-            }
-            std::size_t n = colon + 1;
-            while (n < token.size() && digit(token[n])) {
-                ++n;
-            }
-            if (n == colon + 1 || (n < token.size() && token[n] != ':')) {
-                continue;
-            }
-            const std::string_view path = token.substr(0, colon);
-            const auto num = number(token.substr(colon + 1, n - colon - 1));
-            if (num && has_extension(path)) {
-                const std::uint32_t line_number = *num;
-                std::uint32_t column = 0;
-                if (n < token.size()) { // `:<col>` after the line
-                    std::size_t c = n + 1;
-                    while (c < token.size() && digit(token[c])) {
-                        ++c;
-                    }
-                    column = number(token.substr(n + 1, c - n - 1)).value_or(0);
-                }
-                std::string decoded = url ? percent_decoded(path) : std::string(path);
-                const bool v8 = v8_location(line, decoded);
-                return TraceFrame{std::move(decoded), line_number, 0, column, v8};
-            }
-            break;
-        }
     }
     return std::nullopt;
 }
@@ -282,7 +304,10 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
         }
         auto frame = python_frame(line);
         if (!frame && line.find("at ") != std::string_view::npos) {
-            frame = java_frame(line);
+            frame = parenthesized_v8_frame(line);
+            if (!frame) {
+                frame = java_frame(line);
+            }
         }
         if (!frame) {
             frame = generic_frame(line);
@@ -343,15 +368,17 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt};
         const std::filesystem::path written(frame.path);
         std::string normal = written.lexically_normal().generic_string();
+        bool inside_workspace = false;
         if (written.is_absolute() && !root.empty()) {
             const auto inside = written.lexically_normal().lexically_relative(root);
             if (!inside.empty() && *inside.begin() != "..") {
-                normal = inside.generic_string(); // under this workspace: exact
+                normal = inside.generic_string();
+                inside_workspace = true;
             }
         }
         if (const auto exact = snap.file_index(normal)) {
             r.file = exact;
-        } else {
+        } else if (!inside_workspace) {
             const std::size_t given = segments(normal);
             std::size_t best = 0;
             const auto it = by_name.find(basename(normal));

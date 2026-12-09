@@ -72,7 +72,10 @@ std::string git_path(std::string_view text) {
             i += 2;
             continue;
         }
-        out += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c;
+        constexpr std::string_view escaped = "abfnrtv";
+        constexpr std::string_view decoded = "\a\b\f\n\r\t\v";
+        const auto escape = escaped.find(c);
+        out += escape == std::string_view::npos ? c : decoded[escape];
     }
     return out;
 }
@@ -137,7 +140,10 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
     struct Line {
         std::string commit;
         std::string author;
-        std::int64_t time = 0;
+        std::int64_t author_time = 0;
+        std::optional<std::int64_t> committer_time;
+
+        std::int64_t time() const { return committer_time.value_or(author_time); }
     };
 
     // Every line belongs to `file` at its FINAL line number; porcelain's
@@ -156,7 +162,7 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
         const std::string_view head = line.substr(0, space);
         const std::string_view rest = space == std::string_view::npos ? "" : line.substr(space + 1);
         if ((head.size() == 40 || head.size() == 64) && hex(head)) { // SHA-1 or SHA-256
-            current.commit = std::string(head);
+            current = {.commit = std::string(head), .author = {}, .committer_time = std::nullopt};
             const auto second = rest.find(' ');
             const std::string_view after =
                 second == std::string_view::npos ? "" : rest.substr(second + 1);
@@ -164,7 +170,9 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
         } else if (head == "author") {
             current.author = std::string(rest);
         } else if (head == "author-time") {
-            current.time = number<std::int64_t>(rest).value_or(0);
+            current.author_time = number<std::int64_t>(rest).value_or(0);
+        } else if (head == "committer-time") {
+            current.committer_time = number<std::int64_t>(rest);
         }
     });
     std::vector<Blame> out;
@@ -177,13 +185,13 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
             const Line* newest = nullptr;
             for (auto it = by_line.lower_bound(t.start_line[r]);
                  it != by_line.end() && it->first <= t.end_line[r]; ++it) {
-                if (newest == nullptr || it->second.time > newest->time) {
+                if (newest == nullptr || it->second.time() > newest->time()) {
                     newest = &it->second;
                 }
             }
             if (newest != nullptr) {
                 out.push_back({symbol_handle(snap, r), std::string(t.path(r)),
-                               std::string(t.qualified_name(r)), newest->author, newest->time,
+                               std::string(t.qualified_name(r)), newest->author, newest->time(),
                                newest->commit});
             }
         }

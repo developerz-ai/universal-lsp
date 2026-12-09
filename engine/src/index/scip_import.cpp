@@ -1,5 +1,6 @@
 #include "engine/index/scip_import.hpp"
 
+#include "engine/core/utf8.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/render/source_block.hpp"
 #include "index/protobuf.hpp"
@@ -108,21 +109,20 @@ struct Located {
     Encoding encoding = Encoding::utf8;
 };
 
-/// The byte offset, within `line`, of column `column` counted in `encoding`
-/// (UTF-16 counts an astral character as two). Past the end: the line's end.
-std::uint64_t column_bytes(std::string_view line, std::uint64_t column, Encoding encoding) {
+/// Byte offset of a column, provided it lies on the line and does not split a UTF-16 pair.
+std::optional<std::uint64_t> column_bytes(std::string_view line, std::uint64_t column,
+                                          Encoding encoding) {
     if (encoding == Encoding::utf8) {
-        return column;
+        return column <= line.size() ? std::optional(column) : std::nullopt;
     }
     std::uint64_t units = 0;
     std::size_t i = 0;
     while (i < line.size() && units < column) {
-        const auto lead = static_cast<unsigned char>(line[i]);
-        const std::size_t width = lead < 0x80 ? 1 : lead < 0xE0 ? 2 : lead < 0xF0 ? 3 : 4;
-        units += encoding == Encoding::utf16 && width == 4 ? 2 : 1;
-        i += width;
+        const auto seq = core::utf8::decode(line, i);
+        units += encoding == Encoding::utf16 && seq.bytes == 4 ? 2 : 1;
+        i += seq.bytes;
     }
-    return std::min(i, line.size());
+    return units == column ? std::optional<std::uint64_t>(i) : std::nullopt;
 }
 
 std::optional<Located> locate(const IndexSnapshot& snap, const std::filesystem::path& root,
@@ -149,26 +149,36 @@ std::optional<std::uint64_t> offset(const Located& doc, std::size_t line, std::u
     if (line >= doc.starts.size()) {
         return std::nullopt;
     }
-    const std::size_t end = line + 1 < doc.starts.size() ? doc.starts[line + 1] : doc.text.size();
-    const std::string_view text =
-        std::string_view(doc.text).substr(doc.starts[line], end - doc.starts[line]);
+    const std::size_t end =
+        line + 1 < doc.starts.size() ? doc.starts[line + 1] - 1 : doc.text.size();
+    auto text = std::string_view(doc.text).substr(doc.starts[line], end - doc.starts[line]);
+    if (line + 1 < doc.starts.size() && text.ends_with('\r')) {
+        text.remove_suffix(1);
+    }
     const auto byte = column_bytes(text, column, doc.encoding);
-    return byte <= text.size() ? std::optional<std::uint64_t>(doc.starts[line] + byte)
-                               : std::nullopt;
+    return byte ? std::optional<std::uint64_t>(doc.starts[line] + *byte) : std::nullopt;
+}
+
+struct ByteRange {
+    std::uint64_t begin;
+    std::uint64_t end;
+};
+
+std::optional<ByteRange> byte_range(const Located& doc, const Occ& occurrence) {
+    const auto begin = offset(doc, static_cast<std::size_t>(occurrence.line),
+                              static_cast<std::uint64_t>(occurrence.column));
+    const auto end = offset(doc, static_cast<std::size_t>(occurrence.end_line),
+                            static_cast<std::uint64_t>(occurrence.end_column));
+    if (!begin || !end || *begin > *end) {
+        return std::nullopt;
+    }
+    return ByteRange{*begin, *end};
 }
 
 /// A definition's occurrence identifies the parsed declaration name. For a
 /// reference, the innermost enclosing definition is the source node.
-std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc, const Occ& o,
-                                       bool declaration) {
-    const auto begin =
-        offset(doc, static_cast<std::size_t>(o.line), static_cast<std::uint64_t>(o.column));
-    if (!begin) {
-        return std::nullopt;
-    }
-    const auto end = declaration ? offset(doc, static_cast<std::size_t>(o.end_line),
-                                          static_cast<std::uint64_t>(o.end_column))
-                                 : std::nullopt;
+std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc,
+                                       ByteRange range, bool declaration) {
     const auto& t = snap.symbols();
     const auto& rec = *snap.files()[doc.file];
     std::optional<analysis::index::Row> best;
@@ -178,10 +188,10 @@ std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located&
         }
         if (declaration) {
             const auto name = rec.extracted->facts().defs.name_range[snap.row_def(r)].bytes;
-            if (end && name.begin == *begin && name.end == *end) {
+            if (name.begin == range.begin && name.end == range.end) {
                 return r;
             }
-        } else if (t.start_byte[r] <= *begin && *begin < t.end_byte[r] &&
+        } else if (t.start_byte[r] <= range.begin && range.begin < t.end_byte[r] &&
                    (!best || t.start_byte[r] >= t.start_byte[*best])) {
             best = r;
         }
@@ -218,10 +228,16 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             if (!here) {
                 continue;
             }
-            const auto row = at(snap, *here, o, true);
+            const auto range = byte_range(*here, o);
+            if (!range) {
+                continue;
+            }
+            const auto row = at(snap, *here, *range, true);
             out.definitions_matched += row ? 1U : 0U;
-            defined.emplace(o.symbol,
-                            row ? std::optional<std::uint32_t>(snap.row_node(*row)) : std::nullopt);
+            auto& target = defined[o.symbol];
+            if (row && !target) {
+                target = snap.row_node(*row);
+            }
         }
     }
     const auto& g = snap.graph();
@@ -255,7 +271,11 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             if (target == defined.end()) {
                 continue; // a library's symbol: out of scope
             }
-            const auto row = at(snap, *here, o, false);
+            const auto range = byte_range(*here, o);
+            if (!range) {
+                continue;
+            }
+            const auto row = at(snap, *here, *range, false);
             const std::uint32_t source = row ? snap.row_node(*row) : snap.file_node(here->file);
             if (source == kNoIndex || (target->second && source == *target->second)) {
                 continue; // recursion: the definition referring to itself

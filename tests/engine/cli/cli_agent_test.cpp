@@ -94,6 +94,10 @@ TEST_F(CliAgent, SgRewriteDryRunThenWrite) {
             .exit,
         Exit::usage)
         << "a rewrite is never silently partial";
+    EXPECT_EQ(
+        run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite", "x", ".", "/"}).exit,
+        Exit::usage);
+    EXPECT_EQ(slurp(repo() / "src/main.ts"), before);
     spit(repo() / "src-old/a.ts", "parseConfig(\"q\");\n");
     ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto wrote = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",
@@ -143,6 +147,9 @@ TEST_F(CliAgent, SgRulesIsALintGate) {
                                         "pattern = \"console.log($X)\"\npaths = [\"/\"]\n");
     EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "root.toml").string()}).exit, Exit::usage)
         << "an absolute scope is a mistake, never the whole workspace";
+    spit(scratch_.path() / "mixed.toml", "[rule.no-console]\nlang = \"typescript\"\n"
+                                         "pattern = \"console.log($X)\"\npaths = [\".\", \"/\"]\n");
+    EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "mixed.toml").string()}).exit, Exit::usage);
     spit(scratch_.path() / "bad.toml",
          "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
     const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
@@ -204,6 +211,32 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
 }
 
+#ifndef _WIN32
+TEST_F(CliAgent, InvalidGraphMlFilenameLeavesAnExistingExportUntouched) {
+    spit(repo() / "src/invalid-\xEF\xBF\xBE.ts", "export function other() {}\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto out = scratch_.path() / "graph.xml";
+    spit(out, "previous export");
+    const auto r = run({"export", "--graphml", out.string()});
+    EXPECT_NE(r.exit, Exit::ok);
+    EXPECT_NE(r.err.find("XML 1.0"), std::string::npos) << r.err;
+    EXPECT_EQ(slurp(out), "previous export");
+    const auto stdout_result = run({"export", "--graphml", "-"});
+    EXPECT_NE(stdout_result.exit, Exit::ok);
+    EXPECT_TRUE(stdout_result.out.empty()) << stdout_result.out;
+}
+#endif
+
+TEST_F(CliAgent, DirectoryInputFailsAndAnEmptyFileSucceeds) {
+    const auto dir = scratch_.path();
+    const auto r = run({"ingest-cochange", dir.string()});
+    EXPECT_EQ(r.exit, Exit::usage) << r.err;
+    EXPECT_NE(r.err.find("cannot read"), std::string::npos) << r.err;
+    const auto empty = dir / "empty.log";
+    spit(empty, "");
+    EXPECT_EQ(run({"ingest-cochange", empty.string()}).exit, Exit::verdict_false);
+}
+
 TEST_F(CliAgent, ExportSqliteRefusesExistingSidecars) {
     const auto db = scratch_.path() / "graph.db";
     for (const char* suffix : {"-journal", "-wal", "-shm"}) {
@@ -219,6 +252,18 @@ TEST_F(CliAgent, ExportSqliteRefusesExistingSidecars) {
 }
 
 #ifdef __linux__
+TEST_F(CliAgent, ExportRefusesAGroupWritableNonStickyDirectory) {
+    const auto dir = scratch_.path() / "shared";
+    fs::permissions(scratch_.path(), fs::perms::others_exec, fs::perm_options::add);
+    fs::create_directory(dir);
+    fs::permissions(dir, fs::perms::group_write, fs::perm_options::add);
+    const auto out = dir / "graph.jsonl";
+    const auto result = run({"export", "--jsonl", out.string()});
+    EXPECT_NE(result.exit, Exit::ok);
+    EXPECT_NE(result.err.find("staging parent"), std::string::npos) << result.err;
+    EXPECT_TRUE(fs::is_empty(dir));
+}
+
 TEST_F(CliAgent, ExportRefusesToReplaceAnAccessControlledFile) {
     const auto dest = scratch_.path() / "graph.jsonl";
     spit(dest, "original");
@@ -307,6 +352,9 @@ TEST_F(CliAgent, CheckDocsAndDocMentions) {
     EXPECT_NE(sym.out.find("  docs: docs/api.md:3 (# API)\n"), std::string::npos) << sym.out;
     EXPECT_NE(run({"symbol", "parseConfig", "--json"}).out.find("\"docs\":[\"docs/api.md:3\"]"),
               std::string::npos);
+    spit(repo() / "docs/api.md", "# API\n\nSee \\`Store.gone` in this literal example.\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    EXPECT_EQ(run({"check-docs"}).exit, Exit::ok);
     // A doc written since the last sync would be unchecked: the gate refuses.
     spit(repo() / "docs/new.md", "`Store.fetch`\n");
     EXPECT_EQ(run({"check-docs"}).exit, Exit::unusable);

@@ -133,6 +133,26 @@ protected:
     indexer::SnapshotPtr snap_;
 };
 
+TEST_F(AgentQueries, TraceKeepsSpacedV8LocationsAndRequiresExactInsidePaths) {
+    const auto parsed = parse_trace("    at parseConfig (/work/my repo/src/config.ts:3:10)\n"
+                                    "    at parseConfig (file:///C:/repo/src/config.ts:3:10)\n");
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0].path, "/work/my repo/src/config.ts");
+    EXPECT_TRUE(parsed[0].v8_column);
+#ifdef _WIN32
+    EXPECT_EQ(parsed[1].path, "C:/repo/src/config.ts");
+#endif
+    const auto resolved = indexer::resolve_trace(
+        *snap_, repo(),
+        parse_trace("    at parseConfig (" + (repo() / "src/config.ts").string() +
+                    ":3:10)\n    at missing (" + (repo() / "old/src/config.ts").string() +
+                    ":3:10)\n"));
+    ASSERT_EQ(resolved.size(), 2U);
+    ASSERT_TRUE(resolved[0].symbol);
+    EXPECT_EQ(name(*resolved[0].symbol), "parseConfig");
+    EXPECT_FALSE(resolved[1].file);
+}
+
 TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     const auto resolved = indexer::resolve_trace(
         *snap_, repo(),

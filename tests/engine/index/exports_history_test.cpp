@@ -37,12 +37,14 @@ TEST(EngineProtobuf, RoundTripsVarintsBytesAndPackedInts) {
 
 TEST(EngineProtobuf, MalformedInputIsANamedError) {
     proto::Field f;
-    for (const std::string_view bad : {std::string_view("\x12\x05"
-                                                        "ab"),           // bytes overrun
-                                       std::string_view("\x08\xff\xff"), // truncated varint
-                                       std::string_view("\x0b"),         // group wire type
-                                       std::string_view("\x08\xff\xff\xff\xff\xff\xff\xff\xff"
-                                                        "\xff\xff\x01")}) { // 11-byte varint
+    for (const std::string_view bad :
+         {std::string_view("\x12\x05"
+                           "ab"),                                           // bytes overrun
+          std::string_view("\x08\xff\xff"),                                 // truncated varint
+          std::string_view("\x08\x80\x80\x80\x80\x80\x80\x80\x80\x80\x02"), // uint64 overflow
+          std::string_view("\x0b"),                                         // group wire type
+          std::string_view("\x08\xff\xff\xff\xff\xff\xff\xff\xff"
+                           "\xff\xff\x01")}) { // 11-byte varint
         proto::Reader r(bad);
         EXPECT_THROW(
             {
@@ -232,6 +234,27 @@ TEST_F(ExportsHistory, ScipComparisonUsesColumnsAndCountsEveryOccurrence) {
     EXPECT_EQ(unpacked.confirmed, 1U);
 }
 
+TEST_F(ExportsHistory, ScipKeepsAMatchedDefinitionAndSkipsInvalidReferenceRanges) {
+    const std::string declaration = "export function action() {}";
+    spit(repo() / "one/unmatched.ts", "// action");
+    spit(repo() / "one/action.ts",
+         declaration + "\n" + "export function run() { action(); }\naction();\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto scip = scip_index("one/unmatched.ts", {{0, 3, "s action.", 1, 6}}) +
+                      scip_index("one/action.ts", {{0, 16, "s action.", 1, 6},
+                                                   {1, 24, "s action.", 8, 6},
+                                                   {2, 0, "s action.", 8, 6},
+                                                   {20, 0, "s action.", 8, 6},
+                                                   {2, 0, "s action.", 8, 100}});
+    const auto c = indexer::compare_scip(*snap_, repo(), scip);
+    EXPECT_EQ(c.definitions, 2U);
+    EXPECT_EQ(c.definitions_matched, 1U);
+    EXPECT_EQ(c.references, 2U);
+    EXPECT_EQ(c.confirmed, 2U);
+    EXPECT_EQ(c.missing, 0U);
+}
+
 TEST_F(ExportsHistory, ScipOfAnotherRevisionOrAnUnindexedNestedSymbolIsNotMatched) {
     const std::string text = "export function outer(): number {\n  let outerCount = 1;\n"
                              "  return outerCount;\n}\n";
@@ -328,6 +351,16 @@ TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
     ASSERT_EQ(log.pairs.size(), 1U);
     EXPECT_EQ((log.pairs.at({"src/café.ts", "src/log.ts"})), 1U);
 
+#ifndef _WIN32
+    spit(repo() / "src/form\ffeed.ts", "export const f = 1;\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto control = indexer::parse_cochange("\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
+                                                 "\"src/form\\ffeed.ts\"\nsrc/log.ts\n"sv,
+                                                 *snap_, "");
+    EXPECT_EQ(control.pairs.size(), 1U);
+#endif
+
     // A file named like a header or a commit line is still a file.
     spit(repo() / "commit deadbeef notes.ts", "export const n = 1;\n");
     index_ = open();
@@ -365,11 +398,12 @@ TEST_F(ExportsHistory, CoChangePathsAreRepositoryRelative) {
 }
 
 TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
-    const std::string porcelain =
-        "1111111111111111111111111111111111111111 1 6 1\nauthor Ann\nauthor-time 100\n"
-        "filename repo-root/pkg/store.py\n\tdef open_store():\n"
-        "2222222222222222222222222222222222222222 2 7 1\nauthor Bob\nauthor-time 200\n"
-        "filename repo-root/pkg/store.py\n\t    return Store()\n";
+    const std::string porcelain = "1111111111111111111111111111111111111111 1 6 1\nauthor "
+                                  "Ann\nauthor-time 200\ncommitter-time 100\n"
+                                  "filename repo-root/pkg/store.py\n\tdef open_store():\n"
+                                  "2222222222222222222222222222222222222222 2 7 1\nauthor "
+                                  "Bob\nauthor-time 50\ncommitter-time 200\n"
+                                  "filename repo-root/pkg/store.py\n\t    return Store()\n";
     const auto store = *snap_->file_index("pkg/store.py");
     const auto blame = indexer::parse_blame(porcelain, *snap_, store);
     ASSERT_EQ(blame.size(), 1U);

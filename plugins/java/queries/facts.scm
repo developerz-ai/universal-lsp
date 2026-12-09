@@ -6,7 +6,8 @@
 (field_declaration declarator: (variable_declarator name: (identifier) @name)) @definition.field
 (import_declaration (scoped_identifier) @import.source) @import
 (import_declaration (scoped_identifier name: (identifier) @import.name) .) @import
-(import_declaration (scoped_identifier) (asterisk) @import.wildcard) @import
+(import_declaration [(scoped_identifier) (identifier)] @import.source
+                    (asterisk) @import.wildcard) @import
 (marker_annotation name: (identifier) @name) @reference.decorate
 (annotation name: (identifier) @name) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write

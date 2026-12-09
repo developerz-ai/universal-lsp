@@ -11,6 +11,17 @@
 namespace ulsp::analysis::resolve {
 namespace {
 
+Outcome static_import_outcome(std::vector<SymRef> members, bool external, Outcome::Kind missing) {
+    auto result = Outcome::of(std::move(members), graph::Provenance::resolved);
+    if (result.kind == Outcome::Kind::none) {
+        result.kind = external ? Outcome::Kind::external : missing;
+    } else if (external && result.certain()) {
+        result.kind = Outcome::Kind::candidates;
+        result.provenance = graph::Provenance::heuristic;
+    }
+    return result;
+}
+
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
     if (const auto id = files.find(path); id && std::ranges::find(out, *id) == out.end()) {
         out.push_back(*id);
@@ -276,8 +287,10 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         }
     }
     std::vector<SymRef> members;
+    bool external_static = false;
+    bool named_static = false;
+    const bool java_call = self_.language == "java" && context == extract::RefContext::call;
     if (std::ranges::any_of(rows, in_scope)) {
-        bool external_static = false;
         for (const auto i : rows) {
             if (!in_scope(i)) {
                 continue;
@@ -285,6 +298,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             const auto& imp = self_.imports[i];
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
+                named_static = true;
                 if (imp.external) {
                     external_static = true;
                 } else {
@@ -334,19 +348,12 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 return o;
             }
         }
-        if (!members.empty()) {
-            auto result = Outcome::of(std::move(members), graph::Provenance::resolved);
-            if (external_static && result.certain()) {
-                result.kind = Outcome::Kind::candidates;
-                result.provenance = graph::Provenance::heuristic;
-            }
-            return result;
+        // Calls can pass to on-demand imports when named imports are inapplicable.
+        // The extracted call facts do not prove applicability.
+        if (!java_call || !named_static) {
+            return static_import_outcome(std::move(members), external_static,
+                                         Outcome::Kind::parked);
         }
-        // Bound by an import that names no such definition (a module alias,
-        // a missing file): never fall through to an unrelated global name.
-        Outcome o;
-        o.kind = external_static ? Outcome::Kind::external : Outcome::Kind::parked;
-        return o;
     }
     std::vector<FileId> wild;
     for (const auto i : self_.wildcard_imports) {
@@ -354,9 +361,13 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
+                external_static = external_static || (java_call && imp.external);
                 const auto inherited =
                     java_static_members(imp.targets, imp.original, text, context);
                 members.insert(members.end(), inherited.begin(), inherited.end());
+                continue;
+            }
+            if (named_static) {
                 continue;
             }
             const auto request = imp.original + "." + std::string(text);
@@ -373,9 +384,13 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                     }
                 }
             }
-        } else {
+        } else if (!named_static) {
             wild.insert(wild.end(), imp.targets.begin(), imp.targets.end());
         }
+    }
+    if (named_static || external_static) {
+        const auto missing = named_static ? Outcome::Kind::parked : Outcome::Kind::none;
+        return static_import_outcome(std::move(members), external_static, missing);
     }
     auto exported = in_exports(wild, text, context);
     if (members.empty() || exported.kind == Outcome::Kind::over_cap) {

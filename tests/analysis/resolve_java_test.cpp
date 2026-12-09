@@ -160,4 +160,76 @@ TEST(Resolve, JavaNamedStaticImportsKeepIndexedCandidatesAlongsideExternalOverlo
     }
 }
 
+TEST(Resolve, JavaStaticImportCallsKeepNamedAndWildcardCandidatesWithoutApplicability) {
+    CodeGraph g;
+    test::load(
+        g,
+        {{"src/p/A.java", "package p; public class A { public static void run(String s) {} }"},
+         {"src/p/B.java", "package p; public class B { public static void run(int x, int y) {} }"},
+         {"src/app/Main.java", "package app; import static p.A.run; import static p.B.*; "
+                               "class Main { void go() { run(1, 2); } }"}});
+    for (const auto* owner : {"A", "B"}) {
+        EXPECT_TRUE(has_edge(g, std::string("src/app/Main.java:Main.go "
+                                            "-calls_candidate[heuristic of 2]-> src/p/") +
+                                    owner + ".java:" + owner + ".run"))
+            << test::reference_edges(g);
+    }
+}
+
+TEST(Resolve, JavaExternalStaticWildcardsKeepIndexedCallsUncertain) {
+    for (const auto* spec : {"max", "*"}) {
+        SCOPED_TRACE(spec);
+        CodeGraph g;
+        test::load(
+            g, {{"src/p/Tools.java", "package p; public class Tools { "
+                                     "public static void max(String value) {} }"},
+                {"src/app/Main.java", std::string("package app; import static p.Tools.") + spec +
+                                          "; import static java.lang.Math.*; "
+                                          "class Main { void go() { max(1, 2); } }"}});
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 1]-> "
+                                "src/p/Tools.java:Tools.max"))
+            << test::reference_edges(g);
+    }
+}
+
+TEST(Resolve, JavaStaticImportsHideOnlyProvenExternalParameterTypes) {
+    for (const auto* spec : {"run", "*"}) {
+        SCOPED_TRACE(spec);
+        CodeGraph g;
+        test::load(
+            g, {{"src/p/Base.java", "package p; public class Base { "
+                                    "public static void run(String x) {} }"},
+                {"src/p/Child.java", "package p; public class Child extends Base { "
+                                     "public static void run(String renamed) {} }"},
+                {"src/app/Main.java", std::string("package app; import static p.Child.") + spec +
+                                          "; class Main { void go() { run(\"x\"); } }"}});
+        const std::string direct =
+            "src/app/Main.java:Main.go -calls[resolved]-> src/p/Child.java:Child.run";
+        EXPECT_TRUE(has_edge(g, direct)) << test::reference_edges(g);
+        test::load(g,
+                   {{"src/p/Child.java", "package p; public class Child extends Base { "
+                                         "public static void run(java.lang.String renamed) {} }"}});
+        EXPECT_TRUE(has_edge(g, direct)) << test::reference_edges(g);
+        test::load(g, {{"src/p/Child.java", "package p; import external.String; "
+                                            "public class Child extends Base { "
+                                            "public static void run(String different) {} }"}});
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
+                                "src/p/Base.java:Base.run"))
+            << test::reference_edges(g);
+        test::load(g, {{"src/p/Child.java", "package p; import external.*; "
+                                            "public class Child extends Base { "
+                                            "public static void run(String unknown) {} }"}});
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls_candidate[heuristic of 2]-> "
+                                "src/p/Base.java:Base.run"))
+            << test::reference_edges(g);
+        test::load(
+            g, {{"src/p/Base.java", "package p; import external.Payload; "
+                                    "public class Base { public static void run(Payload x) {} }"},
+                {"src/p/Child.java", "package p; import external.Payload; "
+                                     "public class Child extends Base { "
+                                     "public static void run(Payload renamed) {} }"}});
+        EXPECT_TRUE(has_edge(g, direct)) << test::reference_edges(g);
+    }
+}
+
 } // namespace

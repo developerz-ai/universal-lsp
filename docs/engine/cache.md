@@ -36,7 +36,7 @@ Sections:
 | KEYWORD_TARGETS    | resolved Python keyword-label reference rows and their parameter node ids                 | navigation                  |
 | VIEW (32 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
-| RESOLVE            | per source file: import resolutions, consulted names, import stems and counts              | going live (integrating)    |
+| RESOLVE            | per source file: import resolutions, consulted names, import stems and counts             | going live (integrating)    |
 | PACKS              | the packs, and every packed section's chunks                                              | every open                  |
 
 A segment file is a ulix container too (one section of encoded `FileFacts`, each

@@ -82,7 +82,7 @@ target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTU
 
 # Exports (JSONL, GraphML, SCIP) and piped-in history (co-change, blame, profiles).
 ulsp_add_test(engine_exports_history_test
-    SOURCES exports_history_test.cpp
+    SOURCES exports_history_test.cpp ingested_history_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_exports_history_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 target_include_directories(engine_exports_history_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

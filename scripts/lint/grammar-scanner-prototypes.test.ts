@@ -41,11 +41,17 @@ describe('grammar-scanner-prototypes', () => {
   it('flags scanners without the forced prototype', async () => {
     const blockComment = HEADER.replace('void *', '/* void *').replace('(void);', '(void); */');
     const lineComment = HEADER.replace('void *', '// void *');
+    // CMake turns `\\n` into a backslash and an `n`, not a newline: still one C line.
+    const escapedNewline = HEADER.replace('void *', '// note\\\\nvoid *');
+    // A backslash-newline splices lines before C strips comments.
+    const spliced = HEADER.replace('void *', '// note\\\\\\nvoid *');
     for (const grammars of [
       HEADER,
       FORCED,
       `${blockComment}${FORCED}`,
       `${lineComment}${FORCED}`,
+      `${escapedNewline}${FORCED}`,
+      `${spliced}${FORCED}`,
     ]) {
       const findings = await check({ ...healthy(), 'cmake/Grammars.cmake': grammars });
       expect(findings).toHaveLength(1);

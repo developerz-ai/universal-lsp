@@ -80,10 +80,13 @@ async function suppressions(root: string): Promise<Finding[]> {
 async function forcedPrototype(root: string): Promise<Finding[]> {
   const file = Bun.file(`${root}/${CMAKE}`);
   const code = (await file.exists()) ? stripHashComments(await file.text()) : '';
-  // C comments out: block ones, and line ones up to the header's `\n` escape.
+  // The header as the C compiler reads it: CMake escapes decoded (`\\n` is a
+  // backslash and an `n`, not a newline), lines spliced, comments out.
   const header = (HEADER.exec(code)?.[1] ?? '')
+    .replace(/\\(.)/g, (_, c: string) => ({ n: '\n', t: '\t', r: '\r' })[c] ?? c)
+    .replace(/\\\n/g, '')
     .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/\/\/.*?(?=\\n|$)/gm, '');
+    .replace(/\/\/.*$/gm, '');
   if (PROTOTYPE.test(header) && FORCED.test(code)) return [];
   return [
     {

@@ -15,21 +15,54 @@ namespace graph_lite::internal {
 namespace {
 
 // Fresh entities that survive the batch, ascending by id. Batches usually
-// add ids in ascending order, so the sort is usually skipped.
-std::vector<uint32_t> fresh_order(const std::vector<graph_lite_id>& ids,
-                                  const std::vector<uint8_t>& alive) {
-    if (ids.size() > kMaxSlots) // before the u32 index below could wrap
-        throw CapacityError("graph-lite: bulk build stages more than the slot limit");
-    std::vector<uint32_t> order;
-    order.reserve(ids.size());
-    for (uint32_t k = 0; k < ids.size(); ++k)
-        if (alive[k])
-            order.push_back(k);
-    const auto by_id = [&ids](uint32_t a, uint32_t b) { return ids[a] < ids[b]; };
-    if (!std::is_sorted(order.begin(), order.end(), by_id))
-        std::sort(order.begin(), order.end(), by_id);
-    return order;
-}
+// add ids in ascending order, so the sort is usually skipped; and a batch
+// whose every fresh entity survives in recorded order — the usual bulk load —
+// is the identity, which needs no array at all: position k is fresh entity k.
+class FreshOrder {
+public:
+    FreshOrder(const std::vector<graph_lite_id>& ids, const std::vector<uint8_t>& alive) {
+        if (ids.size() > kMaxSlots) // before the u32 index below could wrap
+            throw CapacityError("graph-lite: bulk build stages more than the slot limit");
+        size_ = ids.size();
+        if (std::all_of(alive.begin(), alive.end(), [](uint8_t a) { return a != 0; }) &&
+            std::is_sorted(ids.begin(), ids.end()))
+            return;
+        materialize();
+        std::erase_if(order_, [&alive](uint32_t k) { return alive[k] == 0; });
+        const auto by_id = [&ids](uint32_t a, uint32_t b) { return ids[a] < ids[b]; };
+        if (!std::is_sorted(order_.begin(), order_.end(), by_id))
+            std::sort(order_.begin(), order_.end(), by_id);
+    }
+
+    [[nodiscard]] bool identity() const noexcept { return identity_; }
+
+    [[nodiscard]] size_t size() const noexcept { return identity_ ? size_ : order_.size(); }
+
+    [[nodiscard]] uint32_t operator[](size_t i) const noexcept {
+        return identity_ ? static_cast<uint32_t>(i) : order_[i];
+    }
+
+    // Drops the entities `dead` names, materializing the order first.
+    template <typename Dead>
+    void erase_if(Dead dead) {
+        materialize();
+        std::erase_if(order_, dead);
+    }
+
+private:
+    void materialize() {
+        if (!identity_)
+            return;
+        order_.resize(size_);
+        for (size_t k = 0; k < size_; ++k)
+            order_[k] = static_cast<uint32_t>(k);
+        identity_ = false;
+    }
+
+    bool identity_ = true;
+    size_t size_ = 0;
+    std::vector<uint32_t> order_;
+};
 
 // Old tag code -> code in the rebuilt table, interned on first use.
 class Codes {
@@ -79,7 +112,7 @@ BulkBuild Store::build_bulk(const BulkRows& rows) const {
     // Nodes: store survivors and fresh survivors, merged by id.
     std::vector<uint32_t> kept = live_in_id_order<true>();
     std::erase_if(kept, [&](uint32_t node) { return bit_set(rows.removed_nodes, node); });
-    const std::vector<uint32_t> fresh = fresh_order(rows.node_ids, rows.node_alive);
+    const FreshOrder fresh(rows.node_ids, rows.node_alive);
     next.node_remap.assign(node_slots(), kNoIndex);
     out.fresh_node.assign(rows.node_ids.size(), kNoIndex);
     seg.node_ids.reserve(kept.size() + fresh.size());
@@ -103,20 +136,27 @@ BulkBuild Store::build_bulk(const BulkRows& rows) const {
     if (seg.node_ids.size() > kMaxSlots)
         throw CapacityError("graph-lite: bulk build exceeds the node slot limit");
 
-    // Edges: an edge survives when it and both endpoints do.
+    // Edges: an edge survives when it and both endpoints do. On a store with
+    // no live node, every endpoint is a fresh node; when those all survive in
+    // order, fresh node k is new dense k: endpoints resolve without a lookup,
+    // and none can be dead.
+    const bool fresh_nodes_only = node_count_ == 0 && fresh.identity();
     const auto ref = [&](uint64_t endpoint) {
-        return endpoint < kFreshRef ? next.node_remap[static_cast<uint32_t>(endpoint)]
+        if (endpoint >= kFreshRef)
+            return fresh_nodes_only ? static_cast<uint32_t>(endpoint - kFreshRef)
                                     : out.fresh_node[static_cast<size_t>(endpoint - kFreshRef)];
+        return next.node_remap[static_cast<uint32_t>(endpoint)];
     };
     std::vector<uint32_t> kept_edges = live_in_id_order<false>();
     std::erase_if(kept_edges, [&](uint32_t edge) {
         return bit_set(rows.removed_edges, edge) || next.node_remap[edge_from(edge)] == kNoIndex ||
                next.node_remap[edge_to(edge)] == kNoIndex;
     });
-    std::vector<uint32_t> fresh_edges = fresh_order(rows.edge_ids, rows.edge_alive);
-    std::erase_if(fresh_edges, [&](uint32_t k) {
-        return ref(rows.edge_from[k]) == kNoIndex || ref(rows.edge_to[k]) == kNoIndex;
-    });
+    FreshOrder fresh_edges(rows.edge_ids, rows.edge_alive);
+    if (!fresh_nodes_only)
+        fresh_edges.erase_if([&](uint32_t k) {
+            return ref(rows.edge_from[k]) == kNoIndex || ref(rows.edge_to[k]) == kNoIndex;
+        });
     next.edge_remap.assign(edge_slots(), kNoIndex);
     out.fresh_edge.assign(rows.edge_ids.size(), kNoIndex);
     const size_t edges = kept_edges.size() + fresh_edges.size();

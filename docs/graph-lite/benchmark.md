@@ -17,6 +17,61 @@ To compare two storage implementations, build both with the same flags and run t
 alternately on the same box; a single run against an old table compares boxes, not
 code.
 
+## v2 finish: A/B against 0.2.0 (2026-12-08)
+
+The last levers of plan 101's graph-lite slices, measured against the 0.2.0 line
+built the same way (standalone, RelWithDebInfo, GCC 16) and run alternately.
+The box was saturated by other builds (load average 50–90 on 16 cores), so the
+wall-clock rows are the minimum over five alternations and only the old/new
+ratio means anything; the instruction counts (callgrind, deterministic) are the
+stable evidence.
+
+| row (1M nodes / 5M edges)    |  0.2.0 min ms |    now min ms | change      |
+| ---------------------------- | ------------: | ------------: | ----------- |
+| `batch_apply_bulk`           |         814.6 |         699.2 | −14%        |
+| `bfs_traversal`              |         625.0 |         364.6 | −42%        |
+| `bfs_traversal_compacted`    |         686.5 |         321.2 | −53%        |
+| `reach_direction_optimizing` |         605.5 |         290.1 | −52%        |
+| `pagerank_20_iterations`     |         762.4 |         606.8 | −20%        |
+| `pagerank_20_compacted`      |         608.8 |         689.3 | noise¹      |
+| `scc` / `wcc`                | 703.7 / 390.1 | 531.6 / 282.7 | −24% / −28% |
+| `label_propagation_10`       |        1335.5 |         991.0 | −26%        |
+| warm load (232 MB file)      |         448.3 |         275.0 | −39%        |
+
+¹ Within this box's spread: an earlier alternation measured 483.0 against 516.5,
+and callgrind counts the compacted call's instructions down, not up.
+
+Instructions (callgrind, `graph_lite_algo_bench 200000 1000000`, whole call):
+PageRank ×2 738 M → 643 M, label propagation 372 M → 341 M, traversal 192 M →
+174 M, SCC 161 M → 135 M, WCC 170 M → 144 M, k-hop 148 M → 121 M, bulk batch
+apply 519 M → 464 M. `graph_lite_load` on the 232 MB file: 1.22 G → 0.87 G per
+load.
+
+What moved them:
+
+- **Filters answer "admits all" before reading a tag.** An unfiltered walk used
+  to load the edge's and the neighbour's tag codes — two random reads per edge —
+  to learn what it already knew. That was most of the BFS row.
+- **Algorithm copies** use u32 offsets, count an unfiltered node's edges from its
+  O(1) degree instead of walking its list, and skip the local-index lookup when
+  local == dense.
+- **PageRank** is one pass per round (a node's next share is computed while it is
+  in cache) and holds a uniform teleport as one value; the sums run in the same
+  order, so scores are bit-identical (`StorageStateNeverChangesAnAnswer`).
+- **Bulk build**: set-op owners are stored for set ops only (was 8 B per op), and
+  fresh entities in order on an empty store need no order or endpoint arrays.
+- **Load** hashes each byte once: block hashes verify the data sections and the
+  row's whole-section hash is no longer recomputed ([persistence.md](persistence.md)).
+  `IdRank::build` sets runs of consecutive ids a word at a time; range and order
+  checks are branch-free scans.
+
+Targets, honestly: scaling 0.2.0's quiet-box rows below by these ratios gives
+bulk build ≈ 11 M edges/s (target 20 M), BFS ≈ 37 M edges/s (target 150 M),
+PageRank ≈ 315 ms (target 300 ms) and warm load ≈ 70 ms (target 60 ms). None is
+called met until a quiet-box run says so; the 150 M BFS target assumes locality a
+uniformly random graph does not have (see "What the rows say" below). `store_bench` gained `bulk_batch`: the `bulk_insert` graph through one
+batch, 4–5× faster than the per-call row on the same run.
+
 ## Recorded run: store, batches, walks, algorithms, load (0.2.0, 2026-12-07)
 
 The combined 0.2.0 line: the reviewed CSR store (sparse overlay records, O(1)

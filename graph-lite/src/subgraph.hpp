@@ -24,9 +24,11 @@ struct Subgraph {
     std::vector<uint32_t> dense;    // local -> dense slot
     std::vector<uint32_t> local;    // dense slot -> local, kNoIndex if not admitted
     // CSR per direction, filled by with_edges(); parallel edges repeat.
-    std::vector<uint64_t> out_off;
+    // Offsets are u32: a subgraph holds at most the store's kMaxSlots edges,
+    // and half-width offsets keep more of every pass in cache.
+    std::vector<uint32_t> out_off;
     std::vector<uint32_t> out_nbr;
-    std::vector<uint64_t> in_off;
+    std::vector<uint32_t> in_off;
     std::vector<uint32_t> in_nbr;
 
     [[nodiscard]] uint32_t size() const noexcept { return static_cast<uint32_t>(ids.size()); }

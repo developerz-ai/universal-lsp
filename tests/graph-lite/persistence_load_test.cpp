@@ -311,6 +311,28 @@ TEST(GraphLitePersistenceV2, LayoutDamageBehindValidHashesIsRefused) {
     expect_corrupt(padded, end);
 }
 
+// A load hashes each byte once. A data section's bytes are vouched for by its
+// 64 KiB block hashes, so a reader does not hash it a second time for the
+// row's whole-section hash: a row whose section hash alone is wrong (table
+// resealed) still loads, and still describes exactly the bytes written. The
+// block table has no blocks of its own; its row hash is checked.
+TEST(GraphLitePersistenceV2, BlockHashesAloneVouchForSectionBytes) {
+    GraphPtr source = sample();
+    const Bytes original = saved(source.get());
+    Bytes stale = original;
+    const uint64_t row = v2::row_of(original, v2::kEdgeIds);
+    stale[row + 40] ^= 0xFF; // the section hash field
+    reseal(stale);
+    const Result result = load(stale);
+    ASSERT_EQ(result.status, GRAPH_LITE_OK);
+    EXPECT_EQ(saved(result.graph.get()), original) << "resaved with every hash recomputed";
+
+    Bytes blocks = original;
+    blocks[v2::row_of(original, v2::kBlocks) + 40] ^= 0xFF;
+    reseal(blocks);
+    expect_corrupt(blocks, v2::offset_of(original, v2::kBlocks));
+}
+
 TEST(GraphLitePersistenceV2, DeclaredSizeBeyondTheFileIsTruncation) {
     Bytes bytes = saved(sample().get());
     v2::put64(&bytes[16], bytes.size() + 1);

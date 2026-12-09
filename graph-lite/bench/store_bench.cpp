@@ -94,7 +94,7 @@ graph_lite_id pick(const std::vector<graph_lite_id>& live, std::mt19937_64& rng)
 int main() {
     std::mt19937_64 rng(kSeed);
     std::vector<Row> rows;
-    rows.reserve(5);
+    rows.reserve(6);
 
     graph_lite_graph* g = nullptr;
     if (graph_lite_graph_create(&g) != GRAPH_LITE_OK || g == nullptr) {
@@ -207,6 +207,39 @@ int main() {
         edges = graph_lite_edge_count(g);
         rows.push_back(make_row("footprint", 0, 0.0, bytes, nodes, edges));
         g_sink += bytes;
+    }
+
+    // -- bulk insert through one batch: the same graph as bulk_insert (same
+    // seed, same draws), recorded and applied in one call — the path a cold
+    // start should take. Its own graph, so the rows above are unchanged.
+    {
+        std::mt19937_64 same(kSeed);
+        graph_lite_graph* bulk = nullptr;
+        must_ok(graph_lite_graph_create(&bulk), "create");
+        const auto t0 = Clock::now();
+        graph_lite_id first_node = 0;
+        graph_lite_id first_edge = 0;
+        must_ok(graph_lite_reserve_node_ids(bulk, kNodes, &first_node), "reserve_node_ids");
+        must_ok(graph_lite_reserve_edge_ids(bulk, kEdges, &first_edge), "reserve_edge_ids");
+        graph_lite_batch* batch = nullptr;
+        must_ok(graph_lite_batch_create(&batch), "batch_create");
+        for (uint64_t i = 0; i < kNodes; ++i)
+            must_ok(graph_lite_batch_add_node(batch, first_node + i, same() % 16),
+                    "batch_add_node");
+        for (uint64_t e = 0; e < kEdges; ++e) {
+            const graph_lite_id from = first_node + same() % kNodes;
+            const graph_lite_id to = first_node + same() % kNodes;
+            must_ok(graph_lite_batch_add_edge(batch, first_edge + e, from, to, same() % 16),
+                    "batch_add_edge");
+        }
+        must_ok(graph_lite_batch_apply(bulk, batch, nullptr), "batch_apply");
+        const double batch_ms = elapsed_ms(t0);
+        graph_lite_batch_destroy(batch);
+        uint64_t bytes = 0;
+        must_ok(graph_lite_graph_memory_usage(bulk, &bytes), "memory_usage");
+        rows.push_back(make_row("bulk_batch", kNodes + kEdges, batch_ms, bytes, kNodes, kEdges));
+        g_sink += bytes + graph_lite_edge_count(bulk);
+        graph_lite_graph_destroy(bulk);
     }
 
     std::printf("graph-lite store benchmark (seed %" PRIu64 ", %" PRIu64 " walk repeats)\n", kSeed,

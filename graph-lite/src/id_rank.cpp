@@ -17,29 +17,60 @@ bool direct_fits(uint64_t span_blocks, uint64_t blocks) noexcept {
     return span_blocks <= 32 * blocks + 1024;
 }
 
+// End of the run of consecutive ids starting at `begin`: one compare per id.
+size_t run_end(std::span<const uint64_t> ids, size_t begin) noexcept {
+    size_t end = begin + 1;
+    while (end < ids.size() && ids[end] == ids[end - 1] + 1)
+        ++end;
+    assert((end == ids.size() || ids[end] > ids[end - 1]) && "ids must be strictly ascending");
+    return end;
+}
+
+// Sets bits [from, to] (inclusive) of a 1024-bit block, a word at a time.
+void set_bits(uint64_t* block, uint64_t from, uint64_t to) noexcept {
+    for (uint64_t word = from / 64; word <= to / 64; ++word) {
+        const uint64_t low = word == from / 64 ? from % 64 : 0;
+        const uint64_t high = word == to / 64 ? to % 64 : 63;
+        block[word] |= (~uint64_t{0} >> (63 - high)) & (~uint64_t{0} << low);
+    }
+}
+
 } // namespace
 
+// Runs of consecutive ids — most of any id space a store issues — set whole
+// words at once, so a dense range costs a compare per id and a store per word.
 IdRank IdRank::build(std::span<const uint64_t> ascending_ids) {
     IdRank rank;
     if (ascending_ids.empty())
         return rank;
+    // Every block a run touches holds one of its ids; a block shared by two
+    // runs is counted once.
     size_t blocks = 0;
-    for (size_t i = 0; i < ascending_ids.size(); ++i)
-        if (i == 0 || ascending_ids[i] / kBlockBits != ascending_ids[i - 1] / kBlockBits)
-            ++blocks;
+    uint64_t counted = UINT64_MAX; // last block counted; no block number is this
+    for (size_t begin = 0, end = 0; begin < ascending_ids.size(); begin = end) {
+        end = run_end(ascending_ids, begin);
+        const uint64_t first = ascending_ids[begin] / kBlockBits;
+        const uint64_t last = ascending_ids[end - 1] / kBlockBits;
+        blocks += static_cast<size_t>(last - first + 1) - (first == counted ? 1 : 0);
+        counted = last;
+    }
     rank.numbers_.reserve(blocks);
     rank.ranks_.reserve(blocks);
     rank.words_.assign(blocks * kWordsPerBlock, 0);
-    for (size_t i = 0; i < ascending_ids.size(); ++i) {
-        const uint64_t id = ascending_ids[i];
-        assert((i == 0 || id > ascending_ids[i - 1]) && "ids must be strictly ascending");
-        if (rank.numbers_.empty() || rank.numbers_.back() != id / kBlockBits) {
-            rank.numbers_.push_back(id / kBlockBits);
-            rank.ranks_.push_back(static_cast<uint32_t>(i));
+    for (size_t begin = 0, end = 0; begin < ascending_ids.size(); begin = end) {
+        end = run_end(ascending_ids, begin);
+        const uint64_t low = ascending_ids[begin];
+        const uint64_t high = ascending_ids[end - 1];
+        for (uint64_t number = low / kBlockBits; number <= high / kBlockBits; ++number) {
+            const uint64_t from = std::max(low, number * kBlockBits);
+            const uint64_t to = std::min(high, number * kBlockBits + (kBlockBits - 1));
+            if (rank.numbers_.empty() || rank.numbers_.back() != number) {
+                rank.numbers_.push_back(number);
+                rank.ranks_.push_back(static_cast<uint32_t>(begin + (from - low)));
+            }
+            set_bits(rank.words_.data() + (rank.numbers_.size() - 1) * kWordsPerBlock,
+                     from % kBlockBits, to % kBlockBits);
         }
-        const size_t word = (rank.numbers_.size() - 1) * kWordsPerBlock +
-                            static_cast<size_t>((id % kBlockBits) / 64);
-        rank.words_[word] |= uint64_t{1} << (id % 64);
     }
     rank.sub_.assign(rank.words_.size(), 0);
     for (size_t w = 0; w < rank.words_.size(); ++w)

@@ -127,11 +127,8 @@ graph_lite_status Checker::checksums(const Section& blocks) {
         const unsigned char* r = bytes_.data() + kHeaderBytes + uint64_t{index} * kRowBytes;
         const uint64_t offset = load64(r + kRowOffset);
         const uint64_t length = load64(r + kRowLength);
-        const uint64_t verdict =
-            verify_section(bytes_.data() + offset, length,
-                           bytes_.data() + blocks.offset + 8 * first_block, load64(r + kRowHash));
-        if (verdict == kSectionHashOnly)
-            return corrupt(kHeaderBytes + uint64_t{index} * kRowBytes + kRowHash);
+        const uint64_t verdict = verify_section(bytes_.data() + offset, length,
+                                                bytes_.data() + blocks.offset + 8 * first_block);
         if (verdict != kSectionIntact)
             return corrupt(offset + verdict * kBlockBytes);
         first_block += blocks_of(length);

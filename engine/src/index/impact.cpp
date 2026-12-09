@@ -45,7 +45,7 @@ std::string strip_prefix(std::string_view path) {
 } // namespace
 
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              std::size_t limit) {
+              std::size_t limit, bool allow_heuristic) {
     const QueryGraph& g = snap.graph();
     Impact out;
     std::sort(seeds.begin(), seeds.end());
@@ -53,6 +53,7 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     out.seeds = seeds;
     std::vector<std::uint32_t> seen(g.size(), kNoIndex);
     std::deque<std::uint32_t> queue;
+    std::set<std::uint32_t> guessed; // reached by a heuristic edge, not followed
     for (const auto s : seeds) {
         seen[s] = 0;
         queue.push_back(s);
@@ -62,6 +63,12 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
         queue.pop_front();
         for (const QueryEdge& e : g.in(n)) {
             if (!dependency(e.kind) || seen[e.node] != kNoIndex) {
+                continue;
+            }
+            if (!allow_heuristic && heuristic(e)) {
+                if (seen[n] < depth) {
+                    guessed.insert(e.node);
+                }
                 continue;
             }
             if (seen[n] == depth) {
@@ -74,12 +81,12 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
                 break;
             }
             seen[e.node] = seen[n] + 1;
-            out.items.push_back(
-                {e.node, seen[e.node], e.kind,
-                 e.provenance == Provenance::heuristic || analysis::graph::is_candidate(e.kind)});
+            out.items.push_back({e.node, seen[e.node], e.kind, heuristic(e)});
             queue.push_back(e.node);
         }
     }
+    out.uncertain = static_cast<std::size_t>(
+        std::ranges::count_if(guessed, [&](std::uint32_t n) { return seen[n] == kNoIndex; }));
     std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;
     for (std::size_t i = 0; i < out.items.size(); ++i) {
         const NodeView v = view(snap, out.items[i].node);
@@ -216,8 +223,13 @@ std::vector<std::uint32_t> seeds_for_changes(
     return seeds;
 }
 
+bool heuristic(const QueryEdge& edge) noexcept {
+    return edge.candidates != 0 || analysis::graph::is_candidate(edge.kind) ||
+           edge.provenance == Provenance::heuristic;
+}
+
 bool certain(const QueryEdge& edge) noexcept {
-    return edge.candidates == 0 && !analysis::graph::is_candidate(edge.kind) &&
+    return !heuristic(edge) &&
            (edge.provenance == Provenance::resolved || edge.provenance == Provenance::name_unique);
 }
 

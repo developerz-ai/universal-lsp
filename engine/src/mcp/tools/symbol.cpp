@@ -76,7 +76,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         if (const auto doc = t.doc_head(row); !doc.empty()) {
             f.body += "doc: " + std::string(doc) + "\n";
         }
-        const auto rel = indexer::relations(snap, node);
+        const auto rel = indexer::relations(snap, node, true);
         // Callers and callees are call edges; everything else (a type named,
         // a trait implemented) is counted apart, never as a caller.
         const auto calls = [](const std::vector<indexer::Related>& all) {

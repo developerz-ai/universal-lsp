@@ -1,8 +1,11 @@
 // dependency_path: certain edges only unless heuristic routes are allowed,
 // and even then the fewest uncertain hops first. A guessed edge must never
 // silently route an answer (QA round 1: `path` went 12 hops through vendored
-// code over references_candidate edges).
+// code over references_candidate edges). impact and relations follow the
+// same rule (ADR 0010, #152): guesses are counted, followed only on request.
 #include "index_fixture.hpp"
+
+#include <algorithm>
 
 namespace ulsp::test {
 namespace {
@@ -74,6 +77,36 @@ TEST_F(DependencyPath, PrefersALongerCertainRouteOverAShorterGuess) {
         for (const auto& e : found.path->edges) {
             EXPECT_TRUE(indexer::certain(e)) << analysis::graph::to_string(e.kind);
         }
+    }
+}
+
+TEST_F(DependencyPath, ImpactCountsGuessedDependentsWithoutFollowingThem) {
+    const auto certain_only = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, 100, false);
+    EXPECT_TRUE(certain_only.items.empty()); // `guess` and `helper` only maybe call it
+    EXPECT_EQ(certain_only.uncertain, 2U);
+
+    const auto all = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, 100, true);
+    std::vector<std::string> reached;
+    for (const auto& item : all.items) {
+        EXPECT_TRUE(item.heuristic || item.depth > 1) << indexer::view(*snap_, item.node).name;
+        reached.push_back(indexer::view(*snap_, item.node).name);
+    }
+    std::ranges::sort(reached);
+    EXPECT_EQ(reached, (std::vector<std::string>{"guess", "helper", "sure"}));
+    EXPECT_EQ(all.uncertain, 0U);
+}
+
+TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {
+    const auto certain_only = indexer::relations(*snap_, node("Alpha.fetch"), false);
+    EXPECT_TRUE(certain_only.incoming.empty());
+    EXPECT_EQ(certain_only.uncertain_incoming, 2U);
+
+    const auto all = indexer::relations(*snap_, node("Alpha.fetch"), true);
+    EXPECT_EQ(all.incoming.size(), 2U);
+    EXPECT_EQ(all.uncertain_incoming, 0U);
+    for (const auto& r : all.incoming) {
+        EXPECT_TRUE(indexer::heuristic(r.edge));
+        EXPECT_FALSE(indexer::certain(r.edge));
     }
 }
 

@@ -1,8 +1,7 @@
 cache/overlay.cpp -imports[resolved]-> cache/overlay.hpp
 cli.cpp -imports[resolved]-> cache/overlay.hpp
-cli.cpp:app::cli::run -calls[name_unique]-> cache/overlay.hpp:app::core::text::width
-cli.cpp:app::cli::run -calls_candidate[heuristic of 2]-> cache/overlay.cpp:app::cache::base_dir
-cli.cpp:app::cli::run -calls_candidate[heuristic of 2]-> cache/overlay.hpp:app::cache::base_dir
+cli.cpp:app::cli::run -calls[resolved]-> cache/overlay.hpp:app::cache::base_dir
+cli.cpp:app::cli::run -calls[resolved]-> cache/overlay.hpp:app::core::text::width
 geo/circle.cpp -imports[resolved]-> geo/circle.hpp
 geo/circle.cpp:geo::Circle::area -calls[resolved]-> geo/circle.hpp:geo::Circle::scale
 geo/circle.hpp -imports[resolved]-> geo/shape.hpp
@@ -10,3 +9,11 @@ geo/circle.hpp:geo::Circle -extends[resolved]-> geo/shape.hpp:geo::Shape
 main.cpp -imports[resolved]-> geo/circle.hpp
 main.cpp:main -calls[heuristic]-> geo/circle.hpp:geo::Circle::area
 main.cpp:main -references[resolved]-> geo/circle.hpp:geo::Circle
+qualified/edit.cpp -imports[resolved]-> qualified/parser.hpp
+qualified/edit.cpp:app::edit::syntax_error_count -calls[resolved]-> qualified/edit.cpp:app::edit::helper
+qualified/edit.cpp:app::edit::syntax_error_count -calls[resolved]-> qualified/parser.hpp:app::analysis::parse::parse
+qualified/parser.cpp -imports[resolved]-> qualified/parser.hpp
+qualified/registry.hpp:app::parse::Served -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
+qualified/registry.hpp:app::plugin::Location -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
+qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::PropertyStore
+qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::Store

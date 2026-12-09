@@ -1,11 +1,13 @@
 // `relations`: one direction of one symbol's neighbourhood, up to 5 hops,
-// grouped by file, every uncertain edge tagged with its provenance.
+// grouped by file, every uncertain edge tagged with its provenance. Heuristic
+// edges are counted, walked only with allow_heuristic (ADR 0010).
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
 #include <algorithm>
 #include <deque>
 #include <map>
+#include <set>
 
 namespace ulsp::mcp {
 namespace {
@@ -41,10 +43,17 @@ bool incoming(std::string_view direction) {
 }
 
 /// Breadth-first over the wanted edges; each node once, at its first depth.
-std::vector<Reached> walk(const indexer::IndexSnapshot& snap, std::uint32_t start,
-                          std::string_view direction, std::uint32_t depth) {
+struct Walk {
+    std::vector<Reached> reached;
+    /// Nodes only a heuristic edge reaches (not walked).
+    std::size_t heuristic = 0;
+};
+
+Walk walk(const indexer::IndexSnapshot& snap, std::uint32_t start, std::string_view direction,
+          std::uint32_t depth, bool allow_heuristic) {
     const auto& g = snap.graph();
     std::vector<Reached> out;
+    std::set<std::uint32_t> guessed;
     std::vector<bool> seen(g.size(), false);
     seen[start] = true;
     std::deque<std::pair<std::uint32_t, std::uint32_t>> queue{{start, 0}};
@@ -61,13 +70,18 @@ std::vector<Reached> walk(const indexer::IndexSnapshot& snap, std::uint32_t star
                 if (!wanted(direction, e.kind) || seen[e.node]) {
                     continue;
                 }
+                if (!allow_heuristic && indexer::heuristic(e)) {
+                    guessed.insert(e.node);
+                    continue;
+                }
                 seen[e.node] = true;
                 out.push_back({e.node, d + 1, e});
                 queue.emplace_back(e.node, d + 1);
             }
         }
     }
-    return out;
+    const auto unseen = std::ranges::count_if(guessed, [&](std::uint32_t n) { return !seen[n]; });
+    return {std::move(out), static_cast<std::size_t>(unseen)};
 }
 
 struct RelationsParams {
@@ -76,6 +90,7 @@ struct RelationsParams {
     std::uint32_t depth = 1;
     std::size_t limit = 50;
     std::size_t offset = 0;
+    bool allow_heuristic = false;
 };
 
 render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
@@ -89,7 +104,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     if (p.direction == "imports" || p.direction == "importers") {
         start = snap.file_node(snap.row_file(*row));
     }
-    auto reached = walk(snap, start, p.direction, p.depth);
+    auto [reached, heuristic] = walk(snap, start, p.direction, p.depth, p.allow_heuristic);
     if (p.direction == "tests") {
         std::erase_if(reached, [&](const Reached& r) {
             const auto v = indexer::view(snap, r.node);
@@ -113,7 +128,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     const auto& t = snap.symbols();
     for (std::size_t i = 0; i < reached.size(); ++i) {
         const auto& ref = snap.graph().ref(reached[i].node);
-        keys.push_back({!detail::provenance(reached[i].edge).empty(), reached[i].depth,
+        keys.push_back({!indexer::certain(reached[i].edge), reached[i].depth,
                         snap.files()[ref.file]->path,
                         ref.row == indexer::kNoIndex ? 0U : t.start_line[ref.row] + 1, i});
     }
@@ -132,7 +147,7 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     std::string current;
     std::size_t uncertain = 0;
     for (const auto& r : reached) {
-        uncertain += detail::provenance(r.edge).empty() ? 0U : 1U;
+        uncertain += indexer::certain(r.edge) ? 0U : 1U;
     }
     for (std::size_t i = pg.begin; i < pg.end; ++i) {
         const auto& r = reached[i];
@@ -148,13 +163,25 @@ render::Frame relations(const ToolEnv& env, const RelationsParams& p) {
     f.summary = std::to_string(reached.size()) + " " + p.direction + " within " +
                 std::to_string(p.depth) + (p.depth == 1 ? " hop" : " hops") + " (" +
                 std::to_string(reached.size() - uncertain) + " certain, " +
-                std::to_string(uncertain) + " uncertain)";
-    if (const auto& cursor = pg.next_cursor) {
+                std::to_string(uncertain) + " uncertain" +
+                (heuristic == 0 ? std::string()
+                                : "; +" + std::to_string(heuristic) + " heuristic not followed") +
+                ")";
+    if (heuristic != 0) {
         f.next.push_back("relations " +
                          detail::json_args({{"handle", render::quote(p.spec)},
                                             {"direction", render::quote(p.direction)},
                                             {"depth", std::to_string(p.depth)},
-                                            {"cursor", render::quote(*cursor)}}));
+                                            {"allow_heuristic", "true"}}));
+    }
+    if (const auto& cursor = pg.next_cursor) {
+        f.next.push_back(
+            "relations " +
+            detail::json_args({{"handle", render::quote(p.spec)},
+                               {"direction", render::quote(p.direction)},
+                               {"depth", std::to_string(p.depth)},
+                               {"cursor", render::quote(*cursor)},
+                               {"allow_heuristic", p.allow_heuristic ? "true" : "false"}}));
     }
     f.next.push_back(
         "impact " +
@@ -169,8 +196,9 @@ ToolSpec relations_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "relations",
         .description = "One symbol's callers, callees, implementations, overrides, tests, "
-                       "imports or importers, up to 5 hops, grouped by file. Edges the "
-                       "resolver did not prove carry their provenance (heuristic, candidate).",
+                       "imports or importers, up to 5 hops, grouped by file. Certain edges by "
+                       "default; heuristic and "
+                       "candidate edges are counted and walked only with allow_heuristic:true.",
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("handle":{"type":"string","description":"#handle or name"},)j"
@@ -178,6 +206,7 @@ ToolSpec relations_tool(const ToolContext& ctx) {
             R"j("depth":{"type":"integer","minimum":1,"maximum":5},)j"
             R"j("limit":{"type":"integer","minimum":1,"maximum":200},)j"
             R"j("cursor":{"type":"string"},)j"
+            R"j("allow_heuristic":{"type":"boolean","description":"Also walk heuristic/candidate edges; default false"},)j"
             R"j("projectPath":{"type":"string"}},)j"
             R"j("required":["handle"],"additionalProperties":false})j",
         .read_only = true,
@@ -185,8 +214,9 @@ ToolSpec relations_tool(const ToolContext& ctx) {
         .handler =
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "relations",
-                                        {"handle", "direction", "depth", "limit", "cursor"});
+                    const ToolArgs args(
+                        arguments, "relations",
+                        {"handle", "direction", "depth", "limit", "cursor", "allow_heuristic"});
                     RelationsParams p;
                     p.spec = args.require_string("handle", 1000);
                     p.direction = args.choice("direction",
@@ -197,6 +227,7 @@ ToolSpec relations_tool(const ToolContext& ctx) {
                         args.integer("depth", 1, 5).value_or(p.direction == "tests" ? 3 : 1));
                     p.limit = static_cast<std::size_t>(args.integer("limit", 1, 200).value_or(50));
                     p.offset = args.cursor();
+                    p.allow_heuristic = args.boolean("allow_heuristic", false);
                     return relations(env, p);
                 });
             },

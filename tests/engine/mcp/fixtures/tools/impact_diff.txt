@@ -16,7 +16,7 @@ files (4):
 - src/main.ts
 - test/config.test.ts
 
-dependents (4 certain, 0 candidate; depth ≤ 3):
+dependents (4 certain; depth ≤ 3):
   1 calls  function parseConfig (src/config.ts:2) #ca17fc
   2 calls  function main (src/main.ts:4) #3fd5ab
   2 calls  file test/config.test.ts

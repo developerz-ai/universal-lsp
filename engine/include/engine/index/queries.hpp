@@ -52,11 +52,15 @@ struct Relations {
     std::uint32_t subject = 0; // dense
     std::vector<Related> incoming;
     std::vector<Related> outgoing;
+    /// `heuristic` edges left out (allow_heuristic false), per direction.
+    std::size_t uncertain_incoming = 0;
+    std::size_t uncertain_outgoing = 0;
 };
 
 /// Every non-`contains` edge of `node`, both directions, sorted by kind then
-/// the other end's path and line.
-Relations relations(const IndexSnapshot& snap, std::uint32_t node);
+/// the other end's path and line. `heuristic` edges are counted, not listed,
+/// unless `allow_heuristic` (ADR 0010).
+Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
 
 struct ImpactItem {
     std::uint32_t node = 0;
@@ -75,12 +79,17 @@ struct Impact {
     std::vector<std::string> tests;
     /// A depth or result limit cut the walk short.
     bool truncated = false;
+    /// Dependents only a `heuristic` edge reaches, not followed
+    /// (allow_heuristic false): the `+K` an answer reports.
+    std::size_t uncertain = 0;
 };
 
 /// Reverse dependency walk from `seeds`: who calls, references, imports,
 /// extends ... them, transitively, up to `depth` hops and `limit` items.
+/// Over `heuristic` edges only when `allow_heuristic` (ADR 0010): a guessed
+/// caller must not widen a blast radius by default.
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              std::size_t limit);
+              std::size_t limit, bool allow_heuristic);
 
 /// Changed line ranges per path from a unified diff (`git diff` output):
 /// new-side 1-based inclusive ranges; a deleted file maps to {0, 0}.
@@ -100,9 +109,13 @@ std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
                                            const std::vector<std::string>& paths,
                                            std::vector<std::string>& unknown);
 
+/// A guess about a reference: a candidate (`*_candidate`, or `candidates` >
+/// 0), or a receiver typed by a lexical hint (provenance heuristic). What
+/// impact, relations and path follow only when `allow_heuristic`.
+bool heuristic(const QueryEdge& edge) noexcept;
+
 /// A resolved edge, or one proven by the name being unique in the workspace.
-/// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver
-/// typed by a lexical hint (heuristic), a convention bridge (synthesized).
+/// Not certain: a `heuristic` edge, or a convention bridge (synthesized).
 bool certain(const QueryEdge& edge) noexcept;
 
 struct DependencyPath {

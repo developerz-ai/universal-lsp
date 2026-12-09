@@ -40,6 +40,23 @@ void prefer_file(std::vector<SymRef>& refs, FileId file) {
     }
 }
 
+// Several entries for one qualified name and none here — a header's
+// declaration and a source file's definition (`ns::f`): the ones this file
+// imports are what it can name.
+void prefer_imported(std::vector<SymRef>& refs, const FileRecord& self) {
+    if (refs.size() < 2) {
+        return;
+    }
+    const auto imported = [&self](SymRef r) {
+        return std::ranges::any_of(self.imports, [r](const ImportResolution& i) {
+            return std::ranges::find(i.targets, r.file) != i.targets.end();
+        });
+    };
+    if (std::ranges::any_of(refs, imported)) {
+        std::erase_if(refs, [&](SymRef r) { return !imported(r); });
+    }
+}
+
 } // namespace
 
 std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) const {
@@ -186,6 +203,7 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
                 }
             }
             prefer_file(found, file_);
+            prefer_imported(found, self_);
             if (auto o = Outcome::of(std::move(found), Provenance::resolved);
                 o.kind != Outcome::Kind::none) {
                 return o;
@@ -303,7 +321,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             }
         }
     }
-    if (const auto b = binding(receiver_sid, enclosing)) {
+    // A path (`plugin::Plugin`) names a scope, never a value: a variable of
+    // the same name (`const plugin::Plugin* plugin`) is not its receiver.
+    if (const auto b = path ? std::nullopt : binding(receiver_sid, enclosing)) {
         Provenance p = Provenance::resolved;
         const auto type = self_.facts().str(self_.facts().bindings.type[*b]);
         if (const auto cls = type_named(type, enclosing, p)) {
@@ -314,8 +334,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
     }
     if (self_.language == "rust") {
-        // `util::double()` after `mod util;`: the receiver is a child module file.
-        const auto spec = "self::" + std::string(receiver);
+        // `util::double()` after `mod util;`: the receiver is a child module
+        // file; `crate::util::double()` spells the module path whole.
+        const bool rooted = receiver.starts_with("crate::") || receiver.starts_with("self::") ||
+                            receiver.starts_with("super::");
+        const auto spec = (rooted ? "" : "self::") + std::string(receiver);
         const auto mod = resolve_import(
             {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
             ws_.files, ws_.config);

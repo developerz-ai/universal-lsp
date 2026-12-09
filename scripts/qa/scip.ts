@@ -28,7 +28,7 @@ import { ok, step, warn } from '../lib/log.ts';
 import { resolveTarget } from './corpus.ts';
 import { loadManifest } from './corpus-manifest.ts';
 import { intFlag, parseArgs } from './lib/args.ts';
-import { REPO_ROOT, reportDir, Scratch } from './lib/paths.ts';
+import { REPO_ROOT, reportDir, Scratch, writeReport } from './lib/paths.ts';
 import { timed } from './lib/proc.ts';
 import { QaError } from './lib/stats.ts';
 import { markdownTable } from './lib/table.ts';
@@ -299,7 +299,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     missedRefs: missedRefs(answers),
   };
   const out = join(reportDir(new Date()), `scip-${name}.json`);
-  await Bun.write(out, `${JSON.stringify(report, null, 2)}\n`);
+  writeReport(out, report);
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   console.log(
     `\n**scip — ${name}** (${row.scip.indexer}, ${answers.encoding}, ${idx.documents.length} documents)\n\n` +

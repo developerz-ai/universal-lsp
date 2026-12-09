@@ -12,26 +12,18 @@
  * arm over every case, normalized to 0..1 so rubrics with different scales
  * average. A failed run scores 0; an arm that skipped a case is "incomplete".
  */
-import {
-  mkdtempSync,
-  readdirSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 import { has } from '../../lib/cmd.ts';
 import { ok, step, warn } from '../../lib/log.ts';
 import { parseArgs } from '../lib/args.ts';
-import { REPO_ROOT, reportDir } from '../lib/paths.ts';
+import { REPO_ROOT, reportDir, writeReport } from '../lib/paths.ts';
 import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable } from '../lib/table.ts';
-import { loadSuites } from './run.ts';
+import { loadSuites, suiteRevision } from './run.ts';
 import { type EvalCase, type GradingInputs, gradingInputs, type RunRecord } from './suite.ts';
 
 const SCALE = /Score 0–(\d+)/;
@@ -40,7 +32,11 @@ const SCALE = /Score 0–(\d+)/;
 export function maxScore(rubric: string): number {
   const m = SCALE.exec(rubric);
   if (!m) throw new QaError('the rubric states no "Score 0–N" scale; add that line');
-  return Number(m[1]);
+  const max = Number(m[1]);
+  if (!Number.isSafeInteger(max) || max < 1) {
+    throw new QaError('the rubric’s maximum score must be a positive safe integer');
+  }
+  return max;
 }
 
 /** The trusted channel (system prompt): the grading rules and the rubric. */
@@ -173,16 +169,27 @@ export function staleGrading(
 
 interface EvalRow extends Partial<GradingInputs> {
   suite: string;
+  repo?: string;
+  revision?: string;
   case: string;
   arm: string;
   record: RunRecord | null;
+  skipped?: string;
 }
 
-function latestEvals(): string {
-  const root = join(REPO_ROOT, 'tmp/qa');
-  const dirs = readdirSync(root).sort().reverse();
-  for (const d of dirs)
-    if (readdirSync(join(root, d)).includes('evals.json')) return join(root, d, 'evals.json');
+export function latestEvals(root = join(REPO_ROOT, 'tmp/qa')): string {
+  const entries = statSync(root, { throwIfNoEntry: false })?.isDirectory()
+    ? readdirSync(root, { withFileTypes: true })
+    : [];
+  const days = entries
+    .filter((d) => d.isDirectory() && /^\d{4}-\d{2}-\d{2}$/.test(d.name))
+    .map((d) => d.name)
+    .sort()
+    .reverse();
+  for (const day of days) {
+    const report = join(root, day, 'evals.json');
+    if (statSync(report, { throwIfNoEntry: false })?.isFile()) return report;
+  }
   throw new QaError('no tmp/qa/<date>/evals.json yet: run `bin/qa evals` first, or pass a path');
 }
 
@@ -216,9 +223,10 @@ export async function judgeMain(
     throw new QaError(
       `${input} has nothing to judge (no row with a recorded run): no verdict written. Run \`bin/qa evals\` first`,
     );
-  const { suites } = await loadSuites();
+  const { suites, corpus, errors } = await loadSuites();
+  if (errors.length) throw new QaError(errors.join('\n'));
   // Every row is checked before the first (paid) judge call.
-  const plan = await planJudging(rows, suites, input);
+  const plan = await planJudging(rows, suites, corpus, input);
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
   const allCases = [...new Set(rows.map(key))];
   const allArms = [...new Set(rows.map((r) => r.arm))];
@@ -245,20 +253,19 @@ export async function judgeMain(
     }
     return out;
   });
-  // Publish by rename, so an existing destination symlink is replaced.
-  const stage = mkdtempSync(join(dir, '.judge-'));
-  try {
-    const file = join(stage, 'judged.json');
-    writeFileSync(file, `${JSON.stringify(judged, null, 2)}\n`);
-    renameSync(file, report);
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
   const summary = summarize(
     judged.map((j) => ({ arm: j.arm, case: key(j), score: j.score, max: j.max })),
     allCases,
     allArms,
   );
+  const coverage = rows.map(({ suite, case: id, arm, record, skipped }) => ({
+    suite,
+    case: id,
+    arm,
+    status: record === null ? 'skipped' : record.isError ? 'failed' : 'judged',
+    ...(record === null ? { reason: skipped ?? 'no recorded run' } : {}),
+  }));
+  writeReport(report, { version: 1, scores: judged, coverage, summary });
   console.log(
     markdownTable(
       ['arm', 'cases', 'mean score (0..1)', 'coverage'],
@@ -285,8 +292,10 @@ interface Planned {
 async function planJudging(
   rows: EvalRow[],
   suites: Awaited<ReturnType<typeof loadSuites>>['suites'],
+  corpus: Awaited<ReturnType<typeof loadSuites>>['corpus'],
   input: string,
 ): Promise<Planned[]> {
+  const revisions = new Map<string, string>();
   const rubrics = new Map<string, string>();
   const seen = new Set<string>();
   const plan: Planned[] = [];
@@ -302,12 +311,23 @@ async function planJudging(
     const key = JSON.stringify([row.suite, row.case, row.arm]);
     if (seen.has(key)) throw new QaError(`${input}: duplicate row for ${where} (${row.arm})`);
     seen.add(key);
+    const suite = suites.find((s) => s.name === row.suite);
+    const c = suite?.cases.find((x) => x.id === row.case);
+    if (!suite || !c) throw new QaError(`${input}: ${where} is in no current suite`);
+    let revision = revisions.get(row.suite);
+    if (!revision) {
+      revision = await suiteRevision(suite, corpus);
+      revisions.set(row.suite, revision);
+    }
+    if (row.repo !== suite.repo || row.revision !== revision) {
+      throw new QaError(
+        `${input}: ${where} corpus revision changed or was not recorded; re-run bin/qa evals`,
+      );
+    }
     const { record } = row;
-    if (record === null) continue; // a skipped arm: no row, so the summary marks it incomplete
+    if (record === null) continue;
     if (!record || typeof record.isError !== 'boolean')
       throw new QaError(`${input}: ${where} (${row.arm}) has an invalid run record`);
-    const c = suites.find((s) => s.name === row.suite)?.cases.find((x) => x.id === row.case);
-    if (!c) throw new QaError(`${input}: ${where} is in no current suite`);
     let rubric = rubrics.get(c.rubric);
     if (rubric === undefined) {
       rubric = await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text();

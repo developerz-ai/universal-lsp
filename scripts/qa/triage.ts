@@ -99,7 +99,8 @@ interface RawRow {
  * reads as "triaged" while most of the diff went unread.
  */
 export function coverage(raw: unknown, triage: unknown): string[] {
-  const rows = ((raw ?? {}) as { triage?: RawRow[] }).triage ?? [];
+  const rows = ((raw ?? {}) as { triage?: RawRow[] }).triage;
+  if (!Array.isArray(rows)) return ['raw report must provide a triage array'];
   const records = ((triage ?? {}) as { records?: Array<Record<string, unknown>> }).records ?? [];
   const used = new Set<number>();
   const out: string[] = [];

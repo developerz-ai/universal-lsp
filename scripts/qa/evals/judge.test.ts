@@ -19,12 +19,14 @@ import {
   judgeInstructions,
   judgeMain,
   judgeUserMessage,
+  latestEvals,
   maxScore,
   parseVerdict,
   staleGrading,
   summarize,
   withPrivateDir,
 } from './judge.ts';
+import { loadSuites, suiteRevision } from './run.ts';
 
 const rubric =
   '# Rubric: navigation\n\nScore 0–3. The judge sees the question.\n\n- **3** — all.\n';
@@ -32,6 +34,8 @@ const rubric =
 describe('the LLM judge', () => {
   it('reads the top score from the rubric, and refuses a rubric without one', () => {
     expect(maxScore(rubric)).toBe(3);
+    expect(() => maxScore('Score 0–0')).toThrow(/positive safe integer/);
+    expect(() => maxScore('Score 0–9007199254740993')).toThrow(/positive safe integer/);
     expect(() => maxScore('# no scale here')).toThrow(/Score 0–N/);
   });
 
@@ -249,10 +253,23 @@ describe('judgeMain against the checked-in suites', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  const suiteMeta = (async () => {
+    const { suites, corpus } = await loadSuites();
+    const definition = suites.find((s) => s.name === suite);
+    if (!definition) throw new Error(`missing suite ${suite}`);
+    return { repo: definition.repo, revision: await suiteRevision(definition, corpus) };
+  })();
   async function row(arm: string, rubricText?: string) {
     const text =
       rubricText ?? (await Bun.file(`${import.meta.dir}/../../../evals/${c.rubric}`).text());
-    return { suite, case: c.id, arm, record, ...gradingInputs(c as never, text) };
+    return {
+      suite,
+      ...(await suiteMeta),
+      case: c.id,
+      arm,
+      record,
+      ...gradingInputs(c as never, text),
+    };
   }
 
   // A rubric changed under the LAST row must stop the run before any judge call.
@@ -277,6 +294,30 @@ describe('judgeMain against the checked-in suites', () => {
         ),
       ).rejects.toThrow(/rubric changed/);
       expect(calls).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a report from a different corpus revision', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-revision-'));
+    try {
+      const input = join(dir, 'evals.json');
+      writeFileSync(
+        input,
+        JSON.stringify([{ ...(await row('ulsp')), repo: 'universal-lsp@old', revision: 'prior' }]),
+      );
+      await expect(
+        judgeMain(
+          [input],
+          async () => true,
+          async () => {
+            throw new Error('judge must not run');
+          },
+          () => dir,
+        ),
+      ).rejects.toThrow(/corpus revision changed/);
+      expect(existsSync(join(dir, 'judged.json'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -393,7 +434,7 @@ describe('judgeMain against the checked-in suites', () => {
         () => dir,
       );
       expect(readFileSync(previous, 'utf8')).toBe('keep');
-      expect(JSON.parse(readFileSync(report, 'utf8'))[0].score).toBe(3);
+      expect(JSON.parse(readFileSync(report, 'utf8')).scores[0].score).toBe(3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -407,7 +448,12 @@ describe('judgeMain against the checked-in suites', () => {
       const out = join(dir, 'out');
       mkdirSync(input);
       mkdirSync(out);
-      writeFileSync(join(input, 'evals.json'), JSON.stringify([await row('ulsp')]));
+      const skipped = {
+        ...(await row('codegraph')),
+        record: null,
+        skipped: 'codegraph not installed',
+      };
+      writeFileSync(join(input, 'evals.json'), JSON.stringify([await row('ulsp'), skipped]));
       const judge = async () => '{"score": 3, "why": "ok"}';
       await judgeMain(
         [join(input, 'evals.json')],
@@ -417,11 +463,32 @@ describe('judgeMain against the checked-in suites', () => {
       );
       expect(existsSync(join(input, 'judged.json'))).toBe(false);
       const judged = JSON.parse(readFileSync(join(out, 'judged.json'), 'utf8'));
-      expect(judged[0].score).toBe(3);
+      expect(judged.scores[0].score).toBe(3);
+      expect(judged.coverage).toContainEqual({
+        suite,
+        case: c.id,
+        arm: 'codegraph',
+        status: 'skipped',
+        reason: skipped.skipped,
+      });
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+});
+
+it('discovers the latest dated eval report alongside unrelated files', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ulsp-eval-discovery-'));
+  try {
+    writeFileSync(join(dir, 'README.md'), 'notes');
+    const day = join(dir, '2026-12-08');
+    mkdirSync(day);
+    writeFileSync(join(day, 'evals.json'), '[]');
+    mkdirSync(join(dir, '2026-12-09'));
+    expect(latestEvals(dir)).toBe(join(day, 'evals.json'));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 describe('the checked-in rubrics', () => {

@@ -113,6 +113,12 @@ describe('triage coverage of the raw differential', () => {
     expect(globMatch('a.cpp', 'abcpp')).toBe(false);
   });
 
+  it('rejects a raw report with no triage array', () => {
+    expect(coverage({ repo: 'universal-lsp' }, { records: [] })).toEqual([
+      'raw report must provide a triage array',
+    ]);
+  });
+
   it('accepts empty verdicts exactly when the report has no differences', () => {
     expect(checkTriage(file([]), exists)).toEqual([]);
     expect(coverage({ triage: [] }, file([]))).toEqual([]);

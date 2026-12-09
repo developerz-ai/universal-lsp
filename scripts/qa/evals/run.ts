@@ -13,12 +13,12 @@
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { has } from '../../lib/cmd.ts';
+import { has, run } from '../../lib/cmd.ts';
 import { ok, step, warn } from '../../lib/log.ts';
 import { resolveTarget } from '../corpus.ts';
-import { loadManifest } from '../corpus-manifest.ts';
+import { type CorpusRepo, loadManifest } from '../corpus-manifest.ts';
 import { intFlag, parseArgs } from '../lib/args.ts';
-import { REPO_ROOT, reportDir, Scratch, ulspBin } from '../lib/paths.ts';
+import { REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from '../lib/paths.ts';
 import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable, ms } from '../lib/table.ts';
@@ -78,7 +78,11 @@ export function armSetup(arm: Arm, ulspBinPath: string, cacheHome: string): ArmS
   }
 }
 
-export async function loadSuites(): Promise<{ suites: Suite[]; errors: string[] }> {
+export async function loadSuites(): Promise<{
+  suites: Suite[];
+  errors: string[];
+  corpus: CorpusRepo[];
+}> {
   const corpus = (await loadManifest()).repos;
   const suites: Suite[] = [];
   const errors: string[] = [];
@@ -91,11 +95,25 @@ export async function loadSuites(): Promise<{ suites: Suite[]; errors: string[] 
     errors.push(...validateSuite(s, corpus, (p) => existsSync(join(EVALS, p))));
     suites.push(s);
   }
-  return { suites, errors };
+  return { suites, errors, corpus };
+}
+
+/** Full pinned corpus revision, or this checkout's Git revision for the self suite. */
+export async function suiteRevision(suite: Suite, corpus: CorpusRepo[]): Promise<string> {
+  const name = suite.repo.split('@', 1)[0];
+  const row = corpus.find((r) => r.name === name);
+  if (row?.self) {
+    const head = await run(['git', 'rev-parse', '--verify', 'HEAD'], REPO_ROOT);
+    if (head.code === 0 && /^[0-9a-f]{40,64}$/.test(head.stdout.trim())) return head.stdout.trim();
+  }
+  if (row?.commit) return row.commit;
+  throw new QaError(`${suite.name}: cannot read a corpus revision for ${suite.repo}`);
 }
 
 interface Row extends Partial<GradingInputs> {
   suite: string;
+  repo: string;
+  revision: string;
   case: string;
   arm: Arm;
   record: RunRecord | null;
@@ -126,7 +144,7 @@ export async function snapshotGrading(
 
 export async function evalsMain(args: string[]): Promise<number> {
   const p = parseArgs(args, ['--suite', '--arm', '--limit', '--model'], ['--dry-run']);
-  const { suites, errors } = await loadSuites();
+  const { suites, errors, corpus } = await loadSuites();
   if (errors.length) throw new QaError(`eval suites are invalid:\n  ${errors.join('\n  ')}`);
   const arm = p.values['--arm'];
   if (arm !== undefined && !ARMS.includes(arm as Arm))
@@ -154,6 +172,7 @@ export async function evalsMain(args: string[]): Promise<number> {
   const rows: Row[] = [];
   for (const suite of chosen) {
     const target = await resolveTarget(suite.repo.split('@')[0] as string);
+    const revision = await suiteRevision(suite, corpus);
     using scratch = new Scratch(`evals-${suite.name}`);
     for (const a of arms) {
       const root = (await snapshotTree(target.root, join(scratch.dir, a), target.subdir)).root;
@@ -170,6 +189,8 @@ export async function evalsMain(args: string[]): Promise<number> {
           for (const c of suite.cases.slice(0, limit))
             rows.push({
               suite: suite.name,
+              repo: suite.repo,
+              revision,
               case: c.id,
               arm: a,
               record: null,
@@ -214,6 +235,8 @@ export async function evalsMain(args: string[]): Promise<number> {
           throw new QaError(`missing grading inputs for ${suite.name}/${c.id}`);
         rows.push({
           suite: suite.name,
+          repo: suite.repo,
+          revision,
           case: c.id,
           arm: a,
           ...grading,
@@ -224,7 +247,7 @@ export async function evalsMain(args: string[]): Promise<number> {
     }
   }
   const out = reportDir(new Date());
-  await Bun.write(join(out, 'evals.json'), `${JSON.stringify(rows, null, 2)}\n`);
+  writeReport(join(out, 'evals.json'), rows);
   console.log(
     markdownTable(
       ['suite', 'case', 'arm', 'in tok', 'out tok', 'tool calls', 'MCP share', 'wall', 'exact'],

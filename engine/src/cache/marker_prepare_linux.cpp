@@ -120,7 +120,8 @@ bool uses_writer_group(int checkout, const struct stat& root_info) {
         return false;
     }
     // These filesystems use inode_init_owner without a grpid option.
-    if (filesystem.f_type == TMPFS_MAGIC || filesystem.f_type == RAMFS_MAGIC) {
+    if (filesystem.f_type == TMPFS_MAGIC || filesystem.f_type == RAMFS_MAGIC ||
+        filesystem.f_type == BTRFS_SUPER_MAGIC || filesystem.f_type == F2FS_SUPER_MAGIC) {
         return true;
     }
     if (filesystem.f_type != EXT4_SUPER_MAGIC && filesystem.f_type != XFS_SUPER_MAGIC) {

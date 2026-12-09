@@ -5,7 +5,9 @@
 #include <gtest/gtest.h>
 
 #if defined(__linux__)
+#include <linux/magic.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 #include <sys/xattr.h>
 #include <unistd.h>
 
@@ -189,21 +191,31 @@ TEST(EngineMarker, FirstPublicationCanUseThePrivateIndexCache) {
     EXPECT_EQ(std::distance(fs::directory_iterator(checkout), fs::directory_iterator{}), 1);
 }
 
-TEST(EngineMarker, OffCheckoutPreparationInheritsADistinctSetgidCheckoutGroup) {
+std::vector<gid_t> supplementary_groups() {
     const int count = ::getgroups(0, nullptr);
-    ASSERT_GE(count, 0);
+    if (count < 0) {
+        throw core::IoError("marker test", "cannot count supplementary groups", "check getgroups");
+    }
     std::vector<gid_t> groups(static_cast<std::size_t>(count));
-    ASSERT_EQ(::getgroups(count, groups.data()), count);
-    const auto group = std::ranges::find_if(groups, [](gid_t gid) { return gid != ::getegid(); });
-    if (group == groups.end()) {
+    if (::getgroups(count, groups.data()) != count) {
+        throw core::IoError("marker test", "cannot read supplementary groups", "check getgroups");
+    }
+    std::erase(groups, ::getegid());
+    return groups;
+}
+
+TEST(EngineMarker, OffCheckoutPreparationInheritsADistinctSetgidCheckoutGroup) {
+    const auto groups = supplementary_groups();
+    if (groups.empty()) {
         GTEST_SKIP() << "the writer needs a supplementary group distinct from its effective group";
     }
+    const auto group = groups.front();
 
     const TempDir parent;
     fs::permissions(parent.path(), fs::perms::owner_all);
     const auto checkout = parent.path() / "checkout";
     fs::create_directory(checkout);
-    ASSERT_EQ(::chown(checkout.c_str(), static_cast<uid_t>(-1), *group), 0);
+    ASSERT_EQ(::chown(checkout.c_str(), static_cast<uid_t>(-1), group), 0);
     fs::permissions(checkout, fs::perms::all | fs::perms::set_gid);
     ASSERT_EQ(::mkdir((checkout / "native").c_str(), 0777), 0);
 
@@ -216,7 +228,7 @@ TEST(EngineMarker, OffCheckoutPreparationInheritsADistinctSetgidCheckoutGroup) {
                     if (entry.path() != checkout) {
                         struct stat info {};
                         ASSERT_EQ(::stat(entry.path().c_str(), &info), 0);
-                        EXPECT_EQ(info.st_gid, *group);
+                        EXPECT_EQ(info.st_gid, group);
                         return;
                     }
                 }
@@ -230,6 +242,65 @@ TEST(EngineMarker, OffCheckoutPreparationInheritsADistinctSetgidCheckoutGroup) {
     struct stat actual {};
 
     ASSERT_EQ(::stat((checkout / "native").c_str(), &expected), 0);
+    ASSERT_EQ(::stat((checkout / ".ulsp").c_str(), &actual), 0);
+    EXPECT_EQ(actual.st_gid, expected.st_gid);
+    EXPECT_EQ(actual.st_mode, expected.st_mode);
+}
+
+TEST(EngineMarker, WriterGroupMountKeepsTheNativeNonSetgidGroup) {
+    const auto groups = supplementary_groups();
+    if (groups.empty()) {
+        GTEST_SKIP() << "the writer needs a supplementary group distinct from its effective group";
+    }
+    auto volume = fs::temp_directory_path();
+
+    struct statfs filesystem {};
+
+    if (::statfs(volume.c_str(), &filesystem) != 0 ||
+        (filesystem.f_type != BTRFS_SUPER_MAGIC && filesystem.f_type != F2FS_SUPER_MAGIC)) {
+        volume = "/dev/shm";
+        if (::statfs(volume.c_str(), &filesystem) != 0 || filesystem.f_type != TMPFS_MAGIC ||
+            ::access(volume.c_str(), W_OK | X_OK) != 0) {
+            GTEST_SKIP() << "the fixture needs a writable Btrfs, F2FS, or tmpfs volume";
+        }
+    }
+
+    const TempDir parent(volume);
+    fs::permissions(parent.path(), fs::perms::owner_all);
+    const auto checkout = parent.path() / "checkout";
+    fs::create_directory(checkout);
+    const auto group = groups.front();
+    ASSERT_EQ(::chown(checkout.c_str(), static_cast<uid_t>(-1), group), 0);
+    fs::permissions(checkout, fs::perms::all);
+    const auto native = checkout / "native";
+    ASSERT_EQ(::mkdir(native.c_str(), 0777), 0);
+
+    struct stat expected {};
+
+    ASSERT_EQ(::stat(native.c_str(), &expected), 0);
+    ASSERT_NE(expected.st_gid, group);
+
+    bool saw_preparation = false;
+    const cache::detail::MarkerHooks hooks{
+        .next_temp_name = {},
+        .staged = {},
+        .preparing_directory =
+            [&] {
+                for (const auto& entry : fs::directory_iterator(parent.path())) {
+                    if (entry.path() != checkout) {
+                        struct stat prepared {};
+                        ASSERT_EQ(::stat(entry.path().c_str(), &prepared), 0);
+                        EXPECT_EQ(prepared.st_gid, expected.st_gid);
+                        saw_preparation = true;
+                    }
+                }
+            },
+    };
+    ASSERT_NO_THROW(cache::detail::write_marker_files(checkout, "{}\n", hooks));
+    EXPECT_TRUE(saw_preparation);
+
+    struct stat actual {};
+
     ASSERT_EQ(::stat((checkout / ".ulsp").c_str(), &actual), 0);
     EXPECT_EQ(actual.st_gid, expected.st_gid);
     EXPECT_EQ(actual.st_mode, expected.st_mode);

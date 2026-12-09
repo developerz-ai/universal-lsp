@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { PORTABILITY_RUNNERS } from './lib/affected.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { MAX_TIDY_SHARDS } from './lib/tidy-scope.ts';
@@ -107,13 +108,12 @@ describe('the job budget', () => {
   it('a full PR run stays within ~15 jobs, so other runs do not queue behind it', () => {
     // The org's free plan runs 20 jobs at once across every PR and release.
     // At 19 jobs per PR run another PR's CI sat pending until this one ended.
-    // 13 plus the two portability cells (macOS, Windows), which run only when
-    // the diff reaches graph-lite: a release tag was the first build off Linux,
-    // and it failed on both.
+    // 13 plus the two portability cells at most (macOS and Windows for
+    // graph-lite changes, Windows alone for other builds).
     const width = (job: Job) => {
       const matrix = job.strategy?.matrix ?? {};
       if (Array.isArray(matrix.shard)) return matrix.shard.length;
-      if (Array.isArray(matrix.runner)) return matrix.runner.length;
+      if (job === jobs.portability) return PORTABILITY_RUNNERS.length;
       if (job === jobs.tidy) return MAX_TIDY_SHARDS;
       // The build cell list is chosen per event; a PR gets clang alone.
       if (job === jobs.build) return 1;
@@ -139,7 +139,7 @@ describe('ccache size', () => {
     // objects it had restored: an ASan build hit 2-16% and took 9 minutes. The
     // archive main saves is what the cap leaves. Floors are twice one full,
     // compressed build of each tree (asan 269M, dev 121M, release 144M).
-    const floor: Record<string, number> = { build: 250, sanitizers: 540, release: 290 };
+    const floor: Record<string, number> = { build: 250, sanitizers: 540, release: 290, portability: 600 };
     expect(ccacheJobs.map(([name]) => name).sort()).toEqual(Object.keys(floor).sort());
     for (const [name, job] of ccacheJobs) {
       expect(mib(job.env?.CCACHE_MAXSIZE ?? '')).toBeGreaterThanOrEqual(floor[name] as number);

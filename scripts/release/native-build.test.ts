@@ -16,12 +16,13 @@ describe('native release build', () => {
     );
   });
 
-  it('takes one target or --graph-lite, and refuses anything else by name', () => {
+  it('takes one mode and refuses anything else by name', () => {
     expect(parseArgs(['--target', 'darwin-arm64'])).toEqual({
       kind: 'target',
       target: 'darwin-arm64',
     });
     expect(parseArgs(['--graph-lite'])).toEqual({ kind: 'graph-lite' });
+    expect(parseArgs(['--windows-dev'])).toEqual({ kind: 'windows-dev' });
     expect(() => parseArgs(['--target', 'linux-x64'])).toThrow(/'linux-x64': expected one of/);
     expect(() => parseArgs([])).toThrow(/got: nothing/);
     expect(() => parseArgs(['--target'])).toThrow(/usage/);

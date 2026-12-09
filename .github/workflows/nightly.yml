@@ -157,3 +157,6 @@ jobs:
           set -euo pipefail
           if [ "$RUNNER_OS" = macOS ]; then command -v ninja >/dev/null || brew install ninja; fi
           bun run scripts/release/native-build.ts --target "$TARGET"
+      - name: Build and test Windows
+        if: matrix.target == 'windows-x64'
+        run: bun run scripts/release/native-build.ts --windows-dev

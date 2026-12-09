@@ -16,6 +16,8 @@
 #endif
 #include <windows.h>
 // windows.h first: the security headers need its types.
+#include "private_dir_security_win.hpp"
+
 #include <aclapi.h>
 #include <sddl.h>
 #else
@@ -55,47 +57,6 @@ bool read_user_sid(UserSid& data) {
         GetTokenInformation(token, TokenUser, data.data(), static_cast<DWORD>(data.size()), &bytes);
     CloseHandle(token);
     return read != 0;
-}
-
-std::vector<std::byte> file_security(const fs::path& path, SECURITY_INFORMATION flags) {
-    DWORD size = 0;
-    (void)::GetFileSecurityW(path.c_str(), flags, nullptr, 0, &size);
-    std::vector<std::byte> descriptor(size);
-    if (descriptor.empty() ||
-        !::GetFileSecurityW(path.c_str(), flags, descriptor.data(), size, &size)) {
-        return {};
-    }
-    return descriptor;
-}
-
-bool grants_only_owner_writes(ACL* dacl, PSID owner) {
-    if (dacl == nullptr) {
-        return false;
-    }
-    constexpr DWORD writes = GENERIC_WRITE | GENERIC_ALL | FILE_WRITE_DATA | FILE_APPEND_DATA |
-                             FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | FILE_DELETE_CHILD | DELETE |
-                             WRITE_DAC | WRITE_OWNER;
-    for (DWORD i = 0; i < dacl->AceCount; ++i) {
-        void* raw = nullptr;
-        if (::GetAce(dacl, i, &raw) == 0) {
-            return false;
-        }
-        const auto& header = *static_cast<ACE_HEADER*>(raw);
-        if ((header.AceFlags & INHERIT_ONLY_ACE) != 0 || header.AceType == ACCESS_DENIED_ACE_TYPE) {
-            continue;
-        }
-        if (header.AceType != ACCESS_ALLOWED_ACE_TYPE) {
-            return false;
-        }
-        auto& ace = *static_cast<ACCESS_ALLOWED_ACE*>(raw);
-        if ((ace.Mask & writes) != 0 && ::EqualSid(&ace.SidStart, owner) == 0 &&
-            ::IsWellKnownSid(&ace.SidStart, WinLocalSystemSid) == 0 &&
-            ::IsWellKnownSid(&ace.SidStart, WinBuiltinAdministratorsSid) == 0 &&
-            ::IsWellKnownSid(&ace.SidStart, WinCreatorOwnerRightsSid) == 0) {
-            return false;
-        }
-    }
-    return true;
 }
 
 /// Grant the process user full access from creation, with no inherited ACL.
@@ -258,8 +219,8 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     std::error_code ec;
 #if defined(_WIN32)
     constexpr SECURITY_INFORMATION dacl = DACL_SECURITY_INFORMATION;
-    auto descriptor = file_security(dest, OWNER_SECURITY_INFORMATION | dacl);
-    auto replacement = file_security(staged, OWNER_SECURITY_INFORMATION);
+    auto descriptor = detail::file_security(dest, OWNER_SECURITY_INFORMATION | dacl);
+    auto replacement = detail::file_security(staged, OWNER_SECURITY_INFORMATION);
     SECURITY_DESCRIPTOR_CONTROL control{};
     DWORD revision = 0;
     PSID owner = nullptr;
@@ -268,7 +229,7 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     if (descriptor.empty() || replacement.empty() ||
         !::GetSecurityDescriptorOwner(descriptor.data(), &owner, &defaulted) ||
         !::GetSecurityDescriptorOwner(replacement.data(), &staged_owner, &defaulted) ||
-        owner == nullptr || staged_owner == nullptr || ::EqualSid(owner, staged_owner) == 0 ||
+        owner == nullptr || staged_owner == nullptr ||
         !::GetSecurityDescriptorControl(descriptor.data(), &control, &revision)) {
         throw IoError("core::replace_file",
                       dest.string() + ": cannot preserve its owner and access rules",
@@ -277,7 +238,19 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     const SECURITY_INFORMATION inheritance = (control & SE_DACL_PROTECTED) != 0
                                                  ? PROTECTED_DACL_SECURITY_INFORMATION
                                                  : UNPROTECTED_DACL_SECURITY_INFORMATION;
-    if (!::SetFileSecurityW(staged.c_str(), dacl | inheritance, descriptor.data())) {
+    SECURITY_INFORMATION security = dacl | inheritance;
+    if (::EqualSid(owner, staged_owner) == 0) {
+        alignas(TOKEN_USER) UserSid user{};
+        if (!read_user_sid(user) ||
+            (::EqualSid(owner, reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid) == 0 &&
+             !detail::enabled_administrator_owner(owner))) {
+            throw IoError("core::replace_file",
+                          dest.string() + ": cannot preserve its owner and access rules",
+                          "edit it by hand, or run as its owner");
+        }
+        security |= OWNER_SECURITY_INFORMATION;
+    }
+    if (!::SetFileSecurityW(staged.c_str(), security, descriptor.data())) {
         throw IoError("core::replace_file", dest.string() + ": cannot preserve its access rules",
                       "edit it by hand, or run as its owner");
     }
@@ -325,8 +298,11 @@ bool owner_controls_recovery(void* handle, bool directory) {
         return false;
     }
     const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
-    const bool safe =
-        owner != nullptr && ::EqualSid(owner, sid) != 0 && grants_only_owner_writes(dacl, owner);
+    // Windows may assign ordinary new files to an elevated token's Administrators group.
+    const bool safe = owner != nullptr &&
+                      (::EqualSid(owner, sid) != 0 ||
+                       (!directory && detail::enabled_administrator_owner(owner))) &&
+                      detail::grants_only_owner_writes(dacl, sid);
     ::LocalFree(descriptor);
     return safe;
 }

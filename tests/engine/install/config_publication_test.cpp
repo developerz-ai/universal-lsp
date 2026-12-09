@@ -1,6 +1,9 @@
 // Config publication with a real filesystem and a save in the capture gap.
 #include "../core/temp_dir.hpp"
 #include "install/config_publication.hpp"
+#ifdef _WIN32
+#include "engine/core/handles.hpp"
+#endif
 
 #include <gtest/gtest.h>
 
@@ -11,6 +14,7 @@
 #ifdef _WIN32
 #include <windows.h>
 // The security headers require the Windows base types.
+#include <aclapi.h>
 #include <sddl.h>
 #endif
 
@@ -75,6 +79,56 @@ TEST(ConfigPublicationTest, ConfigPublicationKeepsTheOriginalMode) {
     EXPECT_EQ(slurp(file), "installed");
 }
 #else
+TEST(ConfigPublicationTest, KeepsAdministratorsOwnershipOnWindows) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "before");
+    PSECURITY_DESCRIPTOR raw = nullptr;
+    ASSERT_NE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                  L"O:BAD:P(A;;FA;;;BA)(A;;FA;;;SY)", SDDL_REVISION_1, &raw, nullptr),
+              FALSE);
+    const ulsp::core::Handle<void, ::LocalFree> security(raw);
+    PSID administrators = nullptr;
+    BOOL defaulted = FALSE;
+    BOOL enabled = FALSE;
+    ASSERT_NE(::GetSecurityDescriptorOwner(security.get(), &administrators, &defaulted), FALSE);
+    ASSERT_NE(::CheckTokenMembership(nullptr, administrators, &enabled), FALSE);
+    if (!enabled) {
+        GTEST_SKIP() << "The token does not have the Administrators group enabled";
+    }
+    constexpr auto flags = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    ASSERT_NE(::SetFileSecurityW(file.c_str(), flags | PROTECTED_DACL_SECURITY_INFORMATION,
+                                 security.get()),
+              FALSE);
+    const auto acl = [&](std::wstring& sddl) {
+        PSID owner = nullptr;
+        PSECURITY_DESCRIPTOR actual = nullptr;
+        auto name = file.wstring();
+        ASSERT_EQ(::GetNamedSecurityInfoW(name.data(), SE_FILE_OBJECT, flags, &owner, nullptr,
+                                          nullptr, nullptr, &actual),
+                  ERROR_SUCCESS);
+        const ulsp::core::Handle<void, ::LocalFree> held(actual);
+        ASSERT_NE(::EqualSid(owner, administrators), FALSE);
+        LPWSTR text = nullptr;
+        ASSERT_NE(::ConvertSecurityDescriptorToStringSecurityDescriptorW(
+                      held.get(), SDDL_REVISION_1, flags, &text, nullptr),
+                  FALSE);
+        const ulsp::core::Handle<wchar_t, ::LocalFree> spelling(text);
+        sddl = spelling.get();
+    };
+    std::wstring before;
+    ASSERT_NO_FATAL_FAILURE(acl(before));
+
+    ulsp::install::ConfigPublication save(file, "installed");
+    const auto captured = save.capture("before");
+    ASSERT_TRUE(captured) << captured.error().what();
+    const auto done = save.finish();
+    ASSERT_TRUE(done) << done.error().what();
+    std::wstring after;
+    ASSERT_NO_FATAL_FAILURE(acl(after));
+    EXPECT_EQ(after, before);
+    EXPECT_EQ(slurp(file), "installed");
+}
+
 TEST(ConfigPublicationTest, RefusesACaptureThatItCouldNotRecover) {
     ulsp::test::TempDir temp;
     const auto file = temp.write("settings.json", "before");

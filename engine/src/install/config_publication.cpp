@@ -241,6 +241,7 @@ void ConfigPublication::retain_capture() {
         }
     } catch (const core::IoError&) {
         // Keep the original capture on its filesystem when relocation fails.
+        staging_.keep_contents(true);
     }
 }
 

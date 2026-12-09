@@ -102,7 +102,9 @@ has a guard in `scripts/`.
   (`scripts/lib/tidy-cache.ts`). Locally that is every `bin/dev tidy` after the
   first; in CI each shard restores `main`'s cache, and only a clean full run on
   `main` saves it (the aggregate job merges the shards' entries). A failure is
-  never cached. Suspect a stale hit: `rm -rf build/dev/tidy-cache`.
+  never cached, nor a run with extra clang-tidy arguments, and a new header
+  sharing a name with one a file opened re-lints that file. Suspect a stale
+  hit: `rm -rf build/dev/tidy-cache`.
 
 ## Presets
 

@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import {
   cacheConfig,
   compileFlags,
+  entriesInTree,
   fileHasher,
   splitIncludeTrace,
+  TIDY_CACHE_DIR,
   TidyCache,
   TidyCacheError,
 } from './tidy-cache.ts';
@@ -32,14 +34,26 @@ const CLEAN = {
 async function tree(files: Record<string, string>) {
   for (const [path, text] of Object.entries(files)) await Bun.write(join(root, path), text);
 }
+/** The repo-relative files the driver lists; a shadowing header shows up here. */
+let listing: string[];
+beforeEach(() => {
+  listing = ['src/a.cpp', 'src/b.cpp', 'inc/a.hpp'];
+});
 /** A cache over the temp tree, as one run of the driver builds it: one hasher per run. */
-const cache = (config = 'config', database: unknown = DATABASE()) =>
+const cache = (
+  config = 'config',
+  database: unknown = DATABASE(),
+  // The run began after every file the test wrote: nothing changed under it.
+  since = Date.now() + 60_000,
+) =>
   new TidyCache({
     dir: join(root, 'cache'),
     root,
     config,
     flags: compileFlags(database, 'compile_commands.json'),
     hash: fileHasher(),
+    tree: listing,
+    since,
   });
 
 describe('splitIncludeTrace', () => {
@@ -86,6 +100,18 @@ describe('compileFlags', () => {
     expect(compileFlags(edited, 'db')(`${root}/src/b.cpp`)).toBe(flags(`${root}/src/b.cpp`));
   });
 
+  it('keys a translation unit on every command it has, so changing any one misses', () => {
+    const twice = () => [
+      ...DATABASE(),
+      { directory: `${root}/build`, file: `${root}/src/a.cpp`, command: 'c++ -DTWO -c src/a.cpp' },
+    ];
+    const flags = compileFlags(twice(), 'db')(`${root}/src/a.cpp`);
+    const edited = twice();
+    (edited[0] as { command: string }).command = 'c++ -Iinc -DX -c src/a.cpp';
+    expect(compileFlags(edited, 'db')(`${root}/src/a.cpp`)).not.toBe(flags);
+    expect(compileFlags(DATABASE(), 'db')(`${root}/src/a.cpp`)).not.toBe(flags);
+  });
+
   it('keys a file outside the database (a header) on the whole database', () => {
     const flags = compileFlags(DATABASE(), 'db');
     expect(flags(`${root}/inc/a.hpp`)).toBe(flags(`${root}/inc/b.hpp`));
@@ -106,17 +132,23 @@ describe('compileFlags', () => {
 });
 
 describe('cacheConfig', () => {
-  it('changes with the binary, any config file, and the extra arguments', () => {
-    const base = cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' }, []);
-    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' }, [])).toBe(base);
-    expect(cacheConfig('LLVM 18.1.8', { '.clang-tidy': 'Checks: a' }, [])).not.toBe(base);
-    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: b' }, [])).not.toBe(base);
+  it('changes with the binary and any config file', () => {
+    const base = cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' });
+    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' })).toBe(base);
+    expect(cacheConfig('LLVM 18.1.8', { '.clang-tidy': 'Checks: a' })).not.toBe(base);
+    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: b' })).not.toBe(base);
     expect(
-      cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a', 'x/.clang-tidy': '' }, []),
+      cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a', 'x/.clang-tidy': '' }),
     ).not.toBe(base);
-    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' }, ['-checks=-*'])).not.toBe(
-      base,
-    );
+  });
+});
+
+describe('entriesInTree', () => {
+  it('finds cache entries a commit put in the tree: they would be a verdict nobody ran', () => {
+    expect(entriesInTree(['src/a.cpp', 'build/devx/y.json'])).toEqual([]);
+    expect(entriesInTree(['src/a.cpp', `${TIDY_CACHE_DIR}/0123.json`])).toEqual([
+      `${TIDY_CACHE_DIR}/0123.json`,
+    ]);
   });
 });
 
@@ -169,6 +201,28 @@ describe('TidyCache', () => {
     const [name] = await readdir(join(root, 'cache'));
     await Bun.write(join(root, 'cache', name as string), '{"truncated');
     await expect(cache().lookup('src/a.cpp')).rejects.toThrow(/is not JSON.*Fix: delete/s);
+  });
+
+  it('misses when a new header can shadow one it opened: same name, anywhere in the tree', async () => {
+    // `#include "a.hpp"` resolved to inc/a.hpp through -Iinc; a.hpp beside the
+    // source would now win the search, and no digest of what was read changed.
+    await tree(FILES);
+    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
+    listing = [...listing, 'src/a.hpp'];
+    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
+    // An unrelated new header leaves it alone.
+    listing = ['src/a.cpp', 'src/b.cpp', 'inc/a.hpp', 'inc/other.hpp'];
+    expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
+  });
+
+  it('stores nothing when an input changed after the run began', async () => {
+    // The verdict is for whatever clang-tidy read; a later edit would be
+    // recorded under a digest of text it never saw.
+    await tree(FILES);
+    const began = Date.now() - 60_000;
+    await cache('config', DATABASE(), began).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
   it('keepOnly leaves exactly the entries of the given files', async () => {

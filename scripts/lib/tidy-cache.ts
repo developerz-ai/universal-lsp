@@ -6,27 +6,33 @@
  * An entry is a HIT only when every input clang-tidy read is byte-identical:
  *
  *   config   the clang-tidy binary (`--version`), every `.clang-tidy` and
- *            `.clang-format` in the tree, the extra arguments, CACHE_FORMAT
- *   flags    a translation unit: its own compile_commands.json entry. A header
+ *            `.clang-format` in the tree, CACHE_FORMAT. A run with extra
+ *            arguments (a `--config-file`, a plugin…) does not use the cache.
+ *   flags    a translation unit: every compile_commands.json entry it has. A header
  *            is not in the database — clang-tidy borrows the flags of a file it
  *            picks from the WHOLE database — so a header keys on all of it.
  *   deps     the file itself and every header the frontend opened, system and
  *            third-party ones included, by sha256 of their contents. The list
  *            is clang's own `-H` include trace, recorded on the miss that
  *            linted the file: no include scan, nothing guessed.
+ *   shadows  every path in the tree that shares a basename with one of those
+ *            headers. A header that starts to exist where an include search
+ *            would now find it first must share the name it shadows, so a new
+ *            `src/a.hpp` misses every entry that opened some `a.hpp`.
  *
  * Only a clean run (exit 0) is stored, with its output, which a hit replays: a
  * warning that is not an error still shows on every run. A failure is never
- * cached, so a red file is linted every time until it is fixed.
+ * cached, so a red file is linted every time until it is fixed. Nor is a run
+ * any of whose inputs changed after the driver started: its verdict is for
+ * text the digests would not describe.
  *
- * What the key cannot see: a header that starts to exist where it did not, and
- * would now win an include search or flip a `__has_include`. The project's own
- * includes are namespaced (`engine/…`, `analysis/…`) and no linted source uses
- * `__has_include`; a new header elsewhere changes the compile database first.
+ * What the key cannot see: a `__has_include` of a file that does not exist
+ * (no linted source uses one), and a new header outside the tree shadowing a
+ * system one (a new runner image changes the binary's headers first).
  */
 import { existsSync } from 'node:fs';
-import { mkdir, readdir, rename, rm } from 'node:fs/promises';
-import { isAbsolute, resolve } from 'node:path';
+import { mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
+import { basename, isAbsolute, resolve } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 
@@ -34,7 +40,15 @@ import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 export const TIDY_CACHE_DIR = `${TIDY_BUILD_DIR}/tidy-cache`;
 
 /** Bump when the entry shape or the meaning of a key changes: every entry misses. */
-const CACHE_FORMAT = 'tidy-cache/1';
+const CACHE_FORMAT = 'tidy-cache/2';
+
+/**
+ * Cache entries in the working tree's file listing: a commit put them there,
+ * and an entry is a verdict nobody ran. The restored cache is ignored by git
+ * (`/build/`), so it never shows up here.
+ */
+export const entriesInTree = (tree: string[]) =>
+  tree.filter((path) => path.startsWith(`${TIDY_CACHE_DIR}/`));
 
 /**
  * Appended to every linted file's clang-tidy arguments: the driver's `-H`
@@ -105,26 +119,26 @@ export function compileFlags(database: unknown, source: string): (absPath: strin
   if (!Array.isArray(database) || database.length === 0) {
     throw new TidyCacheError(`${source}: expected a non-empty array of compile commands`);
   }
-  const own = new Map<string, string>();
+  // A file built twice (two targets) has two entries, and clang-tidy runs with
+  // one of them: every one is an input, in database order.
+  const commands = new Map<string, unknown[]>();
   for (const entry of database as CompileCommand[]) {
     if (typeof entry?.directory !== 'string' || typeof entry.file !== 'string') {
       throw new TidyCacheError(`${source}: an entry has no 'directory' or 'file'`);
     }
     const file = isAbsolute(entry.file) ? entry.file : resolve(entry.directory, entry.file);
-    own.set(file, sha256(JSON.stringify([entry.directory, entry.command ?? entry.arguments])));
+    const command = [entry.directory, entry.command ?? entry.arguments];
+    commands.set(file, [...(commands.get(file) ?? []), command]);
   }
+  const own = new Map([...commands].map(([file, list]) => [file, sha256(JSON.stringify(list))]));
   const whole = sha256(JSON.stringify([...own].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
   return (absPath) => own.get(absPath) ?? whole;
 }
 
 /** The `config` key: everything every clang-tidy process reads, whatever it lints. */
-export function cacheConfig(
-  tidyVersion: string,
-  configFiles: Record<string, string>,
-  extra: string[],
-) {
+export function cacheConfig(tidyVersion: string, configFiles: Record<string, string>) {
   const files = Object.entries(configFiles).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return sha256(JSON.stringify([CACHE_FORMAT, tidyVersion, files, extra]));
+  return sha256(JSON.stringify([CACHE_FORMAT, tidyVersion, files]));
 }
 
 /** A clean result, replayed on a hit. */
@@ -139,6 +153,8 @@ interface Entry extends TidyOutput {
   flags: string;
   /** Absolute path -> sha256, the file itself included. */
   deps: Record<string, string>;
+  /** Digest of every tree path sharing a basename with a dep. */
+  shadows: string;
 }
 
 export interface TidyCacheOptions {
@@ -149,10 +165,30 @@ export interface TidyCacheOptions {
   config: string;
   flags: (absPath: string) => string;
   hash: HashFile;
+  /** The working tree's files, repo-relative: where a shadowing header would appear. */
+  tree: string[];
+  /** When the run began (ms since the epoch): an input modified since is not stored. */
+  since: number;
 }
 
 export class TidyCache {
+  private byName: Map<string, string[]> | undefined;
+
   constructor(private readonly options: TidyCacheOptions) {}
+
+  /** The `shadows` key of a set of deps: every tree path named like one of them. */
+  private shadows(deps: string[]): string {
+    if (this.byName === undefined) {
+      this.byName = new Map();
+      for (const path of this.options.tree) {
+        const name = basename(path);
+        this.byName.set(name, [...(this.byName.get(name) ?? []), path]);
+      }
+    }
+    const names = new Set(deps.map((dep) => basename(dep)));
+    const paths = [...names].flatMap((name) => this.byName?.get(name) ?? []).sort();
+    return sha256(JSON.stringify(paths));
+  }
 
   private entryPath(file: string) {
     return `${this.options.dir}/${sha256(file).slice(0, 32)}.json`;
@@ -174,6 +210,7 @@ export class TidyCache {
       throw new TidyCacheError(`${path} does not hold an entry for ${file}`);
     }
     if (entry.config !== config || entry.flags !== flags(resolve(root, file))) return undefined;
+    if (entry.shadows !== this.shadows(Object.keys(entry.deps))) return undefined;
     for (const [dep, digest] of Object.entries(entry.deps)) {
       if ((await hash(dep)) !== digest) return undefined;
     }
@@ -186,16 +223,31 @@ export class TidyCache {
    * killed run leaves no half entry.
    */
   async store(file: string, headers: string[], output: TidyOutput): Promise<void> {
-    const { dir, root, config, flags, hash } = this.options;
+    const { dir, root, config, flags, hash, since } = this.options;
     const self = resolve(root, file);
     const deps: Record<string, string> = {};
     for (const dep of [self, ...headers.map((h) => resolve(root, h))]) {
+      // Missing or modified since the run began: the tree changed under clang-tidy.
+      const modified = await stat(dep).then(
+        (s) => s.mtimeMs,
+        (error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return undefined;
+          throw error;
+        },
+      );
+      if (modified === undefined || modified >= since) return;
       const digest = await hash(dep);
-      // clang just read it: a missing header means the tree changed under the run.
       if (digest === undefined) return;
       deps[dep] = digest;
     }
-    const entry: Entry = { file, config, flags: flags(self), deps, ...output };
+    const entry: Entry = {
+      file,
+      config,
+      flags: flags(self),
+      deps,
+      shadows: this.shadows(Object.keys(deps)),
+      ...output,
+    };
     await mkdir(dir, { recursive: true });
     const path = this.entryPath(file);
     const temp = `${path}.${process.pid}.tmp`;

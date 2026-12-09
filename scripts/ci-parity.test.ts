@@ -357,6 +357,8 @@ describe('CI parity', () => {
     const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'));
     expect(upload?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
     expect(upload?.with?.path).toBe(dir);
+    // One artifact per shard: a shared name would make the shards overwrite each other.
+    expect(upload?.with?.name).toBe('tidy-cache-$' + '{{ strategy.job-index }}');
     expect(steps.indexOf(upload as Step)).toBeGreaterThan(tidy);
 
     const aggregate = ciJobs.ci?.steps ?? [];

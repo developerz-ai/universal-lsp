@@ -41,6 +41,7 @@ import { PINNED_CLANG_TIDY } from './lib/prereqs.ts';
 import {
   cacheConfig,
   compileFlags,
+  entriesInTree,
   fileHasher,
   INCLUDE_TRACE_ARGS,
   splitIncludeTrace,
@@ -69,6 +70,8 @@ try {
   process.exit(2);
 }
 const { mode, jobs, shard, plan, extra } = args;
+// Before anything is read: an input modified after this is not cached (tidy-cache.ts).
+const began = Date.now();
 
 const database = `${TIDY_BUILD_DIR}/compile_commands.json`;
 if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
@@ -82,6 +85,15 @@ if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
 const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
 const all = lintSources(tree);
+
+const planted = entriesInTree(tree);
+if (planted.length > 0) {
+  fail(
+    `${planted.join(', ')}: clang-tidy cache entries are in the tree, so a commit could ` +
+      `supply a clean verdict no clang-tidy run produced.\nFix: git rm --cached ${planted.join(' ')}`,
+  );
+  process.exit(1);
+}
 
 if (all.length === 0) {
   // Not a pass: every subsystem has sources, so zero means the listing is wrong.
@@ -123,26 +135,35 @@ if (files.length === 0) {
 }
 
 // Clean results of files whose every input is unchanged (scripts/lib/tidy-cache.ts).
-const version = await run([PINNED_CLANG_TIDY, '--version']);
-if (version.code !== 0) {
-  fail(`${PINNED_CLANG_TIDY} --version exited ${version.code}: ${version.stderr.trim()}`);
-  process.exit(1);
+// Extra arguments can name files the key cannot see (a --config-file, a plugin):
+// such a run neither reads nor writes the cache.
+let cache: TidyCache | undefined;
+if (extra.length === 0) {
+  const version = await run([PINNED_CLANG_TIDY, '--version']);
+  if (version.code !== 0) {
+    fail(`${PINNED_CLANG_TIDY} --version exited ${version.code}: ${version.stderr.trim()}`);
+    process.exit(1);
+  }
+  const configFiles: Record<string, string> = {};
+  for (const path of tree.filter((p) => /(?:^|\/)\.clang-(?:tidy|format)$/.test(p))) {
+    configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
+  }
+  cache = new TidyCache({
+    dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
+    root: REPO_ROOT,
+    config: cacheConfig(version.stdout, configFiles),
+    flags: compileFlags(await Bun.file(`${REPO_ROOT}/${database}`).json(), database),
+    hash: fileHasher(),
+    tree,
+    since: began,
+  });
+} else {
+  step(`extra clang-tidy arguments: every file is linted, nothing is cached`);
 }
-const configFiles: Record<string, string> = {};
-for (const path of tree.filter((p) => /(?:^|\/)\.clang-(?:tidy|format)$/.test(p))) {
-  configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
-}
-const cache = new TidyCache({
-  dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
-  root: REPO_ROOT,
-  config: cacheConfig(version.stdout, configFiles, extra),
-  flags: compileFlags(await Bun.file(`${REPO_ROOT}/${database}`).json(), database),
-  hash: fileHasher(),
-});
 
 const started = Date.now();
 const results = await runPool(files, jobs, async (file) => {
-  const cached = await cache.lookup(file);
+  const cached = await cache?.lookup(file);
   if (cached !== undefined) {
     // No seconds on this line: scripts/tidy-costs.ts reads costs from those.
     ok(`${file} ${dim('(cached)')}`);
@@ -159,7 +180,7 @@ const results = await runPool(files, jobs, async (file) => {
   if (result.code === 0) {
     ok(`${file} ${secs}`);
     if (result.stdout.trim()) console.log(result.stdout.trimEnd());
-    await cache.store(file, headers, { stdout: result.stdout, stderr });
+    await cache?.store(file, headers, { stdout: result.stdout, stderr });
   } else {
     fail(`${file} ${secs}`);
     console.error(result.stdout.trimEnd());
@@ -168,7 +189,7 @@ const results = await runPool(files, jobs, async (file) => {
   return { file, code: result.code, cached: false };
 });
 // A shard hands on only its own entries: CI merges every shard's into one cache.
-if (shard !== undefined) await cache.keepOnly(files);
+if (shard !== undefined) await cache?.keepOnly(files);
 
 const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);

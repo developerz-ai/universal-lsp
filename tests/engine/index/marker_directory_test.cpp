@@ -1,0 +1,180 @@
+#include "../core/temp_dir.hpp"
+#include "cache/marker_files.hpp"
+#include "engine/cache/marker.hpp"
+
+#include <gtest/gtest.h>
+
+#if defined(__linux__)
+#include <sys/stat.h>
+#include <sys/xattr.h>
+#include <unistd.h>
+
+#include <algorithm>
+#include <cerrno>
+#include <iterator>
+
+namespace ulsp::test {
+namespace {
+
+namespace fs = std::filesystem;
+
+TEST(EngineMarker, FirstPublicationPreparesTheDirectoryBeforeExposingIt) {
+    for (const auto mask : {0177U, 0102U, 0277U}) {
+        SCOPED_TRACE(mask);
+        const TempDir checkout;
+        fs::permissions(checkout.path(), fs::perms::owner_all);
+        const auto directory = checkout.path() / ".ulsp";
+        const auto previous = ::umask(mask);
+        bool prepared = false;
+        const cache::detail::MarkerHooks interrupted{
+            .next_temp_name = {},
+            .staged = {},
+            .preparing_directory =
+                [&] {
+                    EXPECT_FALSE(fs::exists(directory));
+                    prepared = true;
+                    throw core::IoError("marker test", "interrupted preparation",
+                                        "retry the write");
+                },
+        };
+        EXPECT_THROW(cache::detail::write_marker_files(checkout.path(), "{}\n", interrupted),
+                     core::IoError);
+        EXPECT_TRUE(prepared);
+        EXPECT_TRUE(fs::is_empty(checkout.path()));
+
+        EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+        const auto kept = ::umask(previous);
+        EXPECT_EQ(kept, mask);
+        EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+        EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all,
+                  static_cast<fs::perms>((0777U & ~mask) | 0700U));
+    }
+}
+
+TEST(EngineMarker, FirstPublicationRestartsAfterTheWriterExits) {
+    const TempDir checkout;
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+    const cache::detail::MarkerHooks interrupted{
+        .next_temp_name = {},
+        .staged = {},
+        .preparing_directory = [] { ::_exit(23); },
+    };
+    EXPECT_EXIT(
+        {
+            ::umask(0277);
+            cache::detail::write_marker_files(checkout.path(), "{}\n", interrupted);
+            ::_exit(24);
+        },
+        ::testing::ExitedWithCode(23), "");
+    EXPECT_FALSE(fs::exists(checkout.path() / ".ulsp"));
+    ASSERT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+}
+
+TEST(EngineMarker, KeepsAnExistingReadOnlyMarkerDirectory) {
+    if (::geteuid() == 0) {
+        GTEST_SKIP() << "root can publish into a read-only directory";
+    }
+    const TempDir checkout;
+    const auto directory = checkout.path() / ".ulsp";
+    const cache::Marker old{cache::marker_format, "1.2.3", "/cache", 1, true};
+    cache::write_marker(checkout.path(), old);
+    fs::permissions(directory, fs::perms::owner_read);
+
+    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
+    EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all, fs::perms::owner_read);
+    fs::permissions(directory, fs::perms::owner_all);
+    EXPECT_EQ(cache::read_marker(checkout.path()).marker, old);
+}
+
+TEST(EngineMarker, FirstPublicationPreservesAConcurrentlyCreatedDirectory) {
+    const TempDir checkout;
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+    const auto directory = checkout.path() / ".ulsp";
+    bool appeared = false;
+    const cache::detail::MarkerHooks hooks{
+        .next_temp_name = {},
+        .staged = {},
+        .preparing_directory =
+            [&] {
+                appeared = fs::create_directory(directory);
+                fs::permissions(directory, fs::perms::owner_write | fs::perms::owner_exec);
+            },
+    };
+    ASSERT_NO_THROW(cache::detail::write_marker_files(checkout.path(), "{}\n", hooks));
+    EXPECT_TRUE(appeared);
+    EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all,
+              fs::perms::owner_write | fs::perms::owner_exec);
+    fs::permissions(directory, fs::perms::owner_all);
+    EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout.path())));
+}
+
+TEST(EngineMarker, FirstPublicationInheritsSharedCheckoutModeAndGroup) {
+    const TempDir checkout;
+    fs::permissions(checkout.path(), fs::perms::all | fs::perms::set_gid);
+    const auto directory = checkout.path() / ".ulsp";
+    const auto preparation = checkout.path() / (".ulsp-prepare." + std::to_string(::geteuid()));
+
+    const auto previous = ::umask(0102);
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    ::umask(previous);
+
+    struct stat root_info {};
+
+    struct stat marker_info {};
+
+    ASSERT_EQ(::stat(checkout.path().c_str(), &root_info), 0);
+    ASSERT_EQ(::stat(directory.c_str(), &marker_info), 0);
+    EXPECT_EQ(marker_info.st_gid, root_info.st_gid);
+    EXPECT_EQ(marker_info.st_mode & 07777, 02775U);
+    EXPECT_EQ(fs::status(preparation).permissions() & fs::perms::all, fs::perms::owner_all);
+    EXPECT_TRUE(fs::is_empty(preparation));
+
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    EXPECT_TRUE(fs::is_empty(preparation));
+    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+}
+
+TEST(EngineMarker, RecreatedMarkerInheritsTheCurrentSharedCheckoutPolicy) {
+    const TempDir checkout;
+    fs::permissions(checkout.path(), fs::perms::all);
+    ASSERT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    const auto directory = checkout.path() / ".ulsp";
+    fs::remove_all(directory);
+    fs::permissions(checkout.path(), fs::perms::all | fs::perms::set_gid);
+
+    // Linux POSIX ACL xattr version 2. The default grants rwx to owner,
+    // r-x to group, and no permissions to other.
+    constexpr unsigned char acl[]{
+        2, 0, 0,   0,   1,   0,   7,  0, 255, 255, 255, 255, 4,   0,
+        5, 0, 255, 255, 255, 255, 32, 0, 0,   0,   255, 255, 255, 255,
+    };
+    const int changed =
+        ::setxattr(checkout.path().c_str(), "system.posix_acl_default", acl, sizeof(acl), 0);
+    if (changed != 0 && errno == ENOTSUP) {
+        GTEST_SKIP() << "the checkout filesystem does not support POSIX ACLs";
+    }
+    ASSERT_EQ(changed, 0);
+    const auto native = checkout.path() / "native";
+    ASSERT_EQ(::mkdir(native.c_str(), 0777), 0);
+
+    ASSERT_NO_THROW(cache::write_marker(checkout.path(), {}));
+
+    struct stat expected {};
+
+    struct stat actual {};
+
+    ASSERT_EQ(::stat(native.c_str(), &expected), 0);
+    ASSERT_EQ(::stat(directory.c_str(), &actual), 0);
+    EXPECT_EQ(actual.st_mode, expected.st_mode);
+    EXPECT_EQ(actual.st_gid, expected.st_gid);
+    unsigned char inherited[sizeof(acl)]{};
+    EXPECT_EQ(
+        ::getxattr(directory.c_str(), "system.posix_acl_default", inherited, sizeof(inherited)),
+        sizeof(acl));
+    EXPECT_TRUE(std::equal(std::begin(inherited), std::end(inherited), std::begin(acl)));
+}
+
+} // namespace
+} // namespace ulsp::test
+#endif

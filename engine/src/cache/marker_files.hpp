@@ -13,6 +13,7 @@ struct MarkerHooks {
     std::function<std::string()> next_temp_name;
     std::function<void(const std::filesystem::path&)> staged;
     std::function<int(int, const char*, int, const char*)> rename{};
+    std::function<void()> preparing_directory{};
 };
 
 void write_marker_files(const std::filesystem::path& root, std::string_view json,

@@ -327,29 +327,6 @@ TEST(EngineMarker, UsesPrivateFallbackWithAnInheritedOwnerOnlyAcl) {
 #endif
 
 #if defined(__linux__)
-TEST(EngineMarker, FirstPublicationRecoversAnInterruptedDirectoryCreate) {
-    if (::geteuid() == 0) {
-        GTEST_SKIP() << "root can publish into the restrictive fixture without repair";
-    }
-    for (const auto mask : {0177, 0102}) {
-        SCOPED_TRACE(mask);
-        const TempDir checkout;
-        const auto directory = checkout.path() / ".ulsp";
-
-        const auto previous = ::umask(static_cast<mode_t>(mask));
-        const int made = ::mkdir(directory.c_str(), 0777);
-        ::umask(previous);
-        ASSERT_EQ(made, 0);
-        EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all,
-                  static_cast<fs::perms>(0777 & ~mask));
-
-        EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
-        EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
-        EXPECT_EQ(fs::status(directory).permissions() & fs::perms::all,
-                  static_cast<fs::perms>((0777 & ~mask) | 0700));
-    }
-}
-
 TEST(EngineMarker, KeepsMarkerReadableWhenUmaskRemovesOwnerRead) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root can read the restrictive fixture";

@@ -1,5 +1,6 @@
 #include "lookup.hpp"
 
+#include "cpp_namespace_lookup.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
 
@@ -143,6 +144,15 @@ Outcome Lookup::resolve(std::uint32_t ref) {
                             .text = self_.facts().str(refs.receiver_type[ref])};
         return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
                       hint);
+    }
+    const auto& directives = self_.facts().namespace_directives;
+    if (std::ranges::binary_search(directives.signature_types, ref)) {
+        const auto name_space = self_.facts().str(directives.name.front());
+        if (auto found =
+                cpp_namespace_lookup(self_, file_, consult(text), consult(name_space), ref);
+            found.kind != Outcome::Kind::none) {
+            return found;
+        }
     }
     return by_name(text, context, refs.enclosing[ref]);
 }

@@ -207,9 +207,15 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
     out.documents = docs.size();
     std::vector<std::optional<Located>> located;
     located.reserve(docs.size());
+
     // Every symbol SCIP defines in an indexed, fresh document is in scope; its
     // ULSP node is absent when our index has no definition there.
-    std::map<std::string, std::optional<std::uint32_t>, std::less<>> defined;
+    struct Definition {
+        std::optional<std::uint32_t> node;
+        bool verified = false;
+    };
+
+    std::map<std::string, Definition, std::less<>> defined;
     for (const auto& doc : docs) {
         located.push_back(locate(snap, root, doc.path, doc.encoding));
         if (located.back() && doc.text && *doc.text != located.back()->text) {
@@ -219,6 +225,7 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
         }
         const auto& here = located.back();
         out.documents_indexed += here ? 1U : 0U;
+        out.documents_unverified += here && !doc.text ? 1U : 0U;
         for (const auto& o : doc.occurrences) {
             if ((o.roles & role_definition) == 0 || o.symbol.starts_with("local ") || !o.valid) {
                 continue;
@@ -234,8 +241,9 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             const auto row = at(snap, *here, *range, true);
             out.definitions_matched += row ? 1U : 0U;
             auto& target = defined[o.symbol];
-            if (row && !target) {
-                target = snap.row_node(*row);
+            const bool verified = doc.text.has_value();
+            if ((verified && !target.verified) || (verified == target.verified && !target.node)) {
+                target = {row ? std::optional(snap.row_node(*row)) : std::nullopt, verified};
             }
         }
     }
@@ -258,24 +266,29 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             if (!range) {
                 continue;
             }
+            const auto& [node, verified] = target->second;
             const auto row = at(snap, *here, *range, false);
             const std::uint32_t source = row ? snap.row_node(*row) : snap.file_node(here->file);
-            if (source == kNoIndex || (target->second && source == *target->second)) {
+            if (source == kNoIndex || (node && source == *node)) {
                 continue; // recursion: the definition referring to itself
             }
             ++out.references;
-            const std::string example = doc.path + ":" + std::to_string(std::int64_t{o.line} + 1) +
-                                        " " + where(snap, source) + " -> " +
-                                        (target->second ? where(snap, *target->second)
-                                                        : o.symbol + " (no ulsp definition)");
-            if (!target->second) {
+            if (!doc.text || !verified) {
+                ++out.unverified;
+                continue;
+            }
+            const std::string example =
+                doc.path + ":" + std::to_string(std::int64_t{o.line} + 1) + " " +
+                where(snap, source) + " -> " +
+                (node ? where(snap, *node) : o.symbol + " (no ulsp definition)");
+            if (!node) {
                 ++out.missing;
                 if (out.missing_examples.size() < max_examples) {
                     out.missing_examples.push_back(example);
                 }
                 continue;
             }
-            auto [entry, inserted] = sites.try_emplace(*target->second);
+            auto [entry, inserted] = sites.try_emplace(*node);
             if (inserted) {
                 entry->second = reference_sites(snap, entry->first);
             }

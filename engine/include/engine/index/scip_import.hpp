@@ -22,17 +22,19 @@ struct ScipComparison {
     /// (positions in a drifted file would be compared against the wrong lines).
     std::size_t documents_indexed = 0;
     /// Documents whose embedded source (Document.text) differs from the file
-    /// ulsp indexed: skipped, the SCIP index is of another revision. Without
-    /// embedded text the revision cannot be checked: re-run the SCIP indexer
-    /// on the same checkout.
+    /// ulsp indexed: skipped, the SCIP index is of another revision.
     std::size_t documents_stale = 0;
+    /// Indexed documents without embedded source for revision verification.
+    std::size_t documents_unverified = 0;
     std::size_t definitions = 0;
-    /// Definitions whose position (line and column) falls inside one of ours.
+    /// Definitions whose name range matches ours, including unverified documents.
     std::size_t definitions_matched = 0;
     /// Reference occurrences — each one, two calls are two — of a symbol SCIP
     /// defines in an indexed document, from another definition (or a file's
     /// top level). A target our index has no definition for counts as missing.
     std::size_t references = 0;
+    /// Reference or definition document has no source revision evidence.
+    std::size_t unverified = 0;
     /// Our graph has a certain edge from the enclosing source to the target.
     std::size_t confirmed = 0;
     /// Only an uncertain edge (candidate, heuristic): SCIP settles it.

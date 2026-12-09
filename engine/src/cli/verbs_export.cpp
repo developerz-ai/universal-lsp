@@ -148,9 +148,11 @@ Answer verb_import(Session& s) {
     set("documents", c.documents);
     set("documents_indexed", c.documents_indexed);
     set("documents_stale", c.documents_stale);
+    set("documents_unverified", c.documents_unverified);
     set("definitions", c.definitions);
     set("definitions_matched", c.definitions_matched);
     set("references", c.references);
+    set("unverified", c.unverified);
     set("confirmed", c.confirmed);
     set("settled", c.settled);
     set("missing", c.missing);
@@ -161,12 +163,17 @@ Answer verb_import(Session& s) {
              ? std::string()
              : " (" + std::to_string(c.documents_stale) +
                    " skipped: SCIP indexed other source; re-run its indexer on this checkout)") +
+        (c.documents_unverified == 0
+             ? std::string()
+             : " (" + std::to_string(c.documents_unverified) + " without embedded source)") +
         "\ndefinitions: " + std::to_string(c.definitions_matched) + " of " +
         std::to_string(c.definitions) + " at one of ours\n" +
         "references: " + std::to_string(c.references) + "\n" +
         "  proven by our graph: " + std::to_string(c.confirmed) + "\n" +
         "  only guessed (candidate/heuristic; SCIP settles them): " + std::to_string(c.settled) +
-        "\n" + "  missing from our graph: " + std::to_string(c.missing) + "\n";
+        "\n" + "  missing from our graph: " + std::to_string(c.missing) + "\n" +
+        "  unverified (reference or definition document lacks embedded source): " +
+        std::to_string(c.unverified) + "\n";
     for (const auto& e : c.settled_examples) {
         text += "settled: " + e + "\n";
     }
@@ -175,12 +182,14 @@ Answer verb_import(Session& s) {
     }
     Answer a;
     // No comparable reference: no percentage (0 of 0 is not "100% proven").
-    const std::string percent = c.references == 0
+    const auto comparable = c.references - c.unverified;
+    const std::string percent = comparable == 0
                                     ? "no comparable references"
-                                    : std::to_string(c.confirmed * 100 / c.references) + "%";
-    a.summary = "SCIP: " + std::to_string(c.confirmed) + " of " + std::to_string(c.references) +
+                                    : std::to_string(c.confirmed * 100 / comparable) + "%";
+    a.summary = "SCIP: " + std::to_string(c.confirmed) + " of " + std::to_string(comparable) +
                 " references proven (" + percent + "), " + std::to_string(c.settled) +
-                " guessed, " + std::to_string(c.missing) + " missing";
+                " guessed, " + std::to_string(c.missing) + " missing, " +
+                std::to_string(c.unverified) + " unverified";
     a.text = text + a.summary + "\n";
     return a;
 }

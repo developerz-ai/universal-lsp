@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm, symlink, unlink, utimes } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, symlink, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -8,7 +8,6 @@ import {
   compileDirectory,
   compileFlags,
   entriesInTree,
-  fileChangedAt,
   fileHasher,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
@@ -192,126 +191,6 @@ describe('entriesInTree', () => {
   });
 });
 
-/**
- * A filesystem whose times the test sets. A real one cannot show a link whose
- * target keeps OLD times: utimes() itself makes the target's ctime new. Any
- * path not listed is a directory unchanged since long ago.
- */
-type FakeNode = { at: number; ctime?: number; link?: string; gone?: boolean; swapped?: boolean };
-const fakeFs = (nodes: Record<string, FakeNode>) => {
-  const node = (path: string) => {
-    const n = nodes[path] ?? { at: 1 };
-    if (n.gone) throw Object.assign(new Error(`ENOENT ${path}`), { code: 'ENOENT' });
-    return n;
-  };
-  return {
-    lstat: async (path: string) => {
-      const n = node(path);
-      return {
-        mtimeMs: n.at,
-        ctimeMs: n.ctime ?? n.at,
-        isSymbolicLink: () => n.link !== undefined,
-      };
-    },
-    // `swapped`: the link was replaced by a plain file between lstat and readlink.
-    readlink: async (path: string) => {
-      const n = node(path);
-      if (n.swapped) throw Object.assign(new Error(`EINVAL ${path}`), { code: 'EINVAL' });
-      return n.link as string;
-    },
-  };
-};
-
-describe('fileChangedAt', () => {
-  it('a file: its own mtime and ctime', async () => {
-    expect(await fileChangedAt('/r/inc/a.hpp', fakeFs({ '/r/inc/a.hpp': { at: 5 } }))).toBe(5);
-  });
-
-  it('a replacement that kept its old mtime (cp -p): only its ctime is new', async () => {
-    const fs = fakeFs({ '/r/inc/a.hpp': { at: 5, ctime: 600 } });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(600);
-  });
-
-  it('a link that stops being one mid-resolution: unresolved, never an error', async () => {
-    // A clean lint must not turn into a crash because the tree moved under it.
-    const fs = fakeFs({ '/r/inc/a.hpp': { at: 5, link: 'b.hpp', swapped: true } });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBeUndefined();
-  });
-
-  it('a symlink retargeted to an old file: the link itself changed', async () => {
-    const fs = fakeFs({
-      '/r/inc/a.hpp': { at: 500, link: 'other.hpp' },
-      '/r/inc/other.hpp': { at: 5 },
-    });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(500);
-  });
-
-  it('a parent directory link retargeted: the link above the header changed', async () => {
-    const fs = fakeFs({
-      '/r/inc': { at: 700, link: '/r/real' },
-      '/r/real/a.hpp': { at: 5 },
-    });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(700);
-  });
-
-  it('the middle link of a chain retargeted: every link traversed counts', async () => {
-    // inc -> current -> v2; only `current` was retargeted (to v2, itself old).
-    const fs = fakeFs({
-      '/r/inc': { at: 1, link: 'current' },
-      '/r/current': { at: 900, link: '/r/v2' },
-      '/r/v2/a.hpp': { at: 5 },
-    });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(900);
-  });
-
-  it('`..` after a symlink climbs from where the link led, not lexically', async () => {
-    // a.hpp -> via/../a.hpp, via -> /r/real/sub: the header is /r/real/a.hpp,
-    // not the /r/inc/a.hpp a lexical join would name.
-    const fs = fakeFs({
-      '/r/inc/a.hpp': { at: 1, link: 'via/../real.hpp' },
-      '/r/inc/via': { at: 1, link: '/r/real/sub' },
-      '/r/inc/real.hpp': { at: 2 },
-      '/r/real/real.hpp': { at: 950 },
-    });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(950);
-  });
-
-  it('on POSIX a backslash is part of a name, not a separator', async () => {
-    const fs = fakeFs({
-      '/r/inc/a\\b.hpp': { at: 7 },
-      '/r/inc/a': { at: 1, gone: true },
-    });
-    expect(await fileChangedAt('/r/inc/a\\b.hpp', fs)).toBe(7);
-  });
-
-  it('a directory moved into place: its change time moved', async () => {
-    const fs = fakeFs({ '/r/inc': { at: 800 }, '/r/inc/a.hpp': { at: 5 } });
-    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(800);
-  });
-
-  it('is undefined for a path that is gone, a dangling link or a link loop', async () => {
-    const gone = fakeFs({ '/r/a.hpp': { at: 1, gone: true } });
-    expect(await fileChangedAt('/r/a.hpp', gone)).toBeUndefined();
-    const dangling = fakeFs({
-      '/r/a.hpp': { at: 1, link: 'b.hpp' },
-      '/r/b.hpp': { at: 1, gone: true },
-    });
-    expect(await fileChangedAt('/r/a.hpp', dangling)).toBeUndefined();
-    const loop = fakeFs({
-      '/r/a.hpp': { at: 1, link: 'b.hpp' },
-      '/r/b.hpp': { at: 1, link: 'a.hpp' },
-    });
-    expect(await fileChangedAt('/r/a.hpp', loop)).toBeUndefined();
-  });
-
-  it('reads the real filesystem by default: a replacement that kept its mtime (cp -p)', async () => {
-    const hourAgo = new Date(Date.now() - 3_600_000);
-    await tree({ 'inc/a.hpp': '#error replaced\n' });
-    await utimes(join(root, 'inc/a.hpp'), hourAgo, hourAgo);
-    expect(await fileChangedAt(join(root, 'inc/a.hpp'))).toBeGreaterThan(hourAgo.getTime() + 1000);
-  });
-});
-
 describe('TidyCache', () => {
   const FILES = { 'src/a.cpp': '#include "a.hpp"\n', 'inc/a.hpp': 'int a;\n' };
 
@@ -426,28 +305,6 @@ describe('TidyCache', () => {
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
-  it('stores nothing when a link in the chain to a header was retargeted mid-run', async () => {
-    await tree(FILES);
-    const fs = fakeFs({
-      [join(root, 'inc')]: { at: 1, link: 'current' },
-      [join(root, 'current')]: { at: 150, link: join(root, 'v2') },
-    });
-    const run = new TidyCache({
-      dir: join(root, 'cache'),
-      root,
-      config: 'config',
-      flags: compileFlags(DATABASE(), 'db'),
-      hash: fileHasher(),
-      tree: listing,
-      since: 100,
-      inputs: [],
-      directory: compileDirectory(DATABASE()),
-      changedAt: (path) => fileChangedAt(path, fs),
-    });
-    await run.store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
-    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
-  });
-
   it("exportTo copies the given files' entries out and leaves the cache whole", async () => {
     await tree({ ...FILES, 'src/b.cpp': 'int b;\n' });
     await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
@@ -468,7 +325,9 @@ describe('TidyCache', () => {
     await tree({ 'build/inc/a.hpp': '#error edited\n' });
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
     // A header compiles under a stand-in's flags: no one directory to resolve in.
-    await cache().store('inc/a.hpp', ['inc/other.hpp'], CLEAN);
+    // inc/other.hpp exists at the root: a root fallback would have stored it.
+    await tree({ 'inc/other.hpp': 'int o;\n' });
+    expect(await cache().store('inc/a.hpp', ['inc/other.hpp'], CLEAN)).toBe(false);
     expect(await cache().lookup('inc/a.hpp')).toBeUndefined();
   });
 
@@ -480,10 +339,18 @@ describe('TidyCache', () => {
     const run = timed(changed);
     expect(await run.lookup('src/a.cpp')).toEqual(CLEAN);
     expect(await run.lookup('src/b.cpp')).toEqual(CLEAN);
-    expect(await run.staleHits()).toEqual([]);
+    expect(await run.staleHits(false)).toEqual([]);
     // The header was edited after its digest was memoised by the lookup above.
     changed['inc/a.hpp'] = 150;
-    expect(await run.staleHits()).toEqual(['src/a.cpp']);
+    expect(await run.staleHits(false)).toEqual(['src/a.cpp']);
+  });
+
+  it('staleHits names every replayed file when the tree moved during the run', async () => {
+    await tree(FILES);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
+    const run = timed({ 'src/a.cpp': 50, 'inc/a.hpp': 50 });
+    expect(await run.lookup('src/a.cpp')).toEqual(CLEAN);
+    expect(await run.staleHits(true)).toEqual(['src/a.cpp']);
   });
 
   it('staleHits names every replayed file when a run-wide input moved', async () => {
@@ -491,6 +358,6 @@ describe('TidyCache', () => {
     await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     const run = timed({ 'src/a.cpp': 50, 'inc/a.hpp': 50, '.clang-tidy': 150 }, ['.clang-tidy']);
     expect(await run.lookup('src/a.cpp')).toEqual(CLEAN);
-    expect(await run.staleHits()).toEqual(['src/a.cpp']);
+    expect(await run.staleHits(false)).toEqual(['src/a.cpp']);
   });
 });

@@ -72,6 +72,11 @@ export interface TestCommand {
  * name → the command and directory ctest ran it with, from the same log. The
  * budget re-runs an overrun from these itself: a ctest re-run would rewrite
  * LastTest.log, which another ctest run in the build may be writing too.
+ *
+ * Read only from a test's header, before its `Output:` line: a test that
+ * prints `Command:` itself does not redirect the re-run. ctest writes each
+ * argument between quotes, joined by `" "`, and escapes nothing, so the
+ * arguments are split on that and taken verbatim (a backslash is a backslash).
  */
 export function parseTestCommands(text: string): Map<string, TestCommand> {
   const commands = new Map<string, TestCommand>();
@@ -84,15 +89,18 @@ export function parseTestCommands(text: string): Map<string, TestCommand> {
       argv = undefined;
       continue;
     }
-    const command = /^Command: (.*)$/.exec(line);
-    if (command && current !== undefined) {
-      argv = [...(command[1] as string).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) =>
-        (m[1] as string).replace(/\\(.)/g, '$1'),
-      );
+    if (current === undefined) continue;
+    if (line === 'Output:') {
+      current = undefined;
+      continue;
+    }
+    const command = /^Command: "(.*)"$/.exec(line);
+    if (command) {
+      argv = (command[1] as string).split('" "');
       continue;
     }
     const directory = /^Directory: (.+)$/.exec(line);
-    if (directory && current !== undefined && argv !== undefined) {
+    if (directory && argv !== undefined) {
       commands.set(current, { argv, cwd: directory[1] as string });
     }
   }

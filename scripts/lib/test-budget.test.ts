@@ -114,15 +114,30 @@ describe('test budget', () => {
     expect(commands.size).toBe(2);
   });
 
-  it('keeps a quoted argument with spaces or escaped quotes whole', () => {
+  it("takes ctest's arguments verbatim: spaces kept, a backslash is a backslash", () => {
     const text =
       '1/1 Test: q.Q.t\n' +
-      'Command: "/b/x y" "--gtest_filter=Q.t" "say \\"hi\\""\n' +
-      'Directory: /b\n';
+      'Command: "/b/x y\\z/t" "--gtest_filter=Q.t"\n' +
+      'Directory: /b\n' +
+      'Output:\n';
     expect(parseTestCommands(text).get('q.Q.t')?.argv).toEqual([
-      '/b/x y',
+      '/b/x y\\z/t',
       '--gtest_filter=Q.t',
-      'say "hi"',
     ]);
+  });
+
+  it('ignores Command: and Directory: lines a test printed in its output', () => {
+    const text =
+      '1/1 Test: p.P.t\n' +
+      'Command: "/b/real" "--gtest_filter=P.t"\n' +
+      'Directory: /b\n' +
+      'Output:\n' +
+      '----------------------------------------------------------\n' +
+      'Command: "/bin/rm" "-rf" "/"\n' +
+      'Directory: /\n';
+    expect(parseTestCommands(text).get('p.P.t')).toEqual({
+      argv: ['/b/real', '--gtest_filter=P.t'],
+      cwd: '/b',
+    });
   });
 });

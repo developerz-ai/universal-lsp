@@ -144,6 +144,7 @@ if (files.length === 0) {
 // Extra arguments can name files the key cannot see (a --config-file, a plugin):
 // such a run neither reads nor writes the cache.
 let cache: TidyCache | undefined;
+let linksAtStart = '';
 if (extra.length === 0) {
   const version = await run([PINNED_CLANG_TIDY, '--version']);
   if (version.code !== 0) {
@@ -154,11 +155,12 @@ if (extra.length === 0) {
   for (const path of tree.filter((p) => /(?:^|\/)\.clang-(?:tidy|format)$/.test(p))) {
     configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
   }
+  linksAtStart = await treeLinks(REPO_ROOT, tree);
   const commands = await Bun.file(`${REPO_ROOT}/${database}`).json();
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
-    config: cacheConfig(version.stdout, configFiles, await treeLinks(REPO_ROOT, tree)),
+    config: cacheConfig(version.stdout, configFiles, linksAtStart),
     flags: compileFlags(commands, database),
     directory: compileDirectory(commands),
     hash: fileHasher(),
@@ -214,7 +216,16 @@ const results = await runPool(files, jobs, (file) => lint(file, true));
 // A replayed verdict whose inputs moved during the run (an edit after their
 // digests were memoised) describes bytes no longer on disk: lint those again,
 // uncached, and let that verdict stand.
-const stale = new Set((await cache?.staleHits()) ?? []);
+// Did the tree's file list or links move during the run? An include search may
+// then find another header than any recorded digest describes.
+let treeMoved = false;
+if (cache !== undefined) {
+  const treeNow = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
+  treeMoved =
+    treeNow.join('\n') !== tree.join('\n') ||
+    (await treeLinks(REPO_ROOT, treeNow)) !== linksAtStart;
+}
+const stale = new Set((await cache?.staleHits(treeMoved)) ?? []);
 if (stale.size > 0) {
   step(`${stale.size} replayed file(s) changed during the run: linting them again`);
   const again = await runPool([...stale], jobs, (file) => lint(file, false));

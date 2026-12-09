@@ -3,7 +3,9 @@
 #include "engine/workspace/worktree.hpp"
 
 #include <gtest/gtest.h>
+#if !defined(_WIN32)
 #include <unistd.h>
+#endif
 
 #include <filesystem>
 
@@ -61,6 +63,16 @@ TEST(EngineWorktree, RelativeGitdirIsRelativeToTheWorkTree) {
     EXPECT_FALSE(layout->is_linked_worktree());
 }
 
+TEST(EngineWorktree, InvalidCommonDirectoryFileFailsLoudly) {
+    const ulsp::test::TempDir dir;
+    fs::create_directories(dir.path() / "admin/commondir");
+    dir.write(".git", "gitdir: admin\n");
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
+    ASSERT_TRUE(fs::remove(dir.path() / "admin/commondir"));
+    dir.write("admin/commondir", "  \r\n");
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
+}
+
 TEST(EngineWorktree, BrokenGitFileFailsLoudly) {
     const ulsp::test::TempDir dir;
     dir.write(".git", "not a pointer\n");
@@ -74,6 +86,7 @@ TEST(EngineWorktree, BrokenGitFileFailsLoudly) {
     }
 }
 
+#if !defined(_WIN32)
 TEST(EngineWorktree, UnreadableGitFileIsAConfigError) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root can read mode 000 files";
@@ -84,7 +97,7 @@ TEST(EngineWorktree, UnreadableGitFileIsAConfigError) {
     EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
 }
 
-TEST(EngineWorktree, UnreadableCommonDirFallsBackToGitDir) {
+TEST(EngineWorktree, UnreadableCommonDirIsAConfigError) {
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root can read mode 000 files";
     }
@@ -93,10 +106,8 @@ TEST(EngineWorktree, UnreadableCommonDirFallsBackToGitDir) {
     dir.write(".git", "gitdir: admin\n");
     const auto file = dir.write("admin/commondir", "../elsewhere\n");
     fs::permissions(file, fs::perms::none);
-    const auto layout = find_git_layout(dir.path());
-    ASSERT_TRUE(layout);
-    EXPECT_EQ(layout->common_dir, layout->git_dir);
-    EXPECT_FALSE(layout->base_checkout);
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
 }
+#endif
 
 } // namespace

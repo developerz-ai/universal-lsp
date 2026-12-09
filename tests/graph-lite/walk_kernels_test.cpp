@@ -8,7 +8,12 @@
 #include "model_test_support.h"
 
 #include <gtest/gtest.h>
+#ifdef _WIN32
+#include <process.h>
+#include <windows.h>
+#else
 #include <pthread.h>
+#endif
 
 #include <cstring>
 #include <functional>
@@ -198,7 +203,20 @@ TEST(GraphLiteKernels, SmallVisitedSetAgreesWithPagedSet) {
 
 /// Runs `body` on a thread whose whole stack is `bytes`: a walk that recursed
 /// per node would overflow it at a depth far below the graph's.
-void on_small_stack(std::size_t bytes, const std::function<void()>& body) {
+void on_small_stack(unsigned bytes, const std::function<void()>& body) {
+#ifdef _WIN32
+    const auto run = [](void* f) -> unsigned {
+        (*static_cast<const std::function<void()>*>(f))();
+        return 0;
+    };
+    const auto thread = reinterpret_cast<HANDLE>(
+        _beginthreadex(nullptr, bytes, run, const_cast<std::function<void()>*>(&body),
+                       STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr));
+    ASSERT_NE(thread, nullptr);
+    const DWORD status = WaitForSingleObject(thread, INFINITE);
+    EXPECT_NE(CloseHandle(thread), FALSE);
+    ASSERT_EQ(status, WAIT_OBJECT_0);
+#else
     pthread_attr_t attr;
     ASSERT_EQ(pthread_attr_init(&attr), 0);
     ASSERT_EQ(pthread_attr_setstacksize(&attr, bytes), 0);
@@ -211,6 +229,7 @@ void on_small_stack(std::size_t bytes, const std::function<void()>& body) {
         pthread_create(&thread, &attr, run, const_cast<void*>(static_cast<const void*>(&body))), 0);
     ASSERT_EQ(pthread_join(thread, nullptr), 0);
     pthread_attr_destroy(&attr);
+#endif
 }
 
 // A deep chain and cycle through SCC, DFS, reach and paths: every deep walk
@@ -219,7 +238,7 @@ void on_small_stack(std::size_t bytes, const std::function<void()>& body) {
 // >= 1.6 MB even at a 16-byte frame and faults here. (It ran a million nodes
 // on the default 8 MiB stack before: 19 s of the suite proving the same.)
 TEST(GraphLiteKernels, DeepChainNeedsNoStack) {
-    on_small_stack(std::size_t{512} << 10, [] {
+    on_small_stack(512U << 10, [] {
         constexpr uint64_t kN = 100000;
         GraphPtr line = chain(kN, false);
         uint64_t count = 0, groups = 0;

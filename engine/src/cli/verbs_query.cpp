@@ -63,7 +63,26 @@ std::vector<std::string> workspace_paths(const Session& s, const std::vector<std
         if (path.is_relative()) {
             path = s.env().cwd / path;
         }
-        out.push_back(path.lexically_normal().lexically_relative(s.root()).generic_string());
+        const auto inside_root = [](const fs::path& relative) {
+            return !relative.empty() && *relative.begin() != "..";
+        };
+        const auto lexical = path.lexically_normal().lexically_relative(s.root());
+        if (inside_root(lexical)) {
+            out.push_back(lexical.generic_string());
+            continue;
+        }
+        std::error_code ec;
+        // Resolve an alias of the checkout or its parents without following
+        // a changed file's new symlink target.
+        const auto parent = fs::weakly_canonical(path.parent_path(), ec);
+        if (!ec) {
+            const auto named = (parent / path.filename()).lexically_relative(s.root());
+            if (inside_root(named)) {
+                out.push_back(named.generic_string());
+                continue;
+            }
+        }
+        out.push_back((lexical.empty() ? path.lexically_normal() : lexical).generic_string());
     }
     return out;
 }
@@ -153,6 +172,9 @@ Answer verb_affected(Session& s) {
     if (args.has("--stdin")) {
         std::string line;
         while (std::getline(s.env().in, line)) {
+            if (line.ends_with('\r')) {
+                line.pop_back();
+            }
             if (!line.empty()) {
                 files.push_back(line);
             }

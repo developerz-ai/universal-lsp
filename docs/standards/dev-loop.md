@@ -71,8 +71,10 @@ the objects, so a fresh worktree's first build is ~97% hits. Two consequences:
 - A compile definition holding an absolute path (`-DFIXTURE_DIR="/home/…"`) makes
   that one translation unit miss in every other checkout. Three do today.
 
-The test suites share one precompiled `gtest.h` (`ulsp_add_test` wires it), and
-links run at most one per 4 GB of RAM so a small box does not swap.
+The test suites share one precompiled `gtest.h`. Clang omits header timestamps
+from that artifact so a cache hit remains usable across worktrees. Ninja still
+tracks the header dependencies. Links run at most one per 4 GB of RAM so a small
+box does not swap.
 
 When a build feels slow, measure before guessing:
 

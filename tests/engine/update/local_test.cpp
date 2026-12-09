@@ -1,5 +1,6 @@
 // The update module's local pieces: install-manager detection, atomic replace
 // and rollback, and the update-notice policy. No network.
+#include "../core/temp_dir.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/notice.hpp"
 #include "engine/update/replace.hpp"
@@ -45,33 +46,6 @@ TEST(EngineUpdateLocation, KnowsItsOwnTargetAndExecutable) {
     EXPECT_FALSE(ulsp::update::release_target().empty());
 }
 
-class TempDir {
-public:
-    TempDir()
-        : path_(fs::temp_directory_path() /
-                ("ulsp-update-" +
-                 std::to_string(::testing::UnitTest::GetInstance()->random_seed()) + "-" +
-                 ::testing::UnitTest::GetInstance()->current_test_info()->name())) {
-        fs::remove_all(path_);
-        fs::create_directories(path_);
-    }
-
-    ~TempDir() {
-        std::error_code ignored;
-        fs::remove_all(path_, ignored);
-    }
-
-    TempDir(const TempDir&) = delete;
-    TempDir& operator=(const TempDir&) = delete;
-    TempDir(TempDir&&) = delete;
-    TempDir& operator=(TempDir&&) = delete;
-
-    const fs::path& path() const { return path_; }
-
-private:
-    fs::path path_;
-};
-
 std::string slurp(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::stringstream text;
@@ -85,7 +59,7 @@ void spit(const fs::path& path, std::string_view bytes) {
 }
 
 TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
-    const TempDir dir;
+    const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "old");
     ASSERT_TRUE(ulsp::update::replace_binary(target, "new"));
@@ -101,7 +75,7 @@ TEST(EngineUpdateReplace, ReplacesAtomicallyAndKeepsThePrevious) {
 }
 
 TEST(EngineUpdateReplace, RollbackSwapsAndASecondRollbackUndoesIt) {
-    const TempDir dir;
+    const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "v1");
     ASSERT_TRUE(ulsp::update::replace_binary(target, "v2"));
@@ -113,7 +87,7 @@ TEST(EngineUpdateReplace, RollbackSwapsAndASecondRollbackUndoesIt) {
 }
 
 TEST(EngineUpdateReplace, RollbackWithoutAPreviousIsAnError) {
-    const TempDir dir;
+    const ulsp::test::TempDir dir;
     const fs::path target = dir.path() / "ulsp";
     spit(target, "only");
     const auto result = ulsp::update::rollback_binary(target);
@@ -173,7 +147,7 @@ TEST(EngineUpdateNotice, AtMostOncePerDay) {
 }
 
 TEST(EngineUpdateNotice, StateRoundTripsAndDefaultsWhenAbsent) {
-    const TempDir dir;
+    const ulsp::test::TempDir dir;
     const auto empty = ulsp::update::load_state(dir.path());
     ASSERT_TRUE(empty);
     EXPECT_FALSE(empty.value().notice);

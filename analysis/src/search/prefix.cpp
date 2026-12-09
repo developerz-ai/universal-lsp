@@ -13,18 +13,54 @@ void PrefixIndex::add(std::uint32_t row, std::string_view name) {
     buffer_ += norm;
 }
 
+// Saved front-coded: entries are sorted by key, so each key is the length it
+// shares with the previous one plus the rest. Loaded, rows that share a key
+// share its bytes.
 void PrefixIndex::save(BytesOut& out) const {
-    out.str(buffer_);
-    out.pods(entries_);
+    out.varint(entries_.size());
+    std::string_view previous;
+    for (const auto& e : entries_) {
+        const auto k = key(e);
+        const auto shared =
+            static_cast<std::size_t>(std::ranges::mismatch(k, previous).in1 - k.begin());
+        out.varint(shared);
+        out.str(k.substr(shared));
+        out.varint(e.row);
+        previous = k;
+    }
 }
 
-void PrefixIndex::load(BytesIn& in) {
-    buffer_ = std::string(in.str());
-    entries_ = in.pods<Entry>();
-    for (const auto& e : entries_) {
-        if (std::uint64_t{e.offset} + e.length > buffer_.size()) {
-            in.fail("a prefix entry points outside its buffer");
+void PrefixIndex::load(BytesIn& in, std::size_t table_rows) {
+    buffer_.clear();
+    entries_.clear();
+    const auto n = in.count(3);
+    if (n > table_rows) {
+        in.fail("more prefix entries than rows in the symbol table");
+    }
+    std::string previous;
+    std::string k;
+    for (std::uint64_t i = 0; i < n; ++i) {
+        const auto shared = in.varint();
+        if (shared > previous.size()) {
+            in.fail("a prefix key shares " + std::to_string(shared) + " bytes with a key of " +
+                    std::to_string(previous.size()));
         }
+        k.assign(previous, 0, shared);
+        k += in.str();
+        const auto row = in.varint();
+        if (row >= table_rows || row > 0xffffffffU || k.size() > 0xffffffffU ||
+            (i != 0 && k < previous)) {
+            in.fail("prefix entry " + std::to_string(i) + " is out of order or does not fit");
+        }
+        if (i == 0 || k != previous) {
+            if (buffer_.size() + k.size() > 0xffffffffU) {
+                in.fail("prefix index exceeds the 32-bit string buffer");
+            }
+            buffer_ += k;
+        }
+        entries_.push_back({static_cast<std::uint32_t>(buffer_.size() - k.size()),
+                            static_cast<std::uint32_t>(k.size()), static_cast<std::uint32_t>(row)});
+        std::swap(previous, k);
     }
 }
 

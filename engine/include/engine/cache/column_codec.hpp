@@ -2,6 +2,7 @@
 // the on-disk cache small (docs/engine/performance.md: ≤ 0.5× the source).
 // Decoded facts are the same plain vectors either way; only the bytes differ.
 //
+//   a column           its row count (LEB128), then its elements:
 //   1-byte enums       raw
 //   u16 / u32          LEB128 of v + 1 (kNone = 0xffffffff wraps to 0: one byte)
 //   u64                zigzag delta from the previous value (ascending ids)
@@ -166,11 +167,11 @@ inline void get(ByteReader& r, analysis::extract::Range& v, Previous& prev) {
     prev.line = v.start_line;
 }
 
-// ---- a column: its row count, then the elements
+// ---- a column: its row count (a varint), then the elements
 
 template <class T>
 void put_column(ByteWriter& w, const std::vector<T>& column) {
-    w.u32(static_cast<std::uint32_t>(column.size()));
+    w.varint(column.size());
     Previous prev;
     for (const auto& v : column) {
         put(w, v, prev);
@@ -179,7 +180,7 @@ void put_column(ByteWriter& w, const std::vector<T>& column) {
 
 template <class T>
 std::vector<T> get_column(ByteReader& r) {
-    std::vector<T> column(r.count(1)); // every element takes at least one byte
+    std::vector<T> column(r.varcount(1)); // every element takes at least one byte
     Previous prev;
     for (auto& v : column) {
         get(r, v, prev);

@@ -32,10 +32,10 @@ std::uint32_t Solver::add(Constraint constraint) {
 }
 
 std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, TermId result,
-                               const Provenance& why) {
+                               const Provenance& why, ConstraintKind kind) {
     const auto first = static_cast<std::uint32_t>(call_args_.size());
     call_args_.insert(call_args_.end(), args.begin(), args.end());
-    return add({.kind = ConstraintKind::call,
+    return add({.kind = kind,
                 .a = callee,
                 .b = result,
                 .member = 0,
@@ -195,14 +195,19 @@ void Solver::flows(TermId a, TermId b, std::uint32_t reason) {
     // flows into, and a slot's type is never guessed from a value's.
 }
 
+void Solver::solve_equalities() {
+    zonked_.clear();
+    while (!equalities_.empty() && !exhausted_) {
+        const auto i = equalities_.back();
+        equalities_.pop_back();
+        unify(log_[i].a, log_[i].b, i);
+    }
+}
+
 void Solver::solve() {
     zonked_.clear();
     while (!exhausted_) {
-        while (!equalities_.empty() && !exhausted_) {
-            const auto i = equalities_.back();
-            equalities_.pop_back();
-            unify(log_[i].a, log_[i].b, i);
-        }
+        solve_equalities();
         bool moved = false;
         std::vector<std::uint32_t> still;
         const auto pass = std::move(waiting_);
@@ -236,6 +241,10 @@ void Solver::solve() {
         if (moved || !equalities_.empty()) {
             continue;
         }
+        if (final_ && !generic_reads_) {
+            generic_reads_ = true;
+            continue;
+        }
         // Stuck: a value flowing into a still-unknown slot gives it its type.
         // Every such flow is chosen before any is forced: two values flowing
         // into one slot meet in it, neither wins by being first.
@@ -256,6 +265,11 @@ void Solver::solve() {
             break;
         }
     }
+}
+
+void Solver::finish() {
+    final_ = true;
+    solve();
 }
 
 bool Solver::try_waiting(std::uint32_t index) {

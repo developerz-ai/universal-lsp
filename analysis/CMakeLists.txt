@@ -35,6 +35,7 @@ add_library(ulsp_analysis STATIC
     src/parse/query_runner.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
     src/resolve/imports.cpp
     src/resolve/imports_native.cpp
@@ -43,6 +44,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
     src/resolve/receivers.cpp
+    src/resolve/records.cpp
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
     src/resolve/synthesize.cpp
@@ -54,16 +56,18 @@ add_library(ulsp_analysis STATIC
     src/search/trigram.cpp
     src/support/strings.cpp
     src/types/annotate.cpp
+    src/types/bindings.cpp
     src/types/conflicts.cpp
     src/types/declarations.cpp
+    src/types/diagnostics.cpp
     src/types/expressions.cpp
     src/types/generalize.cpp
     src/types/generator.cpp
     src/types/infer.cpp
     src/types/members.cpp
+    src/types/members_gen.cpp
     src/types/render.cpp
     src/types/rules.cpp
-    src/types/rules_typescript.cpp
     src/types/solver.cpp
     src/types/term.cpp)
 add_library(ulsp::analysis ALIAS ulsp_analysis)

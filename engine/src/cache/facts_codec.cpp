@@ -1,5 +1,6 @@
 #include "engine/cache/facts_codec.hpp"
 
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 
 #include <utility>
@@ -28,6 +29,8 @@ constexpr unsigned via_shift = 3;
 constexpr unsigned path_bit = 5;
 static_assert(static_cast<unsigned>(analysis::extract::RefContext::decorate) < (1U << via_shift),
               "a new RefContext needs a wider field in the reference flags");
+static_assert(static_cast<unsigned>(analysis::extract::TypeVia::member_path) < 4U,
+              "a new TypeVia needs a wider field in the reference flags");
 
 std::vector<std::uint8_t> ref_flags(const analysis::extract::Refs& r) {
     std::vector<std::uint8_t> out(r.size());
@@ -47,7 +50,7 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
     for (std::size_t i = 0; i < flags.size(); ++i) {
         const unsigned f = flags[i];
         const unsigned via = (f >> via_shift) & 3U;
-        if (via > static_cast<unsigned>(analysis::extract::TypeVia::call_result) ||
+        if (via > static_cast<unsigned>(analysis::extract::TypeVia::member_path) ||
             (f >> (path_bit + 1)) != 0) {
             in.fail("reference flags " + std::to_string(f) + " hold no TypeVia or stray bits");
         }
@@ -97,6 +100,12 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
 
+    const auto& directives = f.namespace_directives;
+    columns::put_column(out, directives.name);
+    columns::put_column(out, directives.statement);
+    columns::put_column(out, directives.scope);
+    columns::put_column(out, directives.signature_types);
+
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
     columns::put_column(out, f.literals.range);
@@ -118,10 +127,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     }
 }
 
-indexer::Extracted::Body decode_body(std::string_view encoded) {
-    ByteReader in(encoded, "FACTS entry");
-    indexer::Extracted::Body body;
-    FileFacts& f = body.facts;
+/// Every column, up to the digests.
+void decode_facts(ByteReader& in, FileFacts& f) {
     f.language = std::string(in.str());
     f.strings = std::string(in.str());
     const auto bits = in.u8();
@@ -163,6 +170,19 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
     read_column(in, i.reexport, imports, "imports.reexport");
 
+    auto& directives = f.namespace_directives;
+    directives.name = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, directives.statement, directives.name.size(), "namespace_directives.statement");
+    read_column(in, directives.scope, directives.name.size(), "namespace_directives.scope");
+    directives.signature_types = columns::get_column<std::uint32_t>(in);
+    for (std::size_t s = 0; s < directives.signature_types.size(); ++s) {
+        const auto ref = directives.signature_types[s];
+        if (directives.size() != 1 || ref >= r.size() ||
+            (s != 0 && ref <= directives.signature_types[s - 1])) {
+            in.fail("invalid C++ namespace directive reference row");
+        }
+    }
+
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();
     read_column(in, f.literals.value, literals, "literals.value");
@@ -178,17 +198,6 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
-
-    const auto digests = in.count(4 + 8 + 8);
-    check_rows(in, defs, digests, "digests");
-    body.digests.reserve(digests);
-    for (std::uint32_t k = 0; k < digests; ++k) {
-        indexer::DefDigest dg;
-        dg.doc_head = std::string(in.str());
-        dg.body = in.u64();
-        dg.signature = in.u64();
-        body.digests.push_back(std::move(dg));
-    }
     // A StrRef past the string pool would read out of bounds later: check now.
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
@@ -203,8 +212,69 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
             }
         }
     }
+}
+
+template <class T>
+void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
+    std::vector<T> kept;
+    kept.reserve(rows.size());
+    for (const auto row : rows) {
+        kept.push_back(column[row]);
+    }
+    column = std::move(kept);
+}
+
+/// resolve::FactsSource's surface: no literals, and of the references only
+/// the `inherit` ones — a class's bases, which another file's member lookup
+/// walks — in order, every column.
+void to_surface(FileFacts& f) {
+    auto& r = f.refs;
+    std::vector<std::uint32_t> bases;
+    for (std::uint32_t k = 0; k < r.size(); ++k) {
+        if (r.context[k] == analysis::extract::RefContext::inherit) {
+            bases.push_back(k);
+        }
+    }
+    keep_rows(r.context, bases);
+    keep_rows(r.name, bases);
+    keep_rows(r.range, bases);
+    keep_rows(r.enclosing, bases);
+    keep_rows(r.receiver, bases);
+    keep_rows(r.receiver_is_path, bases);
+    keep_rows(r.receiver_type, bases);
+    keep_rows(r.receiver_via, bases);
+    f.literals = {};
+}
+
+indexer::Extracted::Body decode_body(std::string_view encoded) {
+    std::string scratch;
+    ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
+    indexer::Extracted::Body body;
+    decode_facts(in, body.facts);
+    const auto defs = body.facts.defs.size();
+    const auto digests = in.count(1 + 8 + 8);
+    check_rows(in, defs, digests, "digests");
+    body.digests.reserve(digests);
+    for (std::uint32_t k = 0; k < digests; ++k) {
+        indexer::DefDigest dg;
+        dg.doc_head = std::string(in.str());
+        dg.body = in.u64();
+        dg.signature = in.u64();
+        body.digests.push_back(std::move(dg));
+    }
     in.expect_done();
     return body;
+}
+
+/// The digests that follow are not read: the whole entry was checked when
+/// its segment was (an XXH3 per section), and a full decode checks its end.
+FileFacts decode_surface(std::string_view encoded) {
+    std::string scratch;
+    ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
+    FileFacts f;
+    decode_facts(in, f);
+    to_surface(f);
+    return f;
 }
 
 constexpr unsigned unparsed_bit = 1U;
@@ -227,7 +297,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     }
     ByteWriter body;
     encode_body(body, ex.facts(), ex.digests());
-    out.str(body.take());
+    out.str(encode_cold_block(body.take()));
 }
 
 std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
@@ -248,7 +318,8 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
     const std::string_view body = in.str();
     if (keep != nullptr) {
         return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),
-                                                    body, std::move(keep), decode_body);
+                                                    body, std::move(keep), decode_body,
+                                                    decode_surface);
     }
     auto decoded = decode_body(body);
     if (indexer::summarize(decoded.facts) != summary) {

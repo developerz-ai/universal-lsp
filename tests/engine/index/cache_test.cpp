@@ -1,10 +1,13 @@
 // The engine cache's failure modes: a crash at every checkpoint step, a
 // corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
+#include "engine/cache/facts_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
+#include "engine/core/hash.hpp"
 #include "index_fixture.hpp"
 
+#include <cstring>
 #include <stdexcept>
 
 namespace ulsp::test {
@@ -26,6 +29,39 @@ protected:
         return symbols(*report.snapshot);
     }
 };
+
+TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
+    analysis::extract::FileFacts facts;
+    facts.language = "cpp";
+    facts.strings = "libStore";
+    facts.namespace_directives.name.push_back({0, 3});
+    facts.namespace_directives.statement.push_back({2, 22});
+    facts.namespace_directives.scope.push_back({0, 40});
+    facts.namespace_directives.signature_types.push_back(0);
+    facts.refs.context.push_back(analysis::extract::RefContext::type);
+    facts.refs.name.push_back({3, 5});
+    facts.refs.range.push_back({.bytes = {28, 33}});
+    facts.refs.enclosing.push_back(analysis::extract::kNone);
+    facts.refs.receiver.emplace_back();
+    facts.refs.receiver_is_path.push_back(0);
+    facts.refs.receiver_type.emplace_back();
+    facts.refs.receiver_via.push_back(analysis::extract::TypeVia::none);
+    const indexer::Extracted extracted({}, std::move(facts), {});
+
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, extracted);
+    const auto bytes = writer.take();
+    cache::ByteReader reader(bytes, "namespace directive fixture");
+    const auto decoded = cache::decode_extracted(reader);
+    const auto& restored = decoded->facts();
+    ASSERT_EQ(restored.namespace_directives.size(), 1U);
+    EXPECT_EQ(restored.str(restored.namespace_directives.name[0]), "lib");
+    EXPECT_EQ(restored.namespace_directives.statement,
+              extracted.facts().namespace_directives.statement);
+    EXPECT_EQ(restored.namespace_directives.scope, extracted.facts().namespace_directives.scope);
+    EXPECT_EQ(restored.namespace_directives.signature_types,
+              extracted.facts().namespace_directives.signature_types);
+}
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {
     const std::string before = first_checkpoint();
@@ -87,6 +123,67 @@ TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
     EXPECT_EQ(index->snapshot()->symbol_count(), 0U); // never the corrupt answer
     const auto report = index->settle();
     EXPECT_EQ(symbols(*report.snapshot), before);
+}
+
+TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
+    spit(repo() / "go.mod", "module example.org/workspace\n");
+    const auto before = first_checkpoint();
+    const auto index_path = cache() / cache::index_file;
+    {
+        const auto loaded = cache::load_checkpoint(cache(), {});
+        bool has_go_config = false;
+        bool has_python = false;
+        for (const auto& record : loaded.state.records) {
+            if (record->path == "go.mod") {
+                EXPECT_TRUE(record->is_config());
+                EXPECT_EQ(record->config, "module example.org/workspace\n");
+                has_go_config = true;
+            }
+            if (!record->is_config() && record->extracted->summary().language == "python") {
+                has_python = true;
+            }
+        }
+        EXPECT_TRUE(has_go_config);
+        EXPECT_TRUE(has_python);
+    }
+    auto bytes = slurp(index_path);
+    // Keep a valid checksum, so only the ULIX format rejects the checkpoint.
+    const std::uint32_t version = cache::ulix_format - 1;
+    std::memcpy(bytes.data() + 8, &version, sizeof(version));
+    constexpr std::size_t checksum = 32;
+    const auto digest = core::hash64(std::string_view(bytes).substr(0, checksum));
+    std::memcpy(bytes.data() + checksum, &digest, sizeof(digest));
+    spit(index_path, bytes);
+
+    auto index = open();
+    index->load_answers();
+    const auto& load = index->load_report();
+    EXPECT_EQ(load.source, LoadReport::Source::none);
+    EXPECT_NE(load.discarded.find("this binary reads"), std::string::npos) << load.discarded;
+    EXPECT_EQ(symbols(*index->settle().snapshot), before);
+
+    std::vector<std::pair<fs::path, std::string>> previous_parts;
+    for (const auto& entry : fs::directory_iterator(cache())) {
+        const auto name = entry.path().filename().string();
+        if (name.starts_with("facts-") || name.starts_with("pack-")) {
+            previous_parts.emplace_back(entry.path(), slurp(entry.path()));
+        }
+    }
+    ASSERT_GE(previous_parts.size(), 2U);
+    auto options_with_fault = options();
+    options_with_fault.checkpoint_fault = [](std::string_view at) {
+        if (at == "rename") {
+            throw SimulatedCrash("rename");
+        }
+    };
+    spit(repo() / "go/changed.go", "package main\n\nfunc changed() {}\n");
+    auto upgrade = open(std::move(options_with_fault));
+    upgrade->settle();
+    EXPECT_THROW(upgrade->checkpoint(), SimulatedCrash);
+    EXPECT_EQ(slurp(index_path), bytes);
+    for (const auto& [part, original] : previous_parts) {
+        EXPECT_TRUE(slurp(part) == original) << part;
+    }
 }
 
 TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
@@ -173,7 +270,7 @@ TEST_F(CacheTest, NoGraphFileIsStoredAndAnOldOneIsRemoved) {
 // (references, imports, literals) leave the mapped segment until a consumer
 // reads them — what kept a warm `ulsp search` at 0.5 s CPU and 600 MB on a
 // 23k-file repository. Going live decodes them (the resolver reads every file).
-TEST_F(CacheTest, AWarmSearchDecodesNoFileFactsAndGoingLiveDecodesThem) {
+TEST_F(CacheTest, NeitherAWarmSearchNorGoingLiveDecodesFileFacts) {
     first_checkpoint();
     auto warm = open();
     warm->load_answers();
@@ -191,8 +288,29 @@ TEST_F(CacheTest, AWarmSearchDecodesNoFileFactsAndGoingLiveDecodesThem) {
     for (const auto& record : snap->files()) {
         sources += record->is_config() ? 0U : 1U;
     }
+    ASSERT_GT(sources, 0U);
+    // The resolver holds each file's surface only (resolve::FactsSource).
     warm->prepare_live().wait();
-    EXPECT_EQ(decoded(), sources);
+    EXPECT_EQ(decoded(), 0U);
+}
+
+// Cache size regression guard (docs/engine/performance.md, ≤ 0.5× source):
+// a first checkpoint of the polyglot fixture, by part. Deterministic for a
+// build; pinned with headroom. A section that stores what another already
+// holds, or a looser encoding, fails here before it shows on a corpus. To
+// re-pin after a deliberate change: read the measured line, update, say why.
+TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
+    auto index = open();
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto& w = index->last_written();
+    std::printf("measured: facts %llu B, packs %llu B, index %llu B\n",
+                static_cast<unsigned long long>(w.facts_bytes),
+                static_cast<unsigned long long>(w.pack_bytes),
+                static_cast<unsigned long long>(w.index_bytes));
+    EXPECT_LT(w.facts_bytes, 2'650U);
+    EXPECT_LT(w.pack_bytes, 5'300U);
+    EXPECT_LT(w.index_bytes, 4'550U);
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

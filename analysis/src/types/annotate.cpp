@@ -48,6 +48,9 @@ void annotate(const FileTypes& types, extract::FileFacts& facts) {
         } else if (const auto callee = types.external_callee(it->second->type); !callee.empty()) {
             refs.receiver_type[r] = add(callee);
             refs.receiver_via[r] = extract::TypeVia::call_result;
+        } else if (const auto path = types.foreign_path(it->second->type); !path.empty()) {
+            refs.receiver_type[r] = add(path);
+            refs.receiver_via[r] = extract::TypeVia::member_path;
         }
     }
     auto& d = facts.defs;

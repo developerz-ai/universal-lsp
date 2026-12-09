@@ -52,6 +52,7 @@ endforeach()
 # dumps with provenance for the fixtures under types/fixtures/.
 ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
+            types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test

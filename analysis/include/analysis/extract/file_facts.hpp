@@ -61,6 +61,9 @@ enum class TypeVia : std::uint8_t {
     /// The text names a callee this file does not define: the type is what
     /// that function returns (its `Defs::type`, wherever it resolves).
     call_result,
+    /// The text is a path through types from other files (types::FileTypes::
+    /// foreign_path): `Repo find()` is what `find` of `Repo` returns.
+    member_path,
 };
 
 struct Defs {
@@ -80,6 +83,8 @@ struct Defs {
     /// Tier 3: a function's return type, a field's or variable's type, as a
     /// nominal name the file spells; empty when unknown.
     std::vector<StrRef> type;
+    /// Erased Java static method parameters. Absent for other languages.
+    std::vector<StrRef> static_parameters;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -185,6 +190,11 @@ struct FileFacts {
 
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
+    }
+
+    std::string_view static_parameters(std::uint32_t def) const {
+        return defs.static_parameters.empty() ? std::string_view{}
+                                              : str(defs.static_parameters[def]);
     }
 
     /// Heap bytes held (capacity, not size): what a cache charges for this entry.

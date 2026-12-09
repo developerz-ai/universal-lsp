@@ -217,16 +217,24 @@ has the design; the files:
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
 | `types/solver` · `members`                         | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
-| `types/rules` · `rules_typescript`                 | One row per node type; Lua's from its plugin, TypeScript's built in                     |
-| `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables                |
-| `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, the golden dump                    |
+| `types/rules`                                      | One row per node type, from each plugin's `types` (lua, typescript, tsx, python)        |
+| `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |
+| `types/bindings` · `members_gen`                   | Declarations and assignments; class members (Python bodies, parameter properties)       |
+| `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |
+| `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, diagnostics, the golden dump       |
 | `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |
 
 Extraction runs it for every file of a language with type rules (budgeted,
 cancellable); the rules' fingerprint is part of the extractor version. The
 resolver tries a typed receiver before any Tier 2 receiver rule: the type's
 class (or a qualified owner, for a Lua class table) and its member, or — for
-`x = make()` with `make` in another file — `make`'s `Defs::type`. Goldens:
+`x = make()` with `make` in another file — `make`'s `Defs::type`, or a member
+path through types from other files (`Repo find()`: what `find` of the
+imported `Repo` returns), each hop a certain lookup in the file that declares
+it. Every file's imports are resolved before any file's references, so a hop
+into another file never depends on resolution order. Goldens:
 `tests/analysis/types/fixtures/` (types with provenance) and
 `tests/analysis/types/projects/` (edges); `analysis_types_receiver_test` pins the
-candidate → certain gain and that no Tier 2 certain edge is lost.
+candidate → certain gain, that no Tier 2 certain edge is lost, and that every
+edge Tier 3 adds is one SCIP ground truth (`_scip.tsv`, from
+`scripts/fixtures/scip-truth.ts`) confirms.

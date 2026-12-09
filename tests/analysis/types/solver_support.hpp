@@ -46,6 +46,8 @@ inline std::string show(TypeStore& s, Solver& solver, TermId t) {
         return std::string(s.name(term.name));
     case TermKind::table:
         return "table";
+    case TermKind::foreign:
+        return show(s, solver, s.args(t)[0]) + "." + std::string(s.name(term.name));
     case TermKind::nominal:
     case TermKind::function:
     case TermKind::record:

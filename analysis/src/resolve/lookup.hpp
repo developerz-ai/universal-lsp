@@ -142,10 +142,45 @@ private:
                                 extract::RefContext context, std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
+
+    /// A type name as spelled in `file`, inside `enclosing`.
+    struct TypeIn {
+        std::string_view type;
+        FileId file = 0;
+        std::uint32_t enclosing = extract::kNone;
+    };
+
+    /// What `target` gives: a callee's declared type, a class's instance.
+    std::optional<TypeIn> type_of(SymRef target);
+    /// One hop of a member path (types::FileTypes::foreign_path).
+    std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
+    std::optional<SymRef> proven_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
+
+    bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
+                               std::span<const SymRef> inherited) const {
+        if (language == "python" && parent_count > 1) {
+            // A later direct base can precede a grandparent in Python's C3 order.
+            for (const auto member : inherited) {
+                if (member.file != base.file ||
+                    rec(member.file).surface().defs.parent[member.def] != base.def) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// nullopt means an unresolved base could supply the member.
+    std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,
+                                                   extract::RefContext context, int depth,
+                                                   bool static_only = false);
+    std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
+                                       extract::RefContext context, bool static_only);
+    bool same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
@@ -161,6 +196,8 @@ private:
     Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
+
+    Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
 
     /// A workspace-table entry this file may land on: not another file's
     /// internal-linkage definition.

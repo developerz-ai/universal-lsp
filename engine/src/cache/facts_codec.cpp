@@ -29,6 +29,8 @@ constexpr unsigned via_shift = 3;
 constexpr unsigned path_bit = 5;
 static_assert(static_cast<unsigned>(analysis::extract::RefContext::decorate) < (1U << via_shift),
               "a new RefContext needs a wider field in the reference flags");
+static_assert(static_cast<unsigned>(analysis::extract::TypeVia::member_path) < 4U,
+              "a new TypeVia needs a wider field in the reference flags");
 
 std::vector<std::uint8_t> ref_flags(const analysis::extract::Refs& r) {
     std::vector<std::uint8_t> out(r.size());
@@ -48,7 +50,7 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
     for (std::size_t i = 0; i < flags.size(); ++i) {
         const unsigned f = flags[i];
         const unsigned via = (f >> via_shift) & 3U;
-        if (via > static_cast<unsigned>(analysis::extract::TypeVia::call_result) ||
+        if (via > static_cast<unsigned>(analysis::extract::TypeVia::member_path) ||
             (f >> (path_bit + 1)) != 0) {
             in.fail("reference flags " + std::to_string(f) + " hold no TypeVia or stray bits");
         }
@@ -82,6 +84,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.parent);
     columns::put_column(out, d.ordinal);
     columns::put_column(out, d.type);
+    columns::put_column(out, d.static_parameters);
 
     const auto& r = f.refs;
     columns::put_column(out, ref_flags(r));
@@ -151,6 +154,10 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.parent, defs, "defs.parent");
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
+    d.static_parameters = columns::get_column<analysis::extract::StrRef>(in);
+    if (!d.static_parameters.empty() && d.static_parameters.size() != defs) {
+        in.fail("defs.static_parameters has the wrong number of rows");
+    }
 
     auto& r = f.refs;
     split_ref_flags(in, r);
@@ -203,9 +210,9 @@ void decode_facts(ByteReader& in, FileFacts& f) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
     for (const auto* column :
-         {&d.name, &d.qualified_name, &d.type, &r.name, &r.receiver, &r.receiver_type, &i.spec,
-          &i.bound_names, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
-          &f.bindings.type}) {
+         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &r.name, &r.receiver,
+          &r.receiver_type, &i.spec, &i.bound_names, &f.literals.label, &f.literals.value,
+          &f.tests.name, &f.bindings.name, &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

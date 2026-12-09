@@ -39,8 +39,9 @@ is expensive.
 
 ## Tier 3 today (plan 101 slice 20)
 
-TypeScript (built-in rules) and Lua (`plugins/lua/plugin.lua` `types`). The
-engine lives in `analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
+TypeScript, Lua and Python, each from its plugin's `types` table
+(`plugins/{typescript,tsx,lua,python}/plugin.lua`). The engine lives in
+`analysis/src/types/` ([analysis README](../analysis/README.md#types-tier-3)):
 
 - **Terms** are hash-consed in a per-file arena; type variables are union-find
   nodes with levels, so a `local function id(x) return x end` is generalized
@@ -63,6 +64,49 @@ engine lives in `analysis/src/types/` ([analysis README](../analysis/README.md#t
   upgrade `x.m()` from candidates to one certain edge; typed hover and inlay
   hints over LSP.
 
-Not yet: generics (unknown), interfaces' members, members of a type declared
-in another file (a chain through an imported factory's method stays a
-candidate set), type diagnostics.
+- **Generics**: a type parameter is a variable — a generic function's are
+  generalized with it (`first([new Store()])` is `Store`), a generic class's
+  are replaced by each use's type arguments (`Box<Store>.get()` is `Store`).
+  A bounded parameter (`T extends Base`) is unknown: which subtype a use
+  picks is not guessed. A member read through type arguments is decided last,
+  when nothing else moves, so the member type it copies is complete.
+- **Interfaces and object type aliases** are nominal types with members, like
+  classes (`extends` lists every base); an alias of another type
+  (`type AB = A | B`) is that type.
+- **Members of types from other files** are a path the resolver follows:
+  `repo.find().get()` with `Repo` imported types `get`'s receiver as
+  `Repo find()`, and each hop is a certain lookup of the member and its
+  `Defs::type` in the file declaring it — or the whole path is unknown.
+- **Python with annotations**: parameters, returns, assignments, `list[T]`,
+  `Optional[T]`, `A | None`; a class called is an instance, `self` is the
+  instance; a decorated member is unknown (a decorator may make it anything),
+  a name assigned two types is unknown.
+- **Diagnostics, only when certain**: a call passing a count the declaration
+  cannot take (TypeScript, Python; not Lua, where a missing argument is nil),
+  and a member a class and all its bases lack (TypeScript; a base from another
+  file, an index signature or a decorated member silences it). None for a file
+  with a syntax error. Published as warnings, `code` `type.arity` /
+  `type.member`.
+
+### Precision against SCIP ground truth
+
+Resolution's certain edges are scored against scip-typescript's
+reference → definition pairs (`scripts/fixtures/scip-truth.ts`), lifted to
+edges (enclosing definition → definition), with and without the Tier 3 columns
+(`tests/analysis/types/scip.hpp`; `analysis_types_precision <root> <list>
+<truth.tsv>` for a checkout outside the repository).
+
+| Corpus                                                      | Tier 2 precision   | Tier 3 precision   | Recall 2 → 3    | Edges Tier 3 added (SCIP-confirmed) |
+| ----------------------------------------------------------- | ------------------ | ------------------ | --------------- | ----------------------------------- |
+| `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (23/23)       | 100% (32/32)       | 52.3% → 72.7%   | 9 (9)                               |
+| nestjs/nest v10.4.15 (`d0fb875e`), 1,778 files              | 93.64% (3884/4148) | 93.83% (4046/4312) | 28.55% → 29.74% | 164 (162)                           |
+
+On nest, Tier 3 also turns 214 candidate edges and 20 unresolved references
+into certain ones and 1,547 `heuristic` edges into `resolved`, losing no Tier 2
+certain edge. The two added edges SCIP does not confirm are
+`this.producer.connect()` / `.disconnect()` on `type Producer = Sender & {...}`:
+correct, but scip-typescript emits no occurrence for a member of an
+intersection type. The precision below 100% is Tier 2's (name-unique and
+lexical guesses SCIP disagrees with), not the type engine's. Recall is low
+because the graph has no edges for most of what SCIP indexes (locals,
+parameters, external packages).

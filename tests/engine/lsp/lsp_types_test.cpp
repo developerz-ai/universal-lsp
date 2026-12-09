@@ -1,6 +1,6 @@
 // Tier 3 over the wire (plan 101 slice 20): hover carries the inferred type
 // and why, inlay hints label unannotated declarations, for TypeScript and
-// Lua; an unknown type is never shown.
+// Lua; an unknown type is never shown; certain type errors are published.
 #include "lsp_fixture.hpp"
 
 namespace ulsp::test {
@@ -72,6 +72,27 @@ TEST_F(LspTypes, InlayHintsLabelUnannotatedDeclarations) {
     EXPECT_EQ(hints(ts_uri_), (std::vector<std::string>{"3:7: Point", "4:7: number"}));
     EXPECT_EQ(hints(lua_uri_), (std::vector<std::string>{"0:12: { name: string, retries: number }",
                                                          "1:13: number"}));
+}
+
+TEST_F(LspTypes, CertainTypeDiagnosticsArePublished) {
+    const auto u = uri("src/checked.ts");
+    open(u,
+         "class Store { put(key: string): void {} }\n"
+         "const s = new Store();\n"
+         "s.put('a', 'b');\n"
+         "s.missing();\n",
+         "typescript");
+    const auto d = diagnostics(u, 1);
+    std::vector<std::string> got;
+    for (const auto& item : d->root().require("params").require("diagnostics").elements()) {
+        EXPECT_EQ(item.require("severity").as_int(), 2);
+        got.push_back(
+            std::to_string(item.require("range").require("start").require("line").as_uint32()) +
+            " " + std::string(item.require("code").as_string()) + " " +
+            std::string(item.require("message").as_string()));
+    }
+    EXPECT_EQ(got, (std::vector<std::string>{"2 type.arity `put` takes 1 argument, 2 given",
+                                             "3 type.member `Store` has no member `missing`"}));
 }
 
 } // namespace

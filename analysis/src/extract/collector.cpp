@@ -3,6 +3,7 @@
 #include "bindings.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
+#include "java_parameters.hpp"
 #include "lexical_hints.hpp"
 
 #include <algorithm>
@@ -332,6 +333,12 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             defs.parent.push_back(parent);
             defs.ordinal.push_back(ordinals[key]++);
             defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
+            if (f.language == "java") {
+                defs.static_parameters.push_back(
+                    d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0
+                        ? intern(java_static_parameters(d.node, source_))
+                        : StrRef{});
+            }
         };
         const auto first = static_cast<std::uint32_t>(defs.size());
         if (d.targets) {

@@ -28,7 +28,8 @@ void constraints(const std::uint8_t* data, std::size_t size) {
     Solver solver(store, kBudget,
                   {.array = store.intern("Array"),
                    .promise = store.intern("Promise"),
-                   .nullish = {store.prim("undefined")}});
+                   .nullish = {store.prim("undefined")},
+                   .javascript_await = true});
     std::vector<TermId> pool{store.unknown()};
     for (int i = 0; i < 8; ++i) {
         pool.push_back(store.fresh_var(static_cast<std::uint32_t>(i % 3)));

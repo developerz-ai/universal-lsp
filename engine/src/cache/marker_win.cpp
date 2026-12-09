@@ -26,7 +26,7 @@ constexpr DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     marker_io_error(action, path, {static_cast<int>(error), std::system_category()});
 }
 
-void require_real_directory(HANDLE directory, const fs::path& path) {
+BY_HANDLE_FILE_INFORMATION require_real_directory(HANDLE directory, const fs::path& path) {
     BY_HANDLE_FILE_INFORMATION info{};
     if (::GetFileInformationByHandle(directory, &info) == FALSE) {
         fail("cannot inspect marker directory", path, ::GetLastError());
@@ -35,6 +35,7 @@ void require_real_directory(HANDLE directory, const fs::path& path) {
         (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
         fail("refusing a reparse point or non-directory at", path, ERROR_DIRECTORY);
     }
+    return info;
 }
 
 struct Opened {
@@ -146,19 +147,37 @@ private:
 
 void write_marker_files(const std::filesystem::path& root, std::string_view json) {
     const auto path = root / ".ulsp";
-    const HANDLE raw = ::CreateFileW(
-        root.c_str(), FILE_READ_ATTRIBUTES | FILE_ADD_SUBDIRECTORY | FILE_TRAVERSE | SYNCHRONIZE,
-        share, nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
-        nullptr);
+    constexpr DWORD root_access = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE;
+    constexpr DWORD root_flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;
+    const HANDLE raw = ::CreateFileW(root.c_str(), root_access, share, nullptr, OPEN_EXISTING,
+                                     root_flags, nullptr);
     if (raw == INVALID_HANDLE_VALUE) {
         fail("cannot open workspace root", root, ::GetLastError());
     }
     const Handle checkout(raw);
-    require_real_directory(checkout.get(), root);
+    const auto original = require_real_directory(checkout.get(), root);
     std::wstring folder = L".ulsp";
-    const auto directory = open_relative(
-        checkout.get(), folder, FILE_READ_ATTRIBUTES | FILE_ADD_FILE | FILE_TRAVERSE | SYNCHRONIZE,
-        FILE_OPEN_IF, FILE_DIRECTORY_FILE);
+    constexpr ACCESS_MASK directory_access =
+        FILE_READ_ATTRIBUTES | FILE_ADD_FILE | FILE_TRAVERSE | SYNCHRONIZE;
+    auto directory =
+        open_relative(checkout.get(), folder, directory_access, FILE_OPEN, FILE_DIRECTORY_FILE);
+    if (!directory.file &&
+        (directory.error == ERROR_FILE_NOT_FOUND || directory.error == ERROR_PATH_NOT_FOUND)) {
+        const HANDLE create = ::CreateFileW(root.c_str(), root_access | FILE_ADD_SUBDIRECTORY,
+                                            share, nullptr, OPEN_EXISTING, root_flags, nullptr);
+        if (create == INVALID_HANDLE_VALUE) {
+            fail("cannot reopen workspace root to create", path, ::GetLastError());
+        }
+        const Handle writable_checkout(create);
+        const auto current = require_real_directory(writable_checkout.get(), root);
+        if (original.dwVolumeSerialNumber != current.dwVolumeSerialNumber ||
+            original.nFileIndexHigh != current.nFileIndexHigh ||
+            original.nFileIndexLow != current.nFileIndexLow) {
+            fail("workspace root changed while opening", root, ERROR_DIRECTORY);
+        }
+        directory = open_relative(writable_checkout.get(), folder, directory_access, FILE_OPEN_IF,
+                                  FILE_DIRECTORY_FILE);
+    }
     if (!directory.file) {
         fail("cannot open marker directory", path, directory.error);
     }

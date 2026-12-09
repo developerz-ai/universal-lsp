@@ -15,6 +15,10 @@
 #include <fstream>
 #include <sstream>
 
+#if !defined(_WIN32)
+#include <fcntl.h>
+#endif
+
 namespace ulsp::test {
 namespace {
 
@@ -378,6 +382,20 @@ TEST(EngineMarker, LeavesAliasesAloneAndReplacesTheMarkerOnRestart) {
     EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
     EXPECT_EQ(read_all(unrelated), "keep");
 }
+
+#if defined(O_PATH) || defined(O_SEARCH)
+TEST(EngineMarker, UpdatesAnExistingMarkerInATraversableCheckout) {
+    const TempDir checkout;
+    fs::create_directory(checkout.path() / ".ulsp");
+    fs::permissions(checkout.path(), fs::perms::owner_exec);
+
+    const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), marker));
+    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
+
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+}
+#endif
 
 TEST(EngineMarker, RemovesItsTemporaryFileOnPublishFailure) {
     const TempDir checkout;

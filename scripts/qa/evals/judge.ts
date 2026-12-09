@@ -165,6 +165,12 @@ export async function judgeMain(
   // Absolute: the judge runs with the input's directory as its cwd and scratch.
   const input = resolve(p.positional[0] ?? latestEvals());
   const rows = (await Bun.file(input).json()) as EvalRow[];
+  // Before anything is written: an empty verdict over the last report would
+  // read as a fresh judgment of nothing.
+  if (!Array.isArray(rows) || !rows.some((r) => r.record))
+    throw new QaError(
+      `${input} has nothing to judge (no row with a recorded run): judged.json is left as it was. Run \`bin/qa evals\` first`,
+    );
   const { suites } = await loadSuites();
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
   const allCases = [...new Set(rows.map(key))];

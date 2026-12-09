@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { existsSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 import {
   judgeArgv,
@@ -160,6 +161,29 @@ describe('the LLM judge', () => {
       /claude/,
     );
   });
+
+  // Nothing to score must not overwrite the last report with an empty verdict.
+  for (const [what, rows] of [
+    ['an empty input', []],
+    [
+      'an input whose every row was skipped',
+      [{ suite: 's', case: 'c', arm: 'codegraph', record: null, skipped: 'not installed' }],
+    ],
+  ] as const) {
+    it(`refuses ${what} before touching judged.json`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-empty-'));
+      try {
+        writeFileSync(join(dir, 'evals.json'), JSON.stringify(rows));
+        writeFileSync(join(dir, 'judged.json'), 'previous verdict\n');
+        await expect(judgeMain([join(dir, 'evals.json')], async () => true)).rejects.toThrow(
+          /nothing to judge/,
+        );
+        expect(readFileSync(join(dir, 'judged.json'), 'utf8')).toBe('previous verdict\n');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  }
 });
 
 describe('the checked-in rubrics', () => {

@@ -11,7 +11,8 @@
  * reports tile the timeline whatever minute the cron fires: a job lands in
  * exactly one. Runs are discovered by activity, not creation: a run created
  * days ago and re-run today has jobs in the window, so the listing reaches back
- * DISCOVERY_MS and keeps every run updated inside the window.
+ * DISCOVERY_MS and keeps every run updated inside the window; a run older than
+ * that is named as uncounted whenever the listing had more to show.
  *
  * Every API request — listing pages and job pages alike — spends one unit of a
  * budget well inside GITHUB_TOKEN's 1000 requests/hour. When it runs out the
@@ -103,13 +104,23 @@ export function coverageNote(read: number, active: number): string {
 export const jobsPath = (runId: number, page: number) =>
   `repos/${REPO}/actions/runs/${runId}/jobs?filter=all&per_page=100&page=${page}`;
 
-const runsPath = (page: number) => `repos/${REPO}/actions/runs?per_page=100&page=${page}`;
+/**
+ * The listing is bounded above by the window's end (`created<=`), a past
+ * instant: no run created while the report runs can shift a page and land a
+ * run on two pages. Runs created after the end have no job completed inside.
+ */
+export const runsPath = (page: number, end: number) =>
+  `repos/${REPO}/actions/runs?per_page=100&page=${page}&created=${encodeURIComponent(`<=${new Date(end).toISOString().replace(/\.\d+Z$/, 'Z')}`)}`;
+
+/** Job pages in flight at once: the old collector's parallelism, now under the budget. */
+const IN_FLIGHT = 8;
 
 type ListedRun = { id: number; name: string; created_at: string; updated_at: string };
 
 /**
  * The jobs of every run active in `window`, within `budget` requests. `fetch`
  * answers one API path (one request); the listing comes newest-created first.
+ * Every request is reserved against the budget before it is sent.
  */
 export async function collect(
   fetch: (path: string) => Promise<unknown>,
@@ -117,51 +128,67 @@ export async function collect(
   budget: number,
 ): Promise<{ jobs: RunJob[]; note: string }> {
   let spent = 0;
-  const get = (path: string) => {
+  const reserve = () => {
+    if (spent >= budget) return false;
     spent++;
-    return fetch(path);
+    return true;
   };
+  const cutoff = window.start - DISCOVERY_MS;
+  const seen = new Set<number>();
   const active: ListedRun[] = [];
   let listingDone = false;
-  for (let page = 1; spent < budget; page++) {
-    const listing = (await get(runsPath(page))) as { workflow_runs: ListedRun[] };
-    for (const r of listing.workflow_runs)
+  let lookbackLimited = false;
+  for (let page = 1; reserve(); page++) {
+    const listing = (await fetch(runsPath(page, window.end))) as { workflow_runs: ListedRun[] };
+    for (const r of listing.workflow_runs) {
+      if (seen.has(r.id)) continue;
+      seen.add(r.id);
       if (Date.parse(r.updated_at) >= window.start && Date.parse(r.created_at) < window.end)
         active.push(r);
+    }
     const oldest = listing.workflow_runs.at(-1);
-    if (
-      listing.workflow_runs.length < 100 ||
-      !oldest ||
-      Date.parse(oldest.created_at) < window.start - DISCOVERY_MS
-    ) {
+    if (listing.workflow_runs.length < 100 || !oldest) {
       listingDone = true;
       break;
     }
-  }
-  const jobs: RunJob[] = [];
-  let read = 0;
-  for (const r of active) {
-    const runJobs: RunJob[] = [];
-    let complete = false;
-    for (let page = 1; spent < budget; page++) {
-      const res = (await get(jobsPath(r.id, page))) as {
-        total_count: number;
-        jobs: Array<Omit<RunJob, 'workflow'>>;
-      };
-      runJobs.push(...res.jobs.map((j) => ({ ...j, workflow: r.name })));
-      if (runJobs.length >= res.total_count || res.jobs.length === 0) {
-        complete = true;
-        break;
-      }
+    if (Date.parse(oldest.created_at) < cutoff) {
+      // Stopped by the lookback with more runs behind: an older run re-run in
+      // the window is not seen. Said in the report, never passed off as whole.
+      listingDone = true;
+      lookbackLimited = true;
+      break;
     }
-    if (!complete) break;
-    jobs.push(...runJobs);
-    read++;
   }
-  let note = coverageNote(read, active.length);
-  if (!listingDone)
-    note = `${note ? `${note}\n` : ''}**partial**: the run listing stopped at the request budget`;
-  return { jobs, note };
+
+  const perRun = new Map<number, RunJob[]>();
+  let next = 0;
+  const worker = async () => {
+    while (next < active.length) {
+      const r = active[next++] as ListedRun;
+      const runJobs: RunJob[] = [];
+      for (let page = 1; ; page++) {
+        if (!reserve()) return; // budget gone: this run stays unread
+        const res = (await fetch(jobsPath(r.id, page))) as {
+          total_count: number;
+          jobs: Array<Omit<RunJob, 'workflow'>>;
+        };
+        runJobs.push(...res.jobs.map((j) => ({ ...j, workflow: r.name })));
+        if (runJobs.length >= res.total_count || res.jobs.length === 0) break;
+      }
+      perRun.set(r.id, runJobs);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(IN_FLIGHT, active.length) }, worker));
+  const jobs = [...perRun.values()].flat();
+
+  const notes = [coverageNote(perRun.size, active.length)];
+  if (!listingDone) notes.push('**partial**: the run listing stopped at the request budget');
+  if (lookbackLimited)
+    notes.push(
+      `**partial**: runs created before ${new Date(cutoff).toISOString().slice(0, 10)} and ` +
+        're-run in the window are not counted (the listing looks back 7 days)',
+    );
+  return { jobs, note: notes.filter(Boolean).join('\n') };
 }
 
 export class CiMinutesError extends Error {}

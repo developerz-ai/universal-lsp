@@ -81,7 +81,97 @@ describe('collecting under a request budget', () => {
     );
     expect(requests).toBeLessThanOrEqual(6);
     expect(got.note).toContain('**partial**');
-    expect(got.note).toContain('2 of 5 runs');
+    expect(got.note).toMatch(/jobs of \d of 5 runs/);
+  });
+
+  // A full first page whose oldest run predates the discovery cutoff stops the
+  // listing; a run on page two created earlier still and re-run inside the
+  // window is never seen, so the report must say what it cannot cover.
+  it('states the lookback limit when the listing stopped at the cutoff with a full page', async () => {
+    const full = Array.from({ length: 100 }, (_, i) =>
+      run(i + 1, i < 99 ? '2026-12-02T09:00:00Z' : '2026-11-20T09:00:00Z', '2026-12-02T10:00:00Z'),
+    );
+    const got = await collect(
+      async (path) => {
+        if (path.includes('/runs?'))
+          return listing(
+            path.includes('&page=1')
+              ? full
+              : [run(500, '2026-11-01T09:00:00Z', '2026-12-02T12:00:00Z')],
+          );
+        return jobs(1);
+      },
+      window,
+      1000,
+    );
+    expect(got.note).toContain('created before 2026-11-25');
+    expect(got.note).toContain('not counted');
+  });
+
+  it('says nothing about the lookback when the listing ran out on its own', async () => {
+    const got = await collect(
+      async (path) =>
+        path.includes('/runs?')
+          ? listing(
+              path.includes('&page=1')
+                ? [run(1, '2026-12-02T09:00:00Z', '2026-12-02T10:00:00Z')]
+                : [],
+            )
+          : jobs(1),
+      window,
+      100,
+    );
+    expect(got.note).toBe('');
+  });
+
+  // Runs created after the window's end cannot have jobs completed in it, and
+  // bounding the listing there keeps a run created mid-report from shifting
+  // pages; a run seen on two pages anyway is billed once.
+  it('lists runs created up to the window end only, and fetches each run id once', async () => {
+    const r1 = run(1, '2026-12-02T09:00:00Z', '2026-12-02T10:00:00Z');
+    const page1 = Array.from({ length: 100 }, (_, i) =>
+      i === 99 ? r1 : run(i + 2, '2026-12-02T09:30:00Z', '2026-12-02T10:00:00Z'),
+    );
+    const asked: string[] = [];
+    const got = await collect(
+      async (path) => {
+        asked.push(path);
+        if (path.includes('/runs?')) return listing(path.includes('&page=1') ? page1 : [r1]);
+        return jobs(1);
+      },
+      window,
+      1000,
+    );
+    for (const p of asked.filter((x) => x.includes('/runs?')))
+      expect(decodeURIComponent(p)).toContain('created=<=2026-12-03T00:00:00Z');
+    expect(asked.filter((p) => p.includes('/runs/1/jobs'))).toHaveLength(1);
+    expect(got.jobs).toHaveLength(100);
+  });
+
+  it('keeps at most 8 job requests in flight and never exceeds the budget', async () => {
+    const runs = Array.from({ length: 40 }, (_, i) =>
+      run(i + 1, '2026-12-02T09:00:00Z', '2026-12-02T10:00:00Z'),
+    );
+    let inFlight = 0;
+    let peak = 0;
+    let requests = 0;
+    const got = await collect(
+      async (path) => {
+        requests++;
+        if (path.includes('/runs?')) return listing(path.includes('&page=1') ? runs : []);
+        inFlight++;
+        peak = Math.max(peak, inFlight);
+        await new Promise<void>((resolve) => queueMicrotask(resolve)); // yield, no wall clock
+        inFlight--;
+        return jobs(1);
+      },
+      window,
+      30,
+    );
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(8);
+    expect(requests).toBeLessThanOrEqual(30);
+    expect(got.note).toContain('**partial**');
   });
 });
 

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import { chmodSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  utimesSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -136,3 +144,86 @@ describe('cmake/BuildSpeed.cmake', () => {
     }
   }, 120_000);
 });
+
+const clang = Bun.which('clang++-22') ?? Bun.which('clang++');
+const ccache = Bun.which('ccache');
+const ninja = Bun.which('ninja');
+
+it.skipIf(!clang || !ccache || !ninja || process.platform !== 'linux')(
+  'keeps PCH cache entries local to each build tree and shares normal objects',
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ulsp-pch-cache-'));
+    try {
+      const config = join(root, 'ccache.conf');
+      await Bun.write(config, '');
+      const env = {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([name]) => !INHERITED.includes(name) && !name.startsWith('CCACHE_'),
+          ),
+        ),
+        CCACHE_CONFIGPATH: config,
+        CCACHE_DIR: join(root, 'cache'),
+      };
+      const cmake = async (args: string[], log?: string) => {
+        const res = await run(['cmake', ...args], undefined, { ...env, CCACHE_LOGFILE: log });
+        if (res.code !== 0)
+          throw new Error(`cmake ${args.join(' ')} failed:\n${res.stdout}${res.stderr}`);
+      };
+      const pch = 'CMakeFiles/prepared.dir/cmake_pch.hxx';
+      const plain = 'CMakeFiles/plain.dir/plain.cpp.o';
+      const first = join(root, 'first');
+      const second = join(root, 'second');
+      for (const tree of [first, second]) {
+        await Bun.write(
+          join(tree, 'CMakeLists.txt'),
+          [
+            'cmake_minimum_required(VERSION 3.24)',
+            'project(probe LANGUAGES CXX)',
+            `include("${REPO_ROOT}/cmake/BuildSpeed.cmake")`,
+            'add_library(prepared STATIC used.cpp)',
+            'target_precompile_headers(prepared PRIVATE <vector>)',
+            'target_compile_options(prepared PRIVATE "SHELL:-Xclang -fno-pch-timestamp")',
+            'if(COMMAND ulsp_use_cached_pch)',
+            '  ulsp_use_cached_pch(prepared)',
+            'endif()',
+            'add_library(plain STATIC plain.cpp)',
+            '',
+          ].join('\n'),
+        );
+        await Bun.write(
+          join(tree, 'used.cpp'),
+          'int used() { return std::vector<int>{1}.front(); }\n',
+        );
+        await Bun.write(join(tree, 'plain.cpp'), 'int plain() { return 0; }\n');
+        const build = join(tree, 'build');
+        await cmake(['-S', tree, '-B', build, '-G', 'Ninja', `-DCMAKE_CXX_COMPILER=${clang}`]);
+        // ccache hashes the PCH input timestamps. Match them to exercise
+        // collisions even when the configure and build phases run slowly.
+        const stamp = new Date('2020-01-01T00:00:00Z');
+        for (const file of [pch, `${pch}.cxx`, 'ulsp-pch-cache-identity.hpp']) {
+          const input = join(build, file);
+          if (existsSync(input)) utimesSync(input, stamp, stamp);
+        }
+      }
+      const buildOne = (tree: string, target: string, log?: string) =>
+        cmake(['--build', join(tree, 'build'), '--target', target, '--parallel', '2'], log);
+      await buildOne(first, `${pch}.pch`);
+      await buildOne(first, plain);
+      renameSync(first, join(root, 'parked'));
+
+      await buildOne(second, 'prepared');
+      const plainLog = join(root, 'plain.log');
+      await buildOne(second, plain, plainLog);
+      expect(readFileSync(plainLog, 'utf8')).toContain('Result: direct_cache_hit');
+
+      rmSync(join(second, 'build', `${pch}.pch`));
+      const pchLog = join(root, 'pch.log');
+      await buildOne(second, `${pch}.pch`, pchLog);
+      expect(readFileSync(pchLog, 'utf8')).toContain('Result: direct_cache_hit');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+  120_000,
+);

@@ -41,8 +41,9 @@ function(ulsp_add_test name)
             "$<$<COMPILE_LANGUAGE:CXX>:<memory$<ANGLE-R>>"
             "$<$<COMPILE_LANGUAGE:CXX>:<string$<ANGLE-R>>"
             "$<$<COMPILE_LANGUAGE:CXX>:<vector$<ANGLE-R>>")
-        # Clang embeds header mtimes by default. A content-identical ccache
-        # hit from another worktree must survive checkout-specific timestamps.
+        ulsp_use_cached_pch(${name})
+        # Clang embeds header mtimes by default. A cached PCH can be restored
+        # after configure regenerates the same headers inside this build tree.
         if(CMAKE_CXX_COMPILER_ID MATCHES "Clang$" AND NOT MSVC)
             target_compile_options(${name} PRIVATE
                 "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>")

@@ -55,6 +55,23 @@ if(ULSP_CCACHE)
     message(STATUS "Compiler launcher: ${ULSP_CCACHE} (shared across checkouts)")
 endif()
 
+# Clang PCH files retain absolute paths even with -ffile-prefix-map. Give only the
+# PCH an input tied to its build tree so ccache cannot substitute another tree's
+# AST. The declaration affects both the direct and preprocessed cache keys.
+function(ulsp_use_cached_pch target)
+    get_target_property(launcher ${target} CXX_COMPILER_LAUNCHER)
+    if(NOT ULSP_CCACHE OR NOT "${launcher}" STREQUAL "${ulsp_ccache_launcher}"
+        OR NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang$")
+        return()
+    endif()
+    string(SHA256 pch_identity "${CMAKE_BINARY_DIR}")
+    set(header "${CMAKE_CURRENT_BINARY_DIR}/ulsp-pch-cache-identity.hpp")
+    file(CONFIGURE OUTPUT "${header}" CONTENT [=[
+static_assert(true, "ulsp PCH build tree @pch_identity@");
+]=] @ONLY)
+    target_precompile_headers(${target} PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${header}>")
+endfunction()
+
 # mold, else lld, else the toolchain's default linker. Finding the program is not
 # enough — the compiler driver has to accept `-fuse-ld=<name>` (gcc < 12.1 rejects
 # mold) — so the flag is link-checked before it is used. CMAKE_LINKER_TYPE would

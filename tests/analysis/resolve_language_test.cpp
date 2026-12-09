@@ -55,6 +55,43 @@ TEST(Resolve, CSharpAliasesBelongToTheirNamespace) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CSharpAliasTargetSearchesFromItsNamespaceOutward) {
+    CodeGraph g;
+    test::load(g, {{"local.cs", "namespace A.B { class Circle {} }"},
+                   {"root.cs", "namespace B { class Circle {} }"},
+                   {"program.cs", "namespace A { using T = B.Circle; "
+                                  "namespace Inner { using U = B.Circle; "
+                                  "class D { U Inner() => new U(); } } "
+                                  "class C { T Make() => new T(); } }"},
+                   {"file.cs", "namespace A; using T = B.Circle; "
+                               "class D { T File() => new T(); }"}});
+    for (const auto* source :
+         {"program.cs:A.C.Make", "program.cs:A.Inner.D.Inner", "file.cs:D.File"}) {
+        EXPECT_TRUE(
+            has_edge(g, std::string(source) + " -instantiates[resolved]-> local.cs:A.B.Circle"))
+            << test::reference_edges(g);
+        EXPECT_FALSE(
+            has_edge(g, std::string(source) + " -instantiates[resolved]-> root.cs:B.Circle"));
+    }
+
+    g.remove("local.cs");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "program.cs:A.C.Make -instantiates[resolved]-> root.cs:B.Circle"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CSharpStaticReceiverUsesTheAliasFromItsNamespace) {
+    CodeGraph g;
+    test::load(g,
+               {{"shapes.cs", "namespace Shapes { class Circle { public static void Run() {} } }"},
+                {"program.cs", "namespace First { using T = Missing.Type; class A {} } "
+                               "namespace Second { using T = Shapes.Circle; "
+                               "class B { void Use() => T.Run(); } }"}});
+    EXPECT_TRUE(
+        has_edge(g, "program.cs:Second.B.Use -calls[resolved]-> shapes.cs:Shapes.Circle.Run"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, ElixirListImplementationsOwnTheSameBodyCalls) {
     CodeGraph g;
     test::load(g, {{"impl.ex", "defmodule Helper do\n  def value(), do: 1\nend\n"

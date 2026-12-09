@@ -343,8 +343,8 @@ void Resolver::resolve_file(FileId file) {
     const auto path = ws.files.path(file);
     ++files_resolved_;
 
-    // ---- imports
     rec.imports.clear();
+    index_namespace_import_scopes(rec);
     std::vector<std::string> stems;
     const auto& im = facts.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
@@ -358,7 +358,7 @@ void Resolver::resolve_file(FileId file) {
         }
         const auto spec = facts.str(im.spec[i]);
         auto res = rec.language == "csharp" && !bound.empty()
-                       ? detail::resolve_csharp_alias(ws, rec, spec)
+                       ? detail::resolve_csharp_alias(ws, rec, i)
                        : resolve_import({.language = rec.language,
                                          .importer = path,
                                          .spec = spec,

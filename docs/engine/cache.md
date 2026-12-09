@@ -34,7 +34,7 @@ Sections:
 | FACTS              | the facts segments this checkpoint names, with their keys                                 | answers                     |
 | RECORDS            | path → facts key, graph node ids                                                          | answers                     |
 | KEYWORD_TARGETS    | resolved Python keyword-label reference rows and their parameter node ids                 | navigation                  |
-| VIEW (31 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
+| VIEW (32 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
 | RESOLVE            | per source file: import resolutions, consulted names, import stems and counts              | going live (integrating)    |
 | PACKS              | the packs, and every packed section's chunks                                              | every open                  |
@@ -54,6 +54,10 @@ values, offsets from its minimum, residuals from a consecutive sequence, or
 exceptions to a common value. A reader decodes one value directly from mapped
 bytes. A live edit expands only the copy-on-write segments it changes, and the
 next checkpoint can reuse unchanged encoded segments.
+
+Each string ID maps to a byte offset and a packed length. Prefixes and suffixes
+can share bytes in the mapped string blob. New strings append to the live store
+while published IDs still resolve to their original bytes.
 
 Each graph direction stores one CSR offset array and separate columns for edge
 destinations, tags and candidate counts. The columns remain mapped during

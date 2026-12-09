@@ -361,6 +361,41 @@ TEST_F(CacheTest, NamespaceImportsKeepTheirScopesInAResidentSurface) {
     EXPECT_EQ(edges(*updated.snapshot), expected);
 }
 
+TEST_F(CacheTest, MappedStringsSharePrefixAndSuffixBytesWithoutChangingIds) {
+    spit(repo() / "aliases.py", "def warmed_prefix(): pass\n"
+                                "def warmed_prefix_long(): pass\n"
+                                "def warmed_suffix(): pass\n"
+                                "def longer_warmed_suffix(): pass\n");
+    auto cold = open();
+    const auto original = cold->settle().snapshot;
+    ASSERT_TRUE(cold->checkpoint().has_value());
+    auto warm = open();
+    warm->load_answers();
+    const auto adopted = warm->snapshot();
+    const auto sid = [](const indexer::IndexSnapshot& snap, std::string_view name) {
+        const auto rows = indexer::resolve_symbol(snap, name);
+        EXPECT_EQ(rows.size(), 1U);
+        return snap.symbols().name_sid[rows.at(0)];
+    };
+    const auto value = [&](std::string_view name) {
+        const auto id = sid(*adopted, name);
+        EXPECT_EQ(id, sid(*original, name));
+        const auto bytes = adopted->symbols().strings().str(id);
+        EXPECT_EQ(bytes, name);
+        return bytes;
+    };
+    const auto prefix = value("warmed_prefix");
+    const auto longer_prefix = value("warmed_prefix_long");
+    EXPECT_EQ(static_cast<const void*>(prefix.data()),
+              static_cast<const void*>(longer_prefix.data()));
+    const auto suffix = value("warmed_suffix");
+    const auto longer_suffix = value("longer_warmed_suffix");
+    EXPECT_EQ(
+        static_cast<const void*>(suffix.data()),
+        static_cast<const void*>(longer_suffix.data() + longer_suffix.size() - suffix.size()));
+    EXPECT_EQ(adopted->symbols().strings().memory_bytes(), 0U);
+}
+
 TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
     constexpr std::string_view caller = "import keyword_owner\nimport missing\n"
                                         "keyword_owner.f(tags=1)\nmissing.f(tags=2)\n";

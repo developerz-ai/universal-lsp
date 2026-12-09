@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <string>
 
 namespace ulsp::core {
@@ -18,34 +19,33 @@ std::uint64_t StringStore::Hash::operator()(std::string_view s) const noexcept {
     return hash64(s);
 }
 
-StringStore::StringStore()
-    : blocks_(std::make_unique<std::unique_ptr<std::string_view[]>[]>(max_blocks)) {}
-
 std::shared_ptr<StringStore> StringStore::adopt(std::string_view blob,
                                                 std::span<const std::uint32_t> offsets,
+                                                PackedScalarColumn lengths,
                                                 std::shared_ptr<const void> keep) {
-    if (offsets.empty() || offsets.front() != 0 || offsets.back() != blob.size() ||
-        offsets.size() - 1 > max_blocks * block_size) {
+    if (!keep || offsets.size() != lengths.size() ||
+        lengths.scalar_bytes() != sizeof(std::uint32_t) ||
+        offsets.size() > max_blocks * block_size ||
+        blob.size() > std::numeric_limits<std::uint32_t>::max() ||
+        (offsets.empty() && !blob.empty())) {
         throw InvariantError("core::StringStore::adopt",
-                             std::to_string(offsets.size()) + " offsets over " +
+                             std::to_string(offsets.size()) + " offsets and " +
+                                 std::to_string(lengths.size()) + " lengths over " +
                                  std::to_string(blob.size()) + " bytes",
-                             "pass n + 1 ascending offsets from 0 to the blob's size");
+                             "pass one 32-bit offset and length per ID and keep their mapping");
+    }
+    for (std::size_t i = 0; i < offsets.size(); ++i) {
+        if (offsets[i] > blob.size() || lengths[i] > blob.size() - offsets[i]) {
+            throw InvariantError("core::StringStore::adopt",
+                                 "string " + std::to_string(i) + " ends outside the blob",
+                                 "store each string as a bounded blob slice");
+        }
     }
     auto store = std::make_shared<StringStore>();
-    const std::size_t n = offsets.size() - 1;
-    for (std::size_t i = 0; i < n; ++i) {
-        if (offsets[i] > offsets[i + 1]) {
-            throw InvariantError("core::StringStore::adopt",
-                                 "offset " + std::to_string(i) + " descends",
-                                 "pass ascending offsets");
-        }
-        auto& block = store->blocks_[i >> block_bits];
-        if (!block) {
-            block = std::make_unique<std::string_view[]>(block_size);
-        }
-        block[i & (block_size - 1)] = blob.substr(offsets[i], offsets[i + 1] - offsets[i]);
-    }
-    store->size_ = n;
+    store->mapped_blob_ = blob;
+    store->mapped_offsets_ = offsets;
+    store->mapped_lengths_ = lengths;
+    store->size_ = offsets.size();
     store->map_built_ = false;
     store->keep_ = std::move(keep);
     return store;
@@ -94,13 +94,17 @@ StringStore::Id StringStore::intern(std::string_view s) {
     }
     const std::string_view kept = copy_in(s);
     const auto id = static_cast<Id>(size_);
-    auto& block = blocks_[size_ >> block_bits];
+    if (!blocks_) {
+        blocks_ = std::make_unique<std::unique_ptr<std::string_view[]>[]>(max_blocks);
+    }
+    const auto appended = size_ - mapped_offsets_.size();
+    auto& block = blocks_[appended >> block_bits];
     if (!block) {
         block = std::make_unique<std::string_view[]>(block_size);
     }
-    block[size_ & (block_size - 1)] = kept;
-    ++size_;
     ids_.emplace(kept, id);
+    block[appended & (block_size - 1)] = kept;
+    ++size_;
     return id;
 }
 
@@ -114,10 +118,13 @@ std::optional<StringStore::Id> StringStore::find(std::string_view s) {
 
 std::size_t StringStore::memory_bytes() const noexcept {
     std::size_t blocks = 0;
-    for (std::size_t b = 0; b < max_blocks; ++b) {
-        blocks += blocks_[b] ? block_size * sizeof(std::string_view) : 0;
+    if (blocks_) {
+        for (std::size_t b = 0; b < max_blocks; ++b) {
+            blocks += blocks_[b] ? block_size * sizeof(std::string_view) : 0;
+        }
+        blocks += max_blocks * sizeof(void*);
     }
-    return char_bytes_ + blocks + max_blocks * sizeof(void*) +
+    return char_bytes_ + blocks +
            ids_.values().capacity() * sizeof(std::pair<std::string_view, Id>) +
            ids_.bucket_count() * 8;
 }

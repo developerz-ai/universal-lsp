@@ -3,13 +3,15 @@
 // were published to them. A string's bytes and its id never move, so a new
 // version appends without copying — and without racing — the old ones.
 //
-// Storage: a fixed directory of 4096-id blocks (allocated once), character
-// chunks that are never reallocated, and a writer-only map for interning,
-// built on first use (a store adopted from a cache answers reads without it).
+// Storage: borrowed mapped slices for adopted IDs, a fixed directory of
+// 4096-id blocks for appends, character chunks that never move, and a writer-
+// only intern map built on first use.
 // Strings are never freed: a read model that sheds many strings is compacted
 // into a new store.
 #ifndef ULSP_ENGINE_CORE_STRING_STORE_HPP
 #define ULSP_ENGINE_CORE_STRING_STORE_HPP
+
+#include "engine/core/packed_scalar_column.hpp"
 
 #include <ankerl/unordered_dense.h>
 
@@ -31,17 +33,18 @@ public:
     static constexpr std::size_t block_size = std::size_t{1} << block_bits;
     static constexpr std::size_t max_blocks = std::size_t{1} << 13; // 33M strings
 
-    StringStore();
+    StringStore() = default;
     ~StringStore() = default;
     StringStore(const StringStore&) = delete;
     StringStore& operator=(const StringStore&) = delete;
     StringStore(StringStore&&) = delete;
     StringStore& operator=(StringStore&&) = delete;
 
-    /// Zero-copy over a cache's table: string i is blob[offsets[i], offsets[i+1]).
-    /// `keep` keeps the bytes alive. Throws InvariantError for bad offsets.
+    /// Zero-copy over a cache's table: string i is a slice at offsets[i]
+    /// with lengths[i] bytes. `keep` owns all three mapped fields.
     static std::shared_ptr<StringStore> adopt(std::string_view blob,
                                               std::span<const std::uint32_t> offsets,
+                                              PackedScalarColumn lengths,
                                               std::shared_ptr<const void> keep);
 
     /// Writer only. Throws InvariantError past max_blocks * block_size strings.
@@ -51,7 +54,14 @@ public:
 
     /// Any thread, for an id issued before the caller's version was published.
     std::string_view str(Id id) const noexcept {
-        return blocks_[id >> block_bits][id & (block_size - 1)];
+        if (id < mapped_offsets_.size()) {
+            const auto length = static_cast<std::size_t>(mapped_lengths_[id]);
+            return length == 0
+                       ? std::string_view{}
+                       : std::string_view(mapped_blob_.data() + mapped_offsets_[id], length);
+        }
+        const auto appended = id - mapped_offsets_.size();
+        return blocks_[appended >> block_bits][appended & (block_size - 1)];
     }
 
     /// Writer only (readers know their own bounds).
@@ -64,6 +74,10 @@ private:
     void build_map();
     std::string_view copy_in(std::string_view s);
 
+    std::string_view mapped_blob_;
+    std::span<const std::uint32_t> mapped_offsets_;
+    PackedScalarColumn mapped_lengths_;
+    // Allocated once, before any appended ID can be published.
     std::unique_ptr<std::unique_ptr<std::string_view[]>[]> blocks_;
     std::size_t size_ = 0;
     std::vector<std::unique_ptr<char[]>> chunks_;

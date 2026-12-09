@@ -2,9 +2,12 @@
 
 #include "engine/cache/byte_codec.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
 #include <deque>
+#include <limits>
+#include <numeric>
 #include <string>
 #include <utility>
 
@@ -46,6 +49,7 @@ enum Section : std::uint8_t {
     graph_out_edges,
     graph_in_edges,
     graph_ref_rows,
+    strings_lengths = 63,
 };
 
 template <class T>
@@ -120,19 +124,82 @@ core::PackedCowArray<T> scalar_column(const CheckpointFile& f, std::uint32_t id,
     }
 }
 
+/// In lexical order every prefix precedes its extensions. The reverse
+/// traversal uses the already selected representative of an extension.
+template <class Contains>
+void assign_string_aliases(std::span<const std::uint32_t> sorted,
+                           std::span<const std::string_view> strings,
+                           std::span<std::uint32_t> representative, Contains contains) {
+    if (sorted.empty()) {
+        return;
+    }
+    auto next = sorted.back();
+    representative[next] = next;
+    for (std::size_t i = sorted.size() - 1; i > 0; --i) {
+        const auto sid = sorted[i - 1];
+        representative[sid] = contains(strings[next], strings[sid]) ? representative[next] : sid;
+        next = sid;
+    }
+}
+
+void add_strings(PackWriter& out, const core::StringStore& store, std::size_t count) {
+    using Sid = core::StringStore::Id;
+    std::vector<std::string_view> strings;
+    std::vector<std::uint64_t> lengths;
+    strings.reserve(count);
+    lengths.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto text = store.str(static_cast<Sid>(i));
+        strings.push_back(text);
+        lengths.push_back(text.size());
+    }
+
+    std::vector<Sid> order(count);
+    std::iota(order.begin(), order.end(), Sid{0});
+    std::vector<Sid> prefix(count);
+    std::vector<Sid> suffix(count);
+    std::ranges::sort(order, [&](Sid a, Sid b) { return strings[a] < strings[b]; });
+    assign_string_aliases(order, strings, prefix,
+                          [](std::string_view a, std::string_view b) { return a.starts_with(b); });
+
+    std::erase_if(order, [&](Sid sid) { return prefix[sid] != sid; });
+    // Reversed lexical order gives the same containment rule for suffixes.
+    std::ranges::sort(order, [&](Sid a, Sid b) {
+        const auto left = strings[a];
+        const auto right = strings[b];
+        return std::lexicographical_compare(left.rbegin(), left.rend(), right.rbegin(),
+                                            right.rend(), std::char_traits<char>::lt);
+    });
+    assign_string_aliases(order, strings, suffix,
+                          [](std::string_view a, std::string_view b) { return a.ends_with(b); });
+
+    std::vector<std::uint32_t> offsets(count);
+    std::string blob;
+    for (std::size_t i = 0; i < count; ++i) {
+        if (prefix[i] == i && suffix[i] == i) {
+            if (strings[i].size() > std::numeric_limits<std::uint32_t>::max() - blob.size()) {
+                throw core::InvariantError("cache::add_strings", "VIEW string blob exceeds 4 GiB",
+                                           "checkpoint a smaller index");
+            }
+            offsets[i] = static_cast<std::uint32_t>(blob.size());
+            blob.append(strings[i]);
+        }
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto head = prefix[i];
+        const auto root = suffix[head];
+        offsets[i] = offsets[root] + static_cast<std::uint32_t>(lengths[root] - lengths[head]);
+    }
+    out.add(strings_offsets, bytes_of(offsets));
+    out.add(strings_blob, blob);
+    out.add(strings_lengths, core::PackedScalarColumn::encode(lengths, sizeof(std::uint32_t)));
+}
+
 } // namespace
 
 void add_view(PackWriter& out, const indexer::ReadModel& model) {
     const SymbolTable& t = model.table;
-    const auto& store = t.strings();
-    std::vector<std::uint32_t> offsets{0};
-    std::string blob;
-    for (std::size_t i = 0; i < model.strings; ++i) {
-        blob += store.str(static_cast<core::StringStore::Id>(i));
-        offsets.push_back(static_cast<std::uint32_t>(blob.size()));
-    }
-    out.add(strings_offsets, bytes_of(offsets));
-    out.add(strings_blob, blob);
+    add_strings(out, t.strings(), model.strings);
     {
         ByteWriter w;
         w.u32(static_cast<std::uint32_t>(t.languages().size()));
@@ -179,7 +246,10 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
     const std::shared_ptr<const void> keep = mapping;
     try {
         const auto offsets = array_of<std::uint32_t>(f, strings_offsets, "VIEW strings");
-        auto store = core::StringStore::adopt(f.require(strings_blob, "VIEW blob"), offsets, keep);
+        const auto lengths = core::PackedScalarColumn::adopt(
+            f.require(strings_lengths, "VIEW string lengths"), sizeof(std::uint32_t));
+        auto store =
+            core::StringStore::adopt(f.require(strings_blob, "VIEW blob"), offsets, lengths, keep);
         std::vector<std::string> langs;
         {
             ByteReader r(f.require(languages, "VIEW languages"), "VIEW languages");
@@ -215,10 +285,27 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
 }
 
 void verify_symbols(const CheckpointFile& checkpoint) {
-    checkpoint.verify_sections({strings_offsets, strings_blob, languages, file_rows, name_sid,
-                                qname_sid,       kind,         lang,      file,      start_byte,
-                                end_byte,        start_line,   end_line,  parent,    node_id,
-                                body_xxh3,       sig_xxh3,     doc_sid,   pr_score,  flags});
+    checkpoint.verify_sections({strings_offsets,
+                                strings_blob,
+                                strings_lengths,
+                                languages,
+                                file_rows,
+                                name_sid,
+                                qname_sid,
+                                kind,
+                                lang,
+                                file,
+                                start_byte,
+                                end_byte,
+                                start_line,
+                                end_line,
+                                parent,
+                                node_id,
+                                body_xxh3,
+                                sig_xxh3,
+                                doc_sid,
+                                pr_score,
+                                flags});
 }
 
 std::shared_ptr<const indexer::ReadModel>

@@ -7,8 +7,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <string>
 #include <thread>
@@ -78,7 +80,7 @@ TEST(EngineCowArray, AdoptSegmentsRefusesAShortSegmentBeforeTheLast) {
                  InvariantError);
 }
 
-TEST(EngineStringStore, InternsOnceAndAdoptsAZeroCopyTable) {
+TEST(EngineStringStore, InternsEachOwnedStringOnce) {
     StringStore store;
     const auto a = store.intern("alpha");
     EXPECT_EQ(store.intern("alpha"), a);
@@ -87,19 +89,65 @@ TEST(EngineStringStore, InternsOnceAndAdoptsAZeroCopyTable) {
     EXPECT_EQ(store.str(b), longer);
     EXPECT_EQ(store.str(store.intern("beta")), "beta");
     EXPECT_EQ(store.str(a), "alpha");
-
-    auto blob = std::make_shared<std::string>("onetwo");
-    const std::vector<std::uint32_t> offsets{0, 3, 6};
-    auto adopted = StringStore::adopt(*blob, offsets, blob);
-    EXPECT_EQ(adopted->str(1), "two");
-    EXPECT_EQ(adopted->find("one"), std::optional<StringStore::Id>(0));
-    EXPECT_EQ(adopted->intern("three"), 2U);
-    const std::vector<std::uint32_t> bad{0, 4, 3};
-    EXPECT_THROW(static_cast<void>(StringStore::adopt(*blob, bad, blob)), InvariantError);
 }
 
-TEST(EngineStringStore, ReadersResolvePublishedIdsWhileTheWriterAppends) {
-    StringStore store;
+struct MappedStrings {
+    std::string blob = "onetwo";
+    std::array<std::uint32_t, 4> offsets{3, 0, 1, 6};
+    std::string lengths =
+        PackedScalarColumn::encode(std::array<std::uint64_t, 4>{3, 3, 2, 0}, sizeof(std::uint32_t));
+
+    static std::shared_ptr<StringStore> open(const std::shared_ptr<MappedStrings>& data) {
+        return StringStore::adopt(data->blob, data->offsets,
+                                  PackedScalarColumn::adopt(data->lengths, sizeof(std::uint32_t)),
+                                  data);
+    }
+};
+
+TEST(EngineStringStore, BorrowsOverlappingSlicesAndKeepsTheirMappingThroughAppend) {
+    auto data = std::make_shared<MappedStrings>();
+    const auto at = data->blob.data();
+    const std::weak_ptr<MappedStrings> owner = data;
+    auto adopted = MappedStrings::open(data);
+    data.reset();
+
+    EXPECT_EQ(adopted->memory_bytes(), 0U);
+    EXPECT_EQ(adopted->str(0), "two");
+    EXPECT_EQ(adopted->str(1), "one");
+    EXPECT_EQ(adopted->str(2), "ne");
+    EXPECT_TRUE(adopted->str(3).empty());
+    EXPECT_EQ(static_cast<const void*>(adopted->str(2).data()), static_cast<const void*>(at + 1));
+    EXPECT_EQ(adopted->find("one"), std::optional<StringStore::Id>(1));
+    EXPECT_EQ(adopted->intern("ne"), 2U);
+    EXPECT_EQ(adopted->intern(""), 3U);
+    EXPECT_EQ(adopted->intern("three"), 4U);
+    EXPECT_EQ(adopted->str(4), "three");
+    EXPECT_EQ(static_cast<const void*>(adopted->str(1).data()), static_cast<const void*>(at));
+    EXPECT_FALSE(owner.expired());
+    adopted.reset();
+    EXPECT_TRUE(owner.expired());
+}
+
+TEST(EngineStringStore, RejectsMismatchedAndOutOfBoundsSlices) {
+    auto data = std::make_shared<MappedStrings>();
+    const auto lengths = PackedScalarColumn::adopt(data->lengths, sizeof(std::uint32_t));
+    EXPECT_THROW(static_cast<void>(StringStore::adopt(data->blob, {}, lengths, data)),
+                 InvariantError);
+    EXPECT_THROW(static_cast<void>(StringStore::adopt(data->blob, data->offsets, lengths, {})),
+                 InvariantError);
+
+    data->offsets[1] = std::numeric_limits<std::uint32_t>::max();
+    EXPECT_THROW(static_cast<void>(MappedStrings::open(data)), InvariantError);
+    data->offsets[1] = 5;
+    EXPECT_THROW(static_cast<void>(MappedStrings::open(data)), InvariantError);
+    data->offsets[1] = 0;
+    data->offsets[3] = 7; // an empty slice may start at the end, never beyond it
+    EXPECT_THROW(static_cast<void>(MappedStrings::open(data)), InvariantError);
+}
+
+TEST(EngineStringStore, ReadersResolveMappedAndPublishedIdsWhileTheWriterAppends) {
+    auto mapped = MappedStrings::open(std::make_shared<MappedStrings>());
+    auto& store = *mapped;
     std::vector<StringStore::Id> ids;
     for (int i = 0; i < 1000; ++i) {
         ids.push_back(store.intern("s" + std::to_string(i)));
@@ -107,6 +155,8 @@ TEST(EngineStringStore, ReadersResolvePublishedIdsWhileTheWriterAppends) {
     std::atomic<bool> stop{false};
     std::thread reader([&] {
         while (!stop.load(std::memory_order_acquire)) {
+            ASSERT_EQ(store.str(0), "two");
+            ASSERT_EQ(store.str(2), "ne");
             for (int i = 0; i < 1000; i += 97) {
                 ASSERT_EQ(store.str(ids[static_cast<std::size_t>(i)]), "s" + std::to_string(i));
             }
@@ -117,7 +167,7 @@ TEST(EngineStringStore, ReadersResolvePublishedIdsWhileTheWriterAppends) {
     }
     stop.store(true, std::memory_order_release);
     reader.join();
-    EXPECT_EQ(store.size(), 40000U);
+    EXPECT_EQ(store.size(), 40004U);
 }
 
 } // namespace

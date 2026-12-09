@@ -121,6 +121,31 @@ TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
     EXPECT_EQ(edited_lines, (std::set<std::uint32_t>{0, 6}));
 }
 
+class LspKeywordReceiverCollision : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "keyword_owner.py", "def f(tags):\n    return tags\n");
+        spit(repo() / "keyword_caller.py", "import keyword_owner\nimport missing_module\n"
+                                           "def use():\n"
+                                           "    keyword_owner.f(tags=1)\n"
+                                           "    missing_module.f(tags=2)\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProof) {
+    const auto caller = uri("keyword_caller.py");
+    const auto callee = uri("keyword_owner.py");
+    open(caller, slurp(repo() / "keyword_caller.py"), "python");
+    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 4, 22))).empty());
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + callee + R"("},"position":)" +
+                                  position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    const auto found = locations(refs);
+    EXPECT_EQ(std::ranges::find(found, Loc{"keyword_caller.py", 4, 21}), found.end());
+}
+
 TEST_F(LspNavigation, DefinitionCrossesFiles) {
     EXPECT_EQ(locations(request("textDocument/definition", at(main_, 4, 18))),
               (std::vector<Loc>{{"src/config.ts", 1, 16}}));

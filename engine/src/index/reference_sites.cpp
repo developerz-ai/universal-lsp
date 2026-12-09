@@ -28,8 +28,31 @@ analysis::index::Row keyword_callee(const IndexSnapshot& snap, std::uint32_t sou
     if (call == kNone) {
         return kNoIndex;
     }
-    const auto name = facts.str(facts.refs.name[call]);
+    const auto& refs = facts.refs;
+    const auto name = facts.str(refs.name[call]);
+    const auto scope = refs.enclosing[call];
+    const auto receiver = facts.str(refs.receiver[call]);
+    const auto type = facts.str(refs.receiver_type[call]);
+    // Graph edges describe an entire source definition. Another occurrence
+    // of the same spelling may be unresolved or point at a different owner.
+    const auto scope_bytes =
+        scope == kNone ? analysis::extract::Span{0, kNone} : facts.defs.range[scope].bytes;
+    const auto starts_at = [](const analysis::extract::Range& range) { return range.bytes.begin; };
+    // FileFacts references are in document order.
+    auto begin = std::ranges::lower_bound(refs.range, scope_bytes.begin, {}, starts_at);
+    const auto first = static_cast<std::uint32_t>(begin - refs.range.begin());
+    for (auto i = first; i < refs.size() && refs.range[i].bytes.begin < scope_bytes.end; ++i) {
+        if (refs.context[i] == RefContext::call && refs.enclosing[i] == scope &&
+            facts.str(refs.name[i]) == name &&
+            (facts.str(refs.receiver[i]) != receiver ||
+             refs.receiver_is_path[i] != refs.receiver_is_path[call] ||
+             refs.receiver_via[i] != refs.receiver_via[call] ||
+             facts.str(refs.receiver_type[i]) != type)) {
+            return kNoIndex;
+        }
+    }
     auto callee = kNoIndex;
+    bool certain = false;
     for (const auto& edge : snap.graph().out(source)) {
         const auto row = snap.graph().ref(edge.node).row;
         if (!analysis::graph::is_call(edge.kind) || row == kNoIndex ||
@@ -40,8 +63,9 @@ analysis::index::Row keyword_callee(const IndexSnapshot& snap, std::uint32_t sou
             return kNoIndex;
         }
         callee = row;
+        certain = certain || proven(edge);
     }
-    return callee;
+    return certain ? callee : kNoIndex;
 }
 
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,

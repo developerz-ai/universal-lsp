@@ -21,12 +21,14 @@ import {
 
 const build = `${REPO_ROOT}/build/dev`;
 const log = `${build}/Testing/Temporary/LastTest.log`;
-const times = parseLastTestLog(await Bun.file(log).text());
+const suiteLog = await Bun.file(log).text();
+const times = parseLastTestLog(suiteLog);
 
 /**
  * Seconds of one test run again by itself, by ctest: the same command,
- * directory and timing as the suite's. That run rewrites LastTest.log, which
- * was read above and has no other reader. The test must pass again.
+ * directory and timing as the suite's. That run rewrites LastTest.log; the
+ * suite's log is put back afterwards, pass or fail, so the next reader (or
+ * this guard run again) still sees the whole suite. The test must pass again.
  */
 async function aloneSeconds(name: string): Promise<number> {
   step(`re-running alone: ${name}`);
@@ -40,7 +42,12 @@ async function aloneSeconds(name: string): Promise<number> {
   return seconds;
 }
 
-const over = await overBudgetAlone(times, aloneSeconds);
+let over: Awaited<ReturnType<typeof overBudgetAlone>>;
+try {
+  over = await overBudgetAlone(times, aloneSeconds);
+} finally {
+  await Bun.write(log, suiteLog);
+}
 if (over.length === 0) {
   const slowest = Math.max(...times.values());
   const rerun = overBudget(times).length;

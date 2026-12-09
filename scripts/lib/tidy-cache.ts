@@ -180,10 +180,12 @@ export interface TidyCacheOptions {
   inputs: string[];
 }
 
-/** Modified at or after `since`, or gone: either way the tree changed under the run. */
+/** Changed at or after `since`, or gone: either way the tree changed under the run. */
 async function changedSince(path: string, since: number): Promise<boolean> {
+  // The inode change time too: a replacement that kept an old mtime (`cp -p`,
+  // `rsync -t`) cannot keep an old ctime.
   const modified = await stat(path).then(
-    (s) => s.mtimeMs,
+    (s) => Math.max(s.mtimeMs, s.ctimeMs),
     (error: NodeJS.ErrnoException) => {
       if (error.code === 'ENOENT') return undefined;
       throw error;

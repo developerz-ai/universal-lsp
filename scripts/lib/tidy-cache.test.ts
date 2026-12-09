@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm, utimes } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -222,26 +222,45 @@ describe('TidyCache', () => {
     expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
   });
 
-  it('stores nothing when a header changed after the run began', async () => {
-    // The verdict is for whatever clang-tidy read; a later edit would be
-    // recorded under a digest of text it never saw. Only the header is newer.
+  /** A run that began just after everything on disk now was last changed. */
+  const beganAfterTree = async (paths: string[]) => {
+    const changed = await Promise.all(paths.map(async (p) => (await stat(join(root, p))).ctimeMs));
+    return Math.max(...changed) + 0.001;
+  };
+
+  it('stores a run whose inputs are all older than its start', async () => {
     await tree(FILES);
-    const began = Date.now() - 60_000;
-    const before = new Date(began - 60_000);
-    await utimes(join(root, 'src/a.cpp'), before, before);
-    await cache('config', DATABASE(), began).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
-    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
-    // The same run, with nothing newer than its start, stores.
-    await utimes(join(root, 'inc/a.hpp'), before, before);
+    const began = await beganAfterTree(['src/a.cpp', 'inc/a.hpp']);
     await cache('config', DATABASE(), began).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
   });
 
+  it('stores nothing when only a header changed after the run began', async () => {
+    // The verdict is for whatever clang-tidy read; a later edit would be
+    // recorded under a digest of text it never saw.
+    await tree(FILES);
+    const began = await beganAfterTree(['src/a.cpp', 'inc/a.hpp']);
+    await tree({ 'inc/a.hpp': 'int a; // edited\n' });
+    await cache('config', DATABASE(), began).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
+  });
+
+  it('stores nothing when a header was replaced with its old mtime kept', async () => {
+    // `cp -p`, `rsync -t`, a checkout tool: the mtime says old, the inode change
+    // time cannot be set and says new.
+    await tree(FILES);
+    const old = (await stat(join(root, 'inc/a.hpp'))).mtime;
+    const began = await beganAfterTree(['src/a.cpp', 'inc/a.hpp']);
+    await tree({ 'inc/a.hpp': '#error replaced\n' });
+    await utimes(join(root, 'inc/a.hpp'), old, old);
+    await cache('config', DATABASE(), began).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
+  });
+
   it('stores nothing when a run-wide input (a config, the database) changed after it began', async () => {
     await tree({ ...FILES, '.clang-tidy': 'Checks: -*\n' });
-    const began = Date.now() - 60_000;
-    const before = new Date(began - 60_000);
-    for (const path of ['src/a.cpp', 'inc/a.hpp']) await utimes(join(root, path), before, before);
+    const began = await beganAfterTree(['src/a.cpp', 'inc/a.hpp', '.clang-tidy']);
+    await tree({ '.clang-tidy': 'Checks: relaxed\n' });
     const run = new TidyCache({
       dir: join(root, 'cache'),
       root,

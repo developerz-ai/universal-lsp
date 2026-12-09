@@ -51,12 +51,18 @@ describe('perf trend', () => {
       mkdirSync(join(dir, '2026-12-02_bbb')); // its artifact expired
       mkdirSync(join(dir, '2026-12-03_ccc'));
       writeFileSync(join(dir, '2026-12-03_ccc', 'django.json'), '{ not json');
+      mkdirSync(join(dir, '2026-12-04_ddd'));
+      writeFileSync(
+        join(dir, '2026-12-04_ddd', 'django.json'),
+        JSON.stringify({ corpus: 'django', metrics: { a: 'bad' } }),
+      );
       const skipped: string[] = [];
       expect(readHistory(dir, 'django', skipped)).toEqual([
         { run: '2026-12-01_aaa', metrics: { a: 1 } },
       ]);
-      expect(skipped.length).toBe(1);
-      expect(skipped[0]).toStartWith('2026-12-03_ccc');
+      expect(skipped.length).toBe(2);
+      expect(skipped.some((s) => s.startsWith('2026-12-03_ccc'))).toBe(true);
+      expect(skipped.some((s) => s.includes('metric a is not a finite number'))).toBe(true);
       expect(readHistory(join(dir, 'none'), 'django')).toEqual([]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

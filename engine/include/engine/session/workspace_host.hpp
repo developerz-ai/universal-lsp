@@ -218,6 +218,26 @@ private:
     std::atomic<HostState> state_{HostState::cold};
     std::atomic<std::size_t> sessions_{0};
     std::atomic<std::uint64_t> memory_{0};
+
+    /// Counts one background integration as begun for its lifetime.
+    class IntegrationSpan {
+    public:
+        IntegrationSpan(std::atomic<std::uint64_t>& begun, std::atomic<std::uint64_t>& finished)
+            : finished_(finished) {
+            begun.fetch_add(1);
+        }
+
+        ~IntegrationSpan() { finished_.fetch_add(1); }
+
+        IntegrationSpan(const IntegrationSpan&) = delete;
+        IntegrationSpan& operator=(const IntegrationSpan&) = delete;
+        IntegrationSpan(IntegrationSpan&&) = delete;
+        IntegrationSpan& operator=(IntegrationSpan&&) = delete;
+
+    private:
+        std::atomic<std::uint64_t>& finished_;
+    };
+
     std::atomic<std::uint64_t> integrations_begun_{0};
     std::atomic<std::uint64_t> integrations_finished_{0};
     std::atomic<std::int64_t> last_used_ns_{0};

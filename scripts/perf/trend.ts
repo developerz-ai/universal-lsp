@@ -97,6 +97,8 @@ export function readHistory(dir: string, corpus: string, skipped: string[] = [])
     try {
       const r = JSON.parse(readFileSync(file, 'utf8')) as Result;
       if (!r || typeof r.metrics !== 'object' || r.metrics === null) throw new Error('no metrics');
+      const bad = Object.entries(r.metrics).find(([, v]) => !Number.isFinite(v));
+      if (bad) throw new Error(`metric ${bad[0]} is not a finite number`);
       out.push({ run, metrics: r.metrics });
     } catch (e) {
       skipped.push(`${run}: ${(e as Error).message}`);

@@ -52,7 +52,7 @@ struct Opened {
 
 /// Windows' handle-relative open keeps both creates inside the pinned directory.
 Opened open_relative(HANDLE directory, std::wstring& basename, ACCESS_MASK access,
-                     ULONG disposition, ULONG options) {
+                     ULONG disposition, ULONG options, DWORD sharing = share) {
     const auto bytes = static_cast<USHORT>(basename.size() * sizeof(wchar_t));
     UNICODE_STRING name{bytes, bytes, basename.data()};
     OBJECT_ATTRIBUTES attributes{};
@@ -60,7 +60,7 @@ Opened open_relative(HANDLE directory, std::wstring& basename, ACCESS_MASK acces
     IO_STATUS_BLOCK status{};
     HANDLE file = nullptr;
     const auto result = ::NtCreateFile(
-        &file, access, &attributes, &status, nullptr, FILE_ATTRIBUTE_NORMAL, share, disposition,
+        &file, access, &attributes, &status, nullptr, FILE_ATTRIBUTE_NORMAL, sharing, disposition,
         options | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, nullptr, 0);
     if (result < 0) {
         return {nullptr, ::RtlNtStatusToDosError(result)};
@@ -74,7 +74,7 @@ public:
         for (unsigned attempt = 0; attempt < 64; ++attempt) {
             auto name = fs::path(marker_temp_name(::GetCurrentProcessId())).wstring();
             auto opened = open_relative(directory_, name, FILE_WRITE_DATA | DELETE | SYNCHRONIZE,
-                                        FILE_CREATE, FILE_NON_DIRECTORY_FILE);
+                                        FILE_CREATE, FILE_NON_DIRECTORY_FILE, FILE_SHARE_READ);
             if (opened.file) {
                 file_ = std::move(opened.file);
                 return;

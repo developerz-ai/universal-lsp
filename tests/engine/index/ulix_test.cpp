@@ -387,7 +387,9 @@ TEST(EngineMarker, LeavesAliasesAloneAndReplacesTheMarkerOnRestart) {
 #if defined(O_PATH) || defined(O_SEARCH)
 TEST(EngineMarker, UpdatesAnExistingMarkerInATraversableCheckout) {
     const TempDir checkout;
-    fs::create_directory(checkout.path() / ".ulsp");
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(directory, fs::perms::owner_all);
     fs::permissions(checkout.path(), fs::perms::owner_exec);
 
     const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
@@ -396,9 +398,54 @@ TEST(EngineMarker, UpdatesAnExistingMarkerInATraversableCheckout) {
 
     fs::permissions(checkout.path(), fs::perms::owner_all);
 }
+
+TEST(EngineMarker, UpdatesAMarkerDirectoryWithWriteAndSearchAccess) {
+    const TempDir checkout;
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(directory, fs::perms::owner_write | fs::perms::owner_exec);
+
+    const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), marker));
+    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
+
+    fs::permissions(directory, fs::perms::owner_all);
+}
 #endif
 
 #if !defined(_WIN32)
+TEST(EngineMarker, UsesTheCheckoutToStageForAnExistingSharedMarkerDirectory) {
+    const TempDir checkout;
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+    fs::permissions(directory, fs::perms::all);
+    fs::create_directory(cache::marker_path(checkout.path()));
+
+    EXPECT_THROW(cache::write_marker(checkout.path(), {}), core::IoError);
+    EXPECT_EQ(std::distance(fs::directory_iterator(checkout.path()), fs::directory_iterator()), 1);
+    ASSERT_TRUE(fs::remove(cache::marker_path(checkout.path())));
+
+    const cache::Marker marker{cache::marker_format, "1.2.3", "/cache", 1, true};
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), marker));
+    EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
+    EXPECT_EQ(std::distance(fs::directory_iterator(checkout.path()), fs::directory_iterator()), 1);
+}
+
+TEST(EngineMarker, KeepsExistingSharedDirectoriesWritable) {
+    const TempDir checkout;
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(directory, fs::perms::all);
+    fs::permissions(checkout.path(), fs::perms::all);
+
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+    EXPECT_EQ(fs::status(directory).permissions(), fs::perms::all);
+
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+}
+
 TEST(EngineMarker, StagesInsideAnExistingDirectoryWithARestrictiveUmask) {
     const TempDir checkout;
     fs::create_directory(checkout.path() / ".ulsp");

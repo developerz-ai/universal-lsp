@@ -24,53 +24,42 @@ constexpr int search_flags = O_RDONLY | dir_flags;
     marker_io_error(action, path, {errno, std::generic_category()});
 }
 
+struct stat directory_info(int directory, const fs::path& path) {
+    struct stat info {};
+
+    if (::fstat(directory, &info) != 0) {
+        fail("cannot inspect marker staging parent", path);
+    }
+    return info;
+}
+
+bool protects_staging_names(const struct stat& info) {
+    // The owner can always change entries. Other users cannot remove a file
+    // we own in a sticky directory, or write a private parent's entries.
+    return (info.st_uid == ::geteuid() || info.st_uid == 0) &&
+           ((info.st_mode & (S_IWGRP | S_IWOTH)) == 0 || (info.st_mode & S_ISVTX) != 0);
+}
+
 class MarkerTemp {
 public:
-    MarkerTemp(int directory, const fs::path& path) : directory_(directory), path_(path) {
+    MarkerTemp(int staging, const fs::path& path) : staging_(staging), path_(path) {
         for (unsigned attempt = 0; attempt < 64; ++attempt) {
             name_ = marker_temp_name(static_cast<std::uint64_t>(::getpid()));
-            if (::mkdirat(directory_, name_.c_str(), 0700) == 0) {
-                stage_ = core::UniqueFd(::openat(directory_, name_.c_str(), O_RDONLY | dir_flags));
-                if (!stage_.valid()) {
-                    fail("cannot open marker staging directory for", path_);
-                }
-
-                struct stat info {};
-
-                if (::fstat(stage_.get(), &info) != 0) {
-                    fail("cannot inspect marker staging directory for", path_);
-                }
-                if (info.st_uid != ::geteuid() || (info.st_mode & 0077) != 0) {
-                    marker_io_error("marker staging directory is not private at", path_,
-                                    std::make_error_code(std::errc::permission_denied));
-                }
-                // The user's umask may remove search permission. Restore
-                // owner access on the verified private directory handle.
-                if ((info.st_mode & 0700) != 0700 && ::fchmod(stage_.get(), 0700) != 0) {
-                    fail("cannot enable owner access on marker staging directory for", path_);
-                }
+            file_ = core::UniqueFd(
+                ::openat(staging_, name_.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
+            if (file_.valid()) {
                 return;
             }
             if (errno != EEXIST) {
-                fail("cannot create marker staging directory for", path_);
+                fail("cannot create marker temporary file for", path_);
             }
         }
-        fail("no available marker staging directory for", path_);
+        fail("no available marker temporary file for", path_);
     }
 
     ~MarkerTemp() {
-        if (file_.valid()) {
-            (void)::unlinkat(stage_.get(), payload, 0);
-        }
-
-        struct stat staged {};
-
-        struct stat named {};
-
-        if (::fstat(stage_.get(), &staged) == 0 &&
-            ::fstatat(directory_, name_.c_str(), &named, AT_SYMLINK_NOFOLLOW) == 0 &&
-            staged.st_dev == named.st_dev && staged.st_ino == named.st_ino) {
-            (void)::unlinkat(directory_, name_.c_str(), AT_REMOVEDIR);
+        if (!name_.empty()) {
+            (void)::unlinkat(staging_, name_.c_str(), 0);
         }
     }
 
@@ -79,12 +68,7 @@ public:
     MarkerTemp(MarkerTemp&&) = delete;
     MarkerTemp& operator=(MarkerTemp&&) = delete;
 
-    void publish(const char* name, std::string_view data) {
-        file_ = core::UniqueFd(
-            ::openat(stage_.get(), payload, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
-        if (!file_.valid()) {
-            fail("cannot create marker temporary file for", path_);
-        }
+    void publish(int directory, const char* name, std::string_view data) {
         while (!data.empty()) {
             const ssize_t n = ::write(file_.get(), data.data(), data.size());
             if (n < 0) {
@@ -101,17 +85,16 @@ public:
         if (::fsync(file_.get()) != 0) {
             fail("cannot sync", path_);
         }
-        if (::renameat(stage_.get(), payload, directory_, name) != 0) {
+        if (::renameat(staging_, name_.c_str(), directory, name) != 0) {
             fail("cannot publish", path_);
         }
+        name_.clear();
     }
 
 private:
-    static constexpr const char* payload = "marker";
-    int directory_;
+    int staging_;
     fs::path path_;
     std::string name_;
-    core::UniqueFd stage_;
     core::UniqueFd file_;
 };
 
@@ -123,19 +106,48 @@ void write_marker_files(const std::filesystem::path& root, std::string_view json
     if (!checkout.valid()) {
         fail("cannot open workspace root", root);
     }
-    core::UniqueFd directory(::openat(checkout.get(), ".ulsp", O_RDONLY | dir_flags));
+    core::UniqueFd directory(::openat(checkout.get(), ".ulsp", search_flags));
     if (!directory.valid() && errno == ENOENT) {
-        if (::mkdirat(checkout.get(), ".ulsp", 0777) != 0 && errno != EEXIST) {
+        if (::mkdirat(checkout.get(), ".ulsp", 01777) != 0 && errno != EEXIST) {
             fail("cannot create marker directory", path);
         }
-        directory = core::UniqueFd(::openat(checkout.get(), ".ulsp", O_RDONLY | dir_flags));
+        directory = core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
     }
     if (!directory.valid()) {
         fail("cannot open marker directory", path);
     }
-    MarkerTemp(directory.get(), path / ".gitignore").publish(".gitignore", "*\n");
-    MarkerTemp(directory.get(), path / "index.json").publish("index.json", json);
-    (void)::fsync(directory.get());
+    int staging = directory.get();
+    core::UniqueFd scratch;
+    const auto target = directory_info(directory.get(), path);
+    if (!protects_staging_names(target)) {
+        const auto workspace = directory_info(checkout.get(), root);
+        if (workspace.st_dev == target.st_dev && protects_staging_names(workspace)) {
+            staging = checkout.get();
+        } else {
+            std::error_code error;
+            const auto temporary = fs::temp_directory_path(error);
+            if (error) {
+                marker_io_error("cannot locate a staging parent for", path, error);
+            }
+            scratch = core::UniqueFd(::open(temporary.c_str(), search_flags));
+            if (!scratch.valid()) {
+                fail("cannot open marker staging parent", temporary);
+            }
+            const auto info = directory_info(scratch.get(), temporary);
+            if (info.st_dev != target.st_dev || !protects_staging_names(info)) {
+                marker_io_error("marker staging requires a parent with protected entries on "
+                                "the same filesystem as",
+                                path, std::make_error_code(std::errc::permission_denied));
+            }
+            staging = scratch.get();
+        }
+    }
+    MarkerTemp(staging, path / ".gitignore").publish(directory.get(), ".gitignore", "*\n");
+    MarkerTemp(staging, path / "index.json").publish(directory.get(), "index.json", json);
+    const core::UniqueFd sync(::openat(directory.get(), ".", O_RDONLY | dir_flags));
+    if (sync.valid()) {
+        (void)::fsync(sync.get());
+    }
 }
 
 } // namespace ulsp::cache::detail

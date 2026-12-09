@@ -16,6 +16,11 @@
 #include <unistd.h>
 #endif
 
+#if defined(__APPLE__)
+#include <membership.h>
+#include <sys/acl.h>
+#endif
+
 namespace ulsp::test {
 namespace {
 
@@ -215,6 +220,75 @@ TEST(EngineMarker, TriesProtectedScratchWhenTheCheckoutIsReadOnly) {
     }
 }
 
+TEST(EngineMarker, RetriesAnotherStagingParentAfterCrossDeviceRename) {
+    const TempDir checkout;
+    const TempDir scratch;
+    const TempEnvironment use_scratch(scratch.path());
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+    fs::permissions(scratch.path(), fs::perms::owner_all);
+    fs::permissions(directory, fs::perms::all);
+
+    std::vector<fs::path> staged;
+    cache::detail::write_marker_files(
+        checkout.path(), "{}\n",
+        {
+            .next_temp_name = {},
+            .staged = [&](const fs::path& file) { staged.push_back(file); },
+            .before_rename = [&](const fs::path& file) -> std::error_code {
+                return file.parent_path() == checkout.path()
+                           ? std::make_error_code(std::errc::cross_device_link)
+                           : std::error_code{};
+            },
+        });
+    ASSERT_EQ(staged.size(), 3U);
+    EXPECT_EQ(staged[0].parent_path(), checkout.path());
+    EXPECT_EQ(staged[1].parent_path(), scratch.path());
+    EXPECT_EQ(staged[2].parent_path(), scratch.path());
+    for (const auto& path : staged) {
+        EXPECT_FALSE(fs::exists(path));
+    }
+    EXPECT_EQ(read_all(directory / ".gitignore"), "*\n");
+    EXPECT_EQ(read_all(cache::marker_path(checkout.path())), "{}\n");
+}
+
+#if defined(__APPLE__)
+TEST(EngineMarker, SkipsAStagingParentWithAnInheritableAcl) {
+    const TempDir checkout;
+    const TempDir scratch;
+    const TempEnvironment use_scratch(scratch.path());
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(checkout.path(), fs::perms::owner_all);
+    fs::permissions(scratch.path(), fs::perms::owner_all);
+    fs::permissions(directory, fs::perms::all);
+
+    uuid_t owner{};
+    ASSERT_EQ(::mbr_uid_to_uuid(::geteuid(), owner), 0);
+    acl_t acl = ::acl_init(1);
+    ASSERT_NE(acl, nullptr);
+    acl_entry_t entry{};
+    acl_permset_t permissions{};
+    acl_flagset_t flags{};
+    const bool created = ::acl_create_entry(&acl, &entry) == 0 &&
+                         ::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW) == 0 &&
+                         ::acl_set_qualifier(entry, owner) == 0 &&
+                         ::acl_get_permset(entry, &permissions) == 0 &&
+                         ::acl_add_perm(permissions, ACL_READ_DATA) == 0 &&
+                         ::acl_get_flagset_np(entry, &flags) == 0 &&
+                         ::acl_add_flag_np(flags, ACL_ENTRY_FILE_INHERIT) == 0 &&
+                         ::acl_set_file(checkout.path().c_str(), ACL_TYPE_EXTENDED, acl) == 0;
+    ::acl_free(acl);
+    ASSERT_TRUE(created);
+    const auto paths = observed_staging(checkout.path());
+    ASSERT_EQ(paths.size(), 2U);
+    for (const auto& file : paths) {
+        EXPECT_EQ(file.parent_path(), scratch.path());
+    }
+}
+#endif
+
 #if defined(__linux__)
 TEST(EngineMarker, StagesInAPrivateSameVolumeDirectoryWhenScratchIsElsewhere) {
     const TempDir checkout;
@@ -233,7 +307,11 @@ TEST(EngineMarker, StagesInAPrivateSameVolumeDirectoryWhenScratchIsElsewhere) {
     fs::permissions(checkout.path(), fs::perms::all);
     fs::permissions(directory, fs::perms::all);
 
-    const auto paths = observed_staging(checkout.path());
+    std::vector<fs::path> paths;
+    const auto previous = ::umask(0177);
+    EXPECT_NO_THROW(paths = observed_staging(checkout.path()));
+    const auto kept = ::umask(previous);
+    EXPECT_EQ(kept, 0177);
     ASSERT_EQ(paths.size(), 2U);
     const auto staging = paths[0].parent_path();
     EXPECT_EQ(staging.parent_path(), directory);

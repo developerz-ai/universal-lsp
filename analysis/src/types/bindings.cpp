@@ -26,12 +26,12 @@ void Generator::declare_unknown(TSNode pattern, int depth) {
 }
 
 void Generator::binding(TSNode n, const NodeRule& r, int depth) {
-    const auto parent = ts_node_parent(n);
-    const bool declares = !r.assign || (!r.local_under.empty() && !ts_node_is_null(parent) &&
-                                        std::string_view(ts_node_type(parent)) == r.local_under);
     // An assignment to a name nothing declared: a global with `local_under`
     // (Lua), else a name of the current scope (Python's function locals).
     const bool global = !r.local_under.empty();
+    const auto parent = r.assign && global ? ts_node_parent(n) : TSNode{};
+    const bool declares = !r.assign || (!ts_node_is_null(parent) &&
+                                        std::string_view(ts_node_type(parent)) == r.local_under);
     if (!r.names.empty()) {
         TSNode names{};
         TSNode values{};

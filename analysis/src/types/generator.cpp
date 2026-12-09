@@ -141,17 +141,11 @@ Generator::Binding* Generator::lookup(std::string_view name) {
     return nullptr;
 }
 
-const TermId* Generator::type_param(std::string_view name) const {
-    for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
-        if (const auto it = s->type_params.find(name); it != s->type_params.end()) {
-            return &it->second;
-        }
-    }
-    return nullptr;
-}
-
-TermId Generator::type_alias(std::string_view name, int depth) {
+TermId Generator::named_type(std::string_view name, int depth) {
     for (auto i = scopes_.size(); i-- > 0;) {
+        if (const auto p = scopes_[i].type_params.find(name); p != scopes_[i].type_params.end()) {
+            return p->second;
+        }
         if (const auto it = scopes_[i].aliases.find(name); it != scopes_[i].aliases.end()) {
             return it->second;
         }

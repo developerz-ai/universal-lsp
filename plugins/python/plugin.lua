@@ -148,7 +148,7 @@ return {
       { node = "none", role = "annotation", form = "literal" },
       { node = "generic_type", role = "annotation", form = "generic" },
       { node = "union_type", role = "annotation", form = "union" },
-      { node = "binary_operator", role = "annotation", form = "union" },
+      { node = "binary_operator", role = "annotation", form = "union", operators = { "|" } },
       { node = "assignment", role = "binding", name = "left", annotation = "type", value = "right", assign = true },
       { node = "named_expression", role = "binding", name = "name", value = "value", assign = true },
       { node = "typed_parameter", role = "parameter", annotation = "type" },

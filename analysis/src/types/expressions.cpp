@@ -364,11 +364,8 @@ TermId Generator::annotation(TSNode n, int depth) {
     }
     const auto inner = named(n);
     auto by_text = [&](std::string_view name) {
-        if (const auto* p = type_param(name)) {
-            return *p;
-        }
-        if (const auto a = type_alias(name, depth); a != kNoId) {
-            return a;
+        if (const auto local = named_type(name, depth); local != kNoId) {
+            return local;
         }
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
             return store_.unknown();
@@ -430,6 +427,10 @@ TermId Generator::annotation(TSNode n, int depth) {
         return store_.nominal(store_.intern(rules_.array_type), args);
     }
     case AnnotationForm::union_: {
+        if (!r->operators.empty() &&
+            std::ranges::find(r->operators, text(field(n, "operator"))) == r->operators.end()) {
+            return store_.unknown();
+        }
         std::vector<TermId> members;
         members.reserve(inner.size());
         for (const auto m : inner) {

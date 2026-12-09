@@ -42,7 +42,11 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
     }
     const auto x = lookup(text(name))->type;
     const auto f = function(n, r, kNoId, depth, &result);
-    const auto arity = last_arity_;
+    auto arity = last_arity_;
+    if (rules_.style == Style::python &&
+        std::string_view(ts_node_type(ts_node_parent(n))) == "decorated_definition") {
+        arity.known = false;
+    }
     equal(x, f, name, "function");
     auto scheme = solver_.generalize(x);
     // The body may have declared names: look the binding up again.
@@ -214,12 +218,17 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     const auto note = field(n, r.result);
     const bool annotated = !ts_node_is_null(note);
     bool is_async = false;
+    bool generator = false;
     for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
         const auto c = ts_node_child(n, i);
-        is_async = is_async || (!ts_node_is_named(c) && text(c) == "async");
+        if (!ts_node_is_named(c)) {
+            is_async = is_async || text(c) == "async";
+            generator = generator || text(c) == "*";
+        }
     }
+    const bool wrap_async = is_async && !generator;
     const auto promise = rules_.promise_type.empty() ? kNoId : store_.intern(rules_.promise_type);
-    const bool adopt_promise = is_async && rules_.promise_type == "Promise";
+    const bool adopt_promise = wrap_async && rules_.promise_type == "Promise";
     if (annotated) {
         auto declared = annotation(note, depth + 1);
         // TypeScript spells the promise (`Promise<T>`), Python the value.
@@ -245,8 +254,8 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     fns_.pop_back();
     pop_scope();
     solver_.leave();
-    TermId out = ret;
-    if (is_async) {
+    TermId out = generator && !annotated ? store_.unknown() : ret;
+    if (wrap_async) {
         const std::vector<TermId> value{ret};
         const bool async_generator = rules_.promise_type == "Coroutine" && yields(body);
         out =
@@ -329,6 +338,9 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         return;
     }
     const auto sym = store_.intern(text(name));
+    if (std::string_view(ts_node_type(n)) == "interface_declaration") {
+        checks_.open_classes.insert(sym); // other files can augment an interface
+    }
     (void)solver_.klass(sym);
     if (!lookup(text(name))) {
         declare(text(name), {.type = store_.statics(sym),

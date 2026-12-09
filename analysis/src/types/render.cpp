@@ -9,18 +9,44 @@ namespace ulsp::analysis::types {
 namespace {
 
 constexpr int kMaxRenderDepth = 8;
+constexpr std::size_t kMaxRenderBytes = 4096;
+constexpr std::size_t kNodeCost = 16;
 
 class Renderer {
 public:
     Renderer(const TypeStore& store, const Solver& solver, const TypeRules& rules)
         : store_(store), solver_(solver), style_(rules.style), nullish_(rules.nullish) {}
 
-    std::string operator()(TermId t, int depth) const {
+    std::string render(TermId type) {
+        auto out = spell(type, 0);
+        return exhausted_ ? "…" : std::move(out);
+    }
+
+private:
+    bool consume(std::size_t bytes) {
+        if (exhausted_ || bytes > remaining_) {
+            exhausted_ = true;
+            return false;
+        }
+        remaining_ -= bytes;
+        return true;
+    }
+
+    std::string spell(TermId t, int depth) {
+        if (!consume(kNodeCost)) {
+            return {};
+        }
         if (depth > kMaxRenderDepth) {
             return "…";
         }
         t = store_.shallow_const(t);
         const Term& term = store_.term(t);
+        if (term.kind == TermKind::prim || term.kind == TermKind::statics ||
+            term.kind == TermKind::nominal) {
+            if (!consume(store_.name(term.name).size())) {
+                return {};
+            }
+        }
         const bool ts = style_ == Style::typescript;
         const bool py = style_ == Style::python;
         switch (term.kind) {
@@ -41,20 +67,24 @@ public:
         case TermKind::function: {
             const auto args = store_.args(t);
             std::string out = ts || py ? "(" : "fun(";
-            for (std::size_t i = 0; i + 1 < args.size(); ++i) {
-                out += (i == 0 ? "" : ", ") + (*this)(args[i], depth + 1);
+            for (std::size_t i = 0; i + 1 < args.size() && !exhausted_; ++i) {
+                out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
             }
-            return out + (ts ? ") => " : py ? ") -> " : "): ") + (*this)(args.back(), depth + 1);
+            return out + (ts ? ") => " : py ? ") -> " : "): ") + spell(args.back(), depth + 1);
         }
         case TermKind::record: {
             const auto labels = store_.labels(t);
             const auto args = store_.args(t);
             std::string out = "{ ";
-            for (std::size_t i = 0; i < labels.size(); ++i) {
+            for (std::size_t i = 0; i < labels.size() && !exhausted_; ++i) {
+                const auto label = store_.name(labels[i]);
+                if (!consume(label.size())) {
+                    return {};
+                }
                 out += std::string(i == 0 ? ""
                                    : ts   ? "; "
                                           : ", ") +
-                       std::string(store_.name(labels[i])) + ": " + (*this)(args[i], depth + 1);
+                       std::string(label) + ": " + spell(args[i], depth + 1);
             }
             return labels.empty() ? "{}" : out + " }";
         }
@@ -63,15 +93,20 @@ public:
                 return "…"; // a table that holds itself (`T.__index = T`)
             }
             open_tables_.push_back(term.name);
-            std::vector<std::pair<std::string, TermId>> fields;
+            std::vector<std::pair<std::string_view, TermId>> fields;
             for (const auto& [name, type] : solver_.table_fields(term.name)) {
-                fields.emplace_back(store_.name(name), type);
+                const auto label = store_.name(name);
+                if (!consume(kNodeCost + label.size())) {
+                    open_tables_.pop_back();
+                    return {};
+                }
+                fields.emplace_back(label, type);
             }
             std::ranges::sort(fields);
             std::string out = "{ ";
-            for (std::size_t i = 0; i < fields.size(); ++i) {
-                out += (i == 0 ? "" : ", ") + fields[i].first + ": " +
-                       (*this)(fields[i].second, depth + 1);
+            for (std::size_t i = 0; i < fields.size() && !exhausted_; ++i) {
+                out += (i == 0 ? "" : ", ") + std::string(fields[i].first) + ": " +
+                       spell(fields[i].second, depth + 1);
             }
             open_tables_.pop_back();
             return fields.empty() ? "{}" : out + " }";
@@ -80,7 +115,10 @@ public:
             // Sorted, the null-like last: `Store | None`, `number | undefined`.
             std::vector<std::pair<bool, std::string>> parts;
             for (const auto m : store_.args(t)) {
-                auto part = (*this)(m, depth + 1);
+                auto part = spell(m, depth + 1);
+                if (exhausted_) {
+                    return {};
+                }
                 const bool null_like = std::ranges::find(nullish_, part) != nullish_.end();
                 parts.emplace_back(null_like, std::move(part));
             }
@@ -95,8 +133,7 @@ public:
         return "unknown";
     }
 
-private:
-    std::string nominal(TermId t, int depth) const {
+    std::string nominal(TermId t, int depth) {
         const Term& term = store_.term(t);
         const auto args = store_.args(t);
         std::string name(store_.name(term.name));
@@ -104,7 +141,7 @@ private:
             return name;
         }
         if (style_ == Style::typescript && args.size() == 1 && store_.name(term.name) == "Array") {
-            auto element = (*this)(args[0], depth + 1);
+            auto element = spell(args[0], depth + 1);
             const auto kind = store_.term(store_.shallow_const(args[0])).kind;
             if (kind == TermKind::union_ || kind == TermKind::function) {
                 element = "(" + element + ")";
@@ -113,8 +150,8 @@ private:
         }
         const bool py = style_ == Style::python;
         std::string out = name + (py ? "[" : "<");
-        for (std::size_t i = 0; i < args.size(); ++i) {
-            out += (i == 0 ? "" : ", ") + (*this)(args[i], depth + 1);
+        for (std::size_t i = 0; i < args.size() && !exhausted_; ++i) {
+            out += (i == 0 ? "" : ", ") + spell(args[i], depth + 1);
         }
         return out + (py ? "]" : ">");
     }
@@ -124,7 +161,9 @@ private:
     Style style_;
     const std::vector<std::string>& nullish_;
     /// Tables being rendered, outermost first.
-    mutable std::vector<std::uint32_t> open_tables_;
+    std::vector<std::uint32_t> open_tables_;
+    std::size_t remaining_ = kMaxRenderBytes;
+    bool exhausted_ = false;
 };
 
 } // namespace
@@ -142,7 +181,7 @@ std::string FileTypes::render(TermId type) const {
     if (exhausted()) {
         return "unknown";
     }
-    return Renderer(store_, solver_, rules_)(type, 0);
+    return Renderer(store_, solver_, rules_).render(type);
 }
 
 std::string_view FileTypes::nominal_name(TermId type) const {

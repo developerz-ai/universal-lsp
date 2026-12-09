@@ -219,4 +219,24 @@ TEST(TypesInterfaces, AUnionAliasIsUnknownNotAClass) {
     EXPECT_EQ(test::type_at(in, text, "r ="), "<none>");
 }
 
+TEST(TypesInterfaces, AnInnerAliasShadowsAnOuterTypeParameter) {
+    const std::string text = "function f<T>() { { type T = string; let result: T; } }";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result:"), "string");
+}
+
+TEST(TypesInterfaces, AnAsyncGeneratorReturnsItsDeclaredIterator) {
+    const std::string text = "async function* values(): AsyncGenerator<number> { yield 1; }\n"
+                             "const result = values();";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "AsyncGenerator<number>");
+}
+
+TEST(TypesInterfaces, HoverTextHasAFixedOutputBudget) {
+    const std::string name(5000, 'x');
+    const std::string text = "let result: " + name + ";";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result:"), "…");
+}
+
 } // namespace

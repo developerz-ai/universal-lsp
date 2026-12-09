@@ -338,7 +338,7 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         auto shape = term;
         while (shape.kind == TermKind::nominal && shape.name == builtins_.promise &&
                shape.count == 1) {
-            value = store_.shallow(store_.args(value)[0]);
+            value = store_.args(store_.shallow(value))[0];
             if (!builtins_.javascript_await) {
                 unify(c.b, value, index);
                 return true;
@@ -346,7 +346,7 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
             if (!step()) {
                 return true;
             }
-            shape = store_.term(value);
+            shape = store_.term(store_.shallow(value));
         }
         if (builtins_.javascript_await && shape.kind == TermKind::var) {
             return false;

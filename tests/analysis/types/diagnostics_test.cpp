@@ -114,9 +114,9 @@ TEST(TypesDiagnostics, ComputedNamesAndSettersAreMembers) {
 
 TEST(TypesDiagnostics, ASharedDiamondOfBasesIsCheckedOnce) {
     // Four levels of ten bases each sharing one ancestor: 10^4 paths per
-    // lookup. Closedness and member lookup visit each interface once per
-    // question, and every visit spends the file's budget.
-    std::string text = "interface L0 { base(): void; }\n";
+    // lookup. Positive member lookup and absent-member checks both share
+    // visits. Interfaces can be augmented from another file.
+    std::string text = "interface L0 { base(): string; }\n";
     for (int i = 1; i <= 4; ++i) {
         std::string bases;
         for (int k = 0; k < 10; ++k) {
@@ -127,13 +127,14 @@ TEST(TypesDiagnostics, ASharedDiamondOfBasesIsCheckedOnce) {
         text += "interface L" + std::to_string(i) + " extends " + bases + " {}\n";
     }
     text += "declare const top: L4;\n";
-    text += "top.base();\n";
+    text += "const inherited = top.base();\n";
     for (int r = 0; r < 50; ++r) {
         text += "top.missing" + std::to_string(r) + ";\n";
     }
     const auto in = test::infer_text("typescript", text);
     EXPECT_FALSE(in.types->exhausted());
-    EXPECT_EQ(in.types->diagnostics().size(), 50U);
+    EXPECT_TRUE(in.types->diagnostics().empty());
+    EXPECT_EQ(test::type_at(in, text, "inherited ="), "string");
     EXPECT_LT(in.types->steps(), 50'000U);
 }
 
@@ -201,6 +202,24 @@ TEST(TypesDiagnostics, NoneSurviveAnExhaustedBudget) {
 TEST(TypesDiagnostics, LuaIsNeverStrict) {
     const std::string text = "local function f(a) return a end\nf(1, 2, 3)\nf()\n";
     EXPECT_EQ(diagnostics("lua", text), Lines{});
+}
+
+TEST(TypesDiagnostics, DecoratorsCanReplaceAFunctionSignature) {
+    const std::string text = "def wrap(fn): return lambda a, b: None\n"
+                             "@wrap\n"
+                             "def wrapped(a): return a\n"
+                             "wrapped(1, 2)\n"
+                             "def plain(a): return a\n"
+                             "plain(1, 2)\n";
+    EXPECT_EQ(diagnostics("python", text),
+              (Lines{"type.arity plain(1, 2): `plain` takes 1 argument, 2 given"}));
+}
+
+TEST(TypesDiagnostics, InterfacesCanGainMembersFromOtherFiles) {
+    const std::string text = "interface Item { x: number }\n"
+                             "declare const item: Item;\n"
+                             "item.y;\n";
+    EXPECT_EQ(diagnostics("typescript", text), Lines{});
 }
 
 } // namespace

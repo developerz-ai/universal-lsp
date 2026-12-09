@@ -197,4 +197,11 @@ TEST(TypesPython, AFunctionLocalNeverLeaksIntoAnotherFunction) {
     EXPECT_EQ(in.types->error_count(), 0U);
 }
 
+TEST(TypesPython, OnlyPipeExpressionsAreUnionAnnotations) {
+    const std::string text = "def f(sum: A + B, either: A | B): pass\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "sum:"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "either:"), "A | B");
+}
+
 } // namespace

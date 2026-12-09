@@ -161,10 +161,8 @@ private:
     void flows(TermId a, TermId b, TSNode at, std::string_view rule);
     void site(TSNode n, SiteKind kind, TermId type);
     Binding* lookup(std::string_view name);
-    /// The innermost type parameter named `name`, or null.
-    const TermId* type_param(std::string_view name) const;
-    /// The innermost alias named `name`, read on first use, or kNoId.
-    TermId type_alias(std::string_view name, int depth);
+    /// The innermost parameter or alias, read on first use, or kNoId.
+    TermId named_type(std::string_view name, int depth);
     void return_value(TermId value, TSNode n);
     bool yields(TSNode body);
     void declare(std::string_view name, Binding b);

@@ -33,7 +33,8 @@ namespace ulsp::core {
 
 template <class T, bool packed = false>
 class CowArray {
-    static_assert(!packed || std::is_enum_v<T> || std::is_unsigned_v<T> || std::is_same_v<T, float>);
+    static_assert(!packed || std::is_enum_v<T> || std::is_unsigned_v<T> ||
+                  std::is_same_v<T, float>);
 
 public:
     static constexpr std::size_t segment_bits = 12;
@@ -249,9 +250,7 @@ private:
     static void unpack(const PackedScalarColumn& column, T* values)
         requires packed
     {
-        for (std::size_t i = 0; i < column.size(); ++i) {
-            values[i] = decode(column, i);
-        }
+        column.copy_to(std::as_writable_bytes(std::span(values, column.size())));
     }
 
     void forget_writes() noexcept {

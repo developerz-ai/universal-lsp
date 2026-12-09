@@ -21,11 +21,13 @@ public:
     static PackedScalarColumn adopt(std::string_view bytes, std::uint8_t scalar_bytes);
 
     std::size_t size() const noexcept { return size_; }
+
     std::uint8_t scalar_bytes() const noexcept { return scalar_bytes_; }
 
     std::string_view bytes() const noexcept { return bytes_; }
 
     std::uint64_t operator[](std::size_t index) const noexcept;
+    void copy_to(std::span<std::byte> destination) const;
 
 private:
     PackedScalarColumn(std::string_view bytes, std::size_t size, std::uint8_t scalar_bytes)

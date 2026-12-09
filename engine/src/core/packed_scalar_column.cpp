@@ -72,21 +72,25 @@ Block offset_block(Mode mode, std::span<const std::uint64_t> offsets) {
 }
 
 std::uint64_t most_common(std::span<const std::uint64_t> values) {
-    std::array<std::uint64_t, block_size> sorted{};
-    std::ranges::copy(values, sorted.begin());
-    auto entries = std::span(sorted).first(values.size());
-    std::ranges::sort(entries);
-    std::uint64_t common = entries.front();
-    std::size_t best = 0;
-    for (auto it = entries.begin(); it != entries.end();) {
-        const auto end = std::ranges::find_if(std::ranges::subrange(it, entries.end()),
-                                              [&](std::uint64_t item) { return item != *it; });
-        const auto count = static_cast<std::size_t>(end - it);
-        if (count > best) {
-            best = count;
-            common = *it;
+    constexpr std::size_t buckets = 2 * block_size;
+    std::array<std::uint64_t, buckets> keys;
+    std::array<std::uint8_t, buckets> counts{};
+    std::uint64_t common = values.front();
+    std::uint8_t best = 0;
+    for (const auto value : values) {
+        // A block can fill at most half the table. Mix the full value so
+        // bit patterns with fixed low bytes still spread across buckets.
+        const auto mixed = (value ^ (value >> 33)) * 0xff51afd7ed558ccdULL;
+        std::size_t slot = static_cast<std::size_t>((mixed ^ (mixed >> 33)) & (buckets - 1));
+        while (counts[slot] != 0 && keys[slot] != value) {
+            slot = (slot + 1) & (buckets - 1);
         }
-        it = end;
+        keys[slot] = value;
+        const auto count = ++counts[slot];
+        if (count > best || (count == best && value < common)) {
+            best = count;
+            common = value;
+        }
     }
     return common;
 }
@@ -123,6 +127,26 @@ std::uint64_t read_packed(std::string_view bytes, std::size_t start, std::size_t
         word |= static_cast<std::uint64_t>(load<std::uint8_t>(bytes, at + 8)) << (64U - shift);
     }
     return word & mask(width);
+}
+
+std::size_t block_offset(std::string_view bytes, std::size_t block) noexcept {
+    return load<std::uint32_t>(bytes, header_size + block * sizeof(std::uint32_t));
+}
+
+std::uint64_t read_value(std::string_view bytes, std::size_t at, std::size_t local, Mode mode,
+                         unsigned width, std::uint64_t base, unsigned scalar_bytes) noexcept {
+    if (mode == Mode::sparse) {
+        const auto bits = load<std::uint64_t>(bytes, at + 24 + 8 * (local / 64));
+        const auto bit = static_cast<unsigned>(local % 64);
+        if ((bits & (std::uint64_t{1} << bit)) == 0) {
+            return load<std::uint64_t>(bytes, at + 16);
+        }
+        const auto preceding = local < 64 ? 0 : std::popcount(load<std::uint64_t>(bytes, at + 24));
+        const auto rank = static_cast<std::size_t>(preceding + std::popcount(bits & mask(bit)));
+        return base + read_packed(bytes, at + sparse_header, rank, width);
+    }
+    const auto value = base + read_packed(bytes, at + header_size, local, width);
+    return mode == Mode::ramp ? (value + local) & mask(scalar_bytes * 8) : value;
 }
 
 void append_block(std::string& out, std::span<const std::uint64_t> values, unsigned scalar_bytes) {
@@ -293,7 +317,7 @@ PackedScalarColumn PackedScalarColumn::adopt(std::string_view bytes, std::uint8_
 std::uint64_t PackedScalarColumn::operator[](std::size_t index) const noexcept {
     const auto block = index / block_size;
     const auto local = index % block_size;
-    const auto at = load<std::uint32_t>(bytes_, header_size + block * sizeof(std::uint32_t));
+    const auto at = block_offset(bytes_, block);
     const auto mode = load<Mode>(bytes_, at);
     if (mode == Mode::raw) {
         std::uint64_t value = 0;
@@ -301,21 +325,30 @@ std::uint64_t PackedScalarColumn::operator[](std::size_t index) const noexcept {
                     scalar_bytes_);
         return value;
     }
-    const auto width = load<std::uint8_t>(bytes_, at + 1);
-    const auto base = load<std::uint64_t>(bytes_, at + 8);
-    if (mode == Mode::sparse) {
-        const auto bits = load<std::uint64_t>(bytes_, at + 24 + 8 * (local / 64));
-        const auto bit = static_cast<unsigned>(local % 64);
-        if ((bits & (std::uint64_t{1} << bit)) == 0) {
-            return load<std::uint64_t>(bytes_, at + 16);
-        }
-        const auto preceding = local < 64 ? 0 : std::popcount(load<std::uint64_t>(bytes_, at + 24));
-        const auto rank = static_cast<std::size_t>(preceding + std::popcount(bits & mask(bit)));
-        return base + read_packed(bytes_, at + sparse_header, rank, width);
+    return read_value(bytes_, at, local, mode, load<std::uint8_t>(bytes_, at + 1),
+                      load<std::uint64_t>(bytes_, at + 8), scalar_bytes_);
+}
+
+void PackedScalarColumn::copy_to(std::span<std::byte> destination) const {
+    if (destination.size() != size_ * scalar_bytes_) {
+        invalid("destination does not match the decoded column size");
     }
-    const auto value = base + read_packed(bytes_, at + header_size, local, width);
-    return mode == Mode::ramp ? (value + local) & mask(static_cast<unsigned>(scalar_bytes_) * 8)
-                              : value;
+    for (std::size_t from = 0; from < size_; from += block_size) {
+        const auto count = std::min(block_size, size_ - from);
+        const auto at = block_offset(bytes_, from / block_size);
+        auto* out = destination.data() + from * scalar_bytes_;
+        const auto mode = load<Mode>(bytes_, at);
+        if (mode == Mode::raw) {
+            std::memcpy(out, bytes_.data() + at + header_size, count * scalar_bytes_);
+            continue;
+        }
+        const auto width = load<std::uint8_t>(bytes_, at + 1);
+        const auto base = load<std::uint64_t>(bytes_, at + 8);
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto value = read_value(bytes_, at, i, mode, width, base, scalar_bytes_);
+            std::memcpy(out + i * scalar_bytes_, &value, scalar_bytes_);
+        }
+    }
 }
 
 } // namespace ulsp::core

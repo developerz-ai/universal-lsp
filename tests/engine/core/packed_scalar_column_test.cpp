@@ -32,6 +32,10 @@ TEST(PackedScalarColumn, PreservesMixedBlocksAndTheLastPartialBlock) {
     for (std::size_t i = column.size(); i > 0; --i) {
         EXPECT_EQ(column[i - 1], values[i - 1]) << i - 1;
     }
+    std::vector<std::uint64_t> copied(values.size());
+    column.copy_to(std::as_writable_bytes(std::span(copied)));
+    EXPECT_EQ(copied, values);
+    EXPECT_THROW(column.copy_to({}), InvariantError);
 }
 
 TEST(PackedScalarColumn, AdoptsEmptyAndNarrowColumns) {

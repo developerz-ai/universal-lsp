@@ -13,7 +13,7 @@ export async function run(
   cwd?: string,
   env?: Record<string, string | undefined>,
 ): Promise<RunResult> {
-  const proc = Bun.spawn(argv, { cwd, env, stdout: 'pipe', stderr: 'pipe' });
+  const proc = Bun.spawn(argv, { cwd, env: env ?? process.env, stdout: 'pipe', stderr: 'pipe' });
   const [stdout, stderr] = await Promise.all([
     new Response(proc.stdout).text(),
     new Response(proc.stderr).text(),
@@ -23,7 +23,7 @@ export async function run(
 
 /** Run a command with inherited stdio; exit non-zero on failure. */
 export async function runOrThrow(argv: string[], cwd?: string): Promise<void> {
-  const proc = Bun.spawn(argv, { cwd, stdout: 'inherit', stderr: 'inherit' });
+  const proc = Bun.spawn(argv, { cwd, env: process.env, stdout: 'inherit', stderr: 'inherit' });
   const code = await proc.exited;
   if (code !== 0) {
     fail(`${argv.join(' ')} exited ${code}`);

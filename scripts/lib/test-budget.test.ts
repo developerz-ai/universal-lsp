@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
-import { BUDGET_SECONDS, EXEMPT, overBudget, parseLastTestLog } from './test-budget.ts';
+import {
+  BUDGET_SECONDS,
+  EXEMPT,
+  measureCommand,
+  overBudget,
+  overBudgetAlone,
+  parseLastTestLog,
+  registeredCommand,
+  WALL_GUARD_SECONDS,
+} from './test-budget.ts';
 
 /** The shape `ctest` writes to Testing/Temporary/LastTest.log, trimmed. */
 const log = (entries: Array<[string, number]>) =>
@@ -65,5 +77,149 @@ describe('test budget', () => {
       expect(name).toMatch(/^\w+\.\S+$/);
       expect(reason.length).toBeGreaterThan(20);
     }
+  });
+
+  it('judges an overrun by its CPU time alone: blocked I/O is not a slow test', async () => {
+    const times = new Map([
+      ['io.T.blockedOnFsync', 10.06],
+      ['cpu.T.burnsTheCore', 14],
+      ['hang.T.wallOverTheGuard', 70],
+      ['fast.F.fast', 0.2],
+    ]);
+    const measured: string[] = [];
+    const alone: Record<string, { wall: number; cpu: number }> = {
+      'io.T.blockedOnFsync': { wall: 12, cpu: 0.04 },
+      'cpu.T.burnsTheCore': { wall: 12.6, cpu: 12.5 },
+      'hang.T.wallOverTheGuard': { wall: WALL_GUARD_SECONDS + 5, cpu: 0.1 },
+    };
+    const over = await overBudgetAlone(times, async (name) => {
+      measured.push(name);
+      return alone[name] ?? { wall: 0, cpu: 0 };
+    });
+    // Only suite overruns are re-run; CPU decides, wall only past the hang guard.
+    expect(measured.sort()).toEqual([
+      'cpu.T.burnsTheCore',
+      'hang.T.wallOverTheGuard',
+      'io.T.blockedOnFsync',
+    ]);
+    expect(over).toEqual([
+      { name: 'hang.T.wallOverTheGuard', seconds: 70, wall: WALL_GUARD_SECONDS + 5, cpu: 0.1 },
+      { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5 },
+    ]);
+  });
+
+  it('measures CPU time from a real process', async () => {
+    const busy = await measureCommand(
+      [process.execPath, '-e', 'while (process.cpuUsage().user < 50_000) {}'],
+      process.cwd(),
+      5,
+    );
+    expect(busy.code).toBe(0);
+    expect(busy.cpu).toBeGreaterThanOrEqual(0.05);
+  });
+
+  it('kills an overdue child before it can finish', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-deadline-'));
+    try {
+      const completed = join(scratch, 'completed');
+      const child = [
+        process.execPath,
+        '-e',
+        'await Bun.sleep(300); await Bun.write(process.argv[1], "finished")',
+        completed,
+      ];
+      await expect(measureCommand(child, scratch, 0.05)).rejects.toThrow(
+        'exceeded the 0.05s wall deadline',
+      );
+      expect(await Bun.file(completed).exists()).toBe(false);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('closes a grandchild’s connection when the rerun times out', async () => {
+    const connected = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<boolean>();
+    const listener = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        open: () => connected.resolve(),
+        close: () => closed.resolve(true),
+        data: () => {},
+      },
+    });
+    const grandchild = `
+      await Bun.connect({
+        hostname: '127.0.0.1',
+        port: ${listener.port},
+        socket: { close: () => process.exit(0), data: () => {} },
+      });
+    `;
+    const child = `
+      await Bun.spawn([process.execPath, '-e', ${JSON.stringify(grandchild)}]).exited;
+    `;
+    try {
+      const deadline = measureCommand([process.execPath, '-e', child], process.cwd(), 1.5).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      const started = await Promise.race([
+        connected.promise.then(() => true),
+        deadline.then(() => false),
+      ]);
+      expect(await deadline).toContain('exceeded the 1.5s wall deadline');
+      expect(started).toBe(true);
+      const timer = setTimeout(() => closed.resolve(false), 1000);
+      try {
+        expect(await closed.promise).toBe(true);
+      } finally {
+        clearTimeout(timer);
+      }
+    } finally {
+      listener.stop(true);
+    }
+  });
+
+  it('does not count a blocked child’s wall time as CPU time', async () => {
+    const child = [process.execPath, '-e', 'await Bun.sleep(200)'];
+    const measured = await measureCommand(child, process.cwd(), 5);
+    expect(measured.code).toBe(0);
+    expect(measured.wall - measured.cpu).toBeGreaterThan(0.1);
+  });
+
+  it('never re-measures an exempt test', async () => {
+    const name = Object.keys(EXEMPT)[0] as string;
+    const over = await overBudgetAlone(new Map([[name, BUDGET_SECONDS + 5]]), async () => {
+      throw new Error('measured an exempt test');
+    });
+    expect(over).toEqual([]);
+  });
+
+  it("takes a re-run's command from what ctest registered, never from the log", () => {
+    const showOnly = {
+      tests: [
+        {
+          name: 'a.A.t',
+          command: ['/b/x y\\z', '--gtest_filter=A.t'],
+          properties: [
+            { name: 'LABELS', value: ['unit'] },
+            { name: 'WORKING_DIRECTORY', value: '/b/tests' },
+          ],
+        },
+      ],
+    };
+    expect(registeredCommand(showOnly, 'a.A.t')).toEqual({
+      argv: ['/b/x y\\z', '--gtest_filter=A.t'],
+      cwd: '/b/tests',
+    });
+    expect(registeredCommand(showOnly, 'b.B.t')).toBeUndefined();
+  });
+
+  it('fails loudly on ctest output it cannot read', () => {
+    expect(() => registeredCommand({}, 'a.A.t')).toThrow('no `tests` array');
+    expect(() => registeredCommand({ tests: [{ name: 'a.A.t' }] }, 'a.A.t')).toThrow(
+      'no command or WORKING_DIRECTORY',
+    );
   });
 });

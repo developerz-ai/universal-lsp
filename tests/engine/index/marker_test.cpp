@@ -391,6 +391,32 @@ TEST(EngineMarker, StagesInAPrivateSameVolumeDirectoryWhenScratchIsElsewhere) {
 }
 #endif
 
+TEST(EngineMarker, GitIgnoreIsReadableInASharedMarkerDirectory) {
+    const TempDir checkout;
+    const auto directory = checkout.path() / ".ulsp";
+    fs::create_directory(directory);
+    fs::permissions(directory, fs::perms::all);
+    ASSERT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    EXPECT_EQ(fs::status(directory / ".gitignore").permissions() & fs::perms::all,
+              fs::perms::owner_read | fs::perms::owner_write | fs::perms::group_read |
+                  fs::perms::others_read);
+    EXPECT_EQ(fs::status(cache::marker_path(checkout.path())).permissions() & fs::perms::all,
+              fs::perms::owner_read | fs::perms::owner_write);
+}
+
+#if defined(O_PATH) || defined(O_SEARCH)
+TEST(EngineMarker, FirstPublicationRepairsOwnerSearchWithoutWideningTheUmask) {
+    const TempDir checkout;
+    const auto previous = ::umask(0177);
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    const auto kept = ::umask(previous);
+    EXPECT_EQ(kept, 0177);
+    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+    EXPECT_EQ(fs::status(checkout.path() / ".ulsp").permissions() & fs::perms::all,
+              fs::perms::owner_all);
+}
+#endif
+
 TEST(EngineMarker, StagesInsideAnExistingDirectoryWithARestrictiveUmask) {
     const TempDir checkout;
     fs::create_directory(checkout.path() / ".ulsp");

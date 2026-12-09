@@ -70,7 +70,8 @@ bool owner_only_acl(int directory, uid_t owner) {
 #elif defined(__APPLE__)
     struct statfs filesystem {};
 
-    if (::fstatfs(directory, &filesystem) != 0 || (filesystem.f_flags & MNT_LOCAL) == 0) {
+    if (::fstatfs(directory, &filesystem) != 0 || (filesystem.f_flags & MNT_LOCAL) == 0 ||
+        (filesystem.f_flags & MNT_UNKNOWNPERMISSIONS) != 0) {
         return false;
     }
     // Include inherit-only entries: they may apply to our staging file.
@@ -109,19 +110,19 @@ bool owner_only_acl(int directory, uid_t owner) {
 #endif
 }
 
-int make_private_searchable(int directory) {
+int chmod_directory(int directory, mode_t mode) {
 #if defined(__linux__) && defined(O_PATH)
 #if defined(SYS_fchmodat2)
-    const auto result = ::syscall(SYS_fchmodat2, directory, "", 0700, AT_EMPTY_PATH);
+    const auto result = ::syscall(SYS_fchmodat2, directory, "", mode, AT_EMPTY_PATH);
     if (result == 0 || (errno != ENOSYS && errno != EINVAL)) {
         return static_cast<int>(result);
     }
 #endif
     // Older Linux kernels can chmod the same pinned inode through procfs.
     const auto pinned = "/proc/self/fd/" + std::to_string(directory);
-    return ::chmod(pinned.c_str(), 0700);
+    return ::chmod(pinned.c_str(), mode);
 #else
-    return ::fchmod(directory, 0700);
+    return ::fchmod(directory, mode);
 #endif
 }
 
@@ -152,7 +153,7 @@ core::UniqueFd open_private_staging(int directory, const std::string& folder,
         marker_io_error("marker staging requires an owner-only directory at", private_path,
                         std::make_error_code(std::errc::permission_denied));
     }
-    if ((info.st_mode & 0777) != 0700 && make_private_searchable(scratch.get()) != 0) {
+    if ((info.st_mode & 0777) != 0700 && chmod_directory(scratch.get(), 0700) != 0) {
         fail("cannot make private marker staging directory searchable", private_path);
     }
     return scratch;
@@ -200,9 +201,9 @@ public:
     MarkerTemp(MarkerTemp&&) = delete;
     MarkerTemp& operator=(MarkerTemp&&) = delete;
 
-    bool publish(int directory, const char* name, std::string_view data) {
-        if (::fchmod(file_.get(), 0600) != 0) {
-            fail("cannot make marker readable by its owner in", path_);
+    bool publish(int directory, const char* name, std::string_view data, mode_t mode) {
+        if (::fchmod(file_.get(), mode) != 0) {
+            fail("cannot set marker permissions in", path_);
         }
         while (!data.empty()) {
             const ssize_t n = ::write(file_.get(), data.data(), data.size());
@@ -250,8 +251,10 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
         fail("cannot open workspace root", root);
     }
     core::UniqueFd directory(::openat(checkout.get(), ".ulsp", search_flags));
+    bool created = false;
     if (!directory.valid() && errno == ENOENT) {
-        if (::mkdirat(checkout.get(), ".ulsp", 0777) != 0 && errno != EEXIST) {
+        created = ::mkdirat(checkout.get(), ".ulsp", 0777) == 0;
+        if (!created && errno != EEXIST) {
             fail("cannot create marker directory", path);
         }
         directory = core::UniqueFd(::openat(checkout.get(), ".ulsp", search_flags));
@@ -260,10 +263,21 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
         fail("cannot open marker directory", path);
     }
     const auto target = directory_info(directory.get(), path);
+    if (created && (target.st_mode & S_IRWXU) != S_IRWXU) {
+        if (target.st_uid != ::geteuid()) {
+            marker_io_error("cannot verify owner of newly created marker directory at", path,
+                            std::make_error_code(std::errc::permission_denied));
+        }
+        const auto mode = static_cast<mode_t>((target.st_mode & 07777) | S_IRWXU);
+        if (chmod_directory(directory.get(), mode) != 0) {
+            fail("cannot make new marker directory searchable", path);
+        }
+    }
     const auto try_file = [&](int fd, const fs::path& parent, const char* name,
-                              std::string_view contents) {
+                              std::string_view contents, mode_t mode) {
         MarkerTemp temporary(path, hooks);
-        return temporary.create(fd, parent) && temporary.publish(directory.get(), name, contents);
+        return temporary.create(fd, parent) &&
+               temporary.publish(directory.get(), name, contents, mode);
     };
     bool ignore_published = false;
     const auto try_stage = [&](int fd, const fs::path& candidate) {
@@ -275,9 +289,9 @@ void write_marker_files(const fs::path& root, std::string_view json, const Marke
             return false;
         }
         if (!ignore_published) {
-            ignore_published = try_file(fd, candidate, ".gitignore", "*\n");
+            ignore_published = try_file(fd, candidate, ".gitignore", "*\n", 0644);
         }
-        return ignore_published && try_file(fd, candidate, "index.json", json);
+        return ignore_published && try_file(fd, candidate, "index.json", json, 0600);
     };
     bool published = try_stage(directory.get(), path) || try_stage(checkout.get(), root);
     if (!published) {

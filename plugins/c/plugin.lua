@@ -48,7 +48,7 @@ return {
 
   imports = { nodes = { "preproc_include" } },
 
-  receivers = { member_access = { "arrow" }, declarations = "type_name" },
+  receivers = { member_access = { "arrow" }, declarations = "type_name", members_only = true },
 
   -- Unity / cmocka / Criterion conventions.
   test_markers = {

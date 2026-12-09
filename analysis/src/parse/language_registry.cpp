@@ -20,7 +20,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-14";
+constexpr std::string_view kExtractorRevision = "filefacts-15";
 
 std::string_view tags_source(const LanguageSpec& spec) {
     return spec.rules.tags_query.empty() ? spec.grammar->tags_query
@@ -71,7 +71,8 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
                        (rc.type_call ? "t" : "") + (rc.literal ? "l" : "") +
                        (rc.any_case_literal ? "L" : "") + (rc.new_method ? "n" : "") + "/" +
                        std::to_string(static_cast<int>(rc.declarations)) +
-                       (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : ""));
+                       (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
+                       (rc.members_only ? "m" : ""));
     if (const auto* type_rules = types::builtin_type_rules(spec.grammar->id)) {
         hash_into(acc, types::fingerprint(*type_rules));
     }

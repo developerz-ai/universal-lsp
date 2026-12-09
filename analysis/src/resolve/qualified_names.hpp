@@ -18,6 +18,8 @@ struct NameEntry {
     Sid family = 0;
     /// Not nested in a function or method: visible beyond its own body.
     bool global = false;
+    /// Internal linkage (Visibility::file): no other file's lookup lands on it.
+    bool file_local = false;
 };
 
 class QualifiedNames {

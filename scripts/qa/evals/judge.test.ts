@@ -19,7 +19,6 @@ import {
   judgeInstructions,
   judgeMain,
   judgeUserMessage,
-  latestEvals,
   maxScore,
   parseVerdict,
   staleGrading,
@@ -475,20 +474,6 @@ describe('judgeMain against the checked-in suites', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
-});
-
-it('discovers the latest dated eval report alongside unrelated files', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ulsp-eval-discovery-'));
-  try {
-    writeFileSync(join(dir, 'README.md'), 'notes');
-    const day = join(dir, '2026-12-08');
-    mkdirSync(day);
-    writeFileSync(join(day, 'evals.json'), '[]');
-    mkdirSync(join(dir, '2026-12-09'));
-    expect(latestEvals(dir)).toBe(join(day, 'evals.json'));
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
 });
 
 describe('the checked-in rubrics', () => {

@@ -73,6 +73,8 @@ std::string_view to_string(Visibility visibility) noexcept {
         return "private";
     case Visibility::internal:
         return "internal";
+    case Visibility::file:
+        return "file";
     case Visibility::unspecified:
         break;
     }

@@ -21,22 +21,24 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
     return language == nullptr ? none : language->rules();
 }
 
-// What a file's definitions look like to every other file's resolution:
-// their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool>;
+// Definition properties consulted by other files during resolution.
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool>;
 
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
+    out.reserve(r.def_name.size());
+    const auto& defs = r.facts().defs;
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        const bool is_java_static = r.language == "java" && r.is_static(d);
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d],
-                         is_java_static);
+        out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
+                         r.language == "java" && r.is_static(d),
+                         !r.header && defs.visibility[d] == extract::Visibility::file);
     }
     std::ranges::sort(out);
     return out;
 }
 
-FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts) {
+FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts,
+                        std::string_view path) {
     FileRecord r;
     r.live = true;
     r.language = facts->language;
@@ -45,6 +47,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.sep = rules.qualifier;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
+    r.members_only = rules.receivers.members_only;
+    r.header = paths::c_header(path);
     r.facts_owner = std::move(facts);
     r.package = ws.strings.intern(r.facts().package);
     const auto& defs = r.facts().defs;
@@ -135,7 +139,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
     }
-    auto next = build_record(ws, std::move(facts));
+    auto next = build_record(ws, std::move(facts), path);
     next.consulted = std::move(ws.records[id].consulted);
     next.import_stems = std::move(ws.records[id].import_stems);
     ws.records[id] = std::move(next);
@@ -224,7 +228,7 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const extract::F
         ws.records.resize(id + 1);
     }
     auto& rec = ws.records[id];
-    rec = build_record(ws, std::move(facts));
+    rec = build_record(ws, std::move(facts), path);
     ws.names.add(id, rec);
     rec.imports = std::move(resolution.imports);
     index_imports(id);

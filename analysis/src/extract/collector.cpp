@@ -93,7 +93,7 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
-      tests_(scratch), literals_(scratch) {}
+      tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
 
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
@@ -170,6 +170,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::import_wildcard:
             wildcard = true;
+            break;
+        case RoleKind::file_scope:
+            file_scopes_.push_back(span_of(c.node));
             break;
         case RoleKind::import_name:
         case RoleKind::none:
@@ -344,6 +347,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         emitted_count.push_back(std::max(1U, static_cast<std::uint32_t>(defs.size()) - first));
         emitted.push_back(first == defs.size() ? parent : first);
     }
+    mark_file_scopes(file_scopes_, defs);
 
     // ---- references: one per name span and owner, most specific context.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {

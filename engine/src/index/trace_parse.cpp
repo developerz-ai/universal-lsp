@@ -174,7 +174,11 @@ std::string_view after_asan_symbol(std::string_view frame) {
         }
         if (c == '(' && (depth != 0 || i < space || named_operator || scope < i)) {
             ++depth;
-        } else if (c == ')' && depth != 0 && --depth == 0 && frame.substr(i + 1).starts_with(' ')) {
+        } else if (c == ')' && depth != 0) {
+            --depth;
+            if (depth != 0 || !frame.substr(i + 1).starts_with(' ')) {
+                continue;
+            }
             auto rest = frame.substr(i + 2);
             for (auto end = rest.find(' '); end != std::string_view::npos; end = rest.find(' ')) {
                 const auto word = rest.substr(0, end);

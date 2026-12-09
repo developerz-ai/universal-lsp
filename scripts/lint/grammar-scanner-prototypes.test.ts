@@ -38,6 +38,21 @@ describe('grammar-scanner-prototypes', () => {
     expect(await check(healthy())).toEqual([]);
   });
 
+  it('reads an escaped quote inside the header text as part of it', async () => {
+    const quoted = HEADER.replace('void *', '/* say \\"hi\\" */\\nvoid *');
+    expect(await check({ ...healthy(), 'cmake/Grammars.cmake': `${quoted}${FORCED}` })).toEqual([]);
+  });
+
+  it('skips CMake bracket comments, keeping line numbers', async () => {
+    const findings = await check({
+      ...healthy(),
+      'toolchain.cmake':
+        '#[==[ a note:\n  -fno-sanitize=undefined\n]] still the note ]==]\n' +
+        'add_compile_options(-fno-sanitize=undefined)\n',
+    });
+    expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['toolchain.cmake:4']);
+  });
+
   it('flags scanners without the forced prototype', async () => {
     const blockComment = HEADER.replace('void *', '/* void *').replace('(void);', '(void); */');
     const lineComment = HEADER.replace('void *', '// void *');

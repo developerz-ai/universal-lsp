@@ -17,9 +17,9 @@
  *   parse through every scanner (analysis_grammar_registry_test) stops being the
  *   regression test for this.
  *
- * `#` comments are stripped from CMake and YAML before matching, and C block
- * and line comments from the generated header, so a commented-out prototype does
- * not count.
+ * `#` comments (and CMake `#[[ … ]]` bracket comments) are stripped from CMake and
+ * YAML before matching, and C block and line comments from the generated header,
+ * so a commented-out prototype does not count.
  */
 import { Glob } from 'bun';
 
@@ -42,7 +42,7 @@ const SCAN = [
 const SKIP_DIR = /^(build|node_modules|tmp)\//;
 const NO_FUNCTION = /-fno-sanitize=[\w,-]*\b(function|undefined|all)\b/g;
 /** The generated header's text: `file(CONFIGURE OUTPUT "${_proto}" CONTENT "…")`. */
-const HEADER = /file\(\s*CONFIGURE\s+OUTPUT\s+"\$\{_proto\}"\s+CONTENT\s+"([^"]*)"/;
+const HEADER = /file\(\s*CONFIGURE\s+OUTPUT\s+"\$\{_proto\}"\s+CONTENT\s+"((?:[^"\\]|\\[\s\S])*)"/;
 const PROTOTYPE = /void\s*\*\s*\$\{symbol\}_external_scanner_create\(void\);/;
 const FORCED = /target_compile_options\(\s*ts_grammar_\$\{id\}_scanner\b[^)]*-include\$\{_proto\}/;
 
@@ -53,6 +53,12 @@ function stripHashComments(text: string): string {
   return text.replace(/#.*$/gm, (comment) => ' '.repeat(comment.length));
 }
 
+/** CMake bracket comments (`#[[ … ]]`, `#[=[ … ]=]`) blanked too, newlines kept. */
+function stripCMakeComments(text: string): string {
+  const blank = (comment: string) => comment.replace(/[^\n]/g, ' ');
+  return stripHashComments(text.replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, blank));
+}
+
 const lineOf = (text: string, at: number) => text.slice(0, at).split('\n').length;
 
 async function suppressions(root: string): Promise<Finding[]> {
@@ -61,7 +67,11 @@ async function suppressions(root: string): Promise<Finding[]> {
     for await (const rel of new Glob(pattern).scan({ cwd: root, dot })) {
       if (SKIP_DIR.test(rel)) continue;
       const text = await Bun.file(`${root}/${rel}`).text();
-      const code = rel.endsWith('.json') ? text : stripHashComments(text);
+      const code = rel.endsWith('.json')
+        ? text
+        : rel.startsWith('.github/')
+          ? stripHashComments(text)
+          : stripCMakeComments(text);
       for (const match of code.matchAll(NO_FUNCTION)) {
         findings.push({
           file: rel,
@@ -79,7 +89,7 @@ async function suppressions(root: string): Promise<Finding[]> {
 
 async function forcedPrototype(root: string): Promise<Finding[]> {
   const file = Bun.file(`${root}/${CMAKE}`);
-  const code = (await file.exists()) ? stripHashComments(await file.text()) : '';
+  const code = (await file.exists()) ? stripCMakeComments(await file.text()) : '';
   // The header as the C compiler reads it: CMake escapes decoded (`\\n` is a
   // backslash and an `n`, not a newline), lines spliced, comments out.
   const header = (HEADER.exec(code)?.[1] ?? '')

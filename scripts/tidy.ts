@@ -22,6 +22,11 @@
  * tool has no parallel mode of its own, and run-clang-tidy only visits files
  * that are in the compile database — headers are not, and they are linted here.
  *
+ * A file whose every input is byte-identical to a clean run's is not linted
+ * again: its result is replayed from build/dev/tidy-cache
+ * (scripts/lib/tidy-cache.ts). CI restores that cache from the last push to
+ * main, so a pull request lints what it changed, not what it can reach.
+ *
  * Needs build/dev configured and its generated sources built; `bin/dev tidy`
  * does both first.
  */
@@ -32,6 +37,16 @@ import { run } from './lib/cmd.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
+import { PINNED_CLANG_TIDY } from './lib/prereqs.ts';
+import {
+  cacheConfig,
+  compileFlags,
+  fileHasher,
+  INCLUDE_TRACE_ARGS,
+  splitIncludeTrace,
+  TIDY_CACHE_DIR,
+  TidyCache,
+} from './lib/tidy-cache.ts';
 import {
   lintSources,
   parseTidyArgs,
@@ -65,9 +80,8 @@ if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
 }
 
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
-const all = lintSources(
-  (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`)),
-);
+const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
+const all = lintSources(tree);
 
 if (all.length === 0) {
   // Not a pass: every subsystem has sources, so zero means the listing is wrong.
@@ -108,23 +122,53 @@ if (files.length === 0) {
   process.exit(0);
 }
 
+// Clean results of files whose every input is unchanged (scripts/lib/tidy-cache.ts).
+const version = await run([PINNED_CLANG_TIDY, '--version']);
+if (version.code !== 0) {
+  fail(`${PINNED_CLANG_TIDY} --version exited ${version.code}: ${version.stderr.trim()}`);
+  process.exit(1);
+}
+const configFiles: Record<string, string> = {};
+for (const path of tree.filter((p) => /(?:^|\/)\.clang-(?:tidy|format)$/.test(p))) {
+  configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
+}
+const cache = new TidyCache({
+  dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
+  root: REPO_ROOT,
+  config: cacheConfig(version.stdout, configFiles, extra),
+  flags: compileFlags(await Bun.file(`${REPO_ROOT}/${database}`).json(), database),
+  hash: fileHasher(),
+});
+
 const started = Date.now();
 const results = await runPool(files, jobs, async (file) => {
+  const cached = await cache.lookup(file);
+  if (cached !== undefined) {
+    // No seconds on this line: scripts/tidy-costs.ts reads costs from those.
+    ok(`${file} ${dim('(cached)')}`);
+    if (cached.stdout.trim()) console.log(cached.stdout.trimEnd());
+    return { file, code: 0, cached: true };
+  }
   const at = Date.now();
-  const result = await run(tidyArgv(file, extra), REPO_ROOT);
+  // The include trace goes before `extra`: after a `--` there, it would be a compiler flag.
+  const result = await run(tidyArgv(file, [...INCLUDE_TRACE_ARGS, ...extra]), REPO_ROOT);
+  const { headers, rest: stderr } = splitIncludeTrace(result.stderr);
   const secs = dim(`${((Date.now() - at) / 1000).toFixed(1)}s`);
   // Printed whole, as each file finishes: interleaved output from N processes
   // cannot be read, and a warning on a passing file is still worth seeing.
   if (result.code === 0) {
     ok(`${file} ${secs}`);
     if (result.stdout.trim()) console.log(result.stdout.trimEnd());
+    await cache.store(file, headers, { stdout: result.stdout, stderr });
   } else {
     fail(`${file} ${secs}`);
     console.error(result.stdout.trimEnd());
-    console.error(result.stderr.trimEnd());
+    console.error(stderr.trimEnd());
   }
-  return { file, code: result.code };
+  return { file, code: result.code, cached: false };
 });
+// A shard hands on only its own entries: CI merges every shard's into one cache.
+if (shard !== undefined) await cache.keepOnly(files);
 
 const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
@@ -133,4 +177,5 @@ if (failed.length > 0) {
   console.error(failed.map((f) => `  ${tidyArgv(f, extra).join(' ')}`).join('\n'));
   process.exit(1);
 }
-ok(`clang-tidy clean: ${files.length} file(s) ${total}`);
+const hits = results.filter((r) => r.cached).length;
+ok(`clang-tidy clean: ${files.length} file(s), ${hits} unchanged since a clean run ${total}`);

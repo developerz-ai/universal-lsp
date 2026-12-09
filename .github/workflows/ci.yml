@@ -480,6 +480,14 @@ jobs:
         with:
           path: ${{ env.CPM_SOURCE_CACHE }}
           key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      # Clean results keyed on every byte clang-tidy read (scripts/lib/tidy-cache.ts):
+      # a file whose inputs are unchanged since main's last run is replayed, not
+      # linted. Restored from main's newest entry; the aggregate job saves it.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dev/tidy-cache
+          key: tidy-${{ runner.os }}-${{ github.sha }}
+          restore-keys: tidy-${{ runner.os }}-
       - name: Configure (for compile_commands.json)
         run: cmake --preset dev && cmake --build build/dev --target ulsp_generated
       - name: clang-tidy
@@ -488,6 +496,15 @@ jobs:
           BASE_REF: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
           SHARD: ${{ matrix.shard }}
         run: bun run scripts/tidy.ts "$TIDY_SCOPE" --shard "$SHARD"
+      # Each shard leaves only its own files' entries (tidy.ts --shard); the
+      # aggregate job merges them into the one cache every run restores.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tidy-cache-${{ strategy.job-index }}
+          path: build/dev/tidy-cache
+          retention-days: 1
+          if-no-files-found: error
       # One shard saves: they all hold the same packages under the same key.
       - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && strategy.job-index == 0
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -509,6 +526,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      # The clang-tidy cache: every shard's entries, one archive. Only after a
+      # full, clean run on main — the shards together linted every source.
+      # First: the grades end the job, and the shards' grade must stay last.
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tidy.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tidy-cache-*
+          path: build/dev/tidy-cache
+          merge-multiple: true
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tidy.result == 'success'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: build/dev/tidy-cache
+          key: tidy-${{ runner.os }}-${{ github.sha }}
       - name: Grade the run
         env:
           NEEDS: ${{ toJSON(needs) }}

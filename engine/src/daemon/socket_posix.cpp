@@ -132,7 +132,7 @@ Listener::Listener(asio::io_context& io, const fs::path& path, std::optional<int
                             "check the runtime directory's owner");
     }
 
-    struct stat st{};
+    struct stat st {};
 
     if (::stat(path.c_str(), &st) == 0) {
         impl_->inode = st.st_ino;
@@ -156,7 +156,7 @@ void Listener::close() {
     std::error_code ignored;
     impl_->acceptor.close(ignored);
 
-    struct stat st{};
+    struct stat st {};
 
     // A successor may already listen at the same path: unlink only our own file.
     if (impl_->inode != 0 && ::stat(impl_->path.c_str(), &st) == 0 && st.st_ino == impl_->inode) {

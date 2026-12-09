@@ -38,6 +38,19 @@ case "$cmd" in
     if [ $# -gt 0 ]; then exec ctest --preset tsan -R "$1"; fi
     exec ctest --preset tsan
     ;;
+  fuzz)
+    # One libFuzzer target under ASan + UBSan, as the nightly runs it:
+    # bin/dev fuzz <target> [seconds]. Crashes land in tmp/fuzz/crashes/.
+    target="${1:?usage: bin/dev fuzz <fuzz_target> [seconds] (targets: tests/engine/fuzz, tests/graph-lite/fuzz, tests/analysis fuzz_*)}"
+    secs="${2:-60}"
+    cmake --preset fuzz >/dev/null
+    cmake --build --preset fuzz --target "$target"
+    bin="$(find build/fuzz/tests -type f -name "$target" -perm -u+x | head -n1)"
+    [ -n "$bin" ] || { echo "bin/dev fuzz: built no executable named $target under build/fuzz/tests" >&2; exit 1; }
+    mkdir -p "tmp/fuzz/$target" tmp/fuzz/crashes
+    seeds="$(find tests -type d -path "*/fuzz/corpus/$target" | head -n1)"
+    exec "$bin" -max_total_time="$secs" -close_fd_mask=2 -artifact_prefix=tmp/fuzz/crashes/ "tmp/fuzz/$target" ${seeds:+"$seeds"}
+    ;;
   bench)
     # The bench preset builds graph_lite_bench only; arguments go to the binary.
     cmake --preset bench >/dev/null
@@ -86,7 +99,7 @@ case "$cmd" in
     exec bun run scripts/help.ts
     ;;
   *)
-    echo "usage: bin/dev [build|test|asan|tsan|bench|golden|run|tidy|build-times|clean|deps|doctor|help]" >&2
+    echo "usage: bin/dev [build|test|asan|tsan|fuzz|bench|golden|run|tidy|build-times|clean|deps|doctor|help]" >&2
     exit 2
     ;;
 esac

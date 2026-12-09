@@ -1,0 +1,168 @@
+#include "lsp_navigation_fixture.hpp"
+
+namespace ulsp::test {
+namespace {
+
+class LspCrossFamilyFallback : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/cross_family.py", "family_collision = 1\n");
+        spit(repo() / "pkg/cross_family_source.py", "def source():\n    return family_collision\n");
+        copy_tree(fs::path(ULSP_POLYGLOT_FIXTURE).parent_path() / "python-navigation", repo());
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
+    const auto routing = uri("pkg/cross_family_source.py");
+    open(routing, slurp(repo() / "pkg/cross_family_source.py"), "python");
+    const Reply r = request("textDocument/definition", at(routing, 1, 14));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/cross_family.py", 0, 0}})) << dump(r);
+}
+
+class LspPythonParameterFallback : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/parameter_scope.py", "def render(response_field, obj):\n"
+                                                "    print(response_field)\n"
+                                                "    print(obj . response_field)\n"
+                                                "def clone(obj):\n"
+                                                "    return obj.response_field\n"
+                                                "import missing_module\n"
+                                                "def recurse(tags, obj):\n"
+                                                "    recurse(tags=1)\n"
+                                                "    missing_module.tags()\n"
+                                                "    obj.tags()\n"
+                                                "    return tags\n");
+        spit(repo() / "pkg/another_scope.py", "def unrelated(response_field):\n    pass\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindParametersByName) {
+    const auto source = uri("pkg/parameter_scope.py");
+    open(source, slurp(repo() / "pkg/parameter_scope.py"), "python");
+    EXPECT_EQ(locations(request("textDocument/definition", at(source, 1, 12))),
+              (std::vector<Loc>{{"pkg/parameter_scope.py", 0, 11}}));
+    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 2, 19))).empty());
+    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 4, 16))).empty());
+    EXPECT_EQ(locations(request("textDocument/definition", at(source, 8, 20))), std::vector<Loc>{});
+    EXPECT_EQ(locations(request("textDocument/definition", at(source, 9, 9))), std::vector<Loc>{});
+}
+
+class LspKeywordArguments : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/keyword_calls.py", "def f(tags):\n    return tags\n"
+                                              "def g(tags):\n    pass\n"
+                                              "tags = 0\n"
+                                              "def call(tags):\n"
+                                              "    f(tags=tags)\n"
+                                              "    g(tags=tags)\n"
+                                              "    missing(tags=tags)\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
+    const auto calls = uri("pkg/keyword_calls.py");
+    open(calls, slurp(repo() / "pkg/keyword_calls.py"), "python");
+    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 7))),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6}}));
+    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 12))),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 5, 9}}));
+    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 7, 7))),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 2, 6}}));
+    EXPECT_TRUE(locations(request("textDocument/definition", at(calls, 8, 13))).empty());
+
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
+                                  position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
+    ASSERT_EQ(refs.error(), 0) << refs.message();
+    EXPECT_EQ(locations(refs),
+              (std::vector<Loc>{{"pkg/keyword_calls.py", 1, 11}, {"pkg/keyword_calls.py", 6, 6}}));
+
+    const auto rename =
+        request("textDocument/rename", R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
+                                           position(0, 6) + R"(,"newName":"options"})");
+    EXPECT_NE(rename.error(), 0) << dump(rename);
+    EXPECT_NE(rename.message().find("index can miss reads"), std::string::npos) << dump(rename);
+}
+
+class LspKeywordReceiverCollision : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "keyword_owner.py", "def f(tags):\n    return tags\n");
+        spit(repo() / "keyword_caller.py", "import keyword_owner\nimport missing_module\n"
+                                           "def use():\n"
+                                           "    keyword_owner.f(tags=1)\n"
+                                           "    missing_module.f(tags=2)\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProof) {
+    const auto caller = uri("keyword_caller.py");
+    const auto callee = uri("keyword_owner.py");
+    open(caller, slurp(repo() / "keyword_caller.py"), "python");
+    const auto on_disk = repo() / "keyword_owner.py";
+    const auto original = slurp(on_disk);
+    spit(on_disk, "# inserted before the indexed parameter\n" + original);
+    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+    spit(on_disk, original);
+    open(callee, original, "python");
+    EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
+              (std::vector<Loc>{{"keyword_owner.py", 0, 6}}));
+    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 4, 22))).empty());
+    const auto refs = request("textDocument/references",
+                              R"({"textDocument":{"uri":")" + callee + R"("},"position":)" +
+                                  position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
+    EXPECT_EQ(locations(refs),
+              (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
+    const auto expect_dirty_callee_rejected = [&](const std::string& text, std::int64_t version) {
+        notify("textDocument/didChange", R"({"textDocument":{"uri":")" + callee +
+                                             R"(","version":)" + std::to_string(version) +
+                                             R"(},"contentChanges":[{"text":)" + json_string(text) +
+                                             "}]}");
+        (void)request("textDocument/documentSymbol",
+                      R"({"textDocument":{"uri":")" + callee + R"("}})");
+        EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+    };
+    expect_dirty_callee_rejected("def f(tags=0, /, **kw):\n    return tags\n", 2);
+    expect_dirty_callee_rejected("def f(tags):\n    return tags\nf = lambda **kw: 0\n", 3);
+}
+
+TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameInOtherLanguages) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    // `tags` at line 13, column 23. YAML, a Markdown heading and TOML all
+    // define `tags`; only the Python def may answer.
+    const Reply r = request("textDocument/definition", at(routing, 12, 23));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 3, 0}})) << dump(r);
+}
+
+TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameFromYamlAndMarkdown) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    // `API_TOKEN` is a Python constant, a YAML env key and a Markdown heading.
+    // A Python definition request must not return either non-Python location.
+    const Reply r = request("textDocument/definition", at(routing, 16, 11));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    ASSERT_TRUE(r.result().is_array()) << dump(r);
+    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 4, 0}})) << dump(r);
+}
+
+TEST_F(LspCrossFamilyFallback, UnresolvedPythonReferenceDoesNotFallBackToOtherLanguages) {
+    const auto routing = uri("pkg/routing.py");
+    open(routing, slurp(repo() / "pkg/routing.py"), "python");
+    // `missing_symbol` has no Python definition, but a Markdown heading of
+    // that name is indexed. The exact-name fallback must not guess it.
+    const Reply r = request("textDocument/definition", at(routing, 20, 11));
+    ASSERT_EQ(r.error(), 0) << r.message();
+    EXPECT_TRUE(r.result().elements().empty()) << dump(r);
+}
+
+} // namespace
+} // namespace ulsp::test

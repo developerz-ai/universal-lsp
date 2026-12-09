@@ -31,7 +31,7 @@ export function parseTimeFile(text: string): { rssKib: number | null; signal: st
 
 export interface RunOpts {
   cwd?: string;
-  env?: Record<string, string>;
+  env?: Record<string, string | undefined>;
   stdin?: string;
   timeoutMs?: number;
   /** Scratch dir for GNU time's side file. */

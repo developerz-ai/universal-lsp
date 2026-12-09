@@ -7,8 +7,8 @@
 //
 // All stored paths are workspace-relative. A document that does not parse is
 // reported to the caller and ignored; it is the user's project, not our config.
-#ifndef ULSP_ANALYSIS_SRC_RESOLVE_PROJECT_CONFIG_HPP
-#define ULSP_ANALYSIS_SRC_RESOLVE_PROJECT_CONFIG_HPP
+#ifndef ULSP_ANALYSIS_RESOLVE_PROJECT_CONFIG_HPP
+#define ULSP_ANALYSIS_RESOLVE_PROJECT_CONFIG_HPP
 
 #include "engine/core/error.hpp"
 
@@ -96,4 +96,4 @@ private:
 
 } // namespace ulsp::analysis::resolve
 
-#endif // ULSP_ANALYSIS_SRC_RESOLVE_PROJECT_CONFIG_HPP
+#endif // ULSP_ANALYSIS_RESOLVE_PROJECT_CONFIG_HPP

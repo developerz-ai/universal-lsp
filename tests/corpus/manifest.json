@@ -25,7 +25,19 @@
       "commit": "bb8c2a64981d3e806575a445115f29eddf014c77",
       "sha256": "fdfffd0339cb92ba374f971021ad70c90490e075c26a9ca9d8ec42723c084ef4",
       "languages": ["python"],
-      "nightly": true
+      "nightly": true,
+      "scip": {
+        "indexer": "@sourcegraph/scip-python@0.6.8",
+        "args": [
+          "index",
+          "--project-name",
+          "fastapi",
+          "--project-version",
+          "0.115.6",
+          "--target-only",
+          "fastapi"
+        ]
+      }
     },
     {
       "name": "tokio",

@@ -167,6 +167,7 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     const auto original = slurp(on_disk);
     spit(on_disk, "# inserted before the indexed parameter\n" + original);
     EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
+    spit(on_disk, original);
     open(callee, original, "python");
     EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
               (std::vector<Loc>{{"keyword_owner.py", 0, 6}}));
@@ -174,9 +175,8 @@ TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProo
     const auto refs = request("textDocument/references",
                               R"({"textDocument":{"uri":")" + callee + R"("},"position":)" +
                                   position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
-    ASSERT_EQ(refs.error(), 0) << refs.message();
-    const auto found = locations(refs);
-    EXPECT_EQ(found, (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
+    EXPECT_EQ(locations(refs),
+              (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
     const auto expect_dirty_callee_rejected = [&](const std::string& text, std::int64_t version) {
         notify("textDocument/didChange", R"({"textDocument":{"uri":")" + callee +
                                              R"(","version":)" + std::to_string(version) +

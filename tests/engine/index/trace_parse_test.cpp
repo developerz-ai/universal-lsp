@@ -186,6 +186,25 @@ TEST(EngineTraceParse, MsvcCompilerCoordinatesPreserveTheLineAndColumn) {
     EXPECT_EQ(parsed[1].column, 0U);
 }
 
+TEST(EngineTraceParse, MsvcCompilerCoordinatesIgnoreMsbuildProjectPrefixes) {
+    const auto parsed = parse_trace("1>C:\\src\\main.cpp(7,4): error C2143\n"
+                                    "  12> src/my repo/main.cpp(8) : warning C4996\n");
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0].path, "C:\\src\\main.cpp");
+    EXPECT_EQ(parsed[0].line, 7U);
+    EXPECT_EQ(parsed[0].column, 4U);
+    EXPECT_EQ(parsed[1].path, "src/my repo/main.cpp");
+    EXPECT_EQ(parsed[1].line, 8U);
+}
+
+TEST(EngineTraceParse, UnindentedPythonExceptionContinuationIsNotAFrame) {
+    EXPECT_EQ(frames("Traceback (most recent call last):\n"
+                     "  File \"my repo/app.py\", line 5, in load\n"
+                     "ValueError: expected\n"
+                     "File \"config.py\", line 10\n"),
+              std::vector<std::string>{"my repo/app.py:5@2"});
+}
+
 TEST(EngineTraceParse, PythonExceptionMessageCannotCreateATracebackFrame) {
     EXPECT_EQ(frames("  |   File \"my repo/app.py\", line 5, in load\n"
                      "ValueError: expected File \"config.py\", line 10\n"),
@@ -198,6 +217,23 @@ TEST(EngineTraceParse, AsanHandlesReturnsAndDivisionOperators) {
                      "#2 0x123 in int run(unsigned int) my repo/src/app.cc:9:4\n"),
               (std::vector<std::string>{"my repo/src/app.cc:7@1", "my repo/src/main.cc:8@2",
                                         "my repo/src/app.cc:9@3"}));
+}
+
+TEST(EngineTraceParse, LocalhostFileUrlKeepsTheLocalPath) {
+#if defined(_WIN32)
+    constexpr std::string_view local = "C:/my repo/app.js";
+#else
+    constexpr std::string_view local = "/C:/my repo/app.js";
+#endif
+    const auto parsed = parse_trace("  at file://localhost/C:/my%20repo/app.js:5:3\n"
+                                    "  at file://LOCALHOST/C:/my%20repo/app.js:6:4\n");
+    ASSERT_EQ(parsed.size(), 2U);
+    EXPECT_EQ(parsed[0].path, local);
+    EXPECT_EQ(parsed[0].line, 5U);
+    EXPECT_EQ(parsed[0].column, 3U);
+    EXPECT_EQ(parsed[1].path, local);
+    EXPECT_EQ(parsed[1].line, 6U);
+    EXPECT_EQ(parsed[1].column, 4U);
 }
 
 #if defined(_WIN32)

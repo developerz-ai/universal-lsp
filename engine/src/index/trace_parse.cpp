@@ -38,9 +38,10 @@ std::string percent_decoded(std::string_view text) {
 
 /// `File "<path>", line <n>` (Python).
 std::optional<TraceFrame> python_frame(std::string_view line) {
-    // A grouped traceback prefixes each entry with vertical bars.
-    line.remove_prefix(std::min(line.find_first_not_of(" \t|"), line.size()));
-    if (!line.starts_with("File \"")) {
+    // Traceback entries are indented. Grouped entries also have vertical bars.
+    const auto indent = std::min(line.find_first_not_of(" \t|"), line.size());
+    line.remove_prefix(indent);
+    if (indent == 0 || !line.starts_with("File \"")) {
         return std::nullopt;
     }
     constexpr auto start = std::string_view("File \"").size();
@@ -203,6 +204,11 @@ std::optional<TraceFrame> file_url_frame(std::string_view token, std::string_vie
     path = path.substr(0, path.find_first_of("?#"));
     if (line_number == 0 || !has_extension(path)) {
         return std::nullopt;
+    }
+    constexpr std::string_view localhost = "localhost/";
+    const auto lower = [](char c) { return std::tolower(static_cast<unsigned char>(c)); };
+    if (std::ranges::equal(path.substr(0, localhost.size()), localhost, {}, lower)) {
+        path.remove_prefix(localhost.size() - 1); // Keep the leading slash of the local path.
     }
     std::string decoded = percent_decoded(path);
 #if defined(_WIN32)

@@ -90,11 +90,11 @@ TEST(TypedReceivers, PythonAnnotationsUpgradeCandidatesAndLoseNothing) {
     const auto p = test::measure(test::read_tree(project("python")));
     // repo.find(..).get (find's declared type, another file) and
     // maybe.get (Optional) upgrade main -> Store.get from a candidate pair;
-    // made.find(..).put and fresh.put make main -> Store.put and
-    // main -> Repo.find `resolved`, not lexical guesses. The untyped
+    // made.find(..).put and fresh.put upgrade main -> Store.put; main ->
+    // Repo.find is `resolved`, not a lexical guess. The untyped
     // `something.get` stays a candidate pair.
-    EXPECT_EQ(p.candidate_to_certain, 1U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 2U) << p.report();
+    EXPECT_EQ(p.candidate_to_certain, 2U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 1U) << p.report();
     EXPECT_GE(p.typed_receivers, 4U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     std::cout << "[ precision ] types/projects/python: " << p.report() << '\n';

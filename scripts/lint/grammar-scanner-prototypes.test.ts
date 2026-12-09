@@ -39,8 +39,14 @@ describe('grammar-scanner-prototypes', () => {
   });
 
   it('flags scanners without the forced prototype', async () => {
-    const commented = HEADER.replace('void *', '/* void *').replace('(void);', '(void); */');
-    for (const grammars of [HEADER, FORCED, `${commented}${FORCED}`]) {
+    const blockComment = HEADER.replace('void *', '/* void *').replace('(void);', '(void); */');
+    const lineComment = HEADER.replace('void *', '// void *');
+    for (const grammars of [
+      HEADER,
+      FORCED,
+      `${blockComment}${FORCED}`,
+      `${lineComment}${FORCED}`,
+    ]) {
       const findings = await check({ ...healthy(), 'cmake/Grammars.cmake': grammars });
       expect(findings).toHaveLength(1);
       expect(findings[0]?.file).toBe('cmake/Grammars.cmake');

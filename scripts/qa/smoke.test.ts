@@ -169,6 +169,15 @@ describe('smoke baselines', () => {
     }
   });
 
+  it('fails a pinned index ratio over zero source bytes, and gaps an unpinned one', () => {
+    const m = good();
+    m.census = { python: { files: 10, loc: 10_000, bytes: 0 } };
+    const c = check(m, 'on-disk index', pinned());
+    expect(c.verdict).toBe('fail');
+    expect(c.detail).toContain('0 source bytes');
+    expect(check(m, 'on-disk index', null).verdict).toBe('gap');
+  });
+
   it('fails a regression past the pinned tolerance', () => {
     const m = unmet();
     m.init.ms = 1300 * 1.6;

@@ -18,7 +18,8 @@
  *   regression test for this.
  *
  * `#` comments are stripped from CMake and YAML before matching, and C block
- * comments from the generated header, so a commented-out prototype does not count.
+ * and line comments from the generated header, so a commented-out prototype does
+ * not count.
  */
 import { Glob } from 'bun';
 
@@ -79,7 +80,10 @@ async function suppressions(root: string): Promise<Finding[]> {
 async function forcedPrototype(root: string): Promise<Finding[]> {
   const file = Bun.file(`${root}/${CMAKE}`);
   const code = (await file.exists()) ? stripHashComments(await file.text()) : '';
-  const header = (HEADER.exec(code)?.[1] ?? '').replace(/\/\*[\s\S]*?\*\//g, '');
+  // C comments out: block ones, and line ones up to the header's `\n` escape.
+  const header = (HEADER.exec(code)?.[1] ?? '')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/\/\/.*?(?=\\n|$)/gm, '');
   if (PROTOTYPE.test(header) && FORCED.test(code)) return [];
   return [
     {

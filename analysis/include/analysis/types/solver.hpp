@@ -66,6 +66,7 @@ struct Builtins {
     /// JavaScript recursively unwraps promises and accepts plain values.
     bool javascript_await = false;
     bool python_mro = false;
+    Sym then = kNoId;
 };
 
 class Solver {

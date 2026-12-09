@@ -293,4 +293,12 @@ TEST(TypesInterfaces, AwaitPreservesUnionsInsideAndOutsidePromises) {
     EXPECT_EQ(test::type_at(in, text, "outside ="), "number | string");
 }
 
+TEST(TypesInterfaces, AwaitDoesNotTreatStructuralThenablesAsPlainValues) {
+    const std::string text =
+        "interface Thenable { then(f: (n: number) => void): void }\n"
+        "async function f(a: Thenable | Promise<number>) { const awaited = await a; }\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "awaited ="), "<none>");
+}
+
 } // namespace

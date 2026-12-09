@@ -92,6 +92,8 @@ struct FileRecord {
     bool reexports = false;
     /// Binding name -> rows of facts.bindings.
     Index bindings;
+    /// Owning declaration -> inheritance references in declared order.
+    Index bases;
 
     /// Per import statement, filled when the file is resolved.
     std::vector<ImportResolution> imports;

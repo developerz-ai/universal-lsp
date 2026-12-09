@@ -165,8 +165,7 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
         if (!local.empty()) {
             return local;
         }
-        // A file declaring its own class of this name holds its own
-        // members, not out-of-line definitions of the selected owner.
+        // A member belongs to its own class declaration, even if names coincide.
         std::erase_if(out_of_line, [&](SymRef member) {
             const auto& target = rec(member.file);
             const auto& facts = target.facts();
@@ -183,13 +182,7 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     }
     // Not declared here: the bases, resolved from the owner's own file.
     Lookup there(ws_, owner.file, consulted_, stems_);
-    const auto& refs = o.facts().refs;
-    std::vector<std::uint32_t> parents;
-    for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] == RefContext::inherit && refs.enclosing[r] == owner.def) {
-            parents.push_back(r);
-        }
-    }
+    const auto parents = o.bases.find(owner.def);
     for (const auto r : parents) {
         const auto base = there.proven_base(r);
         if (!base || *base == owner) {
@@ -393,18 +386,18 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
             } else {
                 Lookup there(ws_, owner->file, consulted_, stems_);
                 const auto& o = rec(owner->file);
-                for (std::uint32_t r = 0; r < o.facts().refs.size() && found.empty(); ++r) {
-                    if (o.facts().refs.context[r] == RefContext::inherit &&
-                        o.facts().refs.enclosing[r] == owner->def) {
-                        const auto base = there.proven_base(r);
-                        if (!base) {
-                            break;
-                        }
-                        auto inherited = find_member(*base, name, context, 1);
-                        if (!inherited) {
-                            break;
-                        }
+                for (const auto r : o.bases.find(owner->def)) {
+                    const auto base = there.proven_base(r);
+                    if (!base) {
+                        break;
+                    }
+                    auto inherited = find_member(*base, name, context, 1);
+                    if (!inherited) {
+                        break;
+                    }
+                    if (!inherited->empty()) {
                         found = std::move(*inherited);
+                        break;
                     }
                 }
             }

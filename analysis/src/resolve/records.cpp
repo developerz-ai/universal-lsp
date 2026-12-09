@@ -67,6 +67,14 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
         bindings.emplace_back(ws.strings.intern(r.facts().str(b.name[i])), i);
     }
     r.bindings = Index(std::move(bindings));
+    std::vector<std::pair<Sid, std::uint32_t>> bases;
+    const auto& refs = r.facts().refs;
+    for (std::uint32_t i = 0; i < refs.size(); ++i) {
+        if (refs.context[i] == extract::RefContext::inherit && refs.enclosing[i] != kNone) {
+            bases.emplace_back(refs.enclosing[i], i);
+        }
+    }
+    r.bases = Index(std::move(bases));
     return r;
 }
 

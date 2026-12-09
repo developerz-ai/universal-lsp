@@ -335,6 +335,18 @@ TermId Solver::javascript_awaited(TermId value, int depth) {
         return shape.count == 1 ? javascript_awaited(store_.args(resolved)[0], depth + 1)
                                 : store_.unknown();
     }
+    if (builtins_.then != kNoId) {
+        const bool named = shape.kind == TermKind::nominal &&
+                           member_owner(shape.name, builtins_.then, false) != kNoId;
+        const auto labels =
+            shape.kind == TermKind::record ? store_.labels(resolved) : std::span<const Sym>{};
+        const bool structural = std::ranges::find(labels, builtins_.then) != labels.end();
+        if (named || structural) {
+            // An await may call a structural thenable's callback. Without an
+            // adopted result signature it cannot return the receiver's type.
+            return store_.unknown();
+        }
+    }
     return shape.kind == TermKind::prim || shape.kind == TermKind::record ||
                    shape.kind == TermKind::table || shape.kind == TermKind::function ||
                    shape.kind == TermKind::nominal

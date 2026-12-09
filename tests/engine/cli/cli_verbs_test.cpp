@@ -182,6 +182,30 @@ TEST_F(CliVerbs, ExportsReportUnicodePathsFromTheWorkingDirectory) {
     EXPECT_TRUE(fs::is_regular_file(database));
 }
 
+TEST_F(CliVerbs, ExportWithJsonRequiresANamedDestination) {
+    for (const std::string_view format : {"--jsonl", "--graphml", "--scip"}) {
+        const auto rejected = run({"export", format, "--json", "-"});
+        ASSERT_EQ(rejected.exit, Exit::usage) << format << rejected.err;
+        ASSERT_TRUE(rejected.out.starts_with('{') && rejected.out.ends_with('\n'));
+        EXPECT_EQ(rejected.out.find('\n'), rejected.out.size() - 1);
+        const auto error = rejected.json();
+        EXPECT_EQ(error.root().require("status").as_string(), "usage");
+
+        const auto raw = run({"export", format, "-"});
+        ASSERT_EQ(raw.exit, Exit::ok) << format << raw.err;
+        ASSERT_FALSE(raw.out.empty());
+        const auto file = scratch_.path() / ("graph." + std::string(format.substr(2)));
+        const auto path = file.string();
+        const auto named = run({"export", format, "--json", path});
+        ASSERT_EQ(named.exit, Exit::ok) << format << named.err;
+        const auto envelope = named.json();
+        EXPECT_EQ(envelope.root().require("status").as_string(), "ok");
+        EXPECT_EQ(raw.out, slurp(file)) << format;
+    }
+    const auto unindexed = scratch_.path().string();
+    EXPECT_EQ(run({"export", "--jsonl", "--json", "--root", unindexed, "-"}).exit, Exit::usage);
+}
+
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef close_store():\n"

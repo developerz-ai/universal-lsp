@@ -65,6 +65,10 @@ Answer verb_export(Session& s) {
     if (sqlite && out == "-") {
         throw UsageError("a SQLite database cannot go to stdout", "pass a file path");
     }
+    if (out == "-" && s.json()) {
+        throw UsageError("`export --json` requires a named output file",
+                         "pass a file path or omit --json to stream the export");
+    }
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
     if (sqlite) {

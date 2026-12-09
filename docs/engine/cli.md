@@ -116,6 +116,7 @@ pipes. The engine runs no git and no profiler ([ADR 0017](../architecture/decisi
 | `ulsp ingest-profile <folded>`                                                                         | A folded-stack profile (`a;b;c 42`): samples per definition. `symbol` answers show them; `map` (repo_map) without a focus ranks around the hottest definitions.                                                                                           |
 
 File exports require a new destination. Choose another path or remove the previous export first.
+Pass `-` for raw stdout. `--json` requires a named output file.
 
 SCIP reference comparisons require embedded source matching the indexed bytes in both the reference
 and definition documents. Textless indexes report declaration position matches separately from

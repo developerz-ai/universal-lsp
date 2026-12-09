@@ -109,6 +109,17 @@ TEST_F(CliVerbs, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
         << result.out;
 }
 
+#ifndef _WIN32
+TEST_F(CliVerbs, AffectedStdinPrefersAnIndexedPathEndingInCarriageReturn) {
+    spit(repo() / "ulsp.toml", "[languages]\n\"src/trailing.ts*\" = \"typescript\"\n");
+    spit(repo() / "src/trailing.ts\r", "export const trailing = 1;\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto result = run({"affected", "--json", "--stdin"}, "src/trailing.ts\r\n");
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
+}
+#endif
+
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef close_store():\n"

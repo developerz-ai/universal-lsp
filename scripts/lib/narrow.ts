@@ -14,7 +14,7 @@
  * run every step unnarrowed, as CI does.
  */
 
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { BASELINE as SCIP_BASELINE } from '../qa/scip-score.ts';
 
 import { TRIAGE_DIR } from '../qa/triage.ts';
@@ -34,7 +34,7 @@ export function repoPaths(given: string[], root: string, cwd: string): string[] 
     const rel = relative(root, resolve(cwd, p));
     if (rel === '' || rel.startsWith('..') || isAbsolute(rel))
       throw new NarrowError(`${p} is outside the checkout ${root}. Fix: pass paths inside it.`);
-    return rel;
+    return rel.split(sep).join('/');
   });
 }
 

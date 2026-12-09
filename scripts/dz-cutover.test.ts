@@ -53,6 +53,7 @@ function withoutInactiveArms(src: string): string {
     }
     let cond = directive[2]?.trim();
     while (cond?.startsWith('(') && cond.endsWith(')')) cond = cond.slice(1, -1).trim();
+    cond = /^([01])[uUlL]*$/.exec(cond ?? '')?.[1];
     switch (directive[1]) {
       case 'if':
       case 'ifdef':
@@ -104,7 +105,7 @@ function refProblem(path: string, name: string, src: string): string | null {
   if (!path.endsWith('.ts')) return 'unsupported named test reference';
   const title = escapeRegExp(name.replaceAll('~', ' '));
   const argumentsText = tokens(path, src, true);
-  const firstArg = new RegExp(`^\\s*(['"\`])${title}\\1`);
+  const firstArg = new RegExp(`^\\s*(['"\`])${title}\\1(?=\\s*[,)])`);
   const registered = [...code.matchAll(/\b(?:it|test)\s*\(/g)].some((call) =>
     firstArg.test(argumentsText.slice(call.index + call[0].length)),
   );
@@ -126,6 +127,7 @@ describe('reference checks', () => {
 
   it('drops arms with parenthesized literal conditions', () => {
     expect(refProblem('a.cpp', 'S.T', '#if (( 0 ))\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
+    expect(refProblem('a.cpp', 'S.T', '#if 0U\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '#if (1)\n#else\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
   });
 
@@ -140,6 +142,45 @@ describe('reference checks', () => {
         '/repo',
       ),
     ).toEqual([]);
+  });
+
+  it('requires configured enabled gtests as well as source declarations', () => {
+    const doc = '## Contract\n| 1 | `tests/example.cpp::S.T` |';
+    const backtraceGraph = { files: [], nodes: [] };
+    const test = {
+      name: 'fixture.S.T',
+      backtrace: null,
+      command: ['/build/fixture', '--gtest_filter=S.T'],
+    };
+    expect(inventoryProblems(doc, { backtraceGraph, tests: [] }, '/repo')).toHaveLength(1);
+    expect(inventoryProblems(doc, { backtraceGraph, tests: [test] }, '/repo')).toEqual([]);
+    expect(
+      inventoryProblems(
+        doc,
+        { backtraceGraph, tests: [{ ...test, command: ['/build/fixture'] }] },
+        '/repo',
+      ),
+    ).toHaveLength(1);
+    expect(
+      inventoryProblems(
+        doc,
+        { backtraceGraph, tests: [{ ...test, properties: [{ name: 'DISABLED', value: true }] }] },
+        '/repo',
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('requires an enabled mapped CTest', () => {
+    const doc = '## Contract\n| 1 | `tests/CMakeLists.txt::mapped` |';
+    const backtraceGraph = { files: ['tests/CMakeLists.txt'], nodes: [{ file: 0 }] };
+    const test = { name: 'mapped', backtrace: 0, properties: [{ name: 'DISABLED', value: true }] };
+    expect(inventoryProblems(doc, { backtraceGraph, tests: [test] }, '/repo')).toHaveLength(1);
+  });
+
+  it('rejects a title that is only the prefix of the first argument', () => {
+    expect(
+      refProblem('a.test.ts', 'mapped~test', "it('mapped test' + ' renamed', fn);"),
+    ).not.toBeNull();
   });
 
   it('a CTest reference must be registered by add_test(NAME ...) in that file', () => {

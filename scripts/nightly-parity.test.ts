@@ -4,6 +4,7 @@ import { REPO_ROOT } from './lib/git.ts';
 interface Job {
   'runs-on'?: string;
   steps: Array<{ run?: string }>;
+  strategy?: { matrix?: { include?: Array<{ target?: string }> } };
 }
 
 const jobsOf = (yaml: string) => (Bun.YAML.parse(yaml) as { jobs: Record<string, Job> }).jobs;
@@ -36,7 +37,15 @@ function coversSmoke(job: Job | undefined, repos: string[]): boolean {
 }
 
 function runsTsanConcurrency(job: Job | undefined): boolean {
-  return commands(job).some((line) => /^ctest --preset tsan .*?-L concurrency(?:\s|$)/.test(line));
+  return commands(job).some((line) =>
+    /^ctest --preset tsan(?: -j (?:"\$\(nproc\)"|\d+))? -L concurrency(?: --output-on-failure)?$/.test(
+      line,
+    ),
+  );
+}
+
+function fuzzTargets(job: Job | undefined): Array<string | undefined> {
+  return (job?.strategy?.matrix?.include ?? []).map(({ target }) => target).sort();
 }
 
 function scipRepos(steps: Job['steps']): string[] {
@@ -84,6 +93,27 @@ describe('nightly QA parity', () => {
     ).toBe(false);
   });
 
+  it('rejects a TSan command that excludes the required suite', () => {
+    expect(
+      runsTsanConcurrency({
+        steps: [{ run: 'ctest --preset tsan -L concurrency -LE concurrency' }],
+      }),
+    ).toBe(false);
+  });
+
+  it('ignores commented fuzz matrix entries and compares exact names', () => {
+    const yaml = [
+      'jobs:',
+      '  fuzz:',
+      '    strategy:',
+      '      matrix:',
+      '        include:',
+      '          # - target: fuzz_load',
+      '          - target: fuzz_load_extra',
+    ].join('\n');
+    expect(fuzzTargets(jobsOf(yaml).fuzz)).toEqual(['fuzz_load_extra']);
+  });
+
   it('runs the soak and every libFuzzer target the build defines', async () => {
     expect(nightly).toMatch(/bin\/qa soak \d+/);
     const cmake = [
@@ -100,7 +130,7 @@ describe('nightly QA parity', () => {
     ];
     expect(targets).toContain('fuzz_load');
     expect(targets.length).toBeGreaterThan(0);
-    for (const t of targets) expect(nightly).toContain(`target: ${t}`);
+    expect(fuzzTargets(jobsOf(nightly).fuzz)).toEqual(targets.sort());
   });
 
   // The fuzz preset once built no fuzz target at all (tests OFF, fuzz OFF) while

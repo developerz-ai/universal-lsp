@@ -55,3 +55,61 @@ test.each([false, true])(
     expect(readFileSync(join(checkout, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
   },
 );
+
+test('an explicit repin refreshes an edited cache even when the commit is unchanged', async () => {
+  using scratch = new Scratch('same-commit-repin');
+  const source = join(scratch.dir, 'source');
+  const cache = join(scratch.dir, 'corpus');
+  mkdirSync(source);
+  mkdirSync(cache);
+  writeFileSync(join(source, 'hello.ts'), 'export const hello = true;\n');
+  const git = (...args: string[]) => {
+    const result = Bun.spawnSync(['git', '-C', source, ...args]);
+    expect(result.exitCode).toBe(0);
+    return result.stdout.toString().trim();
+  };
+  git('init', '-q');
+  git('add', '-f', 'hello.ts');
+  git(
+    '-c',
+    'user.name=QA',
+    '-c',
+    'user.email=qa@example.com',
+    '-c',
+    'commit.gpgSign=false',
+    '-c',
+    `core.hooksPath=${join(scratch.dir, 'no-hooks')}`,
+    'commit',
+    '-qm',
+    'fixture',
+  );
+  git('-c', 'tag.gpgSign=false', 'tag', 'v1');
+  const commit = git('rev-parse', 'HEAD');
+  const archive = Bun.spawnSync([
+    'git',
+    '-C',
+    source,
+    'archive',
+    '--format=tar.gz',
+    '--prefix=source/',
+    commit,
+  ]);
+  expect(archive.exitCode).toBe(0);
+  const row: CorpusRepo = {
+    name: 'fixture',
+    url: source,
+    tag: 'v1',
+    commit,
+    languages: ['typescript'],
+  };
+  const checkout = fetchedDir(cache, row);
+  mkdirSync(checkout);
+  writeFileSync(join(checkout, 'hello.ts'), 'an edited cache file\n');
+  writeFileSync(join(checkout, '.complete'), `${commit}\n`);
+
+  await fetchOne(row, cache, true, async (_url, path) => {
+    writeFileSync(path, archive.stdout);
+  });
+  expect(readFileSync(join(checkout, 'hello.ts'), 'utf8')).toBe('export const hello = true;\n');
+  expect(readFileSync(join(checkout, '.complete'), 'utf8')).toBe(`${commit}\n`);
+});

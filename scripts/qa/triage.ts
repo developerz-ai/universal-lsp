@@ -39,6 +39,8 @@ const TEST_PATH = /\.test\.ts$|_test\.(?:cpp|c)$/;
 const ISSUE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/;
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
+const recordObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 const digest = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
 
 export function isTriageTestFile(root: string, path: string): boolean {
@@ -47,7 +49,11 @@ export function isTriageTestFile(root: string, path: string): boolean {
     const file = realpathSync(resolve(root, path));
     const rel = relative(realpathSync(root), file);
     return (
-      rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel) && statSync(file).isFile()
+      rel !== '..' &&
+      !rel.startsWith(`..${sep}`) &&
+      !isAbsolute(rel) &&
+      TEST_PATH.test(rel) &&
+      statSync(file).isFile()
     );
   } catch {
     return false;
@@ -62,8 +68,11 @@ export function checkTriage(doc: unknown, exists: (repoPath: string) => boolean)
     if (!text(d[key]) && !(key === 'commit' && d[key] === null && digest(d.sourceSha256)))
       out.push(`header: "${key}" is missing — record what was compared`);
   if (!Array.isArray(d.records)) return [...out, '"records" must be an array'];
-  const records = d.records as Array<Record<string, unknown>>;
-  records.forEach((r, i) => {
+  d.records.forEach((r: unknown, i) => {
+    if (!recordObject(r)) {
+      out.push(`record ${i}: expected a verdict object`);
+      return;
+    }
     const items = Array.isArray(r.items) ? r.items : [];
     const at = `record ${i} (${String(r.kind)} ${String(r.symbol)})`;
     if (!KINDS.includes(r.kind as string)) out.push(`${at}: kind must be one of ${KINDS}`);
@@ -129,7 +138,7 @@ export function coverage(raw: unknown, triage: unknown): string[] {
       report[key] !== verdicts[key],
   );
   if (
-    report.sourceSha256 !== undefined &&
+    (report.sourceSha256 !== undefined || verdicts.sourceSha256 !== undefined) &&
     (!digest(report.sourceSha256) || report.sourceSha256 !== verdicts.sourceSha256)
   )
     return ['comparison identity mismatch: sourceSha256'];
@@ -146,7 +155,10 @@ export function coverage(raw: unknown, triage: unknown): string[] {
       !strings(row.theirsOnly),
   );
   if (malformed !== -1) return [`raw report row ${malformed} has invalid comparison fields`];
-  const records = ((triage ?? {}) as { records?: Array<Record<string, unknown>> }).records ?? [];
+  if (!Array.isArray(verdicts.records)) return ['"records" must be an array'];
+  const invalid = verdicts.records.findIndex((record: unknown) => !recordObject(record));
+  if (invalid !== -1) return [`record ${invalid}: expected a verdict object`];
+  const records = verdicts.records as Array<Record<string, unknown>>;
   const used = new Set<number>();
   const out: string[] = [];
   for (const row of rows) {

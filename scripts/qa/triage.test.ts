@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
@@ -147,6 +147,17 @@ describe('triage coverage of the raw differential', () => {
     ]);
   });
 
+  it('rejects a digest declared only by the verdicts', () => {
+    expect(coverage(raw, { ...file([]), sourceSha256: 'a'.repeat(64) })).toEqual([
+      'comparison identity mismatch: sourceSha256',
+    ]);
+  });
+
+  it('reports null verdict records as errors in both checks', () => {
+    expect(checkTriage(file([null]), exists)[0]).toContain('record 0');
+    expect(coverage(raw, file([null]))[0]).toContain('record 0');
+  });
+
   it('rejects failed or malformed comparisons before coverage', () => {
     expect(coverage({ ...raw, problems: ['query failed'] }, file([]))[0]).toMatch(/problems/);
     expect(
@@ -166,6 +177,11 @@ describe('triage coverage of the raw differential', () => {
     expect(isTriageTestFile(root, 'real_test.cpp')).toBe(true);
     expect(isTriageTestFile(root, 'directory_test.cpp')).toBe(false);
     expect(isTriageTestFile(root, '../other_test.cpp')).toBe(false);
+    if (process.platform !== 'win32') {
+      writeFileSync(join(root, 'README.md'), '');
+      symlinkSync('README.md', join(root, 'alias_test.cpp'));
+      expect(isTriageTestFile(root, 'alias_test.cpp')).toBe(false);
+    }
   });
 
   it('accepts empty verdicts exactly when the report has no differences', () => {

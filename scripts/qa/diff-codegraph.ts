@@ -9,7 +9,7 @@
  * it is not installed. Each tool gets its own scratch copy — codegraph's `init`
  * writes `.codegraph/` into the tree it indexes, and must never touch a real repo.
  */
-import { appendFileSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
+import { appendFileSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { has, run } from '../lib/cmd.ts';
@@ -70,6 +70,16 @@ function reapUnder(dir: string): number {
   return n;
 }
 
+export async function targetCommit(target: Target): Promise<string | null> {
+  if (target.revision) return target.revision;
+  const toplevel = await run(['git', 'rev-parse', '--show-toplevel'], target.root);
+  if (toplevel.code !== 0 || realpathSync(toplevel.stdout.trim()) !== realpathSync(target.root)) {
+    return null;
+  }
+  const head = await run(['git', 'rev-parse', '--verify', 'HEAD'], target.root);
+  return head.code === 0 ? head.stdout.trim() || null : null;
+}
+
 export async function diffRepo(target: Target, symbols: number): Promise<DiffReport> {
   const report: DiffReport = {
     repo: target.name,
@@ -87,11 +97,8 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
   const ours = await snapshotTree(target.root, join(scratch.dir, 'ulsp'), target.subdir);
   const theirs = join(scratch.dir, 'codegraph', target.subdir ?? '');
   copyFiles(ours.root, ours.files, theirs);
-  const head =
-    target.revision ??
-    (await run(['git', 'rev-parse', '--verify', 'HEAD'], target.root)).stdout.trim();
   report.sourceSha256 = await snapshotIdentity(ours.root, ours.files);
-  report.commit = head || null;
+  report.commit = await targetCommit(target);
   const version = await run(['codegraph', '--version']);
   if (version.code !== 0 || !version.stdout.trim()) {
     report.problems.push('codegraph --version did not report a version');

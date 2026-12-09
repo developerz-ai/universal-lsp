@@ -3,7 +3,7 @@
  *
  * fetch: downloads each pinned tarball into the corpus cache (~/.cache/ulsp-corpus),
  * checks its sha256 against the manifest, extracts it once. `--pin` resolves the tag
- * to a commit and records commit + sha256 instead — review that diff like a vendor bump.
+ * to a commit, refreshes the cached tree and records commit + sha256 instead.
  * Local rows are never fetched and never written to: QA copies them on read.
  */
 import { Database } from 'bun:sqlite';
@@ -90,7 +90,7 @@ async function downloadArchive(url: string, archive: string): Promise<void> {
   await must(['curl', '-fsSL', '--retry', '3', '-o', archive, url]);
 }
 
-function publishCorpus(partial: string, dest: string, staging: string): void {
+function publishCorpus(partial: string, dest: string, staging: string, refresh: boolean): void {
   const locks = join(dirname(dest), '.publish');
   mkdirSync(locks, { recursive: true });
   // SQLite releases its per-pin filesystem lock even if a worker exits. Hold
@@ -99,8 +99,8 @@ function publishCorpus(partial: string, dest: string, staging: string): void {
   lock.run('PRAGMA busy_timeout = 5000');
   lock
     .transaction(() => {
-      if (existsSync(join(dest, '.complete'))) return;
-      const displaced = join(staging, 'incomplete');
+      if (!refresh && existsSync(join(dest, '.complete'))) return;
+      const displaced = join(staging, 'previous');
       if (existsSync(dest)) renameSync(dest, displaced);
       try {
         renameSync(partial, dest);
@@ -152,12 +152,12 @@ export async function fetchOne(
           'or the pin is wrong — re-run with --pin after checking the commit, never edit the hash by hand.',
       );
     }
-    if (!existsSync(join(dest, '.complete'))) {
+    if (pin || !existsSync(join(dest, '.complete'))) {
       const partial = join(staging, 'tree');
       mkdirSync(partial);
       await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
       writeFileSync(join(partial, '.complete'), `${r.commit}\n`);
-      publishCorpus(partial, dest, staging);
+      publishCorpus(partial, dest, staging, pin);
     }
   } finally {
     rmSync(staging, { recursive: true, force: true });

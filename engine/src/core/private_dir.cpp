@@ -91,9 +91,9 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     require_plain_access(dest);
     require_plain_access(staged);
 #endif
-    struct stat was{};
+    struct stat was {};
 
-    struct stat now{};
+    struct stat now {};
 
     if (::stat(dest.c_str(), &was) != 0 || ::stat(staged.c_str(), &now) != 0 ||
         ((was.st_uid != now.st_uid || was.st_gid != now.st_gid) &&

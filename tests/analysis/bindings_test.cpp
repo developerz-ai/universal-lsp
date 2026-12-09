@@ -130,6 +130,14 @@ TEST(Bindings, JavaCallsOnClassesAreNotTypes) {
     EXPECT_TRUE(has(b, "foo: Foo"));
 }
 
+// The C# plugin declares `Foo x` declarations (#142): the old hard-coded check
+// spelled the language `c_sharp`, matched nothing, and bound no C# local.
+TEST(Bindings, CSharpDeclarationsBindTheirType) {
+    const auto b = binds("csharp", "class A {\n  void F() {\n"
+                                   "    Repo repo = Make();\n    repo.Find();\n  }\n}\n");
+    EXPECT_TRUE(has(b, "repo: Repo")) << ::testing::PrintToString(b);
+}
+
 TEST(HeadModifiers, KeywordsInsideABodyDoNotModifyTheDeclaration) {
     const auto f = extract("c", "typedef struct { const char* host; static int n; } config;\n"
                                 "static const int limit = 3;\n");

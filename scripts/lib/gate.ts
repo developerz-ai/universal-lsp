@@ -120,6 +120,14 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'full',
   },
   {
+    // What the compiler receives, not CMake text: clang, no -fno-sanitize group
+    // holding `function`, every grammar scanner force-including its prototype (#121).
+    id: 'asan-commands',
+    label: 'asan compile commands keep -fsanitize=function',
+    argv: ['bun', 'run', 'scripts/sanitizer-commands.ts'],
+    scope: 'full',
+  },
+  {
     id: 'asan-build',
     label: 'cmake build (asan)',
     argv: ['cmake', '--build', '--preset', 'asan'],

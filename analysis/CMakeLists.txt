@@ -35,6 +35,7 @@ add_library(ulsp_analysis STATIC
     src/parse/query_runner.cpp
     src/rank/pagerank_job.cpp
     src/rank/score.cpp
+    src/resolve/facts_source.cpp
     src/resolve/file_set.cpp
     src/resolve/imports.cpp
     src/resolve/imports_native.cpp

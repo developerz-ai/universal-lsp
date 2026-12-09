@@ -23,7 +23,7 @@ using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool>;
 
 std::vector<Entry> entries(const FileRecord& r);
 
-FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts,
+FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path);
 
 /// The names import `i` binds.

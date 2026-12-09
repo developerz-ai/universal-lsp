@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; cache ratio and live MB/MLOC re-pinned on a shared 16-core Linux host, 2026-12-09",
   "metrics": {
     "cache_mb": {
       "value": 2.65,
@@ -8,9 +8,10 @@
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.874,
+      "value": 0.487,
       "tolerance": 0.05,
-      "better": "lower"
+      "better": "lower",
+      "target": 0.5
     },
     "cache_growth_mb": {
       "value": 0.62,
@@ -38,7 +39,7 @@
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 141,
+      "value": 120.8,
       "tolerance": 0.2,
       "better": "lower",
       "target": 150

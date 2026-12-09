@@ -19,18 +19,18 @@ std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     out.reserve(r.def_name.size());
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d],
-                         !r.header && r.facts().defs.visibility[d] == extract::Visibility::file);
+        out.emplace_back(r.def_name[d], r.def_qname[d], r.surface().defs.kind[d], r.def_type[d],
+                         !r.header && r.surface().defs.visibility[d] == extract::Visibility::file);
     }
     std::ranges::sort(out);
     return out;
 }
 
-FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts> facts,
+FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
                         std::string_view path) {
     FileRecord r;
     r.live = true;
-    r.language = facts->language;
+    r.language = facts->surface().language;
     r.family = ws.strings.intern(family(r.language));
     const auto& rules = rules_of(r.language);
     r.sep = rules.qualifier;
@@ -38,8 +38,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
     r.header = paths::c_header(path);
-    r.facts_owner = std::move(facts);
-    const auto& defs = r.facts().defs;
+    r.source = std::move(facts);
+    const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
     r.def_name.reserve(defs.size());
@@ -47,10 +47,10 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.def_type.reserve(defs.size());
     by_name.reserve(defs.size());
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        const auto name = ws.strings.intern(r.facts().str(defs.name[d]));
+        const auto name = ws.strings.intern(r.surface().str(defs.name[d]));
         r.def_name.push_back(name);
-        r.def_qname.push_back(ws.strings.intern(r.facts().str(defs.qualified_name[d])));
-        r.def_type.push_back(ws.strings.intern(r.facts().str(defs.type[d])));
+        r.def_qname.push_back(ws.strings.intern(r.surface().str(defs.qualified_name[d])));
+        r.def_type.push_back(ws.strings.intern(r.surface().str(defs.type[d])));
         by_name.emplace_back(name, d);
         if (defs.parent[d] == kNone) {
             exports.emplace_back(name, d);
@@ -59,16 +59,16 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
     r.by_name = Index(std::move(by_name));
     r.exports = Index(std::move(exports));
     r.reexports =
-        std::ranges::any_of(r.facts().imports.reexport, [](std::uint8_t x) { return x != 0; });
-    const auto& b = r.facts().bindings;
+        std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });
+    const auto& b = r.surface().bindings;
     std::vector<std::pair<Sid, std::uint32_t>> bindings;
     bindings.reserve(b.size());
     for (std::uint32_t i = 0; i < b.size(); ++i) {
-        bindings.emplace_back(ws.strings.intern(r.facts().str(b.name[i])), i);
+        bindings.emplace_back(ws.strings.intern(r.surface().str(b.name[i])), i);
     }
     r.bindings = Index(std::move(bindings));
     std::vector<std::pair<Sid, std::uint32_t>> bases;
-    const auto& refs = r.facts().refs;
+    const auto& refs = r.surface().refs;
     for (std::uint32_t i = 0; i < refs.size(); ++i) {
         if (refs.context[i] == extract::RefContext::inherit && refs.enclosing[i] != kNone) {
             bases.emplace_back(refs.enclosing[i], i);

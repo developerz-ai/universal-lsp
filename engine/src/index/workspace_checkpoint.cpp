@@ -2,6 +2,7 @@
 // which parts it keeps from the previous checkpoint (facts segments, packed
 // sections that cannot have changed). See docs/engine/cache.md.
 #include "analysis/search/symbol_search.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "engine/core/heap.hpp"
 #include "engine/index/workspace_index.hpp"
@@ -59,7 +60,8 @@ std::optional<std::uint64_t> WorkspaceIndex::checkpoint() {
         auto task =
             options_.pool->submit(state.model->table.size(),
                                   [&search, model = state.model](const std::stop_token& /*stop*/) {
-                                      search = analysis::search::SymbolSearch(model->table).save();
+                                      search = cache::encode_cold_block(
+                                          analysis::search::SymbolSearch(model->table).save());
                                   });
         task.wait();
         state.search = std::move(search);

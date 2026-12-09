@@ -1,5 +1,6 @@
 #include "engine/cache/facts_codec.hpp"
 
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 
 #include <utility>
@@ -126,10 +127,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     }
 }
 
-indexer::Extracted::Body decode_body(std::string_view encoded) {
-    ByteReader in(encoded, "FACTS entry");
-    indexer::Extracted::Body body;
-    FileFacts& f = body.facts;
+/// Every column, up to the digests.
+void decode_facts(ByteReader& in, FileFacts& f) {
     f.language = std::string(in.str());
     f.strings = std::string(in.str());
     const auto bits = in.u8();
@@ -199,17 +198,6 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
-
-    const auto digests = in.count(4 + 8 + 8);
-    check_rows(in, defs, digests, "digests");
-    body.digests.reserve(digests);
-    for (std::uint32_t k = 0; k < digests; ++k) {
-        indexer::DefDigest dg;
-        dg.doc_head = std::string(in.str());
-        dg.body = in.u64();
-        dg.signature = in.u64();
-        body.digests.push_back(std::move(dg));
-    }
     // A StrRef past the string pool would read out of bounds later: check now.
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
@@ -224,8 +212,69 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
             }
         }
     }
+}
+
+template <class T>
+void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
+    std::vector<T> kept;
+    kept.reserve(rows.size());
+    for (const auto row : rows) {
+        kept.push_back(column[row]);
+    }
+    column = std::move(kept);
+}
+
+/// resolve::FactsSource's surface: no literals, and of the references only
+/// the `inherit` ones — a class's bases, which another file's member lookup
+/// walks — in order, every column.
+void to_surface(FileFacts& f) {
+    auto& r = f.refs;
+    std::vector<std::uint32_t> bases;
+    for (std::uint32_t k = 0; k < r.size(); ++k) {
+        if (r.context[k] == analysis::extract::RefContext::inherit) {
+            bases.push_back(k);
+        }
+    }
+    keep_rows(r.context, bases);
+    keep_rows(r.name, bases);
+    keep_rows(r.range, bases);
+    keep_rows(r.enclosing, bases);
+    keep_rows(r.receiver, bases);
+    keep_rows(r.receiver_is_path, bases);
+    keep_rows(r.receiver_type, bases);
+    keep_rows(r.receiver_via, bases);
+    f.literals = {};
+}
+
+indexer::Extracted::Body decode_body(std::string_view encoded) {
+    std::string scratch;
+    ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
+    indexer::Extracted::Body body;
+    decode_facts(in, body.facts);
+    const auto defs = body.facts.defs.size();
+    const auto digests = in.count(1 + 8 + 8);
+    check_rows(in, defs, digests, "digests");
+    body.digests.reserve(digests);
+    for (std::uint32_t k = 0; k < digests; ++k) {
+        indexer::DefDigest dg;
+        dg.doc_head = std::string(in.str());
+        dg.body = in.u64();
+        dg.signature = in.u64();
+        body.digests.push_back(std::move(dg));
+    }
     in.expect_done();
     return body;
+}
+
+/// The digests that follow are not read: the whole entry was checked when
+/// its segment was (an XXH3 per section), and a full decode checks its end.
+FileFacts decode_surface(std::string_view encoded) {
+    std::string scratch;
+    ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
+    FileFacts f;
+    decode_facts(in, f);
+    to_surface(f);
+    return f;
 }
 
 constexpr unsigned unparsed_bit = 1U;
@@ -248,7 +297,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     }
     ByteWriter body;
     encode_body(body, ex.facts(), ex.digests());
-    out.str(body.take());
+    out.str(encode_cold_block(body.take()));
 }
 
 std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
@@ -269,7 +318,8 @@ std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,
     const std::string_view body = in.str();
     if (keep != nullptr) {
         return std::make_shared<indexer::Extracted>(key, std::move(summary), std::move(failure),
-                                                    body, std::move(keep), decode_body);
+                                                    body, std::move(keep), decode_body,
+                                                    decode_surface);
     }
     auto decoded = decode_body(body);
     if (indexer::summarize(decoded.facts) != summary) {

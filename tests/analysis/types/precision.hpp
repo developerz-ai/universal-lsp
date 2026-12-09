@@ -83,8 +83,8 @@ inline std::vector<std::string> resolve_edges(const std::map<std::string, std::s
         }
         if (const auto* lang = detect(path, text)) {
             auto facts = extract(lang->id(), text);
-            g.upsert(path, std::make_shared<const extract::FileFacts>(
-                               typed ? std::move(facts) : without_types(std::move(facts))));
+            g.upsert(path, resolve::in_memory(std::make_shared<const extract::FileFacts>(
+                               typed ? std::move(facts) : without_types(std::move(facts)))));
         }
     }
     g.settle();

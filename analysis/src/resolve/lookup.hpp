@@ -94,8 +94,11 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
 class Lookup {
 public:
     /// `consulted` and `stems` collect what the lookups depended on: names
-    /// (ReverseNames) and import-spec stems of re-exports followed.
-    Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted, std::vector<std::string>& stems);
+    /// (ReverseNames) and import-spec stems of re-exports followed. `facts`:
+    /// the file's full facts for resolve(); its surface (FactsSource) is
+    /// enough for type_named and member_of_type, which read no reference.
+    Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
+           std::vector<std::string>& stems);
 
     Outcome resolve(std::uint32_t ref);
 
@@ -153,7 +156,7 @@ private:
             // A later direct base can precede a grandparent in Python's C3 order.
             for (const auto member : inherited) {
                 if (member.file != base.file ||
-                    rec(member.file).facts().defs.parent[member.def] != base.def) {
+                    rec(member.file).surface().defs.parent[member.def] != base.def) {
                     return false;
                 }
             }
@@ -191,6 +194,7 @@ private:
     Workspace& ws_;
     FileId file_;
     const FileRecord& self_;
+    const extract::FileFacts& facts_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

@@ -153,6 +153,29 @@ std::string_view unquote(std::string_view text) {
     return text;
 }
 
+void mark_file_scopes(std::pmr::vector<Span>& scopes, Defs& defs) {
+    std::ranges::sort(scopes, {}, &Span::begin);
+    std::size_t merged = 0;
+    for (const auto s : scopes) { // nested regions (a namespace in a namespace) fold into one
+        if (merged != 0 && s.begin < scopes[merged - 1].end) {
+            scopes[merged - 1].end = std::max(scopes[merged - 1].end, s.end);
+        } else {
+            scopes[merged++] = s;
+        }
+    }
+    scopes.resize(merged);
+    std::size_t k = 0;
+    for (std::size_t d = 0; d < defs.size(); ++d) {
+        const auto at = defs.range[d].bytes;
+        while (k < scopes.size() && scopes[k].end <= at.begin) {
+            ++k;
+        }
+        if (k < scopes.size() && scopes[k].begin <= at.begin && at.end <= scopes[k].end) {
+            defs.visibility[d] = Visibility::file;
+        }
+    }
+}
+
 Range range_of(TSNode node) {
     const auto start = ts_node_start_point(node);
     const auto end = ts_node_end_point(node);

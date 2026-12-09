@@ -1,6 +1,8 @@
 // Name lookup for one file's references, in the order ADR 0010 fixes:
-// local scope -> imported names -> same module -> globally unique name. A
-// member access (`x.m()`) goes through receiver typing first (receivers.cpp).
+// local scope -> imported names -> same module -> enclosing namespaces ->
+// globally unique name. A member access (`x.m()`) goes through receiver typing
+// first (receivers.cpp). Another file's internal-linkage definition
+// (Visibility::file) is never a target.
 //
 // More than one target is never a certain edge: it is a candidate set,
 // capped at kCandidateCap; past the cap the reference is counted, not fanned
@@ -72,6 +74,9 @@ struct Outcome {
     bool certain() const noexcept { return kind == Kind::resolved; }
 };
 
+/// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
+bool in_class(const extract::FileFacts& facts, std::uint32_t def);
+
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
@@ -138,8 +143,16 @@ private:
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
     std::optional<std::uint32_t> binding(Sid name, std::uint32_t enclosing) const;
+    /// `o` without free functions where a value's member is never one
+    /// (FileRecord::members_only).
+    Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
+
+    /// A workspace-table entry this file may land on: not another file's
+    /// internal-linkage definition.
+    bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }
+
     Sid consult(std::string_view text);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }

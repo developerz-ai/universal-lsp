@@ -25,6 +25,7 @@ ref instantiate Circle @35:25-35:31 in=Example.Shapes.CircleTests.AreaIsPositive
 ref call True @36:20-36:24 in=Example.Shapes.CircleTests.AreaIsPositive recv=Assert
 ref call Area @36:27-36:31 in=Example.Shapes.CircleTests.AreaIsPositive recv=c
 bind output: List in=Example.Shapes.Circle.Many
+bind output: List in=Example.Shapes.Circle.Many
 bind c: Circle in=Example.Shapes.CircleTests.AreaIsPositive
 import "System" @1:1-1:14
 import "System.Collections.Generic" @2:1-2:34

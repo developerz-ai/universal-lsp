@@ -61,6 +61,7 @@ ref call Add @59:19-59:22 in=Shop.Orders.OrderTests.AddsALine recv=order
 ref instantiate Line @59:27-59:31 in=Shop.Orders.OrderTests.AddsALine
 bind order: Order in=Shop.Orders.IPricer.Price
 bind _lines: List in=Shop.Orders.Order
+bind _lines: List in=Shop.Orders.Order
 bind line: Line in=Shop.Orders.Order.Add
 bind order: Order in=Shop.Orders.FlatPricer.Price
 bind order: Order in=Shop.Orders.OrderTests.AddsALine
@@ -75,7 +76,6 @@ Orders.cs:Shop.Orders.FlatPricer -extends[resolved]-> Orders.cs:Shop.Orders.IPri
 Orders.cs:Shop.Orders.FlatPricer.Price -calls[resolved]-> Orders.cs:Shop.Orders.Order.Region
 Orders.cs:Shop.Orders.FlatPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
 Orders.cs:Shop.Orders.IPricer.Price -references[resolved]-> Orders.cs:Shop.Orders.Order
-Orders.cs:Shop.Orders.Order.Add -calls_candidate[heuristic of 1]-> Orders.cs:Shop.Orders.Order.Add
 Orders.cs:Shop.Orders.Order.Add -references[resolved]-> Orders.cs:Shop.Orders.Line
 Orders.cs:Shop.Orders.Order.Order -writes[resolved]-> Orders.cs:Shop.Orders.Order.Customer
 Orders.cs:Shop.Orders.Order.Status -references[resolved]-> Orders.cs:Shop.Orders.Status

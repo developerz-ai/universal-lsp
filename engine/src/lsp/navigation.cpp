@@ -262,7 +262,7 @@ void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view nam
         if (file->is_config() ||
             analysis::resolve::family(file->extracted->summary().language) != want ||
             (want != "markdown" &&
-             snap.symbols().kind[row] == analysis::extract::DefKind::section)) {
+             snap.symbols().kind[row] == analysis::graph::NodeKind::doc_section)) {
             continue;
         }
         if (!visit(row)) {

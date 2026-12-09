@@ -1,18 +1,4 @@
-// Receiver typing: resolve `x.m()` from what is known about `x`:
-//   self / this / $this / @ / Self -> the enclosing class (or the qualified owner of
-//                              an `impl` / Go receiver method);
-//   a Tier 3 type           -> the type engine proved `x: T` (types/annotate),
-//                              or `x` is what a function returns whose
-//                              declared type is T: `T.m`, provenance resolved;
-//   a lexical binding       -> `x = new Foo()`, `x: Foo`, `Foo x` (extract's
-//                              Bindings), provenance `heuristic`; bound to a
-//                              type no file defines: parked;
-//   an import binding       -> the module's export table;
-//   a qualified path        -> `Mod::m`, `M.add` in the qualified-name table;
-//   a type name             -> static access, `Foo.create()`.
-// Anything else is an untyped receiver: candidate edges only, never certain —
-// unless it names a type or is spelled as a path (`T::m`), when a miss is
-// parked: unknown, never a candidate on another type.
+// Resolve members through proven types, lexical bindings, or qualified paths.
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -265,9 +251,23 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
     return {};
 }
 
-std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) const {
+std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
     if (target.def == extract::kNone) {
         return std::nullopt;
+    }
+    const auto& called = rec(target.file);
+    if (called.language == "python" && called.facts().defs.kind[target.def] == DefKind::class_) {
+        consult("__new__");
+        const auto constructors = find_member(target, "__new__", RefContext::call, 0);
+        if (!constructors || constructors->size() > 1) {
+            return std::nullopt;
+        }
+        if (!constructors->empty()) {
+            target = constructors->front();
+            if (rec(target.file).facts().defs.kind[target.def] != DefKind::method) {
+                return std::nullopt;
+            }
+        }
     }
     const auto& facts = rec(target.file).facts();
     // A class called (`Store()`, Python) makes an instance of itself.

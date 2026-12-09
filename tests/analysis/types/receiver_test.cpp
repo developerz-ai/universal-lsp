@@ -267,6 +267,29 @@ TEST(TypedReceivers, ReorderingPythonBasesReResolvesTheirMembers) {
         << after;
 }
 
+TEST(TypedReceivers, AnImportedPythonConstructorUsesItsNewResult) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"base.py", "class Other:\n    def run(self): pass\n"
+                               "class C:\n    def __new__(cls) -> Other: return Other()\n"
+                               "    def run(self): pass\n"},
+                   {"app.py", "from base import C\ndef use():\n    C().run()\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_EQ(edges.find("app.py:use -calls[resolved]-> base.py:C.run"), std::string::npos)
+        << edges;
+    EXPECT_NE(edges.find("app.py:use -calls[resolved]-> base.py:Other.run"), std::string::npos)
+        << edges;
+
+    test::feed(g, "base.py",
+               "class Other:\n    def run(self): pass\n"
+               "class C:\n    def run(self): pass\n");
+    g.settle();
+    const auto changed = test::reference_edges(g);
+    EXPECT_NE(changed.find("app.py:use -calls[resolved]-> base.py:C.run"), std::string::npos)
+        << changed;
+    EXPECT_EQ(changed.find("app.py:use -calls[resolved]-> base.py:Other.run"), std::string::npos)
+        << changed;
+}
+
 TEST(TypedReceivers, ADepthFirstPythonDiamondIsNotACertainMember) {
     graph::CodeGraph g(test::kFixtureRoot);
     test::load(g, {{"base.py", "class O:\n    def run(self) -> None: pass\n"

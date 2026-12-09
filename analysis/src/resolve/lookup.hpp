@@ -138,7 +138,7 @@ private:
     };
 
     /// What `target` gives: a callee's declared type, a class's instance.
-    std::optional<TypeIn> type_of(SymRef target) const;
+    std::optional<TypeIn> type_of(SymRef target);
     /// One hop of a member path (types::FileTypes::foreign_path).
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     Outcome member_of_type(std::string_view type, std::string_view name,

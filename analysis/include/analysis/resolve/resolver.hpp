@@ -85,6 +85,7 @@ public:
     /// Throws InvariantError for a dead file.
     const extract::FileFacts& surface(FileId file) const;
     std::span<const ResolvedEdge> edges(FileId file) const;
+    std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:
     /// A file's imports, resolved and indexed; returns their spec stems.

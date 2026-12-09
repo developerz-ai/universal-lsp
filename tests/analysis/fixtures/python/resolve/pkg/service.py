@@ -12,3 +12,17 @@ class Service(Base):
         self.base.validate()
         util.helper()
         os.getcwd()
+
+
+def build(tags=None):
+    def read_tags(tags):
+        return tags
+
+    def inner(tags):
+        return tags
+
+    read_tags(inner(), tags=tags)
+    return read_tags(tags=tags)
+
+
+build()

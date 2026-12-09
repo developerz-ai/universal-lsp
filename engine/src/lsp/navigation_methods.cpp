@@ -38,6 +38,14 @@ rpc::MutVal definition(Service& service, rpc::RequestContext& context, const Vie
     if (!cursor) {
         return context.out().null();
     }
+    if (const auto local =
+            python_local_definition(*view, view->facts(context.stop()), *cursor, context.stop())) {
+        rpc::MutDoc& out = context.out();
+        auto result = out.array();
+        out.push(result, location_json(out, view->uri(), view->locator(), local->begin, local->end,
+                                       service.encoding()));
+        return result;
+    }
     Places places(service);
     return locations(context.out(), places, resolve(service, view, *cursor, context.stop()),
                      service.encoding(), context.stop());
@@ -101,7 +109,8 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     if (symbols.empty() && ctx.snap) {
         for (const Row row : ctx.snap->exact(type)) {
             if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == type &&
-                type_kind(ctx.snap->symbols().kind[row])) {
+                type_kind(ctx.snap->symbols().kind[row]) &&
+                fallback_language_ok(*ctx.snap, row, *view)) {
                 symbols.push_back(
                     symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
             }

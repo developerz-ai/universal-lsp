@@ -107,6 +107,7 @@ struct FileRecord {
     /// Names the last resolution consulted, sorted: the reverse index's input.
     std::vector<Sid> consulted;
     std::vector<ResolvedEdge> edges;
+    std::vector<KeywordTarget> keyword_targets;
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;

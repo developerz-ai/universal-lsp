@@ -1,11 +1,13 @@
 #include "engine/cache/marker.hpp"
 
-#include "engine/cache/ulix.hpp"
+#include "cache/marker_files.hpp"
 #include "engine/core/error.hpp"
 #include "engine/rpc/json.hpp"
 
 #include <fstream>
+#include <random>
 #include <sstream>
+#include <stdexcept>
 #include <system_error>
 
 namespace ulsp::cache {
@@ -16,16 +18,29 @@ fs::path marker_path(const fs::path& root) {
     return root / ".ulsp" / "index.json";
 }
 
-void write_marker(const fs::path& root, const Marker& marker) {
-    const fs::path dir = root / ".ulsp";
-    std::error_code ec;
-    fs::create_directories(dir, ec);
-    if (ec) {
-        throw core::IoError("cache::write_marker",
-                            "cannot create '" + dir.string() + "': " + ec.message(),
-                            "make the workspace root writable, or run with --no-marker");
+std::string detail::marker_temp_name(const fs::path& path, const MarkerHooks& hooks) {
+    if (hooks.next_temp_name) {
+        return hooks.next_temp_name();
     }
-    write_atomic(dir / ".gitignore", "*\n");
+    // Draw from the standard library's operating-system entropy source on
+    // the supported platforms. An exclusive create still handles collisions.
+    try {
+        std::random_device random;
+        return "marker." + std::to_string(random()) + "." + std::to_string(random()) + "." +
+               std::to_string(random()) + "." + std::to_string(random()) + ".tmp";
+    } catch (const std::runtime_error&) {
+        marker_io_error("cannot generate a temporary name for", path,
+                        std::make_error_code(std::errc::io_error));
+    }
+}
+
+void detail::marker_io_error(std::string_view action, const fs::path& path, std::error_code error) {
+    throw core::IoError("cache::write_marker",
+                        std::string(action) + " '" + path.string() + "': " + error.message(),
+                        "use a writable real .ulsp directory, or run with --no-marker");
+}
+
+void write_marker(const fs::path& root, const Marker& marker) {
     rpc::MutDoc doc;
     const auto obj = doc.object();
     doc.set(obj, "format", doc.integer(marker.format));
@@ -33,7 +48,7 @@ void write_marker(const fs::path& root, const Marker& marker) {
     doc.set(obj, "cache_dir", doc.string(marker.cache_dir));
     doc.set(obj, "epoch", doc.integer(static_cast<std::int64_t>(marker.epoch)));
     doc.set(obj, "complete", doc.boolean(marker.complete));
-    write_atomic(marker_path(root), doc.write(obj) + "\n");
+    detail::write_marker_files(root, doc.write(obj) + "\n", {}, marker.cache_dir);
 }
 
 MarkerRead read_marker(const fs::path& root) {

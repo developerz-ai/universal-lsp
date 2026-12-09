@@ -34,6 +34,7 @@ enum Section : std::uint8_t {
     resolve_section = 8,
     facts_section = 9,
     search_section = 10,
+    keyword_targets_section = 12,
 };
 
 std::string encode_meta(const CheckpointMeta& m) {
@@ -109,6 +110,23 @@ std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
         }
         w.u64(rec->file_node);
         columns::put_column(w, rec->def_nodes); // ascending ids: one byte each, mostly
+    }
+    return w.take();
+}
+
+std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& records) {
+    ByteWriter w;
+    for (std::uint32_t i = 0; i < records.size(); ++i) {
+        const auto& targets = records[i]->keyword_targets;
+        if (targets.empty()) {
+            continue;
+        }
+        w.u32(i);
+        w.u32(static_cast<std::uint32_t>(targets.size()));
+        for (const auto& target : targets) {
+            w.u32(target.reference);
+            w.u64(target.parameter_node);
+        }
     }
     return w.take();
 }
@@ -251,6 +269,9 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     ulix.add(files_section, encode_files(state.files));
     ulix.add(facts_section, encode_segments(facts.segments));
     ulix.add(records_section, encode_records(records));
+    if (auto targets = encode_keyword_targets(records); !targets.empty()) {
+        ulix.add(keyword_targets_section, std::move(targets));
+    }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
@@ -336,6 +357,8 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
         const auto n = r.count(1 + 16 + 1 + 1 + 8 + 1);
         out.state.records.reserve(n);
+        ByteReader targets(file.section(keyword_targets_section).value_or(""), "KEYWORD_TARGETS");
+        auto next = targets.done() ? n : targets.u32();
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
@@ -358,6 +381,27 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             }
             rec->file_node = r.u64();
             rec->def_nodes = columns::get_column<std::uint64_t>(r);
+            if (i == next) {
+                const auto count = targets.count(12);
+                if (config || count == 0) {
+                    targets.fail("keyword targets require a source file and at least one label");
+                }
+                rec->keyword_targets.reserve(count);
+                for (std::uint32_t j = 0; j < count; ++j) {
+                    const auto reference = targets.u32();
+                    const auto node = targets.u64();
+                    if (node == 0 || node >= out.state.meta.node_end ||
+                        (!rec->keyword_targets.empty() &&
+                         rec->keyword_targets.back().reference >= reference)) {
+                        targets.fail("invalid node or unordered keyword reference");
+                    }
+                    rec->keyword_targets.push_back({reference, node});
+                }
+                next = targets.done() ? n : targets.u32();
+                if (next <= i || next > n || (next == n && !targets.done())) {
+                    targets.fail("invalid record ordinal");
+                }
+            }
             if (!found) {
                 out.missing_facts.push_back(rec->path);
                 continue;
@@ -369,6 +413,10 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             }
             out.state.records.push_back(std::move(rec));
         }
+        if (next != n) {
+            targets.fail("invalid record ordinal");
+        }
+        targets.expect_done();
         r.expect_done();
     }
     if (!out.missing_facts.empty()) {

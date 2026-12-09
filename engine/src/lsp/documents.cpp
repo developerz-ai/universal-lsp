@@ -99,6 +99,29 @@ const analysis::extract::FileFacts& DocView::facts(const std::stop_token& stop) 
     return facts_;
 }
 
+const analysis::parse::LocalsIndex* DocView::locals(const std::stop_token& stop) const {
+    std::call_once(locals_once_, [&] {
+        if (!tree_) {
+            return;
+        }
+        const auto queries = language_->queries();
+        if (const auto* query = queries.scope_query()) {
+            const auto mine = tree();
+            analysis::parse::RunResult result;
+            auto locals = analysis::parse::LocalsIndex::build(
+                *query, ts_tree_root_node(mine.get()), text_,
+                {.match_limit = language_->rules().match_limit, .stop = stop}, result);
+            if (result.cancelled) {
+                throw core::Cancelled("lsp::DocView::locals", "local scopes", "request again");
+            }
+            if (!result.exceeded_match_limit) {
+                locals_ = std::move(locals);
+            }
+        }
+    });
+    return locals_ ? &*locals_ : nullptr;
+}
+
 const Language* Documents::detect(const std::optional<fs::path>& path, std::string_view language_id,
                                   std::string_view text) const {
     if (path) {

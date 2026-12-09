@@ -121,10 +121,20 @@ RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
     const auto file = file_of(record.path);
     const auto& materializer = code_graph_->materializer();
     out->file_node = materializer.node({file, kNone});
+    out->keyword_targets = keyword_targets(file);
     const auto defs = record.extracted->summary().defs;
     out->def_nodes.reserve(defs);
     for (std::uint32_t d = 0; d < defs; ++d) {
         out->def_nodes.push_back(materializer.node({file, d}));
+    }
+    return out;
+}
+
+std::vector<KeywordTarget> LiveIndex::keyword_targets(FileId file) const {
+    const auto& materializer = code_graph_->materializer();
+    std::vector<KeywordTarget> out;
+    for (const auto& target : code_graph_->resolver().keyword_targets(file)) {
+        out.push_back({target.reference, materializer.node(target.parameter)});
     }
     return out;
 }
@@ -322,7 +332,14 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
                                            "', which the read model does not hold",
                                        "keep the read model and the code graph in step");
         }
-        change.upserts.push_back({model.records[*index], edges_of(f)});
+        auto record = model.records[*index];
+        auto targets = keyword_targets(f);
+        if (targets != record->keyword_targets) {
+            auto updated = std::make_shared<FileRecord>(*record);
+            updated->keyword_targets = std::move(targets);
+            record = std::move(updated);
+        }
+        change.upserts.push_back({std::move(record), edges_of(f)});
     }
     change.pagerank = [this](std::uint64_t id) { return rank_.score(id); };
     change.rescored = rescored;

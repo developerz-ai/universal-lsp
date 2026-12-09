@@ -46,8 +46,6 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     const auto& t = snap.symbols();
     detail::SourceCache sources(snap, env.root);
     render::Frame f;
-    const auto history =
-        env.cache_dir.empty() ? indexer::History{} : indexer::History::load(env.cache_dir);
     f.cap = render::resolve_budget(std::nullopt, env.tier());
     if (p.spec.empty()) {
         const auto file = snap.file_index(p.file);
@@ -70,6 +68,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     if (rows.size() > max_overloads) {
         rows.resize(max_overloads);
     }
+    const auto history = indexer::History::for_symbols(env.cache_dir, snap, rows);
     std::size_t remaining = f.cap > 1000 ? f.cap - 1000 : 0;
     // Once for every overload; the deadline stops it (docs lines are then partial).
     const auto docs =

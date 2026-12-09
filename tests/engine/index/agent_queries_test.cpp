@@ -101,6 +101,9 @@ TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
     EXPECT_EQ(spans("<!--\n`hidden`\n-->\n\nShown `x` <!-- `also hidden` -->\n"),
               std::vector<std::string>{"5:x@"})
         << "HTML comments are not rendered";
+    EXPECT_EQ(spans("The marker `<!--` precedes `Store.gone`. <!-- `hidden`\n"
+                    "still hidden `x` --> then `Store.kept`.\n"),
+              (std::vector<std::string>{"1:<!--@", "1:Store.gone@", "2:Store.kept@"}));
     EXPECT_EQ(spans("Title `t`\n=====\n\n`y`\n"),
               (std::vector<std::string>{"1:t@# Title `t`", "4:y@# Title `t`"}));
     EXPECT_EQ(spans("```a``` then `b`\n`c`\n"), (std::vector<std::string>{"1:a@", "1:b@", "2:c@"}))
@@ -205,6 +208,25 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     EXPECT_EQ(snap_->files()[*edge[4].file]->path, "my lib/store.ts");
     ASSERT_TRUE(edge[5].file.has_value());
     EXPECT_FALSE(edge[5].suffix_only) << "an absolute path under the workspace is exact";
+}
+
+TEST_F(AgentQueries, V8TraceColumnsCountUtf16CodeUnits) {
+    spit(repo() / "src/astral.js", "/*🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂*/ function boom(){throw 0} "
+                                   "function later(){}\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto trace =
+        indexer::resolve_trace(*snap_, repo(),
+                               parse_trace("    at boom (src/astral.js:1:46)\n"
+                                           "    at later (src/astral.js:1:70)\n"
+                                           "src/astral.js:1:46: warning: unknown column units\n"));
+    ASSERT_EQ(trace.size(), 3U);
+    ASSERT_TRUE(trace[0].symbol);
+    EXPECT_EQ(name(*trace[0].symbol), "boom");
+    ASSERT_TRUE(trace[1].symbol);
+    EXPECT_EQ(name(*trace[1].symbol), "later");
+    ASSERT_TRUE(trace[2].symbol);
+    EXPECT_EQ(name(*trace[2].symbol), "later") << "unknown formats resolve by line";
 }
 
 TEST_F(AgentQueries, DeclaredLayersReportCertainViolationsOnly) {

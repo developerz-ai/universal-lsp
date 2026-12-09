@@ -197,7 +197,8 @@ Answer verb_ingest_cochange(Session& s) {
                 std::to_string(parsed.pairs.size()) + " file pairs";
     a.exit = parsed.commits == 0 ? Exit::verdict_false : Exit::ok;
     if (parsed.commits == 0) {
-        a.next.push_back("git log --name-only --format=%H -n 2000 | ulsp ingest-cochange");
+        a.next.push_back("git log --format=tformat:%x00%H --name-only --no-color --no-decorate "
+                         "-n 2000 | ulsp ingest-cochange");
     }
     return a;
 }

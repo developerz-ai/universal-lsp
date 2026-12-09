@@ -1,4 +1,4 @@
-// The parsers of piped-in history (ADR 0017): `git log --name-only`,
+// The parsers of piped-in history (ADR 0017): `git log --format=tformat:%x00%H --name-only`,
 // `git blame --line-porcelain`, folded profile stacks. Storage: history.cpp.
 #include "engine/index/history.hpp"
 #include "engine/index/queries.hpp"
@@ -102,44 +102,27 @@ CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
         changed = 0;
         open = false;
     };
-    // Where in a commit's record a line falls: headers until the first blank
-    // line, then the (indented) message, then one changed path per line.
-    // Only a header can be `Author: ...`; only `commit <hash>` or a bare hash
-    // starts a commit — a file named `commit notes.ts` stays a file.
-    enum class At : std::uint8_t { headers, message, paths };
-    At at = At::paths;
-    const auto starts_commit = [](std::string_view line) {
-        const auto rest = line.starts_with("commit ") ? line.substr(7) : line;
-        const auto hash = rest.substr(0, rest.find(' ')); // `commit <hash> (HEAD -> main)`
-        return hash.size() >= 7 && hash.size() <= 64 && hex(hash) &&
-               (hash.size() == rest.size() || line.starts_with("commit "));
+    const auto invalid = [] {
+        return core::ConfigError(
+            "indexer::parse_cochange", "expected a NUL-prefixed Git commit hash before file paths",
+            "pipe `git log --format=tformat:%x00%H --name-only --no-color --no-decorate`");
     };
     each_line(git_log, [&](std::string_view line) {
-        if (line.ends_with('\r')) {
-            line.remove_suffix(1);
-        }
-        if (starts_commit(line)) {
+        if (line.starts_with('\0')) {
+            const auto hash = line.substr(1);
+            if ((hash.size() != 40 && hash.size() != 64) || !hex(hash)) {
+                throw invalid();
+            }
             close();
             open = true;
-            at = At::headers;
             return;
         }
-        if (trim(line).empty()) {
-            if (at == At::headers) {
-                at = At::message;
-            } else if (at == At::paths && changed != 0) {
-                close();
-            }
+        if (line.empty()) {
             return;
         }
-        if (at == At::headers) {
-            return; // Author:, Date:, Merge:, ...
+        if (!open || line.find('\0') != std::string_view::npos) {
+            throw invalid();
         }
-        if (at == At::message && (line.front() == ' ' || line.front() == '\t')) {
-            return; // git indents the message by four spaces
-        }
-        at = At::paths;
-        open = true;
         ++changed;
         if (const auto f = indexed(snap, git_path(line), repo_prefix)) {
             files.insert(snap.files()[*f]->path);

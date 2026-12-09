@@ -9,12 +9,14 @@
 #include "index_fixture.hpp"
 
 #include <set>
+#include <string_view>
 #include <tuple>
 
 namespace ulsp::test {
 namespace {
 
 namespace proto = indexer::proto;
+using namespace std::string_view_literals;
 
 TEST(EngineProtobuf, RoundTripsVarintsBytesAndPackedInts) {
     proto::Writer w;
@@ -115,21 +117,65 @@ TEST_F(ExportsHistory, ScipExportComparesCleanAgainstItself) {
     EXPECT_THROW(static_cast<void>(indexer::compare_scip(*snap_, repo(), "\x12\x7f")), core::Error);
 }
 
-/// A SCIP index built by hand, as a compiler-backed indexer would: one
-/// occurrence per (line, column, symbol, roles).
-std::string scip_index(const std::string& path,
-                       const std::vector<std::tuple<int, int, std::string, int>>& occurrences,
+TEST_F(ExportsHistory, ScipExportUsesDeclarationNameAndEnclosingRanges) {
+    const std::string line = "export function f() { return 1; }";
+    spit(repo() / "one/range.ts", line + "\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    std::ostringstream out;
+    static_cast<void>(indexer::export_scip(*snap_, repo(), out));
+    const std::string bytes = out.str();
+    proto::Reader index(bytes);
+    proto::Field document;
+    while (index.next(document)) {
+        if (document.number != 2) {
+            continue;
+        }
+        proto::Reader doc(document.bytes);
+        proto::Field field;
+        if (!doc.next(field) || field.number != 1 || field.bytes != "one/range.ts") {
+            continue;
+        }
+        ASSERT_TRUE(doc.next(field));
+        ASSERT_EQ(field.number, 2U);
+        proto::Reader occurrence(field.bytes);
+        std::vector<std::int32_t> name;
+        std::vector<std::int32_t> enclosing;
+        while (occurrence.next(field)) {
+            if (field.number == 1) {
+                name = proto::Reader::int32s(field);
+            } else if (field.number == 7) {
+                enclosing = proto::Reader::int32s(field);
+            }
+        }
+        EXPECT_EQ(name, (std::vector<std::int32_t>{0, 16, 17}));
+        EXPECT_EQ(enclosing, (std::vector<std::int32_t>{0, 7, static_cast<int>(line.size())}));
+        return;
+    }
+    FAIL() << "one/range.ts had no SCIP document";
+}
+
+struct ScipSite {
+    int line;
+    int column;
+    std::string symbol;
+    int roles;
+    int width = 1;
+};
+
+/// A SCIP index built by hand, as a compiler-backed indexer would.
+std::string scip_index(const std::string& path, const std::vector<ScipSite>& occurrences,
                        int encoding = 1, bool unpacked = false) {
     proto::Writer doc;
     doc.bytes(1, path);
-    for (const auto& [line, column, symbol, roles] : occurrences) {
+    for (const auto& [line, column, symbol, roles, width] : occurrences) {
         proto::Writer occ;
         if (unpacked) {
-            for (const int v : {line, column, column + 1}) {
+            for (const int v : {line, column, column + width}) {
                 occ.varint(1, static_cast<std::uint64_t>(v));
             }
         } else {
-            occ.packed(1, {line, column, column + 1});
+            occ.packed(1, {line, column, column + width});
         }
         occ.bytes(2, symbol);
         occ.varint(3, static_cast<std::uint64_t>(roles));
@@ -159,7 +205,7 @@ TEST_F(ExportsHistory, ScipComparisonUsesColumnsAndCountsEveryOccurrence) {
         scip_index("one/line.ts", {{0, col(line0, "f("), "s f.", 1},
                                    {0, col(line0, "g("), "s g.", 1},
                                    {1, 3, "s h.", 1}, // inside a comment: no ulsp definition there
-                                   {2, col(line2, "use("), "s use.", 1},
+                                   {2, col(line2, "use("), "s use.", 1, 3},
                                    {2, col(line2, "f()"), "s f.", 8},
                                    {2, col(line2, "f()", 1), "s f.", 8},
                                    {2, col(line2, "g()"), "s g.", 8},
@@ -187,14 +233,15 @@ TEST_F(ExportsHistory, ScipComparisonUsesColumnsAndCountsEveryOccurrence) {
 }
 
 TEST_F(ExportsHistory, ScipOfAnotherRevisionOrAnUnindexedNestedSymbolIsNotMatched) {
-    const std::string text = "export function outer(): number {\n  let count = 1;\n"
-                             "  return count;\n}\n";
+    const std::string text = "export function outer(): number {\n  let outerCount = 1;\n"
+                             "  return outerCount;\n}\n";
     spit(repo() / "one/nest.ts", text);
     index_ = open();
     snap_ = index_->settle().snapshot;
-    // The local `count` (line 1, column 6) is no ulsp definition: not matched to `outer`.
+    // The unindexed local begins with the name of the enclosing definition.
     const auto nested = indexer::compare_scip(
-        *snap_, repo(), scip_index("one/nest.ts", {{0, 16, "s outer.", 1}, {1, 6, "s count.", 1}}));
+        *snap_, repo(),
+        scip_index("one/nest.ts", {{0, 16, "s outer.", 1, 5}, {1, 6, "s outerCount.", 1, 10}}));
     EXPECT_EQ(nested.definitions, 2U);
     EXPECT_EQ(nested.definitions_matched, 1U);
 
@@ -248,11 +295,13 @@ TEST_F(ExportsHistory, ScipExportRefusesASourceChangedSinceIndexing) {
 }
 
 TEST_F(ExportsHistory, CoChangeFromGitLog) {
-    const auto log = indexer::parse_cochange("commit aaaaaaa\nAuthor: a\n\n    msg\n\n"
+    const auto log = indexer::parse_cochange("\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
                                              "src/config.ts\nsrc/main.ts\nnot/indexed.c\n\n"
-                                             "bbbbbbbbbb\n\nsrc/config.ts\r\ntest/config.test.ts\n"
+                                             "\0bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\n"
+                                             "src/config.ts\r\ntest/config.test.ts\n"
                                              "src/main.ts\n\n"
-                                             "commit ccccccc\n\nsrc/log.ts\n",
+                                             "\0cccccccccccccccccccccccccccccccccccccccc\n"
+                                             "\nsrc/log.ts\n"sv,
                                              *snap_, "");
     EXPECT_EQ(log.commits, 3U);
     EXPECT_EQ((log.pairs.at({"src/config.ts", "src/main.ts"})), 2U);
@@ -267,33 +316,35 @@ TEST_F(ExportsHistory, CoChangeFromGitLog) {
 }
 
 TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
-    // Default `git log --name-only`: headers, an indented message naming two
-    // indexed files (not a change), then the files, C-quoted when not ASCII.
+    // Git's format emits a NUL-prefixed hash followed by file names, C-quoted
+    // when they contain non-ASCII bytes.
     spit(repo() / "src/café.ts", "export const x = 1;\n");
     index_ = open();
     snap_ = index_->settle().snapshot;
-    const auto log = indexer::parse_cochange(
-        "commit aaaaaaa\nAuthor: A <a@x>\nDate:   Mon\n\n    fix\n\n    src/config.ts\n"
-        "    src/main.ts\n\n\"src/caf\\303\\251.ts\"\nsrc/log.ts\n",
-        *snap_, "");
+    const auto log = indexer::parse_cochange("\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
+                                             "\"src/caf\\303\\251.ts\"\nsrc/log.ts\n"sv,
+                                             *snap_, "");
     EXPECT_EQ(log.commits, 1U);
-    ASSERT_EQ(log.pairs.size(), 1U) << "the message lines are not changed files";
+    ASSERT_EQ(log.pairs.size(), 1U);
     EXPECT_EQ((log.pairs.at({"src/café.ts", "src/log.ts"})), 1U);
 
     // A file named like a header or a commit line is still a file.
-    spit(repo() / "commit notes.ts", "export const n = 1;\n");
-    spit(repo() / "Author: x.ts", "export const a = 1;\n");
+    spit(repo() / "commit deadbeef notes.ts", "export const n = 1;\n");
     index_ = open();
     snap_ = index_->settle().snapshot;
-    const auto odd = indexer::parse_cochange(
-        "commit ccccccc (HEAD -> main)\nAuthor: A <a@x>\n\n    m\n\ncommit notes.ts\n"
-        "Author: x.ts\nsrc/log.ts\n",
-        *snap_, "");
+    const auto odd =
+        indexer::parse_cochange("\0cccccccccccccccccccccccccccccccccccccccc\n\n"
+                                "src/main.ts\ncommit deadbeef notes.ts\nsrc/log.ts\n"sv,
+                                *snap_, "");
     EXPECT_EQ(odd.commits, 1U);
     EXPECT_EQ(odd.pairs.size(), 3U) << "three files, three pairs";
+    EXPECT_EQ((odd.pairs.at({"src/log.ts", "src/main.ts"})), 1U);
+    EXPECT_THROW(
+        static_cast<void>(indexer::parse_cochange("commit deadbeef\n\nsrc/log.ts\n", *snap_, "")),
+        core::ConfigError);
 
     // A commit over the cap counts every changed path, indexed or not.
-    std::string big = "commit bbbbbbb\n\nsrc/config.ts\nsrc/main.ts\n";
+    std::string big("\0bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\nsrc/config.ts\nsrc/main.ts\n"sv);
     for (int i = 0; i < 70; ++i) {
         big += "gen/f" + std::to_string(i) + ".ts\n";
     }
@@ -305,10 +356,10 @@ TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
 TEST_F(ExportsHistory, CoChangePathsAreRepositoryRelative) {
     // The workspace is `app/` in its repository: `app/src/config.ts` is ours,
     // the sibling `tools/src/config.ts` is not, whatever its suffix.
-    const auto log =
-        indexer::parse_cochange("commit aaaaaaa\n\napp/src/config.ts\napp/src/main.ts\n"
-                                "tools/src/config.ts\nsrc/log.ts\n",
-                                *snap_, "app/");
+    const auto log = indexer::parse_cochange("\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
+                                             "app/src/config.ts\napp/src/main.ts\n"
+                                             "tools/src/config.ts\nsrc/log.ts\n"sv,
+                                             *snap_, "app/");
     EXPECT_EQ(log.pairs.size(), 1U);
     EXPECT_EQ((log.pairs.at({"src/config.ts", "src/main.ts"})), 1U);
 }

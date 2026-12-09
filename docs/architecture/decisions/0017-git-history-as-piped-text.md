@@ -19,8 +19,10 @@
 
 ## Decision
 
-- **History is ingested as text the user pipes in.** `git log --name-only | ulsp
-  ingest-cochange`, `git blame --line-porcelain <file> | ulsp ingest-blame`,
+- **History is ingested as text the user pipes in.** Use
+  `git log --format=tformat:%x00%H --name-only --no-color --no-decorate | ulsp ingest-cochange`
+  so a NUL-prefixed hash distinguishes each commit from its file paths.
+  Use `git blame --line-porcelain <file> | ulsp ingest-blame` and
   `ulsp ingest-profile <folded>`. Parsing is pure and tested; the result lands in
   `<cache dir>/history/*.tsv`, keyed by workspace path or symbol handle
   ([0009](0009-symbol-key-and-wire-identity.md)), replaced whole by the next ingest.

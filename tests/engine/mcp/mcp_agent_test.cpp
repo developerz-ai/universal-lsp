@@ -55,6 +55,34 @@ TEST_F(EngineMcpAgent, ChangesSinceListsPerDefinitionChanges) {
     EXPECT_NE(pinned.text.find("status: not_found"), std::string::npos) << pinned.text;
 }
 
+TEST_F(EngineMcpAgent, ChangesSinceNextPageKeepsItsOriginalEpoch) {
+    const auto before = epoch();
+    std::string definitions;
+    for (int i = 100; i < 301; ++i) {
+        definitions += "def f" + std::to_string(i) + "():\n    pass\n";
+    }
+    write_file("defs.py", definitions);
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto first = call("changes_since", R"({"epoch":)" + std::to_string(before) + "}");
+    ASSERT_FALSE(first.is_error) << first.text;
+    EXPECT_NE(first.text.find("201 definitions changed"), std::string::npos) << first.text;
+    const std::string_view prefix = "next: changes_since ";
+    const auto next = first.text.find(prefix);
+    ASSERT_NE(next, std::string::npos) << first.text;
+    const auto start = next + prefix.size();
+    const auto args = first.text.substr(start, first.text.find('\n', start) - start);
+
+    const auto first_epoch = epoch();
+    write_file("later.py", "def later():\n    pass\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    ASSERT_GT(epoch(), first_epoch);
+    const auto second = call("changes_since", args);
+    ASSERT_FALSE(second.is_error) << second.text;
+    EXPECT_NE(second.text.find("201 definitions changed"), std::string::npos) << second.text;
+    EXPECT_NE(second.text.find("added  function f300"), std::string::npos) << second.text;
+    EXPECT_EQ(second.text.find("later"), std::string::npos) << second.text;
+}
+
 TEST_F(EngineMcpAgent, TraceToSymbols) {
     const auto r = call("trace_to_symbols",
                         R"({"trace":"Traceback (most recent call last):\n)"

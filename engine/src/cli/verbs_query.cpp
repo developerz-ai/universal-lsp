@@ -94,7 +94,7 @@ Answer verb_symbol(Session& s) {
     if (rows.size() > limit) {
         rows.resize(limit);
     }
-    const auto history = indexer::History::load(s.cache_dir());
+    const auto history = indexer::History::for_symbols(s.cache_dir(), *q.snap, rows);
     Answer a = from(render::symbols(*q.snap, s.root(), spec, rows, q.out, &history),
                     rows.empty() ? Exit::verdict_false : Exit::ok);
     if (rows.empty()) {

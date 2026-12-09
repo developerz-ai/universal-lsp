@@ -38,9 +38,23 @@ std::size_t indent_of(std::string_view line) {
 }
 
 void spans_of_line(std::string_view line, std::uint32_t number, const std::string& section,
-                   std::vector<CodeSpan>& out) {
+                   bool& in_comment, std::vector<CodeSpan>& out) {
     std::size_t i = 0;
     while (i < line.size()) {
+        if (in_comment) {
+            const auto end = line.find("-->", i);
+            if (end == std::string_view::npos) {
+                return;
+            }
+            i = end + 3;
+            in_comment = false;
+            continue;
+        }
+        if (line.substr(i).starts_with("<!--")) {
+            i += 4;
+            in_comment = true;
+            continue;
+        }
         if (line[i] != '`') {
             ++i;
             continue;
@@ -154,22 +168,14 @@ std::string heading_title(std::string_view source, TSNode node) {
 }
 
 /// The code spans of one paragraph or heading's inline content: continuation
-/// lines lose their blockquote markers, HTML comments are blanked (they are
-/// not rendered), and each line is scanned for backtick runs.
+/// lines lose their blockquote markers. Scan code spans and comment tokens in
+/// source order: a comment marker inside a code span is literal text.
 void inline_spans(std::string_view source, TSNode node, const std::string& section,
                   std::vector<CodeSpan>& out) {
-    std::string text(text_of(source, node));
-    for (auto open = text.find("<!--"); open != std::string::npos; open = text.find("<!--", open)) {
-        const auto close = text.find("-->", open + 4);
-        const auto end = close == std::string::npos ? text.size() : close + 3;
-        for (auto k = open; k < end; ++k) {
-            text[k] = text[k] == '\n' ? '\n' : ' ';
-        }
-        open = end;
-    }
     auto number = ts_node_start_point(node).row + 1;
-    std::string_view rest = text;
+    std::string_view rest = text_of(source, node);
     bool first = true;
+    bool in_comment = false;
     while (!rest.empty()) {
         const auto nl = rest.find('\n');
         std::string_view line = rest.substr(0, nl);
@@ -182,7 +188,7 @@ void inline_spans(std::string_view source, TSNode node, const std::string& secti
             line = unquote(line, depth);
         }
         first = false;
-        spans_of_line(line, number, section, out);
+        spans_of_line(line, number, section, in_comment, out);
         ++number;
     }
 }

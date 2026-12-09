@@ -306,20 +306,11 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
                                            {}});
                     continue;
                 }
-                // SCIP's definition range is the declared name: found in the
-                // definition's text (its first occurrence there), else the span.
-                const std::string_view name = t.name(site.row);
-                const auto at = std::string_view(source.text())
-                                    .substr(site.begin, site.end - site.begin)
-                                    .find(name);
-                const auto begin = at == std::string_view::npos
-                                       ? site.begin
-                                       : site.begin + static_cast<std::uint32_t>(at);
-                const auto end = at == std::string_view::npos
-                                     ? site.end
-                                     : begin + static_cast<std::uint32_t>(name.size());
-                occurrences.push_back({range(starts, begin, end), scip_symbol(snap, site.row),
-                                       site.roles, range(starts, site.begin, site.end)});
+                const auto name =
+                    rec.extracted->facts().defs.name_range[snap.row_def(site.row)].bytes;
+                occurrences.push_back({range(starts, name.begin, name.end),
+                                       scip_symbol(snap, site.row), site.roles,
+                                       range(starts, site.begin, site.end)});
             }
         }
         std::sort(occurrences.begin(), occurrences.end(), [](const auto& a, const auto& b) {
@@ -333,7 +324,7 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             occ.bytes(2, o.symbol);
             occ.varint(3, static_cast<std::uint64_t>(o.roles));
             if (!o.enclosing.empty()) {
-                occ.packed(13, o.enclosing);
+                occ.packed(7, o.enclosing);
             }
             doc.bytes(2, occ.data());
             ++counts.edges;

@@ -236,7 +236,8 @@ const std::array<Verb, 26>& verbs() {
          std::nullopt},
         {{"ingest-cochange",
           "[file|-]",
-          "store which files change together, from `git log --name-only` piped in",
+          "store which files change together, from "
+          "`git log --format=tformat:%x00%H --name-only` piped in",
           {json_flag, root_flag},
           0,
           1},

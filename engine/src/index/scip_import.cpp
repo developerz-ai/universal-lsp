@@ -20,6 +20,8 @@ constexpr std::int32_t role_import = 2;
 struct Occ {
     std::int32_t line = 0;
     std::int32_t column = 0;
+    std::int32_t end_line = 0;
+    std::int32_t end_column = 0;
     std::string symbol;
     std::int32_t roles = 0;
     bool valid = false; // a 3- or 4-element range of non-negative numbers
@@ -30,7 +32,7 @@ enum class Encoding : std::uint8_t { utf8 = 1, utf16 = 2, utf32 = 3 };
 
 struct Doc {
     std::string path;
-    std::optional<std::string> text; // Document.text: the source SCIP indexed
+    std::optional<std::string_view> text; // Document.text borrows the input bytes
     std::vector<Occ> occurrences;
     Encoding encoding = Encoding::utf8; // unspecified (0) reads as UTF-8
 };
@@ -57,6 +59,8 @@ Occ read_occurrence(std::string_view bytes) {
     if (o.valid) {
         o.line = range[0];
         o.column = range[1];
+        o.end_line = range.size() == 3 ? o.line : range[2];
+        o.end_column = range.back();
     }
     return o;
 }
@@ -76,7 +80,7 @@ std::vector<Doc> read_documents(std::string_view scip) {
             if (g.number == 1 && g.wire == proto::Wire::bytes) {
                 doc.path = std::string(g.bytes);
             } else if (g.number == 5 && g.wire == proto::Wire::bytes) {
-                doc.text = std::string(g.bytes);
+                doc.text = g.bytes;
             } else if (g.number == 2 && g.wire == proto::Wire::bytes) {
                 doc.occurrences.push_back(read_occurrence(g.bytes));
             } else if (g.number == 6 && g.wire == proto::Wire::varint) {
@@ -141,36 +145,46 @@ std::optional<Located> locate(const IndexSnapshot& snap, const std::filesystem::
     return out;
 }
 
-/// The innermost live definition containing the occurrence's position
-/// (line and column: two definitions on one line stay apart).
-/// `declaration`: the occurrence is a definition, whose range is the
-/// declared identifier: the row must be one whose name is spelled there, or
-/// a nested symbol ulsp does not index would match its parent's body.
-std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc, const Occ& o,
-                                       bool declaration) {
-    const auto line = static_cast<std::size_t>(o.line);
+std::optional<std::uint64_t> offset(const Located& doc, std::size_t line, std::uint64_t column) {
     if (line >= doc.starts.size()) {
         return std::nullopt;
     }
     const std::size_t end = line + 1 < doc.starts.size() ? doc.starts[line + 1] : doc.text.size();
     const std::string_view text =
         std::string_view(doc.text).substr(doc.starts[line], end - doc.starts[line]);
-    const std::uint64_t byte =
-        std::uint64_t{doc.starts[line]} +
-        column_bytes(text, static_cast<std::uint64_t>(o.column), doc.encoding);
+    const auto byte = column_bytes(text, column, doc.encoding);
+    return byte <= text.size() ? std::optional<std::uint64_t>(doc.starts[line] + byte)
+                               : std::nullopt;
+}
+
+/// A definition's occurrence identifies the parsed declaration name. For a
+/// reference, the innermost enclosing definition is the source node.
+std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc, const Occ& o,
+                                       bool declaration) {
+    const auto begin =
+        offset(doc, static_cast<std::size_t>(o.line), static_cast<std::uint64_t>(o.column));
+    if (!begin) {
+        return std::nullopt;
+    }
+    const auto end = declaration ? offset(doc, static_cast<std::size_t>(o.end_line),
+                                          static_cast<std::uint64_t>(o.end_column))
+                                 : std::nullopt;
     const auto& t = snap.symbols();
+    const auto& rec = *snap.files()[doc.file];
     std::optional<analysis::index::Row> best;
     for (const auto r : snap.rows_of_file(doc.file)) {
-        if (t.live(r) && t.start_byte[r] <= byte && byte < t.end_byte[r] &&
-            (!best || t.start_byte[r] >= t.start_byte[*best])) {
+        if (!t.live(r)) {
+            continue;
+        }
+        if (declaration) {
+            const auto name = rec.extracted->facts().defs.name_range[snap.row_def(r)].bytes;
+            if (end && name.begin == *begin && name.end == *end) {
+                return r;
+            }
+        } else if (t.start_byte[r] <= *begin && *begin < t.end_byte[r] &&
+                   (!best || t.start_byte[r] >= t.start_byte[*best])) {
             best = r;
         }
-    }
-    if (declaration && best &&
-        !std::string_view(doc.text)
-             .substr(static_cast<std::size_t>(byte))
-             .starts_with(t.name(*best))) {
-        return std::nullopt;
     }
     return best;
 }

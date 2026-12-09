@@ -4,10 +4,15 @@
 // map --mode unreferenced, and the --git-range refusal.
 #include "cli_fixture.hpp"
 
+#ifdef __linux__
+#include <sys/xattr.h>
+#endif
+
 namespace ulsp::test {
 namespace {
 
 using cli::Exit;
+using namespace std::string_view_literals;
 
 constexpr const char* kLayers = "[layers.app]\n"
                                 "paths = [\"src/main.ts\"]\n"
@@ -199,9 +204,45 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
 }
 
+TEST_F(CliAgent, ExportSqliteRefusesExistingSidecars) {
+    const auto db = scratch_.path() / "graph.db";
+    for (const char* suffix : {"-journal", "-wal", "-shm"}) {
+        const fs::path sidecar = db.string() + suffix;
+        spit(sidecar, "existing SQLite sidecar");
+        const auto result = run({"export", "--sqlite", db.string()});
+        EXPECT_NE(result.exit, Exit::ok) << result.err;
+        EXPECT_NE(result.err.find(sidecar.string()), std::string::npos) << result.err;
+        EXPECT_FALSE(fs::exists(db));
+        EXPECT_EQ(slurp(sidecar), "existing SQLite sidecar");
+        fs::remove(sidecar);
+    }
+}
+
+#ifdef __linux__
+TEST_F(CliAgent, ExportRefusesToReplaceAnAccessControlledFile) {
+    const auto dest = scratch_.path() / "graph.jsonl";
+    spit(dest, "original");
+    // Owner rw, named user r, owning group none, mask r, other none.
+    const unsigned char acl[] = {
+        2, 0,   0,   0,   1,   0,   6,  0, 255, 255, 255, 255, 2,   0,   4,
+        0, 254, 255, 255, 255, 4,   0,  0, 0,   255, 255, 255, 255, 16,  0,
+        4, 0,   255, 255, 255, 255, 32, 0, 0,   0,   255, 255, 255, 255,
+    };
+    ASSERT_EQ(::setxattr(dest.c_str(), "system.posix_acl_access", acl, sizeof(acl), 0), 0);
+    const auto result = run({"export", "--jsonl", dest.string()});
+    EXPECT_NE(result.exit, Exit::ok);
+    EXPECT_NE(result.err.find("access control list"), std::string::npos) << result.err;
+    EXPECT_EQ(slurp(dest), "original");
+    EXPECT_EQ(::getxattr(dest.c_str(), "system.posix_acl_access", nullptr, 0), sizeof(acl));
+}
+#endif
+
 TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
-    const auto log = run({"ingest-cochange"}, "commit aaaaaaa\n\npkg/store.py\npkg/service.py\n\n"
-                                              "commit bbbbbbb\n\npkg/store.py\npkg/service.py\n");
+    const auto log =
+        run({"ingest-cochange"},
+            std::string(
+                "\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\npkg/store.py\npkg/service.py\n"
+                "\0bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n\npkg/store.py\npkg/service.py\n"sv));
     EXPECT_EQ(log.exit, Exit::ok) << log.err;
     EXPECT_NE(log.out.find("co-change: 2 commits"), std::string::npos) << log.out;
     const auto blame = run({"ingest-blame", "pkg/store.py"},
@@ -229,6 +270,29 @@ TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
               std::string::npos)
         << json.out;
     EXPECT_EQ(run({"ingest-profile"}, "nothing 1\n").exit, Exit::verdict_false);
+}
+
+TEST_F(CliAgent, SymbolReadsBlameOnlyForMatchingFiles) {
+    const auto store = run({"ingest-blame", "pkg/store.py"},
+                           "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
+                           "author-time 1765152000\n\tdef open_store():\n");
+    ASSERT_EQ(store.exit, Exit::ok) << store.err;
+    const auto service = run({"ingest-blame", "pkg/service.py"},
+                             "2222222222222222222222222222222222222222 4 4 1\nauthor Bob\n"
+                             "author-time 1765152001\n\tdef serve():\n");
+    ASSERT_EQ(service.exit, Exit::ok) << service.err;
+    bool changed = false;
+    for (const auto& entry : fs::directory_iterator(cache_dir() / "history/blame")) {
+        if (slurp(entry.path()).find("pkg/service.py") != std::string::npos) {
+            spit(entry.path(), "broken row\n");
+            changed = true;
+        }
+    }
+    ASSERT_TRUE(changed);
+    const auto kept = run({"symbol", "open_store"});
+    EXPECT_EQ(kept.exit, Exit::ok) << kept.err;
+    EXPECT_NE(kept.out.find("by Ann"), std::string::npos) << kept.out;
+    EXPECT_NE(run({"symbol", "serve"}).exit, Exit::ok);
 }
 
 TEST_F(CliAgent, CheckDocsAndDocMentions) {

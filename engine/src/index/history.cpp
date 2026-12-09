@@ -143,6 +143,26 @@ void History::save(const fs::path& cache_dir, const ProfileLog& profile) {
 }
 
 History History::load(const fs::path& cache_dir, Part parts) {
+    return load_files(cache_dir, parts, std::nullopt);
+}
+
+History History::for_symbols(const fs::path& cache_dir, const IndexSnapshot& snap,
+                             std::span<const analysis::index::Row> rows) {
+    if (cache_dir.empty() || rows.empty()) {
+        return {};
+    }
+    std::vector<std::string_view> paths;
+    paths.reserve(rows.size());
+    for (const auto row : rows) {
+        paths.push_back(snap.symbols().path(row));
+    }
+    std::ranges::sort(paths);
+    paths.erase(std::unique(paths.begin(), paths.end()), paths.end());
+    return load_files(cache_dir, Part::all, std::span<const std::string_view>(paths));
+}
+
+History History::load_files(const fs::path& cache_dir, Part parts,
+                            std::optional<std::span<const std::string_view>> blame_paths) {
     History h;
     const fs::path dir = cache_dir / "history";
     const auto wants = [&](Part p) {
@@ -162,20 +182,31 @@ History History::load(const fs::path& cache_dir, Part parts) {
         });
     }
     std::error_code ec;
-    if (wants(Part::blame) && fs::is_directory(dir / blame_dir, ec)) {
-        for (const auto& entry : fs::directory_iterator(dir / blame_dir, ec)) {
-            const auto text = workspace::read_text_if_exists(entry.path());
-            if (!text || entry.path().extension() != ".tsv") {
-                continue; // an atomic write's staging file, or gone meanwhile
+    if (wants(Part::blame)) {
+        const auto read_blame = [&](const fs::path& path) {
+            const auto text = workspace::read_text_if_exists(path);
+            if (!text) {
+                return;
             }
             each_line(*text, [&](std::string_view line) {
                 auto b = blame_row(line);
                 if (!b) {
-                    corrupt(entry.path(), "ingest-blame");
+                    corrupt(path, "ingest-blame");
                 }
                 const std::string handle = b->handle;
                 h.blame_[handle] = std::move(*b);
             });
+        };
+        if (blame_paths) {
+            for (const auto path : *blame_paths) {
+                read_blame(blame_path(cache_dir, path));
+            }
+        } else if (fs::is_directory(dir / blame_dir, ec)) {
+            for (const auto& entry : fs::directory_iterator(dir / blame_dir, ec)) {
+                if (entry.path().extension() == ".tsv") {
+                    read_blame(entry.path());
+                }
+            }
         }
     }
     if (const auto text = wants(Part::samples) ? workspace::read_text_if_exists(dir / samples_file)

@@ -1,6 +1,7 @@
 #include "engine/index/trace.hpp"
 
 #include "engine/render/source_block.hpp"
+#include "engine/text/position.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -91,8 +92,6 @@ std::optional<TraceFrame> python_frame(std::string_view line) {
     return TraceFrame{std::string(line.substr(start, close - start)), *num, 0};
 }
 
-/// The first `<path>:<line>` token on the line whose path has an extension
-/// and is not a URL. `file://` prefixes are stripped (Node ESM frames).
 /// `<path>:<line>[:<col>]` at the start of a line (a compiler or linter
 /// location), the path taken whole even when it holds spaces.
 std::optional<TraceFrame> location_frame(std::string_view line) {
@@ -130,6 +129,20 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     return std::nullopt;
 }
 
+bool v8_location(std::string_view line, std::string_view path) {
+    const auto first = line.find_first_not_of(" \t");
+    const auto dot = path.rfind('.');
+    if (first == std::string_view::npos || !line.substr(first).starts_with("at ") ||
+        dot == std::string_view::npos) {
+        return false;
+    }
+    const auto ext = path.substr(dot);
+    return ext == ".js" || ext == ".mjs" || ext == ".cjs" || ext == ".jsx" || ext == ".ts" ||
+           ext == ".mts" || ext == ".cts" || ext == ".tsx";
+}
+
+/// The first `<path>:<line>` token whose path has an extension. File URLs
+/// (Node ESM frames) are decoded before matching the indexed path.
 std::optional<TraceFrame> generic_frame(std::string_view line) {
     if (auto at = location_frame(line)) {
         return at;
@@ -179,8 +192,9 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
                     }
                     column = number(token.substr(n + 1, c - n - 1)).value_or(0);
                 }
-                return TraceFrame{url ? percent_decoded(path) : std::string(path), line_number, 0,
-                                  column};
+                std::string decoded = url ? percent_decoded(path) : std::string(path);
+                const bool v8 = v8_location(line, decoded);
+                return TraceFrame{std::move(decoded), line_number, 0, column, v8};
             }
             break;
         }
@@ -297,29 +311,16 @@ std::optional<Row> enclosing_definition(const IndexSnapshot& snap, std::uint32_t
 
 namespace {
 
-/// The byte offset of a 1-based (line, column) in `file`, when the file on
-/// disk is what was indexed; nullopt otherwise (the line alone decides).
-std::optional<std::uint32_t> frame_byte(const IndexSnapshot& snap,
-                                        const std::filesystem::path& root, std::uint32_t file,
-                                        const TraceFrame& frame) {
-    if (frame.column == 0 || root.empty()) {
+/// Convert the V8 wire column into a source byte offset. A stale source or
+/// a column inside a surrogate pair falls back to the line.
+std::optional<std::uint32_t> frame_byte(const render::SourceFile& source, const TraceFrame& frame) {
+    if (source.state() != render::SourceFile::State::fresh || frame.line > source.line_count()) {
         return std::nullopt;
     }
-    const auto source = render::SourceFile::read(root, *snap.files()[file]);
-    if (source.state() != render::SourceFile::State::fresh) {
-        return std::nullopt;
-    }
-    const std::string_view text = source.text();
-    std::size_t start = 0;
-    for (std::uint32_t l = 1; l < frame.line; ++l) {
-        start = text.find('\n', start);
-        if (start == std::string_view::npos) {
-            return std::nullopt;
-        }
-        ++start;
-    }
-    const std::size_t end = std::min(text.find('\n', start), text.size());
-    return static_cast<std::uint32_t>(std::min<std::size_t>(start + frame.column - 1, end));
+    const auto column = text::column_to_byte(source.line(frame.line), frame.column - 1,
+                                             text::PositionEncoding::utf16);
+    return column ? std::optional<std::uint32_t>(source.line_start(frame.line) + column.value())
+                  : std::nullopt;
 }
 
 } // namespace
@@ -334,6 +335,7 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         by_name[basename(snap.files()[f]->path)].push_back(f);
     }
     std::vector<ResolvedFrame> out;
+    std::unordered_map<std::uint32_t, render::SourceFile> sources;
     for (const TraceFrame& frame : frames) {
         if (expired && expired()) {
             break; // the caller's deadline: the frames so far are the answer
@@ -369,8 +371,17 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             r.suffix_only = r.file.has_value() && given > 1;
         }
         if (r.file && !r.ambiguous) {
-            r.symbol = enclosing_definition(snap, *r.file, frame.line - 1,
-                                            frame_byte(snap, root, *r.file, frame));
+            const auto file = *r.file;
+            std::optional<std::uint32_t> byte;
+            if (frame.v8_column && frame.column > 0 && !root.empty()) {
+                auto it = sources.find(file);
+                if (it == sources.end()) {
+                    it = sources.emplace(file, render::SourceFile::read(root, *snap.files()[file]))
+                             .first;
+                }
+                byte = frame_byte(it->second, frame);
+            }
+            r.symbol = enclosing_definition(snap, file, frame.line - 1, byte);
         }
         out.push_back(std::move(r));
     }

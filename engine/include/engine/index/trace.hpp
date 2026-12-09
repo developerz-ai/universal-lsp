@@ -29,6 +29,8 @@ struct TraceFrame {
     std::uint32_t trace_line = 0;
     /// 1-based column when the trace gives one (`a.js:12:7`); 0 otherwise.
     std::uint32_t column = 0;
+    /// Recognized V8 frames count UTF-16 code units. Other frames use the line.
+    bool v8_column = false;
 };
 
 /// Every frame of `text`, in order. Lines without a frame are skipped;

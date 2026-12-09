@@ -1,7 +1,7 @@
 // History and profile facts the user pipes in (plan 101 slice 21, F13/F14;
 // ADR 0017): the engine runs no git and no profiler, it reads their text.
 //
-//   co-change  `git log --name-only` output: files changed in the same commit
+//   co-change  `git log --format=tformat:%x00%H --name-only`: files changed together
 //   blame      `git blame --line-porcelain` output: who last changed each
 //              definition, and when
 //   profile    folded stacks (`a;b;c 42`, Brendan Gregg's format, what
@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,9 +39,8 @@ struct CoChangeLog {
     std::map<std::pair<std::string, std::string>, std::uint32_t> pairs;
 };
 
-/// Commits start at a line that is a bare hash (7-64 hex digits) or begins
-/// with `commit `; a blank line also ends one. Other lines are paths relative
-/// to the repository root (git's default); `repo_prefix` is the workspace root
+/// Commits start at a NUL-prefixed full hash, followed by paths relative
+/// to the repository root (git's default). `repo_prefix` is the workspace root
 /// relative to it ('/'-terminated, "" when they coincide). Paths outside the
 /// workspace, or not indexed, are dropped.
 CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
@@ -90,6 +91,10 @@ public:
     /// throws ConfigError naming it and the ingest that rewrites it.
     static History load(const std::filesystem::path& cache_dir, Part parts = Part::all);
 
+    /// Loads history for a symbol answer, reading blame only for matching files.
+    static History for_symbols(const std::filesystem::path& cache_dir, const IndexSnapshot& snap,
+                               std::span<const analysis::index::Row> rows);
+
     static void save(const std::filesystem::path& cache_dir, const CoChangeLog& log);
     /// Replaces `path`'s blame and keeps every other file's.
     static void save(const std::filesystem::path& cache_dir, const std::vector<Blame>& blame,
@@ -116,6 +121,9 @@ public:
                          std::string_view prefix) const;
 
 private:
+    static History load_files(const std::filesystem::path& cache_dir, Part parts,
+                              std::optional<std::span<const std::string_view>> blame_paths);
+
     std::map<std::string, std::vector<std::pair<std::string, std::uint32_t>>, std::less<>>
         cochange_;
     std::map<std::string, Blame, std::less<>> blame_;

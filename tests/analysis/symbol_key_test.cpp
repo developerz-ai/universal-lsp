@@ -2,6 +2,8 @@
 // renaming, re-kinding or reordering overloads does not.
 #include "analysis/extract/symbol_key.hpp"
 #include "analysis/index/symbol_table.hpp"
+#include "analysis/support/strings.hpp"
+#include "engine/core/error.hpp"
 #include "support.hpp"
 
 #include <gtest/gtest.h>
@@ -9,12 +11,58 @@
 #include <filesystem>
 #include <set>
 #include <string>
+#include <type_traits>
 
 namespace {
 
 using namespace ulsp::analysis;
 using extract::DefKind;
 using extract::SymbolKey;
+
+static_assert(!std::is_copy_constructible_v<StringPool>);
+static_assert(!std::is_copy_assignable_v<StringPool>);
+static_assert(!std::is_move_constructible_v<StringPool>);
+static_assert(!std::is_move_assignable_v<StringPool>);
+
+TEST(StringPool, OwnsExactBytesAndIssuesDenseIdsIncludingEmpty) {
+    StringPool pool;
+    EXPECT_FALSE(pool.find({}));
+    EXPECT_THROW((void)pool.str(0), ulsp::core::InvariantError);
+    EXPECT_EQ(pool.intern({}), 0U);
+    EXPECT_EQ(pool.intern(""), 0U);
+    EXPECT_TRUE(pool.str(0).empty());
+    EXPECT_NE(pool.str(0).data(), nullptr);
+    std::string original{"prefix\0suffix", 13};
+    EXPECT_EQ(pool.intern(original), 1U);
+    original.assign("discarded");
+    EXPECT_EQ(pool.str(1), (std::string_view{"prefix\0suffix", 13}));
+    EXPECT_EQ(pool.str(1).data()[13], '\0');
+    EXPECT_EQ(pool.intern("prefix"), 2U);
+    EXPECT_EQ(pool.find(std::string_view{"prefix\0suffix", 13}), 1U);
+    EXPECT_EQ(pool.find("prefix"), 2U);
+    EXPECT_FALSE(pool.find("prefix2"));
+    EXPECT_EQ(pool.size(), 3U);
+}
+
+TEST(StringPool, RetainsViewsAcrossGrowthAndLargeEntries) {
+    StringPool pool;
+    const auto id = pool.intern("first");
+    const auto first = pool.str(id);
+    const std::string long_key(131'072, 'x');
+    const auto long_id = pool.intern(long_key);
+    const auto stored_long = pool.str(long_id);
+    for (Sid i = 2; i < 4098; ++i) {
+        const auto value = "shared qualified name " + std::to_string(i);
+        ASSERT_EQ(pool.intern(value), i);
+    }
+    EXPECT_EQ(pool.str(id).data(), first.data());
+    EXPECT_EQ(first, "first");
+    EXPECT_EQ(pool.str(long_id).data(), stored_long.data());
+    EXPECT_EQ(stored_long, long_key);
+    EXPECT_EQ(pool.intern(first), id);
+    EXPECT_EQ(pool.intern(stored_long), long_id);
+    EXPECT_EQ(pool.find("shared qualified name 4097"), 4097U);
+}
 
 constexpr std::string_view kSource = "class Greeter {\n"
                                      "  greet(name) {\n"

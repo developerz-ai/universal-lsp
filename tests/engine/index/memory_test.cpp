@@ -7,12 +7,16 @@
 //
 // To re-pin after a deliberate change: run the test, read the measured
 // numbers from its output, update the budgets below and say why in the PR.
+#include "analysis/support/strings.hpp"
 #include "index_fixture.hpp"
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <new>
 #include <string>
 #include <vector>
@@ -22,7 +26,23 @@ namespace {
 std::atomic<std::uint64_t> g_bytes{0};
 std::atomic<std::uint64_t> g_calls{0};
 
+constexpr auto never_fail = std::numeric_limits<std::size_t>::max();
+thread_local std::size_t allocations_until_failure = never_fail;
+
+class FailAllocation {
+public:
+    explicit FailAllocation(std::size_t after) { allocations_until_failure = after; }
+
+    ~FailAllocation() { allocations_until_failure = never_fail; }
+
+    FailAllocation(const FailAllocation&) = delete;
+    FailAllocation& operator=(const FailAllocation&) = delete;
+};
+
 void* counted(std::size_t n) {
+    if (allocations_until_failure != never_fail && allocations_until_failure-- == 0) {
+        throw std::bad_alloc();
+    }
     g_bytes.fetch_add(n, std::memory_order_relaxed);
     g_calls.fetch_add(1, std::memory_order_relaxed);
     if (void* p = std::malloc(n == 0 ? 1 : n)) {
@@ -138,6 +158,47 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
 #endif
     EXPECT_LT(save.bytes, 2'150'000U);       // measured 1'867'018
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
+}
+
+TEST(EngineStringPoolMemory, FailedInternLeavesTheNextIdAndExistingViewsIntact) {
+    const std::string long_key(131'072, 'x');
+    std::size_t failed = 0;
+    for (std::size_t after = 0; after < 16; ++after) {
+        analysis::StringPool pool;
+        ASSERT_EQ(pool.intern("first"), 0U);
+        const auto first = pool.str(0);
+        try {
+            FailAllocation fail(after);
+            (void)pool.intern(long_key);
+        } catch (const std::bad_alloc&) {
+            ++failed;
+            EXPECT_EQ(pool.size(), 1U);
+            EXPECT_EQ(pool.str(0).data(), first.data());
+            EXPECT_EQ(first, "first");
+            EXPECT_FALSE(pool.find(long_key));
+            EXPECT_EQ(pool.intern("second"), 1U);
+            continue;
+        }
+        EXPECT_EQ(pool.find(long_key), 1U);
+        break;
+    }
+    EXPECT_GT(failed, 0U);
+}
+
+TEST(EngineStringPoolMemory, QualifiedNamesDoNotAllocateAStringPerId) {
+    constexpr std::string_view prefix =
+        "qualified.namespace.of.a.package.with.many.similar.member_names.";
+    std::array<char, 80> text{};
+    std::ranges::copy(prefix, text.begin());
+    analysis::StringPool pool;
+    const Counted interned = count([&] {
+        for (std::uint32_t i = 0; i < 4096; ++i) {
+            const auto digits = std::to_chars(text.data() + prefix.size(), text.end(), i);
+            (void)pool.intern({text.data(), digits.ptr});
+        }
+    });
+    EXPECT_EQ(pool.size(), 4096U);
+    EXPECT_LT(interned.calls, 100U);
 }
 
 TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {

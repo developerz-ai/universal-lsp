@@ -8,12 +8,14 @@
 
 #include <ankerl/unordered_dense.h>
 
+#include <cstddef>
 #include <cstdint>
-#include <deque>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis {
 
@@ -53,9 +55,36 @@ public:
     std::size_t size() const noexcept { return strings_.size(); }
 
 private:
-    // A deque never moves its elements, so the map's views stay valid.
-    std::deque<std::string> strings_;
-    ankerl::unordered_dense::map<std::string_view, Sid, XxHash, std::equal_to<>> ids_;
+    using Strings = std::vector<std::string_view>;
+
+    struct Hash : XxHash {
+        using XxHash::operator();
+        const Strings* strings;
+
+        std::uint64_t operator()(Sid id) const noexcept {
+            return XxHash::operator()((*strings)[id]);
+        }
+    };
+
+    struct Equal {
+        using is_transparent = void;
+        const Strings* strings;
+
+        bool operator()(Sid a, Sid b) const noexcept { return a == b; }
+
+        bool operator()(Sid a, std::string_view b) const noexcept { return (*strings)[a] == b; }
+
+        bool operator()(std::string_view a, Sid b) const noexcept { return (*this)(b, a); }
+    };
+
+    // Slabs never move their bytes. The index stores IDs and consults the
+    // descriptors for heterogeneous lookup instead of storing another view per ID.
+    std::vector<std::unique_ptr<char[]>> slabs_;
+    char* next_ = nullptr;
+    std::size_t remaining_ = 0;
+    std::size_t slab_size_ = 512;
+    Strings strings_;
+    ankerl::unordered_dense::set<Sid, Hash, Equal> ids_{0, Hash{{}, &strings_}, Equal{&strings_}};
 };
 
 } // namespace ulsp::analysis

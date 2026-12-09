@@ -259,23 +259,48 @@ TEST(Resolve, JvmClassOutsideTheVisibleRootsNeedsOneCopy) {
 }
 
 // A Java class in the package is found even when a Kotlin file of that
-// package is nearer; an UPPER_CASE `const val` is a declaration of the
-// package, not a class file; `Gear` comes from the file declaring it, not
-// from `Gear.kt`, which declares something else.
-TEST(Resolve, KotlinImportsReachJavaClassesAndConstants) {
+// package is nearer; `Gear` comes from the file declaring it, and the import
+// edge goes there only, not to `Gear.kt`, which declares something else.
+TEST(Resolve, KotlinImportsReachJavaClassesAndTheDeclaringFile) {
     CodeGraph g;
-    test::load(g, {{"src/com/acme/Limits.kt", "package com.acme\n\nconst val MAX = 1\n"},
-                   {"src/com/acme/Parts.kt", "package com.acme\n\nclass Gear\n"},
+    test::load(g, {{"src/com/acme/Parts.kt", "package com.acme\n\nclass Gear\n"},
                    {"src/com/acme/Gear.kt", "package com.acme\n\nclass Other\n"},
                    {"src/com/acme/helper.java", "package com.acme;\n\nclass helper {}\n"},
                    {"src/app/Main.kt", "package app\n\nimport com.acme.helper\n"
-                                       "import com.acme.MAX\nimport com.acme.Gear\n\n"
+                                       "import com.acme.Gear\n\n"
                                        "fun main() {\n    helper()\n    Gear()\n}\n"}});
     const std::string from = "src/app/Main.kt -imports[resolved]-> ";
     EXPECT_TRUE(has_edge(g, from + "src/com/acme/helper.java")) << test::reference_edges(g);
-    EXPECT_TRUE(has_edge(g, from + "src/com/acme/Limits.kt")) << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, from + "src/com/acme/Parts.kt")) << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "src/com/acme/Gear.kt")) << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "src/app/Main.kt:main -calls[resolved]-> src/com/acme/Parts.kt:Gear"))
         << test::reference_edges(g);
+}
+
+// An UPPER_CASE `const val` is a declaration of its package, not a class file:
+// the importer has no other import from the package.
+TEST(Resolve, KotlinImportsAConstantFromItsDeclaringFile) {
+    CodeGraph g;
+    test::load(g, {{"src/com/acme/Limits.kt", "package com.acme\n\nconst val MAX = 1\n"},
+                   {"src/com/acme/MAX.kt", "package com.acme\n\nconst val MIN = 0\n"},
+                   {"src/app/Main.kt", "package app\n\nimport com.acme.MAX\n"}});
+    const std::string from = "src/app/Main.kt -imports[resolved]-> ";
+    EXPECT_TRUE(has_edge(g, from + "src/com/acme/Limits.kt")) << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "src/com/acme/MAX.kt")) << test::reference_edges(g);
+}
+
+// Incremental: the declaration moving into another file of the package moves
+// the import edge with it.
+TEST(Resolve, KotlinImportEdgeFollowsTheDeclaration) {
+    CodeGraph g;
+    test::load(g, {{"src/com/acme/A.kt", "package com.acme\n\nclass Gear\n"},
+                   {"src/com/acme/B.kt", "package com.acme\n\nclass Other\n"},
+                   {"src/app/Main.kt", "package app\n\nimport com.acme.Gear\n"}});
+    test::load(g, {{"src/com/acme/A.kt", "package com.acme\n\nclass Other2\n"},
+                   {"src/com/acme/B.kt", "package com.acme\n\nclass Gear\n"}});
+    const std::string from = "src/app/Main.kt -imports[resolved]-> ";
+    EXPECT_TRUE(has_edge(g, from + "src/com/acme/B.kt")) << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "src/com/acme/A.kt")) << test::reference_edges(g);
 }
 
 // A Kotlin file is not named after its declarations: `assist.kt` declaring

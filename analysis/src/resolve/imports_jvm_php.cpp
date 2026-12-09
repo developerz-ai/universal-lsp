@@ -175,6 +175,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
         out.original = member;
         package_files(roots, files, owner, true, out.targets);
         java_class_files(roots, files, path, out.targets);
+        out.declaring_only = !out.targets.empty();
         if (out.targets.empty() && !owner.empty()) {
             class_files(roots, files, owner, out.targets);
         }

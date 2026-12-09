@@ -359,9 +359,17 @@ void Resolver::resolve_file(FileId file) {
                          .provenance = Provenance::resolved,
                          .candidates = 0});
     }
+    FlatSet<Sid> consulted;
     for (const auto& imp : rec.imports) {
+        Sid declared{};
+        if (imp.declaring_only) {
+            // Consulted: a target that comes to declare it re-resolves this file.
+            declared = ws.strings.intern(imp.original);
+            consulted.insert(declared);
+        }
         for (const auto t : imp.targets) {
-            if (t != file) {
+            if (t != file &&
+                (!imp.declaring_only || !ws.records[t].exports.find(declared).empty())) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
                                  .kind = EdgeKind::imports,
@@ -370,7 +378,6 @@ void Resolver::resolve_file(FileId file) {
             }
         }
     }
-    FlatSet<Sid> consulted;
     Lookup lookup(ws, file, consulted, stems);
     rec.parked = rec.over_cap = rec.external = 0;
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {

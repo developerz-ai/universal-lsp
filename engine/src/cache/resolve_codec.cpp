@@ -14,6 +14,7 @@ using analysis::resolve::ResolvedEdge;
 
 constexpr std::uint8_t external_flag = 1U << 0U;
 constexpr std::uint8_t wildcard_flag = 1U << 1U;
+constexpr std::uint8_t declaring_only_flag = 1U << 2U;
 constexpr auto last_edge_kind = static_cast<std::uint8_t>(analysis::graph::EdgeKind::co_changes);
 constexpr auto last_provenance =
     static_cast<std::uint8_t>(analysis::graph::Provenance::synthesized);
@@ -71,7 +72,8 @@ void ResolutionEncoder::add(const analysis::resolve::FileResolution& r) {
     for (const auto& im : r.imports) {
         columns::put_column(body, im.targets);
         body.u8(static_cast<std::uint8_t>((im.external ? external_flag : 0U) |
-                                          (im.wildcard ? wildcard_flag : 0U)));
+                                          (im.wildcard ? wildcard_flag : 0U) |
+                                          (im.declaring_only ? declaring_only_flag : 0U)));
         body.u32(strings.id(im.original));
         body.u32(strings.id(im.implicit_binding));
     }
@@ -160,6 +162,7 @@ std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_vi
             const auto flags = r.u8();
             im.external = (flags & external_flag) != 0;
             im.wildcard = (flags & wildcard_flag) != 0;
+            im.declaring_only = (flags & declaring_only_flag) != 0;
             im.original = std::string(string_at(r.u32()));
             im.implicit_binding = std::string(string_at(r.u32()));
         }

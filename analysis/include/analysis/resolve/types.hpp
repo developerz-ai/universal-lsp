@@ -56,6 +56,9 @@ struct ImportResolution {
     /// The name the import binds when the statement does not say (Go: the
     /// package's last path segment).
     std::string implicit_binding;
+    /// The targets are candidate files (a Kotlin package's): the import's
+    /// edge goes only to those declaring `original`, the lookup sees them all.
+    bool declaring_only = false;
 
     friend bool operator==(const ImportResolution&, const ImportResolution&) = default;
 };

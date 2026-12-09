@@ -1,6 +1,8 @@
 #ifndef ULSP_ENGINE_SRC_CORE_PRIVATE_DIR_SECURITY_WIN_HPP
 #define ULSP_ENGINE_SRC_CORE_PRIVATE_DIR_SECURITY_WIN_HPP
 
+#if defined(_WIN32)
+
 #include <windows.h>
 
 #include <cstddef>
@@ -58,5 +60,7 @@ inline bool grants_only_owner_writes(ACL* dacl, PSID user) {
 }
 
 } // namespace ulsp::core::detail
+
+#endif // _WIN32
 
 #endif // ULSP_ENGINE_SRC_CORE_PRIVATE_DIR_SECURITY_WIN_HPP

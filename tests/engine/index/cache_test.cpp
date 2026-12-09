@@ -127,6 +127,29 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
     EXPECT_EQ(load.source, LoadReport::Source::none);
     EXPECT_NE(load.discarded.find("this binary reads"), std::string::npos) << load.discarded;
     EXPECT_EQ(symbols(*index->settle().snapshot), before);
+
+    std::vector<std::pair<fs::path, std::string>> previous_parts;
+    for (const auto& entry : fs::directory_iterator(cache())) {
+        const auto name = entry.path().filename().string();
+        if (name.starts_with("facts-") || name.starts_with("pack-")) {
+            previous_parts.emplace_back(entry.path(), slurp(entry.path()));
+        }
+    }
+    ASSERT_GE(previous_parts.size(), 2U);
+    auto options_with_fault = options();
+    options_with_fault.checkpoint_fault = [](std::string_view at) {
+        if (at == "rename") {
+            throw SimulatedCrash("rename");
+        }
+    };
+    spit(repo() / "go/changed.go", "package main\n\nfunc changed() {}\n");
+    auto upgrade = open(std::move(options_with_fault));
+    upgrade->settle();
+    EXPECT_THROW(upgrade->checkpoint(), SimulatedCrash);
+    EXPECT_EQ(slurp(index_path), bytes);
+    for (const auto& [part, original] : previous_parts) {
+        EXPECT_TRUE(slurp(part) == original) << part;
+    }
 }
 
 TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {

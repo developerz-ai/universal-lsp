@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 
 namespace ulsp::analysis::search {
 namespace {
@@ -377,6 +378,30 @@ void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
         const auto bytes = in.str();
         if (offset > bytes.size()) {
             in.fail("a trigram skip points past its postings");
+        }
+        std::uint64_t last = 0;
+        for (std::size_t b = 0; b < p.skips.size(); ++b) {
+            const auto& skip = p.skips[b];
+            if (b != 0 && skip.first <= last) {
+                in.fail("trigram posting rows are out of order");
+            }
+            last = skip.first;
+            const auto end = b + 1 == p.skips.size() ? bytes.size() : p.skips[b + 1].offset;
+            BytesIn gaps(bytes.substr(skip.offset, end - skip.offset), "search::trigram postings");
+            const auto rows = std::min<std::uint64_t>(kBlock, count - b * kBlock);
+            std::size_t encoded_size = 0;
+            for (std::uint64_t row = 1; row < rows; ++row) {
+                const auto delta = gaps.varint();
+                if (delta == 0 || delta > 0xffffffffU - last || delta >= table_rows - last) {
+                    gaps.fail("trigram posting row is out of order or past the symbol table");
+                }
+                last += delta;
+                encoded_size += static_cast<std::size_t>((std::bit_width(delta) + 6) / 7);
+            }
+            gaps.expect_done();
+            if (encoded_size != end - skip.offset) {
+                gaps.fail("trigram posting gaps are not minimally encoded");
+            }
         }
         p.bytes.assign(bytes.begin(), bytes.end());
         postings_.emplace(static_cast<std::uint32_t>(token), std::move(p));

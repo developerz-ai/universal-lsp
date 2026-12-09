@@ -86,9 +86,19 @@ TEST(Trigram, PostingsSurviveBlockBoundariesAndGalloping) {
         EXPECT_EQ(rows[i], i * 3);
     }
     // `a9` intersects a long list with a short one, through the skips.
-    for (const auto r : t.all_of("alphabeta99", 10000)) {
+    const auto narrow = t.all_of("alphabeta99", 10000);
+    for (const auto r : narrow) {
         EXPECT_TRUE(r == 99 || (r >= 990 && r <= 999)) << r;
     }
+    BytesOut out;
+    t.save(out);
+    const auto bytes = out.take();
+    BytesIn in(bytes, "test trigram postings");
+    search::TrigramIndex restored;
+    restored.load(in, 1000);
+    in.expect_done();
+    EXPECT_EQ(restored.all_of("alphabeta", 10000), rows);
+    EXPECT_EQ(restored.all_of("alphabeta99", 10000), narrow);
 }
 
 TEST(Trigram, SomeOfFindsATypo) {

@@ -6,6 +6,7 @@
 #include "engine/cache/view_codec.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <system_error>
 
 #if !defined(_WIN32)
@@ -155,6 +156,22 @@ std::uint64_t newest_sequence(const fs::path& dir) {
     }
 }
 
+std::uint64_t next_sequence(const fs::path& dir, std::uint64_t latest, std::uint64_t requested) {
+    // Cache parts can outlive an interrupted publish or an older index layout.
+    // Keep every existing part intact until the new index names its replacement.
+    for (auto sequence = std::max(latest, requested == 0 ? 0 : requested - 1);;) {
+        if (sequence == std::numeric_limits<std::uint64_t>::max()) {
+            throw core::IoError("cache::write_checkpoint", "checkpoint sequence exhausted",
+                                "remove the cache directory and rebuild the index");
+        }
+        const auto suffix = std::to_string(++sequence);
+        if (!fs::exists(fs::symlink_status(dir / ("facts-" + suffix + ".ulf"))) &&
+            !fs::exists(fs::symlink_status(dir / ("pack-" + suffix + ".ulp")))) {
+            return sequence;
+        }
+    }
+}
+
 void remove_stale(const fs::path& dir, const std::vector<FactsSegment>& segments,
                   const PackIndex& packs) {
     std::error_code ec;
@@ -202,7 +219,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     }
     const WriterLock lock(dir);
     Written out;
-    state.meta.sequence = std::max(state.meta.sequence, newest_sequence(dir) + 1);
+    state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);
     const auto& records = state.model->records;
 
     const FactsWrite facts =

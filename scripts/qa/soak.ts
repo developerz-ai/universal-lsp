@@ -76,7 +76,9 @@ export interface SoakMeasure {
 }
 
 export function soakChecks(m: SoakMeasure): Check[] {
-  const steady = m.anon.slice(Math.floor(m.anon.length * SOAK_BUDGET.warmupShare));
+  // Samples the sampler took after the deadline, while a call finished, are not the run.
+  const run = m.anon.filter(([t]) => t <= m.minutes);
+  const steady = run.slice(Math.floor(run.length * SOAK_BUDGET.warmupShare));
   const floor = floors(steady, SOAK_BUDGET.floorWindowMin, steady[0]?.[0] ?? 0, m.minutes);
   const drift = slope(floor);
   const p99 = m.callMs.length ? percentile(m.callMs, 99) : null;

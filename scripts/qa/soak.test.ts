@@ -64,6 +64,15 @@ describe('soak verdicts', () => {
     expect(verdict(measure({ anon, minutes: 10 }), 'anon RSS floor')).toBe('pass');
   });
 
+  it('counts warm-up over the run only: post-deadline samples do not move the cutoff', () => {
+    // 1.6 min flat, sampled every 5 s: warm-up ends at 0.33 min, leaving the floor
+    // windows at 0.5 and 1.0. A call stuck past the deadline adds 15 more samples;
+    // counted, they would push the cutoff past 0.5 and leave one window.
+    const anon = Array.from({ length: 20 }, (_, i): [number, number] => [i / 12, 250]);
+    for (let i = 0; i < 15; i++) anon.push([1.6 + i / 12, 250]);
+    expect(verdict(measure({ anon, minutes: 1.6 }), 'anon RSS floor')).toBe('pass');
+  });
+
   it('needs at least two steady floor windows', () => {
     expect(verdict(measure({ anon: [[0, 1]] }), 'anon RSS floor')).toBe('fail');
   });

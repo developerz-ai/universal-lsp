@@ -6,7 +6,15 @@
  * to a commit and records commit + sha256 instead — review that diff like a vendor bump.
  * Local rows are never fetched and never written to: QA copies them on read.
  */
-import { existsSync, mkdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -70,7 +78,16 @@ async function sha256(path: string): Promise<string> {
   return h.digest('hex');
 }
 
-async function fetchOne(r: CorpusRepo, corpus: string, pin: boolean): Promise<void> {
+async function downloadArchive(url: string, archive: string): Promise<void> {
+  await must(['curl', '-fsSL', '--retry', '3', '-o', archive, url]);
+}
+
+export async function fetchOne(
+  r: CorpusRepo,
+  corpus: string,
+  pin: boolean,
+  download = downloadArchive,
+): Promise<void> {
   if (!r.url || !r.tag) return;
   if (pin) {
     const ls = await must([
@@ -89,27 +106,37 @@ async function fetchOne(r: CorpusRepo, corpus: string, pin: boolean): Promise<vo
     ok(`${r.name}: cached at ${dest}`);
     return;
   }
-  const archive = `${dest}.tar.gz`;
-  step(`${r.name}: ${tarballUrl(r)}`);
-  await must(['curl', '-fsSL', '--retry', '3', '-o', archive, tarballUrl(r)]);
-  const got = await sha256(archive);
-  if (pin) {
-    r.sha256 = got;
-  } else if (got !== r.sha256) {
-    rmSync(archive, { force: true });
-    throw new QaError(
-      `${r.name}: tarball sha256 ${got} ≠ pinned ${r.sha256}. GitHub re-generated the archive ` +
-        'or the pin is wrong — re-run with --pin after checking the commit, never edit the hash by hand.',
-    );
+  // Every worktree can fetch into the same corpus cache. Keep both partial
+  // inputs private and publish only a completely extracted checkout.
+  const staging = mkdtempSync(join(corpus, '.fetch-'));
+  try {
+    const archive = join(staging, 'archive.tar.gz');
+    step(`${r.name}: ${tarballUrl(r)}`);
+    await download(tarballUrl(r), archive);
+    const got = await sha256(archive);
+    if (pin) {
+      r.sha256 = got;
+    } else if (got !== r.sha256) {
+      throw new QaError(
+        `${r.name}: tarball sha256 ${got} ≠ pinned ${r.sha256}. GitHub re-generated the archive ` +
+          'or the pin is wrong — re-run with --pin after checking the commit, never edit the hash by hand.',
+      );
+    }
+    if (!existsSync(join(dest, '.complete'))) {
+      const partial = join(staging, 'tree');
+      mkdirSync(partial);
+      await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
+      writeFileSync(join(partial, '.complete'), `${r.commit}\n`);
+      try {
+        renameSync(partial, dest);
+      } catch (e) {
+        // An agent that published the same pin first owns the shared result.
+        if (!existsSync(join(dest, '.complete'))) throw e;
+      }
+    }
+  } finally {
+    rmSync(staging, { recursive: true, force: true });
   }
-  const partial = `${dest}.partial`;
-  rmSync(partial, { recursive: true, force: true });
-  mkdirSync(partial, { recursive: true });
-  await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
-  writeFileSync(join(partial, '.complete'), `${r.commit}\n`);
-  rmSync(dest, { recursive: true, force: true });
-  renameSync(partial, dest);
-  rmSync(archive, { force: true });
   ok(`${r.name}: ${dest}`);
 }
 

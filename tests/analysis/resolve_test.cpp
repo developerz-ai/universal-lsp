@@ -131,6 +131,31 @@ TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
     EXPECT_EQ(candidates, 5);
 }
 
+TEST(Resolve, UpdatingOneFilePreservesOtherDefinitionsOfTheSameShortName) {
+    const std::string first = "class First:\n    def run(self):\n        pass\n";
+    const std::string second = "class Second:\n    def run(self):\n        pass\n";
+    CodeGraph g;
+    test::load(g, {{"main.py", "def go(x):\n    x.run()\n"},
+                   {"methods.py", first + second},
+                   {"other.py", "class Other:\n    def run(self):\n        pass\n"}});
+    EXPECT_TRUE(has_edge(g, "main.py:go -calls_candidate[heuristic of 3]-> methods.py:First.run"));
+    EXPECT_TRUE(has_edge(g, "main.py:go -calls_candidate[heuristic of 3]-> methods.py:Second.run"));
+    EXPECT_TRUE(has_edge(g, "main.py:go -calls_candidate[heuristic of 3]-> other.py:Other.run"));
+    const auto original = g.dump_edges();
+
+    test::feed(g, "methods.py", first);
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "main.py:go -calls_candidate[heuristic of 2]-> methods.py:First.run"));
+    EXPECT_TRUE(has_edge(g, "main.py:go -calls_candidate[heuristic of 2]-> other.py:Other.run"));
+    EXPECT_FALSE(g.node("methods.py", "Second.run"));
+    expect_no_orphans(g);
+
+    test::feed(g, "methods.py", first + second);
+    g.settle();
+    EXPECT_EQ(g.dump_edges(), original);
+    expect_no_orphans(g);
+}
+
 // A file that imported one stem twice and now imports it once still depends
 // on that stem: when the file it names appears, the importer re-resolves.
 TEST(Resolve, DroppingADuplicateImportKeepsTheStemsDependent) {

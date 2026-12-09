@@ -57,8 +57,9 @@ void QualifiedNames::remove(FileId file, const FileRecord& record) {
             packages_.erase(it);
         }
     }
+    // The first erase drops all of this file's rows in a short-name bucket.
+    record.by_name.for_each_name([&](Sid name) { erase_file(names_, name, file); });
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
-        erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
     }
 }

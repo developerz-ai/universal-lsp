@@ -19,7 +19,7 @@ def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\",
 def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
   def method User.display @15:5-16:25 name@15:9-15:16 sig="def display(self):"
 def function show_user @20:1-21:25 name@20:11-20:20 mods=async type=Coroutine sig="async def show_user(user_id: int) -> User:"
-def function load @24:1-25:18 name@24:5-24:9 type=User sig="def load(user_id):"
+def function load @24:1-25:18 name@24:5-24:9 sig="def load(user_id):"
 def function _private_helper @28:1-29:29 name@28:5-28:20 vis=private sig="def _private_helper():"
 def constant urlpatterns @32:1-32:51 name@32:1-32:12 type=list sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
 def class TestViews @35:1-37:28 name@35:7-35:16 sig="class TestViews:"

@@ -35,18 +35,33 @@ constexpr const char* kGuesses = "class Alpha:\n"
                                  "    return a\n";
 
 // `both` calls Gamma.load as a guess (one hop) and certainly through
-// `direct` (two hops).
+// `direct` (two hops). `indirect` is guess-only: it reaches Gamma.load through
+// an untyped receiver, never over a certain edge.
 constexpr const char* kRoutes = "class Gamma:\n"
                                 "    def load(self):\n"
-                                "        return 1\n\n\n"
+                                "        return 1\n\n"
+                                "    def chain(self):\n"
+                                "        return 3\n\n\n"
                                 "class Delta:\n"
                                 "    def load(self):\n"
-                                "        return 2\n\n\n"
+                                "        return 2\n\n"
+                                "    def chain(self):\n"
+                                "        return 4\n\n\n"
                                 "def direct():\n"
                                 "    return Gamma.load(Gamma())\n\n\n"
                                 "def both(x):\n"
                                 "    x.load()\n"
-                                "    return direct()\n";
+                                "    return direct()\n\n\n"
+                                "def indirect(g):\n"
+                                "    return g.load()\n\n\n"
+                                "def chain_mid():\n"
+                                "    return Gamma.chain(Gamma())\n\n\n"
+                                "def chain_leaf():\n"
+                                "    return 0\n\n\n"
+                                "def guess_mid(x):\n"
+                                "    return x.chain_mid()\n\n\n"
+                                "def chain_mid_other():\n"
+                                "    return 0\n";
 
 class DependencyPath : public IndexFixture {
 protected:
@@ -150,6 +165,51 @@ TEST_F(DependencyPath, ImpactGivesAProvenDependentItsCertainRoute) {
     EXPECT_FALSE(both.heuristic);
     EXPECT_EQ(both.depth, 2U);
     EXPECT_EQ(both.via, analysis::graph::EdgeKind::calls);
+}
+
+TEST_F(DependencyPath, ImpactWithHeuristicsDropsAGuessAtTheLimitAndReportsTruncation) {
+    // Two certain dependents fill the limit; `indirect` is eligible under the
+    // wider walk but cannot be added. Its omission must be reported.
+    const auto im = indexer::impact(*snap_, {node("Gamma.load")}, 2, 2, true);
+    ASSERT_EQ(im.items.size(), 2U);
+    std::vector<std::string> reached;
+    for (const auto& item : im.items) {
+        EXPECT_FALSE(item.heuristic) << indexer::view(*snap_, item.node).name;
+        reached.push_back(indexer::view(*snap_, item.node).name);
+    }
+    std::ranges::sort(reached);
+    EXPECT_EQ(reached, (std::vector<std::string>{"both", "direct"}));
+    EXPECT_TRUE(im.truncated);
+}
+
+TEST_F(DependencyPath, ImpactWithHeuristicsClearsStaleTruncationWhenTheWideWalkFits) {
+    // The guess reaches `both` at depth 1, where the certain route through
+    // `direct` would otherwise make the certain walk appear incomplete.
+    const auto certain = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, false);
+    ASSERT_EQ(certain.items.size(), 1U);
+    EXPECT_EQ(indexer::view(*snap_, certain.items[0].node).name, "direct");
+    EXPECT_TRUE(certain.truncated);
+
+    const auto wide = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, true);
+    std::vector<std::string> reached;
+    for (const auto& item : wide.items) {
+        reached.push_back(indexer::view(*snap_, item.node).name);
+    }
+    std::ranges::sort(reached);
+    EXPECT_EQ(reached, (std::vector<std::string>{"both", "direct", "indirect"}));
+    EXPECT_FALSE(wide.truncated);
+}
+
+TEST_F(DependencyPath, ImpactReportsGuessOmittedByMergeLimit) {
+    const auto im = indexer::impact(*snap_, {node("Gamma.load")}, 1, 2, true);
+    ASSERT_EQ(im.items.size(), 2U);
+    EXPECT_TRUE(im.truncated);
+}
+
+TEST_F(DependencyPath, ImpactReportsIncompleteProbeAtDepthLimit) {
+    const auto im = indexer::impact(*snap_, {node("Gamma.chain")}, 1, 1, true);
+    ASSERT_EQ(im.items.size(), 1U);
+    EXPECT_TRUE(im.truncated);
 }
 
 TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {

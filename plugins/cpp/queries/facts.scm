@@ -28,6 +28,8 @@
 (new_expression type: (type_identifier) @name) @reference.instantiate
 (base_class_clause (type_identifier) @name) @reference.inherit
 (using_declaration (qualified_identifier) @import.source) @import
+(using_declaration "namespace" [(identifier) (qualified_identifier)] @import.source)
+  @import.namespace
 
 ; Internal linkage: an anonymous namespace, a `static` function at namespace
 ; scope. What they define is seen by this file alone.

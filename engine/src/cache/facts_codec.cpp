@@ -99,6 +99,12 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
 
+    const auto& directives = f.namespace_directives;
+    columns::put_column(out, directives.name);
+    columns::put_column(out, directives.statement);
+    columns::put_column(out, directives.scope);
+    columns::put_column(out, directives.signature_types);
+
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
     columns::put_column(out, f.literals.range);
@@ -164,6 +170,19 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     read_column(in, i.bound_count, imports, "imports.bound_count");
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
     read_column(in, i.reexport, imports, "imports.reexport");
+
+    auto& directives = f.namespace_directives;
+    directives.name = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, directives.statement, directives.name.size(), "namespace_directives.statement");
+    read_column(in, directives.scope, directives.name.size(), "namespace_directives.scope");
+    directives.signature_types = columns::get_column<std::uint32_t>(in);
+    for (std::size_t s = 0; s < directives.signature_types.size(); ++s) {
+        const auto ref = directives.signature_types[s];
+        if (directives.size() != 1 || ref >= r.size() ||
+            (s != 0 && ref <= directives.signature_types[s - 1])) {
+            in.fail("invalid C++ namespace directive reference row");
+        }
+    }
 
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();

@@ -121,7 +121,9 @@ nothing). `facts` speaks the capture vocabulary in
 `string_literals` kind (`route`, `env_var`, `sql_table`, ...), anything else is
 refused when the language is first used. `@scope.file` marks a region whose
 definitions only their own file sees (a C++ anonymous namespace, a `static`
-function): no other file's lookup lands on them.
+function): no other file's lookup lands on them. For C++,
+`@import.namespace` records a using-directive's operand and lexical bounds
+without making it a file dependency.
 
 ### `extraction`
 

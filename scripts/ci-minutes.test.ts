@@ -108,6 +108,29 @@ describe('collecting under a request budget', () => {
     expect(got.note).toContain('not counted');
   });
 
+  // GitHub answers a filtered listing with at most 1,000 runs: past that the
+  // next page is empty although older runs exist. Not the budget, not done.
+  it('marks the total partial when the listing hit GitHub’s 1,000-run cap', async () => {
+    const full = (page: number) =>
+      Array.from({ length: 100 }, (_, i) =>
+        run(page * 1000 + i, '2026-12-02T09:00:00Z', '2026-12-01T10:00:00Z'),
+      );
+    const got = await collect(
+      async (path) => {
+        if (!path.includes('/runs?')) return jobs(1);
+        const page = Number(/&page=(\d+)/.exec(path)?.[1]);
+        return {
+          total_count: 4000,
+          workflow_runs: page <= 10 ? full(page) : [],
+        };
+      },
+      window,
+      5000,
+    );
+    expect(got.note).toContain('1,000');
+    expect(got.note).toContain('partial');
+  });
+
   it('says nothing about the lookback when the listing ran out on its own', async () => {
     const got = await collect(
       async (path) =>

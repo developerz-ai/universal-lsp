@@ -23,7 +23,7 @@ import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable } from '../lib/table.ts';
 import { loadSuites } from './run.ts';
-import type { RunRecord } from './suite.ts';
+import { type EvalCase, type GradingInputs, gradingInputs, type RunRecord } from './suite.ts';
 
 const SCALE = /Score 0–(\d+)/;
 
@@ -108,36 +108,56 @@ export function summarize(
 }
 
 /**
- * The judge's command line. `--tools ""` removes every built-in tool
- * (`--allowedTools` only pre-approves); `--strict-mcp-config` with an empty
- * config keeps the user's and the project's MCP servers out.
+ * The judge's command line; the user message goes on stdin (`-p` with no
+ * argument reads it), since one argv string is capped at 128 KiB on Linux.
+ * `--tools ""` removes every built-in tool (`--allowedTools` only pre-approves);
+ * `--strict-mcp-config` with an empty config keeps every MCP server out;
+ * `--setting-sources user` keeps the project's settings, and so its hooks, out.
  */
-export function judgeArgv(
-  instructions: string,
-  userMessage: string,
-  emptyMcpConfig: string,
-  model?: string,
-): string[] {
-  const argv = ['claude', '-p', userMessage, '--system-prompt', instructions];
-  argv.push('--output-format', 'json', '--tools', '');
+export function judgeArgv(instructions: string, emptyMcpConfig: string, model?: string): string[] {
+  const argv = ['claude', '-p', '--system-prompt', instructions];
+  argv.push('--output-format', 'json', '--tools', '', '--setting-sources', 'user');
   argv.push('--strict-mcp-config', '--mcp-config', emptyMcpConfig, '--no-session-persistence');
   if (model) argv.push('--model', model);
   return argv;
 }
 
-/** Runs `fn` with an empty MCP config in a private directory, removed afterwards. */
-export async function withEmptyMcpConfig<T>(fn: (path: string) => Promise<T>): Promise<T> {
+/**
+ * Runs `fn` in a private directory, removed afterwards, holding the empty MCP
+ * config. The judge runs from here: never from the eval file's checkout, whose
+ * project settings could carry hooks.
+ */
+export async function withPrivateDir<T>(
+  fn: (p: { dir: string; mcp: string }) => Promise<T>,
+): Promise<T> {
   const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-'));
   try {
-    const path = join(dir, 'empty-mcp.json');
-    await Bun.write(path, '{"mcpServers":{}}\n');
-    return await fn(path);
+    const mcp = join(dir, 'empty-mcp.json');
+    await Bun.write(mcp, '{"mcpServers":{}}\n');
+    return await fn({ dir, mcp });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-interface EvalRow {
+export { gradingInputs };
+
+/** Why `row` cannot be graded against case `c` now, or null when it can. */
+export function staleGrading(
+  row: Partial<GradingInputs>,
+  c: EvalCase,
+  rubricText: string,
+): string | null {
+  if (row.question === undefined || row.rubricSha256 === undefined)
+    return 'the row records no question or rubric hash (an older evals.json): re-run `bin/qa evals`';
+  const now = gradingInputs(c, rubricText);
+  if (row.question !== now.question) return 'its question changed since the answer was recorded';
+  if (row.rubric !== now.rubric || row.rubricSha256 !== now.rubricSha256)
+    return 'its rubric changed since the answer was recorded';
+  return null;
+}
+
+interface EvalRow extends Partial<GradingInputs> {
   suite: string;
   case: string;
   arm: string;
@@ -162,7 +182,7 @@ export async function judgeMain(
     throw new QaError(
       'the `claude` CLI is not on PATH, so nothing was judged. Install it and re-run',
     );
-  // Absolute: the judge runs with the input's directory as its cwd and scratch.
+  // Absolute: the judge runs from a private directory, not the caller's.
   const input = resolve(p.positional[0] ?? latestEvals());
   const rows = (await Bun.file(input).json()) as EvalRow[];
   // Before anything is written: an empty verdict over the last report would
@@ -175,8 +195,8 @@ export async function judgeMain(
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
   const allCases = [...new Set(rows.map(key))];
   const allArms = [...new Set(rows.map((r) => r.arm))];
-  const judged = await withEmptyMcpConfig((emptyMcp) =>
-    judgeRows(rows, suites, input, emptyMcp, p.values['--model']),
+  const judged = await withPrivateDir((priv) =>
+    judgeRows(rows, suites, input, priv, p.values['--model']),
   );
   await Bun.write(join(dirname(input), 'judged.json'), `${JSON.stringify(judged, null, 2)}\n`);
   const summary = summarize(
@@ -202,7 +222,7 @@ async function judgeRows(
   rows: EvalRow[],
   suites: Awaited<ReturnType<typeof loadSuites>>['suites'],
   input: string,
-  emptyMcp: string,
+  priv: { dir: string; mcp: string },
   model: string | undefined,
 ): Promise<Judged[]> {
   const key = (r: EvalRow) => `${r.suite}/${r.case}`;
@@ -212,21 +232,19 @@ async function judgeRows(
     const c = suites.find((s) => s.name === r.suite)?.cases.find((x) => x.id === r.case);
     if (!c) throw new QaError(`${input}: ${key(r)} is in no current suite`);
     const rubric = await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text();
+    const stale = staleGrading(r, c, rubric);
+    if (stale) throw new QaError(`${input}: ${key(r)} cannot be graded: ${stale}`);
     const max = maxScore(rubric);
     if (r.record.isError) {
       judged.push({ ...r, max, score: 0, why: 'the run failed: no answer to judge' });
       continue;
     }
     step(`judging ${key(r)} (${judged.length + 1})`);
-    const argv = judgeArgv(
-      judgeInstructions(rubric),
-      judgeUserMessage(c.question, r.record.answer),
-      emptyMcp,
-      model,
-    );
+    const argv = judgeArgv(judgeInstructions(rubric), priv.mcp, model);
     const t = await timed(argv, {
-      cwd: dirname(input),
-      scratch: dirname(input),
+      cwd: priv.dir,
+      scratch: priv.dir,
+      stdin: judgeUserMessage(c.question, r.record.answer),
       timeoutMs: 300_000,
     });
     if (t.code !== 0) throw new QaError(`claude -p exited ${t.code}: ${t.stderr.slice(0, 300)}`);

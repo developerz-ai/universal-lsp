@@ -28,6 +28,8 @@ import {
   ARMS,
   type Arm,
   exactFailures,
+  type GradingInputs,
+  gradingInputs,
   parseTranscript,
   type RunRecord,
   type Suite,
@@ -91,7 +93,7 @@ export async function loadSuites(): Promise<{ suites: Suite[]; errors: string[] 
   return { suites, errors };
 }
 
-interface Row {
+interface Row extends Partial<GradingInputs> {
   suite: string;
   case: string;
   arm: Arm;
@@ -188,6 +190,7 @@ export async function evalsMain(args: string[]): Promise<number> {
           suite: suite.name,
           case: c.id,
           arm: a,
+          ...gradingInputs(c, await Bun.file(join(REPO_ROOT, 'evals', c.rubric)).text()),
           record,
           exactFailures: exactFailures(record.answer, c.exact),
         });

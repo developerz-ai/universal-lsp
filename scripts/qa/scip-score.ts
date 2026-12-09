@@ -102,7 +102,8 @@ export interface Answers {
   /** `path:line:character` (the name's start) of each definition ulsp reports in the files SCIP indexed. */
   definitions: string[];
   /**
-   * ulsp's definition answers (`path:line:character`) at each sampled reference, paired
+   * ulsp's definition answers (`path:line:character`; a location outside the scratch
+   * tree keeps its full URI, so it matches nothing) at each sampled reference, paired
    * with that reference: two SCIP symbols can start at one position, so a
    * position is not a key.
    */

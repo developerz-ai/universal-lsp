@@ -112,6 +112,9 @@ export const jobsPath = (runId: number, page: number) =>
 export const runsPath = (page: number, end: number) =>
   `repos/${REPO}/actions/runs?per_page=100&page=${page}&created=${encodeURIComponent(`<=${new Date(end).toISOString().replace(/\.\d+Z$/, 'Z')}`)}`;
 
+/** The most runs GitHub returns for one filtered run listing, whatever the paging. */
+const LISTING_CAP = 1000;
+
 /** Job pages in flight at once: the old collector's parallelism, now under the budget. */
 const IN_FLIGHT = 8;
 
@@ -138,8 +141,14 @@ export async function collect(
   const active: ListedRun[] = [];
   let listingDone = false;
   let lookbackLimited = false;
+  let listingCapped = false;
+  let totalCount = 0;
   for (let page = 1; reserve(); page++) {
-    const listing = (await fetch(runsPath(page, window.end))) as { workflow_runs: ListedRun[] };
+    const listing = (await fetch(runsPath(page, window.end))) as {
+      total_count?: number;
+      workflow_runs: ListedRun[];
+    };
+    totalCount = Math.max(totalCount, listing.total_count ?? 0);
     for (const r of listing.workflow_runs) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
@@ -149,6 +158,9 @@ export async function collect(
     const oldest = listing.workflow_runs.at(-1);
     if (listing.workflow_runs.length < 100 || !oldest) {
       listingDone = true;
+      // GitHub serves at most LISTING_CAP runs of a filtered listing: an empty
+      // page there is the cap, not the end, when more runs match.
+      listingCapped = seen.size >= LISTING_CAP || totalCount > seen.size;
       break;
     }
     if (Date.parse(oldest.created_at) < cutoff) {
@@ -183,6 +195,11 @@ export async function collect(
 
   const notes = [coverageNote(perRun.size, active.length)];
   if (!listingDone) notes.push('**partial**: the run listing stopped at the request budget');
+  if (listingCapped)
+    notes.push(
+      `**partial**: GitHub lists at most 1,000 runs of a filtered query; ${totalCount} matched, ` +
+        `${seen.size} were read, so older runs re-run in the window may be missing`,
+    );
   if (lookbackLimited)
     notes.push(
       `**partial**: runs created before ${new Date(cutoff).toISOString().slice(0, 10)} and ` +

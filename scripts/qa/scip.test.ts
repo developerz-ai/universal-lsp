@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
+import { answerLocations } from './lsp/ask.ts';
 import { decodeScip, lspEncoding, rebase, type ScipDocument, type ScipIndex } from './scip.ts';
 import {
   BASELINE,
@@ -370,5 +371,31 @@ describe('the checked-in baseline', () => {
       for (const part of ['definitions', 'references'] as const)
         for (const m of ['recall', 'precision'] as const) expect(b[part][m]).toBeWithin(0, 1.0001);
     }
+  });
+});
+
+describe('answerLocations', () => {
+  const root = '/tmp/qa-scratch';
+  const at = { start: { line: 3, character: 4 } };
+
+  it('keeps answers inside the scratch tree as path:line:character', () => {
+    expect(
+      answerLocations(root, [{ uri: pathToFileURL(join(root, 'pkg/a.py')).href, range: at }]),
+    ).toEqual(['pkg/a.py:3:4']);
+  });
+
+  // A jump into site-packages or a sibling dir is a wrong answer, not no answer:
+  // dropping it would hide it from precision.
+  it('keeps an answer outside the scratch tree as a non-matching answer', () => {
+    const got = answerLocations(root, [
+      { uri: 'file:///usr/lib/python3/os.py', range: at },
+      { uri: `${pathToFileURL(root).href}-other/x.py`, range: at },
+    ]);
+    expect(got).toHaveLength(2);
+    const truth = groundTruth(sample);
+    const ref = truth.references[0] as TruthRef;
+    const s = score(truth, { definitions: [], references: [{ ref, answers: got }] });
+    expect(s.references.answered).toBe(1);
+    expect(s.references.matched).toBe(0);
   });
 });

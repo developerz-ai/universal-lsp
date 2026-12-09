@@ -39,6 +39,22 @@ function symbolStarts(syms: DocSymbol[], out: string[] = []): string[] {
   return out;
 }
 
+/**
+ * Each location as `path:line:character`, the path relative to `root`. A
+ * location outside the scratch tree stays an answer under its full URI: it can
+ * match no definition site, so it counts against precision instead of vanishing.
+ */
+export function answerLocations(root: string, locs: LspLocation[]): string[] {
+  const prefix = `${Bun.pathToFileURL(root).href}/`;
+  return locs.flatMap((l) => {
+    const uri = l.targetUri ?? l.uri;
+    const at = (l.targetSelectionRange ?? l.range)?.start;
+    if (!uri || !at) return [];
+    const path = uri.startsWith(prefix) ? decodeURIComponent(uri.slice(prefix.length)) : uri;
+    return [`${path}:${at.line}:${at.character}`];
+  });
+}
+
 /** ulsp's answers over LSP: documentSymbol per file, definition per sampled reference. */
 export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs: TruthRef[]) {
   const encoding = lspEncoding(idx.documents);
@@ -87,14 +103,7 @@ export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs:
       position: { line: r.line, character: r.character },
     });
     const locs = (Array.isArray(res) ? res : res ? [res] : []) as LspLocation[];
-    const answers = locs.flatMap((l) => {
-      const uri = l.targetUri ?? l.uri;
-      const at = (l.targetSelectionRange ?? l.range)?.start;
-      if (!uri || !at || !uri.startsWith(Bun.pathToFileURL(root).href)) return [];
-      const path = decodeURIComponent(uri.slice(Bun.pathToFileURL(root).href.length + 1));
-      return [`${path}:${at.line}:${at.character}`];
-    });
-    references.push({ ref: r, answers });
+    references.push({ ref: r, answers: answerLocations(root, locs) });
   }
   await lsp.shutdown();
   return { definitions, references, encoding };

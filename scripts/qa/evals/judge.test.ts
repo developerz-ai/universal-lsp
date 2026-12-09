@@ -4,14 +4,16 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 import {
+  gradingInputs,
   judgeArgv,
   judgeInstructions,
   judgeMain,
   judgeUserMessage,
   maxScore,
   parseVerdict,
+  staleGrading,
   summarize,
-  withEmptyMcpConfig,
+  withPrivateDir,
 } from './judge.ts';
 
 const rubric =
@@ -45,9 +47,10 @@ describe('the LLM judge', () => {
     const data = /<data>\n([\s\S]*)\n<\/data>$/.exec(user)?.[1] ?? '';
     expect(JSON.parse(data)).toEqual({ question: 'Where is main?', answer: attack });
     expect(user.split('</data>')).toHaveLength(2);
-    const argv = judgeArgv(system, user, '/tmp/x/empty-mcp.json');
+    const argv = judgeArgv(system, '/tmp/x/empty-mcp.json');
     expect(argv[argv.indexOf('--system-prompt') + 1]).toBe(system);
-    expect(argv[argv.indexOf('-p') + 1]).toBe(user);
+    // The message goes on stdin: one argv string is capped at 128 KiB on Linux.
+    expect(argv).not.toContain(user);
   });
 
   it('parses the one-line JSON verdict, and rejects anything off the scale', () => {
@@ -131,8 +134,17 @@ describe('the LLM judge', () => {
     });
   });
 
+  // An eval file may come from an untrusted checkout: its project settings
+  // (hooks run at session start) must not load.
+  it('loads user settings only, never the project hooks', () => {
+    const argv = judgeArgv('system', '/tmp/empty-mcp.json');
+    expect(
+      argv.slice(argv.indexOf('--setting-sources'), argv.indexOf('--setting-sources') + 2),
+    ).toEqual(['--setting-sources', 'user']);
+  });
+
   it('runs the judge with no built-in tools and no MCP servers', () => {
-    const argv = judgeArgv('system', 'prompt', '/tmp/empty-mcp.json');
+    const argv = judgeArgv('system', '/tmp/empty-mcp.json');
     expect(argv.slice(argv.indexOf('--tools'), argv.indexOf('--tools') + 2)).toEqual([
       '--tools',
       '',
@@ -145,15 +157,30 @@ describe('the LLM judge', () => {
     expect(argv).not.toContain('--allowedTools');
   });
 
-  // An input named judge-mcp.json once got overwritten by the generated config.
-  it('writes the empty MCP config in a private directory and removes it after', async () => {
-    let seen = '';
-    await withEmptyMcpConfig(async (path) => {
-      seen = path;
-      expect(await Bun.file(path).json()).toEqual({ mcpServers: {} });
+  // An input named judge-mcp.json once got overwritten by the generated config;
+  // the judge also runs from this directory, never from the eval file's checkout.
+  it('works in a private directory holding the empty MCP config, removed after', async () => {
+    let seen = { dir: '', mcp: '' };
+    await withPrivateDir(async (p) => {
+      seen = p;
+      expect(dirname(p.mcp)).toBe(p.dir);
+      expect(await Bun.file(p.mcp).json()).toEqual({ mcpServers: {} });
     });
-    expect(seen).toContain('ulsp-judge-');
-    expect(existsSync(dirname(seen))).toBe(false);
+    expect(seen.dir).toContain('ulsp-judge-');
+    expect(existsSync(seen.dir)).toBe(false);
+  });
+
+  // A case's question or rubric changed under the same id: the recorded answer
+  // was to something else, so grading it now would be a lie.
+  it('grades a row only against the question and rubric it was recorded with', () => {
+    const c = { id: 'q1', question: 'Where is main?', rubric: 'rubrics/x.md', exact: [] };
+    const row = { ...gradingInputs(c, 'rubric v1') };
+    expect(staleGrading(row, c, 'rubric v1')).toBeNull();
+    expect(staleGrading(row, { ...c, question: 'Where is init?' }, 'rubric v1')).toContain(
+      'question',
+    );
+    expect(staleGrading(row, c, 'rubric v2')).toContain('rubric');
+    expect(staleGrading({}, c, 'rubric v1')).toContain('re-run');
   });
 
   it('without the claude CLI an explicit input is a setup error, never a silent pass', async () => {

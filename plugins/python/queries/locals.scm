@@ -30,3 +30,6 @@
 (aliased_import alias: (identifier) @local.definition)
 
 (identifier) @local.reference
+
+; Keyword argument names designate a parameter of the callee, not a local.
+(keyword_argument name: (identifier) @local.reference)

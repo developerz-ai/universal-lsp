@@ -1,5 +1,5 @@
 status: ok
-summary: repo map: top 16 of 16 symbols by PageRank
+summary: repo map: top 18 of 18 symbols by PageRank
 index: epoch 1 · pending 0 files
 
 src/log.ts:
@@ -13,7 +13,9 @@ src/config.ts:
   12  verbose: boolean  #ec0778
 pkg/store.py:
   1  class Store:  #c23a49
+  2  key  #514f2f
   2  def get(self, key):  #d4ad72
+  2  self  #3d1d76
   6  def open_store():  #698d88
 go/main.go:
   3  func greet(name string) string  #96a723

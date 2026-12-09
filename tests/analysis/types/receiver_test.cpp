@@ -130,12 +130,94 @@ TEST(TypedReceivers, AMemberPathStaysOnItsOwnClass) {
             {"src/app.ts", "import { Repo } from \"./a\";\n"
                            "export function main(repo: Repo) {\n  repo.find().get();\n}\n"}});
     const auto edges = test::reference_edges(g);
+    EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/base.ts:Base.find"),
+              std::string::npos)
+        << edges;
+    EXPECT_EQ(edges.find("src/app.ts:main -calls[resolved]-> src/b.ts:Repo.find"),
+              std::string::npos)
+        << edges;
     EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Store.get"),
               std::string::npos)
         << edges;
     EXPECT_EQ(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Cache.get"),
               std::string::npos)
         << edges;
+}
+
+TEST(TypedReceivers, AQualifiedMemberPathDoesNotGuessThroughANamespaceImport) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g, {{"src/store.ts", "export class Store { get(): void {} }\n"
+                             "export class Cache { get(): void {} }\n"},
+            {"src/base.ts", "import { Store } from \"./store\";\n"
+                            "export class Base { find(): Store { return new Store(); } }\n"},
+            {"src/a.ts", "import { Base } from \"./base\";\nexport class Repo extends Base {}\n"},
+            {"src/b.ts", "import { Cache } from \"./store\";\n"
+                         "export class Repo { find(): Cache { return new Cache(); } }\n"},
+            {"src/app.ts", "import * as a from \"./a\";\n"
+                           "export function main(repo: a.Repo) { repo.find().get(); }\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_EQ(edges.find("src/app.ts:main -calls[resolved]"), std::string::npos) << edges;
+    EXPECT_NE(
+        edges.find("src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Store.get"),
+        std::string::npos)
+        << edges;
+    EXPECT_NE(
+        edges.find("src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Cache.get"),
+        std::string::npos)
+        << edges;
+}
+
+TEST(TypedReceivers, RemovingTheBaseImportCutsACertainForeignMemberPath) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g, {{"src/store.ts", "export class Store { get(): void {} }\n"
+                             "export class Cache { get(): void {} }\n"},
+            {"src/base.ts", "import { Store } from \"./store\";\n"
+                            "export class Base { find(): Store { return new Store(); } }\n"},
+            {"src/a.ts", "import { Base } from \"./base\";\nexport class Repo extends Base {}\n"},
+            {"src/b.ts", "import { Cache } from \"./store\";\n"
+                         "export class Repo { find(): Cache { return new Cache(); } }\n"},
+            {"src/app.ts", "import { Repo } from \"./a\";\n"
+                           "export function main(repo: Repo) { repo.find().get(); }\n"}});
+    const auto before = test::reference_edges(g);
+    ASSERT_NE(before.find("src/app.ts:main -calls[resolved]-> src/store.ts:Store.get"),
+              std::string::npos)
+        << before;
+
+    test::feed(g, "src/a.ts", "export class Repo extends Base {}\n");
+    g.settle();
+    const auto after = test::reference_edges(g);
+    EXPECT_EQ(after.find("src/app.ts:main -calls[resolved]"), std::string::npos) << after;
+    EXPECT_NE(
+        after.find("src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Store.get"),
+        std::string::npos)
+        << after;
+    EXPECT_NE(
+        after.find("src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Cache.get"),
+        std::string::npos)
+        << after;
+}
+
+TEST(TypedReceivers, QualifyingABaseDropsACertainEdgeThroughTheOldBinding) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    const auto repo = [](std::string_view base) {
+        return "from base import Base\nimport unrelated\nclass Repo(" + std::string(base) +
+               "): pass\n";
+    };
+    test::load(g, {{"base.py", "class Base:\n    def find(self) -> None: pass\n"},
+                   {"unrelated.py", "class Base:\n    def find(self) -> None: pass\n"},
+                   {"repo.py", repo("Base")},
+                   {"app.py", "from repo import Repo\ndef use(repo: Repo):\n    repo.find()\n"}});
+    const auto before = test::reference_edges(g);
+    ASSERT_NE(before.find("app.py:use -calls[resolved]-> base.py:Base.find"), std::string::npos)
+        << before;
+
+    test::feed(g, "repo.py", repo("unrelated.Base"));
+    g.settle();
+    const auto after = test::reference_edges(g);
+    EXPECT_EQ(after.find("app.py:use -calls[resolved]-> base.py:Base.find"), std::string::npos)
+        << after;
 }
 
 TEST(TypedReceivers, ChangingABaseReResolvesPathsThroughIt) {
@@ -183,6 +265,17 @@ TEST(TypedReceivers, ReorderingPythonBasesReResolvesTheirMembers) {
         << after;
     EXPECT_EQ(after.find("app.py:use -calls[resolved]-> base.py:A.run"), std::string::npos)
         << after;
+}
+
+TEST(TypedReceivers, AnUnresolvedEarlierAncestorDoesNotProveALaterBaseMember) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"shelf.py", "class First(Missing): pass\n"
+                                "class Second:\n    def run(self) -> None: pass\n"
+                                "class Shelf(First, Second): pass\n"},
+                   {"app.py", "from shelf import Shelf\ndef use(x: Shelf):\n    x.run()\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_EQ(edges.find("app.py:use -calls[resolved]-> shelf.py:Second.run"), std::string::npos)
+        << edges;
 }
 
 TEST(TypedReceivers, TheResolveFixturesGainAndLoseNothing) {

@@ -138,8 +138,12 @@ private:
     std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
+    std::optional<SymRef> proven_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth);
+    /// nullopt means an unresolved base could supply the member.
+    std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,
+                                                   extract::RefContext context, int depth);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).

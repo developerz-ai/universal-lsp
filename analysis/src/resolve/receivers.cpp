@@ -105,13 +105,31 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
     return std::nullopt;
 }
 
+std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
+    const auto& facts = self_.facts();
+    const auto& refs = facts.refs;
+    // A qualified base must not bind through its bare name. A workspace-
+    // unique guess also cannot prove an inherited member or a return type.
+    if (refs.receiver[ref].length != 0) {
+        return std::nullopt;
+    }
+    Provenance provenance = Provenance::resolved;
+    const auto base = type_named(facts.str(refs.name[ref]), refs.enclosing[ref], provenance);
+    return provenance == Provenance::resolved ? base : std::nullopt;
+}
+
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
                                       int depth) {
+    return find_member(owner, name, context, depth).value_or(std::vector<SymRef>{});
+}
+
+std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string_view name,
+                                                       RefContext context, int depth) {
     // Inheritance chains deeper than this are rare, and a cycle in broken
     // code must not recurse forever.
     constexpr int kMaxDepth = 4;
     if (depth > kMaxDepth) {
-        return {};
+        return std::nullopt;
     }
     const auto& o = rec(owner.file);
     const auto owner_q = o.facts().str(o.facts().defs.qualified_name[owner.def]);
@@ -153,18 +171,16 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
             continue;
         }
-        Provenance ignored = Provenance::resolved;
-        if (const auto base = there.type_named(o.facts().str(refs.name[r]), owner.def, ignored)) {
-            if (*base == owner) {
-                continue;
-            }
-            auto inherited = member_of(*base, name, context, depth + 1);
-            if (!inherited.empty()) {
-                return inherited;
-            }
+        const auto base = there.proven_base(r);
+        if (!base || *base == owner) {
+            return std::nullopt;
+        }
+        auto inherited = find_member(*base, name, context, depth + 1);
+        if (!inherited || !inherited->empty()) {
+            return inherited; // an unknown earlier base could supply this member
         }
     }
-    return {};
+    return std::vector<SymRef>{};
 }
 
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
@@ -331,11 +347,15 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                 for (std::uint32_t r = 0; r < o.facts().refs.size() && found.empty(); ++r) {
                     if (o.facts().refs.context[r] == RefContext::inherit &&
                         o.facts().refs.enclosing[r] == owner->def) {
-                        Provenance p = Provenance::resolved;
-                        if (const auto base = there.type_named(
-                                o.facts().str(o.facts().refs.name[r]), owner->def, p)) {
-                            found = member_of(*base, name, context, 1);
+                        const auto base = there.proven_base(r);
+                        if (!base) {
+                            break;
                         }
+                        auto inherited = find_member(*base, name, context, 1);
+                        if (!inherited) {
+                            break;
+                        }
+                        found = std::move(*inherited);
                     }
                 }
             }

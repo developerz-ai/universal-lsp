@@ -28,8 +28,8 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
 /// The names import `i` binds.
 std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i);
 
-/// Class name, base name, qualified class name and the base's declared order.
-using BaseEntry = std::tuple<std::string, std::string, std::string, std::uint32_t>;
+/// Class name, base name, qualified class name, base qualifier, declared order.
+using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
 
 /// (bound name, spec) for each name a file's imports bind, sorted.

@@ -81,7 +81,8 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
         const auto owner = refs.enclosing[r];
         if (refs.context[r] == extract::RefContext::inherit && owner != kNone) {
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
-                             facts.str(facts.defs.qualified_name[owner]), positions[owner]++);
+                             facts.str(facts.defs.qualified_name[owner]),
+                             facts.str(refs.receiver[r]), positions[owner]++);
         }
     }
     std::ranges::sort(out);

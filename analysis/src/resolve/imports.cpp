@@ -270,7 +270,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                     }
                 }
                 if (!found.empty()) {
-                    return Outcome::of(std::move(found), Provenance::resolved);
+                    return Outcome::of(std::move(found), graph::Provenance::resolved);
                 }
                 continue;
             }
@@ -312,7 +312,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return exported;
     }
     members.insert(members.end(), exported.targets.begin(), exported.targets.end());
-    return Outcome::of(std::move(members), Provenance::resolved);
+    return Outcome::of(std::move(members), graph::Provenance::resolved);
 }
 
 std::vector<std::string> import_stems(std::string_view spec) {

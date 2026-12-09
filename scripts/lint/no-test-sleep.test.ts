@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 
 import { fixture } from '../lib/fixture.ts';
-import { ALLOWLIST, run } from './no-test-sleep.ts';
+import { stripComments } from './no-subprocess.ts';
+import { ALLOWLIST, run, waits } from './no-test-sleep.ts';
 
 describe('no-test-sleep', () => {
   it('flags every sleep shape, one finding per line, with its line', async () => {
@@ -54,22 +55,44 @@ describe('no-test-sleep', () => {
     fx.dispose();
   });
 
-  it('allowlists exact files, never a directory beside them', async () => {
-    const allowed = Object.keys(ALLOWLIST);
-    expect(allowed.length).toBeGreaterThan(0);
-    const files: Record<string, string> = { 'tests/engine/daemon/other_test.cpp': 'sleep(1);\n' };
-    for (const path of allowed) files[path] = 'sleep(1);\n';
-    const fx = await fixture(files);
-    const where = (await run(fx.root)).map((f) => f.file);
-    expect(where).toEqual(['tests/engine/daemon/other_test.cpp']);
+  it('flags a call split across lines, on the line it starts', async () => {
+    const fx = await fixture({
+      'tests/engine/split_test.cpp': ['int x = 0;', '::poll(nullptr,', '       0, 100);'].join(
+        '\n',
+      ),
+    });
+    expect((await run(fx.root)).map((f) => `${f.file}:${f.line}`)).toEqual([
+      'tests/engine/split_test.cpp:2',
+    ]);
     fx.dispose();
   });
 
-  it('every allowlisted file exists and still needs its entry', async () => {
-    // A stale entry is a hole: the next sleep added to that file passes silently.
-    for (const path of Object.keys(ALLOWLIST)) {
+  it('allowlists exact files for their pinned count of waits, never a directory', async () => {
+    const allowed = Object.entries(ALLOWLIST);
+    expect(allowed.length).toBeGreaterThan(0);
+    const files: Record<string, string> = { 'tests/engine/daemon/other_test.cpp': 'sleep(1);\n' };
+    for (const [path, { waits: n }] of allowed) files[path] = 'sleep(1);\n'.repeat(n);
+    const fx = await fixture(files);
+    expect((await run(fx.root)).map((f) => f.file)).toEqual(['tests/engine/daemon/other_test.cpp']);
+    fx.dispose();
+  });
+
+  it('a second wait in an allowlisted file fails like one anywhere else', async () => {
+    const files: Record<string, string> = {};
+    for (const [path, { waits: n }] of Object.entries(ALLOWLIST)) {
+      files[path] = 'sleep(1);\n'.repeat(n + 1);
+    }
+    const fx = await fixture(files);
+    const flagged = new Set((await run(fx.root)).map((f) => f.file));
+    expect([...flagged].sort()).toEqual(Object.keys(ALLOWLIST).sort());
+    fx.dispose();
+  });
+
+  it('each allowlisted file holds exactly its pinned count of waits', async () => {
+    // A stale count is a hole: one more wait would pass silently.
+    for (const [path, { waits: n }] of Object.entries(ALLOWLIST)) {
       const text = await Bun.file(`${import.meta.dir}/../../${path}`).text();
-      expect(/sleep_for|sleep_until|poll\(nullptr/.test(text)).toBe(true);
+      expect(waits(stripComments(text).join('\n')).length).toBe(n);
     }
   });
 });

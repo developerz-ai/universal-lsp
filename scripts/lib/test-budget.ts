@@ -28,7 +28,13 @@ export const EXEMPT: Record<string, string> = {
     'measures whether the idle daemon wakes at all, over two real 2.5 s quiet windows',
 };
 
-/** name → seconds, in run order. Throws on a log that holds no timings. */
+/**
+ * name → seconds, in run order. Throws on a log that holds no timings.
+ *
+ * ctest writes a test's `Test time` line after its output, so within one
+ * test's block the LAST such line is ctest's: one the test printed itself
+ * comes earlier and is overwritten.
+ */
 export function parseLastTestLog(text: string): Map<string, number> {
   const times = new Map<string, number>();
   let current: string | undefined;
@@ -39,10 +45,7 @@ export function parseLastTestLog(text: string): Map<string, number> {
       continue;
     }
     const time = /^Test time =\s*([\d.]+) sec$/.exec(line);
-    if (time && current !== undefined) {
-      times.set(current, Number(time[1]));
-      current = undefined;
-    }
+    if (time && current !== undefined) times.set(current, Number(time[1]));
   }
   if (times.size === 0) {
     throw new Error(

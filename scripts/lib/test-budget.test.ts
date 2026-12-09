@@ -31,6 +31,14 @@ describe('test budget', () => {
     ]);
   });
 
+  it("reads ctest's timing, never a look-alike line the test itself printed", () => {
+    const text = log([['liar.L.prints', 12]]).replace(
+      '[==========] Running 1 test\n',
+      '[==========] Running 1 test\nTest time =    0.01 sec\n',
+    );
+    expect([...parseLastTestLog(text)]).toEqual([['liar.L.prints', 12]]);
+  });
+
   it('fails closed on a log with no timings: an empty run proves nothing', () => {
     expect(() => parseLastTestLog('Start testing: Dec 08\nEnd testing: Dec 08\n')).toThrow(
       /no test timings/,

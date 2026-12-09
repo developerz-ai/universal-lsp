@@ -383,30 +383,7 @@ void Resolver::resolve_file(FileId file) {
     for (std::size_t i = 0; i < rec.imports.size(); ++i) {
         auto& imp = rec.imports[i];
         const auto spec = facts.str(im.spec[i]);
-        if ((rec.language == "kotlin" || rec.language == "java") && imp.wildcard) {
-            auto owner = spec.substr(0, spec.size() - 2);
-            if (owner.starts_with("static ")) {
-                owner.remove_prefix(7);
-            } else {
-                consulted.insert(ws.strings.intern(owner));
-            }
-            consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
-        }
-        if (imp.declaring_only) {
-            const auto declared = ws.strings.intern(imp.original);
-            // A declaration added to a candidate invalidates even an import
-            // that currently has no matching target.
-            consulted.insert(declared);
-            std::erase_if(imp.targets, [&](FileId t) {
-                const auto& target = ws.records[t];
-                return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
-                    return (!spec.starts_with("static ") || target.is_static(row)) &&
-                           (rec.language != "php" ||
-                            accepts(extract::RefContext::type, target.facts().defs.kind[row])) &&
-                           target.declares_import(spec, row);
-                });
-            });
-        }
+        detail::watch_import(ws, rec.language, spec, imp, consulted);
         for (const auto t : imp.targets) {
             if (t != file) {
                 edges.push_back({.from_def = kNone,

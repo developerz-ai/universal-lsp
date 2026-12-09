@@ -217,6 +217,104 @@ ImportResolution detail::resolve_csharp_alias(Workspace& ws, const FileRecord& i
     return out;
 }
 
+void detail::watch_import(Workspace& ws, std::string_view language, std::string_view spec,
+                          ImportResolution& imp, FlatSet<Sid>& consulted) {
+    if ((language == "kotlin" || language == "java") && imp.wildcard) {
+        auto owner = spec.substr(0, spec.size() - 2);
+        if (owner.starts_with("static ")) {
+            owner.remove_prefix(7);
+        } else {
+            consulted.insert(ws.strings.intern(owner));
+        }
+        consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
+    }
+    if (imp.declaring_only) {
+        const auto declared = ws.strings.intern(imp.original);
+        // A declaration added to a candidate invalidates even an import
+        // that currently has no matching target.
+        consulted.insert(declared);
+        std::erase_if(imp.targets, [&](FileId t) {
+            const auto& target = ws.records[t];
+            return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
+                return (!spec.starts_with("static ") || target.is_static(row)) &&
+                       (language != "php" ||
+                        accepts(extract::RefContext::type, target.facts().defs.kind[row])) &&
+                       target.declares_import(spec, row);
+            });
+        });
+    }
+}
+
+Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
+    if (const auto rows = self_.imports_by_name.find(name); !rows.empty()) {
+        for (const auto i : rows) {
+            const auto& imp = self_.imports[i];
+            if (imp.external) {
+                Outcome o;
+                o.kind = Outcome::Kind::external;
+                return o;
+            }
+            if (imp.declaring_only) {
+                const auto spec = self_.facts().str(self_.facts().imports.spec[i]);
+                const auto declared = consult(imp.original);
+                std::vector<SymRef> found;
+                for (const auto file : imp.targets) {
+                    const auto& target = rec(file);
+                    for (const auto row : target.by_name.find(declared)) {
+                        ++ws_.candidates_examined;
+                        if (accepts(context, target.facts().defs.kind[row]) &&
+                            (!spec.starts_with("static ") || target.is_static(row)) &&
+                            target.declares_import(spec, row)) {
+                            found.push_back({file, row});
+                        }
+                    }
+                }
+                if (!found.empty()) {
+                    return Outcome::of(std::move(found), Provenance::resolved);
+                }
+                continue;
+            }
+            auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
+            if (o.kind != Outcome::Kind::none) {
+                return o;
+            }
+        }
+        // Bound by an import that names no such definition (a module alias,
+        // a missing file): never fall through to an unrelated global name.
+        Outcome o;
+        o.kind = Outcome::Kind::parked;
+        return o;
+    }
+    std::vector<FileId> wild;
+    std::vector<SymRef> members;
+    for (const auto i : self_.wildcard_imports) {
+        const auto& imp = self_.imports[i];
+        if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
+            const auto spec = self_.facts().str(self_.facts().imports.spec[i]);
+            const auto request = imp.original + "." + std::string(text);
+            for (const auto file : imp.targets) {
+                const auto& target = rec(file);
+                for (const auto row : target.by_name.find(name)) {
+                    ++ws_.candidates_examined;
+                    if (accepts(context, target.facts().defs.kind[row]) &&
+                        (!spec.starts_with("static ") || target.is_static(row)) &&
+                        target.declares_import(request, row)) {
+                        members.push_back({file, row});
+                    }
+                }
+            }
+        } else {
+            wild.insert(wild.end(), imp.targets.begin(), imp.targets.end());
+        }
+    }
+    auto exported = in_exports(wild, text, context);
+    if (members.empty() || exported.kind == Outcome::Kind::over_cap) {
+        return exported;
+    }
+    members.insert(members.end(), exported.targets.begin(), exported.targets.end());
+    return Outcome::of(std::move(members), Provenance::resolved);
+}
+
 std::vector<std::string> import_stems(std::string_view spec) {
     std::vector<std::string> out;
     std::string cur;

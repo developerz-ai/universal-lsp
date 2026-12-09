@@ -68,6 +68,8 @@ void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& ou
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
                                       std::string_view spec);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
+void watch_import(Workspace& ws, std::string_view language, std::string_view spec,
+                  ImportResolution& imp, FlatSet<Sid>& consulted);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
 /// plugin's.
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,

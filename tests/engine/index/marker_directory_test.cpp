@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cerrno>
 #include <iterator>
+#include <vector>
 
 namespace ulsp::test {
 namespace {
@@ -150,6 +151,98 @@ TEST(EngineMarker, FirstPublicationInheritsSharedCheckoutModeAndGroup) {
 
     EXPECT_NO_THROW(cache::write_marker(checkout, {}));
     EXPECT_EQ(std::distance(fs::directory_iterator(checkout), fs::directory_iterator{}), 1);
+    EXPECT_TRUE(cache::read_marker(checkout).marker.has_value());
+}
+
+TEST(EngineMarker, FirstPublicationCanUseThePrivateIndexCache) {
+    const TempDir parent;
+    fs::permissions(parent.path(), fs::perms::all);
+    const auto checkout = parent.path() / "checkout";
+    const auto index_cache = parent.path() / "cache";
+    fs::create_directory(checkout);
+    fs::create_directory(index_cache);
+    fs::permissions(checkout, fs::perms::all);
+    fs::permissions(index_cache, fs::perms::owner_all);
+
+    bool prepared = false;
+    const cache::detail::MarkerHooks hooks{
+        .next_temp_name = {},
+        .staged = {},
+        .preparing_directory = [&] { prepared = !fs::is_empty(index_cache); },
+    };
+    ASSERT_NO_THROW(
+        cache::detail::write_marker_files(checkout, "{}\n", hooks, index_cache.native()));
+    EXPECT_TRUE(prepared);
+    EXPECT_TRUE(fs::is_empty(index_cache));
+    EXPECT_EQ(std::distance(fs::directory_iterator(checkout), fs::directory_iterator{}), 1);
+    EXPECT_TRUE(fs::is_regular_file(cache::marker_path(checkout)));
+}
+
+TEST(EngineMarker, OffCheckoutPreparationUsesTheCheckoutGroupWithoutSetgid) {
+    const int count = ::getgroups(0, nullptr);
+    ASSERT_GE(count, 0);
+    std::vector<gid_t> groups(static_cast<std::size_t>(count));
+    ASSERT_EQ(::getgroups(count, groups.data()), count);
+    const auto group = std::ranges::find_if(groups, [](gid_t gid) { return gid != ::getegid(); });
+    if (group == groups.end()) {
+        GTEST_SKIP() << "the writer needs a supplementary group distinct from its effective group";
+    }
+
+    const TempDir parent;
+    fs::permissions(parent.path(), fs::perms::owner_all);
+    const auto checkout = parent.path() / "checkout";
+    fs::create_directory(checkout);
+    ASSERT_EQ(::chown(checkout.c_str(), static_cast<uid_t>(-1), *group), 0);
+    fs::permissions(checkout, fs::perms::all);
+    ASSERT_EQ(::mkdir((checkout / "native").c_str(), 0777), 0);
+
+    const cache::detail::MarkerHooks hooks{
+        .next_temp_name = {},
+        .staged = {},
+        .preparing_directory =
+            [&] {
+                for (const auto& entry : fs::directory_iterator(parent.path())) {
+                    if (entry.path() != checkout) {
+                        struct stat info {};
+                        ASSERT_EQ(::stat(entry.path().c_str(), &info), 0);
+                        EXPECT_EQ(info.st_gid, *group);
+                        return;
+                    }
+                }
+                ADD_FAILURE() << "missing off-checkout preparation directory";
+            },
+    };
+    ASSERT_NO_THROW(cache::detail::write_marker_files(checkout, "{}\n", hooks));
+
+    struct stat expected {};
+
+    struct stat actual {};
+
+    ASSERT_EQ(::stat((checkout / "native").c_str(), &expected), 0);
+    ASSERT_EQ(::stat((checkout / ".ulsp").c_str(), &actual), 0);
+    EXPECT_EQ(actual.st_gid, expected.st_gid);
+    EXPECT_EQ(actual.st_mode, expected.st_mode);
+}
+
+TEST(EngineMarker, FirstPublicationWithReadableCheckoutDoesNotRequireProcfs) {
+    if (::geteuid() != 0) {
+        GTEST_SKIP() << "run this chroot test as root in an isolated user namespace";
+    }
+    const TempDir sandbox;
+    fs::permissions(sandbox.path(), fs::perms::owner_all);
+    const auto checkout = sandbox.path() / "checkout";
+    fs::create_directory(checkout);
+    fs::permissions(checkout, fs::perms::all);
+
+    EXPECT_EXIT(
+        {
+            if (::chroot(sandbox.path().c_str()) != 0 || ::chdir("/") != 0) {
+                ::_exit(24);
+            }
+            cache::write_marker("/checkout", {});
+            ::_exit(0);
+        },
+        ::testing::ExitedWithCode(0), "");
     EXPECT_TRUE(cache::read_marker(checkout).marker.has_value());
 }
 

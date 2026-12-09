@@ -266,6 +266,9 @@ if(WIN32)
     target_link_libraries(ulsp_index PRIVATE ntdll)
 else()
     target_sources(ulsp_index PRIVATE src/cache/marker_posix.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(ulsp_index PRIVATE src/cache/marker_prepare_linux.cpp)
+    endif()
 endif()
 
 # ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):

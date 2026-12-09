@@ -48,7 +48,7 @@ void write_marker(const fs::path& root, const Marker& marker) {
     doc.set(obj, "cache_dir", doc.string(marker.cache_dir));
     doc.set(obj, "epoch", doc.integer(static_cast<std::int64_t>(marker.epoch)));
     doc.set(obj, "complete", doc.boolean(marker.complete));
-    detail::write_marker_files(root, doc.write(obj) + "\n");
+    detail::write_marker_files(root, doc.write(obj) + "\n", {}, marker.cache_dir);
 }
 
 MarkerRead read_marker(const fs::path& root) {

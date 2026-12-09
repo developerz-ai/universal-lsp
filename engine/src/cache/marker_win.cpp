@@ -159,7 +159,8 @@ private:
 
 } // namespace
 
-void write_marker_files(const fs::path& root, std::string_view json, const MarkerHooks& hooks) {
+void write_marker_files(const fs::path& root, std::string_view json, const MarkerHooks& hooks,
+                        std::string_view) {
     const auto path = root / ".ulsp";
     constexpr DWORD root_access = FILE_READ_ATTRIBUTES | FILE_TRAVERSE | SYNCHRONIZE;
     constexpr DWORD root_flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT;

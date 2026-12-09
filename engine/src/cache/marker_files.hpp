@@ -17,7 +17,7 @@ struct MarkerHooks {
 };
 
 void write_marker_files(const std::filesystem::path& root, std::string_view json,
-                        const MarkerHooks& hooks = {});
+                        const MarkerHooks& hooks = {}, std::string_view index_cache = {});
 
 std::string marker_temp_name(const std::filesystem::path& path, const MarkerHooks& hooks);
 [[noreturn]] void marker_io_error(std::string_view action, const std::filesystem::path& path,

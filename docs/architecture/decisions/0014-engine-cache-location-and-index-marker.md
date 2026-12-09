@@ -31,7 +31,8 @@
   safely hold the temporary file. Each write removes its own temporary files.
   Linux prepares the directory's permissions in an owner-only directory before
   publishing it. First publication requires a protected staging location on
-  the same mount as the checkout.
+  the same mount that can reproduce the checkout's group and ACL inheritance.
+  The existing private index cache can serve as that location.
   Marker staging requires a local filesystem where ULSP can verify the entry
   permissions. Use `--no-marker` when the filesystem cannot provide that guarantee.
 - Editor and daemon sessions never create `.ulsp/`; only explicit CLI verbs do.

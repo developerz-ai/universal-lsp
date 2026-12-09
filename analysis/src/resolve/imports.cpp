@@ -256,29 +256,6 @@ void index_namespace_import_scopes(FileRecord& record) {
     }
 }
 
-std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
-                                                std::string_view type, std::string_view name,
-                                                extract::RefContext context) {
-    const auto owner = consult(type.substr(type.rfind('.') + 1));
-    std::vector<SymRef> found;
-    for (const auto file : files) {
-        const auto& target = rec(file);
-        for (const auto row : target.by_name.find(owner)) {
-            ++ws_.candidates_examined;
-            if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
-                target.declares_import(type, row)) {
-                for (const auto member :
-                     member_of({file, row}, name, context, member_depth_, true)) {
-                    if (java_static_import_visible(member)) {
-                        found.push_back(member);
-                    }
-                }
-            }
-        }
-    }
-    return found;
-}
-
 Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) {
     const auto rows = self_.imports_by_name.find(name);
@@ -300,11 +277,23 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     }
     std::vector<SymRef> members;
     if (std::ranges::any_of(rows, in_scope)) {
+        bool external_static = false;
         for (const auto i : rows) {
             if (!in_scope(i)) {
                 continue;
             }
             const auto& imp = self_.imports[i];
+            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
+            if (self_.language == "java" && spec.starts_with("static ")) {
+                if (imp.external) {
+                    external_static = true;
+                } else {
+                    const auto type = spec.substr(7, spec.rfind('.') - 7);
+                    const auto matching = java_static_members(imp.targets, type, text, context);
+                    members.insert(members.end(), matching.begin(), matching.end());
+                }
+                continue;
+            }
             if (imp.external) {
                 Outcome o;
                 o.kind = Outcome::Kind::external;
@@ -319,13 +308,6 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 if (!matches.empty()) {
                     return Outcome::of(std::move(matches), graph::Provenance::resolved);
                 }
-                continue;
-            }
-            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
-            if (self_.language == "java" && spec.starts_with("static ")) {
-                const auto type = spec.substr(7, spec.rfind('.') - 7);
-                const auto matching = java_static_members(imp.targets, type, text, context);
-                members.insert(members.end(), matching.begin(), matching.end());
                 continue;
             }
             if (imp.declaring_only) {
@@ -353,12 +335,17 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
             }
         }
         if (!members.empty()) {
-            return Outcome::of(std::move(members), graph::Provenance::resolved);
+            auto result = Outcome::of(std::move(members), graph::Provenance::resolved);
+            if (external_static && result.certain()) {
+                result.kind = Outcome::Kind::candidates;
+                result.provenance = graph::Provenance::heuristic;
+            }
+            return result;
         }
         // Bound by an import that names no such definition (a module alias,
         // a missing file): never fall through to an unrelated global name.
         Outcome o;
-        o.kind = Outcome::Kind::parked;
+        o.kind = external_static ? Outcome::Kind::external : Outcome::Kind::parked;
         return o;
     }
     std::vector<FileId> wild;

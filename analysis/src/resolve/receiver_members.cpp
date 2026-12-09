@@ -59,6 +59,39 @@ bool Lookup::java_static_import_visible(SymRef member) const {
             (visibility == Visibility::unspecified || visibility == Visibility::protected_));
 }
 
+std::vector<SymRef> Lookup::java_static_members(std::span<const FileId> files,
+                                                std::string_view type, std::string_view name,
+                                                extract::RefContext context) {
+    const auto owner = consult(type.substr(type.rfind('.') + 1));
+    const auto owner_visible = [&](FileId file, std::uint32_t row) {
+        const auto& facts = rec(file).surface();
+        for (; row != extract::kNone; row = facts.defs.parent[row]) {
+            consult(facts.str(facts.defs.name[row]));
+            if (!java_static_import_visible({file, row})) {
+                return false;
+            }
+        }
+        return true;
+    };
+    std::vector<SymRef> found;
+    for (const auto file : files) {
+        const auto& target = rec(file);
+        for (const auto row : target.by_name.find(owner)) {
+            ++ws_.candidates_examined;
+            if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
+                target.declares_import(type, row) && owner_visible(file, row)) {
+                for (const auto member :
+                     member_of({file, row}, name, context, member_depth_, true)) {
+                    if (java_static_import_visible(member)) {
+                        found.push_back(member);
+                    }
+                }
+            }
+        }
+    }
+    return found;
+}
+
 bool Lookup::same_java_parameters(SymRef derived, SymRef inherited) {
     auto left = rec(derived.file).surface().static_parameters(derived.def);
     auto right = rec(inherited.file).surface().static_parameters(inherited.def);

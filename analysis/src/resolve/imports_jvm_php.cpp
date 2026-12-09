@@ -1,10 +1,10 @@
 // Import resolution for the JVM (Java/Kotlin packages over source roots) and
 // PHP (composer PSR-4): languages whose imports name a package or a class,
 // never a file.
+#include "analysis/resolve/project_config.hpp"
 #include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
-#include "project_config.hpp"
 
 #include <algorithm>
 #include <iterator>

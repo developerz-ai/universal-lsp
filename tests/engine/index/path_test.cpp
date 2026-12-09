@@ -32,7 +32,7 @@ constexpr const char* kGuesses = "class Alpha:\n"
                                  "    return a.fetch()\n";
 
 // `both` calls Gamma.load as a guess (one hop) and certainly through
-// `direct` (two hops).
+// `direct` (two hops). `maybe` reaches it only as a guess.
 constexpr const char* kRoutes = "class Gamma:\n"
                                 "    def load(self):\n"
                                 "        return 1\n\n\n"
@@ -43,7 +43,9 @@ constexpr const char* kRoutes = "class Gamma:\n"
                                 "    return Gamma.load(Gamma())\n\n\n"
                                 "def both(x):\n"
                                 "    x.load()\n"
-                                "    return direct()\n";
+                                "    return direct()\n\n\n"
+                                "def maybe(y):\n"
+                                "    return y.load()\n";
 
 class DependencyPath : public IndexFixture {
 protected:
@@ -147,6 +149,31 @@ TEST_F(DependencyPath, ImpactGivesAProvenDependentItsCertainRoute) {
     EXPECT_FALSE(both.heuristic);
     EXPECT_EQ(both.depth, 2U);
     EXPECT_EQ(both.via, analysis::graph::EdgeKind::calls);
+}
+
+// #164: with the opt-in, `truncated` is the wide walk's answer plus what the
+// limit dropped, never the certain-only pass's flag.
+TEST_F(DependencyPath, ImpactWithGuessesIsNotTruncatedWhenTheWideWalkReturnedEverything) {
+    // Certain-only, `direct` sits at the depth with a certain caller (`both`)
+    // left out; the wide walk reaches `both` at depth 1 and returns it.
+    const auto certain_only = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, false);
+    EXPECT_TRUE(certain_only.truncated);
+    const auto wide = indexer::impact(*snap_, {node("Gamma.load")}, 1, 100, true);
+    EXPECT_EQ(wide.items.size(), 3U); // direct, both, maybe
+    EXPECT_FALSE(wide.truncated);
+}
+
+TEST_F(DependencyPath, ImpactWithGuessesIsTruncatedWhenCertainDependentsFillTheLimit) {
+    // `direct` and `both` are certain and fill the limit; `maybe` is left out.
+    const auto im = indexer::impact(*snap_, {node("Gamma.load")}, 2, 2, true);
+    EXPECT_EQ(im.items.size(), 2U);
+    for (const auto& item : im.items) {
+        EXPECT_FALSE(item.heuristic) << indexer::view(*snap_, item.node).name;
+    }
+    EXPECT_TRUE(im.truncated);
+    const auto all = indexer::impact(*snap_, {node("Gamma.load")}, 2, 3, true);
+    EXPECT_EQ(all.items.size(), 3U);
+    EXPECT_FALSE(all.truncated);
 }
 
 TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {

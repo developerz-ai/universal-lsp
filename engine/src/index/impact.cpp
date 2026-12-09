@@ -95,17 +95,21 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
     out.seeds = seeds;
     reverse_walk(g, seeds, depth, limit, true, out);
-    if (allow_heuristic && out.items.size() < limit) {
+    if (allow_heuristic) {
         // A dependent a certain route reaches keeps that route's depth and
         // edge; the wider walk adds only the ones no certain route reaches.
-        // The certain walk ended under the limit, so it holds every certain
-        // dependent within the depth: `limit` more from the wider walk is enough.
+        // `limit` more than the certain walk returned is enough to know
+        // whether anything is left out. Truncation is the wider walk's (it
+        // follows every edge the certain walk does) plus what the limit
+        // drops, never the certain walk's own flag: the wider walk may reach
+        // that walk's cut-off dependent by a shorter guess and return it (#164).
         Impact wide;
         reverse_walk(g, seeds, depth, limit + out.items.size(), false, wide);
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
             proven[item.node] = true;
         }
+        out.truncated = wide.truncated;
         for (auto item : wide.items) {
             if (proven[item.node]) {
                 continue;
@@ -117,7 +121,6 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
             item.heuristic = true;
             out.items.push_back(item);
         }
-        out.truncated = out.truncated || wide.truncated;
         out.uncertain = 0;
     }
     std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;

@@ -30,6 +30,7 @@
 //   @import.wildcard                      the statement imports `spec.*` (Kotlin,
 //                                         Java `a.b.*`: no node spells the star
 //                                         with the path)
+//   @import.namespace                     a namespace using-directive, not a file
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
 //                                         names are exported, not bound

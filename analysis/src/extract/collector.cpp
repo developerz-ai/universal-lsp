@@ -109,6 +109,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     TSNode statement{};
     bool reexport = false;
     bool wildcard = false;
+    bool namespace_directive = false;
     TSNode spec{};
     TSNode test{};
     Role def_role;
@@ -151,11 +152,11 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             package_ = c.node;
             break;
         case RoleKind::import:
-            statement = c.node;
-            break;
         case RoleKind::import_reexport:
+        case RoleKind::import_namespace:
             statement = c.node;
-            reexport = true;
+            reexport = reexport || role.kind == RoleKind::import_reexport;
+            namespace_directive = namespace_directive || role.kind == RoleKind::import_namespace;
             break;
         case RoleKind::import_source:
             spec = c.node;
@@ -205,7 +206,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}, reexport, wildcard});
+        imports_.push_back({statement, spec, TSNode{}, reexport, wildcard, namespace_directive});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
                 imports_.push_back({statement, TSNode{}, c.node, reexport, false});
@@ -400,12 +401,14 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         std::string spec;
         bool reexport = false;
         bool wildcard = false;
+        bool namespace_directive = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
             const auto& p = imports_[i];
             reexport = reexport || p.reexport;
             wildcard = wildcard || p.wildcard;
+            namespace_directive = namespace_directive || p.namespace_directive;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = unquote(parse::node_text(p.source, source_));
             }
@@ -414,6 +417,14 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
         }
         const auto statement = imports_[i - 1].statement;
+        if (namespace_directive) {
+            f.imports.bound_names.resize(first);
+            auto& directives = f.namespace_directives;
+            directives.name.push_back(intern(spec));
+            directives.statement.push_back(span_of(statement));
+            directives.scope.push_back(span_of(ts_node_parent(statement)));
+            continue;
+        }
         if (std::string_view(ts_node_type(statement)) == "import_declaration") {
             for (std::uint32_t c = 0; c < ts_node_child_count(statement); ++c) {
                 if (std::string_view(ts_node_type(ts_node_child(statement, c))) == "static") {
@@ -424,7 +435,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         }
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
-        f.imports.range.push_back(range_of(imports_[i - 1].statement));
+        f.imports.range.push_back(range_of(statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -
                                         first);

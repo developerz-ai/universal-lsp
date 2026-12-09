@@ -28,7 +28,7 @@
 
 namespace ulsp::cache {
 
-inline constexpr std::uint32_t ulix_format = 12;
+inline constexpr std::uint32_t ulix_format = 13;
 
 /// Called before each step of an atomic write with the step's name; a test
 /// throws from it to simulate a crash at that point.

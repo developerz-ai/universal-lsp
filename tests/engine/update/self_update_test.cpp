@@ -1,5 +1,6 @@
 // The HTTP client and the whole self-update flow against a loopback fixture
 // server: metadata → signature → checksum → archive → replace → rollback.
+#include "../core/temp_dir.hpp"
 #include "engine/update/http.hpp"
 #include "engine/update/install_location.hpp"
 #include "engine/update/replace.hpp"
@@ -93,17 +94,10 @@ std::string slurp(const fs::path& path) {
 class UpdateFlow : public ::testing::Test {
 protected:
     void SetUp() override {
-        dir_ = fs::temp_directory_path() /
-               ("ulsp-self-update-" +
-                std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-        fs::remove_all(dir_);
-        fs::create_directories(dir_);
-        target_ = dir_ / "ulsp";
+        target_ = dir_.path() / "ulsp";
         std::ofstream(target_, std::ios::binary) << "OLD-BINARY";
         publish(tarball("NEW-BINARY"), signer_);
     }
-
-    void TearDown() override { fs::remove_all(dir_); }
 
     std::string tarball_name() const {
         return "ulsp-" + std::string(ulsp::update::release_target()) + ".tar.gz";
@@ -150,7 +144,7 @@ protected:
 
     FixtureServer server_;
     ulsp::test::TestSigner signer_{7};
-    fs::path dir_;
+    ulsp::test::TempDir dir_;
     fs::path target_;
     std::ostringstream log_;
 };

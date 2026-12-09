@@ -132,6 +132,18 @@ struct Imports {
     std::size_t size() const noexcept { return spec.size(); }
 };
 
+/// A C++ using-directive as written. Its lexical container is recorded by
+/// byte span, including anonymous namespaces and compound statements.
+struct NamespaceDirectives {
+    std::vector<StrRef> name;
+    std::vector<Span> statement;
+    std::vector<Span> scope;
+    /// Reference rows eligible for the single-directive same-file lookup.
+    std::vector<std::uint32_t> signature_types;
+
+    std::size_t size() const noexcept { return name.size(); }
+};
+
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
 struct Literals {
     std::vector<StrRef> label;
@@ -159,6 +171,7 @@ struct FileFacts {
     Defs defs;
     Refs refs;
     Imports imports;
+    NamespaceDirectives namespace_directives;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;

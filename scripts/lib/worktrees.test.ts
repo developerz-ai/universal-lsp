@@ -7,6 +7,7 @@ import { run } from './cmd.ts';
 import {
   inspectWorktrees,
   judge,
+  MERGED_PRS_ARGV,
   parseWorktrees,
   QUARANTINE,
   removeStale,
@@ -136,6 +137,12 @@ describe('judge', () => {
 
   it('the worktree this process runs in is never stale', () => {
     expect(judge(wt, { ...facts, current: true, merged: true })).toEqual({ stale: false });
+  });
+
+  it('takes only PRs merged into main as proof (a PR merged elsewhere never reached it)', () => {
+    const at = MERGED_PRS_ARGV.indexOf('--base');
+    expect(at).toBeGreaterThan(-1);
+    expect(MERGED_PRS_ARGV[at + 1]).toBe('main');
   });
 
   it('names a detached worktree by its commit', () => {

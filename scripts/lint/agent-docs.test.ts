@@ -113,6 +113,18 @@ describe('agent-docs', () => {
     ).toEqual([]);
   });
 
+  // A checkout under .claude/worktrees/ is another branch: its docs are not this
+  // tree's claims, and scanning every copy made the guard slower per agent.
+  it('never reads agent worktrees or their quarantine', async () => {
+    expect(
+      await findings({
+        '.claude/worktrees/a/.claude/README.md': '`bin/dev nope`\n',
+        '.claude/worktrees/a/docs/x.md': '`bin/dev nope`\n',
+        '.claude/worktrees-quarantine/b/.claude/agents/x.md': '`bin/dev nope`\n',
+      }),
+    ).toEqual([]);
+  });
+
   it('skips docs/plans and CHANGELOG', async () => {
     expect(
       await findings({

@@ -120,6 +120,25 @@ export interface MergedPr {
   headRefOid: string;
 }
 
+/**
+ * The merged PRs doctor takes as proof that work is on main: merged INTO main.
+ * A PR squash-merged into another branch never reached main, so its head is no
+ * proof the local branch or worktree can go.
+ */
+export const MERGED_PRS_ARGV = [
+  'gh',
+  'pr',
+  'list',
+  '--state',
+  'merged',
+  '--base',
+  'main',
+  '--limit',
+  '500',
+  '--json',
+  'number,headRefName,headRefOid',
+];
+
 /** The merged PR whose head is exactly `head` on `branch`; `null` when none. */
 export function mergedPrOf(branch: string | null, head: string, prs: MergedPr[]): number | null {
   return prs.find((pr) => pr.headRefName === branch && pr.headRefOid === head)?.number ?? null;

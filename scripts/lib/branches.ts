@@ -66,6 +66,17 @@ export async function inspectBranches(
     '--format=%(refname:short)%00%(objectname)%00%(upstream:track)%00%(worktreepath)',
   );
   if (refs.code !== 0) throw new BranchError(`git for-each-ref failed: ${refs.stderr.trim()}`);
+  // One call for every branch, not a merge-base process per branch.
+  const merged = await git(
+    'for-each-ref',
+    '--merged',
+    'origin/main',
+    '--format=%(refname:short)',
+    'refs/heads',
+  );
+  if (merged.code !== 0)
+    throw new BranchError(`git for-each-ref --merged failed: ${merged.stderr.trim()}`);
+  const mergedNames = new Set(merged.stdout.split('\n').filter(Boolean));
   const judged: JudgedBranch[] = [];
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
     const [name = '', head = '', track = '', worktree = ''] = line.split('\0');
@@ -76,7 +87,7 @@ export async function inspectBranches(
       checkedOut: worktree !== '',
     };
     const facts = {
-      merged: (await git('merge-base', '--is-ancestor', head, 'origin/main')).code === 0,
+      merged: mergedNames.has(name),
       mergedPr: mergedPrOf(name, head, mergedPrs),
     };
     judged.push({ branch, verdict: judgeBranch(branch, facts) });
@@ -85,6 +96,31 @@ export async function inspectBranches(
 }
 
 export class BranchError extends Error {}
+
+/**
+ * Delete `name` only while its tip is still `approved` and no worktree has it
+ * checked out. `git branch -D` takes neither condition: a commit another
+ * worktree adds after doctor's judgment would go with it. `update-ref -d` with
+ * the old value is atomic on the tip; the checkout check comes just before.
+ */
+export async function deleteBranchAt(
+  repoRoot: string,
+  name: string,
+  approved: string,
+): Promise<{ deleted: boolean; why: string }> {
+  const ref = `refs/heads/${name}`;
+  const where = await run(['git', 'for-each-ref', '--format=%(worktreepath)', ref], repoRoot);
+  if (where.code !== 0) return { deleted: false, why: `git for-each-ref: ${where.stderr.trim()}` };
+  if (where.stdout.trim() !== '')
+    return { deleted: false, why: `checked out in ${where.stdout.trim()}` };
+  const res = await run(['git', 'update-ref', '-d', ref, approved], repoRoot);
+  return res.code === 0
+    ? { deleted: true, why: '' }
+    : {
+        deleted: false,
+        why: `its tip is no longer ${approved.slice(0, 10)}: ${res.stderr.trim()}`,
+      };
+}
 
 export interface Pruned {
   name: string;
@@ -118,22 +154,18 @@ export async function pruneBranches(
       out.push({ name: branch.name, removed: false, failed: false, note: verdict.blocker });
       continue;
     }
-    // -D: a squash-merged tip is not an ancestor of main, so -d would refuse it.
-    const res = await run(['git', 'branch', '-D', branch.name], repoRoot);
+    // At the judged tip only: a squash-merged tip is not an ancestor of main
+    // (so `git branch -d` refuses it), and -D would take whatever the tip is now.
+    const res = await deleteBranchAt(repoRoot, branch.name, branch.head);
     out.push(
-      res.code === 0
+      res.deleted
         ? {
             name: branch.name,
             removed: true,
             failed: false,
             note: `${verdict.why}; was ${branch.head.slice(0, 10)}`,
           }
-        : {
-            name: branch.name,
-            removed: false,
-            failed: true,
-            note: `git branch -D exited ${res.code}: ${res.stderr.trim()}`,
-          },
+        : { name: branch.name, removed: false, failed: false, note: res.why },
     );
   }
   return out;

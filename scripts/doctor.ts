@@ -19,8 +19,8 @@ import { ccacheSummary, cmakeCacheValue, newerThanDb } from './lib/doctor-probes
 import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
-import { BUDGETS, judge } from './lib/timings.ts';
-import { inspectWorktrees, type MergedPr, removeStale } from './lib/worktrees.ts';
+import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/timings.ts';
+import { inspectWorktrees, MERGED_PRS_ARGV, type MergedPr, removeStale } from './lib/worktrees.ts';
 
 interface Row {
   name: string;
@@ -33,20 +33,7 @@ const COMPILE_DB = 'build/dev/compile_commands.json';
 /** Merged PRs with their head commits; empty, with the reason, when gh cannot answer. */
 async function mergedPrs(): Promise<{ prs: MergedPr[]; problem: string | null }> {
   if (!(await has('gh'))) return { prs: [], problem: 'gh is not installed' };
-  const res = await run(
-    [
-      'gh',
-      'pr',
-      'list',
-      '--state',
-      'merged',
-      '--limit',
-      '500',
-      '--json',
-      'number,headRefName,headRefOid',
-    ],
-    REPO_ROOT,
-  );
+  const res = await run(MERGED_PRS_ARGV, REPO_ROOT);
   if (res.code !== 0) return { prs: [], problem: `gh pr list failed: ${res.stderr.trim()}` };
   return { prs: JSON.parse(res.stdout) as MergedPr[], problem: null };
 }
@@ -253,7 +240,9 @@ if (process.argv.includes('--fix')) {
 
 if (process.argv.includes('--timings')) {
   step('Timing the inner loops against docs/standards/dev-loop.md §Speed budgets');
-  for (const b of BUDGETS) {
+  const table = budgetsFromDoc(await Bun.file(`${REPO_ROOT}/${DEV_LOOP_DOC}`).text());
+  for (const b of LOOPS) {
+    const budgetS = budgetFor(table, b.loop);
     const started = performance.now();
     let failed = '';
     for (const argv of b.argv) {
@@ -265,7 +254,7 @@ if (process.argv.includes('--timings')) {
     }
     const { good, detail } = failed
       ? { good: false, detail: failed }
-      : judge(performance.now() - started, b.budgetS);
+      : judge(performance.now() - started, budgetS);
     if (good) ok(`${b.loop.padEnd(44)} ${detail}`);
     else {
       fail(`${b.loop.padEnd(44)} ${detail}`);

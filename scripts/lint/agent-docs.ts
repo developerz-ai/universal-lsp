@@ -26,7 +26,15 @@ import { type Finding, lines } from '../lib/guard.ts';
 export const name = 'agent-docs';
 export const describe = 'agent docs name real bin/dev subcommands, bin/check flags, presets, paths';
 
-const SCAN = ['.claude/**/*.md', 'AGENTS.md', 'docs/**/*.md'];
+// .claude/ by its own subdirectories, never `.claude/**`: that would descend into
+// every agent checkout under .claude/worktrees/ (another branch's docs, and one
+// more copy of the repo's Markdown per agent).
+const SCAN = [
+  '.claude/*.md',
+  '.claude/{agents,commands,skills}/**/*.md',
+  'AGENTS.md',
+  'docs/**/*.md',
+];
 const SKIP = /^docs\/plans\/|(^|\/)CHANGELOG\.md$|(^|\/)third_party\//;
 /** Docs whose paths point into another repo (`../developerz.ai`), not this one. */
 const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);

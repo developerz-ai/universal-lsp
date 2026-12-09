@@ -3,8 +3,57 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { inspectBranches, judgeBranch, pruneBranches } from './branches.ts';
+import { deleteBranchAt, inspectBranches, judgeBranch, pruneBranches } from './branches.ts';
 import { run } from './cmd.ts';
+
+describe('deleteBranchAt', () => {
+  async function repo() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branch-cas-')));
+    const git = async (...args: string[]) => {
+      const res = await run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        root,
+      );
+      if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
+      return res.stdout.trim();
+    };
+    await git('init', '--quiet', '--initial-branch=main');
+    await git('commit', '--quiet', '--allow-empty', '-m', 'base');
+    return { root, git };
+  }
+
+  // The tip doctor approved is the only tip it may delete: a commit added in
+  // between (another worktree advancing the branch) keeps the branch.
+  it('deletes only at the approved commit', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('branch', 'feat');
+      const approved = await git('rev-parse', 'feat');
+      await git('checkout', '--quiet', 'feat');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'new work');
+      await git('checkout', '--quiet', 'main');
+      expect((await deleteBranchAt(root, 'feat', approved)).deleted).toBe(false);
+      expect(await git('branch', '--list', 'feat')).toContain('feat');
+      const moved = await git('rev-parse', 'feat');
+      expect((await deleteBranchAt(root, 'feat', moved)).deleted).toBe(true);
+      expect(await git('branch', '--list', 'feat')).toBe('');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('never deletes a branch checked out in a worktree', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'busy', `${root}/wt`);
+      const res = await deleteBranchAt(root, 'busy', await git('rev-parse', 'busy'));
+      expect(res.deleted).toBe(false);
+      expect(res.why).toContain('checked out');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
 
 describe('judgeBranch', () => {
   const branch = { name: 'feat/x', head: 'abc1234def', upstreamGone: false, checkedOut: false };

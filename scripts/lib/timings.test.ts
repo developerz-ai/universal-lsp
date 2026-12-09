@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'bun:test';
 
-import { BUDGETS, budgetsFromDoc, judge } from './timings.ts';
+import { budgetFor, budgetsFromDoc, judge, LOOPS } from './timings.ts';
 
 const doc = await Bun.file(`${import.meta.dir}/../../docs/standards/dev-loop.md`).text();
 
 describe('dev-loop timings', () => {
-  it('reads each budget the doctor measures from the dev-loop table, so the two cannot drift', () => {
+  it('every loop the doctor measures has a budget row in the dev-loop table', () => {
     const table = budgetsFromDoc(doc);
-    for (const b of BUDGETS)
-      expect({ loop: b.loop, s: table.get(b.loop) }).toEqual({ loop: b.loop, s: b.budgetS });
+    for (const b of LOOPS) expect(budgetFor(table, b.loop)).toBeGreaterThan(0);
+  });
+
+  // The doctor reads the number at run time: editing the table moves the verdict.
+  it('takes the budget from the table, and names the fix when a row is gone', () => {
+    const table = budgetsFromDoc('| `bin/check --files` | ≤ 4 s | x |');
+    expect(budgetFor(table, '`bin/check --files`')).toBe(4);
+    expect(() => budgetFor(table, '`bin/check --changed`')).toThrow(/dev-loop\.md/);
   });
 
   it('judges a run against its budget, naming both numbers', () => {

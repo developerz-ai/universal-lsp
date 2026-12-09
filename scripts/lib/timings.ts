@@ -8,21 +8,21 @@
  * a cold setup and PR CI are timed where they run (`time heavy bin/check`, the
  * CI run page, `scripts/ci-minutes.ts`).
  */
-export interface Budget {
-  /** The Loop cell of the dev-loop table, verbatim. */
+export interface Loop {
+  /** The Loop cell of the dev-loop table, verbatim: its budget is read from there. */
   loop: string;
-  budgetS: number;
   /** Commands run in order; the whole sequence is timed. */
   argv: string[][];
 }
 
+export const DEV_LOOP_DOC = 'docs/standards/dev-loop.md';
+
 /** One .cpp and the suite that covers it: a stable, cheap target. */
 const ONE_CPP = 'engine/src/core/error.cpp';
 
-export const BUDGETS: Budget[] = [
+export const LOOPS: Loop[] = [
   {
     loop: 'Edit one `.cpp` → rebuild + run its suite',
-    budgetS: 5,
     argv: [
       ['touch', ONE_CPP],
       ['cmake', '--build', '--preset', 'dev', '--target', 'engine_error_test'],
@@ -31,10 +31,9 @@ export const BUDGETS: Budget[] = [
   },
   {
     loop: '`bin/check --files`',
-    budgetS: 3,
     argv: [['bin/check', '--files', ONE_CPP, 'scripts/doctor.ts']],
   },
-  { loop: '`bin/check --changed`', budgetS: 30, argv: [['bin/check', '--changed']] },
+  { loop: '`bin/check --changed`', argv: [['bin/check', '--changed']] },
 ];
 
 /** Loop cell → budget in seconds, from the dev-loop table's `≤ N s` / `≤ N min` cells. */
@@ -47,6 +46,19 @@ export function budgetsFromDoc(markdown: string): Map<string, number> {
   }
   return out;
 }
+
+/** The table's budget for `loop`, in seconds; a missing row is an error naming the fix. */
+export function budgetFor(table: Map<string, number>, loop: string): number {
+  const s = table.get(loop);
+  if (s === undefined)
+    throw new TimingsError(
+      `${DEV_LOOP_DOC} §Speed budgets has no "≤ N s" row for ${loop}. ` +
+        'Fix: restore the row, or drop the loop from LOOPS in scripts/lib/timings.ts.',
+    );
+  return s;
+}
+
+export class TimingsError extends Error {}
 
 export function judge(ms: number, budgetS: number): { good: boolean; detail: string } {
   const s = (ms / 1000).toFixed(1);

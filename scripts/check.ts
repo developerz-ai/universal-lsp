@@ -22,7 +22,7 @@ import { run } from './lib/cmd.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
-import { narrowToFiles } from './lib/narrow.ts';
+import { narrowToFiles, repoPaths } from './lib/narrow.ts';
 
 // One ctest worker per core, as bin/dev and CI set it: the test presets leave
 // `jobs` unset, and CMake >= 3.29 would read `jobs: 0` as every test at once.
@@ -30,7 +30,12 @@ process.env.CTEST_PARALLEL_LEVEL ??= String(navigator.hardwareConcurrency);
 
 const argv = process.argv.slice(2);
 const fileIndex = argv.indexOf('--files');
-const files = fileIndex === -1 ? [] : argv.slice(fileIndex + 1).filter((a) => !a.startsWith('--'));
+// bin/check cds to the checkout root; BIN_CHECK_CWD is where it was typed.
+const files = repoPaths(
+  fileIndex === -1 ? [] : argv.slice(fileIndex + 1).filter((a) => !a.startsWith('--')),
+  REPO_ROOT,
+  process.env.BIN_CHECK_CWD ?? REPO_ROOT,
+);
 const scoped = argv.includes('--changed');
 const fast = argv.includes('--fast') || scoped || files.length > 0;
 

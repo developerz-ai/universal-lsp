@@ -10,12 +10,12 @@ describe('the guard registry', () => {
     expect(step?.scope).toBe('always');
   });
 
-  it('discovers every guard file, the scanner prototype guard included (#126)', async () => {
+  it('discovers every guard file, the grammar aliasing guard included (#126)', async () => {
     const names = (await loadGuards()).map((g) => g.name);
     const files = [...new Bun.Glob('*.ts').scanSync({ cwd: `${import.meta.dir}/../lint` })].filter(
       (f) => f !== 'index.ts' && !f.endsWith('.test.ts') && !f.endsWith('-allowlist.ts'),
     );
     expect(names).toHaveLength(files.length);
-    expect(names).toContain('grammar-scanner-prototypes');
+    expect(names).toContain('grammar-array-aliasing');
   });
 });

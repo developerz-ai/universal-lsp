@@ -1,6 +1,6 @@
 // The walk kernels: bidirectional shortest paths against a reference BFS,
 // tag-set filters against the single-tag walks, both visited-set shapes,
-// million-node chains through every deep walk without stack growth, and
+// deep chains through every deep walk on a small stack, and
 // bit-identical algorithm output across threads.
 #include "graph-lite.h"
 
@@ -8,8 +8,10 @@
 #include "model_test_support.h"
 
 #include <gtest/gtest.h>
+#include <pthread.h>
 
 #include <cstring>
+#include <functional>
 #include <map>
 #include <random>
 #include <set>
@@ -194,38 +196,62 @@ TEST(GraphLiteKernels, SmallVisitedSetAgreesWithPagedSet) {
     EXPECT_TRUE(std::equal(some.begin(), some.end(), all.begin()));
 }
 
-// A million-node chain and cycle through SCC, DFS, reach and paths: every
-// deep walk keeps its stack on the heap.
-TEST(GraphLiteKernels, MillionNodeChainNeedsNoStack) {
-    constexpr uint64_t kN = 1000000;
-    GraphPtr line = chain(kN, false);
-    uint64_t count = 0, groups = 0;
-    Ids ids(kN), labels(kN);
-    ASSERT_EQ(graph_lite_scc(line.get(), nullptr, ids.data(), labels.data(), kN, &count, &groups),
-              GRAPH_LITE_OK);
-    EXPECT_EQ(groups, kN);
-    graph_lite_traversal* t = nullptr;
-    ASSERT_EQ(graph_lite_traversal_open(line.get(), 1, GRAPH_LITE_WALK_DEPTH_FIRST,
-                                        GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, UINT64_MAX, UINT64_MAX,
-                                        &t),
-              GRAPH_LITE_OK);
-    EXPECT_EQ(walk(t).size(), kN);
-    const graph_lite_id start = 1;
-    uint64_t reach = 0;
-    ASSERT_EQ(graph_lite_k_hop_count(line.get(), nullptr, GRAPH_LITE_WALK_FORWARD, &start, 1,
-                                     UINT32_MAX, &reach),
-              GRAPH_LITE_OK);
-    EXPECT_EQ(reach, kN - 1);
-    ASSERT_EQ(graph_lite_shortest_path(line.get(), 1, kN, GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0,
-                                       nullptr, 0, &count),
-              GRAPH_LITE_ERR_BUFFER_TOO_SMALL);
-    EXPECT_EQ(count, kN);
+/// Runs `body` on a thread whose whole stack is `bytes`: a walk that recursed
+/// per node would overflow it at a depth far below the graph's.
+void on_small_stack(std::size_t bytes, const std::function<void()>& body) {
+    pthread_attr_t attr;
+    ASSERT_EQ(pthread_attr_init(&attr), 0);
+    ASSERT_EQ(pthread_attr_setstacksize(&attr, bytes), 0);
+    pthread_t thread;
+    const auto run = [](void* f) -> void* {
+        (*static_cast<const std::function<void()>*>(f))();
+        return nullptr;
+    };
+    ASSERT_EQ(
+        pthread_create(&thread, &attr, run, const_cast<void*>(static_cast<const void*>(&body))), 0);
+    ASSERT_EQ(pthread_join(thread, nullptr), 0);
+    pthread_attr_destroy(&attr);
+}
 
-    GraphPtr ring = chain(kN, true);
-    ASSERT_EQ(graph_lite_scc(ring.get(), nullptr, ids.data(), labels.data(), kN, &count, &groups),
-              GRAPH_LITE_OK);
-    EXPECT_EQ(groups, 1u);
-    EXPECT_EQ(labels[kN - 1], 1u);
+// A deep chain and cycle through SCC, DFS, reach and paths: every deep walk
+// keeps its stack on the heap. Depth is what matters, not node count, so the
+// walks run on a 512 KiB stack: per-node recursion over 100 000 nodes needs
+// >= 1.6 MB even at a 16-byte frame and faults here. (It ran a million nodes
+// on the default 8 MiB stack before: 19 s of the suite proving the same.)
+TEST(GraphLiteKernels, DeepChainNeedsNoStack) {
+    on_small_stack(std::size_t{512} << 10, [] {
+        constexpr uint64_t kN = 100000;
+        GraphPtr line = chain(kN, false);
+        uint64_t count = 0, groups = 0;
+        Ids ids(kN), labels(kN);
+        ASSERT_EQ(
+            graph_lite_scc(line.get(), nullptr, ids.data(), labels.data(), kN, &count, &groups),
+            GRAPH_LITE_OK);
+        EXPECT_EQ(groups, kN);
+        graph_lite_traversal* t = nullptr;
+        ASSERT_EQ(graph_lite_traversal_open(line.get(), 1, GRAPH_LITE_WALK_DEPTH_FIRST,
+                                            GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0, UINT64_MAX,
+                                            UINT64_MAX, &t),
+                  GRAPH_LITE_OK);
+        EXPECT_EQ(walk(t).size(), kN);
+        const graph_lite_id start = 1;
+        uint64_t reach = 0;
+        ASSERT_EQ(graph_lite_k_hop_count(line.get(), nullptr, GRAPH_LITE_WALK_FORWARD, &start, 1,
+                                         UINT32_MAX, &reach),
+                  GRAPH_LITE_OK);
+        EXPECT_EQ(reach, kN - 1);
+        ASSERT_EQ(graph_lite_shortest_path(line.get(), 1, kN, GRAPH_LITE_WALK_FORWARD, 0, 0, 0, 0,
+                                           nullptr, 0, &count),
+                  GRAPH_LITE_ERR_BUFFER_TOO_SMALL);
+        EXPECT_EQ(count, kN);
+
+        GraphPtr ring = chain(kN, true);
+        ASSERT_EQ(
+            graph_lite_scc(ring.get(), nullptr, ids.data(), labels.data(), kN, &count, &groups),
+            GRAPH_LITE_OK);
+        EXPECT_EQ(groups, 1u);
+        EXPECT_EQ(labels[kN - 1], 1u);
+    });
 }
 
 // Two long chains joined by many bridge nodes: the searches meet at every

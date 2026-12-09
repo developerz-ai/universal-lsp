@@ -1,8 +1,9 @@
-// Perf smoke (label `integration`): a 100k-file synthetic tree, walked and
-// hashed warm on 4 workers. Slice 08's target is <= 1.5 s on 4 cores in a
-// release build; this test REPORTS the time (it runs under Debug and ASan too,
-// where the number means nothing) and asserts only correctness. The gated
-// benchmark lives with the other perf budgets (plan 101, slice 23).
+// Perf smoke (label `integration`): a synthetic tree, walked and hashed warm
+// on 4 workers. Slice 08's target is <= 1.5 s for 100k files on 4 cores in a
+// release build, so an optimised build walks 100k and REPORTS the time. Under
+// Debug and ASan the number means nothing, so they walk 10k — the same 1000
+// directories, the same pool — and assert the same correctness in a tenth the
+// time. The gated benchmark lives with the other perf budgets (plan 101, slice 23).
 #include "../core/temp_dir.hpp"
 #include "engine/workspace/file_table.hpp"
 #include "engine/workspace/walker.hpp"
@@ -21,12 +22,16 @@ namespace {
 namespace fs = std::filesystem;
 using namespace ulsp::workspace;
 
+#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__) && !defined(__SANITIZE_THREAD__)
+constexpr int files_per_dir = 100; // the measured size: 100k files
+#else
+constexpr int files_per_dir = 10; // nothing measured: correctness over 10k
+#endif
 constexpr int top_dirs = 100;
 constexpr int sub_dirs = 10;
-constexpr int files_per_dir = 100;
 constexpr std::size_t total = std::size_t{top_dirs} * sub_dirs * files_per_dir;
 
-TEST(EngineWalkerPerf, HundredThousandFilesWalkAndHash) {
+TEST(EngineWalkerPerf, SyntheticTreeWalksAndHashesEveryFile) {
     const ulsp::test::TempDir dir;
     const std::string body(512, 'x');
     for (int t = 0; t < top_dirs; ++t) {
@@ -62,8 +67,8 @@ TEST(EngineWalkerPerf, HundredThousandFilesWalkAndHash) {
         }
         best_ms = std::chrono::duration<double, std::milli>(elapsed).count();
     }
-    std::printf("[ perf ] %zu files walk+hash warm on 4 workers: %.0f ms (target <= 1500 ms, "
-                "release)\n",
+    std::printf("[ perf ] %zu files walk+hash warm on 4 workers: %.0f ms (target <= 1500 ms "
+                "for 100k, release)\n",
                 total, best_ms);
     RecordProperty("walk_hash_warm_ms", std::to_string(static_cast<long long>(best_ms)));
 }

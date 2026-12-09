@@ -86,11 +86,18 @@ describe('cmake/BuildSpeed.cmake', () => {
   it("the caller's compiler launcher wins — a cache variable, the environment, or none at all", async () => {
     const { root, ccache, other, configure } = await fixture();
     try {
-      expect((await configure([`-DCMAKE_CXX_COMPILER_LAUNCHER=${other}`])).launcher).toBe(other);
-      expect((await configure([], { CMAKE_CXX_COMPILER_LAUNCHER: other })).launcher).toBe(other);
-      // Set to nothing is a choice too: no launcher, not ccache.
-      expect((await configure(['-DCMAKE_CXX_COMPILER_LAUNCHER='])).launcher).toBe('');
-      expect((await configure()).launcher).toContain(ccache);
+      // Independent trees: configured side by side, each probes its compiler once.
+      const [cached, environment, none, probed] = await Promise.all([
+        configure([`-DCMAKE_CXX_COMPILER_LAUNCHER=${other}`]),
+        configure([], { CMAKE_CXX_COMPILER_LAUNCHER: other }),
+        // Set to nothing is a choice too: no launcher, not ccache.
+        configure(['-DCMAKE_CXX_COMPILER_LAUNCHER=']),
+        configure(),
+      ]);
+      expect(cached.launcher).toBe(other);
+      expect(environment.launcher).toBe(other);
+      expect(none.launcher).toBe('');
+      expect(probed.launcher).toContain(ccache);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -101,31 +108,26 @@ describe('cmake/BuildSpeed.cmake', () => {
     try {
       // Link options follow CMAKE_*_LINKER_FLAGS on the command line and the last
       // -fuse-ld wins: adding one here would overrule the caller.
-      for (const chosen of [
-        await configure(['-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd']),
-        await configure(['-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=bfd']),
-        await configure([], { LDFLAGS: '-fuse-ld=bfd' }),
+      // Independent trees: configured side by side, each probes its compiler once.
+      const [probed, ...chosen] = await Promise.all([
+        // Left alone it reports what it added, or `default` on a box with neither.
+        configure(),
+        configure(['-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=bfd']),
+        configure(['-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=bfd']),
+        configure([], { LDFLAGS: '-fuse-ld=bfd' }),
         // Per-configuration flags come later still on the link line.
-        await configure([
-          '-DCMAKE_BUILD_TYPE=Debug',
-          '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-fuse-ld=bfd',
-        ]),
+        configure(['-DCMAKE_BUILD_TYPE=Debug', '-DCMAKE_EXE_LINKER_FLAGS_DEBUG=-fuse-ld=bfd']),
         // A configuration of the caller's own naming is a configuration too.
-        await configure([
-          '-DCMAKE_BUILD_TYPE=Debug2',
-          '-DCMAKE_EXE_LINKER_FLAGS_DEBUG2=-fuse-ld=bfd',
-        ]),
-        await configure([
+        configure(['-DCMAKE_BUILD_TYPE=Debug2', '-DCMAKE_EXE_LINKER_FLAGS_DEBUG2=-fuse-ld=bfd']),
+        configure([
           '-DCMAKE_BUILD_TYPE=Debug-ASan',
           '-DCMAKE_EXE_LINKER_FLAGS_DEBUG-ASAN=-fuse-ld=bfd',
         ]),
-      ]) {
-        expect(chosen.linkOptions).toBe('');
-        expect(chosen.linker).toBe('caller');
+      ]);
+      for (const tree of chosen) {
+        expect(tree.linkOptions).toBe('');
+        expect(tree.linker).toBe('caller');
       }
-
-      // Left alone it reports what it added, or `default` on a box with neither.
-      const probed = await configure();
       expect(probed.linkOptions).toBe(
         probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
       );

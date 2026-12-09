@@ -41,9 +41,9 @@ public:
                 return;
             }
         }
-        const auto disposition = mode == Mode::client    ? OPEN_ALWAYS
-                                 : mode == Mode::capture ? CREATE_NEW
-                                                         : OPEN_EXISTING;
+        const DWORD disposition = mode == Mode::client    ? OPEN_ALWAYS
+                                  : mode == Mode::capture ? CREATE_NEW
+                                                          : OPEN_EXISTING;
         handle_ = CreateFileW(lock.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, disposition,
                               FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (mode == Mode::client && valid()) {

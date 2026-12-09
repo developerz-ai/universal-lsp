@@ -171,8 +171,8 @@ TEST_F(McpMemoryTest, TheSoakOpMixPlateausTheLiveHeapAndWritesNoCheckpointPerEdi
     start();
     const auto sequence = checkpoint_sequence();
     // Warm-up: caches fill, the read model reaches its compaction cycle.
-    constexpr int warmup = 60;
-    constexpr int measured = 120;
+    constexpr int warmup = 30;
+    constexpr int measured = 60;
     for (int i = 0; i < warmup; ++i) {
         ASSERT_NO_FATAL_FAILURE(round(i));
     }

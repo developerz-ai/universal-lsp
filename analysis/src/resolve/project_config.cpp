@@ -1,4 +1,4 @@
-#include "project_config.hpp"
+#include "analysis/resolve/project_config.hpp"
 
 #include "paths.hpp"
 

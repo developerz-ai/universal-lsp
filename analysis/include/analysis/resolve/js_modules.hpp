@@ -1,4 +1,4 @@
-// TypeScript and JavaScript relative module lookup over an indexed file set.
+// Project-aware TypeScript and JavaScript module lookup over an indexed file set.
 #ifndef ULSP_ANALYSIS_RESOLVE_JS_MODULES_HPP
 #define ULSP_ANALYSIS_RESOLVE_JS_MODULES_HPP
 
@@ -10,12 +10,16 @@
 
 namespace ulsp::analysis::resolve {
 
+class ProjectConfig;
 using ModuleFileLookup = std::function<std::optional<FileId>(std::string_view)>;
 
-/// Resolve a relative module using the same extension and index rules as the
-/// analysis resolver. Bare specifiers require project configuration.
-std::optional<FileId> js_relative_module(std::string_view importer, std::string_view spec,
-                                         const ModuleFileLookup& lookup);
+struct JsModule {
+    std::optional<FileId> file;
+    bool external = false;
+};
+
+JsModule js_module(std::string_view importer, std::string_view spec, const ModuleFileLookup& lookup,
+                   const ProjectConfig* config);
 
 } // namespace ulsp::analysis::resolve
 

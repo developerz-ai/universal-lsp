@@ -218,6 +218,7 @@ add_library(ulsp_index
     src/lsp/links.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
+    src/lsp/type_imports.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
     src/lsp/semantic_tokens.cpp

@@ -10,8 +10,8 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 
 #include "analysis/resolve/family.hpp"
+#include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
-#include "project_config.hpp"
 
 #include <span>
 #include <string>

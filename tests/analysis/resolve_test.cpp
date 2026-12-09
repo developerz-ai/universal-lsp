@@ -271,6 +271,25 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
         << test::reference_edges(g);
 }
 
+// Two lambdas of one method bind `repo` to different types: a lambda is no
+// def, so both bindings share the method's scope and neither may type the
+// other's calls. Unknown, not the first one's type.
+TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
+    CodeGraph g;
+    test::load(g, {{"A.cs", "class Repo { public void Find() {} }\n"
+                            "class Cache { public void Find() {} }\n"
+                            "class A {\n"
+                            "  void M() {\n"
+                            "    Run((Repo repo) => repo.Find());\n"
+                            "    Run((Cache repo) => repo.Find());\n"
+                            "  }\n"
+                            "}\n"}});
+    for (const auto* line : {"A.cs:A.M -calls[heuristic]-> A.cs:Repo.Find",
+                             "A.cs:A.M -calls[heuristic]-> A.cs:Cache.Find"}) {
+        EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
+    }
+}
+
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
     CodeGraph g;
     const auto r = g.set_config("tsconfig.json", "{ not json");

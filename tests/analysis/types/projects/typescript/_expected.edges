@@ -1,6 +1,5 @@
 src/app.ts -imports[resolved]-> src/repo.ts
 src/app.ts -imports[resolved]-> src/store.ts
-src/app.ts:main -calls[heuristic]-> src/store.ts:Store.get
 src/app.ts:main -calls[resolved]-> src/app.ts:main.viaParam
 src/app.ts:main -calls[resolved]-> src/app.ts:pick
 src/app.ts:main -calls[resolved]-> src/repo.ts:Repo.find

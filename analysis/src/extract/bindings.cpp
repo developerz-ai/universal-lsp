@@ -74,11 +74,18 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
             auto type = constructed_type_after(source, range.end, construction);
             if (type.empty()) {
                 // `self.repo = repo`: the type of a parameter bound just before,
-                // in a scope the assignment sees (a sibling method's `repo` is
-                // another variable).
+                // inside the function the assignment is in (a sibling method's
+                // `repo`, or a file-level one, is another variable).
+                auto fn = at;
+                while (fn != kNone && f.defs.kind[fn] != DefKind::function &&
+                       f.defs.kind[fn] != DefKind::method) {
+                    fn = f.defs.parent[fn];
+                }
                 const auto from = assigned_ident_after(source, range.end);
                 for (std::size_t b = f.bindings.size(); b-- > 0 && !from.empty();) {
-                    if (f.str(f.bindings.name[b]) == from && encloses(f, f.bindings.scope[b], at)) {
+                    const auto bs = f.bindings.scope[b];
+                    if (f.str(f.bindings.name[b]) == from && encloses(f, bs, at) &&
+                        (fn == kNone || (bs != kNone && encloses(f, fn, bs)))) {
                         type = f.str(f.bindings.type[b]);
                         break;
                     }

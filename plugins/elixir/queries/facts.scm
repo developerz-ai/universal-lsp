@@ -58,10 +58,12 @@
           (call target: (identifier) @name)
           (binary_operator left: (call target: (identifier) @name) operator: "when")
         ])) @definition.function))
-; Without `for:` (inside the implementing module), qualified by the protocol.
+; Without `for:` (inside the implementing module) the module is
+; Proto.<Enclosing>, which a capture cannot spell in that order: owned by the
+; protocol alone, Proto.f, never by Enclosing.Proto.
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
-  (arguments . (alias) @qualifier .)
+  (arguments . (alias) @qualifier.absolute .)
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")

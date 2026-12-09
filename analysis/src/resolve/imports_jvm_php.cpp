@@ -6,6 +6,7 @@
 #include "project_config.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <optional>
 #include <string>
 #include <utility>
@@ -87,6 +88,16 @@ void class_files(const Roots& roots, const FileSet& files, std::string_view rel,
     });
 }
 
+// The Java class file `rel` in a visible root.
+void java_class_files(const Roots& roots, const FileSet& files, std::string_view rel,
+                      std::vector<FileId>& out) {
+    over_roots(roots, out, [&](std::string_view root) {
+        if (const auto p = paths::join(root, std::string(rel) + ".java")) {
+            add_if(files, *p, out);
+        }
+    });
+}
+
 // Every class file of package directory `package` (`com/acme`) in a visible
 // root; `kotlin_only` for a Kotlin top-level declaration.
 void package_files(const Roots& roots, const FileSet& files, std::string_view package,
@@ -101,6 +112,25 @@ void package_files(const Roots& roots, const FileSet& files, std::string_view pa
             }
         }
     });
+}
+
+// Outside the visible roots, a class file found under exactly one root of the
+// whole workspace (`<anything>/com/acme/Circle.java`): a dependency project or
+// a layout visible_roots does not know. Two or more copies are a guess: none.
+void unique_class_file(const FileSet& files, std::string_view rel, std::vector<FileId>& out) {
+    std::vector<FileId> found;
+    for (const std::string_view ext : {".java", ".kt"}) {
+        const auto file = std::string(rel) + std::string(ext);
+        for (const auto id : files.by_basename(paths::basename(file))) {
+            const auto p = files.path(id);
+            if (p == file || p.ends_with("/" + file)) {
+                found.push_back(id);
+            }
+        }
+    }
+    if (found.size() == 1) {
+        out.push_back(found.front());
+    }
 }
 
 // `a/b/C` → {`a/b`, `C`}; a name without a package → {"", name}.
@@ -136,19 +166,35 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
         if (out.targets.empty()) {
             class_files(roots, files, path, out.targets);
         }
+    } else if (const auto [owner, member] = split_last(path); r.language == "kotlin") {
+        // `import a.b.Circle`: the class file a/b/Circle. `import a.b.assist`
+        // (lowerCamel, Kotlin's spelling of a top-level function or property):
+        // any Kotlin file of package a/b, whatever it is named (the lookup
+        // picks the one declaring it), or a Java class a/b/assist. Else
+        // `a.b.C.m`, a member of C.
+        out.original = member;
+        if (!member.empty() && std::islower(static_cast<unsigned char>(member.front())) != 0) {
+            package_files(roots, files, owner, true, out.targets);
+            java_class_files(roots, files, path, out.targets);
+        } else {
+            class_files(roots, files, path, out.targets);
+        }
+        if (out.targets.empty() && !owner.empty()) {
+            class_files(roots, files, owner, out.targets);
+        }
+        if (out.targets.empty()) {
+            unique_class_file(files, path, out.targets);
+        }
     } else {
         // `a.b.C`: class C; else `a.b.C.m` (a static or nested member): C.
         class_files(roots, files, path, out.targets);
-        const auto [owner, member] = split_last(path);
         if (out.targets.empty() && !owner.empty()) {
             class_files(roots, files, owner, out.targets);
             out.original = member;
         }
-        if (out.targets.empty() && !owner.empty() && r.importer.ends_with(".kt")) {
-            // `import com.acme.assist`: a Kotlin top-level declaration lives in
-            // any file of its package directory, not in one named after it.
-            package_files(roots, files, owner, true, out.targets);
-            out.original = member;
+        if (out.targets.empty()) {
+            unique_class_file(files, path, out.targets);
+            out.original.clear();
         }
     }
     out.external = out.targets.empty();

@@ -18,12 +18,14 @@ L49 defimpl String.Chars
 L50 def to_string
 L53 defimpl Inspect
 L54 def inspect
-L57 def label
-L59 def quoted
-L61 def empty
-L63 defp setup
-L65 defp describe
-L68 defmodule Shop.ReportTest
+L57 defimpl Enumerable
+L58 def count
+L61 def label
+L63 def quoted
+L65 def empty
+L67 defp setup
+L69 defp describe
+L72 defmodule Shop.ReportTest
 
 ## facts
 language elixir
@@ -39,15 +41,16 @@ def module Shop.Report @40:1-46:4 name@40:11-40:22 sig="defmodule Shop.Report do
   def function Shop.Report.node_name @41:3-41:34 name@41:7-41:16 sig="def node_name, do: :erlang.node"
   def function Shop.Report.run @43:3-43:35 name@43:7-43:10 sig="def run, do: describe(\"invoice\")"
   def function Shop.Report.describe @45:3-45:32 name@45:8-45:16 vis=private sig="defp describe(kind), do: kind"
-def module Helpers @48:1-66:4 name@48:11-48:18 sig="defmodule Helpers do"
+def module Helpers @48:1-70:4 name@48:11-48:18 sig="defmodule Helpers do"
   def function String.Chars.URI.to_string @50:5-50:37 name@50:9-50:18 sig="def to_string(uri), do: uri.host"
   def function Inspect.[Shop.User, Shop.Order].inspect @54:5-54:41 name@54:9-54:16 sig="def inspect(value, _opts), do: value"
-  def function Helpers.label @57:3-57:45 name@57:7-57:12 sig="def label(kind_end), do: describe kind_end"
-  def function Helpers.quoted @59:3-59:38 name@59:7-59:13 sig="def quoted, do: describe(\"a do: b\")"
-  def function Helpers.empty @61:3-61:25 name@61:7-61:12 sig="def empty, do: setup()"
-  def function Helpers.setup @63:3-63:22 name@63:8-63:13 vis=private sig="defp setup, do: :ok"
-  def function Helpers.describe @65:3-65:32 name@65:8-65:16 vis=private sig="defp describe(kind), do: kind"
-def module Shop.ReportTest @68:1-80:4 name@68:11-68:26 sig="defmodule Shop.ReportTest do"
+  def function Enumerable.count @58:5-58:38 name@58:9-58:14 sig="def count(_helpers), do: {:ok, 0}"
+  def function Helpers.label @61:3-61:45 name@61:7-61:12 sig="def label(kind_end), do: describe kind_end"
+  def function Helpers.quoted @63:3-63:38 name@63:7-63:13 sig="def quoted, do: describe(\"a do: b\")"
+  def function Helpers.empty @65:3-65:25 name@65:7-65:12 sig="def empty, do: setup()"
+  def function Helpers.setup @67:3-67:22 name@67:8-67:13 vis=private sig="defp setup, do: :ok"
+  def function Helpers.describe @69:3-69:32 name@69:8-69:16 vis=private sig="defp describe(kind), do: kind"
+def module Shop.ReportTest @72:1-84:4 name@72:11-72:26 sig="defmodule Shop.ReportTest do"
 ref call scope @4:3-4:8 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
 ref call post @6:5-6:9 in=ShopWeb.Router
@@ -64,17 +67,18 @@ ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang
 ref call describe @43:16-43:24 in=Shop.Report.run
 ref inherit String.Chars @49:11-49:23 in=Helpers
 ref inherit Inspect @53:11-53:18 in=Helpers
-ref call describe @57:28-57:36 in=Helpers.label
-ref call describe @59:19-59:27 in=Helpers.quoted
-ref call setup @61:18-61:23 in=Helpers.empty
+ref inherit Enumerable @57:11-57:21 in=Helpers
+ref call describe @61:28-61:36 in=Helpers.label
+ref call describe @63:19-63:27 in=Helpers.quoted
+ref call setup @65:18-65:23 in=Helpers.empty
 import "Phoenix.Router" @2:3-2:21
 import "Ecto.Schema" @12:3-12:18
 import "Phoenix.Controller" @20:3-20:25
-import "ExUnit.Case" @69:3-69:18
-test test "runs" @71:3-71:23
-test test "with context" @73:3-73:36
-test test "with a map" @75:3-75:45
-test test "on the next line" @77:3-79:10
+import "ExUnit.Case" @73:3-73:18
+test test "runs" @75:3-75:23
+test test "with context" @77:3-77:36
+test test "with a map" @79:3-79:45
+test test "on the next line" @81:3-83:10
 literal route "/users/:id" @5:9-5:21
 literal route "/users" @6:10-6:18
 literal route "/orders" @7:15-7:24

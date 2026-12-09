@@ -50,6 +50,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
     const auto& b = self_.facts().bindings;
     std::optional<std::uint32_t> best;
     int best_depth = -1;
+    bool ambiguous = false;
     for (const auto row : rows) {
         const auto scope = b.scope[row];
         if (!visible_from(scope, enclosing)) {
@@ -62,9 +63,15 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
         if (depth > best_depth) {
             best = row;
             best_depth = depth;
+            ambiguous = false;
+        } else if (depth == best_depth &&
+                   self_.facts().str(b.type[row]) != self_.facts().str(b.type[*best])) {
+            // Two blocks or lambdas of one function bind the name to different
+            // types: which one the reference sees is not known here.
+            ambiguous = true;
         }
     }
-    return best;
+    return ambiguous ? std::nullopt : best;
 }
 
 std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {

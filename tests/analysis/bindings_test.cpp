@@ -123,6 +123,15 @@ TEST(Bindings, AFieldIsNotTypedFromASiblingMethodsParameter) {
     EXPECT_TRUE(has(b, "repo: Repo")) << ::testing::PrintToString(b);
 }
 
+// A PHP function does not see file-level variables: `$repo` in the
+// constructor is its parameter, not the global `new Wrong()`.
+TEST(Bindings, AFieldIsNotTypedFromAFileLevelVariable) {
+    const auto b = binds("php", "<?php\n$repo = new Wrong();\nclass A {\n"
+                                "  function __construct($repo) { $this->repo = $repo; }\n"
+                                "}\n");
+    EXPECT_FALSE(has(b, "repo: Wrong")) << ::testing::PrintToString(b);
+}
+
 TEST(Bindings, JavaCallsOnClassesAreNotTypes) {
     const auto b = binds("java", "class A {\n  void f() {\n"
                                  "    String region = System.getenv(\"R\");\n"

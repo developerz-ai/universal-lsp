@@ -237,6 +237,42 @@ TEST(Resolve, JvmPackageWildcardIsTheDirectoryNotASameNamedFile) {
         << test::reference_edges(g);
 }
 
+// Outside the importer's source roots (a Gradle dependency, a `tests/` tree),
+// a class with one copy in the workspace is found; two copies are none.
+TEST(Resolve, JvmClassOutsideTheVisibleRootsNeedsOneCopy) {
+    CodeGraph g;
+    test::load(
+        g, {{"lib/src/main/java/com/acme/Circle.java", "package com.acme;\n\nclass Circle {}\n"},
+            {"app/src/main/java/app/Main.java",
+             "package app;\n\nimport com.acme.Circle;\nimport com.acme.Twin;\n"},
+            {"a/com/acme/Twin.java", "package com.acme;\n\nclass Twin {}\n"},
+            {"b/com/acme/Twin.java", "package com.acme;\n\nclass Twin {}\n"}});
+    const std::string from = "app/src/main/java/app/Main.java -imports[resolved]-> ";
+    EXPECT_TRUE(has_edge(g, from + "lib/src/main/java/com/acme/Circle.java"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "a/com/acme/Twin.java")) << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "b/com/acme/Twin.java")) << test::reference_edges(g);
+}
+
+// A Kotlin file is not named after its declarations: `assist.kt` declaring
+// `other` does not hide `Helper.kt` declaring `assist`. A script (`.kts`) is
+// Kotlin too.
+TEST(Resolve, KotlinNamedImportsFindTheDeclaringFile) {
+    CodeGraph g;
+    test::load(
+        g, {{"src/com/acme/assist.kt", "package com.acme\n\nfun other() {}\n"},
+            {"src/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
+            {"src/app/Main.kt",
+             "package app\n\nimport com.acme.assist\n\nfun main() {\n    assist()\n}\n"},
+            {"src/app/Build.kts", "import com.acme.assist\n\nfun build() {\n    assist()\n}\n"}});
+    EXPECT_TRUE(
+        has_edge(g, "src/app/Main.kt:main -calls[resolved]-> src/com/acme/Helper.kt:assist"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(
+        has_edge(g, "src/app/Build.kts:build -calls[resolved]-> src/com/acme/Helper.kt:assist"))
+        << test::reference_edges(g);
+}
+
 // PSR-4 autoloads classes: `use function` / `use const` are not class imports.
 TEST(Resolve, PhpUseFunctionIsNotAClassImport) {
     CodeGraph g;

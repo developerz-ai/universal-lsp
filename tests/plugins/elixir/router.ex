@@ -54,6 +54,10 @@ defmodule Helpers do
     def inspect(value, _opts), do: value
   end
 
+  defimpl Enumerable do
+    def count(_helpers), do: {:ok, 0}
+  end
+
   def label(kind_end), do: describe kind_end
 
   def quoted, do: describe("a do: b")

@@ -54,11 +54,11 @@ admission rule. A set none of whose tags is stored admits nothing past the start
 
 ### Visited sets
 
-A walk's visited set allocates as the walk reaches nodes, never by graph size: it
-starts as a small hash set, and once the walk has touched 1/64 of the node slots
-it moves to 4096-slot pages allocated on first touch. A walk that returns nothing,
-starts at a dead end, or asks for a path into a node nothing enters answers before
-allocating any. Neither shape changes what a walk yields.
+Visited storage grows as a walk reaches nodes. It starts as a small hash set and
+moves to 4096-slot pages after touching 1/64 of the node slots, allocating each
+page on first touch. A breadth-first walk can switch to a contiguous bitmap once
+it reaches at least 4096 nodes and one quarter of all slots. The storage choice
+preserves the same visit order and result limits.
 
 ## Bounded by default in caller code
 

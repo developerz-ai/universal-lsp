@@ -53,13 +53,14 @@ void for_each_step(const Store& store, uint32_t node, bool reverse, Fn&& fn) {
 
 struct Work {
     uint32_t node;
-    uint64_t depth;
+    uint32_t depth; // a discovery path never visits more than the u32 node slots
 };
 
-graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
-                             graph_lite_walk_order order, graph_lite_walk_direction direction,
-                             const CompiledFilter& filter, uint64_t max_depth, uint64_t max_results,
-                             graph_lite_traversal& traversal) {
+template <bool Filtered>
+graph_lite_status walk(const graph_lite_graph& graph, graph_lite_id start,
+                       graph_lite_walk_order order, graph_lite_walk_direction direction,
+                       const CompiledFilter& filter, uint64_t max_depth, uint64_t max_results,
+                       graph_lite_traversal& traversal) {
     const Store& store = graph.store;
     const uint32_t origin = store.node_dense(start);
     if (origin == kNoIndex)
@@ -81,10 +82,26 @@ graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
             ? UINT64_MAX
             : (max_results + 1) * (1 + store.edge_count() / (store.node_count() + 1));
     Visited discovered(store.node_slots(), expected);
+    std::vector<uint64_t> dense;
+    // A wide BFS already retains every admission in its queue. Once one in
+    // four slots was reached, one bit per slot costs at most half a byte per
+    // admission; small walks keep their adaptive storage.
+    const auto promote_at =
+        std::max(uint64_t{4096}, (static_cast<uint64_t>(store.node_slots()) + 3) / 4);
+    const auto seen = [&](uint32_t node) {
+        return dense.empty() ? discovered.contains(node)
+                             : ((dense[node / 64] >> (node % 64)) & 1) != 0;
+    };
+    const auto mark = [&](uint32_t node) {
+        if (dense.empty())
+            discovered.insert(node);
+        else
+            dense[node / 64] |= uint64_t{1} << (node % 64);
+    };
     Visited depth_blocked(store.node_slots(), expected);
     std::vector<uint32_t> blocked;
     std::vector<Work> work;
-    discovered.insert(origin);
+    mark(origin);
     work.push_back({origin, 0});
     uint64_t admitted = 1;
 
@@ -100,9 +117,16 @@ graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
         traversal.ids.push_back(store.node_id_at(current.node));
 
         for_each_step(store, current.node, reverse, [&](uint32_t candidate, uint32_t edge) {
-            if (!filter.admits_edge(store, edge) || discovered.contains(candidate) ||
-                !filter.admits_node(store, candidate))
+            if constexpr (Filtered) {
+                if (!filter.admits_edge(store, edge))
+                    return;
+            }
+            if (seen(candidate))
                 return;
+            if constexpr (Filtered) {
+                if (!filter.admits_node(store, candidate))
+                    return;
+            }
             if (current.depth >= max_depth) {
                 if (!depth_blocked.contains(candidate)) {
                     depth_blocked.insert(candidate);
@@ -114,15 +138,31 @@ graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
                 traversal.partial = true;
                 return;
             }
-            discovered.insert(candidate);
+            mark(candidate);
             ++admitted;
             work.push_back({candidate, current.depth + 1});
+            if (order == GRAPH_LITE_WALK_BREADTH_FIRST && work.size() == promote_at) {
+                dense.resize((static_cast<size_t>(store.node_slots()) + 63) / 64, 0);
+                for (const auto item : work)
+                    mark(item.node);
+                discovered = Visited(store.node_slots(), expected);
+            }
         });
     }
     for (const uint32_t candidate : blocked)
-        if (!discovered.contains(candidate))
+        if (!seen(candidate))
             traversal.partial = true;
     return GRAPH_LITE_OK;
+}
+
+graph_lite_status build_walk(const graph_lite_graph& graph, graph_lite_id start,
+                             graph_lite_walk_order order, graph_lite_walk_direction direction,
+                             const CompiledFilter& filter, uint64_t max_depth, uint64_t max_results,
+                             graph_lite_traversal& traversal) {
+    if (filter.admits_everything())
+        return walk<false>(graph, start, order, direction, filter, max_depth, max_results,
+                           traversal);
+    return walk<true>(graph, start, order, direction, filter, max_depth, max_results, traversal);
 }
 
 } // namespace

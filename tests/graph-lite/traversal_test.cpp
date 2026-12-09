@@ -99,6 +99,28 @@ TEST(Traversal, BreadthFirstAndDepthFirstYieldDistinctNodes) {
               (std::vector<Id>{a, c, d, b}));
 }
 
+TEST(Traversal, WideBreadthFirstKeepsAdmissionOrderAndLimits) {
+    auto graph = make_graph();
+    const Id start = add_node(graph.get());
+    std::vector<Id> wanted{start};
+    for (int i = 0; i < 5000; ++i) {
+        const auto child = add_node(graph.get());
+        wanted.push_back(child);
+        add_edge(graph.get(), start, child);
+        add_edge(graph.get(), child, start);
+    }
+    bool partial = true;
+    EXPECT_EQ(walk(graph.get(), start, GRAPH_LITE_WALK_BREADTH_FIRST, GRAPH_LITE_WALK_FORWARD,
+                   UINT64_MAX, UINT64_MAX, 0, 0, 0, 0, &partial),
+              wanted);
+    EXPECT_FALSE(partial);
+    wanted.resize(4300);
+    EXPECT_EQ(walk(graph.get(), start, GRAPH_LITE_WALK_BREADTH_FIRST, GRAPH_LITE_WALK_REVERSE,
+                   UINT64_MAX, wanted.size(), 0, 0, 0, 0, &partial),
+              wanted);
+    EXPECT_TRUE(partial);
+}
+
 TEST(Traversal, ReverseDirectionUsesIncomingEdges) {
     auto graph = make_graph();
     const Id a = add_node(graph.get());

@@ -381,4 +381,39 @@ TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
     EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:b::f"));
 }
 
+// A using-directive names a namespace, but does not prove a type lookup by
+// itself. Keep the alternatives when translation-unit lookup is incomplete.
+TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
+    CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib::detail { class Store {}; }\n"},
+                   {"wrapper.hpp", "#include \"store.hpp\"\n"},
+                   {"unrelated.hpp", "namespace app { class Store {}; }\n"},
+                   {"competing_wrapper.hpp", "#include \"unrelated.hpp\"\n"},
+                   {"actual.cpp", "#include \"wrapper.hpp\"\n"
+                                  "namespace { using namespace lib::detail;\n"
+                                  "void actual(const Store&) {} }\n"},
+                   {"unseen.cpp", "using namespace lib::detail;\n"
+                                  "void unseen(const Store&) {}\n"},
+                   {"late.cpp", "#include \"wrapper.hpp\"\n"
+                                "namespace { void late(const Store&) {}\n"
+                                "using namespace lib::detail; }\n"},
+                   {"sibling.cpp", "#include \"wrapper.hpp\"\n"
+                                   "namespace sibling { using namespace lib::detail; }\n"
+                                   "void outside(const Store&) {}\n"},
+                   {"competing.cpp", "#include \"wrapper.hpp\"\n"
+                                     "#include \"competing_wrapper.hpp\"\n"
+                                     "using namespace lib::detail; using namespace app;\n"
+                                     "void competing(const Store&) {}\n"}});
+    for (const std::string_view from : {"actual.cpp:actual", "unseen.cpp:unseen", "late.cpp:late",
+                                        "sibling.cpp:outside", "competing.cpp:competing"}) {
+        SCOPED_TRACE(from);
+        EXPECT_TRUE(has_edge(
+            g, std::string(from) +
+                   " -references_candidate[heuristic of 2]-> store.hpp:lib::detail::Store"));
+        EXPECT_TRUE(
+            has_edge(g, std::string(from) +
+                            " -references_candidate[heuristic of 2]-> unrelated.hpp:app::Store"));
+    }
+}
+
 } // namespace

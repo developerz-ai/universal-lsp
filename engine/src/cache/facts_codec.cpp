@@ -97,6 +97,11 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
 
+    const auto& directives = f.namespace_directives;
+    columns::put_column(out, directives.name);
+    columns::put_column(out, directives.statement);
+    columns::put_column(out, directives.scope);
+
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
     columns::put_column(out, f.literals.range);
@@ -162,6 +167,11 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     read_column(in, i.bound_count, imports, "imports.bound_count");
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
     read_column(in, i.reexport, imports, "imports.reexport");
+
+    auto& directives = f.namespace_directives;
+    directives.name = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, directives.statement, directives.name.size(), "namespace_directives.statement");
+    read_column(in, directives.scope, directives.name.size(), "namespace_directives.scope");
 
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();

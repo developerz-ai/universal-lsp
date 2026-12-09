@@ -324,6 +324,47 @@ TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
     EXPECT_EQ(status.result().require("documents").elements().size(), 1U);
 }
 
+// Issue #137: the same-name fallback bound a Python name to YAML keys, TOML
+// keys and Markdown headings (YAML stands for every config language here).
+// Only a language that can define what the source references may answer:
+// Python here, never config or prose.
+class LspPolyglotNames : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/views.py", "def render():\n"
+                                      "    return title() + subtitle()\n");
+        spit(repo() / "pkg/titles.py", "def title():\n"
+                                       "    return 't'\n");
+        spit(repo() / "config.yml", "title: a\nsubtitle: b\n");
+        spit(repo() / "docs/guide.md", "# title\n\n# subtitle\n");
+        LspNavigation::SetUp();
+        views_ = uri("pkg/views.py");
+        open(views_, slurp(repo() / "pkg/views.py"), "python");
+    }
+
+    std::string views_;
+};
+
+TEST_F(LspPolyglotNames, DefinitionBindsOnlyToTheSourceLanguage) {
+    // `title`: a Python definition exists — it alone answers.
+    EXPECT_EQ(locations(request("textDocument/definition", at(views_, 1, 12))),
+              (std::vector<Loc>{{"pkg/titles.py", 0, 4}}));
+    // `subtitle`: only config keys and a heading carry the name — no answer.
+    const Reply none = request("textDocument/definition", at(views_, 1, 24));
+    EXPECT_TRUE(none.result().is_null() || none.result().elements().empty()) << dump(none);
+}
+
+TEST_F(LspPolyglotNames, ReferencesAndHoverShareTheLanguageBoundary) {
+    const Reply refs = request("textDocument/references",
+                               R"({"textDocument":{"uri":")" + views_ + R"("},"position":)" +
+                                   position(1, 24) + R"(,"context":{"includeDeclaration":true}})");
+    for (const Loc& l : locations(refs)) {
+        EXPECT_TRUE(std::get<0>(l).ends_with(".py")) << std::get<0>(l);
+    }
+    const Reply hover = request("textDocument/hover", at(views_, 1, 24));
+    EXPECT_TRUE(hover.result().is_null()) << dump(hover);
+}
+
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {
     const auto notes = uri("notes.txt");
     open(notes, "parseConfig here", "plaintext");

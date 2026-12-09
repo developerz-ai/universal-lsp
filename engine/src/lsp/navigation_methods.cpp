@@ -99,9 +99,8 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     }
     const Context ctx = context_of(service, *view);
     if (symbols.empty() && ctx.snap) {
-        for (const Row row : ctx.snap->exact(type)) {
-            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == type &&
-                type_kind(ctx.snap->symbols().kind[row])) {
+        for (const Row row : same_name_rows(*ctx.snap, type, facts.language)) {
+            if (type_kind(ctx.snap->symbols().kind[row])) {
                 symbols.push_back(
                     symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
             }

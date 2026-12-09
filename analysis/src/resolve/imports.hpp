@@ -9,6 +9,7 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_IMPORTS_HPP
 
+#include "analysis/resolve/family.hpp"
 #include "file_set.hpp"
 #include "project_config.hpp"
 
@@ -40,10 +41,6 @@ std::vector<std::string> import_stems(std::string_view spec);
 
 /// The names `path` can satisfy in import_stems(): its stem, its directory.
 std::vector<std::string_view> file_stems(std::string_view path);
-
-/// Languages that see each other's definitions: ts/tsx/js, c/cpp. Others are
-/// their own family.
-std::string_view family(std::string_view language) noexcept;
 
 /// Zeitwerk: `Shapes::CircleArea` -> "shapes/circle_area".
 std::string zeitwerk_path(std::string_view constant);

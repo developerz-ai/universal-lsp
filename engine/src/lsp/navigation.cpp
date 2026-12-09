@@ -1,5 +1,6 @@
 #include "lsp/navigation.hpp"
 
+#include "analysis/resolve/family.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/index/reference_sites.hpp"
 
@@ -179,6 +180,22 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
     return kNoRow;
 }
 
+std::vector<Row> same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
+                                std::string_view language) {
+    const std::string_view want = analysis::resolve::family(language);
+    std::vector<Row> out;
+    for (const Row row : snap.exact(name)) {
+        if (!snap.symbols().live(row) || snap.symbols().name(row) != name) {
+            continue;
+        }
+        const FileFacts* facts = snapshot_facts(snap, snap.row_file(row));
+        if (facts != nullptr && analysis::resolve::family(facts->language) == want) {
+            out.push_back(row);
+        }
+    }
+    return out;
+}
+
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
                       Row row, bool certain, const std::stop_token& stop) {
     Symbol symbol{
@@ -236,13 +253,11 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         }
     }
     if (out.empty() && ctx.snap) {
-        for (const Row row : ctx.snap->exact(cursor.name)) {
+        for (const Row row : same_name_rows(*ctx.snap, cursor.name, facts.language)) {
             if (out.size() >= 50) {
                 break;
             }
-            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == cursor.name) {
-                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-            }
+            out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
         }
     }
     std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {

@@ -9,7 +9,8 @@
 //
 // Resolution degrades, never guesses silently (spec §6.1): the index's
 // proven edges first, then a same-name definition visible in the document,
-// then same-name definitions anywhere — marked uncertain.
+// then same-name definitions anywhere in the source's language family —
+// marked uncertain.
 #ifndef ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 #define ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 
@@ -87,6 +88,12 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
 /// The definitions the cursor means, best first.
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);
+
+/// The live indexed rows named `name` that a `language` source can mean: those
+/// of its family (analysis::resolve::family) only, never a config key or a
+/// Markdown heading for code. Every same-name guess goes through here.
+std::vector<Row> same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
+                                std::string_view language);
 
 /// A symbol for an indexed row, placed in its open document when open.
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,

@@ -116,6 +116,10 @@ files and rewrites only their edges.
   `ulsp::cache::f`); a type name → static member. C++17 `namespace a::b {` is a
   scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
+  Which spellings a language has (`->`, `Foo(...)` as a construction,
+  `Foo x` vs `x Foo`, an implicit `this`, a directory as a package) is its
+  plugin's `receivers` table (docs/plugins/authoring.md), never a language
+  check in C++.
 - **Incremental**: a resolution records every name it consulted. An upsert
   diffs (name, qualified name, kind) entries; only files that consulted a
   changed name re-resolve — which also retries parked references. A file that

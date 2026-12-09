@@ -55,6 +55,36 @@ TEST(PluginsOfficial, EveryQueryCompilesAgainstItsGrammar) {
     }
 }
 
+// The `scopes` table names node types and fields as strings; one the grammar
+// does not have would be a rule that never matches, silently.
+TEST(PluginsOfficial, EveryScopeRuleNamesWhatItsGrammarHas) {
+    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
+        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
+        const TSLanguage* language = analysis::find_grammar(grammar.id)->language;
+        const auto has_node = [&](const std::string& type) {
+            return ts_language_symbol_for_name(language, type.data(),
+                                               static_cast<std::uint32_t>(type.size()), true) != 0;
+        };
+        const auto& scopes = p.rules.scopes;
+        for (const auto& type : scopes.scope_nodes) {
+            EXPECT_TRUE(has_node(type)) << p.origin << ": scopes.scopes names " << type;
+        }
+        for (const auto& type : scopes.reference_nodes) {
+            EXPECT_TRUE(has_node(type)) << p.origin << ": scopes.references names " << type;
+        }
+        for (const auto& def : scopes.definitions) {
+            EXPECT_TRUE(has_node(def.node))
+                << p.origin << ": scopes.definitions names " << def.node;
+            EXPECT_NE(
+                ts_language_field_id_for_name(language, def.name_field.data(),
+                                              static_cast<std::uint32_t>(def.name_field.size())),
+                0)
+                << p.origin << ": scopes.definitions[" << def.node << "] reads field '"
+                << def.name_field << "', which the grammar does not have";
+        }
+    }
+}
+
 bool has_capture(const std::string& query, std::string_view capture) {
     return query.find("@" + std::string(capture) + ")") != std::string::npos ||
            query.find("@" + std::string(capture) + " ") != std::string::npos ||

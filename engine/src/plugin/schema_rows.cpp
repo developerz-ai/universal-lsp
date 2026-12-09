@@ -87,6 +87,15 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"imports.resolvers[].suffixes[]", string, false, "A suffix.", {}},
     {"imports.resolvers[].fn", function, false, "`callback`: `fn(spec, importing_file)` returns a workspace-relative path, a list of paths, or nil.", {}},
 
+    {"receivers", record, false, "Tier 2 (P1.5): the spellings that type `x` in `x.m()` without Tier 3. Absent: `.` access, `new Foo(`, `x: Foo`.", {}},
+    {"receivers.member_access", list, false, "Member-access spellings beyond `.`, `?.` and `::`.", {}},
+    {"receivers.member_access[]", string, false, "`arrow`: `obj->m` (C, C++, PHP). `colon`: `obj:m` (Lua).", member_access_names},
+    {"receivers.constructions", list, false, "Constructor-shaped initializers beyond `new Foo(` that bind `x = ...` to a capitalized type.", {}},
+    {"receivers.constructions[]", string, false, "`type_call`: `Foo(...)`. `literal`: `Foo{...}`. `any_case_literal`: a `literal` of any type name (needs `literal`). `new_method`: `Foo.new`, `Foo::new(`, `Foo:new(`.", construction_names},
+    {"receivers.declarations", string, false, "A typed declaration beyond `x: Foo`: `type_name` is `Foo x` (Java, C#, C), `name_type` is `x Foo` (Go).", declaration_order_names},
+    {"receivers.implicit_self", boolean, false, "A bare `m()` inside a class may call that class's own `m` (Java, C#, Ruby); default false.", {}},
+    {"receivers.directory_package", boolean, false, "Files in one directory share a namespace without importing each other (Go, JVM packages); default false.", {}},
+
     {"test_markers", record, false, "What makes a file or function a test.", {}},
     {"test_markers.files", list, false, "Globs over workspace-relative paths, e.g. `spec/**/*_spec.lua`.", {}},
     {"test_markers.files[]", string, false, "A glob.", {}},

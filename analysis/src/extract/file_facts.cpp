@@ -94,7 +94,8 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (status.cancelled || context.stop.stop_requested()) {
         return core::fail(cancelled());
     }
-    FileFacts facts = std::move(collector).finalize(std::string(language.id()));
+    FileFacts facts =
+        std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
     // Tier 3, for a language with type rules: receiver and definition types.

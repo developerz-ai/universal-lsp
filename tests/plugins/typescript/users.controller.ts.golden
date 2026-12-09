@@ -30,7 +30,7 @@ ref decorate Controller @16:2-16:12
 ref decorate Get @20:4-20:7 in=UsersController
 ref type UserId @21:18-21:24 in=UsersController.show
 ref call find @22:22-22:26 in=UsersController.show recv=repo
-ref call get @27:24-27:27 recv=env
+ref call get @27:24-27:27 recv=Deno.env
 ref call from @28:23-28:27 recv=supabase
 ref call select @28:40-28:46 recv=?
 ref call only @30:6-30:10 recv=test

@@ -78,6 +78,65 @@ bool type_like(std::string_view name) {
            std::ranges::any_of(name, [](char c) { return c >= 'a' && c <= 'z'; });
 }
 
+// Start of the member access (`.`, `?.`, `->`) that ends just before `at`, or
+// `at` itself when there is none.
+std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax syntax) {
+    const auto i = skip_back(s, at, space);
+    if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') ||
+                   (syntax.arrow && s[i - 2] == '-' && s[i - 1] == '>'))) {
+        return i - 2;
+    }
+    if (i >= 1 && s[i - 1] == '.' && (i < 2 || s[i - 2] != '.')) {
+        return i - 1;
+    }
+    return at;
+}
+
+bool self_word(std::string_view w) {
+    return w == "this" || w == "self" || w == "$this" || w == "@";
+}
+
+bool capitalized(std::string_view w) {
+    return !w.empty() && w.front() >= 'A' && w.front() <= 'Z';
+}
+
+// `name` starting at `begin` is the receiver; when it is itself a member
+// (`a.b.m`), the whole chain is: `b` alone may be a different variable's
+// spelling. Kept as the last name: a member of self (`this.repo.m`, the
+// field's binding). A chain of capitalized names (`Geo.Circle.m`) is a module
+// or nested type path, looked up whole. Any other chain of names is returned
+// whole (`data.aws_ami.m`), so the resolver can tell it from a local; a chain
+// through an expression (`f().b.m`) is `?`.
+Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name, bool path,
+                 MemberSyntax syntax) {
+    auto access = access_before(s, begin, syntax);
+    if (access == begin) {
+        return {.text = name, .path = path};
+    }
+    auto owner = ident_ending_at(s, skip_back(s, access, space));
+    if (self_word(owner)) {
+        return {.text = name, .path = path};
+    }
+    const auto end = static_cast<std::uint32_t>(begin + name.size());
+    bool all_capitalized = capitalized(name);
+    for (;;) {
+        if (owner.empty()) {
+            return {.text = "?", .path = path};
+        }
+        all_capitalized = all_capitalized && capitalized(owner) && s[access] == '.';
+        const auto first = static_cast<std::uint32_t>(owner.data() - s.data());
+        access = access_before(s, first, syntax);
+        if (access == first) {
+            const auto text = s.substr(first, end - first);
+            if (std::ranges::any_of(text, [](char c) { return space(c); })) {
+                return {.text = "?", .path = path};
+            }
+            return {.text = text, .path = path || all_capitalized};
+        }
+        owner = ident_ending_at(s, skip_back(s, access, space));
+    }
+}
+
 } // namespace
 
 Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
@@ -123,7 +182,11 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
         return {.text = "?", .path = path};
     }
     const auto name = ident_ending_at(source, i);
-    return {.text = name.empty() ? std::string_view{"?"} : name, .path = path};
+    if (name.empty()) {
+        return {.text = "?", .path = path};
+    }
+    return chained(source, static_cast<std::uint32_t>(name.data() - source.data()), name, path,
+                   syntax);
 }
 
 std::string_view constructed_type_after(std::string_view source, std::uint32_t end,
@@ -317,29 +380,6 @@ std::string_view go_declared_name_before(std::string_view source, std::uint32_t 
         return name;
     }
     return ident_ending_at(source, j) == "var" ? name : std::string_view{};
-}
-
-// The constructor-shaped initializers each language has beyond `new Foo(`.
-// Unlisted shapes bind nothing: Go's `Foo(x)` is a conversion or an exported
-// function, Rust's `Foo(x)` may be an enum variant (`Some(x)`), a C++
-// `Foo(x)` may be a function in a CamelCase codebase.
-ConstructionSyntax construction_syntax(std::string_view language) {
-    if (language == "python") {
-        return {.type_call = true};
-    }
-    if (language == "go") {
-        return {.literal = true, .any_case_literal = true};
-    }
-    if (language == "rust") {
-        return {.literal = true, .new_method = true};
-    }
-    if (language == "cpp") {
-        return {.literal = true};
-    }
-    if (language == "ruby" || language == "lua") {
-        return {.new_method = true};
-    }
-    return {};
 }
 
 } // namespace ulsp::analysis::extract::detail

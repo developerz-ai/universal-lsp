@@ -53,7 +53,8 @@ public:
     void add(const parse::Match& match, std::span<const Role> roles, const ExtractionRules& rules,
              bool from_rules);
 
-    FileFacts finalize(std::string language) &&;
+    /// `receivers`: the host language's, for receivers and bindings.
+    FileFacts finalize(std::string language, const ReceiverRules& receivers) &&;
 
 private:
     struct RawDef {

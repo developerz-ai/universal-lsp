@@ -66,6 +66,35 @@ enum class NameVisibility : std::uint8_t {
     underscore_is_private,
 };
 
+/// How a typed declaration is spelled beyond `x: Foo`.
+enum class DeclarationOrder : std::uint8_t {
+    none,
+    /// `Foo x` (Java, C#, C, C++).
+    type_name,
+    /// `x Foo` (Go).
+    name_type,
+};
+
+/// P1.5 receiver rules: the spellings lexical hints read to type `x` in
+/// `x.m()` without Tier 3 (extract/lexical_hints, resolve/receivers).
+struct ReceiverRules {
+    /// `obj->m` (C, C++, PHP).
+    bool arrow = false;
+    /// `obj:m` (Lua).
+    bool colon = false;
+    /// Constructions beyond `new Foo(`: `Foo(...)`, `Foo{...}` (any type
+    /// name with any_case_literal), `Foo.new` / `Foo::new(`.
+    bool type_call = false;
+    bool literal = false;
+    bool any_case_literal = false;
+    bool new_method = false;
+    DeclarationOrder declarations = DeclarationOrder::none;
+    /// A bare `m()` inside a class may call the class's own `m`.
+    bool implicit_self = false;
+    /// A directory's files share one namespace (Go, JVM packages).
+    bool directory_package = false;
+};
+
 struct ExtractionRules {
     /// Definitions and references; empty: the grammar's own tags.scm.
     std::string tags_query;
@@ -83,6 +112,7 @@ struct ExtractionRules {
     /// (`export_statement`, `decorated_definition`).
     std::vector<std::string> wrappers;
     NameVisibility name_visibility = NameVisibility::none;
+    ReceiverRules receivers;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
 };
 

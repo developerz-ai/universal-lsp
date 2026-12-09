@@ -233,6 +233,44 @@ TEST(Resolve, QualifiedCallsNeverFanOutToOtherTypes) {
     EXPECT_GE(g.resolver().stats().parked, 3U) << "String::new, Admin::new, env::var";
 }
 
+// `Geo.Circle.area()` hangs off Geo.Circle, not off whatever `Circle` the
+// enclosing module can see: the tail of a chain is never the receiver alone.
+TEST(Resolve, AModulePathReceiverIsLookedUpWhole) {
+    CodeGraph g;
+    test::load(g,
+               {{"lib/shapes/circle.ex", "defmodule Shapes.Circle do\n  def area(c), do: c\nend\n"},
+                {"lib/shapes.ex", "defmodule Shapes do\n"
+                                  "  def here(s), do: Shapes.Circle.area(s)\n"
+                                  "  def elsewhere(s), do: Geo.Circle.area(s)\n"
+                                  "end\n"}});
+    EXPECT_TRUE(has_edge(
+        g, "lib/shapes.ex:Shapes.here -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area"))
+        << test::reference_edges(g);
+    for (const auto& line : g.dump_edges()) {
+        EXPECT_EQ(line.find("Shapes.elsewhere -calls"), std::string::npos) << line;
+    }
+}
+
+// `other.repo.find()` is not `repo.find()`: a local `repo` of another type
+// must not type the chain's tail. `this.repo` is the field, and stays typed.
+TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
+    CodeGraph g;
+    test::load(g, {{"A.java", "class Repo { void find() {} }\n"
+                              "class Cache { void find() {} }\n"
+                              "class A {\n"
+                              "  Repo repo;\n"
+                              "  void f(Other other) {\n"
+                              "    Cache repo = new Cache();\n"
+                              "    other.repo.find();\n"
+                              "  }\n"
+                              "  void g() { this.repo.find(); }\n"
+                              "}\n"}});
+    EXPECT_FALSE(has_edge(g, "A.java:A.f -calls[heuristic]-> A.java:Cache.find"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "A.java:A.g -calls[heuristic]-> A.java:Repo.find"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
     CodeGraph g;
     const auto r = g.set_config("tsconfig.json", "{ not json");

@@ -60,6 +60,13 @@ return {
 
   imports = { nodes = { "preproc_include", "using_declaration" } },
 
+  receivers = {
+    member_access = { "arrow" },
+    constructions = { "literal" },
+    declarations = "type_name",
+    implicit_self = true,
+  },
+
   -- GoogleTest, Catch2, doctest.
   test_markers = {
     files = { "test/**", "tests/**", "**/*_test.cc", "**/*_test.cpp", "**/*_tests.cpp", "**/test_*.cpp" },

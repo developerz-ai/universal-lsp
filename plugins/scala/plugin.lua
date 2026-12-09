@@ -33,6 +33,8 @@ return {
     },
   },
 
+  receivers = { implicit_self = true },
+
   -- ScalaTest / MUnit.
   test_markers = {
     files = { "src/test/**/*.scala", "**/*Spec.scala", "**/*Suite.scala", "**/*Test.scala" },

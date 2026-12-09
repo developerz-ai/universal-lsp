@@ -40,6 +40,8 @@ return {
     },
   },
 
+  receivers = { declarations = "type_name", implicit_self = true },
+
   -- xUnit, NUnit, MSTest.
   test_markers = {
     files = { "**/*Tests.cs", "**/*Test.cs", "tests/**/*.cs", "test/**/*.cs" },

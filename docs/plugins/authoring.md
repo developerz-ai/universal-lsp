@@ -32,10 +32,10 @@ depend on what is installed on the machine (ADR
 [ADR 0005](../architecture/decisions/0005-language-tiers-deep-and-breadth.md)
 gives every language one of two declared depths:
 
-| Level   | Needs                                                                                                                                    |
-| ------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                              |
-| T2+T4   | the above plus `scopes`, `imports`, `test_markers`, `entrypoints`, `frameworks`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
+| Level   | Needs                                                                                                                                                 |
+| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T1+tags | identity, `languages`, `grammar`, and `queries` (at least `tags` and `highlights`). No C++.                                                           |
+| T2+T4   | the above plus `scopes`, `imports`, `receivers`, `test_markers`, `entrypoints`, `frameworks`, goldens and SCIP-measured accuracy (plan 101 slice 18). |
 
 Promotion from one to the other is a plugin change, never an engine change.
 What ships at which level: [languages.md](languages.md), generated from the
@@ -200,6 +200,28 @@ A convention no table expresses gets a callback
     return nil  -- no answer: the next resolver, or unresolved
   end },
 ```
+
+### `receivers`
+
+How `x.m()` finds the type of `x` without Tier 3 (P1.5): the spellings
+around a name that lexical hints read. Absent, a language gets `.`/`?.`/`::`
+member access, `new Foo(` constructions and `x: Foo` annotations only.
+
+```lua
+receivers = {
+  member_access = { "arrow" },     -- also `obj->m` (C, C++, PHP); "colon": `obj:m` (Lua)
+  constructions = { "type_call" }, -- `x = Foo(...)` binds x: Foo (Python, Kotlin, Swift);
+                                   -- "literal" `Foo{...}`, "new_method" `Foo.new`
+  declarations = "type_name",      -- `Foo x` (Java, C#); "name_type": `x Foo` (Go)
+  implicit_self = true,            -- a bare `m()` in a class may be `this.m()`
+  directory_package = true,        -- a directory's files share one namespace (Go, JVM)
+},
+```
+
+A binding is a hint: the resolver acts on it only when the type resolves to a
+class-like definition, and the edge it gives is `heuristic`. Declare only what
+the language really spells: `type_call` in a language where `Foo(x)` may be a
+function (Go conversions, Rust enum variants) would bind a wrong type.
 
 ## Agent facts: tests, entry points, frameworks, string literals
 

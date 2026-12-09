@@ -69,6 +69,16 @@ inline constexpr std::array<std::string_view, 9> modifier_names{
 inline constexpr std::array<std::string_view, 2> name_visibility_names{"capitalized_is_public",
                                                                        "underscore_is_private"};
 
+/// `receivers.member_access[]` values; bit i of the mask is name i.
+inline constexpr std::array<std::string_view, 2> member_access_names{"arrow", "colon"};
+
+/// `receivers.constructions[]` values; bit i of the mask is name i.
+inline constexpr std::array<std::string_view, 4> construction_names{
+    "type_call", "literal", "any_case_literal", "new_method"};
+
+/// `receivers.declarations` values; the rules store the index.
+inline constexpr std::array<std::string_view, 2> declaration_order_names{"type_name", "name_type"};
+
 struct DefinitionRule {
     std::string node;
     std::string name_field; // "name" unless the plugin says otherwise
@@ -144,6 +154,15 @@ struct KeywordToken {
     std::uint16_t modifiers = 0;            // bit i: modifier_names[i]
 };
 
+/// P1.5: the spellings receiver typing reads off the source text.
+struct ReceiverTable {
+    std::uint8_t member_access = 0;           // bit i: member_access_names[i]
+    std::uint8_t constructions = 0;           // bit i: construction_names[i]
+    std::optional<std::uint8_t> declarations; // index into declaration_order_names
+    bool implicit_self = false;
+    bool directory_package = false;
+};
+
 struct ExtractionTable {
     std::string qualifier = ".";
     std::vector<KeywordToken> keywords;
@@ -214,6 +233,7 @@ struct Rules {
     ExtractionTable extraction;
     ScopeRules scopes;
     ImportRules imports;
+    ReceiverTable receivers;
     TestMarkerRules test_markers;
     EntrypointRules entrypoints;
     std::vector<FrameworkRules> frameworks;

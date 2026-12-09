@@ -356,11 +356,12 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         }
         entries[i].applied = true;
         if (auto ok = write_file(dir / "record.json", record_json(entries)); !ok) {
-            return core::fail(core::IoError(
-                "install",
-                "wrote " + entries[i].file.string() +
-                    " but could not record the edit: " + ok.error().problem(),
-                "remove that edit by hand; uninstall can undo the earlier recorded edits"));
+            return core::fail(
+                core::IoError("install",
+                              "wrote " + entries[i].file.string() +
+                                  " but could not record the edit: " + ok.error().problem(),
+                              "run `ulsp uninstall --client " + plan.client +
+                                  "` to recover unchanged published edits"));
         }
         done += "wrote " + entries[i].file.string() + "\n";
     }
@@ -389,9 +390,6 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
     std::string done;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const RecordEntry& entry = entries[i];
-        if (!entry.applied) {
-            continue;
-        }
         core::Result<std::optional<std::string>> read = read_config(entry.file);
         if (!read) {
             return core::fail(read.error());
@@ -400,8 +398,14 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         if (!current) {
             continue; // already gone
         }
+        const bool installed = recorded && update::sha256_hex(*current) == entry.installed_sha256;
+        // A crash can leave the published bytes in place before the record
+        // marks them applied. A different file is not proven to be ours.
+        if (!entry.applied && !installed) {
+            continue;
+        }
         std::optional<std::string> target; // nullopt: delete the file
-        if (recorded && update::sha256_hex(*current) == entry.installed_sha256) {
+        if (installed) {
             if (entry.existed) {
                 target = read_file(dir / (std::to_string(i) + ".orig"));
                 if (!target) {

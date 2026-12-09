@@ -291,6 +291,27 @@ TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
     EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
 }
 
+TEST_F(InstallTest, UninstallRecoversPublishedEditsFromAPendingRecord) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto settings = env_.home / ".claude" / "settings.json";
+    spit(settings, "{\n  \"model\": \"opus\"\n}\n");
+    const auto before = snapshot(env_.home);
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+
+    const auto record = records_ / "claude" / "record.json";
+    auto pending = slurp(record);
+    const std::string applied = "\"applied\":true";
+    ASSERT_NE(pending.find(applied), std::string::npos);
+    for (auto at = pending.find(applied); at != std::string::npos; at = pending.find(applied, at)) {
+        pending.replace(at, applied.size(), "\"applied\":false");
+    }
+    spit(record, pending);
+
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(snapshot(env_.home), before);
+    EXPECT_FALSE(fs::exists(record));
+}
+
 TEST_F(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {
     const auto file = env_.home / ".claude.json";
     const std::string mine = R"({"mcpServers":{"ulsp":{"command":"my-own-tool"}}})";

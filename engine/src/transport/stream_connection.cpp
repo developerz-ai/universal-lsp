@@ -62,7 +62,7 @@ void StreamConnection::on_read(const std::error_code& error, std::size_t bytes) 
         }
     }
     if (error || bytes == 0) {
-        if (error && error != asio::error::eof) {
+        if (error && error != asio::error::eof && error != asio::error::broken_pipe) {
             log_.log(core::LogLevel::warn, "input read failed: " + error.message());
         }
         if (decoder_.has_partial()) {

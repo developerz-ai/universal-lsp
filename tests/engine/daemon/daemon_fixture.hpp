@@ -152,7 +152,9 @@ protected:
         if (pid == 0) {
             return;
         }
-        ulsp({"daemon", "stop"}, home())->wait();
+        const auto stop = ulsp({"daemon", "stop"}, home());
+        (void)stop->read_line(std::chrono::seconds{10});
+        (void)stop->wait(std::chrono::seconds{10});
         if (!wait_until([&] { return !alive(pid); }, std::chrono::seconds{20})) {
             (void)terminate(pid);
         }

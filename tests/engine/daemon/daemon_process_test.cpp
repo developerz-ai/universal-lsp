@@ -151,7 +151,9 @@ TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     auto session = mcp(repo("a"));
     EXPECT_EQ(field(session.client->tool("status"), "mode"), "daemon");
     const ProcessId pid = daemon_pid();
-    ASSERT_EQ(ulsp({"daemon", "stop"}, home())->wait(), 0);
+    const auto stop = ulsp({"daemon", "stop"}, home());
+    EXPECT_EQ(stop->read_line(10s), "draining");
+    ASSERT_EQ(stop->wait(10s), 0);
     EXPECT_EQ(session.process->wait(), 0) << "the daemon closed the session";
     EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }));
     EXPECT_FALSE(daemon::connect_local(socket()));

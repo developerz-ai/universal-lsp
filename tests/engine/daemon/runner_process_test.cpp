@@ -2,6 +2,7 @@
 // processes on shared caches elect one writer per repository and hand
 // writing over when it dies; a runner creates no file outside the cache.
 #include "daemon_fixture.hpp"
+#include "engine/transport/framing.hpp"
 
 #if defined(__linux__)
 #include <sys/inotify.h>
@@ -81,6 +82,14 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
             ask(s, "alpha");
         }
     }
+}
+
+TEST_F(RunnerProcessTest, LspExitStopsWhileTheClientKeepsStdinOpen) {
+    std::filesystem::create_directories(repo("a"));
+    const auto session = ulsp({"serve", "--lsp", "--no-daemon"}, repo("a"));
+    session->write(transport::encode_frame(transport::Framing::content_length,
+                                           R"({"jsonrpc":"2.0","method":"exit"})"));
+    EXPECT_EQ(session->wait(10s), 1) << "LSP exit without shutdown has exit code 1";
 }
 
 #if defined(__linux__) // This test deliberately uses an inotify watch.

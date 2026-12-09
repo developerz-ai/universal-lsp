@@ -18,7 +18,7 @@
 #if !defined(_WIN32)
 #include <unistd.h>
 #else
-#include <windows.h>
+#include "runner/windows_stdio.hpp"
 #endif
 
 namespace ulsp::runner {
@@ -104,8 +104,7 @@ int run_stdio(rpc::Protocol protocol, const FrontEndFactory& front_end) {
     core::Logger log(core::LogConfig{}, clock); // stderr: stdout is the protocol
 
 #if defined(_WIN32)
-    NativeStream input(io, ::GetStdHandle(STD_INPUT_HANDLE));
-    NativeStream output(io, ::GetStdHandle(STD_OUTPUT_HANDLE));
+    WindowsStdio stdio(io);
 #else
     // A vanished reader must be a write error, not a process-killing signal.
     if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR) {
@@ -140,7 +139,12 @@ int run_stdio(rpc::Protocol protocol, const FrontEndFactory& front_end) {
                 }
             },
     };
+#if defined(_WIN32)
+    return serve(io, protocol, std::move(stdio.input), std::move(stdio.output), log, front_end,
+                 &watchers);
+#else
     return serve(io, protocol, std::move(input), std::move(output), log, front_end, &watchers);
+#endif
 }
 
 } // namespace ulsp::runner

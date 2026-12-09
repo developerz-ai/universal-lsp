@@ -41,8 +41,7 @@
 namespace ulsp::transport {
 
 #if defined(_WIN32)
-// Untested: needs handles opened for overlapped I/O, which inherited console
-// pipes usually are not. Compiled so the Windows port starts from code.
+// Requires handles opened for overlapped I/O.
 using NativeStream = asio::windows::stream_handle;
 #else
 using NativeStream = asio::posix::stream_descriptor;

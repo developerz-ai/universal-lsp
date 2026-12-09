@@ -95,9 +95,10 @@ inline std::pair<OwnedHandle, OwnedHandle> output_pipe(SECURITY_ATTRIBUTES& inhe
     const std::wstring name = L"\\\\.\\pipe\\ulsp-test-" +
                               std::to_wstring(::GetCurrentProcessId()) + L"-" +
                               std::to_wstring(next.fetch_add(1));
+    constexpr DWORD output_capacity = 64 * 1024;
     HANDLE input = ::CreateNamedPipeW(
         name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
-        PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, 0, 0, nullptr);
+        PIPE_TYPE_BYTE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0, output_capacity, 0, nullptr);
     if (input == INVALID_HANDLE_VALUE) {
         fail("CreateNamedPipeW");
     }

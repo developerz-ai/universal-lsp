@@ -47,6 +47,20 @@ public:
                                               PackedScalarColumn lengths,
                                               std::shared_ptr<const void> keep);
 
+    struct MappedStorage {
+        std::string_view blob;
+        std::span<const std::uint32_t> offsets;
+        std::string_view lengths;
+    };
+
+    /// Immutable bytes of the adopted prefix, even after the writer appends.
+    std::optional<MappedStorage> mapped_storage() const noexcept {
+        if (mapped_lengths_.bytes().empty()) {
+            return std::nullopt;
+        }
+        return MappedStorage{mapped_blob_, mapped_offsets_, mapped_lengths_.bytes()};
+    }
+
     /// Writer only. Throws InvariantError past max_blocks * block_size strings.
     Id intern(std::string_view s);
     /// Writer only.

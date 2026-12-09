@@ -143,6 +143,12 @@ void assign_string_aliases(std::span<const std::uint32_t> sorted,
 }
 
 void add_strings(PackWriter& out, const core::StringStore& store, std::size_t count) {
+    if (const auto mapped = store.mapped_storage(); mapped && mapped->offsets.size() == count) {
+        out.add(strings_offsets, bytes_of(mapped->offsets));
+        out.add(strings_blob, mapped->blob);
+        out.add(strings_lengths, mapped->lengths);
+        return;
+    }
     using Sid = core::StringStore::Id;
     std::vector<std::string_view> strings;
     std::vector<std::uint64_t> lengths;

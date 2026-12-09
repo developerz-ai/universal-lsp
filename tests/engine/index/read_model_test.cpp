@@ -6,6 +6,7 @@
 #include "engine/cache/checkpoint.hpp"
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
+#include "engine/cache/view_codec.hpp"
 #include "index_fixture.hpp"
 
 #include <algorithm>
@@ -65,6 +66,38 @@ TEST(ResolutionCodec, StoresOnlyMetadataForEachSource) {
     r.external = 7;
     EXPECT_EQ(cache::encode_resolutions(std::array{r}), metadata_only);
     EXPECT_EQ(cache::decode_resolutions(metadata_only), std::vector{r});
+}
+
+TEST(CheckpointView, WritesAnUnchangedMappedStringTableWithoutReencodingIt) {
+    struct Strings {
+        std::string blob = "balpha";
+        std::array<std::uint32_t, 2> offsets{1, 0};
+        std::string lengths =
+            core::PackedScalarColumn::encode(std::array<std::uint64_t, 2>{5, 1}, 4);
+    };
+
+    const auto strings = std::make_shared<const Strings>();
+    auto store =
+        core::StringStore::adopt(strings->blob, strings->offsets,
+                                 core::PackedScalarColumn::adopt(strings->lengths, 4), strings);
+    indexer::ReadModel model;
+    model.strings = store->size();
+    model.table.restore(std::move(store), {}, {});
+
+    const TempDir dir;
+    cache::PackWriter packs(dir.path(), 1, {});
+    cache::add_view(packs, model);
+    cache::UlixWriter header;
+    header.add(cache::packs_section, cache::encode_pack_index(packs.finish({})));
+    cache::write_atomic(dir.path() / cache::index_file, header.bytes());
+
+    constexpr std::uint32_t string_blob_section = 33;
+    const auto checkpoint = cache::CheckpointFile::open(dir.path());
+    EXPECT_EQ(checkpoint->require(string_blob_section, "VIEW blob"), strings->blob);
+    analysis::index::SymbolTable warm;
+    ASSERT_EQ(cache::adopt_symbols(checkpoint, warm), 2U);
+    EXPECT_EQ(warm.strings().str(0), "alpha");
+    EXPECT_EQ(warm.strings().str(1), "b");
 }
 
 class ReadModelTest : public IndexFixture {

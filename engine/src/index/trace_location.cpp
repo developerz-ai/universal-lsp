@@ -57,6 +57,11 @@ std::optional<TraceFrame> msvc_location(std::string_view origin) {
 /// location), the path taken whole even when it holds spaces.
 std::optional<TraceFrame> location_frame(std::string_view line) {
     line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    const auto project = line.find_first_not_of("0123456789");
+    if (project != 0 && project != std::string_view::npos && line[project] == '>') {
+        line.remove_prefix(project + 1);
+        line.remove_prefix(std::min(line.find_first_not_of(" \t"), line.size()));
+    }
     if (line.starts_with("--> ")) {
         line.remove_prefix(4);
     }

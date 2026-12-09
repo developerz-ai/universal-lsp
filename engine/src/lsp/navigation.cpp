@@ -84,6 +84,21 @@ bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const Doc
 
 namespace {
 
+bool python_attribute_selector(const DocView& view, const Cursor& cursor) {
+    const auto tree = view.tree();
+    if (!tree) {
+        return false;
+    }
+    const TSNode name = ts_node_named_descendant_for_byte_range(ts_tree_root_node(tree.get()),
+                                                                cursor.begin, cursor.end);
+    if (ts_node_is_null(name)) {
+        return false;
+    }
+    const TSNode parent = ts_node_parent(name);
+    return !ts_node_is_null(parent) && std::string_view(ts_node_type(parent)) == "attribute" &&
+           ts_node_eq(name, ts_node_child_by_field_name(parent, "attribute", 9));
+}
+
 /// True when definition `def`'s scope (its parent) contains `at` (a def index or kNone).
 bool visible_from(const FileFacts& facts, std::uint32_t def, std::uint32_t at) {
     const std::uint32_t scope = facts.defs.parent[def];
@@ -285,7 +300,9 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
     if (out.empty()) {
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             if (facts.str(facts.defs.name[d]) == cursor.name &&
-                visible_from(facts, d, cursor.enclosing)) {
+                visible_from(facts, d, cursor.enclosing) &&
+                !(indexer::is_python_parameter(facts, d) &&
+                  python_attribute_selector(*view, cursor))) {
                 live(d, true);
             }
         }

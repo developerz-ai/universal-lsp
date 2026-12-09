@@ -82,8 +82,9 @@ TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
 class LspPythonParameterFallback : public LspNavigation {
 protected:
     void SetUp() override {
-        spit(repo() / "pkg/parameter_scope.py", "def render(response_field):\n"
+        spit(repo() / "pkg/parameter_scope.py", "def render(response_field, obj):\n"
                                                 "    print(response_field)\n"
+                                                "    print(obj . response_field)\n"
                                                 "def clone(obj):\n"
                                                 "    return obj.response_field\n");
         spit(repo() / "pkg/another_scope.py", "def unrelated(response_field):\n    pass\n");
@@ -91,12 +92,13 @@ protected:
     }
 };
 
-TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindOtherFunctionsParameters) {
+TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindParametersByName) {
     const auto source = uri("pkg/parameter_scope.py");
     open(source, slurp(repo() / "pkg/parameter_scope.py"), "python");
     EXPECT_EQ(locations(request("textDocument/definition", at(source, 1, 12))),
               (std::vector<Loc>{{"pkg/parameter_scope.py", 0, 11}}));
-    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 3, 16))).empty());
+    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 2, 19))).empty());
+    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 4, 16))).empty());
 }
 
 class LspKeywordArguments : public LspNavigation {

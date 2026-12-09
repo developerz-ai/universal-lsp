@@ -35,12 +35,14 @@ const refs = [...rows.entries()].flatMap(([item, text]) =>
 
 /**
  * `src` with its comments removed, so a commented-out declaration proves
- * nothing: `#` to end of line in CMake, `//` and `/* *\/` in C++ and TS.
+ * nothing: bracket comments (`#[[ ... ]]`, `#[=[ ... ]=]`, multi-line) then `#`
+ * to end of line in CMake, `//` and `/* *\/` in C++ and TS.
  * Approximate (a `#` or `//` inside a string is cut too): that can only hide a
  * live declaration, which fails the check loudly, never invent one.
  */
 function live(path: string, src: string): string {
-  if (path.endsWith('CMakeLists.txt')) return src.replace(/#.*$/gm, '');
+  if (path.endsWith('CMakeLists.txt'))
+    return src.replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, '').replace(/#.*$/gm, '');
   return src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
 }
 
@@ -90,6 +92,14 @@ describe('reference checks', () => {
     expect(
       refProblem('t/CMakeLists.txt', name, `# add_test(NAME ${name} COMMAND x)\n`),
     ).not.toBeNull();
+    // CMake bracket comments span lines and nest `=` levels: #[[ ... ]], #[=[ ... ]=].
+    const bracketed = `#[[\nadd_test(NAME ${name} COMMAND x)\n]]\n`;
+    expect(refProblem('t/CMakeLists.txt', name, bracketed)).not.toBeNull();
+    const leveled = `#[==[ off\nadd_test(NAME ${name} COMMAND x) ]]\n]==]\n`;
+    expect(refProblem('t/CMakeLists.txt', name, leveled)).not.toBeNull();
+    expect(
+      refProblem('t/CMakeLists.txt', name, `#[[ note ]]\nadd_test(NAME ${name} COMMAND x)\n`),
+    ).toBeNull();
     expect(refProblem('a.cpp', 'S.T', '// TEST(S, T) {\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', '/*\nTEST_F(S, T) {}\n*/\n')).not.toBeNull();
     expect(refProblem('a.cpp', 'S.T', 'TEST_F(S, T) {} // live\n')).toBeNull();

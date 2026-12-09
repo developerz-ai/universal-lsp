@@ -157,7 +157,10 @@ describe('rebase', () => {
 describe('groundTruth', () => {
   it('keeps in-repo global definitions and their references; drops locals and externals', () => {
     const t = groundTruth(sample);
-    expect(t.definitions.map((d) => `${d.path}:${d.line}`)).toEqual(['pkg/a.py:0', 'pkg/a.py:3']);
+    expect(t.definitions.map((d) => `${d.path}:${d.line}:${d.character}`)).toEqual([
+      'pkg/a.py:0:6',
+      'pkg/a.py:3:4',
+    ]);
     expect(
       t.references.map((r) => `${r.path}:${r.line}:${r.character}->${r.defs.map((d) => d.line)}`),
     ).toEqual(['pkg/a.py:6:0->0', 'pkg/b.py:2:9->3']);
@@ -180,16 +183,41 @@ describe('groundTruth', () => {
       ],
     };
     const t = groundTruth(twice);
-    expect(t.definitions.map((d) => `${d.path}:${d.line}`)).toEqual(['m.py:1', 'm.py:4']);
+    expect(t.definitions.map((d) => `${d.path}:${d.line}:${d.character}`)).toEqual([
+      'm.py:1:0',
+      'm.py:4:0',
+    ]);
     const ref = t.references[0] as TruthRef;
     const answers = {
-      definitions: ['m.py:1', 'm.py:4'],
-      references: [{ ref, answers: ['m.py:4'] }],
+      definitions: ['m.py:1:0', 'm.py:4:0'],
+      references: [{ ref, answers: ['m.py:4:0'] }],
     };
     const s = score(t, answers);
     expect(s.definitions.precision).toBe(1);
     expect(s.references.matched).toBe(1);
     expect(missedRefs(answers)).toEqual([]);
+  });
+
+  // A symbol with N sites and M references must not cost N x M objects: every
+  // reference holds the symbol's one (frozen) site list.
+  it('shares one immutable definition-site list per symbol across its references', () => {
+    const many: ScipIndex = {
+      documents: [
+        {
+          path: 'm.py',
+          encoding: 'utf-16',
+          occurrences: [
+            { line: 1, character: 0, symbol: 'py p `m`/g().', roles: 1 },
+            { line: 4, character: 0, symbol: 'py p `m`/g().', roles: 1 },
+            { line: 8, character: 2, symbol: 'py p `m`/g().', roles: 0 },
+            { line: 9, character: 2, symbol: 'py p `m`/g().', roles: 0 },
+          ],
+        },
+      ],
+    };
+    const [r1, r2] = groundTruth(many).references as [TruthRef, TruthRef];
+    expect(r1.defs).toBe(r2.defs);
+    expect(Object.isFrozen(r1.defs)).toBe(true);
   });
 });
 
@@ -209,12 +237,12 @@ describe('score', () => {
   const truth = groundTruth(sample);
   const [atA, atB] = truth.references as [TruthRef, TruthRef];
 
-  it('measures definition recall/precision by path+line and reference accuracy', () => {
+  it('measures definition recall/precision by site (path, line, column) and reference accuracy', () => {
     const s = score(truth, {
-      definitions: ['pkg/a.py:0', 'pkg/a.py:9'], // one right, one extra; f() missed
+      definitions: ['pkg/a.py:0:6', 'pkg/a.py:9:0'], // one right, one extra; f() missed
       references: [
-        { ref: atA, answers: ['pkg/a.py:0'] }, // right
-        { ref: atB, answers: ['pkg/b.py:1'] }, // wrong
+        { ref: atA, answers: ['pkg/a.py:0:6'] }, // right
+        { ref: atB, answers: ['pkg/b.py:1:0'] }, // wrong
       ],
     });
     expect(s.definitions).toEqual({
@@ -238,7 +266,7 @@ describe('score', () => {
       definitions: [],
       references: [
         { ref: atA, answers: [] },
-        { ref: atB, answers: ['x.py:1', 'pkg/a.py:3'] },
+        { ref: atB, answers: ['x.py:1:0', 'pkg/a.py:3:4'] },
       ],
     });
     expect(s.references).toEqual({ truth: 2, answered: 1, matched: 1, recall: 0.5, precision: 1 });
@@ -248,26 +276,27 @@ describe('score', () => {
   it('scores two symbols at one position each against its own target, and reports misses alike', () => {
     // A SCIP document may name two symbols at the same start (an import alias
     // and its target): each sampled occurrence keeps its own expected def.
-    const first = { ...atB, defs: [{ path: 'pkg/a.py', line: 3 }] };
-    const second = { ...atB, defs: [{ path: 'pkg/c.py', line: 7 }] };
+    const first = { ...atB, defs: [{ path: 'pkg/a.py', line: 3, character: 4 }] };
+    const second = { ...atB, defs: [{ path: 'pkg/c.py', line: 7, character: 0 }] };
     const answers = {
       definitions: [],
       references: [
-        { ref: first, answers: ['pkg/a.py:3'] },
-        { ref: second, answers: ['pkg/a.py:3'] },
+        { ref: first, answers: ['pkg/a.py:3:4'] },
+        { ref: second, answers: ['pkg/a.py:3:4'] },
       ],
     };
     expect(score(truth, answers).references.matched).toBe(1);
     expect(missedRefs(answers)).toEqual([
-      { at: 'pkg/b.py:2:9', want: 'pkg/c.py:7', got: ['pkg/a.py:3'] },
+      { at: 'pkg/b.py:2:9', want: 'pkg/c.py:7:0', got: ['pkg/a.py:3:4'] },
     ]);
   });
 });
 
 describe('score by kind', () => {
-  // A function and its parameter on one line are two definitions of two kinds:
-  // each kind counts its own line, and every kind seen on either side gets a row.
-  it('counts a line once per kind, and reports the union of kinds', () => {
+  // A function and its parameter on one line are two definitions at two
+  // columns: each is credited only when ulsp names its own site, and every kind
+  // seen on either side gets a row.
+  it('credits each kind only for its own site on a shared line, and reports the union of kinds', () => {
     const idx: ScipIndex = {
       documents: [
         {
@@ -284,42 +313,49 @@ describe('score by kind', () => {
     };
     const t = groundTruth(idx);
     const ref = t.references[0] as TruthRef;
-    const s = score(t, { definitions: ['k.py:2'], references: [{ ref, answers: [] }] });
+    // ulsp reports f at k.py:2:4 and nothing for its parameter x at 2:6.
+    const s = score(t, { definitions: ['k.py:2:4'], references: [{ ref, answers: [] }] });
     expect(s.definitionsByKind).toEqual({
       function: { truth: 1, matched: 1 },
-      parameter: { truth: 1, matched: 1 },
+      parameter: { truth: 1, matched: 0 },
       type: { truth: 1, matched: 0 },
     });
+    expect(s.definitions).toMatchObject({ truth: 3, answered: 1, matched: 1 });
     expect(kindRows(s).map((r) => r[0])).toEqual(['function', 'parameter', 'type']);
   });
 });
 
 describe('gate', () => {
-  const at = (r: number, p: number) => ({
+  const at = (r: number, p: number, sampled = 5) => ({
     byKind: {},
     definitionsByKind: {},
     definitions: { truth: 1, answered: 1, matched: 1, recall: r, precision: p },
-    references: { truth: 1, answered: 1, matched: 1, recall: r, precision: p },
+    references: { truth: sampled, answered: 1, matched: 1, recall: r, precision: p },
   });
 
   it('passes within one point of the baseline and fails past it, naming the metric', () => {
     const base = { recall: 0.8, precision: 0.9 };
     const baseline = { definitions: base, references: base };
-    expect(gate(at(0.795, 0.895), { refs: 5, ...baseline }, 5)).toEqual([]);
-    const bad = gate(at(0.78, 0.9), { refs: 5, ...baseline }, 5);
+    expect(gate(at(0.795, 0.895), { refs: 5, ...baseline })).toEqual([]);
+    const bad = gate(at(0.78, 0.9), { refs: 5, ...baseline });
     expect(bad).toHaveLength(2);
     expect(bad[0]).toContain('definitions.recall');
   });
 
   // A smaller sample is a different measurement: one right answer out of one
-  // must not stand in for the 2,000-reference baseline.
-  it("refuses to compare a sample size other than the baseline's", () => {
+  // must not stand in for the 2,000-reference baseline. The size compared is
+  // the sample actually scored, not the --refs asked for: an index with 1,999
+  // references asked for 2,000 still yields 1,999.
+  it("refuses to compare a sample size other than the baseline's, counting what was scored", () => {
     const base = { recall: 0.8, precision: 0.9 };
     const baseline = { refs: 2000, definitions: base, references: base };
-    expect(gate(at(1, 1), baseline, 2000)).toEqual([]);
-    const refused = gate(at(1, 1), baseline, 1);
+    expect(gate(at(1, 1, 2000), baseline)).toEqual([]);
+    const refused = gate(at(1, 1, 1), baseline);
     expect(refused).toHaveLength(1);
     expect(refused[0]).toContain('--refs 2000');
+    const short = gate(at(1, 1, 1999), baseline);
+    expect(short).toHaveLength(1);
+    expect(short[0]).toContain('scored 1999');
   });
 });
 

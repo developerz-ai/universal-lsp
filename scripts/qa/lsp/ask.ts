@@ -13,23 +13,28 @@ import { LspClient } from './client.ts';
 
 const uriOf = (root: string, path: string) => Bun.pathToFileURL(join(root, path)).href;
 
+interface Position {
+  line: number;
+  character: number;
+}
 interface LspLocation {
   uri?: string;
   targetUri?: string;
-  range?: { start: { line: number } };
-  targetSelectionRange?: { start: { line: number } };
+  range?: { start: Position };
+  targetSelectionRange?: { start: Position };
 }
 interface DocSymbol {
-  selectionRange?: { start: { line: number } };
-  location?: { range: { start: { line: number } } };
+  selectionRange?: { start: Position };
+  location?: { range: { start: Position } };
   children?: DocSymbol[];
 }
 
-function symbolLines(syms: DocSymbol[], out: number[] = []): number[] {
+/** `line:character` of each symbol's name start (selectionRange), children included. */
+function symbolStarts(syms: DocSymbol[], out: string[] = []): string[] {
   for (const s of syms) {
-    const line = s.selectionRange?.start.line ?? s.location?.range.start.line;
-    if (line !== undefined) out.push(line);
-    symbolLines(s.children ?? [], out);
+    const at = s.selectionRange?.start ?? s.location?.range.start;
+    if (at) out.push(`${at.line}:${at.character}`);
+    symbolStarts(s.children ?? [], out);
   }
   return out;
 }
@@ -73,7 +78,7 @@ export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs:
     const syms = ((await lsp.request('textDocument/documentSymbol', {
       textDocument: { uri },
     })) ?? []) as DocSymbol[];
-    for (const line of new Set(symbolLines(syms))) definitions.push(`${d.path}:${line}`);
+    for (const at of new Set(symbolStarts(syms))) definitions.push(`${d.path}:${at}`);
   }
   const references: Answers['references'] = [];
   for (const r of refs) {
@@ -84,9 +89,10 @@ export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs:
     const locs = (Array.isArray(res) ? res : res ? [res] : []) as LspLocation[];
     const answers = locs.flatMap((l) => {
       const uri = l.targetUri ?? l.uri;
-      const line = (l.targetSelectionRange ?? l.range)?.start.line;
-      if (!uri || line === undefined || !uri.startsWith(Bun.pathToFileURL(root).href)) return [];
-      return [`${decodeURIComponent(uri.slice(Bun.pathToFileURL(root).href.length + 1))}:${line}`];
+      const at = (l.targetSelectionRange ?? l.range)?.start;
+      if (!uri || !at || !uri.startsWith(Bun.pathToFileURL(root).href)) return [];
+      const path = decodeURIComponent(uri.slice(Bun.pathToFileURL(root).href.length + 1));
+      return [`${path}:${at.line}:${at.character}`];
     });
     references.push({ ref: r, answers });
   }

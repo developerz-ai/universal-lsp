@@ -5,9 +5,10 @@
  *
  *   ground truth  SCIP global symbols defined in the repo (locals and externals
  *                 dropped), and every non-definition occurrence of them
- *   definitions   ulsp's `textDocument/documentSymbol` lines vs SCIP's, by path+line
+ *   definitions   ulsp's `textDocument/documentSymbol` name starts vs SCIP's, by
+ *                 site (path, line, column): one per symbol, even on a shared line
  *   references    ulsp's `textDocument/definition` at each reference's start lands
- *                 on the SCIP definition's path+line
+ *                 on a SCIP definition site of that symbol (path, line, column)
  *
  * DEV-TIME / NIGHTLY ONLY: the indexer is fetched by `npx` at the version pinned on
  * the manifest row (`scip`), never a build or runtime dependency. The numbers are
@@ -291,7 +292,7 @@ export async function scipMain(argv: string[]): Promise<number> {
     indexMs,
     askMs,
     scores,
-    gate: base ? gate(scores, base, n) : [`no baseline for ${name} in ${BASELINE}`],
+    gate: base ? gate(scores, base) : [`no baseline for ${name} in ${BASELINE}`],
     missedRefs: missedRefs(answers),
   };
   const out = join(reportDir(new Date()), `scip-${name}.json`);

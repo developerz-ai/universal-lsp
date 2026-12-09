@@ -11,16 +11,24 @@ const DEFINITION = 0x1;
 
 export const BASELINE = 'tests/corpus/scip/baseline.json';
 
+/**
+ * A definition site: where its name starts. The column matters: a function and
+ * its parameter often share a line, and naming one must not credit the other.
+ */
 export interface Location {
   path: string;
   line: number;
+  character: number;
 }
 export interface TruthRef {
   path: string;
   line: number;
   character: number;
-  /** Every definition site of the symbol: an answer naming any of them is right. */
-  defs: Location[];
+  /**
+   * Every definition site of the symbol: an answer naming any of them is right.
+   * One frozen list per symbol, shared by all its references (no copy each).
+   */
+  defs: readonly Location[];
   kind: SymbolKind;
 }
 
@@ -56,20 +64,34 @@ export function groundTruth(idx: ScipIndex): Truth {
     for (const o of d.occurrences) {
       if (!(o.roles & DEFINITION) || o.symbol.startsWith('local ')) continue;
       const sites = defs.get(o.symbol) ?? [];
-      if (!sites.some((x) => x.path === d.path && x.line === o.line))
-        sites.push({ path: d.path, line: o.line, kind: symbolKind(o.symbol) });
+      if (!sites.some((x) => x.path === d.path && x.line === o.line && x.character === o.character))
+        sites.push({
+          path: d.path,
+          line: o.line,
+          character: o.character,
+          kind: symbolKind(o.symbol),
+        });
       defs.set(o.symbol, sites);
     }
+  // One immutable site list per symbol, made once: references point at it.
+  const shared = new Map<string, readonly Location[]>();
+  for (const [symbol, sites] of defs)
+    shared.set(
+      symbol,
+      Object.freeze(
+        sites.map(({ path, line, character }) => Object.freeze({ path, line, character })),
+      ),
+    );
   const references: TruthRef[] = [];
   for (const d of idx.documents)
     for (const o of d.occurrences) {
-      const sites = defs.get(o.symbol);
+      const sites = shared.get(o.symbol);
       if (sites && !(o.roles & DEFINITION))
         references.push({
           path: d.path,
           line: o.line,
           character: o.character,
-          defs: sites.map(({ path, line }) => ({ path, line })),
+          defs: sites,
           kind: symbolKind(o.symbol),
         });
     }
@@ -77,10 +99,10 @@ export function groundTruth(idx: ScipIndex): Truth {
 }
 
 export interface Answers {
-  /** `path:line` of each definition ulsp reports in the files SCIP indexed. */
+  /** `path:line:character` (the name's start) of each definition ulsp reports in the files SCIP indexed. */
   definitions: string[];
   /**
-   * ulsp's definition answers (`path:line`) at each sampled reference, paired
+   * ulsp's definition answers (`path:line:character`) at each sampled reference, paired
    * with that reference: two SCIP symbols can start at one position, so a
    * position is not a key.
    */
@@ -99,7 +121,7 @@ export interface Scores {
   references: Metric;
   /** References split by the kind of symbol they name: where the misses are. */
   byKind: Partial<Record<SymbolKind, Metric>>;
-  /** Definition recall by kind (ulsp's answers carry no SCIP kind, so no precision). */
+  /** Definition recall by kind, per site (ulsp's answers carry no SCIP kind, so no precision). */
   definitionsByKind: Partial<Record<SymbolKind, { truth: number; matched: number }>>;
 }
 
@@ -111,7 +133,7 @@ const metric = (truth: number, answered: number, matched: number): Metric => ({
   recall: ratio(matched, truth),
   precision: ratio(matched, answered),
 });
-const key = (l: Location) => `${l.path}:${l.line}`;
+const key = (l: Location) => `${l.path}:${l.line}:${l.character}`;
 
 export function score(truth: Truth, answers: Answers): Scores {
   const want = new Set(truth.definitions.map(key));
@@ -120,8 +142,8 @@ export function score(truth: Truth, answers: Answers): Scores {
   const definitionsByKind: Scores['definitionsByKind'] = {};
   const seen = new Set<string>();
   for (const d of truth.definitions) {
-    // A line counts once per kind: a function and its parameter on one line are
-    // two kinds, two symbols of one kind on a line one.
+    // A site counts once per kind, and only an answer naming that site credits
+    // it: f() and its parameter on one line are two sites.
     if (seen.has(`${d.kind} ${key(d)}`)) continue;
     seen.add(`${d.kind} ${key(d)}`);
     const c = definitionsByKind[d.kind] ?? { truth: 0, matched: 0 };
@@ -173,12 +195,17 @@ export type Baseline = Record<
 };
 const TOLERANCE = 0.01;
 
-/** A line per metric more than one point below its baseline; [] passes. */
-export function gate(s: Scores, base: Baseline, refs: number): string[] {
-  if (refs !== base.refs)
+/**
+ * A line per metric more than one point below its baseline; [] passes. The
+ * sample size is the one actually scored (`s.references.truth`), not the
+ * --refs asked for: an index with fewer references yields a smaller sample.
+ */
+export function gate(s: Scores, base: Baseline): string[] {
+  const scored = s.references.truth;
+  if (scored !== base.refs)
     return [
-      `sampled ${refs} references, the baseline ${base.refs}: not comparable, so not gated. ` +
-        `Run with --refs ${base.refs} to gate against ${BASELINE}`,
+      `scored ${scored} references, the baseline ${base.refs}: not comparable, so not gated. ` +
+        `Run with --refs ${base.refs} on an index with at least that many to gate against ${BASELINE}`,
     ];
   const out: string[] = [];
   for (const part of ['definitions', 'references'] as const)

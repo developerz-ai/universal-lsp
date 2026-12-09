@@ -30,7 +30,7 @@ public:
         for (unsigned attempt = 0; attempt < 64; ++attempt) {
             name_ = marker_temp_name(static_cast<std::uint64_t>(::getpid()));
             if (::mkdirat(directory_, name_.c_str(), 0700) == 0) {
-                stage_ = core::UniqueFd(::openat(directory_, name_.c_str(), search_flags));
+                stage_ = core::UniqueFd(::openat(directory_, name_.c_str(), O_RDONLY | dir_flags));
                 if (!stage_.valid()) {
                     fail("cannot open marker staging directory for", path_);
                 }
@@ -43,6 +43,11 @@ public:
                 if (info.st_uid != ::geteuid() || (info.st_mode & 0077) != 0) {
                     marker_io_error("marker staging directory is not private at", path_,
                                     std::make_error_code(std::errc::permission_denied));
+                }
+                // The user's umask may remove search permission. Restore
+                // owner access on the verified private directory handle.
+                if ((info.st_mode & 0700) != 0700 && ::fchmod(stage_.get(), 0700) != 0) {
+                    fail("cannot enable owner access on marker staging directory for", path_);
                 }
                 return;
             }

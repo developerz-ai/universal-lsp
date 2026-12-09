@@ -17,6 +17,7 @@
 
 #if !defined(_WIN32)
 #include <fcntl.h>
+#include <sys/stat.h>
 #endif
 
 namespace ulsp::test {
@@ -394,6 +395,17 @@ TEST(EngineMarker, UpdatesAnExistingMarkerInATraversableCheckout) {
     EXPECT_EQ(cache::read_marker(checkout.path()).marker, marker);
 
     fs::permissions(checkout.path(), fs::perms::owner_all);
+}
+#endif
+
+#if !defined(_WIN32)
+TEST(EngineMarker, StagesInsideAnExistingDirectoryWithARestrictiveUmask) {
+    const TempDir checkout;
+    fs::create_directory(checkout.path() / ".ulsp");
+    const auto previous = ::umask(0177);
+    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    ::umask(previous);
+    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
 }
 #endif
 

@@ -26,7 +26,7 @@ constexpr DWORD share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
     marker_io_error(action, path, {static_cast<int>(error), std::system_category()});
 }
 
-BY_HANDLE_FILE_INFORMATION require_real_directory(HANDLE directory, const fs::path& path) {
+void require_real_directory(HANDLE directory, const fs::path& path) {
     BY_HANDLE_FILE_INFORMATION info{};
     if (::GetFileInformationByHandle(directory, &info) == FALSE) {
         fail("cannot inspect marker directory", path, ::GetLastError());
@@ -35,7 +35,14 @@ BY_HANDLE_FILE_INFORMATION require_real_directory(HANDLE directory, const fs::pa
         (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
         fail("refusing a reparse point or non-directory at", path, ERROR_DIRECTORY);
     }
-    return info;
+}
+
+FILE_ID_INFO directory_id(HANDLE handle, const fs::path& path) {
+    FILE_ID_INFO id{};
+    if (::GetFileInformationByHandleEx(handle, FileIdInfo, &id, sizeof(id)) == FALSE) {
+        fail("cannot identify workspace root", path, ::GetLastError());
+    }
+    return id;
 }
 
 struct Opened {
@@ -155,7 +162,7 @@ void write_marker_files(const std::filesystem::path& root, std::string_view json
         fail("cannot open workspace root", root, ::GetLastError());
     }
     const Handle checkout(raw);
-    const auto original = require_real_directory(checkout.get(), root);
+    require_real_directory(checkout.get(), root);
     std::wstring folder = L".ulsp";
     constexpr ACCESS_MASK directory_access =
         FILE_READ_ATTRIBUTES | FILE_ADD_FILE | FILE_TRAVERSE | SYNCHRONIZE;
@@ -169,10 +176,11 @@ void write_marker_files(const std::filesystem::path& root, std::string_view json
             fail("cannot reopen workspace root to create", path, ::GetLastError());
         }
         const Handle writable_checkout(create);
-        const auto current = require_real_directory(writable_checkout.get(), root);
-        if (original.dwVolumeSerialNumber != current.dwVolumeSerialNumber ||
-            original.nFileIndexHigh != current.nFileIndexHigh ||
-            original.nFileIndexLow != current.nFileIndexLow) {
+        require_real_directory(writable_checkout.get(), root);
+        const auto original = directory_id(checkout.get(), root);
+        const auto current = directory_id(writable_checkout.get(), root);
+        if (original.VolumeSerialNumber != current.VolumeSerialNumber ||
+            !std::ranges::equal(original.FileId.Identifier, current.FileId.Identifier)) {
             fail("workspace root changed while opening", root, ERROR_DIRECTORY);
         }
         directory = open_relative(writable_checkout.get(), folder, directory_access, FILE_OPEN_IF,

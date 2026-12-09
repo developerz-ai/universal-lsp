@@ -436,7 +436,11 @@ TEST(EngineFactsCodec, JavaStaticSignaturesSurviveCheckpointEncoding) {
     cache::ByteReader reader(*bytes, "EXTRACTED");
     const auto restored = cache::decode_extracted(reader, bytes);
     EXPECT_TRUE(reader.done());
-    EXPECT_EQ(restored->surface().defs.static_parameters, signatures);
+    const auto& surface = restored->surface();
+    ASSERT_EQ(surface.defs.static_parameters.size(), signatures.size());
+    for (std::uint32_t row = 0; row < signatures.size(); ++row) {
+        EXPECT_EQ(surface.static_parameters(row), ex.facts().static_parameters(row));
+    }
 }
 
 core::Hash128 h(std::uint64_t v) {

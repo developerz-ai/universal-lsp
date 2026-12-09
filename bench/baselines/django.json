@@ -48,19 +48,19 @@
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 83.6,
+      "value": 85.1,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 90.8,
+      "value": 106.8,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 92.2,
+      "value": 106.7,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250

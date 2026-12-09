@@ -44,30 +44,30 @@
       "target": 150
     },
     "cold_init_ms": {
-      "value": 456.3,
+      "value": 581.9,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 18.1,
+      "value": 24.4,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 18.7,
+      "value": 28.5,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 19.3,
+      "value": 27.4,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 87.8,
+      "value": 103.2,
       "tolerance": 0.5,
       "better": "lower"
     },

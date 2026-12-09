@@ -1,9 +1,8 @@
 #include "engine/workspace/worktree.hpp"
 
 #include "engine/core/error.hpp"
+#include "workspace/read_text.hpp"
 
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <system_error>
 
@@ -13,11 +12,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view seam = "workspace::find_git_layout";
-
-std::string read_text(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
 
 std::string trim(std::string text) {
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ')) {
@@ -35,7 +29,7 @@ fs::path resolve(const fs::path& against, const std::string& target) {
 }
 
 GitLayout layout_from_file(const fs::path& work_root, const fs::path& dot_git) {
-    const std::string text = trim(read_text(dot_git));
+    const std::string text = trim(read_text_if_exists(dot_git).value_or(""));
     constexpr std::string_view prefix = "gitdir:";
     if (!text.starts_with(prefix)) {
         throw core::ConfigError(std::string(seam),
@@ -62,7 +56,8 @@ GitLayout layout_from_file(const fs::path& work_root, const fs::path& dot_git) {
         layout.common_dir = layout.git_dir; // a submodule: its own repository
         return layout;
     }
-    layout.common_dir = resolve(layout.git_dir, trim(read_text(commondir_file)));
+    layout.common_dir =
+        resolve(layout.git_dir, trim(read_text_if_exists(commondir_file).value_or("")));
     if (layout.common_dir.filename() == ".git") {
         layout.base_checkout = layout.common_dir.parent_path();
     }

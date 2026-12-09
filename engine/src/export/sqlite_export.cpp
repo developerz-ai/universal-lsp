@@ -198,8 +198,8 @@ indexer::ExportCounts export_sqlite(const indexer::IndexSnapshot& snap, const fs
     const fs::path db = staging.path() / "export.db";
     indexer::ExportCounts counts;
     write(snap, root, db, counts);
-    require_no_sidecars(file);
-    core::publish_new(db, file);
+    require_no_sidecars(staging.path().parent_path() / file.filename());
+    staging.publish_new(db.filename(), file.filename());
     return counts;
 }
 

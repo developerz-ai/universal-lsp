@@ -1,12 +1,15 @@
 #include "engine/core/private_dir.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
+#include "engine/core/path_encoding.hpp"
 
 #include <array>
 #include <cstddef>
 #include <random>
 #include <string>
 #include <system_error>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -28,13 +31,10 @@
 
 #include <cerrno>
 #ifdef __linux__
-#include <linux/fs.h>
-#include <sys/syscall.h>
 #include <sys/xattr.h>
 #elif defined(__APPLE__)
 #include <sys/acl.h>
 
-#include <cstdio>
 #endif
 #endif
 
@@ -57,6 +57,24 @@ bool read_user_sid(UserSid& data) {
         GetTokenInformation(token, TokenUser, data.data(), static_cast<DWORD>(data.size()), &bytes);
     CloseHandle(token);
     return read != 0;
+}
+
+HANDLE open_parent(const fs::path& path) {
+    const HANDLE parent =
+        ::CreateFileW(path.c_str(), FILE_ADD_FILE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                      FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                      FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+    if (parent == INVALID_HANDLE_VALUE) {
+        return nullptr;
+    }
+    BY_HANDLE_FILE_INFORMATION info{};
+    if (::GetFileInformationByHandle(parent, &info) == 0 ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+        (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
+        ::CloseHandle(parent);
+        return nullptr;
+    }
+    return parent;
 }
 
 /// Grant the process user full access from creation, with no inherited ACL.
@@ -189,6 +207,14 @@ void clear_dir(int fd) noexcept {
         }
     }
 }
+#if defined(__APPLE__)
+// Darwin inheritance can grant access beyond the 0700 mode.
+bool staging_acl_is_private(int directory) {
+    const Handle<std::remove_pointer_t<acl_t>, ::acl_free> acl(
+        ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED));
+    return !acl && (errno == ENOENT || errno == ENOTSUP);
+}
+#endif
 #endif
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -322,6 +348,11 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
                       "run under a Windows account with a readable process token");
     }
     const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
+    Handle<void, ::CloseHandle> locked_parent(open_parent(base));
+    if (!locked_parent) {
+        throw IoError("core::PrivateDir", "cannot open staging parent " + path_to_utf8(base),
+                      "choose an accessible directory");
+    }
 #else
     require_stable_parent(base);
     parent_ = UniqueFd(::open(base.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
@@ -342,7 +373,8 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         // Hold the directory open without FILE_SHARE_DELETE so its name
         // stays put until it can be removed through this handle.
         directory_ = CreateFileW(
-            candidate.c_str(), DELETE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL,
+            candidate.c_str(),
+            DELETE | FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_READ_ATTRIBUTES | READ_CONTROL,
             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
             FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
         if (directory_ == INVALID_HANDLE_VALUE || !owned_directory(directory_, sid)) {
@@ -352,6 +384,7 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
             directory_ = nullptr;
             break;
         }
+        parent_ = locked_parent.release();
 #else
         if (::mkdirat(parent_.get(), name.c_str(), S_IRWXU) != 0) {
             continue;
@@ -362,6 +395,14 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
             ::unlinkat(parent_.get(), name.c_str(), AT_REMOVEDIR);
             break;
         }
+#if defined(__APPLE__)
+        if (!staging_acl_is_private(directory_.get())) {
+            ::unlinkat(parent_.get(), name.c_str(), AT_REMOVEDIR);
+            throw IoError("core::PrivateDir",
+                          "cannot verify an owner-only ACL for " + path_to_utf8(candidate),
+                          "choose a directory without inherited access rules");
+        }
+#endif
 #endif
         path_ = std::move(candidate);
         return;
@@ -381,6 +422,7 @@ PrivateDir::~PrivateDir() {
                                    sizeof(disposition));
     }
     CloseHandle(directory_);
+    CloseHandle(parent_);
 #else
     struct stat held {};
 
@@ -430,46 +472,6 @@ void copy_file_access(const fs::path& staged, const fs::path& source) {
                       "ensure the original is available and regular");
     }
     take_access(staged, source, status);
-}
-
-void publish_new(const fs::path& staged, const fs::path& dest) {
-    std::error_code ec;
-#if defined(_WIN32)
-    if (MoveFileExW(staged.c_str(), dest.c_str(), 0) != 0) {
-        return;
-    }
-    ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
-#else
-#if defined(__linux__)
-    if (::syscall(SYS_renameat2, AT_FDCWD, staged.c_str(), AT_FDCWD, dest.c_str(),
-                  RENAME_NOREPLACE) == 0) {
-        return;
-    }
-#elif defined(__APPLE__)
-    if (::renamex_np(staged.c_str(), dest.c_str(), RENAME_EXCL) == 0) {
-        return;
-    }
-#endif
-#if defined(__linux__) || defined(__APPLE__)
-    if (errno != ENOSYS && errno != EINVAL && errno != ENOTSUP) {
-        ec = std::error_code(errno, std::generic_category());
-    } else
-#endif
-    {
-        // Older kernels/filesystems may still support an atomic hard link.
-        fs::create_hard_link(staged, dest, ec);
-    }
-#endif
-    if (ec == std::errc::file_exists) {
-        throw IoError("core::publish_new", dest.string() + " already exists",
-                      "remove it first, or choose a new path");
-    }
-    if (ec) {
-        throw IoError("core::publish_new",
-                      dest.string() + ": cannot create it (" + ec.message() + ")",
-                      "use a writable directory on a filesystem that supports no-clobber "
-                      "rename or hard links");
-    }
 }
 
 } // namespace ulsp::core

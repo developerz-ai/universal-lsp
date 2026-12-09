@@ -1,0 +1,110 @@
+#include "engine/core/error.hpp"
+#include "engine/core/private_dir.hpp"
+#include "temp_dir.hpp"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+
+#if defined(__APPLE__)
+#include "engine/core/handles.hpp"
+
+#include <membership.h>
+#include <sys/acl.h>
+#include <unistd.h>
+
+#include <type_traits>
+#endif
+
+namespace {
+
+namespace fs = std::filesystem;
+using ulsp::core::IoError;
+using ulsp::core::PrivateDir;
+using ulsp::test::TempDir;
+
+std::string read(const fs::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
+TEST(EnginePrivateDir, PublishesInTheStagingParentWithoutReplacingExistingFiles) {
+    const TempDir parent;
+    const auto existing = parent.write("existing", "original");
+    fs::path stage;
+    {
+        const PrivateDir staging(existing.parent_path(), "stage-");
+        stage = staging.path();
+        const auto staged = stage / "payload";
+        std::ofstream(staged, std::ios::binary) << "sample";
+        EXPECT_THROW(staging.publish_new("payload", "existing"), IoError);
+        EXPECT_EQ(read(existing), "original");
+        EXPECT_EQ(read(staged), "sample");
+        staging.publish_new("payload", "published");
+        EXPECT_EQ(read(existing.parent_path() / "published"), "sample");
+    }
+    EXPECT_FALSE(fs::exists(stage));
+}
+
+TEST(EnginePrivateDir, PublicationRequiresTwoBasenames) {
+    const TempDir parent;
+    const auto existing = parent.write("existing", "original");
+    const PrivateDir staging(existing.parent_path(), "stage-");
+    const auto staged = staging.path() / "payload";
+    std::ofstream(staged, std::ios::binary) << "sample";
+    EXPECT_THROW(staging.publish_new(staged, "published"), IoError);
+    EXPECT_THROW(staging.publish_new("payload", existing), IoError);
+    EXPECT_EQ(read(staged), "sample");
+    EXPECT_EQ(read(existing), "original");
+}
+
+#if !defined(_WIN32)
+TEST(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {
+    const TempDir parent;
+    const auto existing = parent.write("existing", "");
+    const PrivateDir staging(existing.parent_path(), "stage-");
+    constexpr auto nonowner = fs::perms::group_all | fs::perms::others_all;
+    EXPECT_EQ(fs::status(staging.path()).permissions() & nonowner, fs::perms::none);
+#if defined(__APPLE__)
+    auto acl = ::acl_get_link_np(staging.path().c_str(), ACL_TYPE_EXTENDED);
+    EXPECT_EQ(acl, nullptr);
+    if (acl != nullptr) {
+        ::acl_free(acl);
+    }
+#endif
+}
+#endif
+
+#if defined(__APPLE__)
+TEST(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
+    const TempDir parent;
+    const auto path = parent.write("existing", "").parent_path();
+    auto acl = ::acl_init(1);
+    ASSERT_NE(acl, nullptr);
+    acl_entry_t entry = nullptr;
+    const int created = ::acl_create_entry(&acl, &entry);
+    const ulsp::core::Handle<std::remove_pointer_t<acl_t>, ::acl_free> owned(acl);
+    ASSERT_EQ(created, 0);
+    uuid_t owner{};
+    ASSERT_EQ(::mbr_uid_to_uuid(::geteuid(), owner), 0);
+    ASSERT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW), 0);
+    ASSERT_EQ(::acl_set_qualifier(entry, owner), 0);
+    acl_permset_t permissions = nullptr;
+    ASSERT_EQ(::acl_get_permset(entry, &permissions), 0);
+    ASSERT_EQ(::acl_add_perm(permissions, ACL_READ_ATTRIBUTES), 0);
+    acl_flagset_t flags = nullptr;
+    ASSERT_EQ(::acl_get_flagset_np(entry, &flags), 0);
+    ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_DIRECTORY_INHERIT), 0);
+    ASSERT_EQ(::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, owned.get()), 0);
+
+    EXPECT_THROW((PrivateDir{path, "stage-"}), IoError);
+    for (const auto& child : fs::directory_iterator(path)) {
+        EXPECT_EQ(child.path().filename(), "existing");
+    }
+}
+#endif
+
+} // namespace

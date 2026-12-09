@@ -12,6 +12,7 @@ add_library(ulsp_engine
     src/core/log.cpp
     src/core/mapped_file.cpp
     src/core/private_dir.cpp
+    src/core/private_publish.cpp
     src/core/shell_word.cpp
     src/core/metrics.cpp
     src/core/stdio.cpp
@@ -63,7 +64,7 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 if(WIN32)
     target_sources(ulsp_engine PRIVATE src/runner/windows_stdio.cpp src/watch/rdcw.cpp
         src/workspace/dir_reader_win.cpp)
-    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt)
+    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt ntdll)
 elseif(APPLE)
     target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")

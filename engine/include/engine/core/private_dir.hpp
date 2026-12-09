@@ -28,6 +28,11 @@ public:
 
     const std::filesystem::path& path() const noexcept { return path_; }
 
+    /// Atomically publish a staged basename in the originally opened parent.
+    /// Both arguments are basenames and the destination must be absent.
+    void publish_new(const std::filesystem::path& staged_name,
+                     const std::filesystem::path& dest_name) const;
+
     /// Retain recoverable user files when a publication cannot restore them.
     void keep_contents(bool keep) noexcept { keep_contents_ = keep; }
 
@@ -35,6 +40,7 @@ private:
     std::filesystem::path path_;
     bool keep_contents_ = false;
 #if defined(_WIN32)
+    void* parent_ = nullptr;
     void* directory_ = nullptr;
 #else
     UniqueFd parent_;

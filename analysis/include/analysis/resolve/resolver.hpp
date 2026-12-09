@@ -48,7 +48,7 @@ public:
     FileId upsert(std::string_view path, std::shared_ptr<const FactsSource> facts);
 
     /// Allocates the file table before restoring the known number of sources.
-    void reserve_for_restore(std::size_t files);
+    void reserve_for_restore(std::size_t files, std::size_t definitions);
 
     /// Warm start: installs a file with the resolution a cache persisted,
     /// marking nothing dirty — the restored workspace answers exactly as the

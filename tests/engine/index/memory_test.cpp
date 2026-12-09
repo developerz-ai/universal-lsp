@@ -9,6 +9,7 @@
 // numbers from its output, update the budgets below and say why in the PR.
 #include "analysis/support/strings.hpp"
 #include "index_fixture.hpp"
+#include "qualified_names.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <memory>
 #include <new>
 #include <string>
 #include <vector>
@@ -202,6 +204,74 @@ TEST(EngineStringPoolMemory, QualifiedNamesDoNotAllocateAStringPerId) {
     });
     EXPECT_EQ(pool.size(), 4096U);
     EXPECT_LT(interned.calls, 100U);
+}
+
+analysis::resolve::FileRecord name_posting_record(std::uint32_t count, std::uint32_t key_base) {
+    using namespace analysis;
+    auto facts = std::make_shared<extract::FileFacts>();
+    facts->package = "test_package";
+    facts->defs.kind.assign(count, extract::DefKind::function);
+    facts->defs.visibility.assign(count, extract::Visibility::file);
+    facts->defs.parent.assign(count, extract::kNone);
+    resolve::FileRecord record;
+    record.source = resolve::in_memory(std::move(facts));
+    record.package = 17;
+    record.family = 29;
+    std::vector<std::pair<Sid, std::uint32_t>> by_name;
+    for (std::uint32_t d = 0; d < count; ++d) {
+        const auto name = d % 2;
+        record.def_name.push_back(name);
+        record.def_qname.push_back(key_base + d);
+        by_name.emplace_back(name, d);
+    }
+    record.by_name = resolve::Index(std::move(by_name));
+    return record;
+}
+
+TEST(EngineQualifiedNamesMemory, SingletonQualifiedNamesDoNotAllocatePerDefinition) {
+    const auto record = name_posting_record(4096, 10);
+    analysis::resolve::QualifiedNames names;
+    const auto added = count([&] { names.add(0, record); });
+    EXPECT_EQ(names.by_name(0).size(), 2048U);
+    EXPECT_EQ(names.by_qname(10).size(), 1U);
+    EXPECT_LT(added.calls, 180U);
+    const auto removed = count([&] { names.remove(0, record); });
+    EXPECT_EQ(removed.calls, 0U);
+    EXPECT_TRUE(names.by_name(0).empty());
+    EXPECT_TRUE(names.in_package(record.package).empty());
+}
+
+TEST(EngineQualifiedNamesMemory, RemovingAndReaddingPreservesFullPostingOrderAndFlags) {
+    const auto first = name_posting_record(260, 10);
+    auto second = name_posting_record(4, 10);
+    second.header = true;
+    analysis::resolve::QualifiedNames names;
+    names.add(2, first);
+    names.add(7, second);
+    const auto original = names.by_name(0);
+    ASSERT_EQ(original.size(), 132U);
+    const auto qualified = names.by_qname(10).begin();
+    EXPECT_EQ(qualified->ref.file, 2U);
+    EXPECT_EQ(qualified->ref.def, 0U);
+
+    names.remove(2, first);
+    ASSERT_EQ(names.by_qname(10).size(), 1U);
+    EXPECT_EQ(names.by_qname(10).begin()->ref.file, 7U);
+    names.add(2, first);
+    const auto readded = names.by_name(0);
+    ASSERT_EQ(readded.size(), 132U);
+    std::uint32_t row = 0;
+    for (const auto& entry : readded) {
+        const auto expect_second = row < 2;
+        EXPECT_EQ(entry.ref.file, expect_second ? 7U : 2U);
+        EXPECT_EQ(entry.ref.def, expect_second ? row * 2 : (row - 2) * 2);
+        EXPECT_EQ(entry.family, 29U);
+        EXPECT_EQ(entry.file_local, !expect_second);
+        EXPECT_TRUE(entry.global);
+        ++row;
+    }
+    EXPECT_EQ(names.in_package(first.package)[0], 7U);
+    EXPECT_EQ(names.in_package(first.package)[1], 2U);
 }
 
 TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {

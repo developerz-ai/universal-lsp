@@ -200,7 +200,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                        "save one resolution per source record");
         }
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
-        code_graph_->begin_restore(adopted_node_end_, sources);
+        code_graph_->begin_restore(adopted_node_end_, sources, model_->table.live_count());
         for (const auto& record : model_->records) {
             if (record->is_config()) {
                 if (auto set = code_graph_->restore_config(record->path, record->config); !set) {

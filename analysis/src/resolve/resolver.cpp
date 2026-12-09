@@ -160,8 +160,9 @@ void Resolver::index_imports(FileId file) {
     rec.imports_by_name = Index(std::move(by_name));
 }
 
-void Resolver::reserve_for_restore(std::size_t files) {
+void Resolver::reserve_for_restore(std::size_t files, std::size_t definitions) {
     ws_->records.reserve(files);
+    ws_->names.reserve(definitions);
 }
 
 FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSource> facts,

@@ -1,6 +1,7 @@
 // The engine cache's failure modes: a crash at every checkpoint step, a
 // corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
+#include "../workspace/fake_watcher.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
@@ -390,6 +391,41 @@ TEST_F(CacheTest, KeywordTargetsSurviveWarmLoadAndRefreshWhenTheCalleeChanges) {
                                          refs.keyword_labels[0]),
               indexer::kNoIndex);
     EXPECT_EQ(indexer::keyword_parameter(*old, *file, refs.keyword_labels[0]), target);
+}
+
+TEST_F(CacheTest, WarmNamesDropAndRestoreCandidatesInUnchangedCallers) {
+    constexpr std::string_view function = "def shared_name(): pass\n";
+    spit(repo() / "a.py", std::string(function));
+    spit(repo() / "b.py", std::string(function));
+    spit(repo() / "caller.py", "def run():\n    shared_name()\n");
+    first_checkpoint();
+
+    FakeKernel kernel;
+    auto opts = options();
+    opts.watcher = [&kernel](const fs::path&) { return fake_watcher(kernel); };
+    auto warm = open(std::move(opts));
+    warm->prepare_live().wait();
+    const auto original = warm->settle().snapshot;
+    const auto initial = edges(*original);
+    EXPECT_NE(initial.find("caller.py:run -calls_candidate-> a.py:shared_name"), std::string::npos);
+    EXPECT_NE(initial.find("caller.py:run -calls_candidate-> b.py:shared_name"), std::string::npos);
+
+    spit(repo() / "a.py", "def replaced_name(): pass\n");
+    kernel.path("a.py");
+    const auto replaced = warm->settle();
+    ASSERT_EQ(replaced.changed, 1U);
+    const auto updated = edges(*replaced.snapshot);
+    EXPECT_NE(updated.find("caller.py:run -calls-> b.py:shared_name"), std::string::npos)
+        << updated;
+    EXPECT_EQ(updated.find("caller.py:run -calls_candidate-> a.py:shared_name"), std::string::npos)
+        << updated;
+    EXPECT_EQ(edges(*original), initial);
+
+    spit(repo() / "a.py", std::string(function));
+    kernel.path("a.py");
+    const auto restored = warm->settle();
+    ASSERT_EQ(restored.changed, 1U);
+    EXPECT_EQ(edges(*restored.snapshot), initial);
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

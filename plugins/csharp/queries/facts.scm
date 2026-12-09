@@ -1,12 +1,15 @@
 ; Extraction facts for C#, run after tags.scm (capture vocabulary:
 ; analysis/include/analysis/extract/rules.hpp).
 
+; The file-scoped form leaves sibling definitions outside the namespace node.
+(file_scoped_namespace_declaration name: (_) @file.package)
+
 ; using System.Collections.Generic; — a namespace, never a file. An alias,
 ; `using Json = System.Text.Json.JsonSerializer;`, binds its name.
 (using_directive . [(identifier) (qualified_name)] @import.source .) @import
 (using_directive
   name: (identifier) @import.name
-  [(identifier) (qualified_name)] @import.source) @import
+  "=" [(identifier) (qualified_name)] @import.source) @import
 
 ; xUnit / NUnit / MSTest: an attributed method is a test.
 (method_declaration

@@ -87,6 +87,25 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
     return bound;
 }
 
+ImportResolution csharp_type_alias(Workspace& ws, const FileRecord& importer,
+                                   std::string_view spec) {
+    ImportResolution out;
+    const auto last_dot = spec.rfind('.');
+    out.original = last_dot == std::string_view::npos ? spec : spec.substr(last_dot + 1);
+    out.declaring_only = true;
+    const auto name = ws.strings.intern(out.original);
+    for (const auto& entry : ws.names.by_name(name)) {
+        if (entry.family == importer.family && entry.global &&
+            accepts(extract::RefContext::type, entry.kind) &&
+            ws.records[entry.ref.file].declares_import(spec, entry.ref.def) &&
+            std::ranges::find(out.targets, entry.ref.file) == out.targets.end()) {
+            out.targets.push_back(entry.ref.file);
+        }
+    }
+    out.external = out.targets.empty();
+    return out;
+}
+
 core::InvariantError not_live(const char* seam, FileId file) {
     return {seam, "file id " + std::to_string(file) + " is not a live file",
             "use an id from upsert()/find() that has not been removed"};
@@ -351,13 +370,16 @@ void Resolver::resolve_file(FileId file) {
             inline_modules += facts.defs.kind[d] == extract::DefKind::module &&
                               outer.begin <= inner.begin && inner.end <= outer.end;
         }
-        auto res = resolve_import({.language = rec.language,
-                                   .importer = path,
-                                   .spec = facts.str(im.spec[i]),
-                                   .bound = bound,
-                                   .inline_modules = inline_modules},
-                                  ws);
-        for (auto& s : import_stems(facts.str(im.spec[i]))) {
+        const auto spec = facts.str(im.spec[i]);
+        auto res = rec.language == "csharp" && !bound.empty()
+                       ? csharp_type_alias(ws, rec, spec)
+                       : resolve_import({.language = rec.language,
+                                         .importer = path,
+                                         .spec = spec,
+                                         .bound = bound,
+                                         .inline_modules = inline_modules},
+                                        ws);
+        for (auto& s : import_stems(spec)) {
             stems.push_back(std::move(s));
         }
         rec.imports.push_back(std::move(res));

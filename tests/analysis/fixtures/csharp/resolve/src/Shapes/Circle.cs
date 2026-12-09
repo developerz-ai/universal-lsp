@@ -6,7 +6,7 @@ public class Circle : IShape
 
     public Circle(double radius)
     {
-        _radius = radius;
+        this._radius = radius;
     }
 
     public double Area()

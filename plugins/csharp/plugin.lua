@@ -3,9 +3,8 @@
 -- queries/tags.scm is the grammar's, widened to structs, enums, records,
 -- properties, constructors, parameter and return types.
 --
--- `using` names a namespace, not a file: a namespace spans any files of the
--- project. So imports carry no resolvers, and cross-file names resolve by the
--- workspace's unique definitions.
+-- An ordinary `using` names a namespace that can span many project files.
+-- Type aliases resolve to declarations by their qualified names.
 return {
   name = "csharp",
   version = "0.1.0",

@@ -50,3 +50,5 @@
 (type_argument_list (identifier) @name) @reference.type
 (attribute name: (identifier) @name) @reference.decorate
 (assignment_expression left: (identifier) @name) @reference.write
+(assignment_expression
+  left: (member_access_expression expression: "this" name: (identifier) @name)) @reference.write

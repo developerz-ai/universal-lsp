@@ -29,6 +29,28 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
     return std::ranges::find(edges, line) != edges.end();
 }
 
+TEST(Resolve, CSharpTypeAliasUsesTheQualifiedDeclaration) {
+    CodeGraph g;
+    test::load(g, {{"program.cs", "using Alias = Shapes.Circle; class Program { "
+                                  "Alias Build() => new Alias(); }"},
+                   {"other.cs", "namespace Other; class Circle {}"},
+                   {"braced.cs", "namespace Braced { class Circle {} }"},
+                   {"use.cs", "using Alias = Braced.Circle; class Uses { "
+                              "Alias Build() => new Alias(); }"}});
+    EXPECT_FALSE(has_edge(g, "program.cs -imports[resolved]-> other.cs"));
+    EXPECT_TRUE(has_edge(g, "use.cs -imports[resolved]-> braced.cs")) << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "use.cs:Uses.Build -instantiates[resolved]-> braced.cs:Braced.Circle"))
+        << test::reference_edges(g);
+
+    test::load(g, {{"implementation.cs", "namespace Shapes; class Circle {}"}});
+    EXPECT_TRUE(has_edge(g, "program.cs -imports[resolved]-> implementation.cs"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(
+        has_edge(g, "program.cs:Program.Build -instantiates[resolved]-> implementation.cs:Circle"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "program.cs -imports[resolved]-> other.cs"));
+}
+
 // Every edge in the graph is one some live file owns, and vice versa.
 void expect_no_orphans(const CodeGraph& g) {
     std::size_t owned = 0;

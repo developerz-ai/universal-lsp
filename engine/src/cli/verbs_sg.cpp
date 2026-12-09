@@ -70,7 +70,7 @@ void each_file(const indexer::IndexSnapshot& snap, const fs::path& root,
                const analysis::parse::Language& lang, const std::vector<std::string>& prefixes,
                F&& fn) {
     for (const auto& rec : snap.files()) {
-        if (!rec->extracted || rec->extracted->facts.language != lang.id() ||
+        if (!rec->extracted || rec->extracted->facts().language != lang.id() ||
             !under(rec->path, prefixes)) {
             continue;
         }

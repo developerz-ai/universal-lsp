@@ -326,7 +326,7 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             info.bytes(6, t.name(r));
             doc.bytes(3, info.data());
         }
-        doc.bytes(4, rec.extracted->facts.language);
+        doc.bytes(4, rec.extracted->facts().language);
         doc.varint(6, 1); // UTF8CodeUnitOffsetFromLineStart
         proto::Writer field;
         field.bytes(2, doc.data());

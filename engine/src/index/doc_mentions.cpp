@@ -213,7 +213,7 @@ DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& 
                         const std::function<bool()>& expired) {
     DocSpans out;
     for (const auto& rec : snap.files()) {
-        if (!rec->extracted || rec->extracted->facts.language != "markdown") {
+        if (!rec->extracted || rec->extracted->facts().language != "markdown") {
             continue;
         }
         if (expired && expired()) {

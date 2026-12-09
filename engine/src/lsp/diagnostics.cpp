@@ -159,9 +159,9 @@ std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
             // A file-level import: the statement whose spec resolves to the
             // target file — `./app/main` for src/app/main.ts, never the
             // allowed `./util/main` that shares its stem.
-            const auto& imports = facts->facts.imports;
+            const auto& imports = facts->facts().imports;
             for (std::size_t i = 0; i < imports.size(); ++i) {
-                const auto spec = std::string_view(facts->facts.strings)
+                const auto spec = std::string_view(facts->facts().strings)
                                       .substr(imports.spec[i].offset, imports.spec[i].length);
                 if (names_file(relative, spec, to.path)) {
                     begin = imports.range[i].bytes.begin;

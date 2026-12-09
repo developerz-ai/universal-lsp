@@ -121,7 +121,7 @@ void write(const indexer::IndexSnapshot& snap, const fs::path& root, const fs::p
         auto files = w.prepare("INSERT INTO files VALUES(?, ?)");
         for (const auto& rec : snap.files()) {
             w.text(files.get(), 1, rec->path);
-            w.text(files.get(), 2, rec->extracted ? rec->extracted->facts.language : "config");
+            w.text(files.get(), 2, rec->extracted ? rec->extracted->facts().language : "config");
             w.step(files.get());
         }
     }

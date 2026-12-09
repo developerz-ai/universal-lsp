@@ -287,6 +287,11 @@ describe('corpus manifest', () => {
     expect(validateManifest(m).join()).toContain('exact version');
   });
 
+  it.each([[null], [[]], ['indexer']])('rejects a non-object SCIP record (%p)', (scip) => {
+    const m: Manifest = JSON.parse(JSON.stringify({ repos: [{ ...base().repos[0], scip }] }));
+    expect(validateManifest(m)).toEqual(['repos[x]: scip must be an object']);
+  });
+
   it('builds the tarball URL and peels annotated tags', () => {
     expect(tarballUrl(base().repos[0] as CorpusRepo)).toBe(
       `https://codeload.github.com/o/x/tar.gz/${sha}`,

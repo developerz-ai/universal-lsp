@@ -6,7 +6,7 @@
  * to a commit, refreshes the cached tree and records commit + sha256 instead.
  * Local rows are never fetched and never written to: QA copies them on read.
  */
-import { Database } from 'bun:sqlite';
+import { Database, SQLiteError } from 'bun:sqlite';
 import {
   existsSync,
   mkdirSync,
@@ -68,8 +68,8 @@ export async function resolveTarget(spec: string): Promise<Target> {
     if (!existsSync(root)) throw new QaError(`${r.name}: local checkout ${root} does not exist`);
     return { name: r.name, root, subdir: r.subdir, pin: 'local' };
   }
-  const root = activeCheckout(fetchedDir(corpusDir(), r));
-  if (!existsSync(join(root, '.complete'))) {
+  const root = readyCheckout(fetchedDir(corpusDir(), r));
+  if (root === undefined) {
     throw new QaError(`${r.name} is not fetched (fix: bin/qa corpus fetch ${r.name})`);
   }
   return {
@@ -99,7 +99,7 @@ export function activeCheckout(pinDir: string): string {
   try {
     generation = readFileSync(pointer, 'utf8').trim();
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return pinDir; // preexisting cache
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return pinDir;
     throw error;
   }
   if (!/^gen-[A-Za-z0-9]+$/.test(generation))
@@ -107,28 +107,51 @@ export function activeCheckout(pinDir: string): string {
   return join(publications, generation, 'tree');
 }
 
-function publishCorpus(partial: string, dest: string, staging: string, refresh: boolean): void {
+function pinMarker(pinDir: string): string {
+  return `${basename(pinDir)}\n`;
+}
+
+function readyCheckout(pinDir: string): string | undefined {
+  const root = activeCheckout(pinDir);
+  try {
+    if (readFileSync(join(root, '.complete'), 'utf8') === pinMarker(pinDir)) return root;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+  }
+  return undefined;
+}
+
+async function withCorpusLock(dest: string, operation: () => Promise<void>): Promise<void> {
   const publications = join(dirname(dest), '.publish');
   mkdirSync(publications, { recursive: true });
-  // The per-pin lock serializes publishers without blocking readers. A reader
-  // opening the pointer gets either complete tree and can keep it pinned.
+  // Poll asynchronously so another fetch in this process can finish its download.
+  // SQLite releases the lock if the publisher exits before committing.
   using lock = new Database(join(publications, `${basename(dest)}.sqlite`));
-  lock.run('PRAGMA busy_timeout = 5000');
-  lock
-    .transaction(() => {
-      if (!refresh && existsSync(join(activeCheckout(dest), '.complete'))) return;
-      const generation = mkdtempSync(join(publications, 'gen-'));
-      const next = join(staging, 'current');
-      try {
-        renameSync(partial, join(generation, 'tree'));
-        writeFileSync(next, `${basename(generation)}\n`, { flag: 'wx' });
-        renameSync(next, join(publications, `${basename(dest)}.current`));
-      } catch (error) {
-        rmSync(generation, { recursive: true, force: true });
-        throw error;
-      }
-    })
-    .immediate();
+  while (true) {
+    try {
+      lock.run('BEGIN IMMEDIATE');
+      break;
+    } catch (error) {
+      if (!(error instanceof SQLiteError) || error.code !== 'SQLITE_BUSY') throw error;
+      await Bun.sleep(50);
+    }
+  }
+  await operation();
+  lock.run('COMMIT');
+}
+
+function publishCorpus(partial: string, dest: string, staging: string): void {
+  const publications = join(dirname(dest), '.publish');
+  const generation = mkdtempSync(join(publications, 'gen-'));
+  const next = join(staging, 'current');
+  try {
+    renameSync(partial, join(generation, 'tree'));
+    writeFileSync(next, `${basename(generation)}\n`, { flag: 'wx' });
+    renameSync(next, join(publications, `${basename(dest)}.current`));
+  } catch (error) {
+    rmSync(generation, { recursive: true, force: true });
+    throw error;
+  }
 }
 
 export async function fetchOne(
@@ -152,18 +175,38 @@ export async function fetchOne(
     commit = pinnedCommit;
   }
   const resolved = { ...r, commit };
+  if (pin) {
+    const sha256 = await fetchArchive(resolved, corpus, true, download);
+    r.commit = commit;
+    r.sha256 = sha256;
+    return;
+  }
   const dest = fetchedDir(corpus, resolved);
-  const cached = activeCheckout(dest);
-  if (!pin && existsSync(join(cached, '.complete'))) {
+  const cached = readyCheckout(dest);
+  if (cached !== undefined) {
     ok(`${r.name}: cached at ${cached}`);
     return;
   }
-  // Every worktree can fetch into the same corpus cache. Keep both partial
-  // inputs private and publish only a completely extracted checkout.
+  await withCorpusLock(dest, async () => {
+    const ready = readyCheckout(dest);
+    if (ready !== undefined) {
+      ok(`${r.name}: cached at ${ready}`);
+      return;
+    }
+    await fetchArchive(resolved, corpus, false, download);
+  });
+}
+
+async function fetchArchive(
+  r: CorpusRepo,
+  corpus: string,
+  pin: boolean,
+  download: typeof downloadArchive,
+): Promise<string> {
   const staging = mkdtempSync(join(corpus, '.fetch-'));
   try {
     const archive = join(staging, 'archive.tar.gz');
-    const url = tarballUrl(resolved);
+    const url = tarballUrl(r);
     step(`${r.name}: ${url}`);
     await download(url, archive);
     const got = await sha256(archive);
@@ -173,21 +216,22 @@ export async function fetchOne(
           'or the pin is wrong — re-run with --pin after checking the commit, never edit the hash by hand.',
       );
     }
-    if (pin || !existsSync(join(activeCheckout(dest), '.complete'))) {
+
+    const dest = fetchedDir(corpus, { ...r, sha256: got });
+    const publish = async () => {
       const partial = join(staging, 'tree');
       mkdirSync(partial);
       await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
-      writeFileSync(join(partial, '.complete'), `${commit}\n`, { flag: 'wx' });
-      publishCorpus(partial, dest, staging, pin);
-    }
-    if (pin) {
-      r.commit = commit;
-      r.sha256 = got;
-    }
+      writeFileSync(join(partial, '.complete'), pinMarker(dest), { flag: 'wx' });
+      publishCorpus(partial, dest, staging);
+    };
+    if (pin) await withCorpusLock(dest, publish);
+    else await publish();
+    ok(`${r.name}: ${activeCheckout(dest)}`);
+    return got;
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
-  ok(`${r.name}: ${activeCheckout(dest)}`);
 }
 
 export async function corpusMain(argv: string[]): Promise<number> {

@@ -146,8 +146,21 @@ private:
     std::optional<SymRef> proven_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth);
+
     bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
-                               std::span<const SymRef> inherited) const;
+                               std::span<const SymRef> inherited) const {
+        if (language == "python" && parent_count > 1) {
+            // A later direct base can precede a grandparent in Python's C3 order.
+            for (const auto member : inherited) {
+                if (member.file != base.file ||
+                    rec(member.file).facts().defs.parent[member.def] != base.def) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     /// nullopt means an unresolved base could supply the member.
     std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,
                                                    extract::RefContext context, int depth);

@@ -99,10 +99,10 @@ edges (enclosing definition → definition), with and without the Tier 3 columns
 | Corpus                                                      | Tier 2 precision   | Tier 3 precision   | Recall 2 → 3    | Edges Tier 3 added (SCIP-confirmed) |
 | ----------------------------------------------------------- | ------------------ | ------------------ | --------------- | ----------------------------------- |
 | `tests/analysis/types/projects/typescript` (gated in ctest) | 100% (23/23)       | 100% (32/32)       | 52.3% → 72.7%   | 9 (9)                               |
-| nestjs/nest v10.4.15 (`d0fb875e`), 1,778 files              | 93.64% (3889/4153) | 93.83% (4047/4313) | 28.59% → 29.75% | 160 (158)                           |
+| nestjs/nest v10.4.15 (`d0fb875e`), 1,778 files              | 93.64% (3884/4148) | 93.83% (4046/4312) | 28.55% → 29.74% | 164 (162)                           |
 
-On nest, Tier 3 also turns 210 candidate edges and 20 unresolved references
-into certain ones and 1,549 `heuristic` edges into `resolved`, losing no Tier 2
+On nest, Tier 3 also turns 214 candidate edges and 20 unresolved references
+into certain ones and 1,547 `heuristic` edges into `resolved`, losing no Tier 2
 certain edge. The two added edges SCIP does not confirm are
 `this.producer.connect()` / `.disconnect()` on `type Producer = Sender & {...}`:
 correct, but scip-typescript emits no occurrence for a member of an

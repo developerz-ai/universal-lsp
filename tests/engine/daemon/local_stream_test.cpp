@@ -94,6 +94,20 @@ TEST(LocalStream, AFullStdoutPipeTimesOutWithItsReaderStillOpen) {
 }
 #endif
 
+TEST(LocalStream, DestroyingAListeningEndpointDrainsPendingAccepts) {
+    const test::EndpointDir scratch;
+    const auto path = scratch.path() / "daemon.sock";
+    asio::io_context io;
+    bool accepted = false;
+    {
+        daemon::Listener listener(io, path);
+        listener.start([&](transport::NativeStream) { accepted = true; });
+    }
+    io.run();
+    EXPECT_FALSE(accepted);
+    EXPECT_FALSE(daemon::connect_local(path));
+}
+
 TEST(LocalStream, ThePeerCanAnswerAfterTheClientClosesItsWriteHalf) {
     const test::EndpointDir scratch;
 #if defined(_WIN32)

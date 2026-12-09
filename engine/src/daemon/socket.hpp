@@ -104,7 +104,7 @@ public:
 
 private:
     struct Impl;
-    std::unique_ptr<Impl> impl_;
+    std::shared_ptr<Impl> impl_;
 };
 
 /// A connected stream, or nullopt when nothing listens at `path`.

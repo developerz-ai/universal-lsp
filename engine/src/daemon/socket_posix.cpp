@@ -79,7 +79,7 @@ FileLock FileLock::lock(const fs::path& file) {
     return FileLock(std::move(fd));
 }
 
-struct Listener::Impl {
+struct Listener::Impl : std::enable_shared_from_this<Impl> {
     asio::io_context& io;
     asio::local::stream_protocol::acceptor acceptor;
     fs::path path;
@@ -91,20 +91,22 @@ struct Listener::Impl {
 
     void accept_next() {
         acceptor.async_accept(
-            [this](const std::error_code& error, asio::local::stream_protocol::socket socket) {
-                if (error) {
-                    return; // closed, or out of descriptors: the daemon keeps its sessions
+            [owner = weak_from_this()](const std::error_code& error,
+                                       asio::local::stream_protocol::socket socket) {
+                auto self = owner.lock();
+                if (error || !self || !self->acceptor.is_open()) {
+                    return;
                 }
-                on_accept(transport::NativeStream(io, socket.release()));
-                if (acceptor.is_open()) {
-                    accept_next();
+                self->on_accept(transport::NativeStream(self->io, socket.release()));
+                if (self->acceptor.is_open()) {
+                    self->accept_next();
                 }
             });
     }
 };
 
 Listener::Listener(asio::io_context& io, const fs::path& path, std::optional<int> inherited)
-    : impl_(new Impl(io)) {
+    : impl_(std::make_shared<Impl>(io)) {
     (void)address_of(path); // length check, with the fix in the message
     impl_->path = path;
     std::error_code ec;

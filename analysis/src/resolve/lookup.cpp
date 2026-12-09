@@ -147,11 +147,11 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
                       hint);
     }
-    const auto& directives = self_.facts().namespace_directives;
+    const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
-        const auto name_space = self_.facts().str(directives.name.front());
+        const auto name_space = facts_.str(directives.name.front());
         if (auto found =
-                cpp_namespace_lookup(self_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }

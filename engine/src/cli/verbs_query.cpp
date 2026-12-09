@@ -81,7 +81,10 @@ std::vector<std::string> workspace_paths(const Session& s, const std::vector<std
         if (path.is_relative()) {
             path = s.env().cwd / path;
         }
-        out.push_back(path.lexically_normal().lexically_relative(s.root()).generic_string());
+        std::error_code ec;
+        const auto relative = fs::relative(path, s.root(), ec);
+        out.push_back((ec ? path.lexically_normal().lexically_relative(s.root()) : relative)
+                          .generic_string());
     }
     return out;
 }
@@ -170,6 +173,9 @@ Answer verb_affected(Session& s) {
     if (args.has("--stdin")) {
         std::string line;
         while (std::getline(s.env().in, line)) {
+            if (line.ends_with('\r')) {
+                line.pop_back();
+            }
             if (!line.empty()) {
                 files.push_back(line);
             }

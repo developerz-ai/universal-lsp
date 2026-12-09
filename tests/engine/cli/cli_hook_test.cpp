@@ -79,9 +79,14 @@ TEST_F(CliHook, AWorkspaceSubdirectoryFindsTheIndexAbove) {
     EXPECT_EQ(r.exit, Exit::ok);
     EXPECT_NE(context(r).find("src/config.ts:"), std::string::npos);
     // A bare `ulsp explore` there would look for an index at src/: name the root.
-    EXPECT_NE(
-        context(r).find("`ulsp explore parseConfig --root " + fs::canonical(repo()).string() + "`"),
-        std::string::npos);
+    const auto root = fs::canonical(repo()).string();
+#if defined(_WIN32)
+    const auto operand = "'" + root + "'"; // backslashes require quoting
+#else
+    const auto& operand = root;
+#endif
+    EXPECT_NE(context(r).find("`ulsp explore parseConfig --root " + operand + "`"),
+              std::string::npos);
 }
 
 TEST_F(CliHook, TheToolsOwnPathPicksTheIndex) {

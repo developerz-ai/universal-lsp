@@ -57,7 +57,7 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
 
     const auto by_file = run({"affected", "pkg/store.py"});
     EXPECT_EQ(by_file.out, "tests/test_service.py\n");
-    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\n");
+    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\r\n");
     EXPECT_EQ(by_stdin.out, "tests/test_service.py\n");
 }
 

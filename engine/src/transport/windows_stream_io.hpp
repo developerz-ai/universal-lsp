@@ -9,8 +9,10 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <winternl.h>
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,16 +25,16 @@
 
 namespace ulsp::transport {
 
-/// Blocking transfers on a borrowed Windows stdio handle. A pipe or file can
-/// be used with an explicit OVERLAPPED whether Windows completes synchronously
-/// or asynchronously. A console or NUL uses ordinary blocking I/O.
+/// Blocking transfers on a borrowed Windows stdio handle. An overlapped disk
+/// handle needs explicit offsets. Synchronous files use the shared file pointer.
 class WindowsStreamIo {
 public:
     using Handle = core::Handle<void, ::CloseHandle>;
 
     explicit WindowsStreamIo(HANDLE handle) : handle_(handle) {
         const DWORD type = ::GetFileType(handle_);
-        if (type == FILE_TYPE_PIPE || type == FILE_TYPE_DISK) {
+        positioned_ = type == FILE_TYPE_DISK && disk_uses_overlapped();
+        if (type == FILE_TYPE_PIPE || positioned_) {
             event_ = Handle(::CreateEventW(nullptr, TRUE, FALSE, nullptr));
             if (event_.get() == nullptr) {
                 throw core::IoError("Windows stdio",
@@ -41,12 +43,11 @@ public:
                                     "check available Windows handles");
             }
         }
-        if (type == FILE_TYPE_DISK) {
+        if (positioned_) {
             LARGE_INTEGER position{};
             if (::SetFilePointerEx(handle_, {}, &position, FILE_CURRENT) != 0) {
                 offset_ = static_cast<std::uint64_t>(position.QuadPart);
             }
-            positioned_ = true;
         }
     }
 
@@ -63,6 +64,24 @@ public:
     }
 
 private:
+    bool disk_uses_overlapped() const {
+        // FileModeInformation returns one ULONG of native file-open options.
+        // The user-mode SDK does not expose this layout on every toolchain.
+        using QueryFile = NTSTATUS(NTAPI*)(HANDLE, PIO_STATUS_BLOCK, PVOID, ULONG, ULONG);
+        static const auto query_file = std::bit_cast<QueryFile>(
+            ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), "NtQueryInformationFile"));
+        constexpr ULONG file_mode_information = 16;
+        constexpr ULONG synchronous_io = 0x10U | 0x20U;
+        IO_STATUS_BLOCK status{};
+        ULONG mode = 0;
+        if (query_file == nullptr ||
+            query_file(handle_, &status, &mode, sizeof(mode), file_mode_information) < 0) {
+            throw core::IoError("Windows stdio", "cannot query the disk handle's I/O mode",
+                                "check the standard input and output handles");
+        }
+        return (mode & synchronous_io) == 0;
+    }
+
     std::size_t transfer(char* data, std::size_t size, const std::stop_token& stop, bool write) {
         if (stop.stop_requested()) {
             return 0;

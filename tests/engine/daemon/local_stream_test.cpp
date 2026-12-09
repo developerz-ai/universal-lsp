@@ -4,6 +4,10 @@
 #include "engine/core/clock.hpp"
 #include "engine/core/log.hpp"
 
+#if defined(_WIN32)
+#include "transport/windows_stream_io.hpp"
+#endif
+
 #include <asio/post.hpp>
 #include <gtest/gtest.h>
 
@@ -15,6 +19,49 @@
 namespace {
 
 using namespace ulsp;
+
+#if defined(_WIN32)
+TEST(LocalStream, SynchronousStdioUsesTheLiveFilePosition) {
+    const test::TempDir scratch;
+    const auto path = scratch.path() / "stdout";
+    const HANDLE file = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                      CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    ASSERT_NE(file, INVALID_HANDLE_VALUE);
+    const transport::WindowsStreamIo::Handle owned(file);
+    transport::WindowsStreamIo output(file);
+
+    DWORD count = 0;
+    ASSERT_TRUE(::WriteFile(file, "first", 5, &count, nullptr));
+    ASSERT_EQ(count, 5U);
+    ASSERT_EQ(output.write("second"), 6U);
+
+    ASSERT_TRUE(::SetFilePointerEx(file, {}, nullptr, FILE_BEGIN));
+    char contents[16]{};
+    ASSERT_TRUE(::ReadFile(file, contents, sizeof(contents), &count, nullptr));
+    EXPECT_EQ(std::string_view(contents, count), "firstsecond");
+}
+
+TEST(LocalStream, OverlappedStdioAdvancesItsFileOffsets) {
+    const test::TempDir scratch;
+    const auto path = scratch.path() / "stdout";
+    {
+        const HANDLE file = ::CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                          FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OVERLAPPED, nullptr);
+        ASSERT_NE(file, INVALID_HANDLE_VALUE);
+        transport::WindowsStreamIo output(transport::WindowsStreamIo::Handle{file});
+        ASSERT_EQ(output.write("first"), 5U);
+        ASSERT_EQ(output.write("second"), 6U);
+    }
+    const HANDLE file =
+        ::CreateFileW(path.c_str(), GENERIC_READ, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    ASSERT_NE(file, INVALID_HANDLE_VALUE);
+    const transport::WindowsStreamIo::Handle owned(file);
+    DWORD count = 0;
+    char contents[16]{};
+    ASSERT_TRUE(::ReadFile(file, contents, sizeof(contents), &count, nullptr));
+    EXPECT_EQ(std::string_view(contents, count), "firstsecond");
+}
+#endif
 
 TEST(LocalStream, ThePeerCanAnswerAfterTheClientClosesItsWriteHalf) {
     const test::EndpointDir scratch;

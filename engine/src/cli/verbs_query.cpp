@@ -9,6 +9,8 @@
 #include "engine/index/history.hpp"
 #include "engine/render/answers.hpp"
 
+#include <algorithm>
+
 namespace ulsp::cli {
 namespace {
 
@@ -172,9 +174,6 @@ Answer verb_affected(Session& s) {
     if (args.has("--stdin")) {
         std::string line;
         while (std::getline(s.env().in, line)) {
-            if (line.ends_with('\r')) {
-                line.pop_back();
-            }
             if (!line.empty()) {
                 files.push_back(line);
             }
@@ -186,7 +185,15 @@ Answer verb_affected(Session& s) {
         seeds = indexer::seeds_for_changes(
             *q.snap, indexer::parse_unified_diff(s.read_input(*diff)), unknown);
     }
-    auto more = indexer::seeds_for_files(*q.snap, workspace_paths(s, files), unknown);
+    auto paths = workspace_paths(s, files);
+    const auto stdin_begin = paths.begin() + static_cast<std::ptrdiff_t>(args.positional.size());
+    for (auto it = stdin_begin; it != paths.end(); ++it) {
+        if (it->ends_with('\r') && !q.snap->file_index(*it)) {
+            it->pop_back();
+        }
+    }
+    paths.erase(std::remove(stdin_begin, paths.end(), std::string{}), paths.end());
+    auto more = indexer::seeds_for_files(*q.snap, paths, unknown);
     seeds.insert(seeds.end(), more.begin(), more.end());
     // Test selection over-selects on purpose: a test that maybe depends on
     // the change runs (a skipped one is a red build nobody saw).

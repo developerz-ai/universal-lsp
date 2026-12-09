@@ -261,7 +261,7 @@ FileLock FileLock::lock(const fs::path& file) {
     return FileLock(std::move(handle));
 }
 
-struct Listener::Impl {
+struct Listener::Impl : std::enable_shared_from_this<Impl> {
     asio::io_context& io;
     std::wstring name;
     std::string sid;
@@ -281,18 +281,19 @@ struct Listener::Impl {
 
     void accept_next() {
         asio::windows::overlapped_ptr pending(
-            io, [this](const std::error_code& error, std::size_t /*bytes*/) {
-                if (closed) {
-                    return; // close() withdrew the instance
+            io, [owner = weak_from_this()](const std::error_code& error, std::size_t) {
+                auto self = owner.lock();
+                if (!self || self->closed) {
+                    return;
                 }
-                transport::NativeStream connected = std::move(*waiting);
-                waiting.reset();
+                transport::NativeStream connected = std::move(*self->waiting);
+                self->waiting.reset();
                 // ERROR_NO_DATA: the client left before we saw it; drop the instance.
                 const bool ok = !error || error.value() == ERROR_PIPE_CONNECTED;
-                listen(); // the next instance first: a racing client finds it
-                accept_next();
-                if (ok && client_is_ours(connected.native_handle(), sid)) {
-                    on_accept(std::move(connected));
+                self->listen(); // the next instance first: a racing client finds it
+                self->accept_next();
+                if (ok && client_is_ours(connected.native_handle(), self->sid)) {
+                    self->on_accept(std::move(connected));
                 }
             });
         const BOOL done = ::ConnectNamedPipe(waiting->native_handle(), pending.get());
@@ -307,7 +308,7 @@ struct Listener::Impl {
 };
 
 Listener::Listener(asio::io_context& io, const fs::path& path, std::optional<int> inherited)
-    : impl_(new Impl(io)) {
+    : impl_(std::make_shared<Impl>(io)) {
     if (inherited) {
         throw core::ConfigError("daemon::Listener", "socket activation is POSIX-only",
                                 "start the daemon without a service manager's socket");

@@ -1,6 +1,7 @@
 #include "lsp/type_imports.hpp"
 
 #include "analysis/resolve/js_modules.hpp"
+#include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
 
 #include <algorithm>
@@ -413,20 +414,33 @@ std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& fact
 }
 
 TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spec,
-                      std::string_view name, const std::stop_token& stop) {
+                      std::string_view language, const std::stop_token& stop) {
     TypeImport found;
     if (!ctx.snap || !ctx.folder) {
         return found;
     }
-    const auto append = [&](const ViewPtr& view, std::optional<FileId> file) {
+    const auto name = spec.substr(spec.rfind('.') + 1);
+
+    struct Match {
+        std::string path;
+        std::vector<Symbol> symbols;
+    };
+
+    std::vector<Match> matches;
+    const auto append = [&](const ViewPtr& view, std::optional<FileId> file,
+                            std::string_view path) {
         const auto& facts = view->facts(stop);
+        Match match{.path = std::string(path), .symbols = {}};
         for (std::uint32_t def = 0; def < facts.defs.size() && !stop.stop_requested(); ++def) {
             if (facts.str(facts.defs.name[def]) == name &&
                 indexer::qualified_jvm_type(facts, def) == spec) {
                 const auto row = file ? indexed_row(*ctx.snap, *file, facts, def) : kNoRow;
-                found.targets.push_back(
+                match.symbols.push_back(
                     {ctx.folder, ctx.snap, row, view, def, true, std::string(name)});
             }
+        }
+        if (!match.symbols.empty()) {
+            matches.push_back(std::move(match));
         }
     };
     std::set<FileId> visited;
@@ -441,7 +455,7 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
             if (file) {
                 visited.insert(*file);
             }
-            append(view, file);
+            append(view, file, target->relative);
         }
     }
     for (const auto row : ctx.snap->exact_jvm_type(spec)) {
@@ -450,9 +464,19 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
         }
         const auto file = ctx.snap->row_file(row);
         if (visited.insert(file).second) {
-            if (const auto view = source_view(service, ctx, ctx.snap->files()[file]->path)) {
-                append(view, file);
+            const auto& path = ctx.snap->files()[file]->path;
+            if (const auto view = source_view(service, ctx, path)) {
+                append(view, file, path);
             }
+        }
+    }
+    analysis::resolve::jvm_source_roots(ctx.relative)
+        .restrict(
+            matches, [](const Match& match) -> std::string_view { return match.path; },
+            language == "java");
+    for (auto& match : matches) {
+        for (auto& symbol : match.symbols) {
+            found.targets.push_back(std::move(symbol));
         }
     }
     return found;
@@ -467,10 +491,21 @@ std::optional<TypeImport> type_import(Service& service, const FileFacts& facts, 
     if (facts.language == "typescript" || facts.language == "tsx") {
         return ts_type_import(service, facts, view, ctx, cursor, spelled, dot, stop);
     }
-    if (jvm(facts.language) && dot == std::string_view::npos) {
+    if (jvm(facts.language)) {
+        const auto bound = spelled.substr(0, dot);
         for (std::size_t i = 0; i < facts.imports.size(); ++i) {
-            if (names_binding(facts, i, spelled)) {
-                return jvm_import(service, ctx, facts.str(facts.imports.spec[i]), spelled, stop);
+            if (names_binding(facts, i, bound)) {
+                std::string spec(facts.str(facts.imports.spec[i]));
+                if (dot != std::string_view::npos) {
+                    spec += spelled.substr(dot);
+                }
+                return jvm_import(service, ctx, spec, facts.language, stop);
+            }
+        }
+        if (dot != std::string_view::npos) {
+            auto qualified = jvm_import(service, ctx, spelled, facts.language, stop);
+            if (!qualified.targets.empty()) {
+                return qualified;
             }
         }
     }

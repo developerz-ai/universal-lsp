@@ -187,5 +187,48 @@ TEST_F(LspTypeImports, UsesTheJavaImportFromTheUnsavedBuffer) {
     expect_location("jvm/b/Widget.java", source, 1, 38);
 }
 
+TEST_F(LspTypeImports, ResolvesPackageQualifiedNestedJavaType) {
+    spit(repo() / "jvm/Decoy.java", "package b; class Outer { public static class Widget {} }\n");
+    spit(repo() / "jvm/Outer.java",
+         "package a; public class Outer { public static class Widget {} }\n");
+    spit(repo() / "jvm/Use.java",
+         "class Use { void use(a.Outer.Widget value) { value.toString(); } }\n");
+    start();
+    settle_index();
+
+    expect_target("jvm/Outer.java", "jvm/Use.java", 0, 46, "java");
+}
+
+TEST_F(LspTypeImports, ResolvesNestedTypeThroughImportedOuter) {
+    spit(repo() / "jvm/Decoy.java", "package b; class Outer { public static class Widget {} }\n");
+    spit(repo() / "jvm/Outer.java",
+         "package a; public class Outer { public static class Widget {} }\n");
+    spit(repo() / "jvm/Use.java",
+         "import a.Outer;\n"
+         "class Use { void use(Outer.Widget value) { value.toString(); } }\n");
+    start();
+    settle_index();
+
+    expect_target("jvm/Outer.java", "jvm/Use.java", 1, 44, "java");
+}
+
+TEST_F(LspTypeImports, ResolvesOnlyVisibleGradleSourceSets) {
+    constexpr auto local = "app/src/main/java/p/Widget.java";
+    constexpr auto sibling = "other/src/main/java/p/Widget.java";
+    constexpr auto source = "app/src/test/java/q/Use.java";
+    constexpr auto declaration = "package p; public class Widget {}\n";
+    spit(repo() / local, declaration);
+    spit(repo() / sibling, declaration);
+    spit(repo() / source, "package q;\n"
+                          "import p.Widget;\n"
+                          "class Use { void use(Widget value) { value.toString(); } }\n");
+    start();
+    settle_index();
+
+    expect_target(local, source, 2, 38, "java");
+    open(uri(sibling), declaration, "java");
+    expect_location(local, uri(source), 2, 38);
+}
+
 } // namespace
 } // namespace ulsp::test

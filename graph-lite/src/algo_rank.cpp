@@ -70,12 +70,11 @@ inline double share_of(const Subgraph& graph, uint32_t v, double rank, double& d
 
 // One pass per round: node v's new rank is pulled, and its share for the
 // next round computed while v is in cache. Shares are double-buffered, since
-// later nodes of this round still read v's current one. Every sum runs over
-// the same terms in the same order as a separate share pass would.
+// later nodes of this round still read v's current one. A rank is only
+// read by its own node, so each new rank can overwrite the old one.
 void iterate(const Subgraph& graph, const Teleport& tele, double damping, uint32_t max_iterations,
              double tolerance, std::vector<double>& rank) {
     const uint32_t n = graph.size();
-    std::vector<double> next(n);
     std::vector<double> share(n);
     std::vector<double> next_share(n);
     rank.resize(n);
@@ -94,10 +93,9 @@ void iterate(const Subgraph& graph, const Teleport& tele, double damping, uint32
             const double t = tele.at(v);
             const double ranked = (1.0 - damping) * t + damping * (pulled + dangling * t);
             change += std::fabs(ranked - rank[v]);
-            next[v] = ranked;
+            rank[v] = ranked;
             next_share[v] = share_of(graph, v, ranked, next_dangling);
         }
-        rank.swap(next);
         share.swap(next_share);
         dangling = next_dangling;
         if (change <= tolerance)

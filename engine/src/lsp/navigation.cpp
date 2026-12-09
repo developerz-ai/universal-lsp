@@ -140,7 +140,12 @@ std::optional<Span> python_local_definition(const DocView& view, const FileFacts
     if (const auto* locals = view.locals(stop)) {
         if (const auto site = locals->definition_site(node, view.text());
             site && !site->file_scope) {
-            return Span{site->position, site->position + cursor.end - cursor.begin};
+            // Imports already carry the resolved destination of their binding.
+            if (std::ranges::none_of(facts.imports.range, [&](const auto& range) {
+                    return contains(range.bytes, site->position);
+                })) {
+                return Span{site->position, site->position + cursor.end - cursor.begin};
+            }
         }
     }
     return {};
@@ -316,12 +321,7 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         return out;
     }
     const auto tree = python ? view->tree() : analysis::parse::TreeHandle{};
-    const TSNode node = cursor_node(tree, cursor);
-    if (python && cursor.kind == Cursor::Kind::word &&
-        (ts_node_is_null(node) || std::string_view(ts_node_type(node)) != "identifier")) {
-        return out;
-    }
-    const bool selector = python_attribute_selector(node);
+    const bool selector = python_attribute_selector(cursor_node(tree, cursor));
     if (ctx.snap && ctx.file) {
         const indexer::IndexSnapshot& snap = *ctx.snap;
         std::uint32_t source = snap.file_node(*ctx.file);

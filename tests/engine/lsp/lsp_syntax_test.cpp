@@ -46,6 +46,28 @@ TEST_F(LspSyntax, UnindexedPythonUsesOnlyTheNearestLexicalBinding) {
     EXPECT_TRUE(definitions(6, 12).empty());
 }
 
+TEST_F(LspSyntax, QuotedPythonTypeAnnotationsKeepDefinitionNavigation) {
+    const std::string source = "untitled:annotation.py";
+    open(source, "class Target: pass\ndef use() -> \"Target\": pass\n", "python");
+    const auto response = request("textDocument/definition", at(source, 1, 15));
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 0);
+}
+
+TEST_F(LspSyntax, PythonLocalImportsNavigateToTheImportedDefinition) {
+    spit(repo() / "pkg/entity.py", "class Entity: pass\n");
+    const std::string text = "def use():\n    from pkg.entity import Entity\n    return Entity()\n";
+    spit(repo() / "pkg/use.py", text);
+    settle_index();
+    const auto source = uri("pkg/use.py");
+    open(source, text, "python");
+    const auto response = request("textDocument/definition", at(source, 2, 13));
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("uri").as_string(), uri("pkg/entity.py"));
+}
+
 TEST_F(LspSyntax, DocumentSymbolsNestByDefinition) {
     const auto u = doc("pkg/s.py");
     open(u, python, "python");

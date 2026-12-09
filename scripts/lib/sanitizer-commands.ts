@@ -32,7 +32,29 @@ const FIX =
   "Fix the callee's type instead (cmake/Grammars.cmake force-includes a prototyped " +
   '`<symbol>_external_scanner_create(void)`). Check: scripts/sanitizer-commands.ts';
 
-const argvOf = (c: CompileCommand) => c.arguments ?? (c.command ?? '').trim().split(/\s+/);
+/**
+ * A `command` string split as a POSIX shell would (CMake quotes it that way on
+ * Unix): '…' literal, "…" with `\` escapes, a bare `\` escaping one character.
+ */
+export function shellWords(command: string): string[] {
+  const words: string[] = [];
+  const WORD_PART = /'([^']*)'|"((?:[^"\\]|\\[\s\S])*)"|\\([\s\S])|([^\s'"\\]+)|(\s+)/g;
+  let word: string | null = null;
+  for (const [, single, double, escaped, bare, space] of command.matchAll(WORD_PART)) {
+    if (space !== undefined) {
+      if (word !== null) words.push(word);
+      word = null;
+      continue;
+    }
+    const part =
+      single ?? (double !== undefined ? double.replace(/\\([\s\S])/g, '$1') : (escaped ?? bare));
+    word = (word ?? '') + part;
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+
+const argvOf = (c: CompileCommand) => c.arguments ?? shellWords(c.command ?? '');
 
 /** Every `-include` operand, joined (`-include<path>`) or split (`-include <path>`). */
 function forcedIncludes(argv: string[]): string[] {

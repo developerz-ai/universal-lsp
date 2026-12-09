@@ -87,6 +87,18 @@ describe('asan compile commands', () => {
     expect(auditCompileCommands([...healthy(), split])).toEqual([]);
   });
 
+  it('reads `command` as the shell does: a quoted path with spaces is one argument', () => {
+    const spaced = {
+      directory: '/my repo/b',
+      file: '/deps/grammar-go/src/scanner.c',
+      command:
+        `"/opt/my tools/clang" "-include/my repo/b/generated/scanner_prototypes/go.h" ${SAN} ` +
+        `-DNOTE=a\\ b '-DQ=x y' -o "CMakeFiles/ts_grammar_go_scanner.dir/my src/scanner.c.o" ` +
+        '-c /deps/grammar-go/src/scanner.c',
+    };
+    expect(auditCompileCommands([...healthy(), spaced])).toEqual([]);
+  });
+
   it('fails a database with no scanner at all: a check that matches nothing is no check', () => {
     expect(auditCompileCommands([tu('/r/a.cpp')])).toEqual([
       expect.stringContaining('no grammar scanner'),

@@ -64,7 +64,7 @@ std::optional<std::uint32_t> Lookup::binding(Sid name, std::uint32_t enclosing) 
             best = row;
             best_depth = depth;
             ambiguous = false;
-        } else if (depth == best_depth &&
+        } else if (best && depth == best_depth &&
                    self_.facts().str(b.type[row]) != self_.facts().str(b.type[*best])) {
             // Two blocks or lambdas of one function bind the name to different
             // types: which one the reference sees is not known here.

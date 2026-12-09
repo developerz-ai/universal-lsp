@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 
-import { slope } from './lib/stats.ts';
-import { mulberry32, type SoakMeasure, soakChecks } from './soak.ts';
+import { QaError, slope } from './lib/stats.ts';
+import { mulberry32, type SoakMeasure, settleVerdict, soakChecks } from './soak.ts';
 
 const flat = Array.from({ length: 20 }, (_, i) => [i / 12, 50] as [number, number]);
+// The run ends one 5 s sample period after the last sample unless a test says when.
 const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   rss: flat,
   anon: flat,
@@ -13,6 +14,7 @@ const measure = (o: Partial<SoakMeasure> = {}): SoakMeasure => ({
   edits: 10,
   syncs: 2,
   exitedEarly: false,
+  minutes: Math.max(...(o.anon ?? flat).map(([t]) => t)) + 1 / 12,
   ...o,
 });
 
@@ -54,6 +56,14 @@ describe('soak verdicts', () => {
     expect(verdict(measure({ anon, rss }), 'anon RSS floor')).toBe('pass');
   });
 
+  it('fits only whole windows inside the run: a sample past the deadline is no window', () => {
+    // Flat for 10 min; a call still in flight keeps the sampler going for one
+    // transient sample just after the deadline, alone in its window.
+    const anon = Array.from({ length: 120 }, (_, i): [number, number] => [i / 12, 250]);
+    anon.push([10.02, 310]);
+    expect(verdict(measure({ anon, minutes: 10 }), 'anon RSS floor')).toBe('pass');
+  });
+
   it('needs at least two steady floor windows', () => {
     expect(verdict(measure({ anon: [[0, 1]] }), 'anon RSS floor')).toBe('fail');
   });
@@ -64,6 +74,29 @@ describe('soak verdicts', () => {
     expect(verdict(measure({ protocolErrors: ['x'] }), 'zero protocol')).toBe('fail');
     expect(verdict(measure({ syncProblems: ['x'] }), 'every sync')).toBe('fail');
     expect(verdict(measure({ exitedEarly: true }), 'server alive')).toBe('fail');
+  });
+});
+
+describe('warm-up settle', () => {
+  const reply = (text: string, isError = false) => ({
+    jsonrpc: '2.0',
+    id: 7,
+    result: { content: [{ type: 'text', text }], isError },
+  });
+
+  it('reads ok and partial from the frame status', () => {
+    expect(settleVerdict(reply('status: ok\nsummary: epoch 3, 1 files changed\n'), 7)).toBe('ok');
+    expect(settleVerdict(reply('status: partial\nsummary: still integrating\n'), 7)).toBe(
+      'partial',
+    );
+  });
+
+  it('refuses a JSON-RPC error, a tool error and an unknown status', () => {
+    const rpcError = { jsonrpc: '2.0', id: 7, error: { code: -32603, message: 'boom' } };
+    expect(() => settleVerdict(rpcError, 7)).toThrow(QaError);
+    expect(() => settleVerdict(reply('status: error\nsummary: x\n', true), 7)).toThrow(QaError);
+    expect(() => settleVerdict(reply('no frame at all'), 7)).toThrow(QaError);
+    expect(() => settleVerdict(reply('status: ok\n'), 8)).toThrow(QaError);
   });
 });
 

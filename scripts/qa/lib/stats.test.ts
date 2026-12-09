@@ -58,6 +58,8 @@ describe('floors', () => {
           [1.1, 9],
         ],
         0.5,
+        0,
+        1.5,
       ),
     ).toEqual([
       [0, 8],
@@ -73,11 +75,24 @@ describe('floors', () => {
       i % 12 === 11 && i > 60 ? 300 : 200,
     ]);
     expect(slope(pts)).toBeGreaterThan(1);
-    expect(slope(floors(pts, 0.5))).toBe(0);
+    expect(slope(floors(pts, 0.5, 0, 10))).toBe(0);
+  });
+
+  it('keeps only the windows wholly inside [from, to]', () => {
+    const pts: Array<[number, number]> = [
+      [0.3, 1],
+      [0.6, 5],
+      [1.2, 6],
+      [1.6, 99],
+    ];
+    expect(floors(pts, 0.5, 0.3, 1.6)).toEqual([
+      [0.5, 5],
+      [1, 6],
+    ]);
   });
 
   it('rejects a window that is not positive', () => {
-    expect(() => floors([[0, 1]], 0)).toThrow(QaError);
+    expect(() => floors([[0, 1]], 0, 0, 1)).toThrow(QaError);
   });
 });
 

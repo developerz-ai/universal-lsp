@@ -219,6 +219,24 @@ TEST_F(IndexFixture, AnEditStormCheckpointsAtTheIntervalNotPerEdit) {
     EXPECT_FALSE(index->dirty());
 }
 
+TEST_F(IndexFixture, TheFirstCompleteIndexCheckpointsAtOnceEvenInsideTheInterval) {
+    core::FakeClock clock;
+    auto o = options();
+    o.clock = &clock;
+    auto index = open(std::move(o));
+    index->reconcile();
+    index->integrate_first({"src/log.ts"});
+    ASSERT_FALSE(index->complete());
+    ASSERT_TRUE(index->checkpoint().has_value()) << "a partial index, checkpointed";
+    const auto sequence = index->checkpoint_sequence();
+    index->settle();
+    ASSERT_TRUE(index->complete());
+    // The clock stands still: the interval has not passed since that checkpoint.
+    EXPECT_TRUE(index->maybe_checkpoint().has_value())
+        << "readers and reloads start from the first complete checkpoint";
+    EXPECT_GT(index->checkpoint_sequence(), sequence);
+}
+
 TEST_F(IndexFixture, AWarmStartFromACompleteCheckpointWaitsForTheInterval) {
     core::FakeClock clock;
     auto o = options();

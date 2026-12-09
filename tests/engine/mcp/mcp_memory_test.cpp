@@ -177,21 +177,24 @@ TEST_F(McpMemoryTest, TheSoakOpMixPlateausTheLiveHeapAndWritesNoCheckpointPerEdi
         ASSERT_NO_FATAL_FAILURE(round(i));
     }
     const std::int64_t after_warmup = live_bytes();
-    std::int64_t peak = after_warmup;
+    // Sampled at round ends only: what the session retains between rounds. A
+    // tool's transients inside a call are the soak's (its floor gate), not this.
+    std::int64_t highest_retained = after_warmup;
     for (int i = warmup; i < warmup + measured; ++i) {
         ASSERT_NO_FATAL_FAILURE(round(i));
-        peak = std::max(peak, live_bytes());
+        highest_retained = std::max(highest_retained, live_bytes());
     }
     const std::int64_t last = live_bytes();
-    std::printf("live heap: %lld B after warm-up, %lld B after %d more rounds, peak %lld B\n",
+    std::printf("live heap: %lld B after warm-up, %lld B after %d more rounds, highest "
+                "round-end %lld B\n",
                 static_cast<long long>(after_warmup), static_cast<long long>(last), measured,
-                static_cast<long long>(peak));
+                static_cast<long long>(highest_retained));
     // A plateau, not a slope. The soak's 1 MiB/min at its 4 edits a second is
     // ~4.3 KB an edit; this holds a round to 256 B on average, which leaves
     // room for what is bounded but still filling here (the settle log keeps
     // the changed paths of its last workspace::EpochLog::retained epochs).
     EXPECT_LT(last - after_warmup, std::int64_t{256} * measured);
-    EXPECT_LT(peak - after_warmup, std::int64_t{1} << 20);
+    EXPECT_LT(highest_retained - after_warmup, std::int64_t{1} << 20);
     // One arena per thread that ran an extract job, never one per round: the
     // workspace pool's threads (McpFixture::start gives it 2) and `init`'s.
     const auto arenas = g_arenas.load();

@@ -71,11 +71,13 @@ export interface SoakMeasure {
   edits: number;
   syncs: number;
   exitedEarly: boolean;
+  /** The run's length: the sampler may tick once more while a call finishes. */
+  minutes: number;
 }
 
 export function soakChecks(m: SoakMeasure): Check[] {
   const steady = m.anon.slice(Math.floor(m.anon.length * SOAK_BUDGET.warmupShare));
-  const floor = floors(steady, SOAK_BUDGET.floorWindowMin);
+  const floor = floors(steady, SOAK_BUDGET.floorWindowMin, steady[0]?.[0] ?? 0, m.minutes);
   const drift = slope(floor);
   const p99 = m.callMs.length ? percentile(m.callMs, 99) : null;
   const add = (name: string, pass: boolean, detail: string): Check => ({
@@ -111,6 +113,23 @@ export function soakChecks(m: SoakMeasure): Check[] {
   ];
 }
 
+/**
+ * One warm-up `settle` reply: "ok" when integrated, "partial" when still working; a
+ * QaError for anything else — a JSON-RPC error, a malformed result, a tool error.
+ */
+export function settleVerdict(msg: unknown, id: Json): 'ok' | 'partial' {
+  const result = resultOf(msg);
+  const problems = [...responseProblems(msg, id), ...toolResultProblems(result)];
+  if (problems.length || result === null) {
+    throw new QaError(`warm-up settle: ${problems.join(', ')}`);
+  }
+  const text = textOf(result);
+  if (result.isError === true) throw new QaError(`warm-up settle failed: ${text}`);
+  if (/^status: ok$/m.test(text)) return 'ok';
+  if (/^status: partial$/m.test(text)) return 'partial';
+  throw new QaError(`warm-up settle: neither ok nor partial: ${text.slice(0, 200)}`);
+}
+
 /** `settle` until nothing is pending; a QaError when it never gets there. */
 async function settleAll(c: McpClient): Promise<void> {
   const attempts = 60; // × 8 s: a cold re-integration of a large repository fits
@@ -121,9 +140,7 @@ async function settleAll(c: McpClient): Promise<void> {
       30_000,
     );
     if (r.msg === null) throw new QaError('warm-up settle: no response in 30 s');
-    const result = resultOf(r.msg);
-    if (result?.isError === true) throw new QaError(`warm-up settle failed: ${textOf(result)}`);
-    if (!/^status: partial$/m.test(textOf(result))) return;
+    if (settleVerdict(r.msg, r.id) === 'ok') return;
   }
   throw new QaError(`warm-up: still integrating after ${attempts} settles`);
 }
@@ -157,6 +174,7 @@ export async function soakMain(args: string[]): Promise<number> {
     edits: 0,
     syncs: 0,
     exitedEarly: false,
+    minutes,
   };
   await using c = new McpClient([bin, 'serve', '--mcp', '--no-daemon'], root, {
     XDG_CACHE_HOME: scratch.cacheHome,

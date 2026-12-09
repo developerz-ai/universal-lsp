@@ -212,7 +212,7 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, Sid member, RefCo
     // A qualified annotation cannot be satisfied by the bound short name.
     const auto resolution = resolve_import(
         {.language = self_.language, .importer = ws_.files.path(file_), .spec = type, .bound = {}},
-        ws_.files, ws_.config);
+        ws_);
     for (auto& stem : import_stems(type)) {
         stems_.push_back(std::move(stem));
     }

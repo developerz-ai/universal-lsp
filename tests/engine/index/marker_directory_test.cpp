@@ -5,6 +5,8 @@
 #include <gtest/gtest.h>
 
 #if defined(__linux__)
+#include "cache/marker_posix.hpp"
+
 #include <linux/magic.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -245,6 +247,17 @@ TEST(EngineMarker, OffCheckoutPreparationInheritsADistinctSetgidCheckoutGroup) {
     ASSERT_EQ(::stat((checkout / ".ulsp").c_str(), &actual), 0);
     EXPECT_EQ(actual.st_gid, expected.st_gid);
     EXPECT_EQ(actual.st_mode, expected.st_mode);
+}
+
+TEST(EngineMarker, LinuxFilesystemsWithIntrinsicWriterGroupPolicy) {
+    using cache::detail::marker_posix::uses_vfs_directory_group;
+    EXPECT_TRUE(uses_vfs_directory_group(BTRFS_SUPER_MAGIC));
+    EXPECT_TRUE(uses_vfs_directory_group(F2FS_SUPER_MAGIC));
+    EXPECT_TRUE(uses_vfs_directory_group(TMPFS_MAGIC));
+    EXPECT_TRUE(uses_vfs_directory_group(RAMFS_MAGIC));
+    EXPECT_FALSE(uses_vfs_directory_group(EXT4_SUPER_MAGIC));
+    EXPECT_FALSE(uses_vfs_directory_group(XFS_SUPER_MAGIC));
+    EXPECT_FALSE(uses_vfs_directory_group(OVERLAYFS_SUPER_MAGIC));
 }
 
 TEST(EngineMarker, WriterGroupMountKeepsTheNativeNonSetgidGroup) {

@@ -18,6 +18,13 @@
 #include <sstream>
 
 namespace ulsp::cache::detail::marker_posix {
+
+bool uses_vfs_directory_group(long filesystem_type) {
+    // These filesystems use inode_init_owner without a grpid option.
+    return filesystem_type == TMPFS_MAGIC || filesystem_type == RAMFS_MAGIC ||
+           filesystem_type == BTRFS_SUPER_MAGIC || filesystem_type == F2FS_SUPER_MAGIC;
+}
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -119,9 +126,7 @@ bool uses_writer_group(int checkout, const struct stat& root_info) {
     if (::fstatfs(checkout, &filesystem) != 0) {
         return false;
     }
-    // These filesystems use inode_init_owner without a grpid option.
-    if (filesystem.f_type == TMPFS_MAGIC || filesystem.f_type == RAMFS_MAGIC ||
-        filesystem.f_type == BTRFS_SUPER_MAGIC || filesystem.f_type == F2FS_SUPER_MAGIC) {
+    if (uses_vfs_directory_group(filesystem.f_type)) {
         return true;
     }
     if (filesystem.f_type != EXT4_SUPER_MAGIC && filesystem.f_type != XFS_SUPER_MAGIC) {

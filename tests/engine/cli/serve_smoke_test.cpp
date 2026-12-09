@@ -317,7 +317,35 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     const std::string init =
         R"j({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke","version":"1"}}})j"
         "\n";
-    ASSERT_EQ(::write(in.fd[1], init.data(), init.size()), static_cast<ssize_t>(init.size()));
+
+    // A runner that died before reading would make this write raise SIGPIPE and
+    // kill the test before ReapOnExit runs: ignore it here, so EPIPE fails the
+    // assertion instead and scope cleanup reaps the helper.
+    struct IgnoreSigpipe {
+        struct sigaction previous {};
+
+        IgnoreSigpipe() {
+            struct sigaction ignore {};
+
+            ignore.sa_handler = SIG_IGN;
+            ::sigemptyset(&ignore.sa_mask);
+            ::sigaction(SIGPIPE, &ignore, &previous);
+        }
+
+        ~IgnoreSigpipe() { ::sigaction(SIGPIPE, &previous, nullptr); }
+
+        IgnoreSigpipe(const IgnoreSigpipe&) = delete;
+        IgnoreSigpipe& operator=(const IgnoreSigpipe&) = delete;
+        IgnoreSigpipe(IgnoreSigpipe&&) = delete;
+        IgnoreSigpipe& operator=(IgnoreSigpipe&&) = delete;
+    };
+
+    {
+        const IgnoreSigpipe guard;
+        const ssize_t wrote = ::write(in.fd[1], init.data(), init.size());
+        ASSERT_EQ(wrote, static_cast<ssize_t>(init.size()))
+            << "write to the runner failed: " << std::strerror(errno);
+    }
     read_for(std::chrono::seconds(30), R"("id":1,"result")");
     ASSERT_NE(got.find(R"("id":1,"result")"), std::string::npos) << got;
     ASSERT_FALSE(exited(runner)) << "the runner died before its parent did";

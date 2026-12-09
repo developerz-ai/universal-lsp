@@ -98,17 +98,25 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         }
     }
     const Context ctx = context_of(service, *view);
+    Places places(service);
     if (symbols.empty() && ctx.snap) {
-        // Filter first, then cap: the cap counts types, never skipped non-types.
+        // Filter, resolve and deduplicate first, then cap: the cap counts
+        // locations the answer will hold, never non-types, rows whose
+        // definition is gone from an unsaved buffer, or repeats.
+        std::set<std::pair<std::string, std::uint32_t>> kept;
         for_same_name_rows(*ctx.snap, type, facts.language, [&](Row row) {
-            if (type_kind(ctx.snap->symbols().kind[row])) {
-                symbols.push_back(
-                    symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
+            if (!type_kind(ctx.snap->symbols().kind[row])) {
+                return true;
+            }
+            Symbol symbol =
+                symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop());
+            const auto at = place(places, symbol, context.stop());
+            if (at && kept.emplace(at->text.uri, at->name.begin).second) {
+                symbols.push_back(std::move(symbol));
             }
             return symbols.size() < kMaxGuesses;
         });
     }
-    Places places(service);
     return locations(context.out(), places, symbols, service.encoding(), context.stop());
 }
 

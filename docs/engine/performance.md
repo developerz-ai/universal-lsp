@@ -283,3 +283,53 @@ Targets, honestly:
   settle p50 ≤ 20 ms (p99 is not gated: runner noise), and ripgrep's 150 MB / 1M LOC (141 on
   the runner). django's memory and both corpora's cache ratios are pinned as regressions
   only — no corpus CI can fetch meets them yet; developerz.ai, which does, is private.
+
+## Measured: warm start, single save, tool latency (2026-12-08)
+
+`perf/engine-cache-finish` (PR 145). CI rows: `perf.yml` on the PR (run 48201349782)
+against the baselines pinned by PR 111 — same runner image, same preset. developerz.ai
+rows: this box (16 cores, shared, load average 30–150 during the runs: times are a trend),
+`bench/index_bench.ts --mcp-bench …`, before = this branch before the change named.
+
+| Metric                                 | django before (CI) | after (CI) | ripgrep before (CI) | after (CI)     | developerz.ai before | after                   | Target         |
+| -------------------------------------- | ------------------ | ---------- | ------------------- | -------------- | -------------------- | ----------------------- | -------------- |
+| single save → settled p50              | 25.75 ms           | **13.1**   | 8.36 ms             | **4.09**       | —                    | 9.6–16 ms               | ≤ 20 ms        |
+| single save → settled p99              | —                  | 65.6 ms    | —                   | 42.9 ms        | —                    | 330–430 ms¹             | ≤ 100 ms       |
+| warm CLI `search` (first answer, wall) | 106.8 ms           | 90.8       | 28.5 ms             | 18.7           | 742 ms (0.54 s CPU)  | **128 ms** (0.20 s CPU) | ≤ 250 ms       |
+| warm in-process open (answers)         | —                  | 12.9 ms    | —                   | 0.9 ms         | 670 ms               | **80 ms**               | ≤ 250 ms       |
+| answers-only anon RSS                  | 37.0 MB            | **11.2**   | 4.0 MB              | 1.9            | 272 MB               | **60 MB**               |                |
+| `relations` depth 5 p99 (tool handler) | —                  | 3.9 ms     | —                   | 0.19 ms        | 1083 ms              | **0.44**                | ≤ 50 ms        |
+| `impact` depth 5 p99                   | —                  | 0.65 ms    | —                   | 0.32 ms        | 1790 ms              | **0.87**                | ≤ 50 ms        |
+| `explore` p99                          | —                  | 26.8 ms    | —                   | 11.0 ms        | 1021 ms              | **54**                  | ≤ 300 ms       |
+| full index per 1M LOC                  | 5970 ms            | 6137       | 9860 ms             | 7787           | —                    | 3569 ms                 | ≤ 8 s          |
+| no-op sync                             | 85.1 ms            | 83.6       | 24.4 ms             | 18.1           | 301 ms               | 88.7 ms                 | ≤ 200 ms       |
+| symbol search 1M, exact / fuzzy p99    | —                  | —          | —                   | 0.004 / 5.0 ms | —                    | —                       | ≤ 0.5 / ≤ 5 ms |
+| live committer anon RSS per 1M LOC     | 169.7 MB           | 169.7      | 140.9 MB            | 141            | 119.5 MB             | 119.7                   | ≤ 150 MB       |
+
+¹ 40 saves on a box at load average 30–150; the CI corpora's p99 meet the target.
+
+What moved it:
+
+- **Incremental reparse of saved files** (`indexer::RecentTrees`,
+  [filesystem-changes.md](filesystem-changes.md)): an agent's save carries no edit,
+  so the edit is recovered as the common prefix / suffix with the last parse's text and
+  the tree reparses incrementally (`InteractiveTree`'s periodic full reparse is the
+  safety net). django's `query.py`: parse 100M → 6M instructions, a save 276M → 180M.
+- **Facts decoded on first use** ([cache.md](cache.md), `ulix_format` 6): a warm start
+  reads each facts entry's header only; references, imports and literals stay in the
+  mapped segment until a consumer reads them. This was 60% of a warm `ulsp search` on
+  developerz.ai and 210 MB of the answers-only heap.
+- **Handle lookup by index** (`IndexSnapshot::with_handle`): `#3fa9…` specs hashed every
+  key per lookup (~170 ms at 373k symbols); now one sorted index per read-model lineage,
+  extended by the rows appended since, like the name index.
+- **`relations` sort keys built once per node**, not per comparison (440 ms → 17 ms p99
+  on django's hubs, measured under load).
+
+Still open, honestly:
+
+- **Fuzzy search at 1M symbols** measures 5.0 ms p99 on the runner against ≤ 5 ms: pinned
+  as a regression bound, not a target (`analysis/search`).
+- **django: 170 MB / 1M LOC live** (developerz.ai 120, ripgrep 141). Going live still
+  decodes every file's facts: the resolver reads them all at restore. The lever is the
+  resolver consuming facts lazily too.
+- **Cache ≤ 0.5× source** on the CI corpora (django 0.74, ripgrep 0.87).

@@ -1,14 +1,14 @@
 {
   "corpus": "django",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48043523571, PR 111), 2026-12-08",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08",
   "metrics": {
     "cache_mb": {
-      "value": 32.46,
+      "value": 32.51,
       "tolerance": 0.05,
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.737,
+      "value": 0.738,
       "tolerance": 0.05,
       "better": "lower"
     },
@@ -18,17 +18,17 @@
       "better": "lower"
     },
     "cold_init_rss_mb": {
-      "value": 277.2,
+      "value": 285.2,
       "tolerance": 0.15,
       "better": "lower"
     },
     "warm_search_rss_mb": {
-      "value": 123.6,
+      "value": 105.6,
       "tolerance": 0.15,
       "better": "lower"
     },
     "answers_anon_mb": {
-      "value": 37.0,
+      "value": 11.2,
       "tolerance": 0.2,
       "better": "lower"
     },
@@ -43,37 +43,73 @@
       "better": "lower"
     },
     "cold_init_ms": {
-      "value": 2930.3,
+      "value": 3011.2,
       "tolerance": 0.5,
       "better": "lower"
     },
     "noop_sync_ms": {
-      "value": 85.1,
+      "value": 83.6,
       "tolerance": 0.5,
       "better": "lower",
       "target": 200
     },
     "warm_search_ms": {
-      "value": 106.8,
+      "value": 90.8,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "warm_impact_ms": {
-      "value": 106.7,
+      "value": 92.2,
       "tolerance": 0.5,
       "better": "lower",
       "target": 250
     },
     "edit_sync_ms": {
-      "value": 459.3,
+      "value": 465.2,
       "tolerance": 0.5,
       "better": "lower"
     },
     "settle_p50_ms": {
-      "value": 25.75,
+      "value": 13.14,
       "tolerance": 0.5,
+      "better": "lower",
+      "target": 20
+    },
+    "binary_mb": {
+      "value": 83.89,
+      "tolerance": 0.05,
       "better": "lower"
+    },
+    "warm_open_ms": {
+      "value": 12.9,
+      "tolerance": 1,
+      "better": "lower",
+      "target": 250
+    },
+    "relations_p99_ms": {
+      "value": 3.94,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 50
+    },
+    "impact_p99_ms": {
+      "value": 0.65,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 50
+    },
+    "explore_p99_ms": {
+      "value": 26.8,
+      "tolerance": 2,
+      "better": "lower",
+      "target": 300
+    },
+    "cold_init_ms_per_mloc": {
+      "value": 6137,
+      "tolerance": 0.5,
+      "better": "lower",
+      "target": 8000
     }
   }
 }

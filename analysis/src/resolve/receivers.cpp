@@ -91,19 +91,6 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
     return std::nullopt;
 }
 
-std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
-    const auto& facts = self_.surface();
-    const auto& refs = facts.refs;
-    // A qualified base must not bind through its bare name. A workspace-
-    // unique guess also cannot prove an inherited member or a return type.
-    if (refs.receiver[ref].length != 0) {
-        return std::nullopt;
-    }
-    Provenance provenance = Provenance::resolved;
-    const auto base = type_named(facts.str(refs.name[ref]), refs.enclosing[ref], provenance);
-    return provenance == Provenance::resolved ? base : std::nullopt;
-}
-
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
                                       int depth) {
     return find_member(owner, name, context, depth).value_or(std::vector<SymRef>{});
@@ -412,18 +399,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true);
     }
     const auto receiver_sid = consult(receiver);
-    if (const auto rows = self_.imports_by_name.find(receiver_sid); !rows.empty()) {
-        for (const auto i : rows) {
-            const auto& imp = self_.imports[i];
-            if (imp.external) {
-                Outcome o;
-                o.kind = Outcome::Kind::external;
-                return o;
-            }
-            if (auto o = in_exports(imp.targets, name, context); o.found()) {
-                return o;
-            }
-        }
+    if (auto imported = imported_member(receiver_sid, name, context);
+        imported.kind != Outcome::Kind::none) {
+        return imported;
     }
     // A path (`plugin::Plugin`) names a scope, never a value: a variable of
     // the same name (`const plugin::Plugin* plugin`) is not its receiver.

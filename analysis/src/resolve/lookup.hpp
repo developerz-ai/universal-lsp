@@ -183,6 +183,8 @@ private:
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
 
+    Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
+
     /// A workspace-table entry this file may land on: not another file's
     /// internal-linkage definition.
     bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }

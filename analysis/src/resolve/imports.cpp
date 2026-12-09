@@ -2,6 +2,7 @@
 
 #include "analysis/parse/language_registry.hpp"
 #include "engine/core/error.hpp"
+#include "lookup.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -262,6 +263,48 @@ std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& fil
         }
     }
     return out;
+}
+
+Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::RefContext context) {
+    for (const auto row : self_.imports_by_name.find(receiver)) {
+        const auto& imp = self_.imports[row];
+        if (imp.external) {
+            Outcome out;
+            out.kind = Outcome::Kind::external;
+            return out;
+        }
+        if (auto out = in_exports(imp.targets, name, context); out.found()) {
+            return out;
+        }
+    }
+    return {};
+}
+
+std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
+    const auto& facts = self_.surface();
+    const auto& refs = facts.refs;
+    const auto name = facts.str(refs.name[ref]);
+    const auto enclosing = refs.enclosing[ref];
+    const auto qualifier = facts.str(refs.receiver[ref]);
+    if (qualifier.empty()) {
+        auto provenance = graph::Provenance::resolved;
+        const auto base = type_named(name, enclosing, provenance);
+        return provenance == graph::Provenance::resolved ? base : std::nullopt;
+    }
+    if (self_.language != "python") {
+        return std::nullopt;
+    }
+    const auto receiver = consult(qualifier);
+    const auto scope = enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing];
+    if (local(receiver, extract::RefContext::read, scope).kind != Outcome::Kind::none ||
+        self_.imports_by_name.find(receiver).size() != 1) {
+        return std::nullopt;
+    }
+    const auto base = imported_member(receiver, name, extract::RefContext::type);
+    if (!base.certain() || base.provenance != graph::Provenance::resolved) {
+        return std::nullopt;
+    }
+    return base.targets.front();
 }
 
 } // namespace ulsp::analysis::resolve

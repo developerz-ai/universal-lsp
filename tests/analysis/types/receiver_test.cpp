@@ -199,11 +199,11 @@ TEST(TypedReceivers, RemovingTheBaseImportCutsACertainForeignMemberPath) {
         << after;
 }
 
-TEST(TypedReceivers, QualifyingABaseDropsACertainEdgeThroughTheOldBinding) {
+TEST(TypedReceivers, AQualifiedPythonBaseUsesItsImportedModule) {
     graph::CodeGraph g(test::kFixtureRoot);
     const auto repo = [](std::string_view base) {
-        return "from base import Base\nimport unrelated\nclass Repo(" + std::string(base) +
-               "): pass\n";
+        return "import base\nfrom base import Base\nimport unrelated\nclass Repo(" +
+               std::string(base) + "): pass\n";
     };
     test::load(g, {{"base.py", "class Base:\n    def find(self) -> None: pass\n"},
                    {"unrelated.py", "class Base:\n    def find(self) -> None: pass\n"},
@@ -213,10 +213,18 @@ TEST(TypedReceivers, QualifyingABaseDropsACertainEdgeThroughTheOldBinding) {
     ASSERT_NE(before.find("app.py:use -calls[resolved]-> base.py:Base.find"), std::string::npos)
         << before;
 
+    test::feed(g, "repo.py", repo("base.Base"));
+    g.settle();
+    EXPECT_NE(test::reference_edges(g).find("app.py:use -calls[resolved]-> base.py:Base.find"),
+              std::string::npos)
+        << test::reference_edges(g);
+
     test::feed(g, "repo.py", repo("unrelated.Base"));
     g.settle();
     const auto after = test::reference_edges(g);
     EXPECT_EQ(after.find("app.py:use -calls[resolved]-> base.py:Base.find"), std::string::npos)
+        << after;
+    EXPECT_NE(after.find("app.py:use -calls[resolved]-> unrelated.py:Base.find"), std::string::npos)
         << after;
 }
 

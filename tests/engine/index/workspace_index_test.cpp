@@ -9,6 +9,32 @@ namespace {
 
 using indexer::LoadReport;
 
+TEST_F(IndexFixture, PythonKeywordEligibilitySurvivesWarmSync) {
+    constexpr std::string_view edge = "keyword_use.py:use -reads-> keyword_target.py:send.mode";
+    const auto target = repo() / "keyword_target.py";
+    spit(target, "def send(mode=1, **kwargs):\n    return mode\n");
+    spit(repo() / "keyword_use.py",
+         "from keyword_target import send\ndef use():\n    return send(mode=1)\n");
+    {
+        auto index = open();
+        ASSERT_NE(edges(*index->settle().snapshot).find(edge), std::string::npos);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    {
+        auto index = open();
+        index->load_answers();
+        ASSERT_NE(edges(*index->snapshot()).find(edge), std::string::npos);
+        spit(target, "def send(mode=1, /, **kwargs):\n    return mode\n");
+        EXPECT_EQ(edges(*index->settle().snapshot).find(edge), std::string::npos);
+        ASSERT_TRUE(index->checkpoint().has_value());
+    }
+    auto index = open();
+    index->load_answers();
+    EXPECT_EQ(edges(*index->snapshot()).find(edge), std::string::npos);
+    spit(target, "def send(mode=1, **kwargs):\n    return mode\n");
+    EXPECT_NE(edges(*index->settle().snapshot).find(edge), std::string::npos);
+}
+
 TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {
     auto index = open();
     const auto report = index->settle();

@@ -57,6 +57,16 @@ TEST(ResolveFixtures, PythonKeywordLabelResolvesOnlyToANamedParameter) {
     }
 }
 
+TEST(ResolveFixtures, PythonKeywordLabelDoesNotProveANameOnlyCallee) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g, {{"target.py", "def send(mode): pass\n"}, {"caller.py", "def use(): send(mode=1)\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_NE(edges.find("caller.py:use -reads[heuristic]-> target.py:send.mode"),
+              std::string::npos)
+        << edges;
+}
+
 TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     constexpr std::string_view source = "def build(tags):\n"
                                         "    def outer(tags):\n"

@@ -22,13 +22,18 @@ const extract::ExtractionRules& rules_of(std::string_view lang) {
 }
 
 // What a file's definitions look like to every other file's resolution:
-// their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid>;
+// their inferred type and whether a parameter accepts a keyword too.
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool>;
 
 std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
+    const auto& defs = r.facts().defs;
+    auto keyword = defs.keyword_parameters.begin();
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        out.emplace_back(r.def_name[d], r.def_qname[d], r.facts().defs.kind[d], r.def_type[d]);
+        const bool accepts_keyword = keyword != defs.keyword_parameters.end() && *keyword == d;
+        out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
+                         accepts_keyword);
+        keyword += accepts_keyword;
     }
     std::ranges::sort(out);
     return out;

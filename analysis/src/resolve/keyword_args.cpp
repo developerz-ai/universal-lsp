@@ -19,6 +19,7 @@ std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::
     if (*call == extract::kNone) {
         return Outcome{};
     }
+    lookup.consult(text); // eligibility can change without editing the callable's name
     const auto target = lookup.resolve(*call);
     std::vector<SymRef> params;
     for (const auto t : target.targets) {
@@ -39,7 +40,10 @@ std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::
             params.insert(params.end(), found->second.begin(), found->second.end());
         }
     }
-    return Outcome::of(std::move(params), target.provenance);
+    using graph::Provenance;
+    const auto provenance =
+        target.provenance == Provenance::resolved ? Provenance::resolved : Provenance::heuristic;
+    return Outcome::of(std::move(params), provenance);
 }
 
 } // namespace ulsp::analysis::resolve

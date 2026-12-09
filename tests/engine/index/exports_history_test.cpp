@@ -186,6 +186,29 @@ TEST_F(ExportsHistory, ScipComparisonUsesColumnsAndCountsEveryOccurrence) {
     EXPECT_EQ(unpacked.confirmed, 1U);
 }
 
+TEST_F(ExportsHistory, ScipOfAnotherRevisionOrAnUnindexedNestedSymbolIsNotMatched) {
+    const std::string text = "export function outer(): number {\n  let count = 1;\n"
+                             "  return count;\n}\n";
+    spit(repo() / "one/nest.ts", text);
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    // The local `count` (line 1, column 6) is no ulsp definition: not matched to `outer`.
+    const auto nested = indexer::compare_scip(
+        *snap_, repo(), scip_index("one/nest.ts", {{0, 16, "s outer.", 1}, {1, 6, "s count.", 1}}));
+    EXPECT_EQ(nested.definitions, 2U);
+    EXPECT_EQ(nested.definitions_matched, 1U);
+
+    // A document whose embedded source is not what ulsp indexed is skipped.
+    proto::Writer doc;
+    doc.bytes(1, "one/nest.ts");
+    doc.bytes(5, "// another revision\n" + text);
+    proto::Writer index;
+    index.bytes(2, doc.data());
+    const auto stale = indexer::compare_scip(*snap_, repo(), index.data());
+    EXPECT_EQ(stale.documents_stale, 1U);
+    EXPECT_EQ(stale.documents_indexed, 0U);
+}
+
 TEST_F(ExportsHistory, ScipColumnsHonorTheDocumentPositionEncoding) {
     // 20 emoji before `g` on its line: UTF-16 columns are 2 per emoji, bytes 4.
     const std::string emoji = "/*🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂*/ ";
@@ -256,6 +279,18 @@ TEST_F(ExportsHistory, CoChangeReadsOnlyFileLinesOfGitLog) {
     EXPECT_EQ(log.commits, 1U);
     ASSERT_EQ(log.pairs.size(), 1U) << "the message lines are not changed files";
     EXPECT_EQ((log.pairs.at({"src/café.ts", "src/log.ts"})), 1U);
+
+    // A file named like a header or a commit line is still a file.
+    spit(repo() / "commit notes.ts", "export const n = 1;\n");
+    spit(repo() / "Author: x.ts", "export const a = 1;\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto odd = indexer::parse_cochange(
+        "commit ccccccc (HEAD -> main)\nAuthor: A <a@x>\n\n    m\n\ncommit notes.ts\n"
+        "Author: x.ts\nsrc/log.ts\n",
+        *snap_, "");
+    EXPECT_EQ(odd.commits, 1U);
+    EXPECT_EQ(odd.pairs.size(), 3U) << "three files, three pairs";
 
     // A commit over the cap counts every changed path, indexed or not.
     std::string big = "commit bbbbbbb\n\nsrc/config.ts\nsrc/main.ts\n";
@@ -340,9 +375,17 @@ TEST_F(ExportsHistory, ACorruptHistoryFileNamesTheIngestThatRewritesIt) {
     }
     EXPECT_TRUE(indexer::History::load(scratch_.path() / "nowhere").empty());
 
-    // Re-ingesting repairs a corrupt blame.tsv and keeps the other files' valid rows.
-    spit(cache() / "history" / "blame.tsv",
-         "#keep\t5\tc0ffee\tAnn\tpkg/service.py\tserve\nbroken row\n");
+    // Each blamed file is stored apart: re-ingesting one repairs it, and the
+    // other files' blame (written concurrently or not) is never rewritten.
+    indexer::History::save(cache(), {{"#keep", "pkg/service.py", "serve", "Ann", 5, "c0ffee"}},
+                           "pkg/service.py");
+    indexer::History::save(cache(), {{"#old", "pkg/store.py", "open_store", "Al", 1, "dead"}},
+                           "pkg/store.py");
+    for (const auto& e : fs::directory_iterator(cache() / "history" / "blame")) {
+        if (slurp(e.path()).find("#old") != std::string::npos) {
+            spit(e.path(), "broken row\n");
+        }
+    }
     EXPECT_THROW(static_cast<void>(indexer::History::load(cache(), indexer::History::Part::blame)),
                  core::ConfigError);
     indexer::History::save(cache(), {{"#new", "pkg/store.py", "open_store", "Bo", 9, "beef"}},
@@ -350,6 +393,18 @@ TEST_F(ExportsHistory, ACorruptHistoryFileNamesTheIngestThatRewritesIt) {
     const auto repaired = indexer::History::load(cache(), indexer::History::Part::blame);
     ASSERT_NE(repaired.blame("#keep"), nullptr);
     ASSERT_NE(repaired.blame("#new"), nullptr);
+
+    // Cells round-trip whatever a path holds.
+    indexer::History::save(cache(), {{"#tab", "odd\tname\\x.py", "f", "A\nB", 2, "c"}},
+                           "odd\tname\\x.py");
+    const auto* odd = indexer::History::load(cache(), indexer::History::Part::blame).blame("#tab");
+    ASSERT_NE(odd, nullptr);
+    EXPECT_EQ(odd->path, "odd\tname\\x.py");
+    EXPECT_EQ(odd->author, "A\nB");
+    // ...and reach a terminal without their control characters.
+    const auto shown = indexer::History::load(cache(), indexer::History::Part::blame)
+                           .describe("#tab", "odd\tname\\x.py", "");
+    EXPECT_NE(shown.find(" by A?B (c)"), std::string::npos) << shown;
 }
 
 } // namespace

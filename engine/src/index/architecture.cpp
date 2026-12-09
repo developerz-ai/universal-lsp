@@ -1,6 +1,7 @@
 #include "engine/index/architecture.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <map>
 #include <numeric>
 #include <set>
@@ -162,11 +163,14 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         }
         const std::string_view path = t.path(r);
         if (!options.paths.empty() &&
-            std::none_of(options.paths.begin(), options.paths.end(), [&](std::string_view p) {
+            std::none_of(options.paths.begin(), options.paths.end(), [&](std::string_view given) {
+                // `./pkg/` and `pkg` are the same scope.
+                std::string p = std::filesystem::path(given).lexically_normal().generic_string();
                 while (p.ends_with('/')) {
-                    p.remove_suffix(1);
+                    p.pop_back();
                 }
-                return path == p || (path.starts_with(p) && path[p.size()] == '/');
+                return p.empty() || p == "." || path == p ||
+                       (path.starts_with(p) && path[p.size()] == '/');
             })) {
             continue;
         }

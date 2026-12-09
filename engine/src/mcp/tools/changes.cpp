@@ -49,9 +49,10 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
     }
     if (const auto& cursor = pg.next_cursor) {
         f.body += "... " + std::to_string(deltas.size() - pg.end) + " more\n";
-        f.next.push_back(
-            "changes_since " +
-            detail::json_args({{"epoch", paging.epoch_json}, {"cursor", render::quote(*cursor)}}));
+        f.next.push_back("changes_since " +
+                         detail::json_args({{"epoch", paging.epoch_json},
+                                            {"until", paging.until_json},
+                                            {"cursor", render::quote(*cursor)}}));
     }
     f.summary = std::to_string(deltas.size()) + " definitions changed since " + since + ": " +
                 std::to_string(counts[0]) + " added, " + std::to_string(counts[1]) + " removed, " +
@@ -76,6 +77,7 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("epoch":{"type":"integer","minimum":0,"description":"The baseline epoch, from an earlier answer"},)j"
+            R"j("until":{"type":"integer","minimum":0,"description":"The last epoch included; set by a next: line, with cursor"},)j"
             R"j("cursor":{"type":"string","description":"From a previous answer's next: line"},)j"
             R"j("projectPath":{"type":"string"}},)j"
             R"j("required":["epoch"],"additionalProperties":false})j",
@@ -84,16 +86,25 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
         .handler =
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "changes_since", {"epoch", "cursor"});
+                    const ToolArgs args(arguments, "changes_since", {"epoch", "until", "cursor"});
                     const auto epoch = args.integer("epoch", 0, INT64_MAX);
                     if (!epoch) {
                         args.fail("'epoch' is required", "pass the epoch of an earlier answer");
                     }
                     const auto since = static_cast<std::uint64_t>(*epoch);
-                    // Bound to the answer's own snapshot: a publish racing this call
-                    // is not reported under an older epoch label.
-                    const auto now = env.snap->status().epoch;
-                    if (const auto pending = env.snap->status().pending.size(); pending != 0) {
+                    // Bound to the answer's own snapshot (a publish racing this call
+                    // is not reported under an older epoch label), or to the `until`
+                    // a cursor was issued with: later pages read the same list.
+                    const auto until = args.integer("until", 0, INT64_MAX);
+                    const auto cursor = args.cursor();
+                    if (cursor != 0 && !until) {
+                        args.fail("'cursor' needs 'until'",
+                                  "repeat the whole next: line of the previous answer");
+                    }
+                    const auto now =
+                        until ? static_cast<std::uint64_t>(*until) : env.snap->status().epoch;
+                    if (const auto pending = env.snap->status().pending.size();
+                        !until && pending != 0) {
                         // A partial snapshot is no endpoint: its edits land in the
                         // next complete epoch, and would read as "no change" now.
                         render::Frame f;
@@ -117,8 +128,9 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                         f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
                         return f;
                     }
-                    return symbol_changes(env, *deltas, "epoch " + std::to_string(since),
-                                          {args.cursor(), max_listed, std::to_string(since)});
+                    return symbol_changes(
+                        env, *deltas, "epoch " + std::to_string(since),
+                        {cursor, max_listed, std::to_string(since), std::to_string(now)});
                 });
             },
         .meta = {},

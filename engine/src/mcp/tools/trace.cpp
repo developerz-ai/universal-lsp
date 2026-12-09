@@ -50,7 +50,7 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     f.cap = render::resolve_budget(std::nullopt, env.tier());
     const auto frames = indexer::parse_trace(trace);
     const auto resolved =
-        indexer::resolve_trace(snap, frames, [&] { return env.deadline.passed(); });
+        indexer::resolve_trace(snap, env.root, frames, [&] { return env.deadline.passed(); });
     if (resolved.size() < frames.size()) {
         f.status = "partial";
         f.retry_after_s = 1;
@@ -78,10 +78,12 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
             }
             continue;
         }
-        const auto& path = snap.files()[*r.file]->path;
-        f.body += "frame " + std::to_string(i + 1) + " (trace line " +
-                  std::to_string(r.frame.trace_line) + "): " + path + ":" +
-                  std::to_string(r.frame.line) + "\n";
+        // An ambiguous frame cites what the trace wrote, never one candidate.
+        const std::string& path = r.ambiguous ? r.frame.path : snap.files()[*r.file]->path;
+        f.body +=
+            "frame " + std::to_string(i + 1) + " (trace line " +
+            std::to_string(r.frame.trace_line) + "): " + path + ":" + std::to_string(r.frame.line) +
+            (r.suffix_only ? " (matched `" + r.frame.path + "` by its trailing path)" : "") + "\n";
         if (r.ambiguous) {
             f.body += "    `" + r.frame.path + "` names more than one indexed file; " +
                       "paste the trace with its directories\n";

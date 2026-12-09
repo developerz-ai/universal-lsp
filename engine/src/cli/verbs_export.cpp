@@ -145,6 +145,7 @@ Answer verb_import(Session& s) {
     };
     set("documents", c.documents);
     set("documents_indexed", c.documents_indexed);
+    set("documents_stale", c.documents_stale);
     set("definitions", c.definitions);
     set("definitions_matched", c.definitions_matched);
     set("references", c.references);
@@ -153,8 +154,13 @@ Answer verb_import(Session& s) {
     set("missing", c.missing);
     std::string text =
         "documents: " + std::to_string(c.documents_indexed) + " of " + std::to_string(c.documents) +
-        " indexed here\n" + "definitions: " + std::to_string(c.definitions_matched) + " of " +
-        std::to_string(c.definitions) + " inside one of ours\n" +
+        " indexed here" +
+        (c.documents_stale == 0
+             ? std::string()
+             : " (" + std::to_string(c.documents_stale) +
+                   " skipped: SCIP indexed other source; re-run its indexer on this checkout)") +
+        "\ndefinitions: " + std::to_string(c.definitions_matched) + " of " +
+        std::to_string(c.definitions) + " at one of ours\n" +
         "references: " + std::to_string(c.references) + "\n" +
         "  proven by our graph: " + std::to_string(c.confirmed) + "\n" +
         "  only guessed (candidate/heuristic; SCIP settles them): " + std::to_string(c.settled) +

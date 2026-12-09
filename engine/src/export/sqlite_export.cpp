@@ -165,25 +165,16 @@ void write(const indexer::IndexSnapshot& snap, const fs::path& root, const fs::p
 
 indexer::ExportCounts export_sqlite(const indexer::IndexSnapshot& snap, const fs::path& root,
                                     const fs::path& file) {
-    // A database with a live journal is in use (or crashed mid-write): SQLite
-    // would replay that journal into the new file on its next open.
-    for (const char* suffix : {"-journal", "-wal"}) {
-        std::error_code ec;
-        if (fs::exists(fs::path(file.native() + suffix), ec)) {
-            throw core::IoError("exporter::sqlite",
-                                file.string() + " has a " + std::string(suffix + 1) +
-                                    " file beside it (the database is open or was not closed "
-                                    "cleanly)",
-                                "close every connection to it, or export to a new file");
-        }
-    }
+    // Never over an existing database: a connection to it (or its journal)
+    // would go on writing to the replaced file. The new one is published with
+    // a no-clobber link, so a file created meanwhile is not replaced either.
     // Staged in a directory this call created: nothing already beside `file`
     // (a user's `graph.db.tmp`, another export's staging) is touched.
     const core::PrivateDir staging(file.parent_path(), ".ulsp-export-");
     const fs::path db = staging.path() / "export.db";
     indexer::ExportCounts counts;
     write(snap, root, db, counts);
-    core::replace_file(db, file);
+    core::publish_new(db, file);
     return counts;
 }
 

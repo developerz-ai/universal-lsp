@@ -134,6 +134,10 @@ TEST_F(CliAgent, SgRulesIsALintGate) {
     const auto scoped = run({"sg", "--rules", (scratch_.path() / "scoped.toml").string()});
     EXPECT_EQ(scoped.exit, Exit::verdict_false) << scoped.out;
     EXPECT_NE(scoped.out.find("src/late.ts:1: no-console"), std::string::npos) << scoped.out;
+    spit(scratch_.path() / "root.toml", "[rule.no-console]\nlang = \"typescript\"\n"
+                                        "pattern = \"console.log($X)\"\npaths = [\"/\"]\n");
+    EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "root.toml").string()}).exit, Exit::usage)
+        << "an absolute scope is a mistake, never the whole workspace";
     spit(scratch_.path() / "bad.toml",
          "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
     const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
@@ -181,10 +185,12 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     ASSERT_EQ(run({"export", "--jsonl", (out / "jsonl.out").string()}).exit, Exit::ok);
     EXPECT_EQ(fs::status(out / "jsonl.out").permissions() & fs::perms::all,
               fs::perms::owner_read | fs::perms::owner_write);
-    // A database with a live journal is in use: never replaced under it.
-    spit(out / "sqlite.out-journal", "hot");
-    EXPECT_NE(run({"export", "--sqlite", (out / "sqlite.out").string()}).exit, Exit::ok);
-    EXPECT_TRUE(slurp(out / "sqlite.out").starts_with(std::string("SQLite format 3\0", 16)));
+    // An existing database may be open: a SQLite export never replaces one.
+    const std::string db = slurp(out / "sqlite.out");
+    const auto again = run({"export", "--sqlite", (out / "sqlite.out").string()});
+    EXPECT_NE(again.exit, Exit::ok);
+    EXPECT_NE(again.err.find("already exists"), std::string::npos) << again.err;
+    EXPECT_EQ(slurp(out / "sqlite.out"), db);
 
     const auto cmp = run({"import", "--scip", (out / "scip.out").string()});
     EXPECT_EQ(cmp.exit, Exit::ok) << cmp.err;

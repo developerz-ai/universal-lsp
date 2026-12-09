@@ -147,7 +147,9 @@ std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
     }
     std::vector<SymbolDelta> out;
     for (auto& [key, d] : by_key) {
-        if (d.change()) {
+        // Dropped only when nothing differs at all; a move stays, so a later
+        // composition still knows where the definition went.
+        if (d.before != d.after) {
             out.push_back(std::move(d));
         }
     }

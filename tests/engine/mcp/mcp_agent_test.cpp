@@ -44,6 +44,15 @@ TEST_F(EngineMcpAgent, ChangesSinceListsPerDefinitionChanges) {
     EXPECT_FALSE(too_old.is_error) << too_old.text;
     EXPECT_NE(too_old.text.find("status: not_found"), std::string::npos) << too_old.text;
     EXPECT_TRUE(call("changes_since", R"({})").is_error);
+
+    // A page is read from the range its cursor was issued for: a cursor alone
+    // is refused, and a pinned `until` past this snapshot names no history.
+    const std::string e = std::to_string(before);
+    EXPECT_TRUE(call("changes_since", R"({"epoch":)" + e + R"(,"cursor":"p1"})").is_error);
+    const auto pinned =
+        call("changes_since", R"({"epoch":)" + e + R"(,"until":)" + std::to_string(before + 1000) +
+                                  R"(,"cursor":"p1"})");
+    EXPECT_NE(pinned.text.find("status: not_found"), std::string::npos) << pinned.text;
 }
 
 TEST_F(EngineMcpAgent, TraceToSymbols) {

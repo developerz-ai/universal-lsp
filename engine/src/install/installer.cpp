@@ -72,7 +72,8 @@ core::Result<std::optional<std::string>> read_config(const fs::path& path) {
 /// Staged in a private directory beside `path` (never a fixed name that may
 /// already hold someone's file), then renamed over it; an existing file keeps
 /// its permissions (~/.claude.json is often 0600, and must stay so).
-core::Result<std::monostate> write_file(const fs::path& path, std::string_view bytes) {
+core::Result<std::monostate> write_file(const fs::path& path, std::string_view bytes,
+                                        const std::optional<std::string>* expected = nullptr) {
     try {
         const core::PrivateDir staging(path.parent_path(), ".ulsp-install-");
         const fs::path staged = staging.path() / path.filename();
@@ -84,11 +85,32 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
                 return core::fail(io_error(staged, "cannot write"));
             }
         }
+        if (expected != nullptr) {
+            core::Result<std::optional<std::string>> now = read_config(path);
+            if (!now) {
+                return core::fail(now.error());
+            }
+            if (now.value() != *expected) {
+                return core::fail(core::ConfigError(
+                    "install", path.string() + " changed while ulsp was editing it",
+                    "nothing was written to it; run the command again"));
+            }
+        }
         core::replace_file(staged, path);
     } catch (const core::IoError& e) {
         return core::fail(io_error(path, e.problem()));
     }
     return std::monostate{};
+}
+
+/// write_file, published only if `path` still holds `expected` (nullopt: does
+/// not exist) — what the edit was planned from. Another program (Claude Code
+/// itself) may have written it since; its change is never overwritten. The
+/// check sits right before the rename: a filesystem has no compare-and-swap,
+/// so this narrows the race to the instant between them.
+core::Result<std::monostate> write_config(const fs::path& path, std::string_view bytes,
+                                          const std::optional<std::string>& expected) {
+    return write_file(path, bytes, &expected);
 }
 
 fs::path record_dir(const fs::path& records, const ClientPlan& plan) {
@@ -304,7 +326,7 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
     std::string done;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         fs::create_directories(entries[i].file.parent_path(), error);
-        if (auto ok = write_file(entries[i].file, results[i]); !ok) {
+        if (auto ok = write_config(entries[i].file, results[i], originals[i]); !ok) {
             return core::fail(core::IoError("install", ok.error().problem(),
                                             "run `ulsp uninstall --client " + plan.client +
                                                 "` to undo the files already written"));
@@ -378,7 +400,7 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
         }
         std::error_code error;
         if (target) {
-            if (auto ok = write_file(entry.file, *target); !ok) {
+            if (auto ok = write_config(entry.file, *target, current); !ok) {
                 return core::fail(ok.error());
             }
         } else {

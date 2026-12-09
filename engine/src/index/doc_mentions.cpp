@@ -1,5 +1,9 @@
 #include "engine/index/doc_mentions.hpp"
 
+#include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/ts_handles.hpp"
+#include "engine/core/error.hpp"
 #include "engine/index/queries.hpp"
 #include "workspace/read_text.hpp"
 
@@ -30,29 +34,6 @@ std::size_t indent_of(std::string_view line) {
             break;
         }
     }
-    return n;
-}
-
-/// A fence opener/closer: up to 3 spaces, then 3+ of ` or ~. A backtick
-/// fence's info string may not hold a backtick (CommonMark): "```a```" on its
-/// own is an inline span, not a fence.
-std::size_t fence(std::string_view line, char& marker) {
-    if (indent_of(line) > 3) {
-        return 0;
-    }
-    line = trim(line);
-    if (line.empty() || (line.front() != '`' && line.front() != '~')) {
-        return 0;
-    }
-    const char c = line.front();
-    std::size_t n = 0;
-    while (n < line.size() && line[n] == c) {
-        ++n;
-    }
-    if (n < 3 || (c == '`' && line.substr(n).find('`') != std::string_view::npos)) {
-        return 0;
-    }
-    marker = c;
     return n;
 }
 
@@ -145,68 +126,109 @@ std::string_view unquote(std::string_view line, std::size_t& depth) {
     }
 }
 
-} // namespace
+std::string_view text_of(std::string_view source, TSNode node) {
+    const auto begin = ts_node_start_byte(node);
+    return source.substr(begin, ts_node_end_byte(node) - begin);
+}
 
-std::vector<CodeSpan> code_spans(std::string_view markdown) {
-    std::vector<CodeSpan> out;
-    std::string section;
-    std::uint32_t number = 0;
-    char open_marker = 0;
-    std::size_t open_length = 0;
-    std::size_t open_depth = 0; // blockquote depth the open fence lives in
-    bool blank_before = true;
-    bool indented_code = false;
-    while (!markdown.empty()) {
-        const auto nl = markdown.find('\n');
-        std::string_view line = markdown.substr(0, nl);
-        markdown = nl == std::string_view::npos ? std::string_view{} : markdown.substr(nl + 1);
-        ++number;
+/// `## Title` for an ATX heading, `# Title` / `## Title` for a setext one.
+std::string heading_title(std::string_view source, TSNode node) {
+    std::string_view text = text_of(source, node);
+    if (std::string_view(ts_node_type(node)) == "setext_heading") {
+        const auto nl = text.find('\n');
+        const std::string_view underline =
+            trim(text.substr(nl == std::string_view::npos ? 0 : nl + 1));
+        return std::string(underline.starts_with('=') ? "#" : "##") + " " +
+               std::string(trim(text.substr(0, nl)));
+    }
+    text = trim(text.substr(0, text.find('\n')));
+    std::size_t level = 0;
+    while (level < text.size() && text[level] == '#') {
+        ++level;
+    }
+    std::string_view title = trim(text.substr(level));
+    while (title.ends_with('#')) {
+        title.remove_suffix(1);
+    }
+    return std::string(text.substr(0, level)) + " " + std::string(trim(title));
+}
+
+/// The code spans of one paragraph or heading's inline content: continuation
+/// lines lose their blockquote markers, HTML comments are blanked (they are
+/// not rendered), and each line is scanned for backtick runs.
+void inline_spans(std::string_view source, TSNode node, const std::string& section,
+                  std::vector<CodeSpan>& out) {
+    std::string text(text_of(source, node));
+    for (auto open = text.find("<!--"); open != std::string::npos; open = text.find("<!--", open)) {
+        const auto close = text.find("-->", open + 4);
+        const auto end = close == std::string::npos ? text.size() : close + 3;
+        for (auto k = open; k < end; ++k) {
+            text[k] = text[k] == '\n' ? '\n' : ' ';
+        }
+        open = end;
+    }
+    auto number = ts_node_start_point(node).row + 1;
+    std::string_view rest = text;
+    bool first = true;
+    while (!rest.empty()) {
+        const auto nl = rest.find('\n');
+        std::string_view line = rest.substr(0, nl);
+        rest = nl == std::string_view::npos ? std::string_view{} : rest.substr(nl + 1);
         if (line.ends_with('\r')) {
             line.remove_suffix(1);
         }
-        std::size_t depth = 0;
-        line = unquote(line, depth);
-        if (open_length != 0 && depth < open_depth) {
-            open_length = 0; // the blockquote ended, and an unclosed fence with it
+        if (!first) {
+            std::size_t depth = 0;
+            line = unquote(line, depth);
         }
-        char marker = 0;
-        const std::size_t length = fence(line, marker);
-        if (open_length != 0) {
-            if (length >= open_length && marker == open_marker &&
-                trim(line).find_first_not_of(marker) == std::string_view::npos) {
-                open_length = 0;
-            }
-            continue;
-        }
-        if (length != 0) {
-            open_marker = marker;
-            open_length = length;
-            open_depth = depth;
-            continue;
-        }
-        const bool blank = trim(line).empty();
-        indented_code = !blank && indent_of(line) >= 4 && (blank_before || indented_code);
-        blank_before = blank;
-        if (blank || indented_code) {
-            continue;
-        }
-        const std::string_view text = trim(line);
-        if (text.starts_with('#')) {
-            std::size_t level = 0;
-            while (level < text.size() && text[level] == '#') {
-                ++level;
-            }
-            if (level <= 6 && (level == text.size() || text[level] == ' ')) {
-                std::string_view title = trim(text.substr(level));
-                while (title.ends_with('#')) {
-                    title.remove_suffix(1);
-                }
-                section = std::string(text.substr(0, level)) + " " + std::string(trim(title));
-            }
-        }
+        first = false;
         spans_of_line(line, number, section, out);
+        ++number;
     }
-    return out;
+}
+
+} // namespace
+
+std::vector<CodeSpan> code_spans(std::string_view markdown) {
+    // Blocks come from the Markdown grammar (fences in lists and quotes, HTML
+    // blocks, indented code: whatever CommonMark says is not prose); inline
+    // code spans are then read from each paragraph and heading.
+    static const analysis::parse::Language* const lang =
+        analysis::parse::LanguageRegistry::builtin().find("markdown");
+    if (lang == nullptr) {
+        throw core::InvariantError("indexer::code_spans", "no markdown grammar is registered",
+                                   "build with the official markdown plugin");
+    }
+    auto tree = analysis::parse::parse({lang->ts_language(), markdown, nullptr, {}}, {});
+    if (!tree) {
+        throw core::InvariantError("indexer::code_spans",
+                                   std::string("parsing failed: ") + tree.error().what(),
+                                   "report it: a parse with no stop token cannot fail");
+    }
+    std::vector<CodeSpan> out;
+    std::string section;
+    analysis::parse::TreeCursor cursor(ts_tree_root_node(tree.value().get()));
+    for (;;) {
+        const TSNode node = cursor.node();
+        const std::string_view type = ts_node_type(node);
+        const bool heading = type == "atx_heading" || type == "setext_heading";
+        if (heading) {
+            section = heading_title(markdown, node);
+        }
+        if (type == "inline") {
+            inline_spans(markdown, node, section, out);
+        }
+        const bool skip = type == "fenced_code_block" || type == "indented_code_block" ||
+                          type == "html_block" || type == "inline";
+        if (!skip && ts_tree_cursor_goto_first_child(cursor.get())) {
+            continue;
+        }
+        while (!ts_tree_cursor_goto_next_sibling(cursor.get())) {
+            if (!ts_tree_cursor_goto_parent(cursor.get())) {
+                return out;
+            }
+        }
+    }
 }
 
 DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root,

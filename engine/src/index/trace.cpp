@@ -1,5 +1,7 @@
 #include "engine/index/trace.hpp"
 
+#include "engine/render/source_block.hpp"
+
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -91,7 +93,46 @@ std::optional<TraceFrame> python_frame(std::string_view line) {
 
 /// The first `<path>:<line>` token on the line whose path has an extension
 /// and is not a URL. `file://` prefixes are stripped (Node ESM frames).
+/// `<path>:<line>[:<col>]` at the start of a line (a compiler or linter
+/// location), the path taken whole even when it holds spaces.
+std::optional<TraceFrame> location_frame(std::string_view line) {
+    while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) {
+        line.remove_prefix(1);
+    }
+    const bool rooted = line.starts_with('/') || line.starts_with("./") ||
+                        (line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/'));
+    if (!rooted) {
+        return std::nullopt;
+    }
+    for (std::size_t colon = line.find(':', 2); colon != std::string_view::npos;
+         colon = line.find(':', colon + 1)) {
+        std::size_t n = colon + 1;
+        while (n < line.size() && digit(line[n])) {
+            ++n;
+        }
+        const std::string_view path = line.substr(0, colon);
+        const auto num =
+            n == colon + 1 ? std::nullopt : number(line.substr(colon + 1, n - colon - 1));
+        if (!num || !has_extension(path)) {
+            continue;
+        }
+        std::uint32_t column = 0;
+        if (n < line.size() && line[n] == ':') {
+            std::size_t c = n + 1;
+            while (c < line.size() && digit(line[c])) {
+                ++c;
+            }
+            column = number(line.substr(n + 1, c - n - 1)).value_or(0);
+        }
+        return TraceFrame{std::string(path), *num, 0, column};
+    }
+    return std::nullopt;
+}
+
 std::optional<TraceFrame> generic_frame(std::string_view line) {
+    if (auto at = location_frame(line)) {
+        return at;
+    }
     std::size_t i = 0;
     while (i < line.size()) {
         if (!path_char(line[i])) {
@@ -128,7 +169,15 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
             const std::string_view path = token.substr(0, colon);
             const auto num = number(token.substr(colon + 1, n - colon - 1));
             if (num && has_extension(path)) {
-                return TraceFrame{url ? percent_decoded(path) : std::string(path), *num, 0};
+                std::uint32_t column = 0;
+                if (n < token.size()) { // `:<col>` after the line
+                    std::size_t c = n + 1;
+                    while (c < token.size() && digit(token[c])) {
+                        ++c;
+                    }
+                    column = number(token.substr(n + 1, c - n - 1)).value_or(0);
+                }
+                return TraceFrame{url ? percent_decoded(path) : std::string(path), *num, 0, column};
             }
             break;
         }
@@ -230,19 +279,50 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
 }
 
 std::optional<Row> enclosing_definition(const IndexSnapshot& snap, std::uint32_t file,
-                                        std::uint32_t line) {
+                                        std::uint32_t line, std::optional<std::uint32_t> byte) {
     const auto& t = snap.symbols();
     std::optional<Row> best;
     for (const auto r : snap.rows_of_file(file)) {
-        if (t.live(r) && t.start_line[r] <= line && line <= t.end_line[r] &&
-            (!best || t.start_line[r] >= t.start_line[*best])) {
+        const bool contains = byte ? t.start_byte[r] <= *byte && *byte < t.end_byte[r]
+                                   : t.start_line[r] <= line && line <= t.end_line[r];
+        if (t.live(r) && contains && (!best || t.start_byte[r] >= t.start_byte[*best])) {
             best = r;
         }
     }
     return best;
 }
 
+namespace {
+
+/// The byte offset of a 1-based (line, column) in `file`, when the file on
+/// disk is what was indexed; nullopt otherwise (the line alone decides).
+std::optional<std::uint32_t> frame_byte(const IndexSnapshot& snap,
+                                        const std::filesystem::path& root, std::uint32_t file,
+                                        const TraceFrame& frame) {
+    if (frame.column == 0 || root.empty()) {
+        return std::nullopt;
+    }
+    const auto source = render::SourceFile::read(root, *snap.files()[file]);
+    if (source.state() != render::SourceFile::State::fresh) {
+        return std::nullopt;
+    }
+    const std::string_view text = source.text();
+    std::size_t start = 0;
+    for (std::uint32_t l = 1; l < frame.line; ++l) {
+        start = text.find('\n', start);
+        if (start == std::string_view::npos) {
+            return std::nullopt;
+        }
+        ++start;
+    }
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    return static_cast<std::uint32_t>(std::min<std::size_t>(start + frame.column - 1, end));
+}
+
+} // namespace
+
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
+                                         const std::filesystem::path& root,
                                          const std::vector<TraceFrame>& frames,
                                          const std::function<bool()>& expired) {
     // Candidates by file name, built once: a frame looks at its namesakes only.
@@ -255,37 +335,39 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         if (expired && expired()) {
             break; // the caller's deadline: the frames so far are the answer
         }
-        ResolvedFrame r{frame, std::nullopt, false, std::nullopt};
-        const std::size_t given = segments(frame.path);
-        // Rank: the exact workspace-relative path, then the most trailing
-        // segments matched (`pkg/store.py` is `vendor/pkg/store.py` before
-        // `store.py`). A frame with directories must match all of them or the
-        // whole indexed path: `/usr/lib/service.py` is not `pkg/service.py`. A
-        // bare file name may match any namesake.
-        const std::string exact =
-            std::filesystem::path(frame.path).lexically_normal().generic_string();
-        std::pair<bool, std::size_t> best{false, 0};
-        const auto it = by_name.find(basename(frame.path));
-        for (const std::uint32_t f :
-             it == by_name.end() ? std::vector<std::uint32_t>{} : it->second) {
-            const std::string_view path = snap.files()[f]->path;
-            const std::size_t score = suffix_segments(frame.path, path);
-            const bool whole = score == segments(path);
-            if (score == 0 || (!whole && score < given)) {
-                continue;
-            }
-            const std::pair<bool, std::size_t> rank{path == exact, score};
-            if (rank < best) {
-                continue;
-            }
-            r.ambiguous = rank == best;
-            if (best < rank) {
-                best = rank;
-                r.file = f;
+        ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt};
+        const std::filesystem::path written(frame.path);
+        std::string normal = written.lexically_normal().generic_string();
+        if (written.is_absolute() && !root.empty()) {
+            const auto inside = written.lexically_normal().lexically_relative(root);
+            if (!inside.empty() && *inside.begin() != "..") {
+                normal = inside.generic_string(); // under this workspace: exact
             }
         }
+        if (const auto exact = snap.file_index(normal)) {
+            r.file = exact;
+        } else {
+            const std::size_t given = segments(normal);
+            std::size_t best = 0;
+            const auto it = by_name.find(basename(normal));
+            for (const std::uint32_t f :
+                 it == by_name.end() ? std::vector<std::uint32_t>{} : it->second) {
+                const std::size_t score = suffix_segments(normal, snap.files()[f]->path);
+                // Directories named: at least one must match besides the name.
+                if (score == 0 || (given > 1 && score < 2) || score < best) {
+                    continue;
+                }
+                r.ambiguous = score == best;
+                if (score > best) {
+                    best = score;
+                    r.file = f;
+                }
+            }
+            r.suffix_only = r.file.has_value() && given > 1;
+        }
         if (r.file && !r.ambiguous) {
-            r.symbol = enclosing_definition(snap, *r.file, frame.line - 1);
+            r.symbol = enclosing_definition(snap, *r.file, frame.line - 1,
+                                            frame_byte(snap, root, *r.file, frame));
         }
         out.push_back(std::move(r));
     }

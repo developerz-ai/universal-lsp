@@ -21,6 +21,11 @@ struct ScipComparison {
     /// Documents whose relative_path is an indexed file unchanged since indexing
     /// (positions in a drifted file would be compared against the wrong lines).
     std::size_t documents_indexed = 0;
+    /// Documents whose embedded source (Document.text) differs from the file
+    /// ulsp indexed: skipped, the SCIP index is of another revision. Without
+    /// embedded text the revision cannot be checked: re-run the SCIP indexer
+    /// on the same checkout.
+    std::size_t documents_stale = 0;
     std::size_t definitions = 0;
     /// Definitions whose position (line and column) falls inside one of ours.
     std::size_t definitions_matched = 0;

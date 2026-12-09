@@ -33,6 +33,11 @@ private:
 /// IoError naming `dest`.
 void replace_file(const std::filesystem::path& staged, const std::filesystem::path& dest);
 
+/// Publishes `staged` as `dest`, which must not exist: an atomic no-clobber
+/// hard link (the staged name goes with its PrivateDir). Throws IoError when
+/// `dest` exists, or appears meanwhile.
+void publish_new(const std::filesystem::path& staged, const std::filesystem::path& dest);
+
 } // namespace ulsp::core
 
 #endif // ULSP_ENGINE_CORE_PRIVATE_DIR_HPP

@@ -95,6 +95,14 @@ TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
     EXPECT_EQ(spans("> ```\n> `in code`\n\n`after the quote`\n"),
               std::vector<std::string>{"4:after the quote@"})
         << "an unclosed quoted fence ends with its blockquote";
+    EXPECT_EQ(spans("- item\n\n  ```ts\n  `listed code`\n  ```\n- `item prose`\n"),
+              std::vector<std::string>{"6:item prose@"})
+        << "a fence inside a list item is code";
+    EXPECT_EQ(spans("<!--\n`hidden`\n-->\n\nShown `x` <!-- `also hidden` -->\n"),
+              std::vector<std::string>{"5:x@"})
+        << "HTML comments are not rendered";
+    EXPECT_EQ(spans("Title `t`\n=====\n\n`y`\n"),
+              (std::vector<std::string>{"1:t@# Title `t`", "4:y@# Title `t`"}));
     EXPECT_EQ(spans("```a``` then `b`\n`c`\n"), (std::vector<std::string>{"1:a@", "1:b@", "2:c@"}))
         << "a backtick run with a backtick after it is an inline span, not a fence";
 }
@@ -124,11 +132,12 @@ protected:
 
 TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     const auto resolved = indexer::resolve_trace(
-        *snap_, parse_trace("  File \"/srv/app/pkg/store.py\", line 3, in get\n"
-                            "    at parseConfig (/ci/repo/src/config.ts:3:10)\n"
-                            "  File \"/usr/lib/python3.12/json/decoder.py\", line 5\n"
-                            "store.py:7\n"
-                            "main.ts:4\n"));
+        *snap_, repo(),
+        parse_trace("  File \"/srv/app/pkg/store.py\", line 3, in get\n"
+                    "    at parseConfig (/ci/repo/src/config.ts:3:10)\n"
+                    "  File \"/usr/lib/python3.12/json/decoder.py\", line 5\n"
+                    "store.py:7\n"
+                    "main.ts:4\n"));
     ASSERT_EQ(resolved.size(), 5U);
     ASSERT_TRUE(resolved[0].symbol.has_value());
     EXPECT_EQ(name(*resolved[0].symbol), "Store.get");
@@ -140,7 +149,8 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     EXPECT_TRUE(resolved[4].ambiguous) << "src/main.ts and lib/main.ts";
 
     const auto strict = indexer::resolve_trace(
-        *snap_, parse_trace("/usr/lib/python3/service.py:6\nsrc/main.ts:5\n./pkg/store.py:3\n"));
+        *snap_, repo(),
+        parse_trace("/usr/lib/python3/service.py:6\nsrc/main.ts:5\n./pkg/store.py:3\n"));
     ASSERT_EQ(strict.size(), 3U);
     EXPECT_FALSE(strict[0].file.has_value()) << "a directory mismatch is another file";
     EXPECT_FALSE(strict[1].ambiguous) << "the exact workspace path wins over namesakes";
@@ -149,8 +159,9 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     ASSERT_TRUE(strict[2].symbol.has_value());
     EXPECT_EQ(name(*strict[2].symbol), "Store.get");
 
-    EXPECT_TRUE(
-        indexer::resolve_trace(*snap_, parse_trace("a.py:1\n"), [] { return true; }).empty());
+    EXPECT_TRUE(indexer::resolve_trace(*snap_, repo(), parse_trace("a.py:1\n"), [] {
+                    return true;
+                }).empty());
 
     // The longest suffix wins over a shorter whole path; file URLs are decoded.
     spit(repo() / "store.py", "def top():\n    pass\n");
@@ -158,14 +169,42 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     spit(repo() / "my dir/main.js", "function f() {\n  return 1;\n}\n");
     index_ = open();
     snap_ = index_->settle().snapshot;
-    const auto more = indexer::resolve_trace(
-        *snap_, parse_trace("  File \"/x/third/pkg/store.py\", line 1, in vendored\n"
-                            "    at f (file:///repo/my%20dir/main.js:2:7)\n"));
+    const auto more =
+        indexer::resolve_trace(*snap_, repo(),
+                               parse_trace("  File \"/x/third/pkg/store.py\", line 1, in vendored\n"
+                                           "    at f (file:///repo/my%20dir/main.js:2:7)\n"));
     ASSERT_EQ(more.size(), 2U);
     ASSERT_TRUE(more[0].file.has_value());
     EXPECT_EQ(snap_->files()[*more[0].file]->path, "third/pkg/store.py");
     ASSERT_TRUE(more[1].file.has_value());
     EXPECT_EQ(snap_->files()[*more[1].file]->path, "my dir/main.js");
+    EXPECT_TRUE(more[0].suffix_only) << "/x/... is another checkout: a likely match";
+
+    // Normalized first; a name alone under directories is no match; columns
+    // pick between two definitions on one line; a compiler location keeps
+    // the spaces in its path.
+    spit(repo() / "one/line.js", "function a() { return 1; } function b() { return 2; }\n");
+    spit(repo() / "my lib/store.ts", "export function s(): void {}\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto edge = indexer::resolve_trace(
+        *snap_, repo(),
+        parse_trace("src/sub/../config.ts:3\n/usr/lib/store.py:1\n"
+                    "    at a (one/line.js:1:16)\n    at b (one/line.js:1:43)\n"
+                    "/repo/my lib/store.ts:1:3: error: boom\n" +
+                    (repo() / "src/main.ts").string() + ":5\n"));
+    ASSERT_EQ(edge.size(), 6U);
+    ASSERT_TRUE(edge[0].file.has_value());
+    EXPECT_EQ(snap_->files()[*edge[0].file]->path, "src/config.ts");
+    EXPECT_FALSE(edge[1].file.has_value()) << "a library's store.py is not the root store.py";
+    ASSERT_TRUE(edge[2].symbol.has_value());
+    EXPECT_EQ(name(*edge[2].symbol), "a");
+    ASSERT_TRUE(edge[3].symbol.has_value());
+    EXPECT_EQ(name(*edge[3].symbol), "b");
+    ASSERT_TRUE(edge[4].file.has_value());
+    EXPECT_EQ(snap_->files()[*edge[4].file]->path, "my lib/store.ts");
+    ASSERT_TRUE(edge[5].file.has_value());
+    EXPECT_FALSE(edge[5].suffix_only) << "an absolute path under the workspace is exact";
 }
 
 TEST_F(AgentQueries, DeclaredLayersReportCertainViolationsOnly) {
@@ -283,7 +322,8 @@ TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {
     EXPECT_TRUE(indexer::symbol_diff(*after, *moved_down).empty()) << "a move is no change";
     const auto moves = indexer::symbol_diff(*after, *moved_down, indexer::Moves::keep);
     ASSERT_FALSE(moves.empty());
-    const auto composed = indexer::compose(indexer::symbol_diff(*before, *after), moves);
+    auto composed = indexer::compose(indexer::symbol_diff(*before, *after), moves);
+    std::erase_if(composed, [](const auto& d) { return !d.change(); });
     const auto fresh = std::find_if(composed.begin(), composed.end(),
                                     [](const auto& d) { return d.name == "fresh"; });
     ASSERT_NE(fresh, composed.end());
@@ -309,6 +349,20 @@ TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {
     EXPECT_EQ(out[0].change(), SymbolChangeKind::signature);
     EXPECT_EQ(out[1].key, "new");
     EXPECT_EQ(out[1].change(), SymbolChangeKind::added);
+
+    // Moved 10 -> 20 -> 30, then its body changed: one body change, from line 10, at 30.
+    const indexer::SymbolState at10{1, 1, 10};
+    const indexer::SymbolState at20{1, 1, 20};
+    const indexer::SymbolState at30{1, 1, 30};
+    const indexer::SymbolState edited{1, 2, 30};
+    const auto moves = indexer::compose({delta("m", at10, at20)}, {delta("m", at20, at30)});
+    ASSERT_EQ(moves.size(), 1U) << "a move survives composition";
+    EXPECT_FALSE(moves[0].change().has_value());
+    const auto then = indexer::compose(moves, {delta("m", at30, edited)});
+    ASSERT_EQ(then.size(), 1U);
+    EXPECT_EQ(then[0].change(), SymbolChangeKind::body);
+    EXPECT_EQ(then[0].before->line, 10U);
+    EXPECT_EQ(then[0].after->line, 30U);
 }
 
 } // namespace

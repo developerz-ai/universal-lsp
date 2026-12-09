@@ -48,7 +48,12 @@ std::string join(const Parts&... parts) {
 /// `path` is `prefix` or inside it: `src` covers `src/a.ts`, never
 /// `src-old/a.ts`; `./src/` and `src` are the same prefix.
 bool inside(std::string_view path, std::string_view given) {
-    std::string prefix = fs::path(given).lexically_normal().generic_string();
+    const fs::path scope(given);
+    if (scope.is_absolute() || scope.has_root_name()) {
+        throw UsageError("scope '" + std::string(given) + "' is absolute",
+                         "name a directory relative to the workspace root, e.g. src/");
+    }
+    std::string prefix = scope.lexically_normal().generic_string();
     while (prefix.ends_with('/')) {
         prefix.pop_back();
     }

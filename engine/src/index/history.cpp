@@ -1,13 +1,16 @@
 #include "engine/index/history.hpp"
 
+#include "engine/core/hash.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/index/trace.hpp"
 #include "workspace/read_text.hpp"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
 #include <optional>
 #include <set>
 
@@ -17,7 +20,7 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view cochange_file = "cochange.tsv";
-constexpr std::string_view blame_file = "blame.tsv";
+constexpr std::string_view blame_dir = "blame"; // one file per blamed source
 constexpr std::string_view samples_file = "samples.tsv";
 
 /// Splits `text` into lines without their `\r\n` / `\n`.
@@ -60,24 +63,55 @@ std::optional<T> number(std::string_view s) {
     return n;
 }
 
-/// A TSV cell: tabs and line breaks cannot appear inside one.
+/// A TSV cell, escaped losslessly: `\\`, `\t`, `\n`, `\r` (a path may hold any).
 std::string cell(std::string_view s) {
-    std::string out(s);
-    std::replace_if(
-        out.begin(), out.end(), [](char c) { return c == '\t' || c == '\n' || c == '\r'; }, ' ');
-    return out;
-}
-
-std::vector<std::string_view> cells(std::string_view line) {
-    std::vector<std::string_view> out;
-    std::size_t start = 0;
-    for (std::size_t i = 0; i <= line.size(); ++i) {
-        if (i == line.size() || line[i] == '\t') {
-            out.push_back(line.substr(start, i - start));
-            start = i + 1;
+    std::string out;
+    for (const char c : s) {
+        switch (c) {
+        case '\\':
+            out += "\\\\";
+            break;
+        case '\t':
+            out += "\\t";
+            break;
+        case '\n':
+            out += "\\n";
+            break;
+        case '\r':
+            out += "\\r";
+            break;
+        default:
+            out += c;
+            break;
         }
     }
     return out;
+}
+
+/// The cells of a row, unescaped.
+std::vector<std::string> cells(std::string_view line) {
+    std::vector<std::string> out(1);
+    for (std::size_t i = 0; i < line.size(); ++i) {
+        if (line[i] == '\t') {
+            out.emplace_back();
+        } else if (line[i] == '\\' && i + 1 < line.size()) {
+            const char e = line[++i];
+            out.back() += e == 't' ? '\t' : e == 'n' ? '\n' : e == 'r' ? '\r' : e;
+        } else {
+            out.back() += line[i];
+        }
+    }
+    return out;
+}
+
+/// The blame file of one source: named by a hash of its path, so two
+/// ingests of different files never write the same file.
+fs::path blame_path(const fs::path& cache_dir, std::string_view path) {
+    const auto h = core::hash128(path);
+    std::array<char, 33> name{};
+    std::snprintf(name.data(), name.size(), "%016llx%016llx",
+                  static_cast<unsigned long long>(h.high), static_cast<unsigned long long>(h.low));
+    return cache_dir / "history" / blame_dir / (std::string(name.data()) + ".tsv");
 }
 
 /// A repository-relative path (git's) as the index names it: `repo_prefix`
@@ -103,7 +137,7 @@ void write(const fs::path& cache_dir, std::string_view name, const std::string& 
 
 /// A frame's definition: `(path:line)` / ` path:line` first, else its name.
 std::optional<Row> frame_row(const IndexSnapshot& snap, std::string_view frame) {
-    for (const auto& f : resolve_trace(snap, parse_trace(frame))) {
+    for (const auto& f : resolve_trace(snap, {}, parse_trace(frame))) {
         if (f.symbol) {
             return f.symbol;
         }
@@ -150,7 +184,20 @@ std::string git_path(std::string_view text) {
     return out;
 }
 
-/// One blame.tsv row; nullopt when malformed.
+/// Ingested text as it may reach a terminal: control characters (an escape
+/// sequence in an author name) become `?`.
+std::string printable(std::string_view text) {
+    std::string out(text);
+    for (char& c : out) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u < 0x20 || u == 0x7f) {
+            c = '?';
+        }
+    }
+    return out;
+}
+
+/// One row of a blame file; nullopt when malformed.
 std::optional<Blame> blame_row(std::string_view line) {
     const auto c = cells(line);
     const auto time = c.size() == 6 ? number<std::int64_t>(c[1]) : std::nullopt;
@@ -159,17 +206,6 @@ std::optional<Blame> blame_row(std::string_view line) {
     }
     return Blame{std::string(c[0]), std::string(c[4]), std::string(c[5]), std::string(c[3]), *time,
                  std::string(c[2])};
-}
-
-/// A `git log` header line other than `commit` (medium and fuller formats).
-bool header_line(std::string_view line) {
-    for (const std::string_view h :
-         {"Author:", "AuthorDate:", "Commit:", "CommitDate:", "Date:", "Merge:"}) {
-        if (line.starts_with(h)) {
-            return true;
-        }
-    }
-    return false;
 }
 
 } // namespace
@@ -197,26 +233,43 @@ CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
         changed = 0;
         open = false;
     };
+    // Where in a commit's record a line falls: headers until the first blank
+    // line, then the (indented) message, then one changed path per line.
+    // Only a header can be `Author: ...`; only `commit <hash>` or a bare hash
+    // starts a commit — a file named `commit notes.ts` stays a file.
+    enum class At : std::uint8_t { headers, message, paths };
+    At at = At::paths;
+    const auto starts_commit = [](std::string_view line) {
+        const auto rest = line.starts_with("commit ") ? line.substr(7) : line;
+        const auto hash = rest.substr(0, rest.find(' ')); // `commit <hash> (HEAD -> main)`
+        return hash.size() >= 7 && hash.size() <= 64 && hex(hash) &&
+               (hash.size() == rest.size() || line.starts_with("commit "));
+    };
     each_line(git_log, [&](std::string_view line) {
         if (line.ends_with('\r')) {
             line.remove_suffix(1);
         }
+        if (starts_commit(line)) {
+            close();
+            open = true;
+            at = At::headers;
+            return;
+        }
         if (trim(line).empty()) {
-            if (changed != 0) {
+            if (at == At::headers) {
+                at = At::message;
+            } else if (at == At::paths && changed != 0) {
                 close();
             }
             return;
         }
-        if (line.starts_with("commit ") || (line.size() >= 7 && line.size() <= 64 && hex(line))) {
-            close();
-            open = true;
-            return;
+        if (at == At::headers) {
+            return; // Author:, Date:, Merge:, ...
         }
-        // Message lines are indented (git indents them by four spaces); only a
-        // line at column 0 that is not a header names a changed file.
-        if (line.front() == ' ' || line.front() == '\t' || header_line(line)) {
-            return;
+        if (at == At::message && (line.front() == ' ' || line.front() == '\t')) {
+            return; // git indents the message by four spaces
         }
+        at = At::paths;
         open = true;
         ++changed;
         if (const auto f = indexed(snap, git_path(line), repo_prefix)) {
@@ -347,24 +400,17 @@ void History::save(const fs::path& cache_dir, const CoChangeLog& log) {
 
 void History::save(const fs::path& cache_dir, const std::vector<Blame>& blame,
                    std::string_view path) {
-    // One file's blame replaces that file's rows; the other files' valid rows
-    // stay. A malformed row is dropped here (load() would refuse the file):
-    // ingesting is how a corrupt blame.tsv gets repaired.
-    std::vector<Blame> all;
-    if (const auto old = workspace::read_text_if_exists(cache_dir / "history" / blame_file)) {
-        each_line(*old, [&](std::string_view line) {
-            if (auto b = blame_row(line); b && b->path != path) {
-                all.push_back(std::move(*b));
-            }
-        });
-    }
-    all.insert(all.end(), blame.begin(), blame.end());
+    // One file per blamed source, replaced whole: concurrent ingests of
+    // different files touch different files, and re-ingesting a file is how
+    // a corrupt one is repaired.
     std::string text;
-    for (const auto& b : all) {
+    for (const auto& b : blame) {
         text += cell(b.handle) + "\t" + std::to_string(b.time) + "\t" + cell(b.commit) + "\t" +
                 cell(b.author) + "\t" + cell(b.path) + "\t" + cell(b.name) + "\n";
     }
-    write(cache_dir, blame_file, text);
+    const fs::path file = blame_path(cache_dir, path);
+    fs::create_directories(file.parent_path());
+    edit::atomic_write(file, text);
 }
 
 void History::save(const fs::path& cache_dir, const ProfileLog& profile) {
@@ -395,16 +441,22 @@ History History::load(const fs::path& cache_dir, Part parts) {
             h.cochange_[std::string(c[2])].emplace_back(std::string(c[1]), *n);
         });
     }
-    if (const auto text =
-            wants(Part::blame) ? workspace::read_text_if_exists(dir / blame_file) : std::nullopt) {
-        each_line(*text, [&](std::string_view line) {
-            auto b = blame_row(line);
-            if (!b) {
-                corrupt(dir / blame_file, "ingest-blame");
+    std::error_code ec;
+    if (wants(Part::blame) && fs::is_directory(dir / blame_dir, ec)) {
+        for (const auto& entry : fs::directory_iterator(dir / blame_dir, ec)) {
+            const auto text = workspace::read_text_if_exists(entry.path());
+            if (!text || entry.path().extension() != ".tsv") {
+                continue; // an atomic write's staging file, or gone meanwhile
             }
-            const std::string handle = b->handle;
-            h.blame_[handle] = std::move(*b);
-        });
+            each_line(*text, [&](std::string_view line) {
+                auto b = blame_row(line);
+                if (!b) {
+                    corrupt(entry.path(), "ingest-blame");
+                }
+                const std::string handle = b->handle;
+                h.blame_[handle] = std::move(*b);
+            });
+        }
     }
     if (const auto text = wants(Part::samples) ? workspace::read_text_if_exists(dir / samples_file)
                                                : std::nullopt) {
@@ -456,8 +508,8 @@ std::string History::describe(std::string_view handle, std::string_view path,
         const std::chrono::year_month_day day{std::chrono::floor<std::chrono::days>(at)};
         const auto two = [](unsigned v) { return (v < 10 ? "0" : "") + std::to_string(v); };
         out += std::string(prefix) + "last changed " + std::to_string(int(day.year())) + "-" +
-               two(unsigned(day.month())) + "-" + two(unsigned(day.day())) + " by " + b->author +
-               " (" + b->commit.substr(0, 7) + ")\n";
+               two(unsigned(day.month())) + "-" + two(unsigned(day.day())) + " by " +
+               printable(b->author) + " (" + printable(b->commit.substr(0, 7)) + ")\n";
     }
     if (const Samples* s = samples(handle)) {
         out += std::string(prefix) + "profile: " + std::to_string(s->total) + " samples (" +

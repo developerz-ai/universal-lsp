@@ -96,7 +96,9 @@ std::optional<std::vector<indexer::SymbolDelta>> ChangeLog::since(std::uint64_t 
     for (auto& [key, d] : merged) {
         all.push_back(std::move(d));
     }
-    return indexer::compose(std::move(all), {});
+    auto composed = indexer::compose(std::move(all), {});
+    std::erase_if(composed, [](const indexer::SymbolDelta& d) { return !d.change(); }); // moves
+    return composed;
 }
 
 std::optional<std::uint64_t> ChangeLog::oldest() const {

@@ -112,9 +112,17 @@ bool names_file(std::string_view from, std::string_view spec, std::string_view t
     if (spec.starts_with('.')) {
         const std::string got =
             (fs::path(from).parent_path() / fs::path(spec)).lexically_normal().generic_string();
+        const fs::path written(got);
+        if (!written.has_extension()) {
+            return got == want || got + "/index" == want;
+        }
+        // An extension names that file — except a JS one, which TypeScript's
+        // ESM imports write for the .ts source (`./main.js` is main.ts).
+        const std::string ext = written.extension().string();
+        const bool js = ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs";
         fs::path got_stem(got);
-        got_stem.replace_extension(); // `./main.js` naming main.ts
-        return got == want || got_stem.generic_string() == want || got + "/index" == want;
+        got_stem.replace_extension();
+        return got == target || (js && got_stem.generic_string() == want);
     }
     std::string path(spec);
     for (const std::string_view sep : {"::", "."}) {

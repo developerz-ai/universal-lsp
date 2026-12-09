@@ -55,9 +55,10 @@ enum class Moves : std::uint8_t { drop, keep };
 std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after,
                                      Moves moves = Moves::drop);
 
-/// `later` applied on top of `earlier` (both sorted by key-independent
-/// order): per key the first `before` and the last `after`; keys whose
-/// result is no change drop out. Result sorted like symbol_diff.
+/// `later` applied on top of `earlier`: per key the first `before` and the
+/// last `after`. Keys whose result is identical drop out; move-only results
+/// stay (compose again, and the line is right) — an answer filters them with
+/// `change()`. Result sorted like symbol_diff.
 std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
                                  const std::vector<SymbolDelta>& later);
 

@@ -62,6 +62,8 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 # One watcher backend and one directory lister per platform (engine/include/engine/watch/watcher.hpp).
 if(WIN32)
     target_sources(ulsp_engine PRIVATE src/watch/rdcw.cpp src/workspace/dir_reader_win.cpp)
+    # core/private_dir.cpp: an owner-only DACL from an SDDL string.
+    target_link_libraries(ulsp_engine PRIVATE advapi32)
 elseif(APPLE)
     target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")

@@ -30,6 +30,7 @@ enum class Encoding : std::uint8_t { utf8 = 1, utf16 = 2, utf32 = 3 };
 
 struct Doc {
     std::string path;
+    std::optional<std::string> text; // Document.text: the source SCIP indexed
     std::vector<Occ> occurrences;
     Encoding encoding = Encoding::utf8; // unspecified (0) reads as UTF-8
 };
@@ -74,6 +75,8 @@ std::vector<Doc> read_documents(std::string_view scip) {
         while (d.next(g)) {
             if (g.number == 1 && g.wire == proto::Wire::bytes) {
                 doc.path = std::string(g.bytes);
+            } else if (g.number == 5 && g.wire == proto::Wire::bytes) {
+                doc.text = std::string(g.bytes);
             } else if (g.number == 2 && g.wire == proto::Wire::bytes) {
                 doc.occurrences.push_back(read_occurrence(g.bytes));
             } else if (g.number == 6 && g.wire == proto::Wire::varint) {
@@ -140,8 +143,11 @@ std::optional<Located> locate(const IndexSnapshot& snap, const std::filesystem::
 
 /// The innermost live definition containing the occurrence's position
 /// (line and column: two definitions on one line stay apart).
-std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc,
-                                       const Occ& o) {
+/// `declaration`: the occurrence is a definition, whose range is the
+/// declared identifier: the row must be one whose name is spelled there, or
+/// a nested symbol ulsp does not index would match its parent's body.
+std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc, const Occ& o,
+                                       bool declaration) {
     const auto line = static_cast<std::size_t>(o.line);
     if (line >= doc.starts.size()) {
         return std::nullopt;
@@ -160,6 +166,12 @@ std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located&
             best = r;
         }
     }
+    if (declaration && best &&
+        !std::string_view(doc.text)
+             .substr(static_cast<std::size_t>(byte))
+             .starts_with(t.name(*best))) {
+        return std::nullopt;
+    }
     return best;
 }
 
@@ -177,6 +189,11 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
     std::map<std::string, std::optional<std::uint32_t>, std::less<>> defined;
     for (const auto& doc : docs) {
         located.push_back(locate(snap, root, doc.path, doc.encoding));
+        if (located.back() && doc.text && *doc.text != located.back()->text) {
+            // The index was built from other source: its positions mean nothing here.
+            located.back().reset();
+            ++out.documents_stale;
+        }
         const auto& here = located.back();
         out.documents_indexed += here ? 1U : 0U;
         for (const auto& o : doc.occurrences) {
@@ -187,7 +204,7 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             if (!here) {
                 continue;
             }
-            const auto row = at(snap, *here, o);
+            const auto row = at(snap, *here, o, true);
             out.definitions_matched += row ? 1U : 0U;
             defined.emplace(o.symbol,
                             row ? std::optional<std::uint32_t>(snap.row_node(*row)) : std::nullopt);
@@ -224,7 +241,7 @@ ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::pa
             if (target == defined.end()) {
                 continue; // a library's symbol: out of scope
             }
-            const auto row = at(snap, *here, o);
+            const auto row = at(snap, *here, o, false);
             const std::uint32_t source = row ? snap.row_node(*row) : snap.file_node(here->file);
             if (source == kNoIndex || (target->second && source == *target->second)) {
                 continue; // recursion: the definition referring to itself

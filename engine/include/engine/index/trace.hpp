@@ -13,6 +13,7 @@
 #include "engine/index/queries.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <optional>
 #include <string>
@@ -26,6 +27,8 @@ struct TraceFrame {
     std::uint32_t line = 0; // 1-based
     /// 1-based line of the trace text the frame came from.
     std::uint32_t trace_line = 0;
+    /// 1-based column when the trace gives one (`a.js:12:7`); 0 otherwise.
+    std::uint32_t column = 0;
 };
 
 /// Every frame of `text`, in order. Lines without a frame are skipped;
@@ -39,20 +42,29 @@ struct ResolvedFrame {
     std::optional<std::uint32_t> file;
     /// Another indexed file matched as well as `file` did (a bare name).
     bool ambiguous = false;
-    /// The innermost definition containing the line.
+    /// `file` matched by trailing path segments only (a trace from another
+    /// checkout, a CI path): likely, not proven.
+    bool suffix_only = false;
+    /// The innermost definition containing the line (and the column, when
+    /// the frame has one and the file is as indexed).
     std::optional<Row> symbol;
 };
 
-/// A frame whose path has directories resolves only to a file whose path it
-/// ends with, or that ends with it; an exact workspace-relative path wins
-/// over longer namesakes. Stops early once `expired()` (fewer frames come back).
+/// Paths are normalized first (`a/../b.ts` is `b.ts`); an absolute path under
+/// `root` is that workspace-relative path. Otherwise a frame resolves to the
+/// indexed file sharing the most trailing segments — at least two when the
+/// frame names directories (`/usr/lib/store.py` is not `store.py`), any
+/// namesake for a bare file name. Stops early once `expired()`.
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
+                                         const std::filesystem::path& root,
                                          const std::vector<TraceFrame>& frames,
                                          const std::function<bool()>& expired = {});
 
-/// The innermost live definition of `file` containing 0-based `line`.
+/// The innermost live definition of `file` containing 0-based `line`; with
+/// `byte` (the frame's offset in the file), the innermost containing it.
 std::optional<Row> enclosing_definition(const IndexSnapshot& snap, std::uint32_t file,
-                                        std::uint32_t line);
+                                        std::uint32_t line,
+                                        std::optional<std::uint32_t> byte = std::nullopt);
 
 } // namespace ulsp::indexer
 

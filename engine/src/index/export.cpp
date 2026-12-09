@@ -127,6 +127,8 @@ struct Occurrence {
     std::vector<std::int32_t> range;
     std::string symbol;
     std::int32_t roles = 0;
+    /// A definition's whole span (SCIP enclosing_range); `range` is its name.
+    std::vector<std::int32_t> enclosing;
 };
 
 constexpr std::int32_t role_definition = 1;
@@ -297,8 +299,27 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             }
             const auto starts = line_starts(source.text());
             for (const Site& site : sites[file]) {
-                occurrences.push_back(
-                    {range(starts, site.begin, site.end), scip_symbol(snap, site.row), site.roles});
+                if (site.roles != role_definition) {
+                    occurrences.push_back({range(starts, site.begin, site.end),
+                                           scip_symbol(snap, site.row),
+                                           site.roles,
+                                           {}});
+                    continue;
+                }
+                // SCIP's definition range is the declared name: found in the
+                // definition's text (its first occurrence there), else the span.
+                const std::string_view name = t.name(site.row);
+                const auto at = std::string_view(source.text())
+                                    .substr(site.begin, site.end - site.begin)
+                                    .find(name);
+                const auto begin = at == std::string_view::npos
+                                       ? site.begin
+                                       : site.begin + static_cast<std::uint32_t>(at);
+                const auto end = at == std::string_view::npos
+                                     ? site.end
+                                     : begin + static_cast<std::uint32_t>(name.size());
+                occurrences.push_back({range(starts, begin, end), scip_symbol(snap, site.row),
+                                       site.roles, range(starts, site.begin, site.end)});
             }
         }
         std::sort(occurrences.begin(), occurrences.end(), [](const auto& a, const auto& b) {
@@ -311,6 +332,9 @@ ExportCounts export_scip(const IndexSnapshot& snap, const std::filesystem::path&
             occ.packed(1, o.range);
             occ.bytes(2, o.symbol);
             occ.varint(3, static_cast<std::uint64_t>(o.roles));
+            if (!o.enclosing.empty()) {
+                occ.packed(13, o.enclosing);
+            }
             doc.bytes(2, occ.data());
             ++counts.edges;
         }

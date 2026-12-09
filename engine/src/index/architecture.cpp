@@ -178,6 +178,9 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         if (node == kNoIndex) {
             continue;
         }
+        // Any incoming dependency counts, certain or not (unlike impact and
+        // relations, which follow certain edges by default): a heuristic
+        // reference means "maybe used", and a dead-code list must not guess.
         const auto in = g.in(node);
         if (std::any_of(in.begin(), in.end(),
                         [](const QueryEdge& e) { return dependency(e.kind); })) {

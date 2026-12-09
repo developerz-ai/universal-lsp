@@ -22,12 +22,19 @@ bool call_edge(EdgeKind kind) {
     return kind == EdgeKind::calls || kind == EdgeKind::calls_candidate;
 }
 
+/// Certain callers, listed; uncertain ones (heuristic, candidate) counted —
+/// the default of `relations` and `impact`, whose allow_heuristic lists them.
 std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     std::string out;
     std::size_t shown = 0;
     std::size_t total = 0;
+    std::size_t uncertain = 0;
     for (const auto& e : snap.graph().in(node)) {
         if (!call_edge(e.kind)) {
+            continue;
+        }
+        if (!indexer::certain(e)) {
+            ++uncertain;
             continue;
         }
         ++total;
@@ -39,7 +46,14 @@ std::string callers(const indexer::IndexSnapshot& snap, std::uint32_t node) {
     if (total > shown) {
         out += "    ... " + std::to_string(total - shown) + " more callers\n";
     }
-    return total == 0 ? "    no callers in the index\n" : out;
+    if (total == 0) {
+        out = "    no certain callers in the index\n";
+    }
+    if (uncertain != 0) {
+        out += "    +" + std::to_string(uncertain) +
+               " uncertain callers (relations with allow_heuristic lists them)\n";
+    }
+    return out;
 }
 
 } // namespace

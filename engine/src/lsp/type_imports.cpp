@@ -363,10 +363,11 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
     };
     std::set<FileId> visited;
     for (const auto& view : service.documents().all()) {
-        if (!view->path() || !view->language() || !jvm(view->language()->id())) {
+        const auto& path = view->path();
+        if (!path || !view->language() || !jvm(view->language()->id())) {
             continue;
         }
-        const auto target = service.folders().locate(*view->path());
+        const auto target = service.folders().locate(*path);
         if (target && target->folder == ctx.folder) {
             const auto file = ctx.snap->file_index(target->relative);
             if (file) {

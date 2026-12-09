@@ -52,6 +52,18 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         }
     }
     auto& store = solver.store();
+    // A member something assigns (`c.run = g`) may hold another callable:
+    // its declaration's count is not the call's.
+    FlatSet<std::uint64_t> written;
+    for (const auto& c : solver.log()) {
+        if (c.kind != ConstraintKind::member_write) {
+            continue;
+        }
+        const auto& t = store.term(solver.subject(solver.zonk(c.a)));
+        if (t.kind == TermKind::nominal || t.kind == TermKind::statics) {
+            written.insert(method_key(t.name, t.kind == TermKind::statics, c.member));
+        }
+    }
     const std::vector<std::uint32_t> no_reads;
     Closed memo;
     for (const auto& call : checks.method_calls) {
@@ -67,6 +79,8 @@ void check(const Checks& checks, Solver& solver, const TypeRules& rules,
         }
         const auto it = checks.methods.find(method_key(owner, is_static, call.member));
         if (it == checks.methods.end() || !it->second.known ||
+            written.contains(method_key(t.name, is_static, call.member)) ||
+            written.contains(it->first) ||
             (call.argc >= it->second.min && call.argc <= it->second.max)) {
             continue;
         }

@@ -73,6 +73,19 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
     return bound;
 }
 
+std::vector<std::pair<std::string, std::string>> inheritance(const extract::FileFacts& facts) {
+    std::vector<std::pair<std::string, std::string>> out;
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.context[r] == extract::RefContext::inherit && refs.enclosing[r] != kNone) {
+            out.emplace_back(facts.str(facts.defs.name[refs.enclosing[r]]),
+                             facts.str(refs.name[r]));
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
 std::vector<std::pair<std::string, std::string>> import_bindings(const extract::FileFacts& facts) {
     std::vector<std::pair<std::string, std::string>> out;
     for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {

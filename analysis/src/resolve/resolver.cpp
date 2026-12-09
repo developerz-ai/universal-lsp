@@ -56,12 +56,14 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     std::vector<Entry> before;
     std::vector<std::string> reexports_before;
     std::vector<std::pair<std::string, std::string>> imports_before;
+    std::vector<std::pair<std::string, std::string>> bases_before;
     std::shared_ptr<const extract::FileFacts> facts_before;
     std::string language_before;
     if (ws.records[id].live) {
         before = entries(ws.records[id]);
         reexports_before = reexports_of(ws.records[id].facts());
         imports_before = import_bindings(ws.records[id].facts());
+        bases_before = inheritance(ws.records[id].facts());
         facts_before = ws.records[id].facts_owner;
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
@@ -85,9 +87,15 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     std::vector<std::pair<std::string, std::string>> moved;
     std::ranges::set_symmetric_difference(imports_before, import_bindings(ws.records[id].facts()),
                                           std::back_inserter(moved));
-    for (const auto& [name, spec] : moved) {
-        if (const auto sid = ws.strings.find(name)) {
-            ws.reverse.dependents_of_name(*sid, dirty);
+    // A class whose bases changed answers member lookups differently:
+    // whoever consulted it (or a base it gained or lost) resolves again.
+    std::ranges::set_symmetric_difference(bases_before, inheritance(ws.records[id].facts()),
+                                          std::back_inserter(moved));
+    for (const auto& [name, other] : moved) {
+        for (const auto& n : {name, other}) {
+            if (const auto sid = ws.strings.find(n)) {
+                ws.reverse.dependents_of_name(*sid, dirty);
+            }
         }
     }
     if (reexports_of(ws.records[id].facts()) != reexports_before) {

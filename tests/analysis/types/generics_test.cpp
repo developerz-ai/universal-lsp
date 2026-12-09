@@ -148,6 +148,17 @@ TEST(TypesInterfaces, AGenericBaseKeepsItsArguments) {
     EXPECT_EQ(test::type_at(in, text, "w ="), "number[]");
 }
 
+TEST(TypesInterfaces, AnAliasMayNameOneDeclaredLater) {
+    const std::string text = "type A = B;\n"
+                             "type B = number;\n"
+                             "type Loop = Loop;\n"
+                             "const x: A = 1;\n"
+                             "const y: Loop = 1;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "x:"), "number");
+    EXPECT_EQ(test::type_at(in, text, "y:"), "<none>");
+}
+
 TEST(TypesInterfaces, AnAliasIsScopedLikeAName) {
     const std::string text = "type X = number;\n"
                              "function f() {\n"

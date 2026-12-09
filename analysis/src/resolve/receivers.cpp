@@ -114,14 +114,27 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
         return {};
     }
     const auto& o = rec(owner.file);
-    std::string q(o.facts().str(o.facts().defs.qualified_name[owner.def]));
+    const auto owner_q = o.facts().str(o.facts().defs.qualified_name[owner.def]);
+    std::string q(owner_q);
     q += o.sep;
     q += name;
+    // A file declaring its own class of the owner's name (another `Repo`)
+    // holds that class's members, never this one's: out-of-line members
+    // (C++ `Circle::area` in a .cpp) live in files that do not.
+    FlatSet<FileId> other_owners;
+    if (const auto osid = ws_.strings.find(owner_q)) {
+        for (const auto& e : ws_.names.by_qname(*osid)) {
+            if (e.ref.file != owner.file && class_like(e.kind)) {
+                other_owners.insert(e.ref.file);
+            }
+        }
+    }
     std::vector<SymRef> found;
     if (const auto qsid = ws_.strings.find(q)) {
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
-            if (e.family == o.family && accepts(context, e.kind)) {
+            if (e.family == o.family && accepts(context, e.kind) &&
+                !other_owners.contains(e.ref.file)) {
                 found.push_back(e.ref);
             }
         }

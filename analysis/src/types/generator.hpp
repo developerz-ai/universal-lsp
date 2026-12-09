@@ -87,8 +87,12 @@ private:
         StringMap<Binding> names;
         /// A type parameter: a variable, or unknown when bounded.
         StringMap<TermId> type_params;
-        /// `type A = B`: A's type, hoisted; unknown for a generic alias.
+        /// `type A = B`: A's type once read; unknown for a generic alias,
+        /// and while being read (`type A = A`).
         StringMap<TermId> aliases;
+        /// Aliases declared here and not read yet: their type node, read on
+        /// first use so an alias may name one declared after it.
+        StringMap<TSNode> pending_aliases;
     };
 
     struct Fn {
@@ -122,7 +126,7 @@ private:
     std::uint32_t declare_arity(const Arity& arity);
     void klass(TSNode n, const NodeRule& r, int depth);
     /// `type A = B` with B a type the annotation rows read: A is an alias.
-    bool alias(TSNode n, const NodeRule& r, int depth);
+    bool alias(TSNode n, const NodeRule& r);
     void bases(TSNode n, const NodeRule& r, Sym sym);
     /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
     void class_member(TSNode m, Sym klass, TermId self, int depth);
@@ -158,8 +162,8 @@ private:
     Binding* lookup(std::string_view name);
     /// The innermost type parameter named `name`, or null.
     const TermId* type_param(std::string_view name) const;
-    /// The innermost alias named `name`, or null.
-    const TermId* type_alias(std::string_view name) const;
+    /// The innermost alias named `name`, read on first use, or kNoId.
+    TermId type_alias(std::string_view name);
     void declare(std::string_view name, Binding b);
     /// Opens a scope declaring `type_params`; returns their terms in order.
     std::vector<TermId> push_scope(TSNode type_params);

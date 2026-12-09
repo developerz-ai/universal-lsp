@@ -150,13 +150,31 @@ const TermId* Generator::type_param(std::string_view name) const {
     return nullptr;
 }
 
-const TermId* Generator::type_alias(std::string_view name) const {
-    for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
-        if (const auto it = s->aliases.find(name); it != s->aliases.end()) {
-            return &it->second;
+TermId Generator::type_alias(std::string_view name) {
+    for (auto i = scopes_.size(); i-- > 0;) {
+        if (const auto it = scopes_[i].aliases.find(name); it != scopes_[i].aliases.end()) {
+            return it->second;
         }
+        const auto pending = scopes_[i].pending_aliases.find(name);
+        if (pending == scopes_[i].pending_aliases.end()) {
+            continue;
+        }
+        const auto body = pending->second;
+        scopes_[i].pending_aliases.erase(pending);
+        // Unknown while it is read: a cycle (`type A = B; type B = A`) ends
+        // there. Read in the scope it was declared in, not the one using it.
+        scopes_[i].aliases.insert_or_assign(std::string(name), store_.unknown());
+        std::vector<Scope> inner(
+            std::make_move_iterator(scopes_.begin() + static_cast<long>(i) + 1),
+            std::make_move_iterator(scopes_.end()));
+        scopes_.resize(i + 1);
+        const auto t = annotation(body, 0);
+        scopes_.insert(scopes_.end(), std::make_move_iterator(inner.begin()),
+                       std::make_move_iterator(inner.end()));
+        scopes_[i].aliases.insert_or_assign(std::string(name), t);
+        return t;
     }
-    return nullptr;
+    return kNoId;
 }
 
 void Generator::declare(std::string_view name, Binding b) {
@@ -265,7 +283,7 @@ void Generator::hoist(TSNode block, int depth) {
                                  .annotated = false,
                                  .scheme = std::nullopt,
                                  .arity = kNoId});
-        } else if (r->role == Role::class_ && !alias(c, *r, depth)) {
+        } else if (r->role == Role::class_ && !alias(c, *r)) {
             declare(text(name), {.type = store_.statics(store_.intern(text(name))),
                                  .annotated = true,
                                  .scheme = std::nullopt,

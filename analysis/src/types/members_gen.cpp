@@ -22,11 +22,17 @@ TermId slot(Solver& solver, Sym klass, Sym member, bool is_static) {
 /// A member's name as reads spell it: `run` for `run`, `'run'` and
 /// `['run']`; empty for a computed name (`[Symbol.iterator]`).
 std::string_view member_name(std::string_view spelled) {
+    auto quoted = [](std::string_view s) {
+        return s.size() >= 2 && (s.front() == '\'' || s.front() == '"') && s.back() == s.front();
+    };
     if (spelled.size() >= 2 && spelled.front() == '[' && spelled.back() == ']') {
+        // `['run']` is `run`; `[key]` names whatever `key` holds: unknown.
         spelled = spelled.substr(1, spelled.size() - 2);
+        if (!quoted(spelled)) {
+            return {};
+        }
     }
-    if (spelled.size() >= 2 && (spelled.front() == '\'' || spelled.front() == '"') &&
-        spelled.back() == spelled.front()) {
+    if (quoted(spelled)) {
         spelled = spelled.substr(1, spelled.size() - 2);
     }
     const bool plain = !spelled.empty() && std::ranges::all_of(spelled, [](char c) {
@@ -88,7 +94,14 @@ void Generator::class_member(TSNode m, Sym klass, TermId self, int depth) {
     if (r->method && !is_static) {
         receiver_first_ = self; // Python: `def find(self, ...)`
     }
-    const auto f = function(m, *r, kNoId, depth, &result);
+    auto f = function(m, *r, kNoId, depth, &result);
+    if (r->method && !is_static) {
+        // `c.pick(1, 's')`: the call passes `c` itself; arguments bind from
+        // the second parameter.
+        const auto all = store_.args(f);
+        const std::vector<TermId> rest(all.begin() + (all.size() > 1 ? 1 : 0), all.end() - 1);
+        f = store_.function(rest, all.back());
+    }
     const bool constructor = spelled == "constructor";
     if (constructor) {
         parameter_properties(m, *r, klass, f);

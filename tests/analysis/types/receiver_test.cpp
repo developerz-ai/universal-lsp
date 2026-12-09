@@ -115,6 +115,57 @@ TEST(TypedReceivers, RetargetingAnImportAlongAMemberPathReResolvesItsReaders) {
     EXPECT_NE(edges.find(to_b), std::string::npos) << edges;
 }
 
+TEST(TypedReceivers, AMemberPathStaysOnItsOwnClass) {
+    // Two classes named Repo: a.ts's inherits find from Base; b.ts's
+    // declares its own. A path through a.ts's Repo never lands on b.ts's.
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g, {{"src/store.ts", "export class Store {\n  get(): void {}\n}\n"
+                             "export class Cache {\n  get(): void {}\n}\n"},
+            {"src/base.ts", "import { Store } from \"./store\";\n"
+                            "export class Base {\n  find(): Store { return new Store(); }\n}\n"},
+            {"src/a.ts", "import { Base } from \"./base\";\nexport class Repo extends Base {}\n"},
+            {"src/b.ts", "import { Cache } from \"./store\";\n"
+                         "export class Repo {\n  find(): Cache { return new Cache(); }\n}\n"},
+            {"src/app.ts", "import { Repo } from \"./a\";\n"
+                           "export function main(repo: Repo) {\n  repo.find().get();\n}\n"}});
+    const auto edges = test::reference_edges(g);
+    EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Store.get"),
+              std::string::npos)
+        << edges;
+    EXPECT_EQ(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Cache.get"),
+              std::string::npos)
+        << edges;
+}
+
+TEST(TypedReceivers, ChangingABaseReResolvesPathsThroughIt) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(
+        g,
+        {{"src/store.ts", "export class Store {\n  get(): void {}\n}\n"
+                          "export class Cache {\n  get(): void {}\n}\n"},
+         {"src/bases.ts", "import { Cache, Store } from \"./store\";\n"
+                          "export class A {\n  top(): Store { return new Store(); }\n}\n"
+                          "export class B {\n  top(): Cache { return new Cache(); }\n}\n"},
+         {"src/shelf.ts", "import { A, B } from \"./bases\";\nexport class Shelf extends A {}\n"},
+         {"src/app.ts", "import { Shelf } from \"./shelf\";\n"
+                        "export function main(s: Shelf) {\n  s.top().get();\n}\n"}});
+    ASSERT_NE(
+        test::reference_edges(g).find("src/app.ts:main -calls[resolved]-> src/store.ts:Store.get"),
+        std::string::npos)
+        << test::reference_edges(g);
+    test::feed(g, "src/shelf.ts",
+               "import { A, B } from \"./bases\";\nexport class Shelf extends B {}\n");
+    g.settle();
+    const auto edges = test::reference_edges(g);
+    EXPECT_EQ(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Store.get"),
+              std::string::npos)
+        << edges;
+    EXPECT_NE(edges.find("src/app.ts:main -calls[resolved]-> src/store.ts:Cache.get"),
+              std::string::npos)
+        << edges;
+}
+
 TEST(TypedReceivers, TheResolveFixturesGainAndLoseNothing) {
     for (const auto* language : {"typescript", "lua"}) {
         const auto dir = fs::path(ULSP_ANALYSIS_FIXTURES) / language / "resolve";

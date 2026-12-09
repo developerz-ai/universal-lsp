@@ -124,11 +124,14 @@ return {
     opaque = { "Any", "object" },
     primitives = { "int", "float", "complex", "str", "bytes", "bool" },
     array_type = "list",
+    promise_type = "Coroutine",
     optional_type = "Optional",
     union_type = "Union",
     strict_arity = true,
     nodes = {
+      { node = "integer", role = "literal", type = "complex", modifier = "j" },
       { node = "integer", role = "literal", type = "int" },
+      { node = "float", role = "literal", type = "complex", modifier = "j" },
       { node = "float", role = "literal", type = "float" },
       { node = "string", role = "literal", type = "bytes", operators = { "b", "rb", "br" } },
       { node = "string", role = "literal", type = "str" },
@@ -167,7 +170,15 @@ return {
       { node = "call", role = "call", callee = "function", arguments = "arguments" },
       { node = "subscript", role = "index", object = "value" },
       { node = "list", role = "array" },
-      { node = "comparison_operator", role = "operator", type = "bool" },
+      -- `==` and `<` call methods a class may overload (NumPy returns an
+      -- array): only identity and membership are always bool.
+      {
+        node = "comparison_operator",
+        role = "operator",
+        field = "operators",
+        operators = { "is", "in" },
+        type = "bool",
+      },
       { node = "not_operator", role = "operator", type = "bool" },
       { node = "return_statement", role = "return" },
       { node = "parenthesized_expression", role = "transparent" },

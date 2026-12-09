@@ -172,7 +172,7 @@ constexpr std::array rows = std::to_array<FieldSpec>({
     {"types.nodes[].key", string, false, "`record`, `table`: field of an entry holding its key.", {}},
     {"types.nodes[].shorthand", string, false, "`record`: child node type of a `{ a }` entry.", {}},
     {"types.nodes[].extends", string, false, "`class`: node type of the base-class clause.", {}},
-    {"types.nodes[].modifier", string, false, "`function`, `field` in a class: the token that makes it static.", {}},
+    {"types.nodes[].modifier", string, false, "`function`, `field` in a class: the token that makes it static; `literal`: a suffix (any case) that gives this row's type, e.g. Python's `j`.", {}},
     {"types.metatables", list, false, "Calls that make an instance of a class table, e.g. `setmetatable`.", {}},
     {"types.metatables[]", record, false, "One such call.", {}},
     {"types.metatables[].call", string, true, "The callee name.", {}},

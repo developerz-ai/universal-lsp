@@ -58,7 +58,40 @@ TEST(TypesPython, LiteralsHaveTheirBuiltinTypes) {
     EXPECT_EQ(test::type_at(in, text, "d ="), "bool");
     EXPECT_EQ(test::type_at(in, text, "e ="), "None");
     EXPECT_EQ(test::type_at(in, text, "f ="), "list[int]");
-    EXPECT_EQ(test::type_at(in, text, "g ="), "bool");
+    EXPECT_EQ(test::type_at(in, text, "g ="), "<none>"); // `<` may be overloaded
+}
+
+TEST(TypesPython, ABoundMethodCallSkipsSelf) {
+    const std::string text = "class C:\n"
+                             "    def pick(self, x, y):\n"
+                             "        return x\n"
+                             "got = C().pick(1, 's')\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "got ="), "int");
+}
+
+TEST(TypesPython, AnAsyncFunctionReturnsACoroutine) {
+    const std::string text = "class Store:\n"
+                             "    pass\n"
+                             "async def make() -> Store:\n"
+                             "    return Store()\n"
+                             "async def main() -> None:\n"
+                             "    v = make()\n"
+                             "    w = await make()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "v ="), "Coroutine[Store]");
+    EXPECT_EQ(test::type_at(in, text, "w ="), "Store");
+}
+
+TEST(TypesPython, ComplexLiteralsAndOverloadableComparisons) {
+    const std::string text = "a = 1j\nb = 1.5J\nc = 1\nd = x == 0\ne = x is None\nf = k in s\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "complex");
+    EXPECT_EQ(test::type_at(in, text, "b ="), "complex");
+    EXPECT_EQ(test::type_at(in, text, "c ="), "int");
+    EXPECT_EQ(test::type_at(in, text, "d ="), "<none>"); // `==` may be overloaded (NumPy)
+    EXPECT_EQ(test::type_at(in, text, "e ="), "bool");
+    EXPECT_EQ(test::type_at(in, text, "f ="), "bool");
 }
 
 TEST(TypesPython, BytesLiteralsAreBytes) {

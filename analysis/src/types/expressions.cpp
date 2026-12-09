@@ -120,6 +120,17 @@ std::string_view Generator::literal(TSNode n) const {
         if (r->role != Role::literal) {
             continue;
         }
+        // `1j`: a suffix (any case) picks the row too (Python complex).
+        if (!r->modifier.empty() && spelled.size() >= r->modifier.size()) {
+            std::string tail(spelled.substr(spelled.size() - r->modifier.size()));
+            std::ranges::transform(tail, tail.begin(), [](unsigned char c) {
+                return static_cast<char>(std::tolower(c));
+            });
+            if (tail == r->modifier) {
+                return r->type;
+            }
+            continue;
+        }
         if (r->operators.empty()) {
             fallback = fallback == nullptr ? r : fallback;
         } else if (std::ranges::find(r->operators, prefix) != r->operators.end()) {
@@ -349,8 +360,8 @@ TermId Generator::annotation(TSNode n, int depth) {
         if (const auto* p = type_param(name)) {
             return *p;
         }
-        if (const auto* a = type_alias(name)) {
-            return *a;
+        if (const auto a = type_alias(name); a != kNoId) {
+            return a;
         }
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
             return store_.unknown();

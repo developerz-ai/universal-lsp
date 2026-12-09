@@ -71,6 +71,9 @@ std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::strin
     out->cancelled_ = !generator.run(root);
     if (!out->exhausted() && !ts_node_has_error(root)) {
         detail::check(checks, out->solver_, rules, out->diagnostics_);
+        if (out->exhausted()) {
+            out->diagnostics_.clear(); // the check itself ran out: nothing is trusted
+        }
     }
     for (auto& s : out->sites_) {
         s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);

@@ -90,7 +90,12 @@ TEST(TypesDiagnostics, ABareArrowParameterIsCounted) {
 }
 
 TEST(TypesDiagnostics, ComputedNamesAndSettersAreMembers) {
-    const std::string text = "class C {\n"
+    const std::string text = "const key = 'go';\n"
+                             "class E {\n"
+                             "  [key]() {}\n"
+                             "}\n"
+                             "new E().go();\n"
+                             "class C {\n"
                              "  ['run']() {}\n"
                              "  'quoted'() {}\n"
                              "  set value(n: number) {}\n"
@@ -163,6 +168,34 @@ TEST(TypesDiagnostics, APythonCallIsCheckedAgainstTheNameItsFunctionEndsWith) {
                              "    f(1, 2)\n"
                              "f = g\n";
     EXPECT_EQ(diagnostics("python", text), Lines{});
+}
+
+TEST(TypesDiagnostics, AMethodReplacedByAWriteIsNotChecked) {
+    const std::string text = "class C:\n"
+                             "    def run(self, a):\n"
+                             "        pass\n"
+                             "def g(a, b):\n"
+                             "    pass\n"
+                             "c = C()\n"
+                             "c.run = g\n"
+                             "c.run(1, 2)\n";
+    EXPECT_EQ(diagnostics("python", text), Lines{});
+}
+
+TEST(TypesDiagnostics, NoneSurviveAnExhaustedBudget) {
+    // Find the budget that ends exactly at the check: every smaller one
+    // must answer nothing, never a partial list.
+    const std::string text = "class C { m(a: number) {} }\n"
+                             "function f(a: number) {}\n"
+                             "f(1, 2);\n"
+                             "new C().m(1, 2);\n";
+    const auto full = test::infer_text("typescript", text);
+    ASSERT_EQ(full.types->diagnostics().size(), 2U);
+    for (std::uint64_t budget = full.types->steps() + 2; budget-- > 0;) {
+        const auto in = test::infer_text("typescript", text, budget);
+        const auto n = in.types->diagnostics().size();
+        EXPECT_TRUE(in.types->exhausted() ? n == 0 : n == 2) << budget;
+    }
 }
 
 TEST(TypesDiagnostics, LuaIsNeverStrict) {

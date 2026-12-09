@@ -28,6 +28,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
 /// The names import `i` binds.
 std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::uint32_t i);
 
+/// (class name, base name) for each base a file's classes name, sorted.
+std::vector<std::pair<std::string, std::string>> inheritance(const extract::FileFacts& facts);
+
 /// (bound name, spec) for each name a file's imports bind, sorted.
 std::vector<std::pair<std::string, std::string>> import_bindings(const extract::FileFacts& facts);
 

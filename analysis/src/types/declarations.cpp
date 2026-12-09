@@ -167,11 +167,25 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
             ++counted.max;
         }
     }
+    // `ret` is what the body returns; an `async` function's caller gets a
+    // promise of it (TypeScript's Promise<T>, Python's Coroutine[T]).
     const auto ret = store_.fresh_var(solver_.level());
     const auto note = field(n, r.result);
     const bool annotated = !ts_node_is_null(note);
+    bool is_async = false;
+    for (std::uint32_t i = 0; i < ts_node_child_count(n); ++i) {
+        const auto c = ts_node_child(n, i);
+        is_async = is_async || (!ts_node_is_named(c) && text(c) == "async");
+    }
+    const auto promise = rules_.promise_type.empty() ? kNoId : store_.intern(rules_.promise_type);
     if (annotated) {
-        equal(ret, annotation(note, depth + 1), note, "result");
+        auto declared = annotation(note, depth + 1);
+        // TypeScript spells the promise (`Promise<T>`), Python the value.
+        if (const auto& t = store_.term(declared);
+            is_async && t.kind == TermKind::nominal && t.name == promise && t.count == 1) {
+            declared = store_.args(declared)[0];
+        }
+        equal(ret, declared, note, "result");
     }
     fns_.push_back({.result = ret, .annotated = annotated});
     const auto body = field(n, r.body);
@@ -194,26 +208,33 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     fns_.pop_back();
     pop_scope();
     solver_.leave();
+    TermId out = ret;
+    if (is_async) {
+        const std::vector<TermId> value{ret};
+        out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
+    }
     if (result != nullptr) {
-        *result = ret;
+        *result = out;
     }
     last_arity_ = counted;
-    return store_.function(params, ret);
+    return store_.function(params, out);
 }
 
-bool Generator::alias(TSNode n, const NodeRule& r, int depth) {
+bool Generator::alias(TSNode n, const NodeRule& r) {
     const auto body = field(n, r.body);
-    const auto* br = rule(body);
-    if (br == nullptr || br->role != Role::annotation) {
+    if (annotation_rule(body) == nullptr) {
         return false; // an object type: members, read like a class body
     }
     const auto name = std::string(text(field(n, r.name)));
-    auto& aliases = scopes_.back().aliases;
-    if (!aliases.contains(name)) {
+    auto& scope = scopes_.back();
+    if (scope.aliases.contains(name) || scope.pending_aliases.contains(name)) {
+        return true; // hoisted already
+    }
+    if (ts_node_is_null(field(n, r.type_parameters))) {
+        scope.pending_aliases.emplace(name, body);
+    } else {
         // A generic alias is unknown: its parameters are not substituted.
-        aliases.emplace(name, ts_node_is_null(field(n, r.type_parameters))
-                                  ? annotation(body, depth + 1)
-                                  : store_.unknown());
+        scope.aliases.emplace(name, store_.unknown());
     }
     return true;
 }
@@ -265,7 +286,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         children(n, depth);
         return;
     }
-    if (alias(n, r, depth)) {
+    if (alias(n, r)) {
         return;
     }
     const auto sym = store_.intern(text(name));

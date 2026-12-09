@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   BUDGET_SECONDS,
@@ -115,10 +118,30 @@ describe('test budget', () => {
     expect(busy.cpu).toBeGreaterThanOrEqual(0.05);
   });
 
-  it('terminates a child that exceeds the wall deadline', async () => {
-    await expect(
-      measureCommand([process.execPath, '-e', 'setTimeout(() => {}, 300)'], process.cwd(), 0.05),
-    ).rejects.toThrow('exceeded the 0.05s wall deadline');
+  it('kills an overdue child before it can finish', async () => {
+    const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-deadline-'));
+    try {
+      const completed = join(scratch, 'completed');
+      const child = [
+        process.execPath,
+        '-e',
+        'await Bun.sleep(300); await Bun.write(process.argv[1], "finished")',
+        completed,
+      ];
+      await expect(measureCommand(child, scratch, 0.05)).rejects.toThrow(
+        'exceeded the 0.05s wall deadline',
+      );
+      expect(await Bun.file(completed).exists()).toBe(false);
+    } finally {
+      await rm(scratch, { recursive: true, force: true });
+    }
+  });
+
+  it('does not count a blocked child’s wall time as CPU time', async () => {
+    const child = [process.execPath, '-e', 'await Bun.sleep(200)'];
+    const measured = await measureCommand(child, process.cwd(), 5);
+    expect(measured.code).toBe(0);
+    expect(measured.wall - measured.cpu).toBeGreaterThan(0.1);
   });
 
   it('never re-measures an exempt test', async () => {

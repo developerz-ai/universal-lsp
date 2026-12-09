@@ -156,11 +156,30 @@ export async function measureCommand(
     const output = await open(outputPath, 'w');
     try {
       const started = performance.now();
-      const proc = Bun.spawn(argv, { cwd, env: process.env, stdout: output.fd, stderr: output.fd });
+      const windows = process.platform === 'win32';
+      const proc = Bun.spawn(argv, {
+        cwd,
+        env: process.env,
+        detached: !windows,
+        stdout: output.fd,
+        stderr: output.fd,
+      });
       let timedOut = false;
       const timer = setTimeout(() => {
         timedOut = true;
-        proc.kill('SIGKILL');
+        if (windows) {
+          const kill = Bun.spawnSync(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
+            stdout: 'ignore',
+            stderr: 'ignore',
+          });
+          if (kill.exitCode !== 0) proc.kill('SIGKILL');
+        } else {
+          try {
+            process.kill(-proc.pid, 'SIGKILL');
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') proc.kill('SIGKILL');
+          }
+        }
       }, deadlineSeconds * 1000);
       const code = await proc.exited.finally(() => clearTimeout(timer));
       const wall = (performance.now() - started) / 1000;

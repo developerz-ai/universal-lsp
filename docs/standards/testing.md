@@ -54,6 +54,20 @@ one red shard locally: `bin/dev asan` builds, then `ctest --preset asan -I 2,,2`
   the host's scheduler; under load it coalesces and the suite goes red for
   nothing, and then someone "fixes" it with a looser assertion that no longer
   means anything. If a test needs `sleep`, the code is missing a seam.
+  Guard: `scripts/lint/no-test-sleep.ts`, with a path-pinned allowlist for the
+  two waits that have no event (another process's state; the idle daemon's
+  quiet window, which is the measurement).
+- **No test over 10 s in the dev build.** ctest runs one process per test on
+  every core, so the slowest test bounds the suite's wall time. `bin/check` and
+  CI's build job run `scripts/test-budget.ts` over the last run. Over budget:
+  make it cheaper (fake clock, smaller input whose size is not the property),
+  or split it — a loop over every language or seed becomes a `TEST_P`, one
+  ctest entry each. Only when the cost IS the property, name the test in
+  `EXEMPT` (`scripts/lib/test-budget.ts`) with the reason.
+- **Size the input to the property.** A depth property runs on a small thread
+  stack, not a million nodes on the default one; a perf number that only means
+  something in an optimised build gets its full size only there
+  (`#if defined(NDEBUG) && !defined(__SANITIZE_ADDRESS__)`).
 - **Fake the outside, run the inside for real.** graph-lite's own storage in a
   graph-lite test: real. A filesystem watcher's kernel events: injected. Fakes,
   not mocks — a small real implementation beats a pile of call-shape assertions.

@@ -29,8 +29,11 @@ using namespace std::chrono_literals;
 namespace fs = std::filesystem;
 using test::field;
 
-/// Long enough that a 1 s maintenance tick or a 100 ms host tick would show.
-constexpr auto quiet_window = 10s;
+/// The daemon's longest periodic timer is the 1 s maintenance tick
+/// (DaemonConfig::maintenance); a 2.5 s window sees it fire at least twice, and
+/// a 100 ms host tick ~25 times, against a budget of one context switch. Ten
+/// seconds measured nothing more and cost 25 s of every run.
+constexpr auto quiet_window = 2500ms;
 #if !ULSP_TEST_SANITIZED // only unsanitized builds check it (see its uses)
 constexpr std::uint64_t anon_budget = std::uint64_t{8} << 20;
 #endif

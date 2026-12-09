@@ -32,10 +32,18 @@ file(READ "${ULSP_MANIFEST}" ULSP_MANIFEST_JSON)
 
 # Marks a target as compiling third-party sources only. Never call this on a
 # target that compiles a file we wrote — that would be a new warning suppression.
+#
+# Debug builds (dev, asan) compile vendored code -O2: we step through our own
+# code, not tree-sitter's or Lua's, and at -O0 they dominated the test suite —
+# compiling one grammar's queries (ts_query_new) ran ~10x slower, and dozens of
+# suites compile every language's. The sanitizers still instrument it, and the
+# release presets already optimise it, so this is the code that ships. MSVC is
+# excluded: its /O2 is rejected beside Debug's /RTC1.
 function(ulsp_third_party_target target)
     get_target_property(_type ${target} TYPE)
     if(NOT _type STREQUAL "INTERFACE_LIBRARY")
-        target_compile_options(${target} PRIVATE -w)
+        target_compile_options(${target} PRIVATE -w
+            $<$<AND:$<CONFIG:Debug>,$<NOT:$<C_COMPILER_ID:MSVC>>>:-O2>)
     endif()
 endfunction()
 

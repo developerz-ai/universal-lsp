@@ -169,6 +169,9 @@ jobs:
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
       - name: Install toolchain
         run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
       # CACHES: every run restores, only a push to main saves. A PR that saved
       # would fill the repository's cache quota with entries no other branch can
       # read, and evict the main ones every branch restores from.
@@ -208,6 +211,10 @@ jobs:
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.
         run: CTEST_PARALLEL_LEVEL="$(nproc)" ctest --preset dev
+      # No test over the per-test budget: one slow test bounds the parallel
+      # suite. Reads the run above (scripts/lib/test-budget.ts).
+      - name: Per-test time budget
+        run: bun run scripts/test-budget.ts
       - name: ccache statistics
         id: ccache-stats
         run: |

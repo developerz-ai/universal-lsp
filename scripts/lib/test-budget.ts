@@ -1,0 +1,73 @@
+/**
+ * The per-test wall-time budget: no test in the dev suite may take longer than
+ * BUDGET_SECONDS, unless EXEMPT below names it and says why.
+ *
+ * WHY: ctest runs one process per test across every core, so the suite's wall
+ * time is bounded below by its slowest test, and one 25 s test idles the other
+ * cores for most of it. A budget checked on every run is what stops the next
+ * one landing unnoticed: green is green, and nobody reads the timings.
+ *
+ * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
+ * times of the last run.
+ */
+
+/**
+ * Seconds of wall time one test may take in the dev (Debug, unsanitized)
+ * build at `-j nproc`. The slowest unlabelled test measured ~3 s on a 4-core
+ * CI runner; the margin absorbs a noisy neighbour, not a slow test.
+ */
+export const BUDGET_SECONDS = 10;
+
+/**
+ * Tests allowed over the budget, by exact ctest name, each with the reason its
+ * cost IS the property under test. Per test, never per suite: a suite-wide
+ * exemption would let the next slow test hide beside the first.
+ */
+export const EXEMPT: Record<string, string> = {
+  'engine_daemon_idle_test.DaemonIdleTest.FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmallHeap':
+    'measures whether the idle daemon wakes at all, over two real 2.5 s quiet windows',
+};
+
+/**
+ * name → seconds, in run order. Throws on a log that holds no timings.
+ *
+ * ctest writes a test's `Test time` line after its output, so within one
+ * test's block the LAST such line is ctest's: one the test printed itself
+ * comes earlier and is overwritten.
+ */
+export function parseLastTestLog(text: string): Map<string, number> {
+  const times = new Map<string, number>();
+  let current: string | undefined;
+  for (const line of text.split('\n')) {
+    const test = /^\d+\/\d+ Test: (.+)$/.exec(line);
+    if (test) {
+      current = test[1];
+      continue;
+    }
+    const time = /^Test time =\s*([\d.]+) sec$/.exec(line);
+    if (time && current !== undefined) times.set(current, Number(time[1]));
+  }
+  if (times.size === 0) {
+    throw new Error(
+      'LastTest.log holds no test timings: run `ctest --preset dev` first. ' +
+        'An empty run proves nothing about the budget.',
+    );
+  }
+  return times;
+}
+
+export interface Overrun {
+  name: string;
+  seconds: number;
+}
+
+/** Every unexempt test over the budget, slowest first. */
+export function overBudget(
+  times: Map<string, number>,
+  exempt: Record<string, string> = EXEMPT,
+): Overrun[] {
+  return [...times]
+    .filter(([name, seconds]) => seconds > BUDGET_SECONDS && !(name in exempt))
+    .map(([name, seconds]) => ({ name, seconds }))
+    .sort((a, b) => b.seconds - a.seconds);
+}

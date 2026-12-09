@@ -124,7 +124,8 @@ else:
 
 `ulsp daemon stats` prints the live numbers. `engine_daemon_idle_test` holds the
 budget: freshly started and after eviction, 1 thread, ≤ 1 context switch and 0 CPU
-ticks over 10 s, no inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
+ticks over a 2.5 s window (the 1 s maintenance tick would fire twice in it), no
+inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
 
 Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
 

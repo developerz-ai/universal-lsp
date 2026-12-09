@@ -102,6 +102,16 @@ TEST(TypesPython, AComprehensionEvaluatesItsFirstIterableOutsideItsOwnScope) {
     EXPECT_EQ(test::type_at(in, text, "[repo for", 1), "<none>");
 }
 
+TEST(TypesPython, LaterComprehensionTargetsShadowOuterNamesInTheWholeInnerScope) {
+    const std::string text = "x = 1\n"
+                             "result = [y for y in [0] if x for x in [x]]\n"
+                             "first = [x for x in (x,)]\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "if x", 3), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "in [x]", 4), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "in (x,", 4), "int");
+}
+
 TEST(TypesPython, AnAsyncFunctionReturnsACoroutine) {
     const std::string text = "class Store:\n"
                              "    pass\n"

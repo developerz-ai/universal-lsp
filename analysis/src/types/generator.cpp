@@ -318,32 +318,45 @@ void Generator::hoist(TSNode block, int depth) {
 
 void Generator::comprehension(TSNode n, const NodeRule& r, int depth) {
     const auto body = field(n, "body");
-    bool scoped = false;
-    for (const auto clause : named(n)) {
-        if (ts_node_eq(clause, body)) {
-            continue; // evaluated after all clauses
+    const auto clauses = named(n);
+    const auto loop = [&](TSNode clause) {
+        return std::string_view(ts_node_type(clause)) == r.names;
+    };
+    const auto iterable = [&](TSNode clause) {
+        const auto target = field(clause, r.name);
+        for (const auto part : named(clause)) {
+            if (!ts_node_eq(part, target)) {
+                visit(part, depth + 2);
+            }
         }
-        if (std::string_view(ts_node_type(clause)) == r.names) {
-            const auto binding = field(clause, r.name);
-            for (const auto part : named(clause)) {
-                if (!ts_node_eq(part, binding)) {
-                    visit(part, depth + 2);
-                }
-            }
-            // Only the first iterable evaluates in the enclosing scope.
-            if (!scoped) {
-                push_scope({});
-                scoped = true;
-            }
-            declare_unknown(binding, depth + 1);
-        } else if (scoped) {
-            visit(clause, depth + 1); // an if-clause sees preceding bindings
+    };
+    const auto first = std::ranges::find_if(clauses, loop);
+    if (first == clauses.end()) {
+        visit(body, depth + 1);
+        return;
+    }
+
+    // Only the first iterable runs outside the scope. Even later loop targets
+    // shadow outer names throughout the entire comprehension scope.
+    iterable(*first);
+    push_scope({});
+    for (const auto clause : clauses) {
+        if (loop(clause)) {
+            declare_unknown(field(clause, r.name), depth + 1);
+        }
+    }
+    for (const auto clause : clauses) {
+        if (ts_node_eq(clause, *first) || ts_node_eq(clause, body)) {
+            continue;
+        }
+        if (loop(clause)) {
+            iterable(clause);
+        } else {
+            visit(clause, depth + 1);
         }
     }
     visit(body, depth + 1);
-    if (scoped) {
-        pop_scope();
-    }
+    pop_scope();
 }
 
 void Generator::visit(TSNode n, int depth) {

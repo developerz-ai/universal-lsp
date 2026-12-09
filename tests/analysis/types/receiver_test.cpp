@@ -202,7 +202,7 @@ TEST(TypedReceivers, RemovingTheBaseImportCutsACertainForeignMemberPath) {
 TEST(TypedReceivers, AQualifiedPythonBaseUsesItsImportedModule) {
     graph::CodeGraph g(test::kFixtureRoot);
     const auto repo = [](std::string_view base) {
-        return "import base\nfrom base import Base\nimport unrelated\nclass Repo(" +
+        return "import base\nfrom base import Base\nimport unrelated as providers\nclass Repo(" +
                std::string(base) + "): pass\n";
     };
     test::load(g, {{"base.py", "class Base:\n    def find(self) -> None: pass\n"},
@@ -219,7 +219,7 @@ TEST(TypedReceivers, AQualifiedPythonBaseUsesItsImportedModule) {
               std::string::npos)
         << test::reference_edges(g);
 
-    test::feed(g, "repo.py", repo("unrelated.Base"));
+    test::feed(g, "repo.py", repo("providers.Base"));
     g.settle();
     const auto after = test::reference_edges(g);
     EXPECT_EQ(after.find("app.py:use -calls[resolved]-> base.py:Base.find"), std::string::npos)

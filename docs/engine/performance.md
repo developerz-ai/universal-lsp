@@ -315,7 +315,7 @@ What moved it:
   so the edit is recovered as the common prefix / suffix with the last parse's text and
   the tree reparses incrementally (`InteractiveTree`'s periodic full reparse is the
   safety net). django's `query.py`: parse 100M → 6M instructions, a save 276M → 180M.
-- **Facts decoded on first use** ([cache.md](cache.md), `ulix_format` 10): a warm start
+- **Facts decoded on first use** ([cache.md](cache.md)): a warm start
   reads each facts entry's header only; references, imports and literals stay in the
   mapped segment until a consumer reads them. This was 60% of a warm `ulsp search` on
   developerz.ai and 210 MB of the answers-only heap.
@@ -333,3 +333,20 @@ Still open, honestly:
   decodes every file's facts: the resolver reads them all at restore. The lever is the
   resolver consuming facts lazily too.
 - **Cache ≤ 0.5× source** on the CI corpora (django 0.74, ripgrep 0.87).
+
+### Lazy resolver facts and packed checkpoints (2026-12-09)
+
+Measured with the pinned corpora, `perf` preset and `bench/index_bench.ts --runs 1`
+on a shared 16-core host. These measurements cover footprint. Concurrent builds
+prevented a controlled wall-clock comparison.
+
+| Corpus  | Live anonymous MB / 1M LOC | Cold cache MB | Cache / source MB |
+| ------- | -------------------------: | ------------: | ----------------: |
+| django  |                      140.5 |         18.98 |             0.431 |
+| ripgrep |                      120.8 |          1.47 |             0.487 |
+
+The resolver keeps declarations and inheritance references in memory and decodes
+other references when it resolves their file. Packed adjacency stays mapped.
+Independent compression frames hold cold facts, resolutions and search postings.
+Both corpora meet the live memory target of 150 MB per million lines and the
+cold cache target of 0.5× source size.

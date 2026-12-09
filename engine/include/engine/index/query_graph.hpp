@@ -11,8 +11,8 @@
 #ifndef ULSP_ENGINE_INDEX_QUERY_GRAPH_HPP
 #define ULSP_ENGINE_INDEX_QUERY_GRAPH_HPP
 
-#include "analysis/graph/vocabulary.hpp"
 #include "engine/core/cow_array.hpp"
+#include "engine/index/query_edge.hpp"
 
 #include <cstdint>
 #include <limits>
@@ -25,21 +25,6 @@ namespace ulsp::indexer {
 
 inline constexpr std::uint32_t kNoIndex = std::numeric_limits<std::uint32_t>::max();
 
-/// No padding: the cache writes these as bytes (12 per edge).
-struct QueryEdge {
-    std::uint32_t node = 0; // the other end, dense
-    /// Candidate count of a `*_candidate` edge (ADR 0010 caps it at 32); 0 on a certain edge.
-    std::uint16_t candidates = 0;
-    analysis::graph::EdgeKind kind = analysis::graph::EdgeKind::calls;
-    analysis::graph::Provenance provenance = analysis::graph::Provenance::resolved;
-
-    friend bool operator==(const QueryEdge&, const QueryEdge&) = default;
-};
-
-// The cache maps edge arrays as they lie (cache::adopt_view): this size is
-// the VIEW's bytes per edge and direction.
-static_assert(sizeof(QueryEdge) == 8);
-
 /// What a dense node stands for: a file (row == kNoIndex) or a symbol row.
 /// Both kNoIndex: a tombstone.
 struct NodeRef {
@@ -50,7 +35,7 @@ struct NodeRef {
 /// Immutable edges of one block, owned or aliasing a mapped cache section.
 struct EdgeBlock {
     std::vector<QueryEdge> owned;
-    std::span<const QueryEdge> edges;
+    QueryEdges edges;
     std::shared_ptr<const void> keep;
 };
 
@@ -80,9 +65,9 @@ public:
 
     const NodeRef& ref(std::uint32_t node) const { return refs_.at(node); }
 
-    std::span<const QueryEdge> out(std::uint32_t node) const { return edges(out_.at(node)); }
+    QueryEdges out(std::uint32_t node) const { return edges(out_adj(node)); }
 
-    std::span<const QueryEdge> in(std::uint32_t node) const { return edges(in_.at(node)); }
+    QueryEdges in(std::uint32_t node) const { return edges(in_adj(node)); }
 
     // ---- mutation (ReadModel, on the committer)
 
@@ -104,9 +89,9 @@ public:
     void set_out(std::uint32_t node, Adj adj);
     void set_in(std::uint32_t node, Adj adj);
 
-    const Adj& out_adj(std::uint32_t node) const { return out_.at(node); }
+    Adj out_adj(std::uint32_t node) const { return adjacency(out_.at(node), base_out_, node, 0); }
 
-    const Adj& in_adj(std::uint32_t node) const { return in_.at(node); }
+    Adj in_adj(std::uint32_t node) const { return adjacency(in_.at(node), base_in_, node, 1); }
 
     /// Edges referenced by no node any more: what compaction would reclaim.
     std::size_t garbage_edges() const noexcept { return garbage_; }
@@ -117,11 +102,11 @@ public:
         /// Adopted already (a cache stores them per copy-on-write segment).
         core::CowArray<std::uint64_t> ids;
         core::CowArray<NodeRef> refs;
-        std::span<const Adj> out;
-        std::span<const Adj> in;
+        std::span<const std::uint32_t> out;
+        std::span<const std::uint32_t> in;
         /// Every out-edge, then every in-edge: block 0 and block 1.
-        std::span<const QueryEdge> out_edges;
-        std::span<const QueryEdge> in_edges;
+        QueryEdges out_edges;
+        QueryEdges in_edges;
     };
 
     /// Zero-copy over persisted columns (`keep` keeps them alive). Throws
@@ -131,8 +116,8 @@ public:
     /// The graph with its edges gathered into two blocks (out, in): what a
     /// cache writes. `fn(ids, refs, out, in, out_edges, in_edges)`.
     struct Flat {
-        std::vector<Adj> out;
-        std::vector<Adj> in;
+        std::vector<std::uint32_t> out;
+        std::vector<std::uint32_t> in;
         std::vector<QueryEdge> out_edges;
         std::vector<QueryEdge> in_edges;
     };
@@ -144,9 +129,16 @@ public:
     const core::CowArray<NodeRef>& refs() const noexcept { return refs_; }
 
 private:
-    std::span<const QueryEdge> edges(const Adj& a) const {
-        return a.size == 0 ? std::span<const QueryEdge>{}
-                           : blocks_[a.block]->edges.subspan(a.offset, a.size);
+    QueryEdges edges(const Adj& a) const {
+        return a.size == 0 ? QueryEdges{} : blocks_[a.block]->edges.subspan(a.offset, a.size);
+    }
+
+    static Adj adjacency(Adj entry, std::span<const std::uint32_t> base, std::uint32_t node,
+                         std::uint32_t block) {
+        if (entry.block != kNoIndex) {
+            return entry;
+        }
+        return {block, base[node], base[std::size_t{node} + 1] - base[node]};
     }
 
     void account(const Adj& before, const Adj& after, bool out);
@@ -157,6 +149,10 @@ private:
     core::CowArray<std::uint32_t> dense_of_;
     core::CowArray<Adj> out_;
     core::CowArray<Adj> in_;
+    /// CSR offsets alias the checkpoint held by blocks_[0] and blocks_[1].
+    /// An adjacency with block == kNoIndex still comes from those offsets.
+    std::span<const std::uint32_t> base_out_;
+    std::span<const std::uint32_t> base_in_;
     std::vector<std::shared_ptr<const EdgeBlock>> blocks_;
     std::size_t live_ = 0;
     std::size_t edges_ = 0;

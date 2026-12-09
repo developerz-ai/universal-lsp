@@ -1,6 +1,8 @@
 #include "engine/index/index_snapshot.hpp"
 
 #include "analysis/search/query_parse.hpp"
+#include "engine/cache/byte_codec.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -21,7 +23,11 @@ std::unique_ptr<analysis::search::SymbolSearch> saved_search(const ReadModel& m)
         return nullptr;
     }
     try {
-        return std::make_unique<analysis::search::SymbolSearch>(m.table, m.saved_search);
+        std::string scratch;
+        return std::make_unique<analysis::search::SymbolSearch>(
+            m.table, cache::decode_cold_block(m.saved_search, scratch));
+    } catch (const cache::CacheRejected&) {
+        return nullptr;
     } catch (const core::InvariantError&) {
         return nullptr;
     }

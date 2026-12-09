@@ -140,6 +140,54 @@ TEST_F(IndexFixture, WarmStartAnswersWithoutParsingAndEqualsTheColdIndex) {
     EXPECT_FALSE(warm->dirty());
 }
 
+TEST_F(IndexFixture, ACachedCppClassStillResolvesAnInheritedMemberDuringAnEdit) {
+    spit(repo() / "native/owner.hpp", "struct Base { int run() { return 1; } };\n"
+                                      "struct Child : Base {};\n");
+    {
+        auto cold = open();
+        cold->settle();
+        ASSERT_TRUE(cold->checkpoint().has_value());
+    }
+
+    spit(repo() / "native/use.cpp", "#include \"owner.hpp\"\n"
+                                    "int probe(Child& child) { return child.run(); }\n");
+    auto warm = open();
+    const auto report = warm->settle();
+    ASSERT_EQ(report.parsed, 1U);
+    const auto& snap = *report.snapshot;
+    const auto owner = snap.file_index("native/owner.hpp");
+    ASSERT_TRUE(owner.has_value());
+    EXPECT_FALSE(snap.files()[*owner]->extracted->decoded());
+    const auto e = edges(snap);
+    EXPECT_NE(e.find("native/use.cpp:probe -calls-> native/owner.hpp:Base::run"), std::string::npos)
+        << e;
+}
+
+TEST_F(IndexFixture, ACachedJavaScriptClassStillResolvesSuperAfterABaseEdit) {
+    spit(repo() / "script/base.js", "export class Base { old() {} }\n");
+    spit(repo() / "script/child.js",
+         "import { Base } from './base.js';\n"
+         "export class Child extends Base { use() { super.run(); } }\n");
+    {
+        auto cold = open();
+        cold->settle();
+        ASSERT_TRUE(cold->checkpoint().has_value());
+    }
+
+    spit(repo() / "script/base.js", "export class Base { run() {} }\n");
+    auto warm = open();
+    const auto report = warm->settle();
+    ASSERT_EQ(report.parsed, 1U);
+    const auto& snap = *report.snapshot;
+    const auto child = snap.file_index("script/child.js");
+    ASSERT_TRUE(child.has_value());
+    EXPECT_FALSE(snap.files()[*child]->extracted->decoded());
+    const auto e = edges(snap);
+    EXPECT_NE(e.find("script/child.js:Child.use -calls-> script/base.js:Base.run"),
+              std::string::npos)
+        << e;
+}
+
 TEST_F(IndexFixture, WarmStartReportsPendingFilesUntilSettled) {
     {
         auto index = open();

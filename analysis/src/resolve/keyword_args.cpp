@@ -1,8 +1,5 @@
 #include "keyword_args.hpp"
 
-#include "imports.hpp"
-#include "paths.hpp"
-
 #include <string>
 #include <string_view>
 
@@ -11,8 +8,11 @@ namespace ulsp::analysis::resolve {
 // the same private resolution state as the bare-name chain without duplicating
 // it here.
 std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::string_view text) {
-    const auto& facts = lookup.self_.facts();
-    const auto* call = facts.refs.keyword_owner(ref);
+    const auto& refs = lookup.facts_.refs;
+    if (refs.context[ref] != extract::RefContext::read) {
+        return {};
+    }
+    const auto* call = refs.keyword_owner(ref);
     if (call == nullptr) {
         return {};
     }
@@ -28,11 +28,11 @@ std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::
         }
         auto [it, inserted] = lookup.keyword_params_.try_emplace(t.file);
         if (inserted) {
-            const auto& there = lookup.ws_.records[t.file];
-            const auto& defs = there.facts().defs;
+            const auto& there = lookup.ws_.records[t.file].surface();
+            const auto& defs = there.defs;
             for (const auto p : defs.keyword_parameters) {
-                it->second[{defs.parent[p], std::string(there.facts().str(defs.name[p]))}]
-                    .push_back({t.file, p});
+                it->second[{defs.parent[p], std::string(there.str(defs.name[p]))}].push_back(
+                    {t.file, p});
             }
         }
         const auto found = it->second.find({t.def, std::string(text)});

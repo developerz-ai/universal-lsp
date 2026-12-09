@@ -30,7 +30,7 @@ Sections:
 | Section            | Holds                                                                                     | Read by                     |
 | ------------------ | ----------------------------------------------------------------------------------------- | --------------------------- |
 | META, LANGS        | engine version, root, epoch, sequence, graph node end, complete, base; extractor versions | every open                  |
-| FILES, MERKLE      | path, stat, content hash, verified time; directory tree of hashes                         | reconcile (no-op `sync`)    |
+| FILES              | path, stat, content hash, verified time                                                   | reconcile (no-op `sync`)    |
 | FACTS              | the facts segments this checkpoint names, with their keys                                 | answers                     |
 | RECORDS            | path → facts key, graph node ids                                                          | answers                     |
 | KEYWORD_TARGETS    | resolved Python keyword-label reference rows and their parameter node ids                 | navigation                  |
@@ -43,9 +43,16 @@ A segment file is a ulix container too (one section of encoded `FileFacts`, each
 column delta + varint encoded: `engine/cache/column_codec.hpp`; RESOLVE's columns
 and RECORDS' node ids too). An empty string reference is one byte, a one-line range
 implies its end column, a reference's context, receiver typing and path flag share a
-byte; SEARCH's BM25 postings are row gaps + varints. A pack (`engine/cache/pack_store.hpp`) is a 16-byte header and 8-byte-aligned
-chunks; each chunk is contiguous in its mapping, so VIEW and SEARCH stay zero-copy. The
-layout is not a contract: a format change bumps `ulix_format` and old caches rebuild.
+byte. SEARCH stores BM25 postings as row gaps and prefix keys as shared prefixes.
+Facts bodies, SEARCH and RESOLVE use independent Zstandard frames when they shrink.
+Their payloads decode when a query or the resolver needs them. VIEW remains mapped
+directly from its 8-byte-aligned pack chunks. A format change bumps `ulix_format`
+and rebuilds old caches.
+
+VIEW stores the graph as one CSR offset array and one packed edge array per direction.
+Each edge array records its byte width and candidate bit count. A reader maps both
+arrays and decodes individual edges while traversing. A live edit overrides the
+affected adjacency rows in copy-on-write pages and leaves the original offsets mapped.
 
 **No graph file.** The committer's graph-lite graph is derived data: its nodes are the
 records' node ids, its edges the resolutions. Storing it cost 40-50% of the cache
@@ -101,7 +108,7 @@ No WAL: the source tree is the log.
    SEARCH, and read each facts entry's header only — key, `FactsSummary` (language,
    definition count, unparsed / syntax-error flags) and failure. The facts themselves
    stay encoded in the mapped segment until a consumer calls `Extracted::facts()`
-   (`ulix_format` 10; `engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
+   (`engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
    `ulsp search` on developerz.ai went from 0.54 s CPU / 600 MB to 0.20 s / 445 MB, and
    a daemon's answers-only heap from 272 MB to 60 MB. A checkpoint copies an undecoded
    entry's bytes as they are. Nothing is

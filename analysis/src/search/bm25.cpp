@@ -43,12 +43,14 @@ void Bm25Index::add(std::uint32_t row, const Bm25Doc& doc) {
     ++docs_;
 }
 
+// A document's length is the sum of its terms' frequencies (add()), so the
+// lengths are not saved: load() sums them back from the postings.
 void Bm25Index::save(BytesOut& out) const {
-    out.pod(static_cast<std::uint32_t>(postings_.size()));
+    out.varint(postings_.size());
     for (const auto& [term, list] : postings_) {
         out.str(term);
         // Rows ascend within a term: each as its gap from the previous one.
-        out.pod(static_cast<std::uint32_t>(list.size()));
+        out.varint(list.size());
         std::uint32_t previous = 0;
         for (const auto& p : list) {
             out.varint(p.row - previous);
@@ -56,21 +58,20 @@ void Bm25Index::save(BytesOut& out) const {
             previous = p.row;
         }
     }
-    out.pods(length_);
-    out.pod(total_length_);
-    out.pod(docs_);
+    out.varint(length_.size());
+    out.varint(docs_);
 }
 
-void Bm25Index::load(BytesIn& in) {
+void Bm25Index::load(BytesIn& in, std::size_t table_rows) {
     postings_.clear();
-    const auto terms = in.pod<std::uint32_t>();
+    const auto terms = in.count(2);
     postings_.reserve(terms);
-    for (std::uint32_t t = 0; t < terms; ++t) {
+    for (std::uint64_t t = 0; t < terms; ++t) {
         std::string term(in.str());
-        const auto count = in.pod<std::uint32_t>();
+        const auto count = in.count(2);
         std::vector<Posting> list;
         std::uint64_t row = 0;
-        for (std::uint32_t i = 0; i < count; ++i) {
+        for (std::uint64_t i = 0; i < count; ++i) {
             const auto gap = in.varint(); // a posting takes at least two bytes: count is bounded
             const auto tf = in.varint();
             if (gap > 0xffffffffU - row || tf > 0xffffU) {
@@ -83,16 +84,25 @@ void Bm25Index::load(BytesIn& in) {
         }
         postings_.emplace(std::move(term), std::move(list));
     }
-    length_ = in.pods<std::uint16_t>();
-    total_length_ = in.pod<double>();
-    docs_ = in.pod<std::uint32_t>();
+    const auto rows = in.varint();
+    const auto docs = in.varint();
+    if (rows > table_rows || rows > 0xffffffffU || docs > rows) {
+        in.fail(std::to_string(docs) + " BM25 documents in " + std::to_string(rows) + " rows");
+    }
+    docs_ = static_cast<std::uint32_t>(docs);
+    length_.assign(rows, 0);
     for (const auto& [term, list] : postings_) {
         for (const auto& p : list) {
             if (p.row >= length_.size()) {
                 in.fail("a BM25 posting names row " + std::to_string(p.row) + " of " +
                         std::to_string(length_.size()));
             }
+            length_[p.row] = static_cast<std::uint16_t>(length_[p.row] + p.tf); // as add() sums
         }
+    }
+    total_length_ = 0;
+    for (const auto length : length_) {
+        total_length_ += length;
     }
 }
 

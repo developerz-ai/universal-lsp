@@ -118,6 +118,8 @@ describe('asan compile commands', () => {
       shellWords(String.raw`"g\o.h" "a\"b" "c\\d" "e\$f" "l\
 m"`),
     ).toEqual([String.raw`g\o.h`, 'a"b', String.raw`c\d`, 'e$f', 'lm']);
+    // A bare backslash-newline joins lines and starts no word.
+    expect(shellWords('cc -include \\\n  /b/p.h -c')).toEqual(['cc', '-include', '/b/p.h', '-c']);
     // Only blanks and newlines separate words: U+00A0 is part of one.
     expect(shellWords('cc -I/a b\t-c\nx')).toEqual(['cc', '-I/a b', '-c', 'x']);
   });

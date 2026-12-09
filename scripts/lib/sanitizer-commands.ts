@@ -47,9 +47,10 @@ export function shellWords(command: string): string[] {
       word = null;
       continue;
     }
+    if (escaped === '\n') continue; // a line continuation: joins, starts no word
     // In "…" a backslash escapes only $ ` " \ and newline (a newline: removed).
     const quoted = double?.replace(/\\([$`"\\\n])/g, (_, c: string) => (c === '\n' ? '' : c));
-    const part = single ?? quoted ?? (escaped === '\n' ? '' : escaped) ?? bare;
+    const part = single ?? quoted ?? escaped ?? bare;
     word = (word ?? '') + part;
   }
   if (word !== null) words.push(word);

@@ -168,16 +168,17 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
             class_files(roots, files, path, out.targets);
         }
     } else if (const auto [owner, member] = split_last(path); r.language == "kotlin") {
-        // A Kotlin file is not named after what it declares: `import a.b.X`
-        // is the Kotlin files of package a/b (the lookup takes X from the one
-        // declaring it) and the Java class a/b/X. Else `a.b.C.m`, a member
-        // of class C.
+        // A Kotlin file can declare any name. Every prefix may be a
+        // package or a class owner, so the resolver checks the declaration.
         out.original = member;
-        package_files(roots, files, owner, true, out.targets);
+        out.declaring_only = true;
         java_class_files(roots, files, path, out.targets);
-        out.declaring_only = !out.targets.empty();
-        if (out.targets.empty() && !owner.empty()) {
-            class_files(roots, files, owner, out.targets);
+        for (auto prefix = owner;; prefix = split_last(prefix).first) {
+            package_files(roots, files, prefix, true, out.targets);
+            if (prefix.empty()) {
+                break;
+            }
+            java_class_files(roots, files, prefix, out.targets);
         }
         if (out.targets.empty()) {
             unique_class_file(files, path, out.targets);

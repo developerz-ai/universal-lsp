@@ -76,6 +76,18 @@ struct FileRecord {
 
     const extract::FileFacts& facts() const { return *facts_owner; }
 
+    bool declares_import(std::string_view spec, std::uint32_t row) const {
+        const auto& f = facts();
+        if (!f.package.empty()) {
+            if (!spec.starts_with(f.package) || spec.size() <= f.package.size() ||
+                spec[f.package.size()] != '.') {
+                return false;
+            }
+            spec.remove_prefix(f.package.size() + 1);
+        }
+        return f.str(f.defs.qualified_name[row]) == spec;
+    }
+
     std::vector<Sid> def_name;
     std::vector<Sid> def_qname;
     std::vector<Sid> def_type;

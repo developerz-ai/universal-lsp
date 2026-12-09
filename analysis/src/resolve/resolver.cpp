@@ -145,6 +145,10 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     for (const auto& e : changed) {
         ws.reverse.dependents_of_name(std::get<0>(e), dirty);
     }
+    if (facts_before && facts_before->package != ws.records[id].facts().package) {
+        ws.records[id].by_name.for_each_name(
+            [&](Sid name) { ws.reverse.dependents_of_name(name, dirty); });
+    }
     if (reexports_of(ws.records[id].facts()) != reexports_before) {
         // Its export surface moved: whoever looked up a name it re-exports,
         // before or now, resolves again.
@@ -360,16 +364,23 @@ void Resolver::resolve_file(FileId file) {
                          .candidates = 0});
     }
     FlatSet<Sid> consulted;
-    for (const auto& imp : rec.imports) {
-        Sid declared{};
+    for (std::size_t i = 0; i < rec.imports.size(); ++i) {
+        auto& imp = rec.imports[i];
         if (imp.declaring_only) {
-            // Consulted: a target that comes to declare it re-resolves this file.
-            declared = ws.strings.intern(imp.original);
+            const auto spec = facts.str(im.spec[i]);
+            const auto declared = ws.strings.intern(imp.original);
+            // A declaration added to a candidate invalidates even an import
+            // that currently has no matching target.
             consulted.insert(declared);
+            std::erase_if(imp.targets, [&](FileId t) {
+                const auto& target = ws.records[t];
+                return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
+                    return target.declares_import(spec, row);
+                });
+            });
         }
         for (const auto t : imp.targets) {
-            if (t != file &&
-                (!imp.declaring_only || !ws.records[t].exports.find(declared).empty())) {
+            if (t != file) {
                 edges.push_back({.from_def = kNone,
                                  .to = {t, kNone},
                                  .kind = EdgeKind::imports,

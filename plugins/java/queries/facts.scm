@@ -58,3 +58,5 @@
     (element_value_pair
       key: (identifier) @_k (#eq? @_k "name")
       value: (string_literal) @literal.sql_table)))
+
+(package_declaration [(identifier) (scoped_identifier)] @file.package)

@@ -124,6 +124,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
                 ref_role.context = class_ref_context(c.node);
             }
             break;
+        case RoleKind::package:
+            package_ = c.node;
+            break;
         case RoleKind::import:
             statement = c.node;
             break;
@@ -190,6 +193,17 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     FileFacts f;
     f.language = std::move(language);
     Interner intern(f.strings, scratch_);
+    if (!ts_node_is_null(package_)) {
+        for (const auto part : named_leaves(package_, scratch_)) {
+            if (ts_node_is_extra(part) || zero_width(part)) {
+                continue;
+            }
+            if (!f.package.empty()) {
+                f.package += '.';
+            }
+            f.package += parse::node_text(part, source_);
+        }
+    }
 
     // ---- definitions: document order, outermost first; one per name span.
     // Stable: on a tie (same node from tags.scm and the facts query) the

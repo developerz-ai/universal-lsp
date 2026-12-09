@@ -1,6 +1,8 @@
 ; Extraction facts for Kotlin, run after tags.scm (capture vocabulary:
 ; analysis/include/analysis/extract/rules.hpp).
 
+(package_header (identifier) @file.package)
+
 ; import kotlin.test.Test binds Test. `import a.b.*` binds nothing by name, and
 ; `import a.b.C as D` binds D to what C is (left unbound: unknown, not wrong).
 (import_header (identifier) @import.source) @import

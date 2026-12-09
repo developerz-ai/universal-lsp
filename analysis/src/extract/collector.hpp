@@ -23,6 +23,7 @@ enum class RoleKind : std::uint8_t {
     def,
     ref,
     ref_class,
+    package,
     import,
     import_reexport,
     import_source,
@@ -95,6 +96,7 @@ private:
         TSNode node;
     };
 
+    TSNode package_{};
     std::string_view source_;
     std::pmr::memory_resource* scratch_;
     std::pmr::vector<RawDef> defs_;

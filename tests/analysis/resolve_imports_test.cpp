@@ -289,6 +289,31 @@ TEST(Resolve, KotlinImportsAConstantFromItsDeclaringFile) {
     EXPECT_FALSE(has_edge(g, from + "src/com/acme/MAX.kt")) << test::reference_edges(g);
 }
 
+TEST(Resolve, KotlinNamedImportsRequireTheDeclaredPackage) {
+    CodeGraph g;
+    test::load(g, {{"src/com/acme/Wrong.kt", "package other\n\nclass Gear\n"},
+                   {"src/app/Main.kt", "package app\nimport com.acme.Gear\n"}});
+    const std::string edge = "src/app/Main.kt -imports[resolved]-> src/com/acme/Wrong.kt";
+    EXPECT_FALSE(has_edge(g, edge)) << test::reference_edges(g);
+    test::load(g, {{"src/com/acme/Wrong.kt", "package com.acme\n\nclass Gear\n"}});
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+}
+
+TEST(Resolve, KotlinNestedImportSurvivesAnUnrelatedPackageCandidate) {
+    CodeGraph g;
+    test::load(g, {{"src/com/acme/Outer.kt", "package com.acme\n\nclass Outer { class Nested }\n"},
+                   {"src/com/acme/Outer/Notes.kt", "package com.acme.Outer\n\nclass Notes\n"},
+                   {"src/app/Main.kt",
+                    "package app\nimport com.acme.Outer.Nested\n\nfun main() { Nested() }\n"}});
+    EXPECT_TRUE(has_edge(g, "src/app/Main.kt -imports[resolved]-> src/com/acme/Outer.kt"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "src/app/Main.kt -imports[resolved]-> src/com/acme/Outer/Notes.kt"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(
+        has_edge(g, "src/app/Main.kt:main -calls[resolved]-> src/com/acme/Outer.kt:Outer.Nested"))
+        << test::reference_edges(g);
+}
+
 // Incremental: the declaration moving into another file of the package moves
 // the import edge with it.
 TEST(Resolve, KotlinImportEdgeFollowsTheDeclaration) {
@@ -296,9 +321,10 @@ TEST(Resolve, KotlinImportEdgeFollowsTheDeclaration) {
     test::load(g, {{"src/com/acme/A.kt", "package com.acme\n\nclass Gear\n"},
                    {"src/com/acme/B.kt", "package com.acme\n\nclass Other\n"},
                    {"src/app/Main.kt", "package app\n\nimport com.acme.Gear\n"}});
-    test::load(g, {{"src/com/acme/A.kt", "package com.acme\n\nclass Other2\n"},
-                   {"src/com/acme/B.kt", "package com.acme\n\nclass Gear\n"}});
     const std::string from = "src/app/Main.kt -imports[resolved]-> ";
+    test::load(g, {{"src/com/acme/A.kt", "package com.acme\n\nclass Other2\n"}});
+    EXPECT_FALSE(has_edge(g, from + "src/com/acme/A.kt")) << test::reference_edges(g);
+    test::load(g, {{"src/com/acme/B.kt", "package com.acme\n\nclass Gear\n"}});
     EXPECT_TRUE(has_edge(g, from + "src/com/acme/B.kt")) << test::reference_edges(g);
     EXPECT_FALSE(has_edge(g, from + "src/com/acme/A.kt")) << test::reference_edges(g);
 }

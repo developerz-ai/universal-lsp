@@ -356,6 +356,25 @@ Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
                 o.kind = Outcome::Kind::external;
                 return o;
             }
+            if (imp.declaring_only) {
+                const auto spec = self_.facts().str(self_.facts().imports.spec[i]);
+                const auto declared = consult(imp.original);
+                std::vector<SymRef> found;
+                for (const auto file : imp.targets) {
+                    const auto& target = rec(file);
+                    for (const auto row : target.by_name.find(declared)) {
+                        ++ws_.candidates_examined;
+                        if (accepts(context, target.facts().defs.kind[row]) &&
+                            target.declares_import(spec, row)) {
+                            found.push_back({file, row});
+                        }
+                    }
+                }
+                if (!found.empty()) {
+                    return Outcome::of(std::move(found), Provenance::resolved);
+                }
+                continue;
+            }
             auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
             if (o.kind != Outcome::Kind::none) {
                 return o;

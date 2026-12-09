@@ -62,6 +62,7 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
 void encode_body(ByteWriter& out, const FileFacts& f,
                  const std::vector<indexer::DefDigest>& digests) {
     out.str(f.language);
+    out.str(f.package);
     out.str(f.strings);
     out.u8(static_cast<std::uint8_t>((f.partial ? 1U : 0U) | (f.syntax_errors ? 2U : 0U) |
                                      (f.unparsed ? 4U : 0U)));
@@ -123,6 +124,7 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     indexer::Extracted::Body body;
     FileFacts& f = body.facts;
     f.language = std::string(in.str());
+    f.package = std::string(in.str());
     f.strings = std::string(in.str());
     const auto bits = in.u8();
     f.partial = (bits & 1U) != 0;

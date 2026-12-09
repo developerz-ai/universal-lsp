@@ -28,6 +28,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         } else if (name.starts_with("reference.")) {
             r.kind = RoleKind::ref;
             r.context = ref_context_from_capture(name.substr(10)).value_or(RefContext::read);
+        } else if (name == "file.package") {
+            r.kind = RoleKind::package;
         } else if (name == "import") {
             r.kind = RoleKind::import;
         } else if (name == "import.reexport") {

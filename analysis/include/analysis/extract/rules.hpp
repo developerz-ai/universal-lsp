@@ -21,6 +21,7 @@
 //                                         nested in the one before
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
+//   @file.package                        the declared package path
 //   @import + @import.source + @import.name   one statement, its spec, bound names
 //   @import.wildcard                      the statement imports `spec.*` (Kotlin,
 //                                         Java `a.b.*`: no node spells the star

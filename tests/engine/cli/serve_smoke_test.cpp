@@ -201,6 +201,33 @@ TEST(ServeSmoke, LspNegotiatesAndExitsOnExit) {
     expect_contains(r, R"j({"jsonrpc":"2.0","id":2,"result":null})j");
 }
 
+/// Owns a forked child: kills and reaps it when the scope ends, so a failed
+/// ASSERT between the fork and the planned kill cannot leak the process.
+struct ReapOnExit {
+    pid_t pid = -1;
+
+    explicit ReapOnExit(pid_t child) : pid(child) {}
+
+    ReapOnExit(const ReapOnExit&) = delete;
+    ReapOnExit& operator=(const ReapOnExit&) = delete;
+    ReapOnExit(ReapOnExit&&) = delete;
+    ReapOnExit& operator=(ReapOnExit&&) = delete;
+
+    /// SIGKILL and wait; idempotent.
+    void kill_and_reap() {
+        if (pid <= 0) {
+            return;
+        }
+        ::kill(pid, SIGKILL);
+        int status = 0;
+        while (::waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+        }
+        pid = -1;
+    }
+
+    ~ReapOnExit() { kill_and_reap(); }
+};
+
 // dz contract #8: a runner whose parent dies exits even though its stdin is
 // still open — a CI sandbox killed mid-job must not leave an orphan behind.
 // The test forks a parent that starts the runner and holds the runner's stdin
@@ -217,9 +244,9 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
 
     Pipe in;
     Pipe out;
-    const pid_t parent = ::fork();
-    ASSERT_GE(parent, 0);
-    if (parent == 0) {
+    ReapOnExit parent{::fork()};
+    ASSERT_GE(parent.pid, 0);
+    if (parent.pid == 0) {
         if (::fork() == 0) {
             if (::chdir(cwd.c_str()) != 0 || ::dup2(in.fd[0], STDIN_FILENO) < 0 ||
                 ::dup2(out.fd[1], STDOUT_FILENO) < 0) {
@@ -263,10 +290,7 @@ TEST(ServeSmoke, McpRunnerExitsWhenItsParentDies) {
     read_for(std::chrono::seconds(30), R"("id":1,"result")");
     ASSERT_NE(got.find(R"("id":1,"result")"), std::string::npos) << got;
 
-    ::kill(parent, SIGKILL);
-    int status = 0;
-    while (::waitpid(parent, &status, 0) < 0 && errno == EINTR) {
-    }
+    parent.kill_and_reap();
     // The runner is an orphan now, not ours to wait for: its stdout closing,
     // with stdin still open here, is the proof that it exited.
     EXPECT_FALSE(read_for(std::chrono::seconds(10), ""))

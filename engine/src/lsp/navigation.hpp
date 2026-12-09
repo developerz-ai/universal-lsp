@@ -17,12 +17,15 @@
 #include "engine/index/index_snapshot.hpp"
 #include "lsp/service.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -89,11 +92,16 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);
 
-/// The live indexed rows named `name` that a `language` source can mean: those
-/// of its family (analysis::resolve::family) only, never a config key or a
-/// Markdown heading for code. Every same-name guess goes through here.
-std::vector<Row> same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
-                                std::string_view language);
+/// Same-name guesses answer at most this many definitions.
+inline constexpr std::size_t kMaxGuesses = 50;
+
+/// Visits the live indexed rows named `name` that a `language` source can mean:
+/// those of its family (analysis::resolve::family) only, never a config key or
+/// a Markdown heading for code, until `visit` returns false — so a caller that
+/// needs a few never walks a bucket of thousands. Every same-name guess goes
+/// through here.
+void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
+                        std::string_view language, const std::function<bool(Row)>& visit);
 
 /// A symbol for an indexed row, placed in its open document when open.
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,

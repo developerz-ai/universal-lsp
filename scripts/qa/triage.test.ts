@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { REPO_ROOT } from '../lib/git.ts';
-import { checkTriage, TRIAGE_DIR } from './triage.ts';
+import { checkTriage, coverage, globMatch, TRIAGE_DIR } from './triage.ts';
 
 const record = {
   kind: 'callers',
@@ -63,13 +63,92 @@ describe('differential triage records', () => {
 
   it('every checked-in triage file is complete', () => {
     const dir = join(REPO_ROOT, TRIAGE_DIR);
-    const files = readdirSync(dir).filter((f) => f.endsWith('.json'));
+    const files = readdirSync(dir).filter((f) => f.endsWith('.json') && !f.endsWith('.diff.json'));
     expect(files.length).toBeGreaterThan(0);
     for (const f of files) {
       const problems = checkTriage(JSON.parse(readFileSync(join(dir, f), 'utf8')), (p) =>
         existsSync(join(REPO_ROOT, p)),
       );
       expect({ file: f, problems }).toEqual({ file: f, problems: [] });
+    }
+  });
+});
+
+describe('triage coverage of the raw differential', () => {
+  const raw = {
+    triage: [
+      {
+        kind: 'callers',
+        symbol: 'S (a.cpp:1)',
+        oursOnly: ['graph-lite/src/a.cpp#f', 'engine/x.cpp#g'],
+        theirsOnly: ['b.cpp#h'],
+      },
+      { kind: 'search', symbol: 'S (a.cpp:1)', oursOnly: [], theirsOnly: [] },
+    ],
+  };
+  const rec = (over: Record<string, unknown>) => ({
+    kind: 'callers',
+    symbol: 'S (a.cpp:1)',
+    side: 'ours-only',
+    items: ['graph-lite/src/**'],
+    verdict: 'both_acceptable',
+    reason: 'r',
+    ...over,
+  });
+
+  it('globs: ** spans directories, * stays inside one segment, the rest is literal', () => {
+    expect(globMatch('graph-lite/src/**', 'graph-lite/src/a/b.cpp#f')).toBe(true);
+    expect(globMatch('graph-lite/*.cpp#f', 'graph-lite/src/a.cpp#f')).toBe(false);
+    expect(globMatch('engine/x.cpp#g', 'engine/x.cpp#g')).toBe(true);
+    expect(globMatch('S (a.cpp:1)', 'S (a.cpp:1)')).toBe(true);
+    expect(globMatch('a.cpp', 'abcpp')).toBe(false);
+  });
+
+  it('names every raw item no record covers', () => {
+    const problems = coverage(raw, { records: [rec({})] });
+    expect(problems).toHaveLength(2);
+    expect(problems.join('\n')).toContain('engine/x.cpp#g');
+    expect(problems.join('\n')).toContain('b.cpp#h');
+  });
+
+  it('flags an item two records cover, and passes when each is covered once', () => {
+    const all = [
+      rec({}),
+      rec({ items: ['engine/**'] }),
+      rec({ side: 'theirs-only', items: ['b.cpp#h'] }),
+    ];
+    expect(coverage(raw, { records: all })).toEqual([]);
+    const twice = coverage(raw, { records: [...all, rec({ items: ['**'] })] });
+    expect(twice.join('\n')).toContain('covered by 2 records');
+  });
+
+  it('flags a record that covers nothing in the raw report: a stale verdict', () => {
+    const stale = coverage(raw, {
+      records: [
+        rec({}),
+        rec({ items: ['engine/**'] }),
+        rec({ side: 'theirs-only', items: ['b.cpp#h'] }),
+        rec({ items: ['gone/**'] }),
+      ],
+    });
+    expect(stale.join('\n')).toContain('covers nothing');
+  });
+
+  it('every checked-in triage covers its raw differential exactly', () => {
+    const dir = join(REPO_ROOT, TRIAGE_DIR);
+    const raws = readdirSync(dir).filter((f) => f.endsWith('.diff.json'));
+    expect(raws.length).toBeGreaterThan(0);
+    for (const f of raws) {
+      const verdicts = f.replace(/\.diff\.json$/, '.json');
+      const problems = coverage(
+        JSON.parse(readFileSync(join(dir, f), 'utf8')),
+        JSON.parse(readFileSync(join(dir, verdicts), 'utf8')),
+      );
+      expect({ file: verdicts, problems: problems.slice(0, 20), count: problems.length }).toEqual({
+        file: verdicts,
+        problems: [],
+        count: 0,
+      });
     }
   });
 });

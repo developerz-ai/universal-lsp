@@ -180,20 +180,18 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
     return kNoRow;
 }
 
-std::vector<Row> same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
-                                std::string_view language) {
+void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
+                        std::string_view language, const std::function<bool(Row)>& visit) {
     const std::string_view want = analysis::resolve::family(language);
-    std::vector<Row> out;
     for (const Row row : snap.exact(name)) {
         if (!snap.symbols().live(row) || snap.symbols().name(row) != name) {
             continue;
         }
         const FileFacts* facts = snapshot_facts(snap, snap.row_file(row));
-        if (facts != nullptr && analysis::resolve::family(facts->language) == want) {
-            out.push_back(row);
+        if (facts != nullptr && analysis::resolve::family(facts->language) == want && !visit(row)) {
+            return;
         }
     }
-    return out;
 }
 
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
@@ -253,12 +251,12 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         }
     }
     if (out.empty() && ctx.snap) {
-        for (const Row row : same_name_rows(*ctx.snap, cursor.name, facts.language)) {
-            if (out.size() >= 50) {
-                break;
-            }
+        // A common name can have thousands of same-family rows: stop at the cap
+        // instead of resolving every one of them.
+        for_same_name_rows(*ctx.snap, cursor.name, facts.language, [&](Row row) {
             out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-        }
+            return out.size() < kMaxGuesses;
+        });
     }
     std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
         return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);

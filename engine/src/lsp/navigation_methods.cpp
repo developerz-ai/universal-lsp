@@ -99,12 +99,14 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
     }
     const Context ctx = context_of(service, *view);
     if (symbols.empty() && ctx.snap) {
-        for (const Row row : same_name_rows(*ctx.snap, type, facts.language)) {
+        // Filter first, then cap: the cap counts types, never skipped non-types.
+        for_same_name_rows(*ctx.snap, type, facts.language, [&](Row row) {
             if (type_kind(ctx.snap->symbols().kind[row])) {
                 symbols.push_back(
                     symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
             }
-        }
+            return symbols.size() < kMaxGuesses;
+        });
     }
     Places places(service);
     return locations(context.out(), places, symbols, service.encoding(), context.stop());

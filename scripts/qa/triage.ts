@@ -47,3 +47,74 @@ export function checkTriage(doc: unknown, exists: (repoPath: string) => boolean)
   });
   return out;
 }
+
+/**
+ * A triage pattern: `**` matches anything (across `/`), `*` anything inside one
+ * path segment, every other character itself. An exact `path#name` item is a
+ * pattern with no wildcard.
+ */
+export function globMatch(pattern: string, value: string): boolean {
+  const re = pattern
+    .split('**')
+    .map((part) =>
+      part
+        .split('*')
+        .map((lit) => lit.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+        .join('[^/]*'),
+    )
+    .join('.*');
+  return new RegExp(`^${re}$`).test(value);
+}
+
+interface RawRow {
+  kind: string;
+  symbol: string;
+  oursOnly: string[];
+  theirsOnly: string[];
+}
+
+/**
+ * Every (kind, subject, side, item) the raw `bin/qa diff-codegraph` report lists
+ * is covered by exactly one record: same kind and side, a `symbol` pattern
+ * matching the subject, an `items` pattern matching the item. A partial triage
+ * reads as "triaged" while most of the diff went unread.
+ */
+export function coverage(raw: unknown, triage: unknown): string[] {
+  const rows = ((raw ?? {}) as { triage?: RawRow[] }).triage ?? [];
+  const records = ((triage ?? {}) as { records?: Array<Record<string, unknown>> }).records ?? [];
+  const used = new Set<number>();
+  const out: string[] = [];
+  for (const row of rows) {
+    for (const [side, items] of [
+      ['ours-only', row.oursOnly],
+      ['theirs-only', row.theirsOnly],
+    ] as const) {
+      for (const item of items) {
+        const hits = records.flatMap((r, i) =>
+          r.kind === row.kind &&
+          r.side === side &&
+          typeof r.symbol === 'string' &&
+          globMatch(r.symbol, row.symbol) &&
+          Array.isArray(r.items) &&
+          r.items.some((p) => typeof p === 'string' && globMatch(p, item))
+            ? [i]
+            : [],
+        );
+        for (const i of hits) used.add(i);
+        const at = `${row.kind} ${side} ${item} (subject ${row.symbol})`;
+        if (hits.length === 0) out.push(`${at}: no record covers it — triage it`);
+        else if (hits.length > 1)
+          out.push(
+            `${at}: covered by ${hits.length} records (${hits.join(', ')}) — one verdict each`,
+          );
+      }
+    }
+  }
+  records.forEach((r, i) => {
+    if (!used.has(i))
+      out.push(
+        `record ${i} (${String(r.kind)} ${String(r.symbol)}): covers nothing in the raw report — stale`,
+      );
+  });
+  return out;
+}

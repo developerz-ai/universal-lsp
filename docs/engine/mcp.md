@@ -91,7 +91,10 @@ next: <a concrete follow-up call>
 
 The `index:` line carries counts only — a pending path there would read as a
 citation to dz's `FILE_REF_RE`. `retry_after:` appears only when a deadline cut the
-answer short (`status: partial`).
+answer short, in one of two shapes: `status: partial` with `retry_after: 1s` (a
+snapshot exists but lacks the call's files), or an `isError` error frame with
+`retry_after: 2s` (no snapshot yet: a cold repo or a cache still being read). A
+client retries both; neither is an answer.
 
 Errors carry `cause:`, `fix:` and `retry:` lines and `isError: true`: a missing
 index, a bad argument (wrong type, out of range, an unknown key — named with the

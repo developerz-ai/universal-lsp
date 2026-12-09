@@ -11,6 +11,7 @@ import { REPO_ROOT } from './lib/git.ts';
  * Reference forms, backticked in the Contract table:
  *   `path.cpp::Suite.Name`   TEST/TEST_F(Suite, Name) must be in that file
  *   `path.ts::words~of~it`   the it(...) title (`~` = space) must be in that file
+ *   `CMakeLists.txt::name`   an add_test(NAME name ...) registration in that file
  *   `path`                   the file must exist
  * A row with no test says GAP.
  */
@@ -32,6 +33,39 @@ const refs = [...rows.entries()].flatMap(([item, text]) =>
   })),
 );
 
+/**
+ * Why `name` is not in `src` (the file at `path`), or null when it is:
+ * a gtest `Suite.Name` in a .cpp, an `add_test(NAME <name>` CTest registration
+ * in a CMakeLists.txt, an it() title (`~` = space) anywhere else.
+ */
+function refProblem(path: string, name: string, src: string): string | null {
+  if (path.endsWith('.cpp')) {
+    const [suite, test] = name.split('.');
+    return new RegExp(`\\bTEST(?:_F)?\\(\\s*${suite}\\s*,\\s*${test}\\s*\\)`).test(src)
+      ? null
+      : 'no TEST/TEST_F with that suite and name';
+  }
+  if (path.endsWith('CMakeLists.txt')) {
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`\\badd_test\\(\\s*NAME\\s+${escaped}(?=[\\s)])`).test(src)
+      ? null
+      : 'no add_test(NAME ...) registration with that name';
+  }
+  return src.includes(name.replaceAll('~', ' ')) ? null : 'title not found';
+}
+
+describe('reference checks', () => {
+  it('a CTest reference must be registered by add_test(NAME ...) in that file', () => {
+    const cmake = 'add_test(NAME engine_cli_smoke.version COMMAND ulsp --version)\n';
+    expect(refProblem('t/CMakeLists.txt', 'engine_cli_smoke.version', cmake)).toBeNull();
+    // Named in a comment or another command is not a registration.
+    expect(
+      refProblem('t/CMakeLists.txt', 'engine_cli_smoke.version', '# engine_cli_smoke.version\n'),
+    ).not.toBeNull();
+    expect(refProblem('t/CMakeLists.txt', 'engine_cli_smoke.ver', cmake)).not.toBeNull();
+  });
+});
+
 describe('dz-cutover doc', () => {
   it('has a row for each of the 11 contract items', () => {
     expect([...rows.keys()]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
@@ -44,6 +78,11 @@ describe('dz-cutover doc', () => {
     expect(bare.map(([item]) => item)).toEqual([]);
   });
 
+  it('a CMakeLists.txt reference names the CTest it means: a bare build file proves nothing', () => {
+    const bare = refs.filter((r) => r.path.endsWith('CMakeLists.txt') && !r.name);
+    expect(bare.map((r) => `#${r.item} ${r.path}`)).toEqual([]);
+  });
+
   it('every referenced file exists and contains the named test', async () => {
     expect(refs.length).toBeGreaterThan(0);
     const missing: string[] = [];
@@ -54,15 +93,8 @@ describe('dz-cutover doc', () => {
         continue;
       }
       if (!name) continue;
-      const src = await Bun.file(`${REPO_ROOT}/${path}`).text();
-      if (path.endsWith('.cpp')) {
-        const [suite, test] = name.split('.');
-        if (!new RegExp(`\\bTEST(?:_F)?\\(\\s*${suite}\\s*,\\s*${test}\\s*\\)`).test(src)) {
-          missing.push(`${label} (no TEST/TEST_F with that suite and name)`);
-        }
-      } else if (!src.includes(name.replaceAll('~', ' '))) {
-        missing.push(`${label} (title not found)`);
-      }
+      const problem = refProblem(path, name, await Bun.file(`${REPO_ROOT}/${path}`).text());
+      if (problem) missing.push(`${label} (${problem})`);
     }
     expect(missing).toEqual([]);
   });

@@ -40,8 +40,11 @@ public:
 };
 
 void* counted(std::size_t n) {
-    if (allocations_until_failure != never_fail && allocations_until_failure-- == 0) {
-        throw std::bad_alloc();
+    if (allocations_until_failure != never_fail) {
+        if (allocations_until_failure == 0) {
+            throw std::bad_alloc();
+        }
+        --allocations_until_failure;
     }
     g_bytes.fetch_add(n, std::memory_order_relaxed);
     g_calls.fetch_add(1, std::memory_order_relaxed);

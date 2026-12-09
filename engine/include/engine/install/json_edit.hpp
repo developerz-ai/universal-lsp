@@ -46,9 +46,8 @@ core::Result<std::string> insert_member(std::string_view text, std::span<const s
                                         std::string_view name, const RawJson& value);
 
 /// The text of member `name`'s value at `path`, byte for byte; nullopt when absent.
-core::Result<std::optional<std::string>> member_value(std::string_view text,
-                                                      std::span<const std::string> path,
-                                                      std::string_view name);
+core::Result<std::optional<std::string>>
+member_value(std::string_view text, std::span<const std::string> path, std::string_view name);
 
 /// Removes member `name` (and its separating comma) from the object at `path`.
 /// Absent is not an error: the text comes back unchanged.

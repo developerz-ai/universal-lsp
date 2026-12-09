@@ -33,9 +33,9 @@ TEST(EngineProtobuf, RoundTripsVarintsBytesAndPackedInts) {
 TEST(EngineProtobuf, MalformedInputIsANamedError) {
     proto::Field f;
     for (const std::string_view bad : {std::string_view("\x12\x05"
-                                                        "ab"),            // bytes overrun
-                                       std::string_view("\x08\xff\xff"),  // truncated varint
-                                       std::string_view("\x0b"),          // group wire type
+                                                        "ab"),           // bytes overrun
+                                       std::string_view("\x08\xff\xff"), // truncated varint
+                                       std::string_view("\x0b"),         // group wire type
                                        std::string_view("\x08\xff\xff\xff\xff\xff\xff\xff\xff"
                                                         "\xff\xff\x01")}) { // 11-byte varint
         proto::Reader r(bad);

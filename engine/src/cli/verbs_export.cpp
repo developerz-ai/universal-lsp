@@ -118,15 +118,14 @@ Answer verb_import(Session& s) {
     set("confirmed", c.confirmed);
     set("settled", c.settled);
     set("missing", c.missing);
-    std::string text = "documents: " + std::to_string(c.documents_indexed) + " of " +
-                       std::to_string(c.documents) + " indexed here\n" +
-                       "definitions: " + std::to_string(c.definitions_matched) + " of " +
-                       std::to_string(c.definitions) + " inside one of ours\n" +
-                       "references: " + std::to_string(c.references) + "\n" +
-                       "  proven by our graph: " + std::to_string(c.confirmed) + "\n" +
-                       "  only guessed (candidate/heuristic; SCIP settles them): " +
-                       std::to_string(c.settled) + "\n" +
-                       "  missing from our graph: " + std::to_string(c.missing) + "\n";
+    std::string text =
+        "documents: " + std::to_string(c.documents_indexed) + " of " + std::to_string(c.documents) +
+        " indexed here\n" + "definitions: " + std::to_string(c.definitions_matched) + " of " +
+        std::to_string(c.definitions) + " inside one of ours\n" +
+        "references: " + std::to_string(c.references) + "\n" +
+        "  proven by our graph: " + std::to_string(c.confirmed) + "\n" +
+        "  only guessed (candidate/heuristic; SCIP settles them): " + std::to_string(c.settled) +
+        "\n" + "  missing from our graph: " + std::to_string(c.missing) + "\n";
     for (const auto& e : c.settled_examples) {
         text += "settled: " + e + "\n";
     }
@@ -138,9 +137,8 @@ Answer verb_import(Session& s) {
         c.references == 0 ? 1.0
                           : static_cast<double>(c.confirmed) / static_cast<double>(c.references);
     a.summary = "SCIP: " + std::to_string(c.confirmed) + " of " + std::to_string(c.references) +
-                " references proven (" + std::to_string(static_cast<int>(recall * 100.0)) +
-                "%), " + std::to_string(c.settled) + " guessed, " + std::to_string(c.missing) +
-                " missing";
+                " references proven (" + std::to_string(static_cast<int>(recall * 100.0)) + "%), " +
+                std::to_string(c.settled) + " guessed, " + std::to_string(c.missing) + " missing";
     a.text = text + a.summary + "\n";
     return a;
 }
@@ -187,8 +185,8 @@ Answer verb_ingest_profile(Session& s) {
     std::string text;
     for (std::size_t i = 0; i < profile.rows.size() && i < 10; ++i) {
         const auto& r = profile.rows[i];
-        text += std::to_string(r.total) + " total, " + std::to_string(r.self) + " self  " +
-                r.name + " (" + r.path + ") " + r.handle + "\n";
+        text += std::to_string(r.total) + " total, " + std::to_string(r.self) + " self  " + r.name +
+                " (" + r.path + ") " + r.handle + "\n";
     }
     Answer a;
     a.summary = "profile: " + std::to_string(profile.samples) + " samples, " +

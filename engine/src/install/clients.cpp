@@ -96,10 +96,9 @@ core::Result<ClientPlan> plan_client(std::string_view client, const Environment&
                                      const LaunchCommand& launch, bool hooks) {
     ClientPlan plan{std::string(client), {}, {}};
     if (hooks && client != "claude") {
-        return core::fail(core::ConfigError("ulsp install",
-                                            "--hooks is for Claude Code only, not '" +
-                                                std::string(client) + "'",
-                                            "drop --hooks, or use --client claude"));
+        return core::fail(core::ConfigError(
+            "ulsp install", "--hooks is for Claude Code only, not '" + std::string(client) + "'",
+            "drop --hooks, or use --client claude"));
     }
     const Field command{"command", launch.command};
     const Field args{"args", launch.args};
@@ -118,7 +117,8 @@ core::Result<ClientPlan> plan_client(std::string_view client, const Environment&
                 json_quote(hook_command(launch)) + ", \"timeout\": 2}]}]";
             plan.edits.push_back({env.home / ".claude" / "settings.json",
                                   JsonEdit{{"hooks"}, "PreToolUse", RawJson{entry}}});
-            plan.next_steps += "; the Grep/Glob hook runs from the next session (`/hooks` lists it)";
+            plan.next_steps +=
+                "; the Grep/Glob hook runs from the next session (`/hooks` lists it)";
         }
     } else if (client == "codex") {
         std::string body = "[mcp_servers.ulsp]\ncommand = " + toml_string(launch.command) +

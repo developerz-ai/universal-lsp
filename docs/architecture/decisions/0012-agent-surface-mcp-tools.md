@@ -1,6 +1,6 @@
-# 0012 — The agent surface: twelve MCP tools, and `explore` text kept compatible with codegraph
+# 0012 — The agent surface: fourteen MCP tools, and `explore` text kept compatible with codegraph
 
-**Status:** Accepted
+**Status:** Accepted, amended 2026-12-08 (two tools, one `map` mode — below)
 **Date:** 2026-12-07
 
 ## Context
@@ -57,6 +57,26 @@ Contract rules:
 - **CLI parity**: every read tool is also an `ulsp` subcommand with the same text.
 - Renaming or removing a tool, or changing `explore`'s layout, needs a superseding
   ADR. Adding a tool needs an amendment here.
+
+## Amendment 2026-12-08 — `changes_since`, `trace_to_symbols`, `map` `unreferenced`
+
+Plan 101 slice 21 (F5, F7, F8, F6). Two tools added, each answering a question no
+existing tool can, in one call:
+
+| Tool               | Kind | Purpose                                                                                                                    |
+| ------------------ | ---- | -------------------------------------------------------------------------------------------------------------------------- |
+| `changes_since`    | read | `epoch` → per-definition changes since then: added, removed, signature, body (keyed by symbol key, so a move is no change) |
+| `trace_to_symbols` | read | `trace` (a pasted stack trace or crash log) → each in-workspace frame's enclosing definition, handle and callers            |
+
+`map` gains the mode `unreferenced` (definitions with no static reference; never
+"dead"), and `architecture` adds declared layer violations (`ulsp.toml [layers.*]`)
+and docs drift — new behind parameters, defaults unchanged. CLI parity: `ulsp trace`,
+`ulsp changes --since <snapshot>` (the CLI has no epoch history: a snapshot is its
+baseline), `ulsp map --mode unreferenced`, `ulsp check-layers`, `ulsp check-docs`.
+
+Rejected: folding a stack trace into `explore`'s query (it would change `explore`'s
+layout for dz's parser) and a `dead_code` tool (the name promises what static
+analysis cannot prove).
 
 ## Consequences
 

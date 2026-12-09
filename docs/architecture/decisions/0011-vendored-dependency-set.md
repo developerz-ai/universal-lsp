@@ -1,7 +1,7 @@
 # 0011 — A fixed, vendored, pinned dependency set behind a license allowlist
 
-**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (three rows)
-and below (fetched at configure time, not committed)
+**Status:** Accepted, amended by [0016](0016-distribution-and-explicit-self-update.md) (three rows),
+below (fetched at configure time, not committed), and below (SQLite, export only)
 **Date:** 2026-12-07
 
 ## Context
@@ -31,6 +31,7 @@ and below (fetched at configure time, not committed)
 | mbedTLS 3.6 LTS (0016)                              | Apache-2.0             | `ulsp_update` only (`self-update`), never `ulsp_engine`             |
 | Monocypher (0016)                                   | BSD-2-Clause / CC0-1.0 | `ulsp_update` only                                                  |
 | tinf (0016)                                         | Zlib                   | `ulsp_update` only                                                  |
+| SQLite amalgamation (amendment below)               | blessing (public domain) | `ulsp export --sqlite` only (`engine/src/export/`)                |
 | google-benchmark                                    | Apache-2.0             | bench targets only                                                  |
 | GoogleTest (existing)                               | BSD-3                  | tests only                                                          |
 
@@ -126,3 +127,17 @@ Consequence replaced: `bin/setup` on a clean box needs network on the first
 configure, or a populated `CPM_SOURCE_CACHE`. The rejected alternative "FetchContent
 at configure time for everything" is now taken in a narrower form: what it
 rejected — a floating upstream — is excluded by the sha256 pin.
+
+## Amendment 2026-12-08 — SQLite, for `ulsp export --sqlite` only
+
+Plan 101 slice 21 F12: "also sqlite?" is answered with an export, never a store. The
+SQLite amalgamation (3.50.4, `third_party/manifest.json` row `sqlite`) is compiled
+with `SQLITE_THREADSAFE=0`, `SQLITE_OMIT_LOAD_EXTENSION` and `SQLITE_OMIT_DEPRECATED`.
+
+- **License.** Public domain, SPDX `blessing`; added to the allowlist
+  (`scripts/vendor/manifest.ts`). The blessing ships in the release notices like any
+  other row (`{extract, from, to}` out of `sqlite3.c`).
+- **Boundary.** Only `engine/src/export/` may include `sqlite3.h` or call `sqlite3_*`
+  (`scripts/lint/sqlite-boundary.ts`): nothing reads an export back, and no query path
+  touches SQLite (spec §2 — recursive CTEs measured 100x slower than native traversal).
+- **Cost.** About 1.5 MB of the static binary, under the release size guard.

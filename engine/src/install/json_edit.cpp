@@ -99,9 +99,8 @@ bool blank(std::string_view text) {
 /// `"k1": { "k2": … "kn": value }` for the missing tail of a path.
 using MemberValue = std::variant<FlatObject, RawJson>;
 
-std::string member_text(std::span<const std::string> keys, const MemberValue& value,
-                        bool multiline, const std::string& unit, const std::string& indent,
-                        std::string_view nl) {
+std::string member_text(std::span<const std::string> keys, const MemberValue& value, bool multiline,
+                        const std::string& unit, const std::string& indent, std::string_view nl) {
     const std::string head = json_quote(keys.front()) + ": ";
     if (keys.size() == 1) {
         if (const auto* raw = std::get_if<RawJson>(&value)) {
@@ -205,9 +204,8 @@ core::Result<std::string> insert_member(std::string_view text, std::span<const s
     return insert_value(text, path, name, value);
 }
 
-core::Result<std::optional<std::string>> member_value(std::string_view text,
-                                                      std::span<const std::string> path,
-                                                      std::string_view name) {
+core::Result<std::optional<std::string>>
+member_value(std::string_view text, std::span<const std::string> path, std::string_view name) {
     if (text.find_first_not_of(" \t\r\n") == std::string_view::npos) {
         return std::optional<std::string>{};
     }
@@ -224,7 +222,8 @@ core::Result<std::optional<std::string>> member_value(std::string_view text,
     if (it == members.end()) {
         return std::optional<std::string>{};
     }
-    return std::optional<std::string>(text.substr(it->value_begin, it->value_end - it->value_begin));
+    return std::optional<std::string>(
+        text.substr(it->value_begin, it->value_end - it->value_begin));
 }
 
 core::Result<std::string> remove_member(std::string_view text, std::span<const std::string> path,

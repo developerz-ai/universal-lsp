@@ -182,8 +182,8 @@ ExportCounts export_jsonl(const IndexSnapshot& snap, std::ostream& out) {
         out << "{\"type\":\"edge\",\"from\":" << from << ",\"to\":" << e.node
             << ",\"kind\":" << render::quote(analysis::graph::to_string(e.kind))
             << ",\"provenance\":" << render::quote(analysis::graph::to_string(e.provenance))
-            << ",\"candidates\":" << e.candidates << ",\"certain\":" << (certain(e) ? "true" : "false")
-            << "}\n";
+            << ",\"candidates\":" << e.candidates
+            << ",\"certain\":" << (certain(e) ? "true" : "false") << "}\n";
         ++counts.edges;
     });
     return counts;

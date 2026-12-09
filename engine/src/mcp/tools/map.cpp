@@ -179,8 +179,8 @@ std::string architecture(const ToolEnv& env, std::string& summary) {
                " → " + detail::node_line(snap, v.to) + "\n";
     }
     const auto drift = indexer::doc_drift(snap, env.root);
-    out += "\n## docs drift: code spans naming no definition (" + std::to_string(drift.size()) +
-           ")\n";
+    out +=
+        "\n## docs drift: code spans naming no definition (" + std::to_string(drift.size()) + ")\n";
     for (std::size_t i = 0; i < drift.size() && i < shown; ++i) {
         out += "- " + drift[i].path + ":" + std::to_string(drift[i].line) + " `" + drift[i].span +
                "`\n";

@@ -280,9 +280,11 @@ std::string usage() {
            "      every workspace the daemon serves; ask it to drain and exit\n"
            "  ulsp cache ls|prune [--older-than <dur>] [--dry-run] [--json]\n"
            "      every workspace cache / delete the unused ones (ULSP_CACHE_TTL, default 7d)\n"
-           "  ulsp install|uninstall --client <name> [--hooks] [--dry-run]\n"
+           "  ulsp install --client <name> [--hooks] [--dry-run]\n"
            "      register ulsp's MCP server with an agent or editor (--hooks: Claude Code's\n"
-           "      fail-open Grep/Glob hook too); uninstall restores each file byte for byte\n"
+           "      fail-open Grep/Glob hook too)\n"
+           "  ulsp uninstall --client <name> [--dry-run]\n"
+           "      take it out again, each file restored byte for byte\n"
            "  ulsp hook pre-tool-use\n"
            "      Claude Code PreToolUse hook on Grep/Glob: names the indexed definitions;\n"
            "      never blocks (packaging/agents/claude-code)\n" +

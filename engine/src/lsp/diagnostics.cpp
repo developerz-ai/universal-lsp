@@ -125,8 +125,8 @@ std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
         const std::size_t end = std::min(text.find('\n', begin), text.size());
         out.push_back({static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end), 2,
                        "layer",
-                       "layer `" + v.from_layer + "` may not use `" + v.to_layer + "`: " +
-                           (from.name.empty() ? from.path : from.name) + " " +
+                       "layer `" + v.from_layer + "` may not use `" + v.to_layer +
+                           "`: " + (from.name.empty() ? from.path : from.name) + " " +
                            std::string(analysis::graph::to_string(v.edge.kind)) + " " +
                            (to.name.empty() ? to.path : to.name) + " (" + to.path +
                            (to.line == 0 ? "" : ":" + std::to_string(to.line)) +

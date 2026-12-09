@@ -62,8 +62,8 @@ bool Reader::next(Field& field) {
     field.value = 0;
     const auto need = [&](std::size_t n) {
         if (data_.size() - pos_ < n) {
-            throw ProtobufError("field " + std::to_string(field.number) + " overruns the input at byte " +
-                                    std::to_string(pos_),
+            throw ProtobufError("field " + std::to_string(field.number) +
+                                    " overruns the input at byte " + std::to_string(pos_),
                                 "pass a complete protobuf file");
         }
     };

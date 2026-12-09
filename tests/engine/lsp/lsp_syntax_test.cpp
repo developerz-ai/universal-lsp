@@ -211,8 +211,9 @@ TEST_F(LspSyntax, DeclaredLayerViolationsAreWarnings) {
     for (const auto& item : d->root().require("params").require("diagnostics").elements()) {
         EXPECT_EQ(item.require("severity").as_int(), 2);
         EXPECT_EQ(item.require("code").as_string(), "layer");
-        found.push_back(std::to_string(item.require("range").require("start").require("line").as_int()) +
-                        " " + std::string(item.require("message").as_string()));
+        found.push_back(
+            std::to_string(item.require("range").require("start").require("line").as_int()) + " " +
+            std::string(item.require("message").as_string()));
     }
     EXPECT_EQ(found, (std::vector<std::string>{
                          "0 layer `util` may not use `app`: src/log.ts imports src/main.ts "

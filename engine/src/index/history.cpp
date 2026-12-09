@@ -63,8 +63,8 @@ std::optional<T> number(std::string_view s) {
 /// A TSV cell: tabs and line breaks cannot appear inside one.
 std::string cell(std::string_view s) {
     std::string out(s);
-    std::replace_if(out.begin(), out.end(), [](char c) { return c == '\t' || c == '\n' || c == '\r'; },
-                    ' ');
+    std::replace_if(
+        out.begin(), out.end(), [](char c) { return c == '\t' || c == '\n' || c == '\r'; }, ' ');
     return out;
 }
 
@@ -180,6 +180,7 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
         std::string author;
         std::int64_t time = 0;
     };
+
     std::map<std::uint32_t, std::map<std::uint32_t, Line>> lines; // file -> 0-based line
     Line current;
     std::uint32_t final_line = 0;
@@ -197,7 +198,8 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
         if (head.size() == 40 && hex(head)) {
             current.commit = std::string(head);
             const auto second = rest.find(' ');
-            const std::string_view after = second == std::string_view::npos ? "" : rest.substr(second + 1);
+            const std::string_view after =
+                second == std::string_view::npos ? "" : rest.substr(second + 1);
             final_line = number<std::uint32_t>(after.substr(0, after.find(' '))).value_or(0);
         } else if (head == "author") {
             current.author = std::string(rest);
@@ -329,9 +331,9 @@ History History::load(const fs::path& cache_dir) {
             if (!time) {
                 corrupt(dir / blame_file, "ingest-blame");
             }
-            h.blame_[std::string(c[0])] = {std::string(c[0]), std::string(c[4]),
-                                           std::string(c[5]), std::string(c[3]), *time,
-                                           std::string(c[2])};
+            h.blame_[std::string(c[0])] = {
+                std::string(c[0]), std::string(c[4]), std::string(c[5]), std::string(c[3]), *time,
+                std::string(c[2])};
         });
     }
     if (const auto text = workspace::read_text_if_exists(dir / samples_file)) {
@@ -394,8 +396,8 @@ std::string History::describe(std::string_view handle, std::string_view path,
     if (!with.empty()) {
         out += std::string(prefix) + "changes with:";
         for (std::size_t i = 0; i < with.size(); ++i) {
-            out += (i == 0 ? " " : ", ") + with[i].first + " (" + std::to_string(with[i].second) +
-                   ")";
+            out +=
+                (i == 0 ? " " : ", ") + with[i].first + " (" + std::to_string(with[i].second) + ")";
         }
         out += "\n";
     }

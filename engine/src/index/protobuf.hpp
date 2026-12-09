@@ -41,8 +41,8 @@ private:
 struct Field {
     std::uint32_t number = 0;
     Wire wire = Wire::varint;
-    std::uint64_t value = 0;     // varint / fixed
-    std::string_view bytes;      // length-delimited
+    std::uint64_t value = 0; // varint / fixed
+    std::string_view bytes;  // length-delimited
 };
 
 class Reader {

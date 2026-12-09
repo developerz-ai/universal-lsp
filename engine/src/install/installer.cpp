@@ -228,8 +228,9 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
         core::Result<std::string> after = apply_edit(edit, before.value_or(""));
         if (!after) {
             // The edit's own fix names what to do; the file names where.
-            return core::fail(core::ConfigError(
-                "install", edit.file.string() + ": " + after.error().problem(), after.error().fix()));
+            return core::fail(core::ConfigError("install",
+                                                edit.file.string() + ": " + after.error().problem(),
+                                                after.error().fix()));
         }
         core::Result<bool> had_container = container_exists(edit, before.value_or(""));
         if (!had_container) {

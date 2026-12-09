@@ -121,8 +121,9 @@ ScipComparison compare_scip(const IndexSnapshot& snap, std::string_view scip) {
             }
             ++out.references;
             // An import names a symbol; the graph records it file to file.
-            const std::uint32_t target_file =
-                (o.roles & role_import) != 0 ? snap.file_node(g.ref(target->second).file) : kNoIndex;
+            const std::uint32_t target_file = (o.roles & role_import) != 0
+                                                  ? snap.file_node(g.ref(target->second).file)
+                                                  : kNoIndex;
             std::optional<bool> sure;
             for (const auto& e : g.out(source)) {
                 if ((e.node == target->second || e.node == target_file) &&
@@ -131,8 +132,7 @@ ScipComparison compare_scip(const IndexSnapshot& snap, std::string_view scip) {
                 }
             }
             const std::string example = doc.path + ":" + std::to_string(o.line + 1) + " " +
-                                        where(snap, source) + " -> " +
-                                        where(snap, target->second);
+                                        where(snap, source) + " -> " + where(snap, target->second);
             if (sure.value_or(false)) {
                 ++out.confirmed;
             } else if (sure) {

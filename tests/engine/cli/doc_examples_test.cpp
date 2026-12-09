@@ -119,7 +119,8 @@ TEST_F(CliDocExamples, EveryExampleInCliMdReplays) {
         const std::vector<std::string_view> args(e.args.begin() + 1, e.args.end());
         const auto r = run(args);
         EXPECT_EQ(static_cast<int>(r.exit), e.exit) << "cli.md:" << e.line << "\n" << r.err;
-        EXPECT_EQ(rstrip_lines(r.out), e.expected) << "cli.md:" << e.line << ": the doc and the binary disagree";
+        EXPECT_EQ(rstrip_lines(r.out), e.expected)
+            << "cli.md:" << e.line << ": the doc and the binary disagree";
     }
 }
 

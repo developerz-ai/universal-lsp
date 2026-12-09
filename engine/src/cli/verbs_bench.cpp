@@ -24,10 +24,12 @@ public:
         path_ = fs::temp_directory_path() / ("ulsp-bench-" + std::to_string(seed()));
         fs::create_directories(path_);
     }
+
     ~ScratchCache() {
         std::error_code ec;
         fs::remove_all(path_, ec);
     }
+
     ScratchCache(const ScratchCache&) = delete;
     ScratchCache& operator=(const ScratchCache&) = delete;
     ScratchCache(ScratchCache&&) = delete;
@@ -102,11 +104,10 @@ Answer verb_bench(Session& s) {
         rows.emplace_back(name + " (median of " + std::to_string(runs) + ")",
                           samples[samples.size() / 2]);
     };
-    median("search `" + probe + "`",
-           [&] { static_cast<void>(indexer::search(*snap, probe, 20)); });
+    median("search `" + probe + "`", [&] { static_cast<void>(indexer::search(*snap, probe, 20)); });
     median("explore `" + probe + "`", [&] {
-        const mcp::ToolEnv env{snap, s.root(), mcp::Deadline(clock, mcp::default_deadline),
-                               nullptr, nullptr, {}};
+        const mcp::ToolEnv env{snap,    s.root(), mcp::Deadline(clock, mcp::default_deadline),
+                               nullptr, nullptr,  {}};
         mcp::ExploreParams p;
         p.query = probe;
         static_cast<void>(mcp::explore(env, p));

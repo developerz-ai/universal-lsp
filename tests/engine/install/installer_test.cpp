@@ -228,8 +228,8 @@ TEST_F(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
 TEST_F(InstallTest, HooksRefuseAnExistingPreToolUseList) {
     const std::string mine = "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\"}]}}";
     spit(env_.home / ".claude" / "settings.json", mine);
-    const auto done = ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
-                                                    records_, false);
+    const auto done = ulsp::install::install_client(
+        plan_client("claude", env_, launch_, true).value(), records_, false);
     ASSERT_FALSE(done);
     EXPECT_NE(std::string(done.error().what()).find("packaging/agents/claude-code/hooks.json"),
               std::string::npos)

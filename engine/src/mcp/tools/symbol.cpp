@@ -46,8 +46,8 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     const auto& t = snap.symbols();
     detail::SourceCache sources(snap, env.root);
     render::Frame f;
-    const auto history = env.cache_dir.empty() ? indexer::History{}
-                                               : indexer::History::load(env.cache_dir);
+    const auto history =
+        env.cache_dir.empty() ? indexer::History{} : indexer::History::load(env.cache_dir);
     f.cap = render::resolve_budget(std::nullopt, env.tier());
     if (p.spec.empty()) {
         const auto file = snap.file_index(p.file);

@@ -190,6 +190,27 @@ private:
         }
     }
 
+    static void anonymous_class(const ViewPtr& view, TSNode node, std::vector<Symbol>& targets) {
+        const std::string_view kind = ts_node_type(node);
+        if ((kind != "class" && kind != "class_declaration") ||
+            !ts_node_is_null(field(node, "name")) || ts_node_has_error(node)) {
+            return;
+        }
+        for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+            const auto token = ts_node_child(node, i);
+            if (!ts_node_is_named(token) && std::string_view(ts_node_type(token)) == "class") {
+                const analysis::extract::Span span{ts_node_start_byte(token),
+                                                   ts_node_end_byte(token)};
+                targets.push_back({.folder = {},
+                                   .snap = {},
+                                   .view = view,
+                                   .name = "default",
+                                   .syntax_span = span});
+                return;
+            }
+        }
+    }
+
     void visit(FileId file, std::string_view path, std::vector<Symbol>& targets) {
         const auto& importer = ctx_.snap->files()[file]->path;
         const auto view = source_view(service_, ctx_, importer);
@@ -218,9 +239,13 @@ private:
             if (!ts_node_is_null(declaration)) {
                 const auto name = node_text(*view, field(declaration, "name"));
                 const auto exported = has_token(statement, "default") ? "default" : name;
-                if (!name.empty() && exported == head) {
+                if (!exported.empty() && exported == head) {
                     explicit_export = true;
-                    local(file, view, std::string(name) + std::string(tail), targets);
+                    if (!name.empty()) {
+                        local(file, view, std::string(name) + std::string(tail), targets);
+                    } else if (tail.empty()) {
+                        anonymous_class(view, declaration, targets);
+                    }
                 }
                 continue;
             }
@@ -231,6 +256,8 @@ private:
                 if (std::string_view(ts_node_type(value)) == "identifier") {
                     local_export(file, view, root, importer, node_text(*view, value), tail,
                                  targets);
+                } else if (tail.empty()) {
+                    anonymous_class(view, value, targets);
                 }
                 continue;
             }

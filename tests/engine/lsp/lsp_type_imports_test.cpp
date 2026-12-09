@@ -1,5 +1,7 @@
 #include "lsp_fixture.hpp"
 
+#include <optional>
+
 namespace ulsp::test {
 namespace {
 
@@ -12,19 +14,24 @@ protected:
     }
 
     void expect_target(std::string_view path, std::string_view file, unsigned line, unsigned column,
-                       std::string_view language) {
+                       std::string_view language,
+                       std::optional<unsigned> target_line = std::nullopt) {
         const auto source = uri(std::string(file));
         open(source, slurp(repo() / file), std::string(language));
-        expect_location(path, source, line, column);
+        expect_location(path, source, line, column, target_line);
     }
 
     void expect_location(std::string_view path, const std::string& source, unsigned line,
-                         unsigned column) {
+                         unsigned column, std::optional<unsigned> target_line = std::nullopt) {
         const auto reply = request("textDocument/typeDefinition", at(source, line, column));
         ASSERT_EQ(reply.error(), 0) << reply.message();
         const auto locations = reply.result().elements();
         ASSERT_EQ(locations.size(), 1U);
         EXPECT_EQ(locations.front().require("uri").as_string(), uri(std::string(path)));
+        if (target_line) {
+            const auto start = locations.front().require("range").require("start");
+            EXPECT_EQ(start.require("line").as_uint32(), *target_line);
+        }
     }
 };
 
@@ -135,6 +142,19 @@ TEST_F(LspTypeImports, ResolvesAnUnqualifiedDefaultImportAlias) {
     settle_index();
 
     expect_target("src/actual.ts", "src/use.ts", 1, 37, "typescript");
+}
+
+TEST_F(LspTypeImports, ResolvesAnAnonymousDefaultClassDirectlyAndThroughABarrel) {
+    spit(repo() / "src/actual.ts", "// The module's public class.\nexport default class {}\n");
+    spit(repo() / "src/barrel.ts", "export { default as Widget } from './actual';\n");
+    spit(repo() / "src/direct.ts", "import Alias from './actual';\n"
+                                   "function use(value: Alias) { return value; }\n");
+    module("./barrel");
+    start();
+    settle_index();
+
+    expect_target("src/actual.ts", "src/direct.ts", 1, 37, "typescript", 1);
+    expect_target("src/actual.ts", "src/use.ts", 1, 42, "typescript", 1);
 }
 
 TEST_F(LspTypeImports, ResolvesNestedJavaImportsByTheirDeclaredPackage) {

@@ -68,6 +68,8 @@ struct Symbol {
     std::string name;
     // A keyword binding is proof about the indexed revision of the callee.
     bool requires_exact_text = false;
+    // A syntax-only declaration with no named definition row.
+    std::optional<analysis::extract::Span> syntax_span = std::nullopt;
 };
 
 /// The document's folder, relative path and snapshot (each may be absent).

@@ -401,6 +401,11 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
 std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::stop_token& stop) {
     DefPlace out;
     if (symbol.view) {
+        if (symbol.syntax_span) {
+            out.text = places.doc(symbol.view);
+            out.name = out.whole = *symbol.syntax_span;
+            return out;
+        }
         if (symbol.def == kNone) {
             return std::nullopt; // indexed, but gone from the open buffer
         }

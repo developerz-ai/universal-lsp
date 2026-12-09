@@ -3,6 +3,7 @@
 #include "engine/core/error.hpp"
 
 #include <algorithm>
+#include <array>
 #include <numeric>
 #include <string>
 
@@ -21,6 +22,21 @@ TypeStore::TypeStore() {
     // TermId 0 is `unknown`: the absorbing element every reader can name.
     terms_.push_back({.kind = TermKind::unknown, .name = 0, .first = 0, .count = 0});
     chain_.push_back(kNoId);
+}
+
+Sym TypeStore::scoped_name(std::string_view spelling, std::uint32_t declaration) {
+    const auto public_name = intern(spelling);
+    auto key = std::to_string(declaration);
+    key += ' ';
+    key += spelling;
+    const auto scoped = intern(key);
+    scoped_names_.insert_or_assign(scoped, public_name);
+    return scoped;
+}
+
+std::string_view TypeStore::display_name(Sym sym) const {
+    const auto scoped = scoped_names_.find(sym);
+    return name(scoped == scoped_names_.end() ? sym : scoped->second);
 }
 
 TermId TypeStore::cons(TermKind kind, std::uint32_t name, std::span<const TermId> args,
@@ -92,10 +108,10 @@ TermId TypeStore::statics(Sym name) {
     return cons(TermKind::statics, name, {}, {});
 }
 
-TermId TypeStore::function(std::span<const TermId> params, TermId result) {
+TermId TypeStore::function(std::span<const TermId> params, TermId result, std::uint32_t scheme) {
     std::vector<TermId> all(params.begin(), params.end());
     all.push_back(result);
-    return cons(TermKind::function, 0, all, {});
+    return cons(TermKind::function, scheme, all, {});
 }
 
 TermId TypeStore::record(std::span<const Sym> labels, std::span<const TermId> types) {
@@ -152,6 +168,11 @@ TermId TypeStore::union_of(std::span<const TermId> members) {
 
 TermId TypeStore::external(Sym callee) {
     return cons(TermKind::external, callee, {}, {});
+}
+
+TermId TypeStore::foreign(Sym member, TermId receiver) {
+    const std::array<TermId, 1> args{receiver};
+    return cons(TermKind::foreign, member, args, {});
 }
 
 TermId TypeStore::fresh_var(std::uint32_t level) {

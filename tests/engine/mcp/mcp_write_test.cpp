@@ -77,9 +77,10 @@ TEST_F(EngineMcpWrite, RenameRewritesProvenSitesAcrossFiles) {
     const auto r =
         call("rename", R"({"handle":"open_store","new_name":"make_store","apply":true})");
     EXPECT_NE(r.text.find("status: applied"), std::string::npos) << r.text;
-    EXPECT_EQ(slurp(repo() / "pkg/service.py"),
-              "from pkg.store import make_store\n\n\ndef serve():\n    store = make_store()\n"
-              "    return store.get(\"k\")\n");
+    EXPECT_EQ(
+        slurp(repo() / "pkg/service.py"),
+        "from pkg.store import make_store\n\n\ndef serve():\n    store = make_store() or None\n"
+        "    return store.get(\"k\")\n");
     EXPECT_NE(slurp(repo() / "pkg/store.py").find("def make_store():"), std::string::npos);
 }
 

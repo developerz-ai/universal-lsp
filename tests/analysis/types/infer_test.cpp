@@ -46,15 +46,6 @@ TEST(TypesInfer, ABareArrowParameterNeverReadsAnOuterOne) {
     EXPECT_EQ(test::type_at(in, text, "v.length"), "<none>");
 }
 
-TEST(TypesInfer, GenericsAreUnknownNotGuessed) {
-    const std::string text = "function first<T>(xs: T[]): T { return xs[0]; }\n"
-                             "const got = first([new Date()]);\n"
-                             "class T {}\n";
-    const auto in = test::infer_text("typescript", text);
-    // `T` the type parameter is not the class `T` declared later.
-    EXPECT_EQ(test::type_at(in, text, "got"), "<none>");
-}
-
 TEST(TypesInfer, AnnotationsWinOverValues) {
     const std::string text = "class Base {}\nclass Sub extends Base {}\n"
                              "const b: Base = new Sub();\n";

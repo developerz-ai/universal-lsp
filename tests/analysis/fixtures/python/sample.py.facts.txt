@@ -4,7 +4,7 @@ def class Shape @9:1-20:19 name@9:7-9:12 sig="class Shape(Base):" doc="\"\"\"A s
   def method Shape.__init__ @12:5-13:25 name@12:9-12:17 sig="def __init__(self, name: str):"
   def method Shape.unit @16:5-17:29 name@16:9-16:13 mods=static sig="def unit() -> \"Shape\":"
   def method Shape._area @19:5-20:19 name@19:9-19:14 vis=private sig="def _area(self) -> float:"
-def function load @23:1-25:25 name@23:11-23:15 mods=async sig="async def load(path: str) -> List[Shape]:"
+def function load @23:1-25:25 name@23:11-23:15 mods=async type=Coroutine sig="async def load(path: str) -> List[Shape]:"
 def function test_load @28:1-30:31 name@28:5-28:14 sig="def test_load():"
 def class TestShape @33:1-35:21 name@33:7-33:16 sig="class TestShape:"
   def method TestShape.test_unit @34:5-35:21 name@34:9-34:18 sig="def test_unit(self):"

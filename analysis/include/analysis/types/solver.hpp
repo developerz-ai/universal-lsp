@@ -43,8 +43,14 @@ struct ClassInfo {
     /// Base class names as the file spells them; searched depth-first,
     /// at most kMaxBaseDepth deep.
     std::vector<Sym> bases;
+    /// Each base as applied (`Holder<boolean>`, over this class's
+    /// parameters), or kNoId when it takes no arguments.
+    std::vector<TermId> base_types;
     /// Lua: the class table, whose fields are the shared methods.
     TermId table = kNoId;
+    /// Type parameters, in order: a member read through `C<A, B>` sees them
+    /// replaced by A and B. Unknown for a bounded one.
+    std::vector<TermId> params;
 };
 
 inline constexpr int kMaxBaseDepth = 8;
@@ -57,6 +63,10 @@ struct Builtins {
     Sym promise = kNoId;
     /// `null`, `undefined`, `nil`: dropped from a union before a member read.
     std::vector<TermId> nullish;
+    /// JavaScript recursively unwraps promises and accepts plain values.
+    bool javascript_await = false;
+    bool python_mro = false;
+    Sym then = kNoId;
 };
 
 class Solver {
@@ -67,12 +77,20 @@ public:
 
     /// Queues a constraint; returns its index in the log.
     std::uint32_t add(Constraint constraint);
-    /// Queues a call: `result` = `callee(args...)`.
+    /// Queues a call: `result` = `callee(args...)`; with `construct`,
+    /// `result` = `new callee<args...>()`, the args being type arguments.
     std::uint32_t add_call(TermId callee, std::span<const TermId> args, TermId result,
-                           const Provenance& why);
+                           const Provenance& why, ConstraintKind kind = ConstraintKind::call);
 
+    /// Resolve bindings already equated during a walk without deciding member
+    /// reads or calls before the rest of the class declarations are known.
+    void solve_equalities();
     /// Solves everything queued, in passes, until nothing moves.
     void solve();
+    /// The last solve, once every constraint is generated: member reads
+    /// through a generic class's type arguments are decided only now, when
+    /// nothing else moves, so the member's type they copy is complete.
+    void finish();
 
     // Let-generalization.
     std::uint32_t level() const noexcept { return level_; }
@@ -85,6 +103,8 @@ public:
     /// the current level that no waiting constraint still mentions.
     Scheme generalize(TermId type);
     TermId instantiate(const Scheme& scheme);
+    TermId method(std::span<const TermId> params, TermId result,
+                  std::span<const TermId> type_params);
 
     /// A class the file declares, created on first use.
     ClassInfo& klass(Sym name) { return classes_[name]; }
@@ -113,6 +133,17 @@ public:
     const std::vector<Constraint>& log() const noexcept { return log_; }
 
     const std::vector<TypeError>& errors() const noexcept { return errors_; }
+
+    /// The constraints still waiting after solve(): a member read whose
+    /// member no class gave, a call whose callee has no shape.
+    const std::vector<std::uint32_t>& undecided() const noexcept { return waiting_; }
+
+    /// The class declaring `member` for a `klass` receiver (its bases
+    /// searched; statics are not inherited), or kNoId.
+    Sym member_owner(Sym klass, Sym member, bool statics);
+
+    /// `t` resolved, with null-like members dropped from a union.
+    TermId subject(TermId t);
 
     /// The constraints that shaped `t`'s variable, nearest first, at most `limit`.
     std::vector<std::uint32_t> explain(TermId t, std::size_t limit = 8) const;
@@ -161,17 +192,33 @@ private:
     bool read_member(const Constraint& c, std::uint32_t index);
     bool write_member(const Constraint& c, std::uint32_t index);
     bool decide_call(const Constraint& c, std::uint32_t index);
-    /// `t` resolved, with null-like members dropped from a union.
-    TermId subject(TermId t);
-    TermId find_member(Sym klass, Sym member, int depth, bool& local);
+    /// An instance of `klass`, with `c`'s type arguments when it has them all.
+    TermId instance(Sym klass, const Constraint& c);
+    /// `member` of a type from another file; unknown past a few hops.
+    TermId foreign(TermId receiver, Sym member);
+    /// `owner`: the class (`klass` or a base) declaring the member found.
+    TermId find_member(Sym klass, Sym member, int depth, bool& local, Sym& owner);
+    TermId javascript_awaited(TermId value, int depth);
+    /// `klass`'s parameters mapped to `args` (fresh variables when absent).
+    FlatMap<VarId, TermId> substitution(Sym klass, std::span<const TermId> args);
+    /// `owner`'s arguments, as `klass<args>` reaches it through its bases.
+    bool owner_args(Sym klass, std::span<const TermId> args, Sym owner, int depth,
+                    std::vector<TermId>& out);
+    /// A member of generic `owner` read through `obj`'s type arguments.
+    bool read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
+                      std::uint32_t index);
     TermId zonk_at(TermId t, int depth);
     TermId instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth);
+    TermId instantiate_method(TermId callee);
 
     TypeStore& store_;
     std::uint64_t budget_;
     Builtins builtins_;
     std::uint64_t steps_ = 0;
     bool exhausted_ = false;
+    bool final_ = false;
+    /// finish() got stuck once: generic member reads may now be decided.
+    bool generic_reads_ = false;
     std::uint32_t level_ = 0;
 
     std::vector<Constraint> log_;
@@ -185,12 +232,15 @@ private:
     std::vector<TypeError> errors_;
 
     FlatMap<Sym, ClassInfo> classes_;
+    std::vector<std::vector<VarId>> method_params_;
     std::vector<FlatMap<Sym, TermId>> tables_;
     FlatMap<TermId, TermId> zonked_;
     // Scratch reused across calls: no allocation per unification.
     std::vector<Pair> pairs_;
     std::vector<TermId> stack_;
     FlatSet<TermId> seen_;
+    /// Classes one find_member() call has searched.
+    FlatMap<Sym, int> searched_;
 };
 
 } // namespace ulsp::analysis::types

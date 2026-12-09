@@ -103,7 +103,10 @@ std::string dump(const FileFacts& f, std::string_view source) {
             out += " recv=" + std::string(f.str(f.refs.receiver[i]));
         }
         if (f.refs.receiver_via[i] != TypeVia::none) {
-            out += (f.refs.receiver_via[i] == TypeVia::type ? " rtype=" : " rcall=") +
+            const auto via = f.refs.receiver_via[i];
+            out += (via == TypeVia::type          ? " rtype="
+                    : via == TypeVia::call_result ? " rcall="
+                                                  : " rpath=") +
                    std::string(f.str(f.refs.receiver_type[i]));
         }
         out += '\n';

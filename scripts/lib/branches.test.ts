@@ -156,16 +156,30 @@ describe('deleteBranchAt', () => {
   });
 
   // Only the files backend's reflog is read; elsewhere recovery is unverifiable.
-  it('refuses to delete when the ref backend is not files', async () => {
-    const { root, git } = await repo();
+  // A real reftable repo needs git >= 2.45 (CI's image has it).
+  const probe = mkdtempSync(join(tmpdir(), 'ulsp-reftable-probe-'));
+  const reftable =
+    Bun.spawnSync(['git', 'init', '--quiet', '--ref-format=reftable', probe], { stderr: 'pipe' })
+      .exitCode === 0;
+  rmSync(probe, { recursive: true, force: true });
+  it.skipIf(!reftable)('refuses to delete in a reftable repo', async () => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branch-reftable-')));
+    const git = async (...args: string[]) => {
+      const res = await run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        root,
+      );
+      if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
+      return res.stdout.trim();
+    };
     try {
+      await git('init', '--quiet', '--initial-branch=main', '--ref-format=reftable');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'base');
       await git('branch', 'topic');
       const tip = await git('rev-parse', 'topic');
-      await git('config', 'extensions.refStorage', 'reftable');
       const res = await deleteBranchAt(root, 'topic', tip);
       expect(res.deleted).toBe(false);
       expect(res.why).toContain('reftable');
-      await git('config', '--unset', 'extensions.refStorage');
       expect(await git('rev-parse', 'topic')).toBe(tip);
     } finally {
       rmSync(root, { recursive: true, force: true });

@@ -6,7 +6,6 @@
 #include "engine/render/answers.hpp"
 
 #include <fstream>
-#include <iterator>
 #include <sstream>
 
 namespace ulsp::cli {
@@ -56,8 +55,10 @@ indexer::Row one_symbol(const IndexSnapshot& snap, const std::string& spec) {
 }
 
 std::string read_input(const Session& s, const std::string& path) {
+    std::ostringstream text;
     if (path == "-") {
-        return {std::istreambuf_iterator<char>(s.env().in), std::istreambuf_iterator<char>()};
+        text << s.env().in.rdbuf();
+        return text.str();
     }
     fs::path file = path;
     if (file.is_relative()) {
@@ -68,7 +69,6 @@ std::string read_input(const Session& s, const std::string& path) {
         throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
                           "pass a readable file, or - for stdin");
     }
-    std::ostringstream text;
     text << in.rdbuf();
     return text.str();
 }

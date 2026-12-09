@@ -3,7 +3,7 @@
 #include "engine/core/error.hpp"
 
 #include <fstream>
-#include <iterator>
+#include <sstream>
 #include <string>
 #include <system_error>
 
@@ -16,7 +16,9 @@ constexpr std::string_view seam = "workspace::find_git_layout";
 
 std::string read_text(const fs::path& path) {
     std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
 }
 
 std::string trim(std::string text) {

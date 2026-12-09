@@ -197,6 +197,43 @@ TEST_F(InstallTest, ReindentingAnOwnedHookDoesNotChangeItsOwnership) {
     EXPECT_EQ(slurp(file), "{\"model\":\"existing\"}\n");
 }
 
+TEST_F(InstallTest, ReorderingOwnedHookFieldsKeepsOwnership) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    spit(file, "{\"model\":\"existing\"}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    auto edited = slurp(file);
+    constexpr std::string_view ordered = "\"type\": \"command\", \"command\": ";
+    const auto fields = edited.find(ordered);
+    ASSERT_NE(fields, std::string::npos);
+    const auto timeout = edited.find(", \"timeout\":", fields + ordered.size());
+    ASSERT_NE(timeout, std::string::npos);
+    const auto original_command =
+        edited.substr(fields + ordered.size(), timeout - fields - ordered.size());
+    edited.replace(fields, timeout - fields,
+                   "\"command\": " + original_command + ", \"type\": \"command\"");
+    spit(file, edited);
+
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(slurp(file), "{\"model\":\"existing\"}\n");
+}
+
+TEST_F(InstallTest, ChangingWhitespaceInsideAnOwnedHookCommandChangesOwnership) {
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto file = env_.home / ".claude" / "settings.json";
+    spit(file, "{\"model\":\"existing\"}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    auto edited = slurp(file);
+    constexpr std::string_view command = "\"command\": \"";
+    const auto start = edited.find(command);
+    ASSERT_NE(start, std::string::npos);
+    edited.insert(start + command.size(), " ");
+    spit(file, edited);
+
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(slurp(file), edited);
+}
+
 TEST_F(InstallTest, ClientOperationsUseTheSameLeaseFromStartThroughCleanup) {
     const auto claude = plan("claude");
     const auto record = records_ / "claude" / "record.json";

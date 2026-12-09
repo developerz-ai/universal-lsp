@@ -3,6 +3,7 @@
 // (dry run and write, refusing a rewrite that breaks the syntax), sg --rules,
 // map --mode unreferenced, and the --git-range refusal.
 #include "cli_fixture.hpp"
+#include "index/protobuf.hpp"
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -226,6 +227,31 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_NE(cmp.out.find("source-verified, 0 positional only"), std::string::npos) << cmp.out;
     spit(out / "junk.scip", "\x12\x7f");
     EXPECT_EQ(run({"import", "--scip", (out / "junk.scip").string()}).exit, Exit::usage);
+}
+
+TEST_F(CliAgent, ImportReportsPositionalDefinitionsSeparately) {
+    spit(repo() / "positional.ts", "export function positional() {}\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    indexer::proto::Writer occurrence;
+    occurrence.packed(1, {0, 16, 26});
+    occurrence.bytes(2, "scip-typescript npm sample 1 positional().");
+    occurrence.varint(3, 1); // definition
+    indexer::proto::Writer document;
+    document.bytes(1, "positional.ts");
+    document.bytes(2, occurrence.data());
+    document.varint(6, 1); // no embedded source text
+    indexer::proto::Writer index;
+    index.bytes(2, document.data());
+    const auto input = scratch_.path() / "positional.scip";
+    spit(input, index.data());
+
+    const auto text = run({"import", "--scip", input.string()});
+    ASSERT_EQ(text.exit, Exit::ok) << text.err;
+    EXPECT_NE(text.out.find("source-verified, 1 positional only"), std::string::npos) << text.out;
+    const auto encoded = run({"import", "--scip", input.string(), "--json"});
+    ASSERT_EQ(encoded.exit, Exit::ok) << encoded.err;
+    const auto json = encoded.json();
+    EXPECT_EQ(json.root().require("data").require("definitions_positional").as_int(), 1);
 }
 
 TEST_F(CliAgent, ExportKeepsAnExistingDestination) {

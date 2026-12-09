@@ -76,7 +76,7 @@ target_compile_definitions(engine_handle_lookup_test PRIVATE ULSP_POLYGLOT_FIXTU
 
 # The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
 ulsp_add_test(engine_agent_queries_test
-    SOURCES agent_queries_test.cpp
+    SOURCES agent_queries_test.cpp trace_parse_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
 

@@ -4,11 +4,13 @@
 #include "engine/core/stdio.hpp"
 #include "engine/update/verify.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <fstream>
 #include <random>
 #include <utility>
+#include <vector>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -65,7 +67,7 @@ public:
         const int flags = O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK | O_RDWR | creation;
         fd_ = core::UniqueFd(::open(lock.c_str(), flags, 0600));
         if (fd_.valid()) {
-            struct stat info {};
+            struct stat info{};
 
             if (::fstat(fd_.get(), &info) != 0 || !S_ISREG(info.st_mode) ||
                 info.st_uid != ::geteuid() || info.st_nlink != 1 ||
@@ -122,7 +124,7 @@ bool private_storage(const fs::path& path) {
     return attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0;
 #else
-    struct stat info {};
+    struct stat info{};
 
     return ::lstat(path.c_str(), &info) == 0 && S_ISDIR(info.st_mode) &&
            info.st_uid == ::geteuid() && (info.st_mode & 0077) == 0;
@@ -140,7 +142,7 @@ bool owned_recovery_file(const fs::path& path) {
     const core::Handle<void, ::CloseHandle> file(raw);
     return core::owner_controls_recovery(file.get(), false);
 #else
-    struct stat info {};
+    struct stat info{};
 
     return ::lstat(path.c_str(), &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == ::geteuid();
 #endif
@@ -153,6 +155,43 @@ std::optional<std::string> read_regular(const fs::path& path) {
     }
     std::ifstream in(path, std::ios::binary);
     return core::read_stream(in);
+}
+
+// Generated hook values are shallow. Treat deeper user values as unrecognized.
+yyjson_mut_val* canonical_hook(yyjson_mut_doc* doc, yyjson_val* values, unsigned depth) {
+    if (depth == 0) {
+        return nullptr;
+    }
+    if (yyjson_is_obj(values)) {
+        std::vector<std::pair<yyjson_val*, yyjson_val*>> fields;
+        fields.reserve(yyjson_obj_size(values));
+        yyjson_obj_iter it = yyjson_obj_iter_with(values);
+        while (auto* key = yyjson_obj_iter_next(&it)) {
+            fields.emplace_back(key, yyjson_obj_iter_get_val(key));
+        }
+        std::ranges::stable_sort(fields, {}, [](const auto& field) {
+            return std::string_view(yyjson_get_str(field.first), yyjson_get_len(field.first));
+        });
+        auto* object = yyjson_mut_obj(doc);
+        for (const auto& [key, value] : fields) {
+            if (!yyjson_mut_obj_add(object, yyjson_val_mut_copy(doc, key),
+                                    canonical_hook(doc, value, depth - 1))) {
+                return nullptr;
+            }
+        }
+        return object;
+    }
+    if (yyjson_is_arr(values)) {
+        auto* array = yyjson_mut_arr(doc);
+        yyjson_arr_iter it = yyjson_arr_iter_with(values);
+        while (auto* value = yyjson_arr_iter_next(&it)) {
+            if (!yyjson_mut_arr_append(array, canonical_hook(doc, value, depth - 1))) {
+                return nullptr;
+            }
+        }
+        return array;
+    }
+    return yyjson_val_mut_copy(doc, values);
 }
 
 } // namespace
@@ -190,9 +229,13 @@ std::string hook_digest(std::string_view value) {
     const core::YyjsonDoc doc(
         yyjson_read(value.data(), value.size(),
                     YYJSON_READ_ALLOW_COMMENTS | YYJSON_READ_ALLOW_TRAILING_COMMAS));
+    const core::Handle<yyjson_mut_doc, yyjson_mut_doc_free> sorted(doc ? yyjson_mut_doc_new(nullptr)
+                                                                       : nullptr);
+    auto* root =
+        sorted ? canonical_hook(sorted.get(), yyjson_doc_get_root(doc.get()), 32) : nullptr;
     std::size_t length = 0;
-    const core::Handle<char, std::free> compact(doc ? yyjson_write(doc.get(), 0, &length)
-                                                    : nullptr);
+    const core::Handle<char, std::free> compact(root ? yyjson_mut_val_write(root, 0, &length)
+                                                     : nullptr);
     return update::sha256_hex(compact ? std::string_view(compact.get(), length) : value);
 }
 

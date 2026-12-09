@@ -146,14 +146,44 @@ std::optional<TraceFrame> asan_frame(std::string_view line) {
         !line.substr(space + 1).starts_with("0x")) {
         return std::nullopt;
     }
-    for (auto i = line.find(' ', space + 1); i != std::string_view::npos;
-         i = line.find(' ', i + 1)) {
-        const auto path = line.substr(i + 1);
-        const bool drive = path.size() > 2 && path[1] == ':' && (path[2] == '/' || path[2] == '\\');
-        if (drive || path.starts_with('/') || path.starts_with('\\')) {
-            if (auto frame = location_frame(path)) {
-                return frame;
+    // Keep the first possible start until a character makes that path invalid.
+    // A numeric suffix is checked once for that segment, even when it has spaces.
+    constexpr auto missing = std::string_view::npos;
+    std::size_t start = missing;
+    for (std::size_t i = space + 1; i < line.size(); ++i) {
+        const char c = line[i];
+        if (line[i - 1] == ' ') {
+            const bool drive = i + 2 < line.size() && line[i + 1] == ':' &&
+                               (line[i + 2] == '/' || line[i + 2] == '\\');
+            if (drive || (start == missing && (c == '/' || c == '\\'))) {
+                start = i;
+                i += drive ? 1 : 0;
+                continue;
             }
+        }
+        if (start == missing) {
+            continue;
+        }
+        if (c == ':') {
+            auto end = i + 1;
+            while (end < line.size() && digit(line[end])) {
+                ++end;
+            }
+            if (end > i + 1 &&
+                (end == line.size() || line[end] == ':' || line[end] == ' ' || line[end] == '\t')) {
+                if (end < line.size() && line[end] == ':') {
+                    ++end;
+                    while (end < line.size() && digit(line[end])) {
+                        ++end;
+                    }
+                }
+                if (auto frame = location_frame(line.substr(start, end - start))) {
+                    return frame;
+                }
+            }
+            start = missing;
+        } else if (c != ' ' && c != '(' && c != ')' && !path_char(c)) {
+            start = missing;
         }
     }
     return std::nullopt;
@@ -323,13 +353,18 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
         if (!frame) {
             frame = asan_frame(line);
         }
+        const auto last = line.find_last_not_of(" \t");
+        const bool wrapped = last != std::string_view::npos && line[last] == ')';
+        if (!frame && wrapped) {
+            frame = parenthesized_frame(line);
+        }
         if (!frame) {
             frame = location_frame(line);
         }
         if (!frame) {
             frame = dotnet_frame(line);
         }
-        if (!frame) {
+        if (!frame && !wrapped) {
             frame = parenthesized_frame(line);
         }
         if (!frame && line.find("at ") != std::string_view::npos) {

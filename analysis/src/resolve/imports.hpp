@@ -54,6 +54,9 @@ std::string zeitwerk_path(std::string_view constant);
 /// `app/<any>/<path>.rb`.
 std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files);
 
+struct Workspace;
+struct FileRecord;
+
 namespace detail {
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
@@ -62,6 +65,8 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
                             const ProjectConfig& config);
 /// Appends the file at `path` to `out` when it exists and is not there yet.
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
+ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
+                                      std::string_view spec);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the
 /// plugin's.

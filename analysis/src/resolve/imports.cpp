@@ -198,6 +198,25 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
     return resolve_with_rules(request, files, language->spec().imports);
 }
 
+ImportResolution detail::resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
+                                              std::string_view spec) {
+    ImportResolution out;
+    const auto last_dot = spec.rfind('.');
+    out.original = last_dot == std::string_view::npos ? spec : spec.substr(last_dot + 1);
+    out.declaring_only = true;
+    const auto name = ws.strings.intern(out.original);
+    for (const auto& entry : ws.names.by_name(name)) {
+        if (entry.family == importer.family && entry.global &&
+            accepts(extract::RefContext::type, entry.kind) &&
+            ws.records[entry.ref.file].declares_import(spec, entry.ref.def) &&
+            std::ranges::find(out.targets, entry.ref.file) == out.targets.end()) {
+            out.targets.push_back(entry.ref.file);
+        }
+    }
+    out.external = out.targets.empty();
+    return out;
+}
+
 std::vector<std::string> import_stems(std::string_view spec) {
     std::vector<std::string> out;
     std::string cur;

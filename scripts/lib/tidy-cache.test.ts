@@ -169,11 +169,63 @@ describe('fileChangedAt', () => {
     expect(await fileChangedAt(join(root, 'inc/a.hpp'))).toBeGreaterThan(hourAgo.getTime() + 1000);
   });
 
-  it('sees a symlink retargeted to an old file: the link changed', async () => {
-    await tree({ 'inc/old.hpp': 'int a;\n', 'inc/other.hpp': 'int b;\n' });
-    for (const p of ['inc/old.hpp', 'inc/other.hpp']) await utimes(join(root, p), hourAgo, hourAgo);
-    await symlink(join(root, 'inc/other.hpp'), join(root, 'inc/a.hpp'));
-    expect(await fileChangedAt(join(root, 'inc/a.hpp'))).toBeGreaterThan(hourAgo.getTime() + 1000);
+  /**
+   * A filesystem whose times the test sets: a symlink's target keeps its own
+   * (old) times, which real files cannot show — utimes() makes ctime new.
+   */
+  const fakeFs = (nodes: Record<string, { link?: boolean; at: number; born?: number }>) => {
+    const node = (path: string) => {
+      const n = nodes[path];
+      if (n === undefined) throw Object.assign(new Error(path), { code: 'ENOENT' });
+      return n;
+    };
+    const times = (n: { at: number; born?: number }, link: boolean) => ({
+      mtimeMs: n.at,
+      ctimeMs: n.at,
+      birthtimeMs: n.born ?? 1,
+      isSymbolicLink: () => link,
+    });
+    return {
+      // stat follows a link to the node named by `${path}->`.
+      stat: async (path: string) => {
+        const n = node(path);
+        return times(n.link ? node(`${path}->`) : n, false);
+      },
+      lstat: async (path: string) => {
+        const n = node(path);
+        return times(n, n.link === true);
+      },
+    };
+  };
+  const dirs = { '/': { at: 1 }, '/r': { at: 1 }, '/r/inc': { at: 1 } };
+
+  it('sees a symlink retargeted to an old file: the link itself changed', async () => {
+    const fs = fakeFs({
+      ...dirs,
+      '/r/inc/a.hpp': { link: true, at: 500 },
+      '/r/inc/a.hpp->': { at: 5 },
+    });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(500);
+  });
+
+  it('sees a parent directory symlink retargeted: the include dir itself changed', async () => {
+    const fs = fakeFs({
+      ...dirs,
+      '/r/inc': { link: true, at: 700 },
+      '/r/inc->': { at: 1 },
+      '/r/inc/a.hpp': { at: 5 },
+    });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(700);
+  });
+
+  it('sees a directory created where a symlink was: by its birth time', async () => {
+    const fs = fakeFs({ ...dirs, '/r/inc': { at: 1, born: 800 }, '/r/inc/a.hpp': { at: 5 } });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(800);
+  });
+
+  it("ignores files added beside a header: a directory's own mtime moves on every add", async () => {
+    const fs = fakeFs({ ...dirs, '/r/inc': { at: 900, born: 2 }, '/r/inc/a.hpp': { at: 5 } });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(5);
   });
 
   it('is undefined for a path that is gone, or a dangling link', async () => {

@@ -32,7 +32,7 @@
  */
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, rename, rm, stat } from 'node:fs/promises';
-import { basename, isAbsolute, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, resolve } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 
@@ -182,23 +182,50 @@ export interface TidyCacheOptions {
   changedAt?: (path: string) => Promise<number | undefined>;
 }
 
+interface StatTimes {
+  mtimeMs: number;
+  ctimeMs: number;
+  birthtimeMs: number;
+  isSymbolicLink(): boolean;
+}
+
+/** The two calls fileChangedAt makes; tests pass times they choose. */
+export interface StatFs {
+  stat(path: string): Promise<StatTimes>;
+  lstat(path: string): Promise<StatTimes>;
+}
+
 /**
- * When `path` last changed, in ms since the epoch; undefined when it is gone.
- * The latest of the file's mtime and ctime — a replacement that kept an old
- * mtime (`cp -p`, `rsync -t`) cannot keep an old ctime — and of the same two on
- * a symlink itself, which a retarget changes while the targets keep theirs.
+ * When what `path` names last changed, in ms since the epoch; undefined when
+ * it is gone. The latest of:
+ *   - the file's mtime and ctime: a replacement that kept an old mtime
+ *     (`cp -p`, `rsync -t`) cannot keep an old ctime;
+ *   - for the path and every directory above it that is a symlink, the link's
+ *     own times: retargeting a link leaves its targets' times old;
+ *   - for every directory above it that is not, its birth time: a directory
+ *     made where a link was. Never a directory's mtime, which every file
+ *     added beside the header moves.
  */
-export async function fileChangedAt(path: string): Promise<number | undefined> {
-  const times = (s: { mtimeMs: number; ctimeMs: number }) => Math.max(s.mtimeMs, s.ctimeMs);
+export async function fileChangedAt(
+  path: string,
+  fs: StatFs = { stat, lstat },
+): Promise<number | undefined> {
   const gone = (error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined;
     throw error;
   };
-  const [target, link] = await Promise.all([
-    stat(path).then(times, gone),
-    lstat(path).then(times, gone),
-  ]);
-  return target === undefined || link === undefined ? undefined : Math.max(target, link);
+  const target = await fs.stat(path).then((s) => Math.max(s.mtimeMs, s.ctimeMs), gone);
+  if (target === undefined) return undefined;
+  let latest = target;
+  for (let at = path, self = true; ; self = false) {
+    const link = await fs.lstat(at).then((s) => s, gone);
+    if (link === undefined) return undefined;
+    if (link.isSymbolicLink()) latest = Math.max(latest, link.mtimeMs, link.ctimeMs);
+    else if (!self) latest = Math.max(latest, link.birthtimeMs);
+    const parent = dirname(at);
+    if (parent === at) return latest;
+    at = parent;
+  }
 }
 
 export class TidyCache {

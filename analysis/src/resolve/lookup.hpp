@@ -1,6 +1,9 @@
 // Name lookup for one file's references, in the order ADR 0010 fixes:
-// local scope -> imported names -> same module -> globally unique name. A
-// member access (`x.m()`) goes through receiver typing first (receivers.cpp).
+// local scope -> imported names -> same module -> globally unique name, with
+// the enclosing namespaces and C++ using-directives (using.cpp) tried before
+// the global step. A member access (`x.m()`) goes through receiver typing
+// first (receivers.cpp). Another file's internal-linkage definition
+// (Visibility::file) is never a target.
 //
 // More than one target is never a certain edge: it is a candidate set,
 // capped at kCandidateCap; past the cap the reference is counted, not fanned
@@ -23,6 +26,15 @@
 
 namespace ulsp::analysis::resolve {
 
+/// One C++ using statement: a file's directive or declaration, by index.
+struct UsingRef {
+    FileId file = 0;
+    bool directive = false;
+    std::uint32_t k = 0;
+
+    friend bool operator==(UsingRef, UsingRef) = default;
+};
+
 struct Workspace {
     explicit Workspace(std::string root) : config(std::move(root)) {}
 
@@ -32,6 +44,13 @@ struct Workspace {
     std::vector<FileRecord> records;
     QualifiedNames names;
     ReverseNames reverse;
+    /// Namespace-scope C++ using statements by the namespace they are written
+    /// in (interned qualified name; "" for the global one): what an includer
+    /// sees, and what a directive naming that namespace brings in too.
+    FlatMap<Sid, std::vector<UsingRef>> namespace_usings;
+    /// Files with any using statement: a change to another file's using
+    /// statements may change what theirs reach.
+    FlatSet<FileId> using_files;
     std::uint64_t candidates_examined = 0;
     /// References resolved through a Tier 3 receiver type (cumulative).
     std::uint64_t typed_receivers = 0;
@@ -72,6 +91,9 @@ struct Outcome {
     bool certain() const noexcept { return kind == Kind::resolved; }
 };
 
+/// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
+bool in_class(const extract::FileFacts& facts, std::uint32_t def);
+
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
@@ -85,6 +107,17 @@ std::vector<std::string> reexports_of(const extract::FileFacts& facts);
 /// re-export statements; the reverse index re-resolves those lookups by name.
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
                       const extract::FileFacts& facts, FlatSet<Sid>& out);
+
+/// Fills `record`'s using_* tables from its facts (build_record).
+void index_usings(StringPool& strings, FileRecord& record);
+
+/// `file`'s namespace-scope using statements in/out of Workspace::namespace_usings.
+void add_usings(Workspace& ws, FileId file);
+void remove_usings(Workspace& ws, FileId file);
+
+/// What `record`'s using statements say, position aside: a change to it
+/// re-resolves its includers and every file with using statements.
+std::vector<std::string> using_surface(const FileRecord& record);
 
 class Lookup {
 public:
@@ -107,6 +140,12 @@ private:
     Outcome imported(Sid name, std::string_view text, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
+    // using.cpp
+    /// `text` brought into scope at the reference being resolved (`at_`,
+    /// inside `enclosing`) by this file's C++ using statements that reach it:
+    /// `using a::b::T;` -> `a::b::T`, `using namespace a::b;` -> `a::b::text`,
+    /// each operand looked up from the statement's namespace outward.
+    Outcome used(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member);
     /// `name` in the export tables of `files`, following re-exports
     /// (`export * from`, `export { name } from`) where a file has none.
@@ -138,8 +177,16 @@ private:
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
     std::optional<std::uint32_t> binding(Sid name, std::uint32_t enclosing) const;
+    /// `o` without free functions where a value's member is never one
+    /// (FileRecord::members_only).
+    Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
+
+    /// A workspace-table entry this file may land on: not another file's
+    /// internal-linkage definition.
+    bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }
+
     Sid consult(std::string_view text);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -151,6 +198,15 @@ private:
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
+    /// Where the reference being resolved starts (bytes): a using statement
+    /// written after it does not apply. Past the end outside resolve().
+    std::uint32_t at_ = ~std::uint32_t{0};
+    /// Per using statement (UsingRef key): the qualified name its operand
+    /// means (`""`: none in the workspace), once asked. Valid for this Lookup
+    /// (one file's batch).
+    std::map<std::uint64_t, std::string> using_targets_;
+    /// The qualified name `u`'s operand means, cached in using_targets_.
+    const std::string& using_target(UsingRef u);
 };
 
 } // namespace ulsp::analysis::resolve

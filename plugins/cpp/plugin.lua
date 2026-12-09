@@ -65,6 +65,7 @@ return {
     constructions = { "literal" },
     declarations = "type_name",
     implicit_self = true,
+    members_only = true,
   },
 
   -- GoogleTest, Catch2, doctest.

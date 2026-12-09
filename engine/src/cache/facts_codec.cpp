@@ -95,7 +95,13 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.first_bound);
     columns::put_column(out, i.bound_count);
     columns::put_column(out, i.bound_names);
-    columns::put_column(out, i.reexport);
+    std::vector<std::uint8_t> import_flags(i.size());
+    for (std::size_t k = 0; k < import_flags.size(); ++k) {
+        import_flags[k] = static_cast<std::uint8_t>((i.reexport[k] != 0 ? 1U : 0U) |
+                                                    (static_cast<unsigned>(i.using_[k]) << 1U));
+    }
+    columns::put_column(out, import_flags);
+    columns::put_column(out, i.scope_end);
 
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
@@ -161,7 +167,15 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     read_column(in, i.first_bound, imports, "imports.first_bound");
     read_column(in, i.bound_count, imports, "imports.bound_count");
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
-    read_column(in, i.reexport, imports, "imports.reexport");
+    std::vector<std::uint8_t> import_flags;
+    read_column(in, import_flags, imports, "imports.flags");
+    i.reexport.resize(imports);
+    i.using_.resize(imports);
+    for (std::size_t k = 0; k < imports; ++k) {
+        i.reexport[k] = import_flags[k] & 1U;
+        i.using_[k] = (import_flags[k] >> 1U) & 3U; // bits 1-2: Imports::using_
+    }
+    read_column(in, i.scope_end, imports, "imports.scope_end");
 
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();

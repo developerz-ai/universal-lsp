@@ -137,6 +137,27 @@ Receiver chained(std::string_view s, std::uint32_t begin, std::string_view name,
     }
 }
 
+// Past the type arguments opening at `at` (`<string, () => T[]>`, `<>`), on
+// one line; `at` itself when they do not close there (a comparison).
+std::uint32_t past_type_arguments(std::string_view source, std::uint32_t at) {
+    int depth = 0;
+    for (auto k = at; k < source.size() && k < at + kReach && source[k] != '\n'; ++k) {
+        if (const char q = source[k]; q == '"' || q == '\'' || q == '`') {
+            // A string literal type (`Set<"<">`): its brackets are text.
+            const auto close = source.find(q, k + 1);
+            if (close == std::string_view::npos || close >= at + kReach) {
+                return at;
+            }
+            k = static_cast<std::uint32_t>(close);
+        } else if (source[k] == '<') {
+            ++depth;
+        } else if (source[k] == '>' && source[k - 1] != '=' && --depth == 0) {
+            return k + 1;
+        }
+    }
+    return at;
+}
+
 } // namespace
 
 Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
@@ -220,6 +241,7 @@ std::string_view constructed_type_after(std::string_view source, std::uint32_t e
     i += static_cast<std::uint32_t>(type.size());
     const auto at = [source](std::uint32_t k) { return k < source.size() ? source[k] : '\0'; };
     if (via_new) {
+        i = at(i) == '<' ? past_type_arguments(source, i) : i; // `new Map<K, V>(`
         return at(i) == '(' || at(i) == '{' ? type : std::string_view{};
     }
     if (syntax.new_method) {

@@ -85,11 +85,17 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
     }
     std::string qualified = dotted(spec);
     std::string file;
-    if (const auto colon = spec.rfind(':'); colon != std::string_view::npos && colon > 0 &&
-                                            spec[colon - 1] != ':' &&
-                                            snap.file_index(spec.substr(0, colon))) {
-        file = std::string(spec.substr(0, colon));
-        qualified = dotted(spec.substr(colon + 1));
+    // `path:A.b`: the last lone `:` whose prefix is an indexed file, so the
+    // longest such path wins (`lib:x.cpp:A.b` over `lib`); a `::` is the
+    // C++/Rust qualifier, never the separator.
+    for (auto colon = spec.find(':'); colon != std::string_view::npos;
+         colon = spec.find(':', colon + 1)) {
+        if (spec.substr(colon, 2) == "::") {
+            ++colon;
+        } else if (colon > 0 && snap.file_index(spec.substr(0, colon))) {
+            file = std::string(spec.substr(0, colon));
+            qualified = dotted(spec.substr(colon + 1));
+        }
     }
     const std::string name = last_segment(qualified);
     const bool is_qualified = qualified != name;
@@ -98,7 +104,9 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         if (!file.empty() && t.path(r) != file) {
             continue;
         }
-        const bool same = is_qualified ? t.qualified_name(r) == qualified
+        // Stored names keep their language's qualifier (`app::Store`); the
+        // spec matches in either spelling.
+        const bool same = is_qualified ? dotted(t.qualified_name(r)) == qualified
                                        : t.name(r) == name || t.qualified_name(r) == name;
         if (same) {
             rows.push_back(r);

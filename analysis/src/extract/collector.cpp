@@ -201,7 +201,7 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
-      tests_(scratch), literals_(scratch) {}
+      tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
 
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
@@ -212,6 +212,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     TSNode ref{};
     TSNode statement{};
     bool reexport = false;
+    std::uint8_t using_ = kNotUsing;
     TSNode spec{};
     TSNode test{};
     Role def_role;
@@ -254,6 +255,11 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             statement = c.node;
             reexport = true;
             break;
+        case RoleKind::import_using:
+        case RoleKind::import_using_namespace:
+            statement = c.node;
+            using_ = role.kind == RoleKind::import_using ? kUsingDeclaration : kUsingDirective;
+            break;
         case RoleKind::import_source:
             spec = c.node;
             break;
@@ -264,6 +270,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::literal:
             literals_.push_back({role.label, c.node});
+            break;
+        case RoleKind::file_scope:
+            file_scopes_.push_back(span_of(c.node));
             break;
         case RoleKind::import_name:
         case RoleKind::none:
@@ -295,10 +304,10 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}, reexport});
+        imports_.push_back({statement, spec, TSNode{}, reexport, using_});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                imports_.push_back({statement, TSNode{}, c.node, reexport});
+                imports_.push_back({statement, TSNode{}, c.node, reexport, using_});
                 refs_.push_back({RefContext::import, c.node});
             }
         }
@@ -389,6 +398,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         defs.ordinal.push_back(ordinals[key]++);
         defs.type.emplace_back(); // Tier 3 fills it (types/annotate)
     }
+    mark_file_scopes(file_scopes_, defs);
 
     // ---- references: one per name span, most specific context; never a def's own name.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {
@@ -433,11 +443,13 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         const auto key = span_key(imports_[i].statement);
         std::string_view spec;
         bool reexport = false;
+        std::uint8_t using_ = kNotUsing;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
             const auto& p = imports_[i];
             reexport = reexport || p.reexport;
+            using_ = std::max(using_, p.using_); // a directive match wins
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = unquote(parse::node_text(p.source, source_));
             }
@@ -447,6 +459,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         }
         f.imports.spec.push_back(intern(spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
+        f.imports.using_.push_back(using_);
+        const TSNode block = enclosing_block(imports_[i - 1].statement);
+        f.imports.scope_end.push_back(using_ == kNotUsing ? 0 : ts_node_end_byte(block));
         f.imports.range.push_back(range_of(imports_[i - 1].statement));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -

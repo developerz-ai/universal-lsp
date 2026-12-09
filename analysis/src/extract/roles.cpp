@@ -30,6 +30,10 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::import;
         } else if (name == "import.reexport") {
             r.kind = RoleKind::import_reexport;
+        } else if (name == "import.using") {
+            r.kind = RoleKind::import_using;
+        } else if (name == "import.using.namespace") {
+            r.kind = RoleKind::import_using_namespace;
         } else if (name == "import.source") {
             r.kind = RoleKind::import_source;
         } else if (name == "import.name") {
@@ -38,6 +42,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::test;
         } else if (name == "test.suite") {
             r.kind = RoleKind::test_suite;
+        } else if (name == "scope.file") {
+            r.kind = RoleKind::file_scope;
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);

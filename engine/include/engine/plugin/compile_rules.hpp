@@ -161,6 +161,7 @@ struct ReceiverTable {
     std::optional<std::uint8_t> declarations; // index into declaration_order_names
     bool implicit_self = false;
     bool directory_package = false;
+    bool members_only = false;
 };
 
 struct ExtractionTable {

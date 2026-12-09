@@ -64,6 +64,12 @@ Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     return o;
 }
 
+bool in_class(const extract::FileFacts& facts, std::uint32_t def) {
+    const auto parent = facts.defs.parent[def];
+    return parent != extract::kNone && class_like(facts.defs.kind[parent]) &&
+           facts.defs.kind[parent] != DefKind::module;
+}
+
 bool accepts(RefContext context, DefKind kind) noexcept {
     switch (context) {
     case RefContext::call:
@@ -132,13 +138,18 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     }
     const auto text = self_.facts().str(refs.name[ref]);
     const auto receiver = self_.facts().str(refs.receiver[ref]);
+    at_ = refs.range[ref].bytes.begin;
+    Outcome o;
     if (!receiver.empty()) {
         const TypeHint hint{.via = refs.receiver_via[ref],
                             .text = self_.facts().str(refs.receiver_type[ref])};
-        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
-                      hint);
+        o = member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
+                   hint);
+    } else {
+        o = by_name(text, context, refs.enclosing[ref]);
     }
-    return by_name(text, context, refs.enclosing[ref]);
+    at_ = ~std::uint32_t{0};
+    return o;
 }
 
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
@@ -162,6 +173,9 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return o;
     }
     if (auto o = nested(text, context, enclosing); o.kind != Outcome::Kind::none) {
+        return o;
+    }
+    if (auto o = used(text, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
     return global(name, context, false);
@@ -415,7 +429,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
         std::vector<SymRef> found;
         for (const auto& e : ws_.names.by_qname(*qsid)) {
             ++ws_.candidates_examined;
-            if (e.family == self_.family && accepts(context, e.kind)) {
+            if (e.family == self_.family && reachable(e) && accepts(context, e.kind)) {
                 found.push_back(e.ref);
             }
         }
@@ -447,11 +461,15 @@ Outcome Lookup::global(Sid name, RefContext context, bool member) {
     std::vector<SymRef> found;
     for (const auto& e : entries) {
         ++ws_.candidates_examined;
-        if (e.family != self_.family || !e.global || !accepts(context, e.kind)) {
+        if (e.family != self_.family || !e.global || !reachable(e) || !accepts(context, e.kind)) {
             continue;
         }
         if (member_kind(e.kind) != member && !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
+        }
+        if (member && self_.members_only && e.kind == DefKind::function &&
+            !in_class(rec(e.ref.file).facts(), e.ref.def)) {
+            continue; // C++ `x.f()` / `x->f()` is a member: never a free function
         }
         found.push_back(e.ref);
     }

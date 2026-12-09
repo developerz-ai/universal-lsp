@@ -117,6 +117,11 @@ struct Bindings {
     std::size_t size() const noexcept { return name.size(); }
 };
 
+/// Imports::using_ values.
+inline constexpr std::uint8_t kNotUsing = 0;
+inline constexpr std::uint8_t kUsingDeclaration = 1;
+inline constexpr std::uint8_t kUsingDirective = 2;
+
 struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
@@ -128,6 +133,14 @@ struct Imports {
     /// 1 when the statement re-exports what it names (`export * from`,
     /// `export { a } from`): part of the file's export surface, not a binding.
     std::vector<std::uint8_t> reexport;
+    /// Whether the statement brings a namespace's names into scope, and how
+    /// (kNotUsing, kUsingDeclaration `using a::T;`, kUsingDirective
+    /// `using namespace a;`): its spec is a qualified name, resolved by name
+    /// lookup, never as a file.
+    std::vector<std::uint8_t> using_;
+    /// A using statement's reach: where the block, namespace body or file it
+    /// is written in ends (bytes). 0 for other imports.
+    std::vector<std::uint32_t> scope_end;
 
     std::size_t size() const noexcept { return spec.size(); }
 };

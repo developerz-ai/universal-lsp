@@ -64,4 +64,14 @@ std::optional<std::string> join(std::string_view dir, std::string_view rel) {
     return out;
 }
 
+bool c_header(std::string_view path) noexcept {
+    const auto ext = extension(path);
+    for (const std::string_view h : {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp"}) {
+        if (ext == h) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace ulsp::analysis::resolve::paths

@@ -6,7 +6,9 @@
 
 #include "analysis/extract/file_facts.hpp"
 
+#include <memory_resource>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -29,6 +31,15 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
 std::string_view unquote(std::string_view text);
 
 Range range_of(TSNode node);
+
+/// The node a statement is written in, past preprocessor wrappers (`#if`
+/// around a statement is not its block).
+TSNode enclosing_block(TSNode statement);
+
+/// Visibility::file for every definition inside a `@scope.file` region.
+/// `defs` is in document order; `scopes` is sorted and merged in place, so
+/// the match is one walk over both, not a scan of the regions per definition.
+void mark_file_scopes(std::pmr::vector<Span>& scopes, Defs& defs);
 
 } // namespace ulsp::analysis::extract::detail
 

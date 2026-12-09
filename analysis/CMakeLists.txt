@@ -46,6 +46,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
     src/resolve/synthesize.cpp
+    src/resolve/using.cpp
     src/search/bm25.cpp
     src/search/fuzzy.cpp
     src/search/prefix.cpp

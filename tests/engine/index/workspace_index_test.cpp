@@ -40,6 +40,32 @@ TEST_F(IndexFixture, AnEditIntegratesOnlyThatFile) {
     EXPECT_EQ(indexer::resolve_symbol(*report.snapshot, "reload").size(), 1U);
 }
 
+TEST_F(IndexFixture, ASymbolSpecTakesTheLanguagesOwnQualifier) {
+    spit(repo() / "native/store.cpp", "namespace app {\nclass Vault {};\n} // namespace app\n"
+                                      "namespace other {\nclass Vault {};\n} // namespace other\n");
+    auto index = open();
+    const auto& snap = *index->settle().snapshot;
+    for (const auto* spec : {"app::Vault", "app.Vault", "native/store.cpp:app::Vault"}) {
+        const auto rows = indexer::resolve_symbol(snap, spec);
+        ASSERT_EQ(rows.size(), 1U) << spec;
+        EXPECT_EQ(snap.symbols().qualified_name(rows.front()), "app::Vault") << spec;
+    }
+    EXPECT_EQ(indexer::resolve_symbol(snap, "Vault").size(), 2U);
+}
+
+TEST_F(IndexFixture, ASymbolSpecTakesTheLongestIndexedPathPrefix) {
+#ifdef _WIN32
+    GTEST_SKIP() << "`:` is not a file-name character on Windows";
+#endif
+    spit(repo() / "lib.cpp", "namespace app {\nclass Shelf {};\n} // namespace app\n");
+    spit(repo() / "lib.cpp:store.cpp", "namespace app {\nclass Shelf {};\n} // namespace app\n");
+    auto index = open();
+    const auto& snap = *index->settle().snapshot;
+    const auto rows = indexer::resolve_symbol(snap, "lib.cpp:store.cpp:app::Shelf");
+    ASSERT_EQ(rows.size(), 1U);
+    EXPECT_EQ(snap.symbols().path(rows.front()), "lib.cpp:store.cpp");
+}
+
 TEST_F(IndexFixture, WarmStartAnswersWithoutParsingAndEqualsTheColdIndex) {
     std::string cold_edges;
     std::string cold_symbols;

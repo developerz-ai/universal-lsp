@@ -27,7 +27,19 @@
   name: (qualified_identifier name: (qualified_identifier name: (identifier) @name)))) @reference.call
 (new_expression type: (type_identifier) @name) @reference.instantiate
 (base_class_clause (type_identifier) @name) @reference.inherit
-(using_declaration (qualified_identifier) @import.source) @import
+; `using namespace a;`, `using namespace a::b;`, `using a::b::T;`: names
+; brought into scope from where the statement is written, never an #include.
+(using_declaration [(identifier) (qualified_identifier)] @import.source) @import.using
+(using_declaration "namespace" [(identifier) (qualified_identifier)] @import.source)
+  @import.using.namespace
+
+; Internal linkage: an anonymous namespace, a `static` function at namespace
+; scope. What they define is seen by this file alone.
+(namespace_definition !name body: (declaration_list) @scope.file)
+(translation_unit
+  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
+(declaration_list
+  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
 
 ; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
 (function_definition

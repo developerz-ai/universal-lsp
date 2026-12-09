@@ -10,6 +10,7 @@
 #include <tree_sitter/api.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -31,28 +32,53 @@ struct QueryDelete {
     void operator()(TSQuery* q) const noexcept { ts_query_delete(q); }
 };
 
-TEST(PluginsOfficial, EveryQueryCompilesAgainstItsGrammar) {
-    const auto plugins = plugin::load_official_plugins(shipped());
-    ASSERT_FALSE(plugins.empty());
-    for (const plugin::Plugin& p : plugins) {
-        const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
-        const analysis::Grammar* g = analysis::find_grammar(grammar.id);
-        ASSERT_NE(g, nullptr) << p.origin;
-        for (std::size_t k = 0; k < plugin::query_kind_names.size(); ++k) {
-            const std::string& text = p.manifest.queries[k];
-            if (text.empty()) {
-                continue;
-            }
-            std::uint32_t offset = 0;
-            TSQueryError error = TSQueryErrorNone;
-            const std::unique_ptr<TSQuery, QueryDelete> query(
-                ts_query_new(g->language, text.data(), static_cast<std::uint32_t>(text.size()),
-                             &offset, &error));
-            EXPECT_NE(query, nullptr)
-                << p.origin << " queries." << plugin::query_kind_names[k] << ": error " << error
-                << " at byte " << offset << ": " << text.substr(offset, 60);
-        }
+/// Every official plugin's dir name: one test per plugin, so ctest compiles
+/// their queries on every core instead of all of them on one.
+std::vector<std::string> official_dirs() {
+    std::vector<std::string> dirs;
+    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
+        dirs.push_back(p.origin.substr(p.origin.rfind('/') + 1));
     }
+    return dirs;
+}
+
+class PluginQueries : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(PluginQueries, EveryQueryCompilesAgainstItsGrammar) {
+    const auto plugins = plugin::load_official_plugins(shipped());
+    const auto it = std::ranges::find_if(
+        plugins, [&](const plugin::Plugin& p) { return p.origin == "plugins/" + GetParam(); });
+    ASSERT_NE(it, plugins.end()) << GetParam();
+    const plugin::Plugin& p = *it;
+    const auto& grammar = std::get<plugin::OfficialGrammar>(p.manifest.grammar);
+    const analysis::Grammar* g = analysis::find_grammar(grammar.id);
+    ASSERT_NE(g, nullptr) << p.origin;
+    for (std::size_t k = 0; k < plugin::query_kind_names.size(); ++k) {
+        const std::string& text = p.manifest.queries[k];
+        if (text.empty()) {
+            continue;
+        }
+        std::uint32_t offset = 0;
+        TSQueryError error = TSQueryErrorNone;
+        const std::unique_ptr<TSQuery, QueryDelete> query(ts_query_new(
+            g->language, text.data(), static_cast<std::uint32_t>(text.size()), &offset, &error));
+        EXPECT_NE(query, nullptr) << p.origin << " queries." << plugin::query_kind_names[k]
+                                  << ": error " << error << " at byte " << offset << ": "
+                                  << text.substr(offset, 60);
+    }
+}
+
+std::string test_name(std::string name) {
+    std::ranges::replace_if(
+        name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) == 0; }, '_');
+    return name;
+}
+
+INSTANTIATE_TEST_SUITE_P(Official, PluginQueries, ::testing::ValuesIn(official_dirs()),
+                         [](const auto& param_info) { return test_name(param_info.param); });
+
+TEST(PluginsOfficial, EveryPluginGetsAQueryTest) {
+    EXPECT_GE(official_dirs().size(), 50U) << "the parameterised suite above would run nothing";
 }
 
 // The `scopes` table names node types and fields as strings; one the grammar

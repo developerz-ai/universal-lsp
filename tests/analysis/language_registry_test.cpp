@@ -4,6 +4,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cctype>
+#include <string>
+#include <vector>
+
 namespace {
 
 using namespace ulsp::analysis;
@@ -15,17 +20,41 @@ std::string_view detected(std::string_view path, std::string_view head = {},
     return lang == nullptr ? "<none>" : lang->id();
 }
 
-TEST(LanguageRegistry, EveryBuiltinLanguageCompilesItsQueries) {
+/// Every builtin language id: one test per language, so ctest compiles their
+/// queries on every core instead of all of them on one.
+std::vector<std::string> builtin_ids() {
+    std::vector<std::string> ids;
     for (const auto& lang : LanguageRegistry::builtin().languages()) {
-        SCOPED_TRACE(std::string(lang->id()));
-        EXPECT_NO_THROW({
-            const auto q = lang->queries();
-            (void)q.tags();
-            (void)q.facts();
-            (void)q.locals();
-            (void)q.injections();
-        });
+        ids.emplace_back(lang->id());
     }
+    return ids;
+}
+
+class BuiltinQueries : public ::testing::TestWithParam<std::string> {};
+
+TEST_P(BuiltinQueries, CompileForTheLanguage) {
+    const auto* lang = LanguageRegistry::builtin().find(GetParam());
+    ASSERT_NE(lang, nullptr) << GetParam();
+    EXPECT_NO_THROW({
+        const auto q = lang->queries();
+        (void)q.tags();
+        (void)q.facts();
+        (void)q.locals();
+        (void)q.injections();
+    });
+}
+
+std::string test_name(std::string name) {
+    std::ranges::replace_if(
+        name, [](char c) { return std::isalnum(static_cast<unsigned char>(c)) == 0; }, '_');
+    return name;
+}
+
+INSTANTIATE_TEST_SUITE_P(EveryBuiltinLanguage, BuiltinQueries, ::testing::ValuesIn(builtin_ids()),
+                         [](const auto& param_info) { return test_name(param_info.param); });
+
+TEST(LanguageRegistry, EveryBuiltinLanguageGetsAQueryTest) {
+    EXPECT_GE(builtin_ids().size(), 50U) << "the parameterised suite above would run nothing";
 }
 
 // A daemon at rest drops every compiled query (they pinned ~8-17 MiB of heap

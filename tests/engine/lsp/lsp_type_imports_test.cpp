@@ -84,6 +84,72 @@ TEST_F(LspTypeImports, FollowsARenamedReexportToTheDeclaredType) {
     expect_target("src/actual.ts", "src/use.ts", 1, 42, "typescript");
 }
 
+TEST_F(LspTypeImports, TypeScriptPrefersTheSourceTypeToEmittedJavaScript) {
+    spit(repo() / "src/actual.ts", "export interface Widget {}\n");
+    spit(repo() / "src/actual.js", "export const runtime = 1;\n");
+    module("./actual.js");
+    start();
+    settle_index();
+
+    expect_target("src/actual.ts", "src/use.ts", 1, 42, "typescript");
+}
+
+TEST_F(LspTypeImports, TheMostSpecificProjectAliasWins) {
+    spit(repo() / "tsconfig.json",
+         R"({"compilerOptions":{"paths":{"@lib/*":["./wrong/*"],"@lib/shared/*":["./src/*"]}}})");
+    spit(repo() / "wrong/shared/actual.ts", "export class Widget {}\n");
+    spit(repo() / "src/actual.ts", "export class Widget {}\n");
+    module("@lib/shared/actual");
+    start();
+    settle_index();
+
+    expect_target("src/actual.ts", "src/use.ts", 1, 42, "typescript");
+}
+
+TEST_F(LspTypeImports, FollowsAnImportedBindingExportedByABarrel) {
+    spit(repo() / "src/actual.ts", "export interface Thing {}\n");
+    spit(repo() / "src/barrel.ts", "import { Thing as Local } from './actual';\n"
+                                   "export { Local as Widget };\n");
+    module("./barrel");
+    start();
+    settle_index();
+
+    expect_target("src/actual.ts", "src/use.ts", 1, 42, "typescript");
+}
+
+TEST_F(LspTypeImports, ResolvesAnUnqualifiedNamedImportAlias) {
+    spit(repo() / "src/actual.ts", "export interface Widget {}\n");
+    spit(repo() / "src/use.ts", "import { Widget as Alias } from './actual';\n"
+                                "function use(value: Alias) { return value; }\n");
+    start();
+    settle_index();
+
+    expect_target("src/actual.ts", "src/use.ts", 1, 37, "typescript");
+}
+
+TEST_F(LspTypeImports, ResolvesAnUnqualifiedDefaultImportAlias) {
+    spit(repo() / "src/actual.ts", "export default class Widget {}\n");
+    spit(repo() / "src/use.ts", "import Alias from './actual';\n"
+                                "function use(value: Alias) { return value; }\n");
+    start();
+    settle_index();
+
+    expect_target("src/actual.ts", "src/use.ts", 1, 37, "typescript");
+}
+
+TEST_F(LspTypeImports, ResolvesNestedJavaImportsByTheirDeclaredPackage) {
+    spit(repo() / "jvm/unrelated/Outer.java",
+         "package a; public class Outer { public static class Widget {} }\n");
+    spit(repo() / "jvm/a/Outer.java",
+         "package wrong; public class Outer { public static class Widget {} }\n");
+    spit(repo() / "jvm/Use.java", "import a.Outer.Widget;\n"
+                                  "class Use { void use(Widget value) { value.toString(); } }\n");
+    start();
+    settle_index();
+
+    expect_target("jvm/unrelated/Outer.java", "jvm/Use.java", 1, 38, "java");
+}
+
 TEST_F(LspTypeImports, UsesTheJavaImportFromTheUnsavedBuffer) {
     spit(repo() / "jvm/a/Widget.java", "package a; public class Widget {}\n");
     spit(repo() / "jvm/b/Widget.java", "package b; public class Widget {}\n");

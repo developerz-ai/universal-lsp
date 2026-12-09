@@ -78,7 +78,7 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         if (!text) {
             continue;
         }
-        const FileFacts& facts = snap.files()[file]->extracted->facts;
+        const FileFacts& facts = snap.files()[file]->extracted->facts();
         for (const auto& site : sites) {
             if (site.file != file) {
                 continue;

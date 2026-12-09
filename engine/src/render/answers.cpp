@@ -54,7 +54,7 @@ std::string edge_label(const indexer::QueryEdge& e) {
 std::optional<std::string> signature(const IndexSnapshot& snap, const std::filesystem::path& root,
                                      indexer::Row row) {
     const auto& record = *snap.files()[snap.row_file(row)];
-    const auto& facts = record.extracted->facts;
+    const auto& facts = record.extracted->facts();
     const auto span = facts.defs.signature[snap.row_def(row)];
     if (span.empty()) {
         return std::nullopt;

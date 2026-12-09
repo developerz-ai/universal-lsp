@@ -14,7 +14,7 @@ using analysis::resolve::kNoFile;
 
 std::shared_ptr<const analysis::extract::FileFacts> facts_of(const FileRecord& record) {
     // Aliasing: the resolver shares the record's facts, it never copies them.
-    return {record.extracted, &record.extracted->facts};
+    return {record.extracted, &record.extracted->facts()};
 }
 
 /// Rewrites every FileId of `r` through `map` (old id -> new id).
@@ -121,7 +121,7 @@ RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
     const auto file = file_of(record.path);
     const auto& materializer = code_graph_->materializer();
     out->file_node = materializer.node({file, kNone});
-    const auto defs = record.extracted->facts.defs.size();
+    const auto defs = record.extracted->summary().defs;
     out->def_nodes.reserve(defs);
     for (std::uint32_t d = 0; d < defs; ++d) {
         out->def_nodes.push_back(materializer.node({file, d}));

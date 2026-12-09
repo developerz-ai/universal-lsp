@@ -373,9 +373,9 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                 out.missing_facts.push_back(rec->path);
                 continue;
             }
-            if (!config && rec->def_nodes.size() != rec->extracted->facts.defs.size()) {
+            if (!config && rec->def_nodes.size() != rec->extracted->summary().defs) {
                 r.fail("record '" + rec->path + "' has " + std::to_string(rec->def_nodes.size()) +
-                       " nodes for " + std::to_string(rec->extracted->facts.defs.size()) +
+                       " nodes for " + std::to_string(rec->extracted->summary().defs) +
                        " definitions");
             }
             out.state.records.push_back(std::move(rec));

@@ -220,35 +220,50 @@ TEST(EngineFactsCodec, RoundTripsRealFacts) {
     const core::ArenaScope scope;
     auto facts = analysis::extract::extract_file_facts(
         *ts, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
-    indexer::Extracted ex;
-    ex.key = analysis::extract::facts_key(*ts, text);
-    ex.facts = std::move(facts).value();
-    for (std::size_t i = 0; i < ex.facts.defs.size(); ++i) {
-        ex.digests.push_back({"doc " + std::to_string(i), i, i * 2});
+    std::vector<indexer::DefDigest> digests;
+    for (std::size_t i = 0; i < facts.value().defs.size(); ++i) {
+        digests.push_back({"doc " + std::to_string(i), i, i * 2});
     }
+    const indexer::Extracted ex(analysis::extract::facts_key(*ts, text), std::move(facts).value(),
+                                std::move(digests));
     cache::ByteWriter w;
     cache::encode_extracted(w, ex);
-    const std::string bytes = w.take();
-    cache::ByteReader r(bytes, "EXTRACTED");
-    const auto back = cache::decode_extracted(r);
-    EXPECT_TRUE(r.done());
-    EXPECT_EQ(back->key, ex.key);
-    EXPECT_EQ(back->digests, ex.digests);
-    EXPECT_EQ(back->facts.strings, ex.facts.strings);
-    EXPECT_EQ(back->facts.defs.size(), ex.facts.defs.size());
-    EXPECT_EQ(back->facts.refs.size(), ex.facts.refs.size());
-    EXPECT_EQ(back->facts.imports.size(), ex.facts.imports.size());
-    // Every refs column the resolver indexes by ref id must come back whole.
-    EXPECT_EQ(back->facts.refs.enclosing, ex.facts.refs.enclosing);
-    EXPECT_EQ(back->facts.refs.receiver_is_path, ex.facts.refs.receiver_is_path);
-    for (std::size_t i = 0; i < ex.facts.defs.size(); ++i) {
-        EXPECT_EQ(back->facts.str(back->facts.defs.qualified_name[i]),
-                  ex.facts.str(ex.facts.defs.qualified_name[i]));
-        EXPECT_EQ(back->facts.defs.range[i].bytes, ex.facts.defs.range[i].bytes);
+    const auto bytes = std::make_shared<const std::string>(w.take());
+    // Eager (no owner for the bytes) and lazy (their owner kept alive) decode
+    // to the same facts.
+    for (const bool lazy : {false, true}) {
+        SCOPED_TRACE(lazy ? "lazy" : "eager");
+        cache::ByteReader r(*bytes, "EXTRACTED");
+        const auto back = cache::decode_extracted(r, lazy ? bytes : nullptr);
+        EXPECT_TRUE(r.done());
+        EXPECT_EQ(back->key, ex.key);
+        EXPECT_EQ(back->summary(), ex.summary());
+        EXPECT_EQ(back->decoded(), !lazy) << "the summary is read without decoding";
+        // Re-encoded, an entry is byte-identical; a lazy one copies its bytes
+        // and stays undecoded.
+        cache::ByteWriter again;
+        cache::encode_extracted(again, *back);
+        EXPECT_EQ(again.take(), *bytes);
+        EXPECT_EQ(back->decoded(), !lazy);
+        EXPECT_EQ(back->digests(), ex.digests());
+        EXPECT_TRUE(back->decoded());
+        const auto& f = back->facts();
+        const auto& want = ex.facts();
+        EXPECT_EQ(f.strings, want.strings);
+        EXPECT_EQ(f.defs.size(), want.defs.size());
+        EXPECT_EQ(f.refs.size(), want.refs.size());
+        EXPECT_EQ(f.imports.size(), want.imports.size());
+        // Every refs column the resolver indexes by ref id must come back whole.
+        EXPECT_EQ(f.refs.enclosing, want.refs.enclosing);
+        EXPECT_EQ(f.refs.receiver_is_path, want.refs.receiver_is_path);
+        for (std::size_t i = 0; i < want.defs.size(); ++i) {
+            EXPECT_EQ(f.str(f.defs.qualified_name[i]), want.str(want.defs.qualified_name[i]));
+            EXPECT_EQ(f.defs.range[i].bytes, want.defs.range[i].bytes);
+        }
     }
     // Every truncation is rejected, never a short read.
-    for (std::size_t cut = 0; cut < bytes.size(); cut += 7) {
-        cache::ByteReader t(std::string_view(bytes).substr(0, cut), "EXTRACTED");
+    for (std::size_t cut = 0; cut < bytes->size(); cut += 7) {
+        cache::ByteReader t(std::string_view(*bytes).substr(0, cut), "EXTRACTED");
         EXPECT_THROW(static_cast<void>(cache::decode_extracted(t)), cache::CacheRejected) << cut;
     }
 }
@@ -262,23 +277,22 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     const core::ArenaScope scope;
     auto facts = analysis::extract::extract_file_facts(
         *rust, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
-    indexer::Extracted ex;
-    ex.key = analysis::extract::facts_key(*rust, text);
-    ex.facts = std::move(facts).value();
-    const auto& refs = ex.facts.refs;
+    const auto defs = facts.value().defs.size();
+    const indexer::Extracted ex(analysis::extract::facts_key(*rust, text), std::move(facts).value(),
+                                std::vector<indexer::DefDigest>(defs));
+    const auto& refs = ex.facts().refs;
     ASSERT_EQ(refs.receiver_is_path.size(), refs.size());
     ASSERT_NE(std::count(refs.receiver_is_path.begin(), refs.receiver_is_path.end(), 1), 0);
-    ex.digests.resize(ex.facts.defs.size());
     cache::ByteWriter w;
     cache::encode_extracted(w, ex);
     const std::string bytes = w.take();
     cache::ByteReader r(bytes, "EXTRACTED");
     const auto back = cache::decode_extracted(r);
     EXPECT_TRUE(r.done());
-    EXPECT_EQ(back->facts.refs.context, refs.context);
-    EXPECT_EQ(back->facts.refs.enclosing, refs.enclosing);
-    EXPECT_EQ(back->facts.refs.receiver_is_path, refs.receiver_is_path);
-    EXPECT_EQ(back->facts.refs.receiver_via, refs.receiver_via);
+    EXPECT_EQ(back->facts().refs.context, refs.context);
+    EXPECT_EQ(back->facts().refs.enclosing, refs.enclosing);
+    EXPECT_EQ(back->facts().refs.receiver_is_path, refs.receiver_is_path);
+    EXPECT_EQ(back->facts().refs.receiver_via, refs.receiver_via);
 }
 
 core::Hash128 h(std::uint64_t v) {

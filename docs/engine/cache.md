@@ -96,8 +96,14 @@ No WAL: the source tree is the log.
    take one away), verify index.ulix's checksums, decode META, LANGS, FILES (ms).
 2. Reconcile: walk the disk against FILES' stat triples; only moved files are
    rehashed. A no-op `sync` stops here — it never decodes facts or resolutions.
-3. Answers (`load_answers`): verify the packs' chunks, decode facts and RECORDS, map
-   VIEW and SEARCH. Nothing is
+3. Answers (`load_answers`): verify the packs' chunks, decode RECORDS, map VIEW and
+   SEARCH, and read each facts entry's header only — key, `FactsSummary` (language,
+   definition count, unparsed / syntax-error flags) and failure. The facts themselves
+   stay encoded in the mapped segment until a consumer calls `Extracted::facts()`
+   (`ulix_format` 6; `engine_cache_test …AWarmSearchDecodesNoFileFacts…`): a warm
+   `ulsp search` on developerz.ai went from 0.54 s CPU / 600 MB to 0.20 s / 445 MB, and
+   a daemon's answers-only heap from 272 MB to 60 MB. A checkpoint copies an undecoded
+   entry's bytes as they are. Nothing is
    rebuilt and **no graph is built**: answers read the read model. A query verb
    starts this decode on the pool (`prefetch_answers`) while step 2 walks.
 4. Going live (the first integration, or `prepare_live()` in the background for a

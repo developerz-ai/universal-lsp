@@ -62,3 +62,14 @@ ulsp_add_test(engine_read_model_test
     SOURCES read_model_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_read_model_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# Incremental reparse of re-extracted files (single save -> settled).
+ulsp_add_test(engine_recent_trees_test
+    SOURCES recent_trees_test.cpp
+    LINK    ulsp::index)
+
+# Handle lookup by index, across versions of one lineage.
+ulsp_add_test(engine_handle_lookup_test
+    SOURCES handle_lookup_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_handle_lookup_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")

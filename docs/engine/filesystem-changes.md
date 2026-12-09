@@ -65,6 +65,17 @@ epoch log). `workspace::Workspace` wires them. Lost events (queue overflow,
 rescan and set `status.watch = degraded` — never silently. What is indexed is
 configured in [config.md](config.md).
 
+### A save with no edit signal still reparses incrementally
+
+An agent's write names no range, but the engine still has what it parsed last.
+`indexer::RecentTrees` (`engine/src/index/recent_trees.cpp`) keeps the tree and
+text of the last 8 files re-extracted (≤ 512 KiB each; a cold index keeps none)
+and recovers the edit as the old text's common prefix and suffix with the new
+bytes: one `TSInputEdit`, then an incremental reparse. The safety net is
+`InteractiveTree`'s — a full reparse every 50 edits, and in debug builds a fresh
+parse compared after every incremental one. On django's `query.py` (2.6k lines)
+this takes the parse out of a save: 100M → 6M instructions, the save 276M → 180M.
+
 ## The settle request
 
 The engine exposes an explicit **"wait for idle"** request — a custom LSP

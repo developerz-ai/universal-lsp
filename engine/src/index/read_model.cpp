@@ -184,18 +184,18 @@ void ReadModel::apply(const ReadModelChange& change) {
             continue;
         }
         const Extracted& ex = *now->extracted;
-        const auto defs = ex.facts.defs.size();
-        if (now->def_nodes.size() != defs || ex.digests.size() != defs || now->file_node == 0) {
+        const auto defs = ex.summary().defs;
+        if (now->def_nodes.size() != defs || ex.digests().size() != defs || now->file_node == 0) {
             throw disagree("'" + now->path + "' has " + std::to_string(defs) + " defs, " +
                            std::to_string(now->def_nodes.size()) + " nodes and " +
-                           std::to_string(ex.digests.size()) + " digests");
+                           std::to_string(ex.digests().size()) + " digests");
         }
         sources.insert(graph.place(now->file_node, {index, kNoIndex}));
         const auto first = static_cast<Row>(table.size());
-        table.add_file(now->path, ex.facts, {}, now->def_nodes);
+        table.add_file(now->path, ex.facts(), {}, now->def_nodes);
         for (std::uint32_t d = 0; d < defs; ++d) {
             const Row row = first + d;
-            const DefDigest& dg = ex.digests[d];
+            const DefDigest& dg = ex.digests()[d];
             table.set_text_digest(row, dg.doc_head, dg.body, dg.signature);
             table.pr_score.set(row, change.pagerank ? change.pagerank(now->def_nodes[d]) : 0.0F);
             const auto node = graph.place(now->def_nodes[d], {index, row});

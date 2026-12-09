@@ -157,7 +157,7 @@ std::vector<FederatedUse> uses_of(const indexer::IndexSnapshot& importer, std::s
         if (record->is_config()) {
             continue;
         }
-        const auto& facts = record->extracted->facts;
+        const auto& facts = record->extracted->facts();
         std::string spec;
         for (std::size_t i = 0; i < facts.imports.size(); ++i) {
             const std::string_view s = facts.str(facts.imports.spec[i]);

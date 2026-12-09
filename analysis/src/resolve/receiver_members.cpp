@@ -182,11 +182,15 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     const auto parents = o.bases.find(owner.def);
     for (const auto r : parents) {
         const auto base = there.proven_base(r);
-        if (!base || *base == owner) {
-            return std::nullopt;
-        }
-        auto inherited = find_member(*base, name, context, depth + 1, static_only);
+        auto inherited = base && *base != owner
+                             ? find_member(*base, name, context, depth + 1, static_only)
+                             : std::nullopt;
         if (!inherited) {
+            // An unavailable ancestor cannot erase the Java overloads we know.
+            // For ordered lookup, an unknown earlier base may shadow later ones.
+            if (java_overloads) {
+                continue;
+            }
             return std::nullopt;
         }
         if (inherited->empty()) {

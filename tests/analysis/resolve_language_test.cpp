@@ -241,6 +241,21 @@ TEST(Resolve, JavaStaticImportsHideOnlyMatchingInheritedSignatures) {
     }
 }
 
+TEST(Resolve, JavaStaticImportsKeepDirectMethodsWithExternalBases) {
+    for (const auto* imported : {"run", "*"}) {
+        SCOPED_TRACE(imported);
+        CodeGraph g;
+        test::load(g,
+                   {{"src/p/Child.java", "package p; public class Child extends ExternalBase { "
+                                         "public static void run() {} }"},
+                    {"src/app/Main.java", std::string("package app; import static p.Child.") +
+                                              imported + "; class Main { void go() { run(); } }"}});
+        EXPECT_TRUE(has_edge(g, "src/app/Main.java:Main.go -calls[resolved]-> "
+                                "src/p/Child.java:Child.run"))
+            << test::reference_edges(g);
+    }
+}
+
 TEST(Resolve, ChangingAJavaOwnersBaseRetargetsExistingStaticImports) {
     for (const auto* imported : {"run", "*"}) {
         SCOPED_TRACE(imported);

@@ -13,7 +13,7 @@
  * with the command to run, never deleted.
  */
 import { run } from './cmd.ts';
-import { type MergedPr, mergedPrOf } from './worktrees.ts';
+import { MAIN_REF, type MergedPr, mergedPrOf } from './worktrees.ts';
 
 export interface Branch {
   name: string;
@@ -58,7 +58,7 @@ export interface JudgedBranch {
 export async function inspectBranches(
   repoRoot: string,
   mergedPrs: MergedPr[] = [],
-): Promise<JudgedBranch[]> {
+): Promise<{ branches: JudgedBranch[]; problem: string | null }> {
   const git = (...args: string[]) => run(['git', ...args], repoRoot);
   const refs = await git(
     'for-each-ref',
@@ -66,18 +66,25 @@ export async function inspectBranches(
     '--format=%(refname:short)%00%(objectname)%00%(upstream:track)%00%(worktreepath)',
   );
   if (refs.code !== 0) throw new BranchError(`git for-each-ref failed: ${refs.stderr.trim()}`);
-  // One call for every branch, not a merge-base process per branch.
-  const merged = await git(
-    'for-each-ref',
-    '--merged',
-    'origin/main',
-    '--format=%(refname:short)',
-    'refs/heads',
-  );
-  if (merged.code !== 0)
-    throw new BranchError(`git for-each-ref --merged failed: ${merged.stderr.trim()}`);
-  const mergedNames = new Set(merged.stdout.split('\n').filter(Boolean));
-  const judged: JudgedBranch[] = [];
+  // No origin/main (a single-branch clone): no ancestry proof, not a failure.
+  let problem: string | null = null;
+  let mergedNames = new Set<string>();
+  if ((await git('rev-parse', '--verify', '--quiet', MAIN_REF)).code !== 0) {
+    problem = `${MAIN_REF} does not exist, so no branch is proven merged by ancestry — fix: git fetch origin main`;
+  } else {
+    // One call for every branch, not a merge-base process per branch.
+    const merged = await git(
+      'for-each-ref',
+      '--merged',
+      MAIN_REF,
+      '--format=%(refname:short)',
+      'refs/heads',
+    );
+    if (merged.code !== 0)
+      throw new BranchError(`git for-each-ref --merged failed: ${merged.stderr.trim()}`);
+    mergedNames = new Set(merged.stdout.split('\n').filter(Boolean));
+  }
+  const branches: JudgedBranch[] = [];
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
     const [name = '', head = '', track = '', worktree = ''] = line.split('\0');
     const branch = {
@@ -90,18 +97,49 @@ export async function inspectBranches(
       merged: mergedNames.has(name),
       mergedPr: mergedPrOf(name, head, mergedPrs),
     };
-    judged.push({ branch, verdict: judgeBranch(branch, facts) });
+    branches.push({ branch, verdict: judgeBranch(branch, facts) });
   }
-  return judged;
+  return { branches, problem };
 }
 
 export class BranchError extends Error {}
 
+/** Worktrees whose HEAD is `refs/heads/<name>`, from `git worktree list --porcelain`. */
+async function checkedOutIn(repoRoot: string, name: string): Promise<string[]> {
+  const list = await run(['git', 'worktree', 'list', '--porcelain'], repoRoot);
+  if (list.code !== 0) throw new BranchError(`git worktree list failed: ${list.stderr.trim()}`);
+  return list.stdout
+    .split('\n\n')
+    .filter((block) => block.split('\n').includes(`branch refs/heads/${name}`))
+    .map((block) => block.split('\n')[0]?.replace(/^worktree /, '') ?? '');
+}
+
+/**
+ * A branch deleted just as a worktree checked it out leaves that worktree on a
+ * missing ref. Its tip was `approved`, so recreating the ref there restores
+ * exactly what the worktree expects. True when it had to.
+ */
+export async function restoreIfCheckedOut(
+  repoRoot: string,
+  name: string,
+  approved: string,
+): Promise<boolean> {
+  if ((await checkedOutIn(repoRoot, name)).length === 0) return false;
+  // Create-only (old value all zeros): never overwrite a ref someone recreated.
+  const res = await run(
+    ['git', 'update-ref', `refs/heads/${name}`, approved, '0'.repeat(approved.length)],
+    repoRoot,
+  );
+  if (res.code !== 0) throw new BranchError(`restoring ${name}: ${res.stderr.trim()}`);
+  return true;
+}
+
 /**
  * Delete `name` only while its tip is still `approved` and no worktree has it
- * checked out. `git branch -D` takes neither condition: a commit another
- * worktree adds after doctor's judgment would go with it. `update-ref -d` with
- * the old value is atomic on the tip; the checkout check comes just before.
+ * checked out. `git branch -D` takes neither condition. `update-ref -d` with
+ * the old value is atomic on the tip; checkout cannot be locked against, so it
+ * is checked before and after, and a checkout that raced in gets the ref back
+ * at the same commit (`restoreIfCheckedOut`).
  */
 export async function deleteBranchAt(
   repoRoot: string,
@@ -109,17 +147,17 @@ export async function deleteBranchAt(
   approved: string,
 ): Promise<{ deleted: boolean; why: string }> {
   const ref = `refs/heads/${name}`;
-  const where = await run(['git', 'for-each-ref', '--format=%(worktreepath)', ref], repoRoot);
-  if (where.code !== 0) return { deleted: false, why: `git for-each-ref: ${where.stderr.trim()}` };
-  if (where.stdout.trim() !== '')
-    return { deleted: false, why: `checked out in ${where.stdout.trim()}` };
+  const before = await checkedOutIn(repoRoot, name);
+  if (before.length > 0) return { deleted: false, why: `checked out in ${before.join(', ')}` };
   const res = await run(['git', 'update-ref', '-d', ref, approved], repoRoot);
-  return res.code === 0
-    ? { deleted: true, why: '' }
-    : {
-        deleted: false,
-        why: `its tip is no longer ${approved.slice(0, 10)}: ${res.stderr.trim()}`,
-      };
+  if (res.code !== 0)
+    return {
+      deleted: false,
+      why: `its tip is no longer ${approved.slice(0, 10)}: ${res.stderr.trim()}`,
+    };
+  if (await restoreIfCheckedOut(repoRoot, name, approved))
+    return { deleted: false, why: 'a worktree checked it out while it was deleted; restored' };
+  return { deleted: true, why: '' };
 }
 
 export interface Pruned {
@@ -135,7 +173,9 @@ export async function pruneBranches(
   judged: JudgedBranch[],
   mergedPrs: MergedPr[] = [],
 ): Promise<Pruned[]> {
-  const now = new Map((await inspectBranches(repoRoot, mergedPrs)).map((j) => [j.branch.name, j]));
+  const now = new Map(
+    (await inspectBranches(repoRoot, mergedPrs)).branches.map((j) => [j.branch.name, j]),
+  );
   const out: Pruned[] = [];
   for (const { branch, verdict: reported } of judged) {
     if (!reported.stale) continue;

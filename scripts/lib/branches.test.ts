@@ -3,7 +3,13 @@ import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { deleteBranchAt, inspectBranches, judgeBranch, pruneBranches } from './branches.ts';
+import {
+  deleteBranchAt,
+  inspectBranches,
+  judgeBranch,
+  pruneBranches,
+  restoreIfCheckedOut,
+} from './branches.ts';
 import { run } from './cmd.ts';
 
 describe('deleteBranchAt', () => {
@@ -53,6 +59,22 @@ describe('deleteBranchAt', () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // The race doctor cannot lock out: a worktree checks the branch out right as
+  // the ref goes. The ref comes back at the same commit, so nothing is lost.
+  it('restores a branch a worktree checked out while it was being deleted', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('worktree', 'add', '--quiet', '-b', 'raced', `${root}/wt`);
+      const tip = await git('rev-parse', 'raced');
+      await git('update-ref', '-d', 'refs/heads/raced', tip);
+      expect(await restoreIfCheckedOut(root, 'raced', tip)).toBe(true);
+      expect(await git('rev-parse', 'raced')).toBe(tip);
+      expect(await restoreIfCheckedOut(root, 'nobody', tip)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('judgeBranch', () => {
@@ -89,6 +111,52 @@ describe('judgeBranch', () => {
   });
 });
 
+describe('merge proof comes from the remote-tracking ref only', () => {
+  async function repo() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branch-proof-')));
+    const git = async (...args: string[]) => {
+      const res = await run(
+        ['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args],
+        root,
+      );
+      if (res.code !== 0) throw new Error(`git ${args.join(' ')}: ${res.stderr}`);
+      return res.stdout.trim();
+    };
+    await git('init', '--quiet', '--initial-branch=main');
+    await git('commit', '--quiet', '--allow-empty', '-m', 'base');
+    return { root, git };
+  }
+
+  // A local tag named origin/main must not authorize deleting unmerged work.
+  it('ignores a local ref that shadows origin/main', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      await git('checkout', '--quiet', '-b', 'feat');
+      await git('commit', '--quiet', '--allow-empty', '-m', 'unpushed');
+      await git('update-ref', 'refs/tags/origin/main', 'feat');
+      await git('checkout', '--quiet', 'main');
+      const { branches } = await inspectBranches(root);
+      expect(branches.find((j) => j.branch.name === 'feat')?.verdict.stale).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // A single-branch clone has no origin/main: no proof, but the doctor goes on.
+  it('without origin/main reports the proof missing instead of failing', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('branch', 'feat');
+      const { branches, problem } = await inspectBranches(root);
+      expect(problem).toContain('refs/remotes/origin/main');
+      expect(branches.every((j) => !j.verdict.stale)).toBe(true);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('inspectBranches + pruneBranches, against a real repository', () => {
   it('deletes merged and PR-merged branches, keeps live, checked-out and moved-on ones', async () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'ulsp-branches-')));
@@ -117,7 +185,7 @@ describe('inspectBranches + pruneBranches, against a real repository', () => {
       await git('commit', '--quiet', '--allow-empty', '-m', 'after the merge');
       await git('checkout', '--quiet', 'live'); // checked out: never touched
 
-      const judged = await inspectBranches(root, prs);
+      const { branches: judged } = await inspectBranches(root, prs);
       expect(judged.map((j) => [j.branch.name, j.verdict.stale]).sort()).toEqual([
         ['live', false],
         ['main', false],

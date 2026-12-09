@@ -5,9 +5,10 @@ import { join } from 'node:path';
 
 import { run } from './cmd.ts';
 import {
+  githubRepoOf,
   inspectWorktrees,
   judge,
-  MERGED_PRS_ARGV,
+  mergedPrsArgv,
   parseWorktrees,
   QUARANTINE,
   removeStale,
@@ -139,10 +140,20 @@ describe('judge', () => {
     expect(judge(wt, { ...facts, current: true, merged: true })).toEqual({ stale: false });
   });
 
-  it('takes only PRs merged into main as proof (a PR merged elsewhere never reached it)', () => {
-    const at = MERGED_PRS_ARGV.indexOf('--base');
-    expect(at).toBeGreaterThan(-1);
-    expect(MERGED_PRS_ARGV[at + 1]).toBe('main');
+  it('takes only PRs merged into main, in the repo origin names, as proof', () => {
+    const argv = mergedPrsArgv('developerz-ai/universal-lsp');
+    expect(argv[argv.indexOf('--base') + 1]).toBe('main');
+    expect(argv[argv.indexOf('--repo') + 1]).toBe('developerz-ai/universal-lsp');
+  });
+
+  it('reads owner/name from an https or ssh GitHub remote, and nothing else', () => {
+    expect(githubRepoOf('https://github.com/developerz-ai/universal-lsp.git')).toBe(
+      'developerz-ai/universal-lsp',
+    );
+    expect(githubRepoOf('git@github.com:developerz-ai/universal-lsp.git')).toBe(
+      'developerz-ai/universal-lsp',
+    );
+    expect(githubRepoOf('https://gitlab.com/a/b.git')).toBeNull();
   });
 
   it('names a detached worktree by its commit', () => {

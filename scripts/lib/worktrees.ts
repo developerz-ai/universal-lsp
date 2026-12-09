@@ -24,6 +24,9 @@ import { dirname } from 'node:path';
 
 import { run } from './cmd.ts';
 
+/** The only ref merge proof may come from: a local branch or tag named `origin/main` is not it. */
+export const MAIN_REF = 'refs/remotes/origin/main';
+
 /** Where `--fix` moves a worktree, relative to the main checkout. Ignored by git. */
 export const QUARANTINE = '.claude/worktrees-quarantine';
 
@@ -121,23 +124,34 @@ export interface MergedPr {
 }
 
 /**
- * The merged PRs doctor takes as proof that work is on main: merged INTO main.
- * A PR squash-merged into another branch never reached main, so its head is no
- * proof the local branch or worktree can go.
+ * The merged PRs doctor takes as proof that work is on main: merged INTO main,
+ * in the repository `origin` points at. A PR squash-merged into another branch
+ * never reached main, and `gh` otherwise asks the repo GH_REPO or the current
+ * default names, which may be a fork.
  */
-export const MERGED_PRS_ARGV = [
-  'gh',
-  'pr',
-  'list',
-  '--state',
-  'merged',
-  '--base',
-  'main',
-  '--limit',
-  '500',
-  '--json',
-  'number,headRefName,headRefOid',
-];
+export function mergedPrsArgv(repo: string): string[] {
+  return [
+    'gh',
+    'pr',
+    'list',
+    '--repo',
+    repo,
+    '--state',
+    'merged',
+    '--base',
+    'main',
+    '--limit',
+    '500',
+    '--json',
+    'number,headRefName,headRefOid',
+  ];
+}
+
+/** `owner/name` of a GitHub remote URL (https or ssh); null for anything else. */
+export function githubRepoOf(url: string): string | null {
+  const m = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/.exec(url.trim());
+  return m ? `${m[1]}/${m[2]}` : null;
+}
 
 /** The merged PR whose head is exactly `head` on `branch`; `null` when none. */
 export function mergedPrOf(branch: string | null, head: string, prs: MergedPr[]): number | null {
@@ -164,7 +178,7 @@ export async function inspectWorktrees(
       : '';
     const facts: WorktreeFacts = {
       current: worktree.path === here,
-      merged: (await git('merge-base', '--is-ancestor', worktree.head, 'origin/main')).code === 0,
+      merged: (await git('merge-base', '--is-ancestor', worktree.head, MAIN_REF)).code === 0,
       upstreamGone: track.includes('gone'),
       mergedPr: mergedPrOf(worktree.branch, worktree.head, mergedPrs),
       unclean: null,

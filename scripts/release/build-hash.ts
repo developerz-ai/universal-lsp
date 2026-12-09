@@ -15,6 +15,7 @@
  *   bun run scripts/release/build-hash.ts docker/release.Dockerfile
  */
 import { createHash } from 'node:crypto';
+import { relative, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
@@ -81,7 +82,9 @@ async function blobIds(
 }
 
 /** 16 hex characters identifying the image's inputs. */
-export async function buildHash(dockerfilePath: string, root: string = REPO_ROOT): Promise<string> {
+export async function buildHash(given: string, root: string = REPO_ROOT): Promise<string> {
+  // Git lists repo-relative paths: `./docker/x` must compare as `docker/x`.
+  const dockerfilePath = relative(root, resolve(root, given));
   const file = Bun.file(`${root}/${dockerfilePath}`);
   if (!(await file.exists())) throw new Error(`build-hash: no ${dockerfilePath} under ${root}`);
   const sources = copySources(await file.text());

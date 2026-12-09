@@ -13,6 +13,8 @@ export const TRIAGE_DIR = 'tests/qa/differential';
 const VERDICTS = ['ours_wrong', 'theirs_wrong', 'both_acceptable'];
 const SIDES = ['ours-only', 'theirs-only'];
 const KINDS = ['callers', 'callees', 'impact', 'search'];
+/** A test file: under tests/ or a *.test.ts / *_test.cpp — what pins a fix. */
+const TEST_PATH = /^tests\/|\.test\.ts$|_test\.(?:cpp|c)$/;
 const ISSUE = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/issues\/\d+$/;
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
@@ -38,9 +40,9 @@ export function checkTriage(doc: unknown, exists: (repoPath: string) => boolean)
     if (!text(r.reason)) out.push(`${at}: "reason" is empty — say why, in one sentence`);
     if (r.verdict === 'ours_wrong') {
       const fix = r.fix;
-      if (!text(fix) || !(ISSUE.test(fix) || exists(fix)))
+      if (!text(fix) || !(ISSUE.test(fix) || (TEST_PATH.test(fix) && exists(fix))))
         out.push(
-          `${at}: "ours wrong" needs "fix": an existing test path or a GitHub issue URL ` +
+          `${at}: "ours wrong" needs "fix": an existing test (tests/**, *.test.ts, *_test.cpp) or a GitHub issue URL ` +
             `(got ${JSON.stringify(fix)})`,
         );
     }

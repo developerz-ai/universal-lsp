@@ -20,7 +20,13 @@ import { REPO_ROOT, trackedFiles } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
 import { PINNED_CLANG_TIDY, resolveClangFormat } from './lib/prereqs.ts';
 import { budgetFor, budgetsFromDoc, DEV_LOOP_DOC, judge, LOOPS } from './lib/timings.ts';
-import { inspectWorktrees, MERGED_PRS_ARGV, type MergedPr, removeStale } from './lib/worktrees.ts';
+import {
+  githubRepoOf,
+  inspectWorktrees,
+  type MergedPr,
+  mergedPrsArgv,
+  removeStale,
+} from './lib/worktrees.ts';
 
 interface Row {
   name: string;
@@ -33,17 +39,20 @@ const COMPILE_DB = 'build/dev/compile_commands.json';
 /** Merged PRs with their head commits; empty, with the reason, when gh cannot answer. */
 async function mergedPrs(): Promise<{ prs: MergedPr[]; problem: string | null }> {
   if (!(await has('gh'))) return { prs: [], problem: 'gh is not installed' };
-  const res = await run(MERGED_PRS_ARGV, REPO_ROOT);
+  const origin = await run(['git', 'remote', 'get-url', 'origin'], REPO_ROOT);
+  const repo = origin.code === 0 ? githubRepoOf(origin.stdout) : null;
+  if (!repo) return { prs: [], problem: 'origin is not a GitHub remote' };
+  const res = await run(mergedPrsArgv(repo), REPO_ROOT);
   if (res.code !== 0) return { prs: [], problem: `gh pr list failed: ${res.stderr.trim()}` };
   return { prs: JSON.parse(res.stdout) as MergedPr[], problem: null };
 }
 const merged = await mergedPrs();
 const worktrees = await inspectWorktrees(REPO_ROOT, merged.prs);
-const branches = await inspectBranches(REPO_ROOT, merged.prs);
+const { branches, problem: proofProblem } = await inspectBranches(REPO_ROOT, merged.prs);
 const staleBranches = branches.filter((b) => b.verdict.stale);
-const squashNote = merged.problem
-  ? ` (squash merges not detected: ${merged.problem} — fix: gh auth login)`
-  : '';
+const squashNote =
+  (merged.problem ? ` (squash merges not detected: ${merged.problem} — fix: gh auth login)` : '') +
+  (proofProblem ? ` (${proofProblem})` : '');
 const staleWorktrees = worktrees.filter((w) => w.verdict.stale);
 
 const ROWS: Row[] = [

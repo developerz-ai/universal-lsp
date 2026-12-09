@@ -64,6 +64,8 @@ describe('image build hash', () => {
       await git('add', '-A');
       await git('commit', '-qm', 'base');
       const base = await buildHash('Dockerfile', root);
+      // Spelled as a shell completes it: the same file, the same hash.
+      expect(await buildHash('./Dockerfile', root)).toBe(base);
 
       writeFileSync(join(root, 'src', 'a.c'), 'int b;\n');
       const edited = await buildHash('Dockerfile', root);

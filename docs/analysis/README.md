@@ -113,7 +113,10 @@ files and rewrites only their edges.
   that class's member, provenance `heuristic`; a qualified path (`Mod::f`,
   `M.add`) → the qualified-name table, looked up from each enclosing class or
   namespace outward as C++ does (`cache::f` inside `ulsp::cli` finds
-  `ulsp::cache::f`); a type name → static member. C++17 `namespace a::b {` is a
+  `ulsp::cache::f`; the whole path is the receiver, `a::b` in `a::b::f()` or
+  a field typed `a::b::T`, and never a same-named variable); a type name →
+  static member. A header's declaration and its source file's definition are
+  two entries, so a call naming them is a candidate pair. C++17 `namespace a::b {` is a
   scope per segment (`@name.path`). An untyped
   receiver gives candidate edges only, even for a unique name.
   Which spellings a language has (`->`, `Foo(...)` as a construction,

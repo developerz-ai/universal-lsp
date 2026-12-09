@@ -278,6 +278,30 @@ TEST_F(LspNavigation, LinksAndLenses) {
     EXPECT_EQ(titles[5], "1 reference");
 }
 
+// ADR 0010 (#152): `store.get(...)` in serve() is a guess; ulsp/impact
+// counts it and follows it only with allowHeuristic.
+TEST_F(LspNavigation, ImpactFollowsGuessesOnlyWithAllowHeuristic) {
+    const auto names = [](const Reply& r) {
+        std::set<std::string> out;
+        for (const auto& item : r.result().require("items").elements()) {
+            out.emplace(item.require("name").as_string());
+        }
+        return out;
+    };
+    const Reply certain = request("ulsp/impact", R"({"symbol":"Store.get"})");
+    ASSERT_EQ(certain.error(), 0) << certain.message();
+    EXPECT_FALSE(names(certain).contains("serve")) << dump(certain);
+    EXPECT_EQ(certain.result().require("uncertain").as_uint32(), 1U) << dump(certain);
+
+    const Reply wide = request("ulsp/impact", R"({"symbol":"Store.get","allowHeuristic":true})");
+    ASSERT_EQ(wide.error(), 0) << wide.message();
+    EXPECT_TRUE(names(wide).contains("serve")) << dump(wide);
+    EXPECT_EQ(wide.result().require("uncertain").as_uint32(), 0U);
+    for (const auto& item : wide.result().require("items").elements()) {
+        EXPECT_TRUE(item.require("heuristic").as_bool()) << dump(wide);
+    }
+}
+
 TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
     const Reply impact = request("ulsp/impact", at(main_, 4, 18));
     ASSERT_EQ(impact.error(), 0) << impact.message();

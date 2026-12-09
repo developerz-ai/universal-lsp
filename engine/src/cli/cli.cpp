@@ -23,6 +23,8 @@ const FlagSpec base_flag{"--base", true,
 const FlagSpec limit_flag{"--limit", true, "at most this many results"};
 const FlagSpec depth_flag{"--depth", true, "at most this many hops"};
 const FlagSpec diff_flag{"--diff", true, "a unified diff file (- for stdin) naming the change"};
+const FlagSpec heuristic_flag{"--allow-heuristic", false,
+                              "also follow heuristic/candidate edges (default: certain only)"};
 
 using Handler = Answer (*)(Session&);
 
@@ -93,26 +95,23 @@ const std::array<Verb, 16>& verbs() {
          std::nullopt},
         {{"relations",
           "<symbol>",
-          "incoming and outgoing edges of one symbol",
-          {json_flag, root_flag},
+          "incoming and outgoing edges of one symbol (certain; +K heuristic counted)",
+          {json_flag, root_flag, heuristic_flag},
           1,
           1},
          verb_relations,
          std::nullopt},
         {{"impact",
           "[symbol...] [--diff <file>]",
-          "what depends on this, transitively",
-          {json_flag, root_flag, diff_flag, depth_flag, limit_flag},
+          "what depends on this, transitively, over certain edges",
+          {json_flag, root_flag, diff_flag, depth_flag, limit_flag, heuristic_flag},
           0},
          verb_impact,
          std::nullopt},
         {{"path",
           "<from> <to>",
           "the shortest dependency path between two symbols, over certain edges",
-          {json_flag,
-           root_flag,
-           {"--allow-heuristic", false,
-            "may route through heuristic/candidate edges (fewest of them first)"}},
+          {json_flag, root_flag, heuristic_flag},
           2,
           2},
          verb_path,

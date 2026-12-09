@@ -64,9 +64,9 @@ SymbolSearch::SymbolSearch(const index::SymbolTable& table, std::string_view sav
     if (in.pod<std::uint64_t>() != table.size()) {
         in.fail("saved for a table of another size");
     }
-    trigrams_.load(in);
-    prefix_.load(in);
-    bm25_.load(in);
+    trigrams_.load(in, table.size());
+    prefix_.load(in, table.size());
+    bm25_.load(in, table.size());
     in.expect_done();
 }
 

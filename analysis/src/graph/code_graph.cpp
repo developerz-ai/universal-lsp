@@ -4,17 +4,17 @@
 
 namespace ulsp::analysis::graph {
 
-void CodeGraph::upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts) {
+void CodeGraph::upsert(std::string_view path, std::shared_ptr<const resolve::FactsSource> facts) {
     const auto id = resolver_.upsert(path, std::move(facts));
-    materializer_.sync_nodes(id, path, resolver_.facts(id));
+    materializer_.sync_nodes(id, path, resolver_.surface(id));
 }
 
 resolve::FileId CodeGraph::restore(std::string_view path,
-                                   std::shared_ptr<const extract::FileFacts> facts,
+                                   std::shared_ptr<const resolve::FactsSource> facts,
                                    resolve::FileResolution resolution, GraphId file_node,
                                    std::span<const GraphId> def_nodes) {
     const auto id = resolver_.restore(path, std::move(facts), std::move(resolution));
-    materializer_.restore_nodes(id, path, resolver_.facts(id), file_node, def_nodes);
+    materializer_.restore_nodes(id, path, resolver_.surface(id), file_node, def_nodes);
     return id;
 }
 
@@ -48,7 +48,7 @@ std::optional<GraphId> CodeGraph::node(std::string_view path,
     if (!id) {
         return std::nullopt;
     }
-    const auto& facts = resolver_.facts(*id);
+    const auto& facts = resolver_.surface(*id);
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (facts.str(facts.defs.qualified_name[d]) == qualified_name) {
             return materializer_.node({*id, d});
@@ -64,7 +64,7 @@ std::string CodeGraph::describe(GraphId node) const {
     }
     std::string out(resolver_.path(ref->file));
     if (ref->def != extract::kNone) {
-        const auto& facts = resolver_.facts(ref->file);
+        const auto& facts = resolver_.surface(ref->file);
         out += ':';
         out += facts.str(facts.defs.qualified_name[ref->def]);
     }
@@ -77,7 +77,7 @@ std::vector<std::string> CodeGraph::dump_edges() const {
         if (!resolver_.live(f)) {
             continue;
         }
-        const auto& facts = resolver_.facts(f);
+        const auto& facts = resolver_.surface(f);
         std::vector<GraphId> nodes{materializer_.node({f, extract::kNone})};
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
             nodes.push_back(materializer_.node({f, d}));

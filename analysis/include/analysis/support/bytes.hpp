@@ -13,7 +13,6 @@
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <vector>
 
 namespace ulsp::analysis {
 
@@ -28,15 +27,9 @@ public:
         out_.append(reinterpret_cast<const char*>(&v), sizeof(T));
     }
 
-    template <class T>
-        requires std::is_trivially_copyable_v<T>
-    void pods(const std::vector<T>& v) {
-        pod(static_cast<std::uint32_t>(v.size()));
-        out_.append(reinterpret_cast<const char*>(v.data()), v.size() * sizeof(T));
-    }
-
+    /// A varint length, then the bytes.
     void str(std::string_view s) {
-        pod(static_cast<std::uint32_t>(s.size()));
+        varint(s.size());
         out_.append(s);
     }
 
@@ -69,19 +62,6 @@ public:
         return v;
     }
 
-    template <class T>
-        requires std::is_trivially_copyable_v<T>
-    std::vector<T> pods() {
-        const auto n = pod<std::uint32_t>();
-        need(std::uint64_t{n} * sizeof(T));
-        std::vector<T> v(n);
-        if (n != 0) {
-            std::memcpy(v.data(), bytes_.data() + at_, n * sizeof(T));
-        }
-        at_ += n * sizeof(T);
-        return v;
-    }
-
     /// LEB128 (BytesOut::varint). Rejects an encoding over 64 bits.
     std::uint64_t varint() {
         std::uint64_t v = 0;
@@ -99,11 +79,19 @@ public:
     }
 
     std::string_view str() {
-        const auto n = pod<std::uint32_t>();
+        const auto n = varint();
         need(n);
         const auto s = bytes_.substr(at_, n);
         at_ += n;
         return s;
+    }
+
+    std::size_t count(std::size_t min_bytes) {
+        const auto n = varint();
+        if (n > (bytes_.size() - at_) / min_bytes) {
+            fail("count " + std::to_string(n) + " exceeds the remaining bytes");
+        }
+        return static_cast<std::size_t>(n);
     }
 
     void expect_done() const {

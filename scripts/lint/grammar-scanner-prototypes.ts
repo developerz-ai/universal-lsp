@@ -55,8 +55,14 @@ function stripHashComments(text: string): string {
 
 /** CMake bracket comments (`#[[ … ]]`, `#[=[ … ]=]`) blanked too, newlines kept. */
 function stripCMakeComments(text: string): string {
-  const blank = (comment: string) => comment.replace(/[^\n]/g, ' ');
-  return stripHashComments(text.replace(/#\[(=*)\[[\s\S]*?\]\1\]/g, blank));
+  // One left-to-right pass over CMake's tokens, so each `#` is read in its
+  // context: a bracket comment, a line comment, or text inside a quoted or
+  // bracket argument (kept).
+  const TOKEN =
+    /(#\[(=*)\[[\s\S]*?\]\2\])|(#[^\n]*)|"(?:[^"\\]|\\[\s\S])*"|\[(=*)\[[\s\S]*?\]\4\]/g;
+  return text.replace(TOKEN, (token, bracket?: string, _eq?: string, line?: string) =>
+    bracket || line ? token.replace(/[^\n]/g, ' ') : token,
+  );
 }
 
 const lineOf = (text: string, at: number) => text.slice(0, at).split('\n').length;

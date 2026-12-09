@@ -53,6 +53,20 @@ describe('grammar-scanner-prototypes', () => {
     expect(findings.map((f) => `${f.file}:${f.line}`)).toEqual(['toolchain.cmake:4']);
   });
 
+  it('reads comments as CMake does: no bracket inside a line comment, no # inside quotes', async () => {
+    const findings = await check({
+      ...healthy(),
+      'a.cmake': '# See #[[\nadd_compile_options(-fno-sanitize=undefined)\n# ]]\n',
+      'b.cmake': 'set(F "a#b -fno-sanitize=function")\n',
+      'c.cmake': 'set(F [[a#b]] -fno-sanitize=function)\n',
+    });
+    expect(findings.map((f) => `${f.file}:${f.line}`).sort()).toEqual([
+      'a.cmake:2',
+      'b.cmake:1',
+      'c.cmake:1',
+    ]);
+  });
+
   it('flags scanners without the forced prototype', async () => {
     const blockComment = HEADER.replace('void *', '/* void *').replace('(void);', '(void); */');
     const lineComment = HEADER.replace('void *', '// void *');

@@ -84,23 +84,31 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         return rows;
     }
     std::string_view written = spec; // the name part, as typed
-    std::string file;
+    std::string_view file;
     // `path:A.b`: the last lone `:` whose prefix is an indexed file, so the
-    // longest such path wins (`lib:x.cpp:A.b` over `lib`); a `::` is the
-    // C++/Rust qualifier, never the separator.
+    // longest such path wins (`lib:x.cpp:A.b` over `lib`). A `::` is a
+    // qualifier. In `file:::A::b`, the file separator precedes a global `::`.
     for (auto colon = spec.find(':'); colon != std::string_view::npos;
          colon = spec.find(':', colon + 1)) {
-        if (spec.substr(colon, 2) == "::") {
-            ++colon;
-        } else if (colon > 0 && snap.file_index(spec.substr(0, colon))) {
-            file = std::string(spec.substr(0, colon));
+        const auto prefix = spec.substr(0, colon);
+        if (colon > 0 && (spec.substr(colon, 2) != "::" || spec.substr(colon, 3) == ":::") &&
+            snap.file_index(prefix)) {
+            file = prefix;
             written = spec.substr(colon + 1);
+        } else if (spec.substr(colon, 2) == "::") {
+            ++colon;
         }
     }
-    const std::string qualified = dotted(written);
+    const bool globally_qualified = written.starts_with("::");
+    if (globally_qualified) {
+        written.remove_prefix(2);
+    }
+    std::string exact(written);
+    std::ranges::replace(exact, '#', '.'); // Ruby / Java docs: Class#method
+    const std::string qualified = dotted(exact);
     const std::string name = last_segment(qualified);
-    const bool is_qualified = qualified != name;
-    // Best first: the stored name exactly as written; then the other spelling
+    const bool is_qualified = globally_qualified || qualified != name;
+    // Best first: the exact name after spec normalization; then the other spelling
     // of the qualifier (`app.Store` for a stored `app::Store`); then, for a
     // bare name, a case-insensitive match.
     std::vector<Row> respelled;
@@ -110,7 +118,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
             continue;
         }
         if (is_qualified) {
-            if (t.qualified_name(r) == written) {
+            if (t.qualified_name(r) == exact) {
                 rows.push_back(r);
             } else if (dotted(t.qualified_name(r)) == qualified) {
                 respelled.push_back(r);

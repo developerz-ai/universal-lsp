@@ -22,16 +22,35 @@
  * tool has no parallel mode of its own, and run-clang-tidy only visits files
  * that are in the compile database — headers are not, and they are linted here.
  *
+ * A file whose every input is byte-identical to a clean run's is not linted
+ * again: its result is replayed from build/dev/tidy-cache
+ * (scripts/lib/tidy-cache.ts). CI restores that cache from the last push to
+ * main, so a pull request lints what it changed, not what it can reach.
+ *
  * Needs build/dev configured and its generated sources built; `bin/dev tidy`
  * does both first.
  */
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 
 import { run } from './lib/cmd.ts';
 import { changedFiles, REPO_ROOT, workingTreeFiles } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
+import { PINNED_CLANG_TIDY } from './lib/prereqs.ts';
+import {
+  cacheConfig,
+  compileDirectory,
+  compileFlags,
+  entriesInTree,
+  fileHasher,
+  INCLUDE_TRACE_ARGS,
+  splitIncludeTrace,
+  TIDY_CACHE_DIR,
+  TIDY_SHARD_EXPORT_DIR,
+  TidyCache,
+  treeLinks,
+} from './lib/tidy-cache.ts';
 import {
   lintSources,
   parseTidyArgs,
@@ -63,11 +82,24 @@ if (!plan && !existsSync(`${REPO_ROOT}/${database}`)) {
   );
   process.exit(1);
 }
+// Made before the run begins: creating it moves its parent's change time, and a
+// header under that parent would then never be cached.
+if (!plan && extra.length === 0) mkdirSync(`${REPO_ROOT}/${TIDY_CACHE_DIR}`, { recursive: true });
+// Before anything is read: an input changed after this is not cached (tidy-cache.ts).
+const began = Date.now();
 
 // Tracked AND untracked: a file an agent has just written is not in the index yet.
-const all = lintSources(
-  (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`)),
-);
+const tree = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
+const all = lintSources(tree);
+
+const planted = entriesInTree(tree);
+if (planted.length > 0) {
+  fail(
+    `${planted.join(', ')}: clang-tidy cache entries are in the tree, so a commit could ` +
+      `supply a clean verdict no clang-tidy run produced.\nFix: git rm --cached ${planted.join(' ')}`,
+  );
+  process.exit(1);
+}
 
 if (all.length === 0) {
   // Not a pass: every subsystem has sources, so zero means the listing is wrong.
@@ -108,23 +140,103 @@ if (files.length === 0) {
   process.exit(0);
 }
 
-const started = Date.now();
-const results = await runPool(files, jobs, async (file) => {
+// Clean results of files whose every input is unchanged (scripts/lib/tidy-cache.ts).
+// Extra arguments can name files the key cannot see (a --config-file, a plugin):
+// such a run neither reads nor writes the cache.
+let cache: TidyCache | undefined;
+let linksAtStart = '';
+if (extra.length === 0) {
+  const version = await run([PINNED_CLANG_TIDY, '--version']);
+  if (version.code !== 0) {
+    fail(`${PINNED_CLANG_TIDY} --version exited ${version.code}: ${version.stderr.trim()}`);
+    process.exit(1);
+  }
+  const configFiles: Record<string, string> = {};
+  for (const path of tree.filter((p) => /(?:^|\/)\.clang-(?:tidy|format)$/.test(p))) {
+    configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
+  }
+  linksAtStart = await treeLinks(REPO_ROOT, tree);
+  const commands = await Bun.file(`${REPO_ROOT}/${database}`).json();
+  cache = new TidyCache({
+    dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
+    root: REPO_ROOT,
+    config: cacheConfig(version.stdout, configFiles, linksAtStart),
+    flags: compileFlags(commands, database),
+    directory: compileDirectory(commands),
+    hash: fileHasher(),
+    tree,
+    since: began,
+    // Read once above, read again by every clang-tidy process: an edit to one
+    // mid-run would store a verdict under a key it was not produced with.
+    inputs: [database, ...Object.keys(configFiles)].map((path) => `${REPO_ROOT}/${path}`),
+  });
+} else {
+  step(`extra clang-tidy arguments: every file is linted, nothing is cached`);
+}
+
+interface Linted {
+  file: string;
+  code: number;
+  cached: boolean;
+  stored?: boolean;
+}
+
+/** One file: replayed when the cache may, else linted (and stored when clean). */
+async function lint(file: string, useCache: boolean): Promise<Linted> {
+  const cached = useCache ? await cache?.lookup(file) : undefined;
+  if (cached !== undefined) {
+    // No seconds on this line: scripts/tidy-costs.ts reads costs from those.
+    ok(`${file} ${dim('(cached)')}`);
+    if (cached.stdout.trim()) console.log(cached.stdout.trimEnd());
+    return { file, code: 0, cached: true };
+  }
   const at = Date.now();
-  const result = await run(tidyArgv(file, extra), REPO_ROOT);
+  // The include trace goes before `extra`: after a `--` there, it would be a compiler flag.
+  const result = await run(tidyArgv(file, [...INCLUDE_TRACE_ARGS, ...extra]), REPO_ROOT);
+  const { headers, rest: stderr } = splitIncludeTrace(result.stderr);
   const secs = dim(`${((Date.now() - at) / 1000).toFixed(1)}s`);
   // Printed whole, as each file finishes: interleaved output from N processes
   // cannot be read, and a warning on a passing file is still worth seeing.
   if (result.code === 0) {
     ok(`${file} ${secs}`);
     if (result.stdout.trim()) console.log(result.stdout.trimEnd());
-  } else {
-    fail(`${file} ${secs}`);
-    console.error(result.stdout.trimEnd());
-    console.error(result.stderr.trimEnd());
+    const stored = useCache
+      ? ((await cache?.store(file, headers, { stdout: result.stdout, stderr })) ?? false)
+      : false;
+    return { file, code: result.code, cached: false, stored };
   }
-  return { file, code: result.code };
-});
+  fail(`${file} ${secs}`);
+  console.error(result.stdout.trimEnd());
+  console.error(stderr.trimEnd());
+  return { file, code: result.code, cached: false };
+}
+
+const started = Date.now();
+const results = await runPool(files, jobs, (file) => lint(file, true));
+// A replayed verdict whose inputs moved during the run (an edit after their
+// digests were memoised) describes bytes no longer on disk: lint those again,
+// uncached, and let that verdict stand.
+// Did the tree's file list or links move during the run? An include search may
+// then find another header than any recorded digest describes.
+let treeMoved = false;
+if (cache !== undefined) {
+  const treeNow = (await workingTreeFiles()).filter((path) => existsSync(`${REPO_ROOT}/${path}`));
+  treeMoved =
+    treeNow.join('\n') !== tree.join('\n') ||
+    (await treeLinks(REPO_ROOT, treeNow)) !== linksAtStart;
+}
+const stale = new Set((await cache?.staleHits(treeMoved)) ?? []);
+if (stale.size > 0) {
+  step(`${stale.size} replayed file(s) changed during the run: linting them again`);
+  const again = await runPool([...stale], jobs, (file) => lint(file, false));
+  for (const redo of again) results[results.findIndex((r) => r.file === redo.file)] = redo;
+}
+// A shard hands on only its own entries, in their own directory: CI merges
+// every shard's into one cache. The cache itself stays whole.
+if (shard !== undefined && cache !== undefined) {
+  const out = `${REPO_ROOT}/${TIDY_SHARD_EXPORT_DIR}`;
+  step(`${await cache.exportTo(files, out)} cache entries exported to ${TIDY_SHARD_EXPORT_DIR}`);
+}
 
 const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
@@ -133,4 +245,10 @@ if (failed.length > 0) {
   console.error(failed.map((f) => `  ${tidyArgv(f, extra).join(' ')}`).join('\n'));
   process.exit(1);
 }
-ok(`clang-tidy clean: ${files.length} file(s) ${total}`);
+const hits = results.filter((r) => r.cached).length;
+// A clean miss that was not stored had an input change during the run.
+const stored = results.filter((r) => 'stored' in r && r.stored).length;
+ok(
+  `clang-tidy clean: ${files.length} file(s), ${hits} unchanged since a clean run, ` +
+    `${stored} newly cached ${total}`,
+);

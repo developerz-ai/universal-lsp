@@ -1,5 +1,6 @@
 #include "paths.hpp"
 
+#include <algorithm>
 #include <vector>
 
 namespace ulsp::analysis::resolve::paths {
@@ -66,8 +67,12 @@ std::optional<std::string> join(std::string_view dir, std::string_view rel) {
 
 bool c_header(std::string_view path) noexcept {
     const auto ext = extension(path);
+    // Match the language registry's case-insensitive extension dispatch.
+    const auto same_letter = [](char actual, char lower) {
+        return actual == lower || (actual >= 'A' && actual <= 'Z' && actual - 'A' + 'a' == lower);
+    };
     for (const std::string_view h : {".h", ".hh", ".hpp", ".hxx", ".h++", ".inl", ".ipp", ".tpp"}) {
-        if (ext == h) {
+        if (std::ranges::equal(ext, h, same_letter)) {
             return true;
         }
     }

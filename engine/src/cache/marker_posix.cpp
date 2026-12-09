@@ -12,7 +12,6 @@
 #include <linux/fs.h>
 #include <linux/limits.h>
 #include <linux/magic.h>
-#include <sys/file.h>
 #include <sys/statfs.h>
 #include <sys/syscall.h>
 #include <sys/xattr.h>
@@ -158,7 +157,6 @@ core::UniqueFd pin_private_staging(int directory, const std::string& folder, con
         marker_io_error("marker staging requires an owner-only directory at", path,
                         std::make_error_code(std::errc::permission_denied));
     }
-    // Keep setgid so a child prepared here inherits the checkout group.
     if ((info.st_mode & 0777) != 0700 &&
         chmod_directory(scratch.get(), (info.st_mode & S_ISGID) | S_IRWXU) != 0) {
         fail("cannot make private marker staging directory searchable", path);
@@ -183,6 +181,10 @@ public:
         for (unsigned attempt = 0; attempt < 64; ++attempt) {
             name = ".ulsp-prepare." + marker_temp_name(path, {});
             if (::mkdirat(parent_, name.c_str(), mode) == 0) {
+                return;
+            }
+            if (errno == EACCES || errno == EPERM || errno == EROFS) {
+                name.clear();
                 return;
             }
             if (errno != EEXIST) {
@@ -212,6 +214,9 @@ core::UniqueFd publish_marker_directory(int checkout, int staging, const struct 
                                         const fs::path& root, const MarkerHooks& hooks) {
     const auto path = root / ".ulsp";
     PreparedDirectory prepared(staging, path, 0777);
+    if (prepared.name.empty()) {
+        return {};
+    }
     core::UniqueFd directory(::openat(staging, prepared.name.c_str(), search_flags));
     if (!directory.valid()) {
         fail("cannot open prepared marker directory for", path);
@@ -235,41 +240,35 @@ core::UniqueFd publish_marker_directory(int checkout, int staging, const struct 
         prepared.name.clear();
         return directory;
     }
+    if (errno == EXDEV) {
+        return {}; // Same st_dev can still cross a mount boundary.
+    }
     if (errno != EEXIST) {
         fail("cannot publish marker directory", path);
     }
-    // Concurrent first publishers may prepare independently. Use the winner
-    // without changing its permissions.
-    return core::UniqueFd(::openat(checkout, ".ulsp", search_flags));
+    directory = core::UniqueFd(::openat(checkout, ".ulsp", search_flags));
+    if (!directory.valid()) {
+        fail("cannot open existing marker directory", path);
+    }
+    return directory;
 }
 
 void copy_checkout_policy(int checkout, int staging, const struct stat& root_info,
                           const fs::path& path) {
     const auto info = directory_info(staging, path);
-    if (info.st_dev != root_info.st_dev) {
-        marker_io_error("marker preparation requires the checkout filesystem at", path,
-                        std::make_error_code(std::errc::cross_device_link));
-    }
     const auto source = descriptor_path(checkout);
     const auto group_mode = root_info.st_mode & S_ISGID;
     if (group_mode != 0 && info.st_gid != root_info.st_gid &&
         ::fchown(staging, static_cast<uid_t>(-1), root_info.st_gid) != 0) {
         fail("cannot inherit the marker checkout group in", path);
     }
-    if ((info.st_mode & S_ISGID) != group_mode ||
-        (group_mode != 0 && info.st_gid != root_info.st_gid)) {
-        if (::fchmod(staging, S_IRWXU | group_mode) != 0) {
-            fail("cannot inherit the marker checkout directory mode in", path);
-        }
-    }
-    if ((directory_info(staging, path).st_mode & S_ISGID) != group_mode) {
-        marker_io_error("cannot retain the marker checkout setgid mode in", path,
-                        std::make_error_code(std::errc::permission_denied));
+    if (((info.st_mode & S_ISGID) != group_mode ||
+         (group_mode != 0 && info.st_gid != root_info.st_gid)) &&
+        ::fchmod(staging, S_IRWXU | group_mode) != 0) {
+        fail("cannot inherit the marker checkout directory mode in", path);
     }
 
-    // The retained directory may precede changes to the checkout's default
-    // ACL. Copy that policy, leaving the preparation directory's access ACL
-    // owner-only. Linux exposes this policy through a native POSIX ACL xattr.
+    // Copy the checkout default ACL without widening staging access.
     constexpr const char* default_acl = "system.posix_acl_default";
     std::array<char, XATTR_SIZE_MAX> bytes{};
     const auto size = ::getxattr(source.c_str(), default_acl, bytes.data(), bytes.size());
@@ -289,29 +288,45 @@ void copy_checkout_policy(int checkout, int staging, const struct stat& root_inf
 
 core::UniqueFd prepare_marker_directory(int checkout, const fs::path& root,
                                         const MarkerHooks& hooks) {
-    // Create inside the checkout so the kernel inherits its default ACL and
-    // setgid group through the private staging directory.
     const auto checkout_info = directory_info(checkout, root);
-    if (protects_staging_names(checkout, checkout_info)) {
-        const PreparedDirectory temporary(checkout, root, 0700);
-        const auto staging = pin_private_staging(checkout, temporary.name, root / temporary.name);
-        return publish_marker_directory(checkout, staging.get(), checkout_info, root, hooks);
-    }
-
-    const std::string folder = ".ulsp-prepare." + std::to_string(::geteuid());
-    const auto path = root / folder;
-    const auto staging = open_private_staging(checkout, folder, path);
-    const core::UniqueFd lock(::openat(staging.get(), ".", O_RDONLY | dir_flags));
-    if (!lock.valid()) {
-        fail("cannot open marker preparation directory for locking", path);
-    }
-    while (::flock(lock.get(), LOCK_EX) != 0) {
-        if (errno != EINTR) {
-            fail("cannot lock marker preparation directory", path);
+    const auto try_prepare = [&](int parent, const fs::path& path) -> core::UniqueFd {
+        if (parent < 0) {
+            return {};
         }
+        const auto info = directory_info(parent, path);
+        if (info.st_dev != checkout_info.st_dev || !protects_staging_names(parent, info)) {
+            return {};
+        }
+        const PreparedDirectory temporary(parent, path, 0700);
+        if (temporary.name.empty()) {
+            return {};
+        }
+        const auto stage_path = path / temporary.name;
+        const auto staging = pin_private_staging(parent, temporary.name, stage_path);
+        if (parent != checkout) {
+            const core::UniqueFd writable(::openat(staging.get(), ".", O_RDONLY | dir_flags));
+            if (!writable.valid()) {
+                fail("cannot open prepared marker parent", stage_path);
+            }
+            copy_checkout_policy(checkout, writable.get(), checkout_info, stage_path);
+        }
+        return publish_marker_directory(checkout, staging.get(), checkout_info, root, hooks);
+    };
+    if (auto directory = try_prepare(checkout, root); directory.valid()) {
+        return directory;
     }
-    copy_checkout_policy(checkout, lock.get(), checkout_info, path);
-    return publish_marker_directory(checkout, staging.get(), checkout_info, root, hooks);
+    const core::UniqueFd parent(::openat(checkout, "..", search_flags));
+    if (auto directory = try_prepare(parent.get(), root.parent_path()); directory.valid()) {
+        return directory;
+    }
+    std::error_code error;
+    const auto temp = fs::temp_directory_path(error);
+    const core::UniqueFd scratch(error ? -1 : ::open(temp.c_str(), search_flags));
+    if (auto directory = try_prepare(scratch.get(), temp); directory.valid()) {
+        return directory;
+    }
+    marker_io_error("cannot safely prepare a marker directory on the checkout filesystem at", root,
+                    std::make_error_code(std::errc::permission_denied));
 }
 #endif
 

@@ -29,9 +29,9 @@
   `.marker-staging.<uid>` directory. ULSP uses it for same-filesystem staging
   when the marker directory, workspace root and system temp directory cannot
   safely hold the temporary file. Each write removes its own temporary files.
-  Linux prepares the directory's permissions before its first publication.
-  A shared checkout whose entries cannot safely be removed by name retains an
-  empty, owner-only `.ulsp-prepare.<uid>` directory at its root for this step.
+  Linux prepares the directory's permissions in an owner-only directory before
+  publishing it. First publication requires a protected staging location on
+  the same mount as the checkout.
   Marker staging requires a local filesystem where ULSP can verify the entry
   permissions. Use `--no-marker` when the filesystem cannot provide that guarantee.
 - Editor and daemon sessions never create `.ulsp/`; only explicit CLI verbs do.

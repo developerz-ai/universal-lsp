@@ -110,29 +110,47 @@ TEST(EngineMarker, FirstPublicationPreservesAConcurrentlyCreatedDirectory) {
 }
 
 TEST(EngineMarker, FirstPublicationInheritsSharedCheckoutModeAndGroup) {
-    const TempDir checkout;
-    fs::permissions(checkout.path(), fs::perms::all | fs::perms::set_gid);
-    const auto directory = checkout.path() / ".ulsp";
-    const auto preparation = checkout.path() / (".ulsp-prepare." + std::to_string(::geteuid()));
+    const TempDir parent;
+    fs::permissions(parent.path(), fs::perms::owner_all);
+    const auto checkout = parent.path() / "shared";
+    fs::create_directory(checkout);
+    fs::permissions(checkout, fs::perms::all | fs::perms::set_gid);
+    const auto directory = checkout / ".ulsp";
 
+    bool saw_private_stage = false;
+    const cache::detail::MarkerHooks hooks{
+        .next_temp_name = {},
+        .staged = {},
+        .preparing_directory =
+            [&] {
+                for (const auto& entry : fs::directory_iterator(parent.path())) {
+                    if (entry.path() != checkout) {
+                        EXPECT_EQ(entry.status().permissions() & fs::perms::all,
+                                  fs::perms::owner_all);
+                        saw_private_stage = true;
+                    }
+                }
+            },
+    };
     const auto previous = ::umask(0102);
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
+    EXPECT_NO_THROW(cache::detail::write_marker_files(checkout, "{}\n", hooks));
     ::umask(previous);
+    EXPECT_TRUE(saw_private_stage);
 
     struct stat root_info {};
 
     struct stat marker_info {};
 
-    ASSERT_EQ(::stat(checkout.path().c_str(), &root_info), 0);
+    ASSERT_EQ(::stat(checkout.c_str(), &root_info), 0);
     ASSERT_EQ(::stat(directory.c_str(), &marker_info), 0);
     EXPECT_EQ(marker_info.st_gid, root_info.st_gid);
     EXPECT_EQ(marker_info.st_mode & 07777, 02775U);
-    EXPECT_EQ(fs::status(preparation).permissions() & fs::perms::all, fs::perms::owner_all);
-    EXPECT_TRUE(fs::is_empty(preparation));
+    EXPECT_EQ(std::distance(fs::directory_iterator(parent.path()), fs::directory_iterator{}), 1);
+    EXPECT_EQ(std::distance(fs::directory_iterator(checkout), fs::directory_iterator{}), 1);
 
-    EXPECT_NO_THROW(cache::write_marker(checkout.path(), {}));
-    EXPECT_TRUE(fs::is_empty(preparation));
-    EXPECT_TRUE(cache::read_marker(checkout.path()).marker.has_value());
+    EXPECT_NO_THROW(cache::write_marker(checkout, {}));
+    EXPECT_EQ(std::distance(fs::directory_iterator(checkout), fs::directory_iterator{}), 1);
+    EXPECT_TRUE(cache::read_marker(checkout).marker.has_value());
 }
 
 TEST(EngineMarker, RecreatedMarkerInheritsTheCurrentSharedCheckoutPolicy) {

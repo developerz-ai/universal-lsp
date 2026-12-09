@@ -8,44 +8,90 @@
 #include <algorithm>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace ulsp::analysis::resolve::detail {
 
 namespace {
 
-// `<p>/src/<set>/<kotlin|java>` when `importer` sits in a Gradle/Maven source
-// set, else nothing.
-std::optional<std::string_view> source_set_root(std::string_view importer) {
-    const auto src = importer.starts_with("src/") ? 0 : importer.rfind("/src/");
-    if (src == std::string_view::npos) {
-        return std::nullopt;
+// The JVM source roots `importer` sees. In a Gradle/Maven source set
+// (`<p>/src/<set>/<kotlin|java>/...`, the leftmost such run of segments): both
+// language roots of its set and of `main`, since a package spans main and test
+// and Kotlin and Java; nothing above `<p>`, which is another tree
+// (`all` = true: every root counts). Elsewhere: the importer's ancestors,
+// nearest first (`all` = false: the nearest root holding the name wins).
+struct Roots {
+    std::vector<std::string> dirs;
+    bool all = false;
+};
+
+Roots visible_roots(std::string_view importer) {
+    for (auto at = importer.find("src/"); at != std::string_view::npos;
+         at = importer.find("src/", at + 1)) {
+        if (at != 0 && importer[at - 1] != '/') {
+            continue;
+        }
+        const auto set_end = importer.find('/', at + 4);
+        const auto lang_end =
+            set_end == std::string_view::npos ? set_end : importer.find('/', set_end + 1);
+        if (lang_end == std::string_view::npos) {
+            break;
+        }
+        const auto lang = importer.substr(set_end + 1, lang_end - set_end - 1);
+        if (lang != "kotlin" && lang != "java") {
+            continue;
+        }
+        const std::string project(importer.substr(0, at));
+        const auto set = importer.substr(at + 4, set_end - at - 4);
+        Roots out{.dirs = {}, .all = true};
+        for (const std::string_view s : {set, std::string_view{"main"}}) {
+            for (const std::string_view l : {"kotlin", "java"}) {
+                auto dir = project + "src/" + std::string(s) + "/" + std::string(l);
+                if (std::ranges::find(out.dirs, dir) == out.dirs.end()) {
+                    out.dirs.push_back(std::move(dir));
+                }
+            }
+        }
+        return out;
     }
-    const auto set_at = src == 0 ? 4 : src + 5;
-    const auto lang_at = importer.find('/', set_at);
-    if (lang_at == std::string_view::npos) {
-        return std::nullopt;
+    Roots out;
+    for (std::string_view dir = paths::dirname(importer);; dir = paths::dirname(dir)) {
+        out.dirs.emplace_back(dir);
+        if (dir.empty()) {
+            return out;
+        }
     }
-    const auto end = importer.find('/', lang_at + 1);
-    if (end == std::string_view::npos) {
-        return std::nullopt;
-    }
-    const auto lang = importer.substr(lang_at + 1, end - lang_at - 1);
-    if (lang != "kotlin" && lang != "java") {
-        return std::nullopt;
-    }
-    return importer.substr(0, end);
 }
 
-// The JVM class files of package directory `package` (`com/acme`), under the
-// source roots the importer sees. From a Gradle/Maven source set
-// (`<p>/src/<set>/<kotlin|java>/...`): that root and the project's main roots
-// (`<p>/src/main/kotlin`, `<p>/src/main/java`), since a package spans main and
-// test; nothing above them, which is another tree. Elsewhere: the nearest
-// ancestor directory holding the package. One directory probe per root, never
-// a workspace scan; a package under an unrelated project stays unresolved.
-void package_files(const ImportRequest& r, const FileSet& files, std::string_view package,
+// Runs `probe(root)` over the visible roots; it appends to `found`.
+template <class Probe>
+void over_roots(const Roots& roots, const std::vector<FileId>& found, Probe probe) {
+    for (const auto& dir : roots.dirs) {
+        probe(dir);
+        if (!roots.all && !found.empty()) {
+            return;
+        }
+    }
+}
+
+// The class file `rel` (`com/acme/Circle`, no extension) in a visible root.
+void class_files(const Roots& roots, const FileSet& files, std::string_view rel,
+                 std::vector<FileId>& out) {
+    over_roots(roots, out, [&](std::string_view root) {
+        for (const std::string_view ext : {".java", ".kt"}) {
+            if (const auto p = paths::join(root, std::string(rel) + std::string(ext))) {
+                add_if(files, *p, out);
+            }
+        }
+    });
+}
+
+// Every class file of package directory `package` (`com/acme`) in a visible
+// root; `kotlin_only` for a Kotlin top-level declaration.
+void package_files(const Roots& roots, const FileSet& files, std::string_view package,
                    bool kotlin_only, std::vector<FileId>& out) {
-    const auto probe = [&](std::string_view root) {
+    over_roots(roots, out, [&](std::string_view root) {
         if (const auto dir = paths::join(root, package)) {
             for (const auto id : files.in_dir(*dir)) {
                 const auto ext = paths::extension(files.path(id));
@@ -54,25 +100,23 @@ void package_files(const ImportRequest& r, const FileSet& files, std::string_vie
                 }
             }
         }
-    };
-    if (const auto root = source_set_root(r.importer)) {
-        probe(*root);
-        const auto project = root->substr(0, root->rfind("src/"));
-        for (const std::string_view main : {"src/main/kotlin", "src/main/java"}) {
-            probe(std::string(project) + std::string(main));
-        }
-        return;
+    });
+}
+
+// `a/b/C` → {`a/b`, `C`}; a name without a package → {"", name}.
+std::pair<std::string, std::string> split_last(const std::string& path) {
+    const auto slash = path.rfind('/');
+    if (slash == std::string::npos) {
+        return {"", path};
     }
-    for (std::string_view root = paths::dirname(r.importer);; root = paths::dirname(root)) {
-        probe(root);
-        if (!out.empty() || root.empty()) {
-            return;
-        }
-    }
+    return {path.substr(0, slash), path.substr(slash + 1)};
 }
 
 } // namespace
 
+// Only the source roots the importer sees (visible_roots), one probe per
+// root and form, never a workspace-wide basename match: a same-named class
+// of a sibling project is not this import.
 ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
     ImportResolution out;
     std::string_view spec = r.spec;
@@ -85,40 +129,26 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
     }
     std::string path(spec);
     std::ranges::replace(path, '.', '/');
-    // `a.b.C` is a class file; `a.b.C.member` (static import) is one up.
-    for (int attempt = 0; attempt < 2 && out.targets.empty(); ++attempt) {
-        for (const std::string_view ext : {".java", ".kt"}) {
-            const auto rel = path + std::string(ext);
-            for (const auto id : files.by_basename(paths::basename(rel))) {
-                const auto p = files.path(id);
-                if (p == rel || p.ends_with("/" + rel)) {
-                    out.targets.push_back(id);
-                }
-            }
-        }
-        if (out.targets.empty() && out.wildcard) {
-            // `a.b.*`: every class file of package directory a/b.
-            package_files(r, files, path, false, out.targets);
-            break;
-        }
+    const auto roots = visible_roots(r.importer);
+    if (out.wildcard) {
+        // `a.b.*`: the package a/b; else `a.b.C.*`, the members of class C.
+        package_files(roots, files, path, false, out.targets);
         if (out.targets.empty()) {
-            const auto dot = path.rfind('/');
-            if (dot == std::string::npos) {
-                break;
-            }
-            out.original = path.substr(dot + 1);
-            path.resize(dot);
+            class_files(roots, files, path, out.targets);
         }
-    }
-    if (out.targets.empty() && !out.wildcard && r.importer.ends_with(".kt")) {
-        // `import com.acme.assist`: a Kotlin top-level declaration lives in
-        // any file of its package directory, not in one named after it.
-        std::string package(r.spec);
-        if (const auto dot = package.rfind('.'); dot != std::string::npos) {
-            out.original = package.substr(dot + 1);
-            package.resize(dot);
-            std::ranges::replace(package, '.', '/');
-            package_files(r, files, package, true, out.targets);
+    } else {
+        // `a.b.C`: class C; else `a.b.C.m` (a static or nested member): C.
+        class_files(roots, files, path, out.targets);
+        const auto [owner, member] = split_last(path);
+        if (out.targets.empty() && !owner.empty()) {
+            class_files(roots, files, owner, out.targets);
+            out.original = member;
+        }
+        if (out.targets.empty() && !owner.empty() && r.importer.ends_with(".kt")) {
+            // `import com.acme.assist`: a Kotlin top-level declaration lives in
+            // any file of its package directory, not in one named after it.
+            package_files(roots, files, owner, true, out.targets);
+            out.original = member;
         }
     }
     out.external = out.targets.empty();

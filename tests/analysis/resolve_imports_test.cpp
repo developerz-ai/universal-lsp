@@ -183,17 +183,57 @@ TEST(Resolve, KotlinTestSourcesSeeMainSources) {
 // A package only main declares: the test source set imports it from main,
 // never from another tree's copy above the project.
 TEST(Resolve, KotlinTestSourcesNeverReachAboveTheProject) {
+    // The second importer's package itself has a `src` segment: the source set
+    // is the leftmost `src/<set>/<kotlin|java>`, not the last `src`.
+    for (const std::string importer :
+         {"lib/src/test/kotlin/app/AppTest.kt", "lib/src/test/kotlin/com/src/app/AppTest.kt"}) {
+        CodeGraph g;
+        test::load(g, {{"lib/src/main/kotlin/com/acme/shapes/Circle.kt",
+                        "package com.acme.shapes\n\nclass Circle\n"},
+                       {"com/acme/shapes/Foreign.kt", "package com.acme.shapes\n\nclass Foreign\n"},
+                       {importer, "package app\n\nimport com.acme.shapes.*\n"}});
+        EXPECT_TRUE(has_edge(g, importer + " -imports[resolved]-> "
+                                           "lib/src/main/kotlin/com/acme/shapes/Circle.kt"))
+            << importer << "\n"
+            << test::reference_edges(g);
+        EXPECT_FALSE(has_edge(g, importer + " -imports[resolved]-> com/acme/shapes/Foreign.kt"))
+            << importer << "\n"
+            << test::reference_edges(g);
+    }
+}
+
+// A source set has a Kotlin and a Java root: a Kotlin test sees the Java test
+// helpers of its package. A named class comes from the importer's project
+// only, never a sibling project's same-named file.
+TEST(Resolve, JvmSourceSetsSpanBothLanguagesAndStayInTheirProject) {
     CodeGraph g;
-    test::load(
-        g, {{"lib/src/main/kotlin/com/acme/shapes/Circle.kt",
-             "package com.acme.shapes\n\nclass Circle\n"},
-            {"com/acme/shapes/Foreign.kt", "package com.acme.shapes\n\nclass Foreign\n"},
-            {"lib/src/test/kotlin/app/AppTest.kt", "package app\n\nimport com.acme.shapes.*\n"}});
-    EXPECT_TRUE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
-                            "lib/src/main/kotlin/com/acme/shapes/Circle.kt"))
+    test::load(g,
+               {{"lib/src/main/kotlin/com/acme/Circle.kt", "package com.acme\n\nclass Circle\n"},
+                {"other/src/main/kotlin/com/acme/Circle.kt", "package com.acme\n\nclass Circle\n"},
+                {"lib/src/test/java/com/acme/shapes/Helper.java",
+                 "package com.acme.shapes;\n\nclass Helper {}\n"},
+                {"lib/src/test/kotlin/app/AppTest.kt",
+                 "package app\n\nimport com.acme.Circle\nimport com.acme.shapes.*\n"}});
+    const std::string from = "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> ";
+    EXPECT_TRUE(has_edge(g, from + "lib/src/main/kotlin/com/acme/Circle.kt"))
         << test::reference_edges(g);
-    EXPECT_FALSE(has_edge(g, "lib/src/test/kotlin/app/AppTest.kt -imports[resolved]-> "
-                             "com/acme/shapes/Foreign.kt"))
+    EXPECT_FALSE(has_edge(g, from + "other/src/main/kotlin/com/acme/Circle.kt"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, from + "lib/src/test/java/com/acme/shapes/Helper.java"))
+        << test::reference_edges(g);
+}
+
+// `a.b.*` is package a/b; a file `a/b.kt` (package a) is not it.
+TEST(Resolve, JvmPackageWildcardIsTheDirectoryNotASameNamedFile) {
+    CodeGraph g;
+    test::load(g, {{"src/main/kotlin/com/acme/shapes.kt", "package com.acme\n\nfun shapes() {}\n"},
+                   {"src/main/kotlin/com/acme/shapes/Circle.kt",
+                    "package com.acme.shapes\n\nclass Circle\n"},
+                   {"src/main/kotlin/app/App.kt", "package app\n\nimport com.acme.shapes.*\n"}});
+    const std::string from = "src/main/kotlin/app/App.kt -imports[resolved]-> ";
+    EXPECT_TRUE(has_edge(g, from + "src/main/kotlin/com/acme/shapes/Circle.kt"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, from + "src/main/kotlin/com/acme/shapes.kt"))
         << test::reference_edges(g);
 }
 

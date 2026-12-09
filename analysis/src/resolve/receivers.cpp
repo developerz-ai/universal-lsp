@@ -167,17 +167,35 @@ std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string
     // Not declared here: the bases, resolved from the owner's own file.
     Lookup there(ws_, owner.file, consulted_, stems_);
     const auto& refs = o.facts().refs;
+    std::vector<std::uint32_t> parents;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
-        if (refs.context[r] != RefContext::inherit || refs.enclosing[r] != owner.def) {
-            continue;
+        if (refs.context[r] == RefContext::inherit && refs.enclosing[r] == owner.def) {
+            parents.push_back(r);
         }
+    }
+    for (const auto r : parents) {
         const auto base = there.proven_base(r);
         if (!base || *base == owner) {
             return std::nullopt;
         }
         auto inherited = find_member(*base, name, context, depth + 1);
-        if (!inherited || !inherited->empty()) {
-            return inherited; // an unknown earlier base could supply this member
+        if (!inherited) {
+            return std::nullopt; // an unknown earlier base could supply this member
+        }
+        if (!inherited->empty()) {
+            if (o.language == "python" && parents.size() > 1) {
+                const auto& parent = rec(base->file);
+                const auto qualified =
+                    std::string(parent.facts().str(parent.facts().defs.qualified_name[base->def])) +
+                    parent.sep + std::string(name);
+                if (std::ranges::any_of(*inherited, [&](SymRef member) {
+                        const auto& facts = rec(member.file).facts();
+                        return facts.str(facts.defs.qualified_name[member.def]) != qualified;
+                    })) {
+                    return std::nullopt; // the remaining bases can precede a grandparent in C3
+                }
+            }
+            return inherited;
         }
     }
     return std::vector<SymRef>{};

@@ -359,7 +359,11 @@ TermId Generator::table(TSNode n, const NodeRule& r, int depth) {
 
 TermId Generator::annotation(TSNode n, int depth) {
     const auto* r = annotation_rule(n);
-    if (r == nullptr || depth > kMaxNodeDepth || cancelled()) {
+    if (depth > kMaxNodeDepth) {
+        ++annotation_cutoffs_;
+        return store_.unknown();
+    }
+    if (r == nullptr || cancelled()) {
         return store_.unknown();
     }
     const auto inner = named(n);

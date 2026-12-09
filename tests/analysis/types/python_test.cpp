@@ -204,4 +204,18 @@ TEST(TypesPython, OnlyPipeExpressionsAreUnionAnnotations) {
     EXPECT_EQ(test::type_at(in, text, "either:"), "A | B");
 }
 
+TEST(TypesPython, TheBodySeesAnAnnotatedSelf) {
+    const std::string text = "class C:\n    def clone(self: 'C'):\n        return self\n"
+                             "result = C().clone()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "C");
+}
+
+TEST(TypesPython, AnnotatedAsyncGeneratorsReturnTheIterator) {
+    const std::string text = "async def values() -> AsyncIterator[int]:\n    yield 1\n"
+                             "result = values()\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "AsyncIterator[int]");
+}
+
 } // namespace

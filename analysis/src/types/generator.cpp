@@ -162,10 +162,16 @@ TermId Generator::named_type(std::string_view name, int depth) {
             std::make_move_iterator(scopes_.begin() + static_cast<long>(i) + 1),
             std::make_move_iterator(scopes_.end()));
         scopes_.resize(i + 1);
+        const auto cutoffs = annotation_cutoffs_;
         const auto t = annotation(body, depth + 1);
         scopes_.insert(scopes_.end(), std::make_move_iterator(inner.begin()),
                        std::make_move_iterator(inner.end()));
-        scopes_[i].aliases.insert_or_assign(std::string(name), t);
+        if (annotation_cutoffs_ != cutoffs) {
+            scopes_[i].aliases.erase(std::string(name));
+            scopes_[i].pending_aliases.emplace(name, body);
+        } else {
+            scopes_[i].aliases.insert_or_assign(std::string(name), t);
+        }
         return t;
     }
     return kNoId;
@@ -175,10 +181,11 @@ void Generator::declare(std::string_view name, Binding b) {
     scopes_.back().names.insert_or_assign(std::string(name), std::move(b));
 }
 
-std::vector<TermId> Generator::push_scope(TSNode type_params) {
+std::vector<TermId> Generator::push_scope(TSNode type_params, std::span<const TermId> canonical) {
     scopes_.emplace_back();
     std::vector<TermId> out;
-    for (const auto p : named(type_params)) {
+    const auto parameters = named(type_params);
+    for (const auto p : parameters) {
         const auto name = field(p, "name");
         // `T extends Base`, `T = Default`: bounded, so unknown (a first pass
         // never guesses which subtype a use picks). Otherwise a variable at
@@ -188,7 +195,12 @@ std::vector<TermId> Generator::push_scope(TSNode type_params) {
         for (const auto c : named(p)) {
             bounded = bounded || (!ts_node_is_null(name) && !ts_node_eq(c, name));
         }
-        const auto t = bounded ? store_.unknown() : store_.fresh_var(solver_.level());
+        auto t = store_.unknown();
+        if (canonical.size() == parameters.size()) {
+            t = canonical[out.size()];
+        } else if (!bounded) {
+            t = store_.fresh_var(solver_.level());
+        }
         scopes_.back().type_params.insert_or_assign(
             std::string(text(ts_node_is_null(name) ? p : name)), t);
         out.push_back(t);

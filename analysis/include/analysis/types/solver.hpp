@@ -65,6 +65,7 @@ struct Builtins {
     std::vector<TermId> nullish;
     /// JavaScript recursively unwraps promises and accepts plain values.
     bool javascript_await = false;
+    bool python_mro = false;
 };
 
 class Solver {
@@ -193,6 +194,7 @@ private:
     TermId foreign(TermId receiver, Sym member);
     /// `owner`: the class (`klass` or a base) declaring the member found.
     TermId find_member(Sym klass, Sym member, int depth, bool& local, Sym& owner);
+    TermId javascript_awaited(TermId value, int depth);
     /// `klass`'s parameters mapped to `args` (fresh variables when absent).
     FlatMap<VarId, TermId> substitution(Sym klass, std::span<const TermId> args);
     /// `owner`'s arguments, as `klass<args>` reaches it through its bases.
@@ -234,7 +236,7 @@ private:
     std::vector<TermId> stack_;
     FlatSet<TermId> seen_;
     /// Classes one find_member() call has searched.
-    FlatSet<Sym> searched_;
+    FlatMap<Sym, int> searched_;
 };
 
 } // namespace ulsp::analysis::types

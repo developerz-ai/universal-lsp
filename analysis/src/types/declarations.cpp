@@ -74,24 +74,26 @@ Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
         const auto p = store_.fresh_var(solver_.level());
         out.push_back(p);
         TSNode name = c;
-        if (std::exchange(first, false) && receiver != kNoId) {
-            // A method's `self`: the instance, never an argument a call passes.
-            equal(p, receiver, c, "self");
-            const auto self_name = r != nullptr && r->role == Role::parameter && !r->name.empty()
-                                       ? field(c, r->name)
-                                       : c;
-            declare(text(self_name),
-                    {.type = p, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
-            site(self_name, SiteKind::name, p);
-            continue;
-        }
-        if (r != nullptr && r->role == Role::parameter) {
+        const bool structured = r != nullptr && r->role == Role::parameter;
+        if (structured) {
             if (r->name.empty()) {
                 const auto all = named(c);
                 name = all.empty() ? TSNode{} : all.front(); // Python `x: int`
             } else {
                 name = field(c, r->name);
             }
+        }
+        if (std::exchange(first, false) && receiver != kNoId) {
+            // A method's `self`: the instance, never an argument a call passes.
+            equal(p, receiver, c, "self");
+            if (!ts_node_is_null(name)) {
+                declare(text(name),
+                        {.type = p, .annotated = true, .scheme = std::nullopt, .arity = kNoId});
+                site(name, SiteKind::name, p);
+            }
+            continue;
+        }
+        if (structured) {
             const auto note = field(c, r->annotation);
             TermId annotated = kNoId;
             if (!ts_node_is_null(note)) {
@@ -259,8 +261,11 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     if (wrap_async) {
         const std::vector<TermId> value{ret};
         const bool async_generator = rules_.promise_type == "Coroutine" && yields(body);
-        out =
-            promise == kNoId || async_generator ? store_.unknown() : store_.nominal(promise, value);
+        if (async_generator) {
+            out = annotated ? ret : store_.unknown();
+        } else {
+            out = promise == kNoId ? store_.unknown() : store_.nominal(promise, value);
+        }
     }
     if (result != nullptr) {
         *result = out;
@@ -350,7 +355,7 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
                              .arity = kNoId});
     }
     site(name, SiteKind::name, store_.statics(sym));
-    const auto params = push_scope(field(n, r.type_parameters));
+    const auto params = push_scope(field(n, r.type_parameters), solver_.klass(sym).params);
     if (auto& info = solver_.klass(sym); info.params.empty()) {
         info.params = params; // a merged redeclaration keeps the first's
     }

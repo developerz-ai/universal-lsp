@@ -9,6 +9,7 @@ namespace {
 
 Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     Builtins b;
+    b.python_mro = rules.style == Style::python;
     if (!rules.array_type.empty()) {
         b.array = store.intern(rules.array_type);
     }

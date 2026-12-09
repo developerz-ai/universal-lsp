@@ -267,6 +267,18 @@ TEST(TypedReceivers, ReorderingPythonBasesReResolvesTheirMembers) {
         << after;
 }
 
+TEST(TypedReceivers, ADepthFirstPythonDiamondIsNotACertainMember) {
+    graph::CodeGraph g(test::kFixtureRoot);
+    test::load(g, {{"base.py", "class O:\n    def run(self) -> None: pass\n"
+                               "class A(O): pass\n"
+                               "class B(O):\n    def run(self) -> None: pass\n"
+                               "class Shelf(A, B): pass\n"},
+                   {"app.py", "from base import Shelf\ndef use(x: Shelf):\n    x.run()\n"}});
+    EXPECT_EQ(test::reference_edges(g).find("app.py:use -calls[resolved]-> base.py:O.run"),
+              std::string::npos)
+        << test::reference_edges(g);
+}
+
 TEST(TypedReceivers, AnUnresolvedEarlierAncestorDoesNotProveALaterBaseMember) {
     graph::CodeGraph g(test::kFixtureRoot);
     test::load(g, {{"shelf.py", "class First(Missing): pass\n"

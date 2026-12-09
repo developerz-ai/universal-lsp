@@ -186,12 +186,13 @@ TEST(TypesInterfaces, AnAliasMayNameOneDeclaredLater) {
 
 TEST(TypesInterfaces, AliasExpansionHasABoundedDepth) {
     std::string text;
-    for (int i = 0; i < 300; ++i) {
+    for (int i = 0; i < 260; ++i) {
         text += "type Alias" + std::to_string(i) + " = Alias" + std::to_string(i + 1) + ";\n";
     }
-    text += "type Alias300 = number;\nconst deep: Alias0 = 1;\n";
+    text += "type Alias260 = number;\nconst deep: Alias0 = 1;\nconst near: Alias120 = 1;\n";
     const auto in = test::infer_text("typescript", text);
     EXPECT_EQ(test::type_at(in, text, "deep:"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "near:"), "number");
 }
 
 TEST(TypesInterfaces, AnAsyncFunctionAdoptsTheReturnedPromise) {
@@ -262,6 +263,34 @@ TEST(TypesInterfaces, HoverTextHasAFixedOutputBudget) {
     const std::string text = "let result: " + name + ";";
     const auto in = test::infer_text("typescript", text);
     EXPECT_EQ(test::type_at(in, text, "result:"), "…");
+}
+
+TEST(TypesInterfaces, MergedInterfacesShareTheirTypeParameters) {
+    const std::string text = "interface Box<T> { a: T; } interface Box<T> { b: T; }\n"
+                             "declare const box: Box<number>; const result = box.b;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "number");
+}
+
+TEST(TypesInterfaces, AShorterBasePathCanReachMoreAncestors) {
+    std::string text = "interface Leaf { get(): number }\ninterface Shared extends Leaf {}\n";
+    for (int i = 0; i < 7; ++i) {
+        text += "interface A" + std::to_string(i) + " extends " +
+                (i == 0 ? "Shared" : "A" + std::to_string(i - 1)) + " {}\n";
+    }
+    text += "interface Root extends A6, Shared {}\n"
+            "declare const root: Root; const result = root.get();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "result ="), "number");
+}
+
+TEST(TypesInterfaces, AwaitPreservesUnionsInsideAndOutsidePromises) {
+    const std::string text =
+        "async function f(a: Promise<number | string>, b: Promise<number> | string) {\n"
+        "  const inside = await a; const outside = await b;\n}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "inside ="), "number | string");
+    EXPECT_EQ(test::type_at(in, text, "outside ="), "number | string");
 }
 
 } // namespace

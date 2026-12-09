@@ -168,7 +168,7 @@ private:
     bool yields(TSNode body);
     void declare(std::string_view name, Binding b);
     /// Opens a scope declaring `type_params`; returns their terms in order.
-    std::vector<TermId> push_scope(TSNode type_params);
+    std::vector<TermId> push_scope(TSNode type_params, std::span<const TermId> canonical = {});
 
     void pop_scope() { scopes_.pop_back(); }
 
@@ -195,6 +195,7 @@ private:
     StringMap<std::vector<const NodeRule*>> by_node_;
     StringMap<bool> metatable_classes_;
     std::vector<Scope> scopes_;
+    std::size_t annotation_cutoffs_ = 0;
     std::vector<Fn> fns_;
     /// The `this` of the innermost class member being generated, or kNoId.
     std::vector<TermId> self_;

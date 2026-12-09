@@ -41,11 +41,12 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
     if (depth == 0) {
         searched_.clear();
     }
-    // A diamond's shared base is searched once, and every class searched
-    // spends the budget: no hierarchy makes a lookup unbounded.
-    if (!searched_.insert(klass).second || !step()) {
+    // Revisit a shared base only when a shorter path can reach more ancestors.
+    const auto seen = searched_.find(klass);
+    if ((seen != searched_.end() && seen->second <= depth) || !step()) {
         return kNoId;
     }
+    searched_.insert_or_assign(klass, depth);
     const auto it = classes_.find(klass);
     if (it == classes_.end()) {
         return kNoId;
@@ -73,6 +74,11 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& o
         bool ignored = false;
         if (const auto found = find_member(base, member, depth + 1, ignored, owner);
             found != kNoId) {
+            // Depth-first search cannot prove Python's C3 order through a diamond.
+            if (owner == kNoId || (builtins_.python_mro && bases.size() > 1 && owner != base)) {
+                owner = kNoId;
+                return store_.unknown();
+            }
             return found;
         }
     }
@@ -107,6 +113,10 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         bool local = false;
         Sym owner = kNoId;
         const auto found = find_member(term.name, c.member, 0, local, owner);
+        if (found != kNoId && owner == kNoId) {
+            unify(c.b, found, index);
+            return true;
+        }
         if (found == kNoId && !local) {
             // A type from another file: its member is the resolver's to find.
             unify(c.b, foreign(obj, c.member), index);
@@ -298,6 +308,40 @@ TermId Solver::instance(Sym klass, const Constraint& c) {
     return store_.nominal(klass, args);
 }
 
+TermId Solver::javascript_awaited(TermId value, int depth) {
+    constexpr int max_depth = 64;
+    if (depth >= max_depth || !step()) {
+        return store_.unknown();
+    }
+    const auto resolved = store_.shallow(value);
+    const auto shape = store_.term(resolved);
+    if (shape.kind == TermKind::var) {
+        return kNoId; // resolve after the input has a shape
+    }
+    if (shape.kind == TermKind::union_) {
+        const auto args = store_.args(resolved);
+        const std::vector<TermId> inputs(args.begin(), args.end());
+        std::vector<TermId> output;
+        for (const auto input : inputs) {
+            const auto awaited = javascript_awaited(input, depth + 1);
+            if (awaited == kNoId || awaited == store_.unknown()) {
+                return awaited;
+            }
+            output.push_back(awaited);
+        }
+        return std::ranges::equal(inputs, output) ? value : store_.union_of(output);
+    }
+    if (shape.kind == TermKind::nominal && shape.name == builtins_.promise) {
+        return shape.count == 1 ? javascript_awaited(store_.args(resolved)[0], depth + 1)
+                                : store_.unknown();
+    }
+    return shape.kind == TermKind::prim || shape.kind == TermKind::record ||
+                   shape.kind == TermKind::table || shape.kind == TermKind::function ||
+                   shape.kind == TermKind::nominal
+               ? value
+               : store_.unknown();
+}
+
 bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     const auto callee = subject(c.a);
     const Term term = store_.term(callee);
@@ -338,28 +382,17 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         }
         return true;
     case ConstraintKind::await_: {
-        auto value = callee;
-        auto shape = term;
-        while (shape.kind == TermKind::nominal && shape.name == builtins_.promise &&
-               shape.count == 1) {
-            value = store_.args(store_.shallow(value))[0];
-            if (!builtins_.javascript_await) {
+        if (builtins_.javascript_await) {
+            const auto value = javascript_awaited(store_.shallow(c.a), 0);
+            if (value == kNoId) {
+                return false;
+            }
+            if (value != store_.unknown()) {
                 unify(c.b, value, index);
-                return true;
             }
-            if (!step()) {
-                return true;
-            }
-            shape = store_.term(store_.shallow(value));
-        }
-        if (builtins_.javascript_await && shape.kind == TermKind::var) {
-            return false;
-        }
-        if (builtins_.javascript_await &&
-            (shape.kind == TermKind::prim || shape.kind == TermKind::record ||
-             shape.kind == TermKind::table || shape.kind == TermKind::function ||
-             (shape.kind == TermKind::nominal && shape.name != builtins_.promise))) {
-            unify(c.b, value, index);
+        } else if (term.kind == TermKind::nominal && term.name == builtins_.promise &&
+                   term.count == 1) {
+            unify(c.b, store_.args(callee)[0], index);
         }
         return true;
     }

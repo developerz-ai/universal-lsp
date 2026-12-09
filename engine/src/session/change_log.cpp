@@ -35,8 +35,13 @@ void ChangeLog::record(const indexer::SnapshotPtr& after) {
     }
     // The diff runs outside the lock: `since` callers never wait on it. Moves
     // are kept so a composed answer has each definition's current line.
-    auto deltas = std::make_shared<const std::vector<indexer::SymbolDelta>>(
-        indexer::symbol_diff(*before, *after, indexer::Moves::keep));
+    auto diff = indexer::symbol_diff(*before, *after, indexer::Moves::keep);
+    // An epoch with no definition change (most saves of a long session) shares
+    // one empty list: its entry is an epoch number, not an allocation.
+    static const auto no_change = std::make_shared<const std::vector<indexer::SymbolDelta>>();
+    auto deltas = diff.empty()
+                      ? no_change
+                      : std::make_shared<const std::vector<indexer::SymbolDelta>>(std::move(diff));
     const std::scoped_lock lock(mutex_);
     if (deltas->size() > max_deltas_) {
         restart(epoch); // one change bigger than the whole window: start over

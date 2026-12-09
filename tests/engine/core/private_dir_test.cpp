@@ -62,6 +62,31 @@ TEST(EnginePrivateDir, PublicationRequiresTwoBasenames) {
 }
 
 #if !defined(_WIN32)
+TEST(EnginePrivateDir, ReportsWhenPublicationNoLongerMatchesTheRequestedPath) {
+    for (const bool reused : {false, true}) {
+        SCOPED_TRACE(reused);
+        const TempDir sandbox;
+        const auto parent = sandbox.path() / "output";
+        ASSERT_TRUE(fs::create_directory(parent));
+        const PrivateDir staging(parent, "stage-");
+        std::ofstream(staging.path() / "payload", std::ios::binary) << "export";
+        const auto moved = parent.parent_path() / "moved";
+        fs::rename(parent, moved);
+        if (reused) {
+            ASSERT_TRUE(fs::create_directory(parent));
+            sandbox.write("output/published", "other file");
+        }
+
+        EXPECT_THROW(staging.publish_new("payload", "published"), IoError);
+        EXPECT_EQ(read(moved / "published"), "export");
+        if (reused) {
+            EXPECT_EQ(read(parent / "published"), "other file");
+        } else {
+            EXPECT_FALSE(fs::exists(parent / "published"));
+        }
+    }
+}
+
 TEST(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {
     const TempDir parent;
     const auto existing = parent.write("existing", "");

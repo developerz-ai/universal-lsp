@@ -30,6 +30,8 @@ public:
 
     /// Atomically publish a staged basename in the originally opened parent.
     /// Both arguments are basenames and the destination must be absent.
+    /// Success confirms the requested path names the published file. If the
+    /// path moved, report an error and leave the file in the pinned parent.
     void publish_new(const std::filesystem::path& staged_name,
                      const std::filesystem::path& dest_name) const;
 

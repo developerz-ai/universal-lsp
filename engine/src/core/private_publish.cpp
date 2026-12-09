@@ -9,6 +9,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "private_dir_security_win.hpp"
+
 #include <windows.h>
 #include <winternl.h>
 
@@ -20,6 +22,7 @@
 #include <vector>
 #else
 #include <fcntl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -49,6 +52,12 @@ void check_publication(const fs::path& dest, const std::error_code& ec) {
     }
 }
 
+[[noreturn]] void publication_path_changed(const fs::path& dest) {
+    throw IoError("core::PrivateDir::publish_new",
+                  "published file does not match the requested path " + path_to_utf8(dest),
+                  "check whether the output directory moved before retrying");
+}
+
 bool basename(const fs::path& name) {
     return !name.empty() && name == name.filename() && name != "." && name != "..";
 }
@@ -59,7 +68,8 @@ std::error_code last_error() {
 }
 
 std::error_code rename_in_parent(HANDLE directory, const fs::path& staged, HANDLE parent,
-                                 const fs::path& name) {
+                                 const fs::path& dest) {
+    const auto name = dest.filename();
     auto basename = staged.native();
     constexpr auto max_basename = std::numeric_limits<USHORT>::max() / sizeof(wchar_t);
     if (basename.size() > max_basename || name.native().size() > max_basename) {
@@ -72,8 +82,8 @@ std::error_code rename_in_parent(HANDLE directory, const fs::path& staged, HANDL
     IO_STATUS_BLOCK status{};
     HANDLE source = nullptr;
     const auto result = ::NtCreateFile(
-        &source, DELETE | SYNCHRONIZE, &attributes, &status, nullptr, FILE_ATTRIBUTE_NORMAL,
-        FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_OPEN,
+        &source, DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE, &attributes, &status, nullptr,
+        FILE_ATTRIBUTE_NORMAL, FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_OPEN,
         FILE_NON_DIRECTORY_FILE | FILE_OPEN_REPARSE_POINT | FILE_SYNCHRONOUS_IO_NONALERT, nullptr,
         0);
     if (result < 0) {
@@ -102,6 +112,9 @@ std::error_code rename_in_parent(HANDLE directory, const fs::path& staged, HANDL
         set_file(file.get(), &status, info, static_cast<ULONG>(size), rename_information);
     if (renamed < 0) {
         return {static_cast<int>(::RtlNtStatusToDosError(renamed)), std::system_category()};
+    }
+    if (!detail::same_named_file(file.get(), dest)) {
+        publication_path_changed(dest);
     }
     return {};
 }
@@ -138,12 +151,25 @@ void PrivateDir::publish_new(const fs::path& staged_name, const fs::path& dest_n
                           path_to_utf8(dest_name),
                       "pass one basename relative to the staging directory and one for its parent");
     }
+    const auto dest = path_.parent_path() / dest_name;
 #if defined(_WIN32)
-    const auto ec = rename_in_parent(directory_, staged_name, parent_, dest_name);
+    check_publication(dest, rename_in_parent(directory_, staged_name, parent_, dest));
 #else
-    const auto ec = rename_in_parent(directory_.get(), staged_name, parent_.get(), dest_name);
+    struct stat staged {};
+
+    if (::fstatat(directory_.get(), staged_name.c_str(), &staged, AT_SYMLINK_NOFOLLOW) != 0) {
+        check_publication(dest, {errno, std::generic_category()});
+    }
+    check_publication(dest,
+                      rename_in_parent(directory_.get(), staged_name, parent_.get(), dest_name));
+
+    struct stat named {};
+
+    if (::lstat(dest.c_str(), &named) != 0 || named.st_dev != staged.st_dev ||
+        named.st_ino != staged.st_ino) {
+        publication_path_changed(dest);
+    }
 #endif
-    check_publication(path_.parent_path() / dest_name, ec);
 }
 
 void publish_new(const fs::path& staged, const fs::path& dest) {

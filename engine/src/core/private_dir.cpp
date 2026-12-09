@@ -117,24 +117,6 @@ bool owned_directory(HANDLE directory, PSID user) {
     return owned;
 }
 
-bool same_directory(HANDLE directory, const fs::path& path) {
-    const HANDLE named = CreateFileW(
-        path.c_str(), FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-        nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-    if (named == INVALID_HANDLE_VALUE) {
-        return false;
-    }
-    BY_HANDLE_FILE_INFORMATION held_info{};
-    BY_HANDLE_FILE_INFORMATION named_info{};
-    const bool same = GetFileInformationByHandle(directory, &held_info) != 0 &&
-                      GetFileInformationByHandle(named, &named_info) != 0 &&
-                      held_info.dwVolumeSerialNumber == named_info.dwVolumeSerialNumber &&
-                      held_info.nFileIndexHigh == named_info.nFileIndexHigh &&
-                      held_info.nFileIndexLow == named_info.nFileIndexLow;
-    CloseHandle(named);
-    return same;
-}
-
 /// Enumerate the locked handle. A path-based directory iterator may not
 /// share DELETE access with the handle that protects the directory's name.
 void clear_dir(HANDLE directory, const fs::path& path) {
@@ -415,7 +397,7 @@ PrivateDir::~PrivateDir() {
 #if defined(_WIN32)
     // The open handle locks the root name. Remove its children first, then
     // mark the directory itself for deletion and close the handle.
-    if (!keep_contents_ && same_directory(directory_, path_)) {
+    if (!keep_contents_ && detail::same_named_file(directory_, path_)) {
         clear_dir(directory_, path_);
         FILE_DISPOSITION_INFO disposition{TRUE};
         SetFileInformationByHandle(directory_, FileDispositionInfo, &disposition,

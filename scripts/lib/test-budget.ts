@@ -1,3 +1,7 @@
+import { mkdtemp, open, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 /**
  * The per-test wall-time budget: no test in the dev suite may take longer than
  * BUDGET_SECONDS, unless EXEMPT below names it and says why.
@@ -9,6 +13,16 @@
  *
  * Read from what ctest already writes: Testing/Temporary/LastTest.log, the
  * times of the last run.
+ *
+ * JUDGED ON CPU TIME: a suite run's wall time is the test's own work plus
+ * whatever it waited on — cores its siblings held at -j nproc, another
+ * checkout's build, a disk journal stalled by a neighbour's fsyncs. The
+ * evidence: the eight identical TruncationSweep shards (#157) took 2-10 s when
+ * they started first and 0.04-0.3 s after, the same work 100x apart. So a test
+ * over the budget in the suite is run again by itself and judged by the CPU
+ * time it burned (user + system, from rusage): what the test COSTS. Wall time
+ * stays only as a hang guard, WALL_GUARD_SECONDS, far looser. A test that
+ * burns the core fails every time; one that only waited never does.
  */
 
 /**
@@ -56,9 +70,132 @@ export function parseLastTestLog(text: string): Map<string, number> {
   return times;
 }
 
+export interface TestCommand {
+  argv: string[];
+  cwd: string;
+}
+
+/**
+ * The command and directory ctest has REGISTERED for `name`, from the output
+ * of `ctest --show-only=json-v1`: what the build defined, never what a test's
+ * output in LastTest.log could imitate. Undefined when ctest lists no such test.
+ */
+export function registeredCommand(showOnly: unknown, name: string): TestCommand | undefined {
+  const tests = (showOnly as { tests?: unknown })?.tests;
+  if (!Array.isArray(tests)) {
+    throw new Error(
+      'ctest --show-only=json-v1 printed no `tests` array: is this a configured build?',
+    );
+  }
+  const test = tests.find((t) => (t as { name?: unknown })?.name === name) as
+    | { command?: unknown; properties?: Array<{ name: string; value: unknown }> }
+    | undefined;
+  if (test === undefined) return undefined;
+  const argv = test.command;
+  const cwd = test.properties?.find((p) => p.name === 'WORKING_DIRECTORY')?.value;
+  if (!Array.isArray(argv) || argv.length === 0 || typeof cwd !== 'string') {
+    throw new Error(`ctest registers no command or WORKING_DIRECTORY for '${name}'`);
+  }
+  return { argv: argv as string[], cwd };
+}
+
 export interface Overrun {
   name: string;
   seconds: number;
+}
+
+/**
+ * Wall seconds a re-run alone may take, whatever its CPU time: a hang guard,
+ * not a cost. A test this slow waits on something it should not.
+ */
+export const WALL_GUARD_SECONDS = 60;
+
+/** One run of a test by itself: wall seconds, and CPU seconds (user + system). */
+export interface Measurement {
+  wall: number;
+  cpu: number;
+}
+
+export interface AloneOverrun extends Overrun, Measurement {}
+
+/**
+ * Every unexempt test over the budget in the suite run AND, run alone by
+ * `measure`, over it in CPU time or over the wall hang guard. Slowest in the
+ * suite first. Only suite overruns are re-run: a single-threaded test cannot
+ * burn more CPU than wall time, so a test within the budget in wall time is
+ * within it in CPU too.
+ */
+export async function overBudgetAlone(
+  times: Map<string, number>,
+  measure: (name: string) => Promise<Measurement>,
+  exempt: Record<string, string> = EXEMPT,
+): Promise<AloneOverrun[]> {
+  const over: AloneOverrun[] = [];
+  // One at a time: two re-runs side by side would be the load again.
+  for (const { name, seconds } of overBudget(times, exempt)) {
+    const { wall, cpu } = await measure(name);
+    if (cpu > BUDGET_SECONDS || wall > WALL_GUARD_SECONDS) over.push({ name, seconds, wall, cpu });
+  }
+  return over;
+}
+
+/**
+ * Run `argv` in `cwd` and measure it: wall seconds, and the CPU seconds the
+ * process (all its threads) used, from its rusage.
+ */
+export async function measureCommand(
+  argv: string[],
+  cwd: string,
+  deadlineSeconds = WALL_GUARD_SECONDS,
+): Promise<Measurement & { code: number; stdout: string }> {
+  const scratch = await mkdtemp(join(tmpdir(), 'ulsp-test-measure-'));
+  const outputPath = join(scratch, 'output');
+  try {
+    // A descendant can inherit the output descriptor. Wait only for the test
+    // process to exit, so an inherited descriptor cannot extend the deadline.
+    const output = await open(outputPath, 'w');
+    try {
+      const started = performance.now();
+      const windows = process.platform === 'win32';
+      const proc = Bun.spawn(argv, {
+        cwd,
+        env: process.env,
+        detached: !windows,
+        stdout: output.fd,
+        stderr: output.fd,
+      });
+      let timedOut = false;
+      const timer = setTimeout(() => {
+        timedOut = true;
+        if (windows) {
+          const kill = Bun.spawnSync(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
+            stdout: 'ignore',
+            stderr: 'ignore',
+          });
+          if (kill.exitCode !== 0) proc.kill('SIGKILL');
+        } else {
+          try {
+            process.kill(-proc.pid, 'SIGKILL');
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ESRCH') proc.kill('SIGKILL');
+          }
+        }
+      }, deadlineSeconds * 1000);
+      const code = await proc.exited.finally(() => clearTimeout(timer));
+      const wall = (performance.now() - started) / 1000;
+      if (timedOut)
+        throw new Error(`${argv.join(' ')} exceeded the ${deadlineSeconds}s wall deadline`);
+      const usage = proc.resourceUsage();
+      if (usage === undefined)
+        throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);
+      const stdout = code === 0 ? '' : await Bun.file(outputPath).text();
+      return { wall, cpu: Number(usage.cpuTime.total) / 1e6, code, stdout };
+    } finally {
+      await output.close();
+    }
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
 }
 
 /** Every unexempt test over the budget, slowest first. */

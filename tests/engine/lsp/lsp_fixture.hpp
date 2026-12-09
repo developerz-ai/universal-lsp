@@ -207,7 +207,8 @@ protected:
 
     /// Waits until every folder's index integrated the disk.
     void settle_index() {
-        const Reply r = request("ulsp/settle", R"({"timeoutMs":60000})");
+        const auto ms = std::chrono::milliseconds{settle_limit}.count();
+        const Reply r = request("ulsp/settle", R"({"timeoutMs":)" + std::to_string(ms) + "}");
         ASSERT_EQ(r.error(), 0) << r.message();
         ASSERT_TRUE(r.result().require("settled").as_bool());
     }

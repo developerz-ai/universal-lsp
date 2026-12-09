@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
+#include <locale>
 #include <string>
 #include <utility>
 
@@ -63,7 +65,24 @@ std::optional<TextSet> literal_alternatives(std::string_view re) {
     return out;
 }
 
+// libstdc++'s ctype<char>::narrow caches each character's result on first use,
+// a plain write into the shared facet; std::regex's scanner narrows every
+// character it reads. Queries compile on whichever worker needs them first, so
+// two compiles race on that cache (GCC PR 77704). Filling it once, before the
+// first compile, leaves every later call a read.
+void fill_narrow_cache() {
+    static const bool filled = [] {
+        const auto& ctype = std::use_facet<std::ctype<char>>(std::locale());
+        for (int c = 1; c <= std::numeric_limits<unsigned char>::max(); ++c) {
+            (void)ctype.narrow(static_cast<char>(c), '\0');
+        }
+        return true;
+    }();
+    (void)filled;
+}
+
 std::regex compile_regex(std::string_view pattern, const std::string& what) {
+    fill_narrow_cache();
     try {
         return std::regex(pattern.begin(), pattern.end(),
                           std::regex::ECMAScript | std::regex::optimize);

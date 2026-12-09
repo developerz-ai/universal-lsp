@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
+import { TIDY_CACHE_DIR, TIDY_SHARD_EXPORT_DIR } from './lib/tidy-cache.ts';
 import { tidyArgv } from './lib/tidy-scope.ts';
 
 /**
@@ -336,6 +337,41 @@ describe('CI parity', () => {
     // actionlint is a whole-tree guard: it runs, unconditionally, in that lane.
     expect(ciJobs.guards?.steps.find((s) => s.name === 'actionlint')?.if).toBeUndefined();
     expect(ciJobs.guards?.steps.some((s) => s.name === 'actionlint')).toBe(true);
+  });
+
+  it('clang-tidy replays unchanged files from a cache that main alone saves, whole', () => {
+    // scripts/lib/tidy-cache.ts keys each entry on every byte clang-tidy read.
+    const steps = ciJobs.tidy?.steps ?? [];
+    const dir = TIDY_CACHE_DIR;
+    const isCache = (s: Step, action: string) =>
+      (s.uses?.startsWith(`actions/cache/${action}@`) ?? false) && s.with?.path === dir;
+    const restore = steps.findIndex((s) => isCache(s, 'restore'));
+    const tidy = steps.findIndex((s) => s.run === TIDY_COMMAND);
+    expect(restore).toBeGreaterThanOrEqual(0);
+    expect(restore).toBeLessThan(tidy);
+    expect(steps[restore]?.with?.['restore-keys']).toBe('tidy-$' + '{{ runner.os }}-');
+
+    // A shard keeps only its own files' entries; the aggregate merges them. A shard
+    // that saved by itself would publish a cache holding a sixth of the files.
+    expect(steps.filter((s) => isCache(s, 'save'))).toEqual([]);
+    const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'));
+    expect(upload?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
+    // The shard's export, never the cache it pruned nothing from (tidy.ts --shard).
+    expect(upload?.with?.path).toBe(TIDY_SHARD_EXPORT_DIR);
+    // One artifact per shard: a shared name would make the shards overwrite each other.
+    expect(upload?.with?.name).toBe('tidy-cache-$' + '{{ strategy.job-index }}');
+    expect(steps.indexOf(upload as Step)).toBeGreaterThan(tidy);
+
+    const aggregate = ciJobs.ci?.steps ?? [];
+    const onMainClean =
+      "github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.tidy.result == 'success'";
+    const download = aggregate.find((s) => s.uses?.startsWith('actions/download-artifact@'));
+    expect(download?.if).toBe(onMainClean);
+    expect(download?.with).toEqual({ pattern: 'tidy-cache-*', path: dir, 'merge-multiple': true });
+    const save = aggregate.find((s) => isCache(s, 'save'));
+    expect(save?.if).toBe(onMainClean);
+    expect(save?.with?.key).toBe(steps[restore]?.with?.key);
+    expect(aggregate.indexOf(save as Step)).toBeGreaterThan(aggregate.indexOf(download as Step));
   });
 
   it('the clang-tidy packages install from cached .debs, with apt as the miss path', async () => {

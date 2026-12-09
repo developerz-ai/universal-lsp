@@ -12,9 +12,9 @@ using analysis::extract::kNone;
 using analysis::resolve::FileId;
 using analysis::resolve::kNoFile;
 
-std::shared_ptr<const analysis::extract::FileFacts> facts_of(const FileRecord& record) {
-    // Aliasing: the resolver shares the record's facts, it never copies them.
-    return {record.extracted, &record.extracted->facts()};
+std::shared_ptr<const analysis::resolve::FactsSource> facts_of(const FileRecord& record) {
+    // The resolver shares the record's facts, it never copies them.
+    return record.extracted;
 }
 
 /// Rewrites every FileId of `r` through `map` (old id -> new id).

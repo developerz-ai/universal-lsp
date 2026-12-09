@@ -7,7 +7,7 @@ namespace ulsp::analysis::resolve::detail {
 
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
                                               std::uint32_t row, Sid name) {
-    const auto& facts = importer.facts();
+    const auto& facts = importer.surface();
     const auto scope = importer.import_scopes[row];
     auto spec = facts.str(facts.imports.spec[row]);
     std::string_view qualifier;
@@ -49,7 +49,7 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
                                       std::uint32_t row) {
     ImportResolution out;
-    const auto spec = importer.facts().str(importer.facts().imports.spec[row]);
+    const auto spec = importer.surface().str(importer.surface().imports.spec[row]);
     const auto last = spec.find_last_of(".:");
     out.original = last == std::string_view::npos ? spec : spec.substr(last + 1);
     out.declaring_only = true;

@@ -226,7 +226,7 @@ ExploreRanking rank_for_explore(const IndexSnapshot& snap, std::string_view quer
     // (node, weight): a candidate edge (`x.size()` → one of 30 `size`s) is
     // worth 1/candidates of a resolved one.
     std::vector<std::pair<std::uint32_t, double>> neighbours; // per-call scratch
-    const auto collect = [&](std::span<const QueryEdge> edges) {
+    const auto collect = [&](QueryEdges edges) {
         for (const QueryEdge& e : edges) {
             if (neighbours.size() == max_spread_edges) {
                 return;

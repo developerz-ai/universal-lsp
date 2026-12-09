@@ -34,15 +34,15 @@ bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
 }
 
 void QualifiedNames::add(FileId file, const FileRecord& record) {
-    if (!record.facts().package.empty()) {
+    if (!record.surface().package.empty()) {
         packages_[record.package].push_back(file);
     }
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         const NameEntry e{.ref = {file, d},
-                          .kind = record.facts().defs.kind[d],
+                          .kind = record.surface().defs.kind[d],
                           .family = record.family,
-                          .global = !nested_in_body(record.facts(), d),
-                          .file_local = !record.header && record.facts().defs.visibility[d] ==
+                          .global = !nested_in_body(record.surface(), d),
+                          .file_local = !record.header && record.surface().defs.visibility[d] ==
                                                               extract::Visibility::file};
         names_[record.def_name[d]].push_back(e);
         qnames_[record.def_qname[d]].push_back(e);
@@ -50,7 +50,7 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
 }
 
 void QualifiedNames::remove(FileId file, const FileRecord& record) {
-    if (!record.facts().package.empty()) {
+    if (!record.surface().package.empty()) {
         const auto it = packages_.find(record.package);
         std::erase(it->second, file);
         if (it->second.empty()) {

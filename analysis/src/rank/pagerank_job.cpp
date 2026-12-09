@@ -79,7 +79,7 @@ Csr PageRankJob::build(const graph::CodeGraph& g, std::vector<graph::GraphId>& i
         if (!resolver.live(f)) {
             continue;
         }
-        const auto defs = static_cast<std::uint32_t>(resolver.facts(f).defs.size());
+        const auto defs = static_cast<std::uint32_t>(resolver.surface(f).defs.size());
         for (std::uint32_t d = 0; d <= defs; ++d) {
             const auto node = g.materializer().node({f, d == defs ? extract::kNone : d});
             dense.emplace(node, static_cast<std::uint32_t>(ids.size()));

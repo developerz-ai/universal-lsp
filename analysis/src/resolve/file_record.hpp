@@ -7,6 +7,7 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/extract/rules.hpp"
+#include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
 #include "imports.hpp"
@@ -79,16 +80,17 @@ struct FileRecord {
     /// definitions belong to whoever includes it (never file-local).
     bool header = false;
     /// Shared with whoever extracted them (the engine's records): one copy.
-    std::shared_ptr<const extract::FileFacts> facts_owner;
+    std::shared_ptr<const FactsSource> source;
 
-    const extract::FileFacts& facts() const { return *facts_owner; }
+    /// Facts available to other files, including inheritance (FactsSource).
+    const extract::FileFacts& surface() const { return source->surface(); }
 
     bool is_static(std::uint32_t row) const {
-        return (facts().defs.modifiers[row] & extract::modifier::static_) != 0;
+        return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
     }
 
     bool declares_import(std::string_view spec, std::uint32_t row) const {
-        const auto& f = facts();
+        const auto& f = surface();
         spec = spec.starts_with("static ") ? spec.substr(7) : spec;
         if (language == "php") {
             if (spec.starts_with('\\')) {

@@ -129,7 +129,7 @@ std::string encode_segments(const std::vector<FactsSegment>& segments) {
 
 std::vector<FactsSegment> decode_segments(std::string_view bytes) {
     ByteReader r(bytes, "FACTS");
-    std::vector<FactsSegment> out(r.count(4 + 8 + 4));
+    std::vector<FactsSegment> out(r.count(1 + 8 + 4));
     for (auto& s : out) {
         s.file = std::string(r.str());
         s.bytes = r.u64();

@@ -7,9 +7,8 @@
 
 namespace ulsp::analysis::resolve {
 
-inline Outcome cpp_namespace_lookup(const FileRecord& file, FileId id, Sid name, Sid name_space,
-                                    std::uint32_t ref) {
-    const auto& facts = file.facts();
+inline Outcome cpp_namespace_lookup(const FileRecord& file, const extract::FileFacts& facts,
+                                    FileId id, Sid name, Sid name_space, std::uint32_t ref) {
     const auto& defs = facts.defs;
     const auto entries = file.by_name.find(name);
     const auto namespaces = file.by_name.find(name_space);

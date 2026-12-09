@@ -226,7 +226,7 @@ void detail::watch_import(Workspace& ws, std::string_view language, std::string_
             return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
                 return (!spec.starts_with("static ") || target.is_static(row)) &&
                        (language != "php" ||
-                        accepts(extract::RefContext::type, target.facts().defs.kind[row])) &&
+                        accepts(extract::RefContext::type, target.surface().defs.kind[row])) &&
                        target.declares_import(spec, row);
             });
         });
@@ -237,7 +237,7 @@ void index_namespace_import_scopes(FileRecord& record) {
     if (record.language != "csharp" && record.language != "php") {
         return;
     }
-    const auto& facts = record.facts();
+    const auto& facts = record.surface();
     std::vector<std::uint32_t> namespaces;
     for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
         if (facts.defs.kind[row] == extract::DefKind::module) {
@@ -264,7 +264,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
         return self_.import_scopes.empty() || self_.import_scopes[row] == scope;
     };
     if (!rows.empty() && !self_.import_scopes.empty()) {
-        const auto& defs = self_.facts().defs;
+        const auto& defs = self_.surface().defs;
         for (auto row = enclosing; row != extract::kNone; row = defs.parent[row]) {
             if (defs.kind[row] == extract::DefKind::module) {
                 scope = row;
@@ -290,14 +290,14 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                 auto matches =
                     detail::csharp_alias_declarations(ws_, self_, i, consult(imp.original));
                 std::erase_if(matches, [&](SymRef ref) {
-                    return !accepts(context, rec(ref.file).facts().defs.kind[ref.def]);
+                    return !accepts(context, rec(ref.file).surface().defs.kind[ref.def]);
                 });
                 if (!matches.empty()) {
                     return Outcome::of(std::move(matches), graph::Provenance::resolved);
                 }
                 continue;
             }
-            const auto spec = self_.facts().str(self_.facts().imports.spec[i]);
+            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {
                 const auto type = spec.substr(7, spec.rfind('.') - 7);
                 const auto owner = consult(type.substr(type.rfind('.') + 1));
@@ -306,7 +306,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                     const auto& target = rec(file);
                     for (const auto row : target.by_name.find(owner)) {
                         ++ws_.candidates_examined;
-                        if (accepts(extract::RefContext::type, target.facts().defs.kind[row]) &&
+                        if (accepts(extract::RefContext::type, target.surface().defs.kind[row]) &&
                             target.declares_import(type, row)) {
                             auto matching =
                                 member_of({file, row}, text, context, member_depth_, true);
@@ -326,7 +326,7 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
                     const auto& target = rec(file);
                     for (const auto row : target.by_name.find(declared)) {
                         ++ws_.candidates_examined;
-                        if (accepts(context, target.facts().defs.kind[row]) &&
+                        if (accepts(context, target.surface().defs.kind[row]) &&
                             (!spec.starts_with("static ") || target.is_static(row)) &&
                             target.declares_import(spec, row)) {
                             found.push_back({file, row});
@@ -354,13 +354,13 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
         if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
-            const auto spec = self_.facts().str(self_.facts().imports.spec[i]);
+            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             const auto request = imp.original + "." + std::string(text);
             for (const auto file : imp.targets) {
                 const auto& target = rec(file);
                 for (const auto row : target.by_name.find(name)) {
                     ++ws_.candidates_examined;
-                    const auto kind = target.facts().defs.kind[row];
+                    const auto kind = target.surface().defs.kind[row];
                     const bool imported = spec.starts_with("static ") ? target.is_static(row)
                                           : self_.language == "java"
                                               ? accepts(extract::RefContext::type, kind)

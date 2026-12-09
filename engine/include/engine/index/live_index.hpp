@@ -6,7 +6,7 @@
 // Two states. *Adopted*: a warm start's read model from the cache — answers
 // come straight from it; the resolutions are not even decoded. *Live*: a
 // CodeGraph in this process. The first `apply` of an adopted index restores
-// the CodeGraph from the read model's node ids and the cached resolutions —
+// the CodeGraph from the read model and the cached resolution metadata —
 // no parsing, no resolving, the graph rebuilt in one bulk build rather than
 // stored — then integrates incrementally from there on. A commit updates the
 // read model in O(change) (ReadModel::apply).

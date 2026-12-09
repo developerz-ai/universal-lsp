@@ -7,7 +7,7 @@
 //   facts-<seq>.ulf   facts segments, append-only (engine/cache/facts_store)
 //
 // No graph file: the committer's graph-lite graph is derived data — its nodes
-// are the records' node ids, its edges the resolutions — and is rebuilt in one
+// are the records' node ids, its edges the VIEW adjacency — and is rebuilt in one
 // bulk build when a process goes live (indexer::LiveIndex). META keeps the
 // graph's node end, so the rebuilt graph never issues a node id twice.
 //

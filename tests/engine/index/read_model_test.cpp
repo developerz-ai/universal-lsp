@@ -4,6 +4,7 @@
 // and the persisted search answers like the one built in memory.
 #include "../workspace/fake_watcher.hpp"
 #include "engine/cache/checkpoint.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/resolve_codec.hpp"
 #include "index_fixture.hpp"
 
@@ -46,6 +47,26 @@ TEST(EngineQueryEdges, PackedColumnsPreserveEdgeValuesAndSlices) {
                  core::InvariantError);
 }
 
+TEST(ResolutionCodec, StoresOnlyMetadataForEachSource) {
+    cache::ByteWriter raw;
+    raw.u32(0);    // string count
+    raw.u32(1);    // source count
+    raw.varint(0); // imports
+    raw.varint(0); // consulted names
+    raw.varint(0); // import stems
+    raw.varint(9); // parked
+    raw.varint(4); // over cap
+    raw.varint(7); // external
+    const auto metadata_only = cache::encode_cold_block(raw.take());
+
+    analysis::resolve::FileResolution r;
+    r.parked = 9;
+    r.over_cap = 4;
+    r.external = 7;
+    EXPECT_EQ(cache::encode_resolutions(std::array{r}), metadata_only);
+    EXPECT_EQ(cache::decode_resolutions(metadata_only), std::vector{r});
+}
+
 class ReadModelTest : public IndexFixture {
 protected:
     static std::string answers(const indexer::IndexSnapshot& snap) {
@@ -72,6 +93,17 @@ protected:
     int fresh_ = 0;
     FakeKernel kernel_;
 };
+
+TEST_F(ReadModelTest, RejectsALiveNodeRefToAnotherSourceRecord) {
+    auto index = open();
+    auto model = index->settle().snapshot->model();
+    const auto store = model.file_index("pkg/store.py").value_or(indexer::kNoIndex);
+    const auto service = model.file_index("pkg/service.py").value_or(indexer::kNoIndex);
+    ASSERT_NE(store, indexer::kNoIndex);
+    ASSERT_NE(service, indexer::kNoIndex);
+    model.graph.set_ref(model.file_node[store], {service, indexer::kNoIndex});
+    EXPECT_THROW(model.check(), core::InvariantError);
+}
 
 TEST_F(ReadModelTest, EditByEditVersionsEqualACompactedAndAFreshBuild) {
     auto index = open_live();
@@ -269,7 +301,7 @@ TEST_F(ReadModelTest, ThePersistedSearchAnswersLikeTheBuiltOne) {
     EXPECT_EQ(hits, cold);
 }
 
-TEST_F(ReadModelTest, CheckpointKeepsResolutionOrderAcrossSourceOrdinalChanges) {
+TEST_F(ReadModelTest, RestoresViewEdgesAcrossSourceOrdinalChanges) {
     using analysis::graph::EdgeKind;
     using analysis::graph::Provenance;
     constexpr auto target = "def fan_target(): return 1\n";
@@ -293,31 +325,32 @@ TEST_F(ReadModelTest, CheckpointKeepsResolutionOrderAcrossSourceOrdinalChanges) 
     const auto loaded = cache::load_checkpoint(cache(), {});
     ASSERT_TRUE(loaded.resolutions);
     const auto resolutions = loaded.resolutions();
-    std::vector<std::string_view> sources;
-    for (const auto& record : loaded.state.records) {
-        if (!record->is_config()) {
-            sources.push_back(record->path);
-        }
-    }
-    ASSERT_EQ(sources.size(), resolutions.size());
-    const auto caller = std::ranges::find(sources, "m_caller.py");
-    ASSERT_NE(caller, sources.end());
-    const auto& edges = resolutions[static_cast<std::size_t>(caller - sources.begin())].edges;
+    ASSERT_TRUE(loaded.state.model);
+    const auto& model = *loaded.state.model;
+    const auto caller = model.file_index("m_caller.py").value_or(indexer::kNoIndex);
+    ASSERT_NE(caller, indexer::kNoIndex);
+    ASSERT_EQ(model.records[caller]->def_nodes.size(), 1U);
+    const auto use =
+        model.graph.dense(model.records[caller]->def_nodes.front()).value_or(indexer::kNoIndex);
+    ASSERT_NE(use, indexer::kNoIndex);
     std::vector<std::string_view> targets;
-    for (const auto& edge : edges) {
+    for (const auto edge : model.graph.out(use)) {
         if (edge.kind == EdgeKind::calls_candidate) {
-            ASSERT_LT(edge.to.file, sources.size());
-            EXPECT_EQ(edge.from_def, 0U);
-            EXPECT_EQ(edge.to.def, 0U);
+            const auto ref = model.graph.ref(edge.node);
+            ASSERT_LT(ref.file, model.records.size());
+            ASSERT_NE(ref.row, indexer::kNoIndex);
+            EXPECT_EQ(model.row_def[ref.row], 0U);
             EXPECT_EQ(edge.provenance, Provenance::heuristic);
             EXPECT_EQ(edge.candidates, 3U);
-            targets.push_back(sources[edge.to.file]);
+            targets.push_back(model.records[ref.file]->path);
         }
     }
+    std::ranges::sort(targets);
     EXPECT_EQ(targets, (std::vector<std::string_view>{"a_added.py", "m_first.py", "z_second.py"}));
-    ASSERT_FALSE(edges.empty());
-    EXPECT_EQ(edges.back().kind, EdgeKind::contains);
-    EXPECT_EQ(edges.back().from_def, analysis::extract::kNone);
+    const auto contains = model.graph.out(model.file_node[caller]);
+    ASSERT_EQ(contains.size(), 1U);
+    EXPECT_EQ(contains[0].kind, EdgeKind::contains);
+    EXPECT_EQ(contains[0].node, use);
 
     spit(repo() / "go/main.go", slurp(repo() / "go/main.go") + "\n// warm edit\n");
     auto warm = open_live();

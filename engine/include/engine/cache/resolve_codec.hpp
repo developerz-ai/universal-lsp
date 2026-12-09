@@ -1,6 +1,6 @@
-// The RESOLVE section: every source record's last resolution (imports,
-// edges, consulted names, import stems), so a warm start restores the
-// resolver and rebuilds the graph instead of re-resolving the workspace. Names
+// The RESOLVE section: every source record's resolution metadata (imports,
+// consulted names, import stems and counts), restored alongside the VIEW
+// adjacency so a warm start need not re-resolve the workspace. Names
 // are written once, in a section string table. FileIds inside are ordinals
 // among the checkpoint's source records (path order, configs skipped).
 #ifndef ULSP_ENGINE_CACHE_RESOLVE_CODEC_HPP

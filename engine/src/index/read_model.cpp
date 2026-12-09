@@ -362,6 +362,7 @@ void ReadModel::check() const {
              " rows, " + std::to_string(file_node.size()) + " file nodes for " +
              std::to_string(records.size()) + " records");
     }
+    std::size_t expected_nodes = 0;
     for (std::uint32_t i = 0; i < records.size(); ++i) {
         const FileRecord& r = *records[i];
         if (i != 0 && !(records[i - 1]->path < r.path)) {
@@ -371,24 +372,34 @@ void ReadModel::check() const {
             continue;
         }
         const auto rows_of = table.rows_of(r.path);
-        if (file_node[i] >= graph.size() || graph.id(file_node[i]) != r.file_node ||
+        const auto file = file_node[i];
+        if (r.file_node == 0 || file >= graph.size() || graph.id(file) != r.file_node ||
             rows_of.size() != r.def_nodes.size()) {
             fail("'" + r.path + "' disagrees with the graph or the table");
         }
+        const auto file_ref = graph.ref(file);
+        if (file_ref.file != i || file_ref.row != kNoIndex) {
+            fail("file node of '" + r.path + "' points to another record or a symbol");
+        }
         for (const Row row : rows_of) {
-            if (row_file[row] != i || row_node[row] >= graph.size() ||
-                graph.id(row_node[row]) != r.def_nodes.at(row_def[row])) {
+            const auto node = row_node[row];
+            const auto def = row_def[row];
+            if (row_file[row] != i || node >= graph.size() || def >= r.def_nodes.size() ||
+                r.def_nodes[def] == 0 || graph.id(node) != r.def_nodes[def]) {
                 fail("row " + std::to_string(row) + " of '" + r.path +
                      "' disagrees with its record");
             }
+            const auto ref = graph.ref(node);
+            if (ref.file != i || ref.row != row) {
+                fail("node for row " + std::to_string(row) + " of '" + r.path +
+                     "' points to another record or symbol");
+            }
         }
+        expected_nodes += 1 + rows_of.size();
     }
-    for (std::uint32_t n = 0; n < graph.size(); ++n) {
-        const NodeRef& ref = graph.ref(n);
-        if (graph.live(n) &&
-            (ref.file >= records.size() || (ref.row != kNoIndex && ref.row >= rows))) {
-            fail("node " + std::to_string(n) + " points outside the records or the table");
-        }
+    if (graph.live_count() != expected_nodes) {
+        fail("graph has " + std::to_string(graph.live_count()) + " live nodes for " +
+             std::to_string(expected_nodes) + " file and definition nodes");
     }
 }
 

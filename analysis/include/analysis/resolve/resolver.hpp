@@ -54,14 +54,14 @@ public:
     /// marking nothing dirty — the restored workspace answers exactly as the
     /// one that was saved. Files are restored in FileId order (the ids
     /// `resolution` names); a config restored with restore_config.
-    /// Takes the metadata; edges remain available to restore the graph once
-    /// all files have nodes.
     FileId restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
-                   FileResolution&& resolution);
+                   FileResolution resolution);
     /// set_config without re-resolving every file (warm start).
     core::Result<bool> restore_config(std::string_view path, std::string_view content);
-    /// What restore() takes back, except edges (held by the published graph).
-    FileResolution resolution_metadata(FileId file) const;
+    /// Restore the edge counters from the same edges that rebuild the graph.
+    void restore_edge_counts(FileId file, std::span<const ResolvedEdge> edges);
+    /// What restore() takes back. Throws InvariantError for a dead file.
+    FileResolution resolution(FileId file) const;
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
     /// Forces `file` to re-resolve (its edges were cut by a removal elsewhere).
@@ -69,7 +69,7 @@ public:
 
     using EdgeSink = std::function<void(FileId, std::span<const ResolvedEdge>)>;
     /// Re-resolves every dirty file, in FileId order, handing each its full
-    /// edge list. Edges point at (file, def) of the current facts.
+    /// edge list for the duration of the callback. Edges point at (file, def).
     void resolve(const EdgeSink& sink);
 
     /// Files (re-)resolved so far: the incremental-cost counter, O(1).

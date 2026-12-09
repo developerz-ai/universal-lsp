@@ -43,12 +43,13 @@ public:
     /// The file's facts, its persisted resolution and the node ids it had.
     resolve::FileId restore(std::string_view path,
                             std::shared_ptr<const resolve::FactsSource> facts,
-                            resolve::FileResolution&& resolution, GraphId file_node,
+                            resolve::FileResolution resolution, GraphId file_node,
                             std::span<const GraphId> def_nodes);
 
     /// Once every file is restored: `file`'s resolved edges.
     void restore_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges) {
         materializer_.restore_edges(file, edges);
+        resolver_.restore_edge_counts(file, edges);
     }
 
     void finish_restore() { materializer_.finish_restore(); }

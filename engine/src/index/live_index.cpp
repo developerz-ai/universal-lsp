@@ -20,12 +20,13 @@ std::shared_ptr<const analysis::resolve::FactsSource> facts_of(const FileRecord&
 
 /// Rewrites import targets through `map` (resolver id -> checkpoint ordinal).
 void renumber_imports(analysis::resolve::FileResolution& r, const std::vector<FileId>& map,
-                      const std::string& path) {
+                      std::string_view path) {
     const auto to = [&](FileId id) {
         if (id >= map.size() || map[id] == kNoFile) {
             throw core::InvariantError("indexer::LiveIndex",
-                                       "a resolution of '" + path + "' names file id " +
-                                           std::to_string(id) + ", which is not indexed",
+                                       "a resolution of '" + std::string(path) +
+                                           "' names file id " + std::to_string(id) +
+                                           ", which is not indexed",
                                        "persist resolutions of live files only");
         }
         return map[id];
@@ -37,16 +38,16 @@ void renumber_imports(analysis::resolve::FileResolution& r, const std::vector<Fi
     }
 }
 
-std::vector<ResolvedEdge> checkpoint_edges(const ReadModel& model, std::size_t file,
+std::vector<ResolvedEdge> restore_edges_of(const ReadModel& model, std::size_t file,
                                            std::span<const FileId> ordinals) {
     std::vector<ResolvedEdge> edges;
     const auto add = [&](std::uint32_t from, std::uint32_t def) {
         for (const auto edge : model.graph.out(from)) {
             const auto target = model.graph.ref(edge.node);
             if (target.file >= ordinals.size() || ordinals[target.file] == kNoFile) {
-                throw core::InvariantError("indexer::LiveIndex::checkpoint_edges",
+                throw core::InvariantError("indexer::LiveIndex::restore_edges_of",
                                            "an edge targets a record without a source ordinal",
-                                           "persist records and edges from the same read model");
+                                           "load records and adjacency from the same checkpoint");
             }
             const auto to_def = target.row == kNoIndex ? kNone : model.row_def.at(target.row);
             edges.push_back({def,
@@ -60,9 +61,9 @@ std::vector<ResolvedEdge> checkpoint_edges(const ReadModel& model, std::size_t f
     for (std::uint32_t def = 0; def < record.def_nodes.size(); ++def) {
         const auto node = model.graph.dense(record.def_nodes[def]);
         if (!node) {
-            throw core::InvariantError("indexer::LiveIndex::checkpoint_edges",
+            throw core::InvariantError("indexer::LiveIndex::restore_edges_of",
                                        "'" + record.path + "' has a definition without a node",
-                                       "persist records and edges from the same read model");
+                                       "load records and adjacency from the same checkpoint");
         }
         add(*node, def);
     }
@@ -208,8 +209,10 @@ bool LiveIndex::restore(ApplyStats& stats) {
                 }
             }
         }
+        std::vector<FileId> ordinals(model_->records.size(), kNoFile);
         FileId next = 0;
-        for (const auto& record : model_->records) {
+        for (std::size_t i = 0; i < model_->records.size(); ++i) {
+            const auto& record = model_->records[i];
             if (record->is_config()) {
                 continue;
             }
@@ -222,11 +225,13 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                                std::to_string(id) + ", not " + std::to_string(next),
                                            "restore into a fresh CodeGraph, in path order");
             }
-            ++next;
+            ordinals[i] = next++;
         }
-        for (FileId f = 0; f < next; ++f) {
-            const auto edges = std::move(resolutions[f].edges);
-            code_graph_->restore_edges(f, edges);
+        resolutions = decltype(resolutions){};
+        for (std::size_t i = 0; i < ordinals.size(); ++i) {
+            if (ordinals[i] != kNoFile) {
+                code_graph_->restore_edges(ordinals[i], restore_edges_of(*model_, i, ordinals));
+            }
         }
         code_graph_->finish_restore();
     } catch (const core::Error& e) {
@@ -408,28 +413,20 @@ void LiveIndex::for_each_resolution(
         return;
     }
     const auto& resolver = code_graph_->resolver();
-    std::vector<FileId> resolver_ordinals(resolver.file_end(), kNoFile);
-    std::vector<FileId> record_ordinals(model_->records.size(), kNoFile);
-    std::vector<FileId> sources(model_->records.size(), kNoFile);
-    FileId next = 0;
-    for (std::size_t i = 0; i < model_->records.size(); ++i) {
-        const auto& record = model_->records[i];
-        if (record->is_config()) {
-            continue;
+    std::vector<FileId> ordinals(resolver.file_end(), kNoFile);
+    std::vector<FileId> sources;
+    sources.reserve(model_->records.size());
+    for (const auto& record : model_->records) {
+        if (!record->is_config()) {
+            const auto id = file_of(record->path);
+            ordinals[id] = static_cast<FileId>(sources.size());
+            sources.push_back(id);
         }
-        const auto id = file_of(record->path);
-        sources[i] = id;
-        resolver_ordinals[id] = next;
-        record_ordinals[i] = next++;
     }
-    for (std::size_t i = 0; i < sources.size(); ++i) {
-        const auto id = sources[i];
-        if (id != kNoFile) {
-            auto resolution = resolver.resolution_metadata(id);
-            renumber_imports(resolution, resolver_ordinals, model_->records[i]->path);
-            resolution.edges = checkpoint_edges(*model_, i, record_ordinals);
-            fn(resolution);
-        }
+    for (const auto id : sources) {
+        auto resolution = resolver.resolution(id);
+        renumber_imports(resolution, ordinals, resolver.path(id));
+        fn(resolution);
     }
 }
 

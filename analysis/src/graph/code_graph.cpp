@@ -11,7 +11,7 @@ void CodeGraph::upsert(std::string_view path, std::shared_ptr<const resolve::Fac
 
 resolve::FileId CodeGraph::restore(std::string_view path,
                                    std::shared_ptr<const resolve::FactsSource> facts,
-                                   resolve::FileResolution&& resolution, GraphId file_node,
+                                   resolve::FileResolution resolution, GraphId file_node,
                                    std::span<const GraphId> def_nodes) {
     const auto id = resolver_.restore(path, std::move(facts), std::move(resolution));
     materializer_.restore_nodes(id, path, resolver_.surface(id), file_node, def_nodes);

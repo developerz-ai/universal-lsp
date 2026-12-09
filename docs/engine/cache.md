@@ -36,7 +36,7 @@ Sections:
 | KEYWORD_TARGETS    | resolved Python keyword-label reference rows and their parameter node ids                 | navigation                  |
 | VIEW (31 sections) | the read model: symbol table columns, strings, row/node maps, query-graph adjacency       | answers, **zero-copy mmap** |
 | SEARCH             | the search index (trigram, prefix, BM25 postings) of exactly that read model              | `search`, `symbol`          |
-| RESOLVE            | per source file: import resolutions, resolved edges, consulted names, import stems        | going live (integrating)    |
+| RESOLVE            | per source file: import resolutions, consulted names, import stems and counts              | going live (integrating)    |
 | PACKS              | the packs, and every packed section's chunks                                              | every open                  |
 
 A segment file is a ulix container too (one section of encoded `FileFacts`, each
@@ -61,7 +61,7 @@ traversal. A live edit overrides the affected adjacency rows in copy-on-write
 pages and retains the original offsets for other rows.
 
 **No graph file.** The committer's graph-lite graph is derived data: its nodes are the
-records' node ids, its edges the resolutions. Storing it cost 40-50% of the cache
+records' node ids, its edges the VIEW adjacency. Storing it cost 40-50% of the cache
 (197 MB of 471 MB on developerz.ai, most of it a property record per edge), so a
 process that goes live rebuilds it in one graph-lite bulk build instead (~0.3 s at 2M
 edges). META keeps the graph's node end — one past the largest node id it ever issued
@@ -121,8 +121,9 @@ No WAL: the source tree is the log.
    rebuilt and **no graph is built**: answers read the read model. A query verb
    starts this decode on the pool (`prefetch_answers`) while step 2 walks.
 4. Going live (the first integration, or `prepare_live()` in the background for a
-   long-lived index): restore the resolver and the materializer from RESOLVE and the
-   records' node ids, and bulk-build the graph from them — no file is re-resolved.
+   long-lived index): restore resolver metadata from RESOLVE, then bulk-build the
+   graph from the records' node ids and VIEW adjacency. Edge counters come from the
+   same adjacency, and no file is re-resolved.
    Then a change re-resolves only its dependents (`engine_incremental_test` pins the
    counters). Resolutions that do not fit (a node id at or past the saved node end, a
    count that disagrees) are logged and every file is re-resolved from the records.

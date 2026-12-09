@@ -166,7 +166,7 @@ void Resolver::reserve_for_restore(std::size_t files, std::size_t definitions) {
 }
 
 FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
-                         FileResolution&& resolution) {
+                         FileResolution resolution) {
     auto& ws = *ws_;
     if (facts == nullptr || ws.files.contains(path) ||
         resolution.imports.size() != facts->surface().imports.size()) {
@@ -199,7 +199,6 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSourc
     const auto dup = std::ranges::unique(rec.consulted);
     rec.consulted.erase(dup.begin(), dup.end());
     ws.reverse.update(id, {}, rec.consulted);
-    rec.count_edges(resolution.edges);
     rec.parked = resolution.parked;
     rec.over_cap = resolution.over_cap;
     rec.external = resolution.external;
@@ -210,9 +209,16 @@ core::Result<bool> Resolver::restore_config(std::string_view path, std::string_v
     return ws_->config.set(path, content);
 }
 
-FileResolution Resolver::resolution_metadata(FileId file) const {
+void Resolver::restore_edge_counts(FileId file, std::span<const ResolvedEdge> edges) {
     if (!live(file)) {
-        throw not_live("resolve::Resolver::resolution_metadata", file);
+        throw not_live("resolve::Resolver::restore_edge_counts", file);
+    }
+    ws_->records[file].count_edges(edges);
+}
+
+FileResolution Resolver::resolution(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::resolution", file);
     }
     const auto& rec = ws_->records[file];
     FileResolution out;

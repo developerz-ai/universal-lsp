@@ -70,13 +70,12 @@ struct ImportResolution {
     friend bool operator==(const ImportResolution&, const ImportResolution&) = default;
 };
 
-/// One file's last resolution, in a form a cache can persist and hand back
-/// to Resolver::restore — so a warm start re-resolves only what changed.
+/// One file's resolution metadata. A warm start restores this from RESOLVE
+/// and reads graph edges from the published read model's adjacency.
 /// FileIds are the resolver's own; a cache that renumbers files maps them.
 struct FileResolution {
     /// One per import statement of the facts.
     std::vector<ImportResolution> imports;
-    std::vector<ResolvedEdge> edges;
     /// Names the resolution consulted (the reverse index's input), sorted.
     std::vector<std::string> consulted;
     std::vector<std::string> import_stems;

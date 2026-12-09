@@ -296,6 +296,7 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
                 break;
             }
             if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == cursor.name &&
+                !indexer::is_python_parameter(*ctx.snap, row) &&
                 fallback_language_ok(*ctx.snap, row, *view)) {
                 out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
             }

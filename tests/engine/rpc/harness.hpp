@@ -24,9 +24,15 @@
 
 namespace ulsp::test {
 
+/// The deadline a test hands the server's own waits (`ulsp/settle`'s
+/// `timeoutMs`): when it passes, the server answers that it did not settle.
+inline constexpr auto settle_limit = std::chrono::seconds{60};
+
 /// A hung test must fail, not stall the suite; generous enough that a loaded
-/// machine never trips it.
-inline constexpr auto wait_limit = std::chrono::seconds{30};
+/// machine never trips it. It outlasts every server-side deadline a test asks
+/// for, so a slow settle fails with the server's own answer, never with this
+/// guard firing first on a reply that was still legitimately on its way.
+inline constexpr auto wait_limit = settle_limit + std::chrono::seconds{30};
 
 class CollectingSink {
 public:

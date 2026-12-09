@@ -19,7 +19,7 @@ export async function run(
 ): Promise<RunResult> {
   const proc = Bun.spawn(argv, {
     cwd,
-    env,
+    env: env ?? process.env,
     stdin: stdin === undefined ? 'ignore' : new Blob([stdin]),
     stdout: 'pipe',
     stderr: 'pipe',
@@ -33,7 +33,7 @@ export async function run(
 
 /** Run a command with inherited stdio; exit non-zero on failure. */
 export async function runOrThrow(argv: string[], cwd?: string): Promise<void> {
-  const proc = Bun.spawn(argv, { cwd, stdout: 'inherit', stderr: 'inherit' });
+  const proc = Bun.spawn(argv, { cwd, env: process.env, stdout: 'inherit', stderr: 'inherit' });
   const code = await proc.exited;
   if (code !== 0) {
     fail(`${argv.join(' ')} exited ${code}`);

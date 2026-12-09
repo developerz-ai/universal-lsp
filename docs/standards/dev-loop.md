@@ -103,6 +103,16 @@ has a guard in `scripts/`.
   drift more than a minute or two apart, refresh the table from two or more full
   runs (each file costs its mean):
   `(gh run view <id> --log; gh run view <id2> --log) | bun run scripts/tidy-costs.ts`.
+- **clang-tidy replays unchanged files.** A file whose every input — the
+  binary, `.clang-tidy`/`.clang-format`, its compile flags, and each header its
+  last clean run opened (clang's `-H` trace) — is byte-identical is not linted
+  again: its clean output is replayed from `build/dev/tidy-cache`
+  (`scripts/lib/tidy-cache.ts`). Locally that is every `bin/dev tidy` after the
+  first; in CI each shard restores `main`'s cache, and only a clean full run on
+  `main` saves it (the aggregate job merges the shards' entries). A failure is
+  never cached, nor a run with extra clang-tidy arguments, and a new header
+  sharing a name with one a file opened re-lints that file. Suspect a stale
+  hit: `rm -rf build/dev/tidy-cache`.
 
 ## Presets
 

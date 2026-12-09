@@ -71,7 +71,7 @@ console.log(dim(`full output: ${logPath}`));
 const started = Date.now();
 for (const s of steps) {
   const at = Date.now();
-  const result = await run(s.argv, REPO_ROOT, process.env);
+  const result = await run(s.argv, REPO_ROOT);
   const secs = ((Date.now() - at) / 1000).toFixed(1);
   record(
     `\n== ${stepCommand(s)} (exit ${result.code}, ${secs}s)\n${result.stdout}${result.stderr}`,

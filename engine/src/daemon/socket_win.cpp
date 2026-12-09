@@ -44,6 +44,7 @@ using namespace std::chrono_literals;
 constexpr auto busy_wait = 2s;
 /// Both directions' kernel buffer.
 constexpr DWORD pipe_buffer = 64 * 1024;
+constexpr auto stdout_write_timeout = 5s;
 
 std::string os_error(DWORD code) {
     return std::system_category().message(static_cast<int>(code));
@@ -415,7 +416,7 @@ void close_write(NativeHandle stream) {
 
 int forward_stdio(NativeHandle stream) {
     transport::WindowsStreamIo in(::GetStdHandle(STD_INPUT_HANDLE));
-    transport::WindowsStreamIo out(::GetStdHandle(STD_OUTPUT_HANDLE));
+    transport::WindowsOutputWriter out(::GetStdHandle(STD_OUTPUT_HANDLE), stdout_write_timeout);
     // A separate reader also supports a synchronous console or pipe.
     std::jthread pump([&in, stream](std::stop_token stop) {
         std::array<char, transport::read_chunk> buffer{};
@@ -439,16 +440,8 @@ int forward_stdio(NativeHandle stream) {
         if (got == 0) {
             break; // the daemon ended the session
         }
-        std::string_view rest(buffer.data(), got);
-        while (!rest.empty()) {
-            const auto put = out.write(rest);
-            if (put == 0) {
-                code = 1; // the client is gone
-                break;
-            }
-            rest.remove_prefix(put);
-        }
-        if (code != 0) {
+        if (!out.write(std::string_view(buffer.data(), got))) {
+            code = 1; // stdout closed or stopped making progress
             break;
         }
     }

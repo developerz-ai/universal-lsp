@@ -13,8 +13,10 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <semaphore>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -139,6 +141,68 @@ inline void stop_io_worker(std::jthread& worker, HANDLE peer = nullptr) {
     }
     worker.join();
 }
+
+/// Bound a forwarding caller's wait even when a synchronous stdout pipe
+/// blocks inside WriteFile. The worker borrows each buffer until completion
+/// or cancellation and join.
+class WindowsOutputWriter {
+public:
+    WindowsOutputWriter(HANDLE handle, std::chrono::milliseconds timeout)
+        : stream_(handle), timeout_(timeout), worker_([this](std::stop_token stop) { run(stop); }) {
+    }
+
+    ~WindowsOutputWriter() { stop(); }
+
+    bool write(std::string_view bytes) {
+        if (!worker_.joinable()) {
+            return false;
+        }
+        bytes_ = bytes;
+        ready_.release();
+        if (done_.try_acquire_for(timeout_)) {
+            return written_;
+        }
+        stop();
+        return false;
+    }
+
+private:
+    void run(const std::stop_token& token) {
+        for (;;) {
+            ready_.acquire();
+            if (token.stop_requested()) {
+                return;
+            }
+            auto pending = bytes_;
+            while (!pending.empty()) {
+                const auto put = stream_.write(pending, token);
+                if (put == 0) {
+                    break;
+                }
+                pending.remove_prefix(put);
+            }
+            written_ = pending.empty();
+            done_.release();
+        }
+    }
+
+    void stop() {
+        if (worker_.joinable()) {
+            worker_.request_stop();
+            // A timed-out request may still be queued when we wake the worker.
+            ready_.release();
+            stop_io_worker(worker_);
+        }
+    }
+
+    WindowsStreamIo stream_;
+    std::chrono::milliseconds timeout_;
+    std::counting_semaphore<2> ready_{0};
+    std::binary_semaphore done_{0};
+    std::string_view bytes_;
+    bool written_ = false;
+    std::jthread worker_;
+};
 
 } // namespace ulsp::transport
 #endif // _WIN32

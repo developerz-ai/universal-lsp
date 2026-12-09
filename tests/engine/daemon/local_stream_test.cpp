@@ -78,6 +78,20 @@ TEST(LocalStream, OverlappedStdioAdvancesItsFileOffsets) {
     ASSERT_TRUE(::ReadFile(file, contents, sizeof(contents), &count, nullptr));
     EXPECT_EQ(std::string_view(contents, count), "firstsecond");
 }
+
+TEST(LocalStream, AFullStdoutPipeTimesOutWithItsReaderStillOpen) {
+    using namespace std::chrono_literals;
+    HANDLE reader = nullptr;
+    HANDLE writer = nullptr;
+    ASSERT_TRUE(::CreatePipe(&reader, &writer, nullptr, 1024));
+    const transport::WindowsStreamIo::Handle owned_reader(reader);
+    const transport::WindowsStreamIo::Handle owned_writer(writer);
+
+    transport::WindowsOutputWriter output(writer, 200ms);
+    ASSERT_TRUE(output.write("fits in the pipe"));
+    EXPECT_FALSE(output.write(std::string(1U << 20U, 'x')));
+    EXPECT_FALSE(output.write("already stopped"));
+}
 #endif
 
 TEST(LocalStream, ThePeerCanAnswerAfterTheClientClosesItsWriteHalf) {

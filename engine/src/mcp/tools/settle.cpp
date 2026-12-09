@@ -17,7 +17,7 @@ struct Delta {
 };
 
 bool has_errors(const indexer::FileRecord& r) {
-    return r.extracted && r.extracted->facts.syntax_errors;
+    return r.extracted && r.extracted->summary().syntax_errors;
 }
 
 Delta delta(const indexer::IndexSnapshot& before, const indexer::IndexSnapshot& after) {

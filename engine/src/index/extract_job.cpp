@@ -132,11 +132,12 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         return {ExtractOutcome::Kind::source, std::move(record), true, {}};
     }
 
-    auto extracted = std::make_shared<Extracted>();
+    FileFacts facts;
+    std::vector<DefDigest> digests;
     if (req.node_only) {
-        extracted->facts.language = std::string(language->id());
-        extracted->facts.unparsed = true;
-        extracted->facts.skip =
+        facts.language = std::string(language->id());
+        facts.unparsed = true;
+        facts.skip =
             req.size > workspace::max_parse_bytes ? SkipReason::too_large : SkipReason::minified;
     } else {
         const core::ArenaScope scope;
@@ -148,19 +149,19 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
         record->content = key.content;
         try {
-            auto facts = parse_and_extract(req, *language, registry, bytes, scope.resource(), trees,
-                                           counters, fault);
-            if (!facts) {
-                if (facts.error().code() == core::ErrorCode::cancelled) {
+            auto parsed = parse_and_extract(req, *language, registry, bytes, scope.resource(),
+                                            trees, counters, fault);
+            if (!parsed) {
+                if (parsed.error().code() == core::ErrorCode::cancelled) {
                     return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
                 }
-                return {ExtractOutcome::Kind::no_language, nullptr, false, facts.error().what()};
+                return {ExtractOutcome::Kind::no_language, nullptr, false, parsed.error().what()};
             }
-            extracted->facts = std::move(facts).value();
-            if (extracted->facts.language.empty()) {
-                extracted->facts.language = std::string(language->id());
+            facts = std::move(parsed).value();
+            if (facts.language.empty()) {
+                facts.language = std::string(language->id());
             }
-            extracted->digests = digest(req.path, extracted->facts, bytes);
+            digests = digest(req.path, facts, bytes);
         } catch (const core::Cancelled&) {
             return {ExtractOutcome::Kind::cancelled, nullptr, false, {}};
         } catch (const std::bad_alloc&) {
@@ -168,20 +169,17 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         } catch (const std::exception& e) {
             // The job seam: this file fails alone, a file node with no
             // definitions and the reason; logged and counted by the caller.
-            extracted->facts = {};
-            extracted->facts.language = std::string(language->id());
-            extracted->digests.clear();
-            extracted->failure = e.what();
-            std::string problem =
-                "extraction failed, indexed as a file without symbols: " + extracted->failure;
-            extracted->key = key;
-            record->extracted = std::move(extracted);
+            FileFacts none;
+            none.language = std::string(language->id());
+            record->extracted = std::make_shared<Extracted>(key, std::move(none),
+                                                            std::vector<DefDigest>{}, e.what());
+            std::string problem = "extraction failed, indexed as a file without symbols: " +
+                                  record->extracted->failure;
             counters.failed.fetch_add(1, std::memory_order_relaxed);
             return {ExtractOutcome::Kind::source, std::move(record), false, std::move(problem)};
         }
     }
-    extracted->key = key;
-    record->extracted = std::move(extracted);
+    record->extracted = std::make_shared<Extracted>(key, std::move(facts), std::move(digests));
     counters.parsed.fetch_add(1, std::memory_order_relaxed);
     return {ExtractOutcome::Kind::source, std::move(record), false, {}};
 }

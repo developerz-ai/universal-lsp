@@ -42,7 +42,7 @@ render::Frame structural_search(const ToolEnv& env, const StructuralParams& para
     bool partial = false;
     for (std::uint32_t file = 0; file < snap.files().size(); ++file) {
         const auto& rec = *snap.files()[file];
-        if (!rec.extracted || rec.extracted->facts.language != language->id() ||
+        if (!rec.extracted || rec.extracted->summary().language != language->id() ||
             (!params.paths.empty() &&
              std::none_of(params.paths.begin(), params.paths.end(),
                           [&](const std::string& p) { return rec.path.starts_with(p); }))) {

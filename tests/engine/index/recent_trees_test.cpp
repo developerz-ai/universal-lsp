@@ -31,8 +31,7 @@ analysis::extract::ExtractContext context() {
 }
 
 std::string encoded(const FileFacts& facts) {
-    indexer::Extracted e;
-    e.facts = facts;
+    const indexer::Extracted e(analysis::extract::FactsKey{}, facts, {});
     cache::ByteWriter out;
     cache::encode_extracted(out, e);
     return out.take();

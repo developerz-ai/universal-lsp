@@ -37,7 +37,7 @@ Identity identity(const FileFacts& facts, std::uint32_t def) {
 
 const FileFacts* snapshot_facts(const indexer::IndexSnapshot& snap, std::uint32_t file) {
     const auto& record = snap.files()[file];
-    return record->is_config() ? nullptr : &record->extracted->facts;
+    return record->is_config() ? nullptr : &record->extracted->facts();
 }
 
 bool proven(const indexer::QueryEdge& edge) noexcept {

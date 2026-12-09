@@ -33,7 +33,7 @@ render::Frame commit(const ToolEnv& env, const WriteRequest& request) {
         const auto& rec = *snap.files()[plan.file];
         after.push_back(edit::apply_edits(plan.before, plan.edits));
         edits += plan.edits.size();
-        const auto* language = registry.find(rec.extracted->facts.language);
+        const auto* language = registry.find(rec.extracted->summary().language);
         if (language != nullptr) {
             const auto was = edit::syntax_error_count(*language, plan.before);
             const auto now = edit::syntax_error_count(*language, after.back());

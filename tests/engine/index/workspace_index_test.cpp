@@ -144,7 +144,7 @@ TEST_F(IndexFixture, LargeJsonIsAFileNodeNotASymbolPerKey) {
     const std::uint32_t big_file =
         snap.file_index("data/snapshot.json").value_or(indexer::kNoIndex);
     ASSERT_NE(big_file, indexer::kNoIndex);
-    EXPECT_TRUE(snap.files()[big_file]->extracted->facts.unparsed);
+    EXPECT_TRUE(snap.files()[big_file]->extracted->summary().unparsed);
     EXPECT_TRUE(snap.rows_of_file(big_file).empty());
     EXPECT_NE(snap.file_node(big_file), indexer::kNoIndex);      // still a file node
     EXPECT_EQ(indexer::resolve_symbol(snap, "name").size(), 1U); // small JSON keeps its keys

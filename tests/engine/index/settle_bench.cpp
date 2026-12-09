@@ -64,7 +64,7 @@ std::uint64_t indexed_lines(const std::filesystem::path& root,
                             const ulsp::indexer::IndexSnapshot& snap) {
     std::uint64_t lines = 0;
     for (const auto& record : snap.files()) {
-        if (record->is_config() || record->extracted->facts.unparsed) {
+        if (record->is_config() || record->extracted->summary().unparsed) {
             continue;
         }
         std::ifstream in(root / record->path, std::ios::binary);

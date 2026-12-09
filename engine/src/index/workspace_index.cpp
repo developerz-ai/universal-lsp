@@ -237,7 +237,7 @@ void WorkspaceIndex::adopt(cache::LoadedCheckpoint loaded) {
         if (record->is_config()) {
             continue;
         }
-        const auto& id = record->extracted->facts.language;
+        const auto& id = record->extracted->summary().language;
         const auto* language = options_.registry->find(id);
         if (language == nullptr ||
             language->extractor_version() != record->extracted->key.extractor_version) {

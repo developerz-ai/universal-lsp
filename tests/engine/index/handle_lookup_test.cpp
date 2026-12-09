@@ -4,9 +4,8 @@
 // Pinned: every handle and every prefix of it finds what a scan finds, across
 // an edit (rows appended, rows tombstoned), and an unknown or malformed
 // handle finds nothing.
-#include "index_fixture.hpp"
-
 #include "engine/watch/watcher.hpp"
+#include "index_fixture.hpp"
 
 #include <algorithm>
 
@@ -56,7 +55,8 @@ TEST_F(HandleLookupTest, EveryHandleAndPrefixFindsWhatAScanFinds) {
     const auto snap = index->settle().snapshot;
     expect_every_handle_found(*snap);
     // Upper case is the same handle.
-    const std::string full = indexer::symbol_handle(*snap, indexer::resolve_symbol(*snap, "log")[0]);
+    const std::string full =
+        indexer::symbol_handle(*snap, indexer::resolve_symbol(*snap, "log")[0]);
     std::string upper = full;
     std::ranges::transform(upper, upper.begin(), [](char c) {
         return static_cast<char>(c >= 'a' && c <= 'f' ? c - 'a' + 'A' : c);

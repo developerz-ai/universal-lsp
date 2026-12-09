@@ -13,15 +13,15 @@ IndexStats index_stats(const IndexSnapshot& snap) {
             continue;
         }
         const Extracted& ex = *record->extracted;
-        LanguageStats& l = out.languages[ex.facts.language];
+        LanguageStats& l = out.languages[ex.summary().language];
         ++l.files;
-        l.symbols += ex.facts.defs.size();
+        l.symbols += ex.summary().defs;
         if (!ex.failure.empty()) {
             ++l.failed;
             out.failures.push_back({record->path, ex.failure});
-        } else if (ex.facts.unparsed) {
+        } else if (ex.summary().unparsed) {
             ++l.unparsed;
-        } else if (ex.facts.syntax_errors) {
+        } else if (ex.summary().syntax_errors) {
             ++l.parse_errors;
         }
     }

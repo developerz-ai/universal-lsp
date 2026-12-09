@@ -101,8 +101,7 @@ std::shared_ptr<const IndexSnapshot::HandleIndex> IndexSnapshot::handles() const
     const auto& table = b.model->table;
     const auto rows = static_cast<analysis::index::Row>(table.size());
     const std::scoped_lock lock(b.handles_mutex);
-    if (b.handles == nullptr || b.handles->upto > rows ||
-        rows - b.handles->upto > max_name_delta) {
+    if (b.handles == nullptr || b.handles->upto > rows || rows - b.handles->upto > max_name_delta) {
         auto handles = std::make_shared<HandleIndex>();
         handles->entries.reserve(table.live_count());
         for (analysis::index::Row r = 0; r < rows; ++r) {

@@ -150,6 +150,22 @@ TEST_F(LspTypeImports, ResolvesNestedJavaImportsByTheirDeclaredPackage) {
     expect_target("jvm/unrelated/Outer.java", "jvm/Use.java", 1, 38, "java");
 }
 
+TEST_F(LspTypeImports, AnOpenJvmBufferCanMoveToTheImportedPackage) {
+    spit(repo() / "jvm/Widget.java", "package before; public class Widget {}\n");
+    spit(repo() / "jvm/Use.java", "import after.Widget;\n"
+                                  "class Use { void use(Widget value) { value.toString(); } }\n");
+    start();
+    settle_index();
+
+    const auto source = uri("jvm/Use.java");
+    open(uri("jvm/Widget.java"), "package after; public class Widget {}\n", "java");
+    open(source,
+         "import after.Widget;\n"
+         "class Use { void use(Widget value) { value.toString(); } }\n",
+         "java");
+    expect_location("jvm/Widget.java", source, 1, 38);
+}
+
 TEST_F(LspTypeImports, UsesTheJavaImportFromTheUnsavedBuffer) {
     spit(repo() / "jvm/a/Widget.java", "package a; public class Widget {}\n");
     spit(repo() / "jvm/b/Widget.java", "package b; public class Widget {}\n");

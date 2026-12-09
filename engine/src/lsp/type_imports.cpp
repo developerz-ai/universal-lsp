@@ -344,57 +344,48 @@ std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& fact
     return result;
 }
 
-std::string jvm_package(const DocView& view) {
-    const auto syntax = view.tree();
-    if (!syntax) {
-        return {};
-    }
-    const auto root = ts_tree_root_node(syntax.get());
-    for (std::uint32_t i = 0; i < ts_node_named_child_count(root); ++i) {
-        const auto node = ts_node_named_child(root, i);
-        const std::string_view kind = ts_node_type(node);
-        if (kind != "package_declaration" && kind != "package_header") {
-            continue;
-        }
-        for (auto j = ts_node_named_child_count(node); j > 0; --j) {
-            const auto child = ts_node_named_child(node, j - 1);
-            const std::string_view name_kind = ts_node_type(child);
-            if (name_kind == "identifier" || name_kind == "scoped_identifier") {
-                std::string name(node_text(view, child));
-                std::erase_if(
-                    name, [](char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r'; });
-                return name;
-            }
-        }
-    }
-    return {};
-}
-
 TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spec,
                       std::string_view name, const std::stop_token& stop) {
     TypeImport found;
-    if (!ctx.snap) {
+    if (!ctx.snap || !ctx.folder) {
         return found;
     }
-    const auto& snap = *ctx.snap;
-    const auto keep = [&](Row row) {
-        if (stop.stop_requested()) {
-            return false;
+    const auto append = [&](const ViewPtr& view, std::optional<FileId> file) {
+        const auto& facts = view->facts(stop);
+        for (std::uint32_t def = 0; def < facts.defs.size() && !stop.stop_requested(); ++def) {
+            if (facts.str(facts.defs.name[def]) == name &&
+                indexer::qualified_jvm_type(facts, def) == spec) {
+                const auto row = file ? indexed_row(*ctx.snap, *file, facts, def) : kNoRow;
+                found.targets.push_back(
+                    {ctx.folder, ctx.snap, row, view, def, true, std::string(name)});
+            }
         }
-        const auto& table = snap.symbols();
-        const auto qualified = table.qualified_name(row);
-        if (!type_kind(table.kind[row]) || !spec.ends_with(qualified) ||
-            spec.size() <= qualified.size() || spec[spec.size() - qualified.size() - 1] != '.') {
-            return true;
-        }
-        const auto view = source_view(service, ctx, snap.files()[snap.row_file(row)]->path);
-        if (view && jvm_package(*view) == spec.substr(0, spec.size() - qualified.size() - 1)) {
-            found.targets.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, true, stop));
-        }
-        return true;
     };
-    for_same_name_rows(snap, name, "java", keep);
-    for_same_name_rows(snap, name, "kotlin", keep);
+    std::set<FileId> visited;
+    for (const auto& view : service.documents().all()) {
+        if (!view->path() || !view->language() || !jvm(view->language()->id())) {
+            continue;
+        }
+        const auto target = service.folders().locate(*view->path());
+        if (target && target->folder == ctx.folder) {
+            const auto file = ctx.snap->file_index(target->relative);
+            if (file) {
+                visited.insert(*file);
+            }
+            append(view, file);
+        }
+    }
+    for (const auto row : ctx.snap->exact_jvm_type(spec)) {
+        if (stop.stop_requested()) {
+            break;
+        }
+        const auto file = ctx.snap->row_file(row);
+        if (visited.insert(file).second) {
+            if (const auto view = source_view(service, ctx, ctx.snap->files()[file]->path)) {
+                append(view, file);
+            }
+        }
+    }
     return found;
 }
 

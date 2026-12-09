@@ -141,6 +141,9 @@ struct FileRecord {
     bool is_config() const noexcept { return extracted == nullptr; }
 };
 
+/// The declared package and nested name of a Java or Kotlin type, or empty.
+std::string qualified_jvm_type(const analysis::extract::FileFacts& facts, std::uint32_t def);
+
 using RecordPtr = std::shared_ptr<const FileRecord>;
 
 } // namespace ulsp::indexer

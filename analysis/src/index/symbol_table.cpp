@@ -153,26 +153,29 @@ void SymbolTable::set_text_digest(Row r, std::string_view doc_head, std::uint64_
 }
 
 extract::SymbolKey SymbolTable::key(Row r) const {
-    const auto rows = rows_of(path(r));
+    const auto source = path(r);
+    const auto rows = rows_of(source);
     if (rows.empty() || r < rows.front() || r > rows.back()) {
         throw core::InvariantError("index::SymbolTable::key",
                                    "row " + std::to_string(r) + " is not a live row of '" +
-                                       std::string(path(r)) + "'",
+                                       std::string(source) + "'",
                                    "ask for the key of a live row");
     }
+    const auto qualified = qname_sid[r];
+    const auto row_kind = kind[r];
     std::uint32_t ordinal = 0;
     for (Row o = rows.front(); o < r; ++o) {
-        ordinal += qname_sid[o] == qname_sid[r] && kind[o] == kind[r] ? 1U : 0U;
+        ordinal += qname_sid[o] == qualified && kind[o] == row_kind ? 1U : 0U;
     }
-    const auto def = graph::def_kind(kind[r]);
+    const auto def = graph::def_kind(row_kind);
     if (!def) {
         throw core::InvariantError("index::SymbolTable::key",
                                    "row " + std::to_string(r) + " has kind '" +
-                                       std::string(graph::to_string(kind[r])) +
+                                       std::string(graph::to_string(row_kind)) +
                                        "', which no definition has",
                                    "rows come from add_file or a cache of it");
     }
-    return extract::SymbolKey::make(path(r), qualified_name(r), *def, ordinal);
+    return extract::SymbolKey::make(source, strings_->str(qualified), *def, ordinal);
 }
 
 RowRange SymbolTable::rows_of(std::string_view path) const {

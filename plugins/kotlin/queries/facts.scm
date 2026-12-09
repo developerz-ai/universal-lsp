@@ -5,6 +5,7 @@
 ; `import a.b.C as D` binds D to what C is (left unbound: unknown, not wrong).
 (import_header (identifier) @import.source) @import
 (import_header (identifier (simple_identifier) @import.name .) .) @import
+(import_header (identifier) (wildcard_import) @import.wildcard) @import
 
 ; JUnit / kotlin.test: an annotated function is a test.
 (function_declaration

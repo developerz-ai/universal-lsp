@@ -7,6 +7,12 @@ L27 defp load
 L29 defp describe
 L32 defimpl String.Chars
 L33 def to_string
+L36 defimpl String.Chars
+L37 def to_string
+L40 defmodule Shop.Report
+L41 def node_name
+L43 def run
+L45 defp describe
 
 ## facts
 language elixir
@@ -16,7 +22,12 @@ def module ShopWeb.UserController @19:1-30:4 name@19:11-19:33 sig="defmodule Sho
   def function ShopWeb.UserController.show @22:3-25:6 name@22:7-22:11 sig="def show(conn, %{\"id\" => id}) do"
   def function ShopWeb.UserController.load @27:3-27:50 name@27:8-27:12 vis=private sig="defp load(id), do: Shop.Repo.get(Shop.User, id)"
   def function ShopWeb.UserController.describe @29:3-29:37 name@29:8-29:16 vis=private sig="defp describe(user), do: user.name"
-def function String.Chars.to_string @33:3-33:37 name@33:7-33:16 sig="def to_string(user), do: user.name"
+def function String.Chars.Shop.User.to_string @33:3-33:37 name@33:7-33:16 sig="def to_string(user), do: user.name"
+def function String.Chars.Shop.Order.to_string @37:3-37:37 name@37:7-37:16 sig="def to_string(order), do: order.id"
+def module Shop.Report @40:1-46:4 name@40:11-40:22 sig="defmodule Shop.Report do"
+  def function Shop.Report.node_name @41:3-41:34 name@41:7-41:16 sig="def node_name, do: :erlang.node"
+  def function Shop.Report.run @43:3-43:35 name@43:7-43:10 sig="def run, do: describe(\"invoice\")"
+  def function Shop.Report.describe @45:3-45:32 name@45:8-45:16 vis=private sig="defp describe(kind), do: kind"
 ref call scope @4:3-4:8 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
 ref call post @6:5-6:9 in=ShopWeb.Router
@@ -28,6 +39,9 @@ ref call json @24:5-24:9 in=ShopWeb.UserController.show
 ref call describe @24:16-24:24 in=ShopWeb.UserController.show
 ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo
 ref inherit String.Chars @32:9-32:21
+ref inherit String.Chars @36:9-36:21
+ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang
+ref call describe @43:16-43:24 in=Shop.Report.run
 import "Phoenix.Router" @2:3-2:21
 import "Ecto.Schema" @12:3-12:18
 import "Phoenix.Controller" @20:3-20:25
@@ -37,5 +51,6 @@ literal route "/orders" @7:15-7:24
 literal sql_table "users" @14:10-14:17
 
 ## edges
+router.ex:Shop.Report.run -calls[resolved]-> router.ex:Shop.Report.describe
 router.ex:ShopWeb.UserController.show -calls[resolved]-> router.ex:ShopWeb.UserController.describe
 router.ex:ShopWeb.UserController.show -calls[resolved]-> router.ex:ShopWeb.UserController.load

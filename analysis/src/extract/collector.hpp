@@ -27,6 +27,7 @@ enum class RoleKind : std::uint8_t {
     import_reexport,
     import_source,
     import_name,
+    import_wildcard,
     test,
     test_suite,
     literal,
@@ -61,7 +62,8 @@ private:
         DefKind kind;
         TSNode node;
         TSNode name;
-        TSNode qualifier; // may be null
+        TSNode qualifier;      // may be null
+        TSNode qualifier_more; // a second @qualifier, joined after the first; may be null
         Span doc;
         const ExtractionRules* rules;
         bool from_rules;
@@ -77,6 +79,7 @@ private:
         TSNode source; // null when the piece only carries a name
         TSNode name;   // null when the piece only carries the spec
         bool reexport = false;
+        bool wildcard = false; // `a.b.*`: the spec gets `.*`
     };
 
     struct RawTest {

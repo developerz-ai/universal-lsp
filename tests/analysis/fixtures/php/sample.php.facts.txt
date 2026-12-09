@@ -9,6 +9,7 @@ def class Circle @12:1-32:2 name@12:7-12:13 sig="class Circle extends Base imple
   def method Circle::many @26:5-31:6 name@26:28-26:32 vis=public mods=static sig="public static function many(): array"
 def class CircleTest @34:1-41:2 name@34:7-34:17 sig="class CircleTest extends TestCase"
   def method CircleTest::testAreaIsPositive @36:5-40:6 name@36:21-36:39 vis=public sig="public function testAreaIsPositive(): void"
+ref import ArrayObject @5:5-5:16
 ref inherit Base @12:22-12:26 in=Circle
 ref inherit Shape @12:38-12:43 in=Circle
 ref write radius @18:16-18:22 in=Circle::__construct recv=$this
@@ -26,4 +27,5 @@ bind $out: ArrayObject in=Circle::many
 bind $out: ArrayObject in=Circle::many
 bind $c: Circle in=CircleTest::testAreaIsPositive
 bind $c: Circle in=CircleTest::testAreaIsPositive
+import "ArrayObject" @5:1-5:17 names=ArrayObject
 test test "testAreaIsPositive" @36:5-40:6 def=CircleTest::testAreaIsPositive

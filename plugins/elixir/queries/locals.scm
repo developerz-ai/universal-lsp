@@ -8,6 +8,10 @@
   (stab_clause)
 ] @local.scope
 
+; A function clause is a scope from its head: its parameters are its own.
+(call
+  target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")) @local.scope
+
 ; def f(a, b): the head's arguments.
 (call
   target: (identifier) @_k (#any-of? @_k "def" "defp" "defmacro" "defmacrop")

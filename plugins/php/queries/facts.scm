@@ -20,6 +20,9 @@
   (namespace_use_clause
     (qualified_name) @import.source
     alias: (name) @import.name)) @import
+; `use Foo;`: a global class (composer's "" prefix may map it).
+(namespace_use_declaration
+  (namespace_use_clause . (name) @import.source @import.name .)) @import
 
 ; PHPUnit naming: a test* method of a *Test class.
 (class_declaration
@@ -30,8 +33,13 @@
 ; Routes. Laravel: Route::get('/users/{id}', ...); Symfony: #[Route('/users')].
 (scoped_call_expression
   scope: (name) @_r (#eq? @_r "Route")
-  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "any" "match")
+  name: (name) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "any")
   arguments: (arguments . (argument (string) @literal.route)))
+; Route::match(['get', 'post'], '/users', ...): the path is the second argument.
+(scoped_call_expression
+  scope: (name) @_r (#eq? @_r "Route")
+  name: (name) @_v (#eq? @_v "match")
+  arguments: (arguments . (argument) . (argument (string) @literal.route)))
 (attribute
   [(name) @_a (qualified_name (name) @_a .)] (#eq? @_a "Route")
   parameters: (arguments . (argument (string) @literal.route)))

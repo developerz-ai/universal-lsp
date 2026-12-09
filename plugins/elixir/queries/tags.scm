@@ -68,6 +68,10 @@
   target: (dot
     left: (alias)
     right: (identifier) @name)) @reference.call
+(call
+  target: (dot
+    left: (atom)
+    right: (identifier) @name)) @reference.call
 
 (call
   target: (identifier) @name
@@ -78,10 +82,11 @@
     "moduledoc" "doc" "typedoc" "spec" "type" "typep" "opaque" "callback" "macrocallback" "optional_callbacks" "impl" "behaviour" "derive" "enforce_keys" "deprecated" "since" "dialyzer" "compile" "before_compile" "after_compile" "on_load" "on_definition" "external_resource" "vsn" "tag" "moduletag" "describetag")) @reference.call
 
 ; describe/test/setup are calls unless they are ExUnit's blocks
-; (`describe "greet/1" do`, `test "works", ctx do`, `setup do`).
-(call
-  target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")
-  (arguments . (_) @_first (#not-match? @_first "^[\"']"))) @reference.call
+; (`describe "greet/1" do`, `test "works", ctx do`, `setup do`): a block
+; ends with `end`, a call such as `describe("invoice")` does not.
+((call
+  target: (identifier) @name (#any-of? @name "describe" "test" "setup" "setup_all")) @reference.call
+  (#not-match? @reference.call "end$"))
 
 (binary_operator
   operator: "|>"

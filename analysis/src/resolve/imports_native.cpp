@@ -374,6 +374,23 @@ ImportResolution resolve_jvm(const ImportRequest& r, const FileSet& files) {
             path.resize(dot);
         }
     }
+    if (out.targets.empty() && !out.wildcard && r.importer.ends_with(".kt")) {
+        // `import com.acme.assist`: a Kotlin top-level declaration lives in
+        // any file of its package directory, not in one named after it.
+        std::string package(r.spec);
+        if (const auto dot = package.rfind('.'); dot != std::string::npos) {
+            out.original = package.substr(dot + 1);
+            package.resize(dot);
+            std::ranges::replace(package, '.', '/');
+            for (FileId id = 0; id < files.end(); ++id) {
+                const auto dir = paths::dirname(files.path(id));
+                if (files.live(id) && paths::extension(files.path(id)) == ".kt" &&
+                    (dir == package || dir.ends_with("/" + package))) {
+                    out.targets.push_back(id);
+                }
+            }
+        }
+    }
     out.external = out.targets.empty();
     return out;
 }
@@ -387,7 +404,7 @@ ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
     }
     // The longest matching prefix decides; an empty prefix is the fallback
     // namespace, as composer has it.
-    for (const auto& rule : config.psr4()) {
+    for (const auto& rule : config.psr4_for(r.importer)) {
         if (!spec.starts_with(rule.prefix)) {
             continue;
         }

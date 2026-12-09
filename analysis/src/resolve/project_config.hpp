@@ -72,9 +72,9 @@ public:
     const PackageJson* package_named(std::string_view name) const;
     /// (module path, go.mod directory) of the module containing `file`.
     std::pair<std::string_view, std::string_view> go_module_for(std::string_view file) const;
-    /// Every composer.json's PSR-4 rules (`autoload` and `autoload-dev`),
-    /// longest prefix first.
-    std::vector<Psr4> psr4() const;
+    /// The PSR-4 rules (`autoload` and `autoload-dev`) of the composer.json
+    /// nearest above `file`, longest prefix first; empty when there is none.
+    const std::vector<Psr4>& psr4_for(std::string_view file) const;
     /// Include directories for `file`: its own compile entry, else every
     /// entry's (a header has no entry of its own).
     std::vector<std::string> include_dirs_for(std::string_view file) const;

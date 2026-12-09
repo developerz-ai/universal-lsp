@@ -180,9 +180,10 @@ ImportResolution resolve_import(const ImportRequest& request, const FileSet& fil
     if (lang == "c" || lang == "cpp") {
         return native([&] { return detail::resolve_c(request, files, config); });
     }
-    if (lang == "php" && request.spec.find('\\') != std::string_view::npos) {
-        // `use A\B\C` names a class, not a path: composer's PSR-4 rules. A
-        // `require` path keeps the plugin's resolvers.
+    if (lang == "php" && request.spec.find_first_of("./") == std::string_view::npos) {
+        // `use A\B\C` / `use Foo` names a class: composer's PSR-4 rules. A
+        // `require` spec is a path (`lib/x.php`, `lib\x.php`): the plugin's
+        // resolvers.
         return detail::resolve_psr4(request, files, config);
     }
     if (language == nullptr) {

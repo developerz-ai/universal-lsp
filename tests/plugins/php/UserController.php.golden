@@ -38,6 +38,7 @@ ref write $count @37:9-37:15 in=UserController::audit
 ref call show @38:16-38:20 in=UserController::audit recv=$this
 ref call get @42:8-42:11 recv=Route
 ref call post @43:8-43:12 recv=Route
+ref call match @44:8-44:13 recv=Route
 bind $repo: UserRepo in=UserController
 bind $repo: UserRepo in=UserController::__construct
 bind repo: UserRepo in=UserController
@@ -50,6 +51,7 @@ import "Symfony\\Component\\Routing\\Attribute\\Route" @7:1-7:47 names=Route
 literal route "/users/{id}" @26:13-26:26
 literal route "/users/{id}" @42:12-42:25
 literal route "/users" @43:13-43:21
+literal route "/users/search" @44:31-44:46
 
 ## edges
 UserController.php:UserController::__construct -references[resolved]-> UserController.php:UserRepo

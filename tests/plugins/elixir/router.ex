@@ -32,3 +32,15 @@ end
 defimpl String.Chars, for: Shop.User do
   def to_string(user), do: user.name
 end
+
+defimpl String.Chars, for: Shop.Order do
+  def to_string(order), do: order.id
+end
+
+defmodule Shop.Report do
+  def node_name, do: :erlang.node
+
+  def run, do: describe("invoice")
+
+  defp describe(kind), do: kind
+end

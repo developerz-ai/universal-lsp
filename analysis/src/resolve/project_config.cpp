@@ -250,9 +250,12 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 yyjson_val* v = yyjson_obj_iter_get_val(key);
                 // "Acme\\": "src/" or ["src/", "lib/"]
                 const auto add = [&](yyjson_val* d) {
-                    if (yyjson_is_str(d)) {
-                        rules.push_back(
-                            {.prefix = std::string(str(key)), .dir = relativize(dir, str(d))});
+                    // A directory outside the workspace relativizes to "", which
+                    // would read as the root: such a rule maps nothing here.
+                    auto rel = relativize(dir, str(d));
+                    const bool to_root = str(d).empty() || str(d) == "." || str(d) == "./";
+                    if (yyjson_is_str(d) && (!rel.empty() || (to_root && dir.empty()))) {
+                        rules.push_back({.prefix = std::string(str(key)), .dir = std::move(rel)});
                     }
                 };
                 if (yyjson_is_arr(v)) {
@@ -267,6 +270,8 @@ core::Result<bool> ProjectConfig::set(std::string_view path, std::string_view co
                 }
             }
         }
+        std::ranges::stable_sort(rules, std::greater<>{},
+                                 [](const Psr4& r) { return r.prefix.size(); });
         composer_[dir] = std::move(rules);
     }
     return true;
@@ -325,15 +330,18 @@ ProjectConfig::go_module_for(std::string_view file) const {
     }
 }
 
-std::vector<Psr4> ProjectConfig::psr4() const {
-    std::vector<Psr4> out;
-    for (const auto& [dir, rules] : composer_) {
-        out.insert(out.end(), rules.begin(), rules.end());
+const std::vector<Psr4>& ProjectConfig::psr4_for(std::string_view file) const {
+    static const std::vector<Psr4> none;
+    std::string_view dir = paths::dirname(file);
+    while (true) {
+        if (const auto it = composer_.find(dir); it != composer_.end()) {
+            return it->second;
+        }
+        if (dir.empty()) {
+            return none;
+        }
+        dir = paths::dirname(dir);
     }
-    std::stable_sort(out.begin(), out.end(), [](const Psr4& a, const Psr4& b) {
-        return a.prefix.size() > b.prefix.size();
-    });
-    return out;
 }
 
 std::vector<std::string> ProjectConfig::include_dirs_for(std::string_view file) const {

@@ -277,21 +277,83 @@ TEST(Resolve, PhpUseResolvesThroughComposerPsr4) {
     CodeGraph g;
     test::load(g,
                {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "src/",
-                                         "Acme\\Billing\\": "billing/src/"}}})"},
+                                         "Acme\\Billing\\": "billing/src/", "": "lib/"}}})"},
                 {"src/Shapes/Circle.php", "<?php\nnamespace Acme\\Shapes;\nclass Circle {}\n"},
                 {"billing/src/Invoice.php", "<?php\nnamespace Acme\\Billing;\nclass Invoice {}\n"},
+                // What the shorter `Acme\` rule would pick: the longer prefix wins.
+                {"src/Billing/Invoice.php", "<?php\nnamespace Acme\\Billing;\nclass Invoice {}\n"},
+                {"lib/Legacy.php", "<?php\nclass Legacy {}\n"},
                 {"index.php", "<?php\nuse Acme\\Shapes\\Circle;\nuse Acme\\Billing\\Invoice;\n"
-                              "use Vendor\\Lib\\Thing;\n"
-                              "new Circle();\nnew Invoice();\nnew Thing();\n"}});
+                              "use Legacy;\nnew Circle();\nnew Invoice();\n"}});
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> src/Shapes/Circle.php"))
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> billing/src/Invoice.php"))
         << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> src/Billing/Invoice.php"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> lib/Legacy.php"))
+        << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "index.php -instantiates[resolved]-> src/Shapes/Circle.php:Circle"))
         << test::reference_edges(g);
-    for (const auto& line : g.dump_edges()) {
-        EXPECT_EQ(line.find("Thing"), std::string::npos) << line;
-    }
+}
+
+TEST(Resolve, PhpUseNoRuleMapsIsExternal) {
+    CodeGraph g;
+    test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "src/"}}})"},
+                   {"index.php", "<?php\nuse Vendor\\Lib\\Thing;\nnew Thing();\n"}});
+    const auto stats = g.resolver().stats();
+    EXPECT_EQ(stats.external, 1U);
+    EXPECT_EQ(stats.parked, 0U);
+}
+
+// A rule whose directory is outside the workspace maps nothing, never the root.
+TEST(Resolve, PhpPsr4OutsideTheWorkspaceMapsNothing) {
+    CodeGraph g;
+    test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"Acme\\": "/elsewhere/src/"}}})"},
+                   {"Circle.php", "<?php\nclass Circle {}\n"},
+                   {"index.php", "<?php\nuse Acme\\Circle;\n"}});
+    EXPECT_FALSE(has_edge(g, "index.php -imports[resolved]-> Circle.php"))
+        << test::reference_edges(g);
+}
+
+// Sibling composer projects may map the same prefix: the importer's own wins.
+TEST(Resolve, PhpPsr4IsTheImportersComposerProject) {
+    CodeGraph g;
+    test::load(g, {{"a/composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
+                   {"b/composer.json", R"({"autoload": {"psr-4": {"App\\": "src/"}}})"},
+                   {"a/src/User.php", "<?php\nnamespace App;\nclass User {}\n"},
+                   {"b/src/User.php", "<?php\nnamespace App;\nclass User {}\n"},
+                   {"b/index.php", "<?php\nuse App\\User;\n"}});
+    EXPECT_TRUE(has_edge(g, "b/index.php -imports[resolved]-> b/src/User.php"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "b/index.php -imports[resolved]-> a/src/User.php"))
+        << test::reference_edges(g);
+}
+
+// `require 'lib\x.php'` is a path, even spelled with backslashes: never a
+// PSR-4 class name.
+TEST(Resolve, PhpRequireWithBackslashesIsAPath) {
+    CodeGraph g;
+    test::load(g, {{"composer.json", R"({"autoload": {"psr-4": {"": "src/"}}})"},
+                   {"lib/x.php", "<?php\nfunction x() {}\n"},
+                   {"index.php", "<?php\nrequire 'lib\\x.php';\n"}});
+    EXPECT_TRUE(has_edge(g, "index.php -imports[resolved]-> lib/x.php"))
+        << test::reference_edges(g);
+}
+
+// `import com.acme.assist` names a top-level function in some file of the
+// package, not a file named after it; `a.b.*` keeps its star.
+TEST(Resolve, KotlinImportsTopLevelDeclarationsAndWildcards) {
+    CodeGraph g;
+    test::load(g, {{"src/com/acme/Helper.kt", "package com.acme\n\nfun assist() {}\n"},
+                   {"src/com/acme/shapes/Circle.kt", "package com.acme.shapes\n\nclass Circle\n"},
+                   {"src/app/App.kt", "package app\n\nimport com.acme.assist\n"
+                                      "import com.acme.shapes.*\n\n"
+                                      "fun main() {\n    assist()\n    Circle()\n}\n"}});
+    EXPECT_TRUE(has_edge(g, "src/app/App.kt:main -calls[resolved]-> src/com/acme/Helper.kt:assist"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "src/app/App.kt -imports[resolved]-> src/com/acme/shapes/Circle.kt"))
+        << test::reference_edges(g);
 }
 
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {

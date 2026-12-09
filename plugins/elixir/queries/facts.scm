@@ -23,10 +23,26 @@
     right: (identifier) @_f (#any-of? @_f "get_env" "fetch_env" "fetch_env!"))
   (arguments . (string) @literal.env_var))
 
-; defimpl Proto, for: Type do def f ... end: f implements Proto.f.
+; defimpl Proto, for: Type do def f ... end defines f in module Proto.Type.
 (call
   target: (identifier) @_k (#eq? @_k "defimpl")
-  (arguments . (alias) @qualifier)
+  (arguments
+    . (alias) @qualifier
+    (keywords
+      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (alias) @qualifier)))
+  (do_block
+    (call
+      target: (identifier) @_d (#any-of? @_d "def" "defp")
+      (arguments
+        [
+          (identifier) @name
+          (call target: (identifier) @name)
+          (binary_operator left: (call target: (identifier) @name) operator: "when")
+        ])) @definition.function))
+; Without `for:` (inside the implementing module), qualified by the protocol.
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments . (alias) @qualifier .)
   (do_block
     (call
       target: (identifier) @_d (#any-of? @_d "def" "defp")

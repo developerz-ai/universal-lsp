@@ -34,6 +34,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::import_source;
         } else if (name == "import.name") {
             r.kind = RoleKind::import_name;
+        } else if (name == "import.wildcard") {
+            r.kind = RoleKind::import_wildcard;
         } else if (name == "test") {
             r.kind = RoleKind::test;
         } else if (name == "test.suite") {

@@ -208,10 +208,12 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     TSNode name{};
     TSNode name_path{};
     TSNode qualifier{};
+    TSNode qualifier_more{};
     TSNode def{};
     TSNode ref{};
     TSNode statement{};
     bool reexport = false;
+    bool wildcard = false;
     TSNode spec{};
     TSNode test{};
     Role def_role;
@@ -228,7 +230,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             name_path = c.node;
             break;
         case RoleKind::qualifier:
-            qualifier = c.node;
+            (ts_node_is_null(qualifier) ? qualifier : qualifier_more) = c.node;
             break;
         case RoleKind::doc:
             doc = doc.empty() ? span_of(c.node)
@@ -265,6 +267,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         case RoleKind::literal:
             literals_.push_back({role.label, c.node});
             break;
+        case RoleKind::import_wildcard:
+            wildcard = true;
+            break;
         case RoleKind::import_name:
         case RoleKind::none:
             break;
@@ -274,7 +279,8 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
     if (!ts_node_is_null(def) && !ts_node_is_null(name) && !zero_width(name)) {
-        defs_.push_back({def_role.def_kind, def, name, qualifier, doc, &rules, from_rules});
+        defs_.push_back(
+            {def_role.def_kind, def, name, qualifier, qualifier_more, doc, &rules, from_rules});
     }
     if (!ts_node_is_null(def) && !ts_node_is_null(name_path)) {
         // `namespace a::b::c {` is `namespace a { namespace b { namespace c {`:
@@ -283,7 +289,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         for (const TSNode segment : named_leaves(name_path, scratch_)) {
             if (!zero_width(segment)) {
                 defs_.push_back(
-                    {def_role.def_kind, def, segment, TSNode{}, doc, &rules, from_rules});
+                    {def_role.def_kind, def, segment, TSNode{}, TSNode{}, doc, &rules, from_rules});
             }
         }
     }
@@ -295,10 +301,10 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}, reexport});
+        imports_.push_back({statement, spec, TSNode{}, reexport, wildcard});
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                imports_.push_back({statement, TSNode{}, c.node, reexport});
+                imports_.push_back({statement, TSNode{}, c.node, reexport, false});
                 refs_.push_back({RefContext::import, c.node});
             }
         }
@@ -336,6 +342,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
             if (ts_node_is_null(k.qualifier)) {
                 k.qualifier = d.qualifier;
+                k.qualifier_more = d.qualifier_more;
             }
             if (d.from_rules && !k.from_rules) {
                 k.kind = d.kind; // the language's rules know better than generic tags.scm
@@ -367,6 +374,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                     q += d.rules->qualifier;
                 }
                 q += parse::node_text(d.qualifier, source_);
+                if (!ts_node_is_null(d.qualifier_more)) {
+                    q += d.rules->qualifier;
+                    q += parse::node_text(d.qualifier_more, source_);
+                }
             }
             q += d.rules->qualifier;
             q += name_text;
@@ -431,13 +442,15 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                              [](const RawImportPiece& p) { return span_key(p.statement); });
     for (std::size_t i = 0; i < imports_.size();) {
         const auto key = span_key(imports_[i].statement);
-        std::string_view spec;
+        std::string spec;
         bool reexport = false;
+        bool wildcard = false;
         const auto first = static_cast<std::uint32_t>(f.imports.bound_names.size());
         std::pmr::unordered_set<std::uint64_t> seen(scratch_);
         for (; i < imports_.size() && span_key(imports_[i].statement) == key; ++i) {
             const auto& p = imports_[i];
             reexport = reexport || p.reexport;
+            wildcard = wildcard || p.wildcard;
             if (spec.empty() && !ts_node_is_null(p.source)) {
                 spec = unquote(parse::node_text(p.source, source_));
             }
@@ -445,7 +458,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                 f.imports.bound_names.push_back(intern(parse::node_text(p.name, source_)));
             }
         }
-        f.imports.spec.push_back(intern(spec));
+        f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.range.push_back(range_of(imports_[i - 1].statement));
         f.imports.first_bound.push_back(first);

@@ -45,5 +45,8 @@ public static class Endpoints
     {
         app.MapGet("/health", () => "ok");
         app.MapPost("/users", (UserRepo repo) => repo.Find(1));
+        Identity<int>(1);
     }
+
+    static T Identity<T>(T value) => value;
 }

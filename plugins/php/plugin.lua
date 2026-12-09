@@ -73,7 +73,8 @@ return {
       "include_once_expression",
     },
     resolvers = {
-      { kind = "relative", suffixes = { ".php" } },
+      -- `require 'lib\x.php'` (Windows spelling) reads `\` as `/`.
+      { kind = "relative", separator = "\\", suffixes = { ".php" } },
       { kind = "rooted", suffixes = { ".php" } },
     },
   },
@@ -101,7 +102,8 @@ return {
         { calls = { "Route::put" }, method = "PUT" },
         { calls = { "Route::patch" }, method = "PATCH" },
         { calls = { "Route::delete" }, method = "DELETE" },
-        { calls = { "Route::any", "Route::match" } },
+        { calls = { "Route::any" } },
+        { calls = { "Route::match" }, path_argument = 2, handler_argument = 3 },
       },
     },
     -- #[Route('/users/{id}')] on the controller action.

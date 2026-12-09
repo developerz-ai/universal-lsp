@@ -14,6 +14,7 @@
 (catch_clause name: (variable_name) @local.definition)
 (assignment_expression left: (variable_name) @local.definition)
 (foreach_statement (pair (variable_name) @local.definition))
-(foreach_statement (variable_name) (variable_name) @local.definition)
+; `foreach (items() as $item)`: the target follows the iterable, whatever it is.
+(foreach_statement (_) . (variable_name) @local.definition)
 
 (variable_name) @local.reference

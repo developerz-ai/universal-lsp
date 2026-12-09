@@ -31,6 +31,10 @@ public:
 
 private:
     friend class QueryEdges;
+    friend class QueryGraph;
+
+    /// The destination and tag are all graph adoption needs to validate.
+    QueryEdge endpoint(std::size_t i) const noexcept;
 
     PackedQueryEdges(core::PackedScalarColumn nodes, core::PackedScalarColumn tags,
                      core::PackedScalarColumn candidates)

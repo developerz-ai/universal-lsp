@@ -33,10 +33,15 @@ std::uint64_t edge_tag(const QueryEdge& edge) {
 } // namespace
 
 QueryEdge PackedQueryEdges::operator[](std::size_t i) const noexcept {
+    auto edge = endpoint(i);
+    edge.candidates = static_cast<std::uint16_t>(candidates_[i]);
+    return edge;
+}
+
+QueryEdge PackedQueryEdges::endpoint(std::size_t i) const noexcept {
     const auto tag = tags_[i];
     return {
         .node = static_cast<std::uint32_t>(nodes_[i]),
-        .candidates = static_cast<std::uint16_t>(candidates_[i]),
         .kind = static_cast<analysis::graph::EdgeKind>(tag & kind_mask),
         .provenance = static_cast<analysis::graph::Provenance>(tag >> kind_bits),
     };

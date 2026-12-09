@@ -159,8 +159,9 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
         live[v] = true;
         ++g.live_;
     }
-    for (const auto direction : std::array{QueryEdges(c.out_edges), QueryEdges(c.in_edges)}) {
-        for (const QueryEdge edge : direction) {
+    for (const auto* direction : std::array{&c.out_edges, &c.in_edges}) {
+        for (std::size_t i = 0; i < direction->size(); ++i) {
+            const auto edge = direction->endpoint(i);
             if (edge.node >= n || !live[edge.node] ||
                 edge.kind > analysis::graph::EdgeKind::co_changes ||
                 edge.provenance > analysis::graph::Provenance::synthesized) {

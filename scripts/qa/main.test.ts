@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 
 import { QaError } from './lib/stats.ts';
-import { COMMANDS, compareScip, validateScipBaseline, type ScipFixture } from './main.ts';
+import { COMMANDS, compareScip, type ScipFixture, validateScipBaseline } from './main.ts';
 
 describe('bin/qa catalog', () => {
   it('every listed command is dispatched, and every dispatched command is listed', async () => {
@@ -87,6 +87,8 @@ describe('SCIP baseline validation', () => {
     ]) {
       expect(() => validateScipBaseline(baseline, result, 'baseline.json')).toThrow(QaError);
     }
-    expect(() => validateScipBaseline({ ...result, precision: 0, recall: 1 }, result, 'baseline.json')).not.toThrow();
+    expect(() =>
+      validateScipBaseline({ ...result, precision: 0, recall: 1 }, result, 'baseline.json'),
+    ).not.toThrow();
   });
 });

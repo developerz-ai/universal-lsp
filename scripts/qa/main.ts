@@ -82,11 +82,22 @@ export function validateScipBaseline(
     throw new QaError(`${path}: expected a baseline object`);
   if (!('corpus' in baseline) || baseline.corpus !== result.corpus)
     throw new QaError(`${path}: baseline corpus does not match ${result.corpus}`);
-  if (!('revision' in baseline) || baseline.revision !== result.revision || baseline.revision === 'unmeasured')
-    throw new QaError(`${path}: baseline revision does not match measured revision ${result.revision}`);
+  if (
+    !('revision' in baseline) ||
+    baseline.revision !== result.revision ||
+    baseline.revision === 'unmeasured'
+  )
+    throw new QaError(
+      `${path}: baseline revision does not match measured revision ${result.revision}`,
+    );
   for (const key of ['precision', 'recall'] as const) {
-    if (!(key in baseline) || typeof baseline[key] !== 'number' ||
-        !Number.isFinite(baseline[key]) || baseline[key] < 0 || baseline[key] > 1)
+    if (
+      !(key in baseline) ||
+      typeof baseline[key] !== 'number' ||
+      !Number.isFinite(baseline[key]) ||
+      baseline[key] < 0 ||
+      baseline[key] > 1
+    )
       throw new QaError(`${path}: baseline requires finite ${key} in [0, 1]`);
   }
 }

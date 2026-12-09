@@ -80,7 +80,7 @@ struct FileRecord {
     /// Shared with whoever extracted them (the engine's records): one copy.
     std::shared_ptr<const FactsSource> source;
 
-    /// Definitions, imports, bindings, tests: never references (FactsSource).
+    /// Facts available to other files, including inheritance (FactsSource).
     const extract::FileFacts& surface() const { return source->surface(); }
 
     std::vector<Sid> def_name;

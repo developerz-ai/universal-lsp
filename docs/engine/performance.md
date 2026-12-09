@@ -334,19 +334,19 @@ Still open, honestly:
   resolver consuming facts lazily too.
 - **Cache ≤ 0.5× source** on the CI corpora (django 0.74, ripgrep 0.87).
 
-### Lazy resolver facts and compact cache (2026-12-09)
+### Lazy resolver facts and packed checkpoints (2026-12-09)
 
 Measured with the pinned corpora, `perf` preset and `bench/index_bench.ts --runs 1`
-on a shared 16-core host. These are footprint measurements. Other concurrent
-builds made the wall-clock measurements unsuitable for comparison.
+on a shared 16-core host. These measurements cover footprint. Concurrent builds
+prevented a controlled wall-clock comparison.
 
 | Corpus  | Live anonymous MB / 1M LOC | Cold cache MB | Cache / source MB |
 | ------- | -------------------------: | ------------: | ----------------: |
-| django  |                      139.7 |         29.43 |             0.668 |
-| ripgrep |                      117.4 |          2.33 |             0.771 |
+| django  |                      140.5 |         18.98 |             0.431 |
+| ripgrep |                      120.8 |          1.47 |             0.487 |
 
-The resolver keeps declarations and inheritance references in memory. It decodes
-other references when it resolves their file. Both corpora meet the live memory
-target of 150 MB per million lines. The cache uses varints for short columns and
-front-coding for prefix keys. It reconstructs the BM25 lengths from the postings.
-The cold cache ratio remains above 0.5 on both corpora.
+The resolver keeps declarations and inheritance references in memory and decodes
+other references when it resolves their file. Packed adjacency stays mapped.
+Independent compression frames hold cold facts, resolutions and search postings.
+Both corpora meet the live memory target of 150 MB per million lines and the
+cold cache target of 0.5× source size.

@@ -8,9 +8,10 @@
       "better": "lower"
     },
     "cache_ratio": {
-      "value": 0.738,
+      "value": 0.431,
       "tolerance": 0.05,
-      "better": "lower"
+      "better": "lower",
+      "target": 0.5
     },
     "cache_growth_mb": {
       "value": 9.97,
@@ -38,9 +39,10 @@
       "better": "lower"
     },
     "live_anon_mb_per_mloc": {
-      "value": 169.7,
+      "value": 140.5,
       "tolerance": 0.2,
-      "better": "lower"
+      "better": "lower",
+      "target": 150
     },
     "cold_init_ms": {
       "value": 3011.2,

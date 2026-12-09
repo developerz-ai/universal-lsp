@@ -109,7 +109,7 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
     ASSERT_NE(facts->refs.keyword_calls.front(), extract::kNone);
     EXPECT_EQ(facts->str(facts->refs.name[facts->refs.keyword_calls.front()]), "outer");
     resolve::Resolver resolver;
-    const auto file = resolver.upsert("sample.py", facts);
+    const auto file = resolver.upsert("sample.py", resolve::in_memory(facts));
     resolver.resolve([](auto, auto) {});
     const auto caller = facts->refs.enclosing[label];
     std::vector<std::string> reads;
@@ -129,7 +129,7 @@ TEST(ResolveFixtures, PythonKeywordLabelOwnsOuterCall) {
         edited.replace(other, 4, "lost");
         auto isolated = std::make_shared<const extract::FileFacts>(test::extract("python", edited));
         resolve::Resolver only;
-        const auto id = only.upsert("sample.py", isolated);
+        const auto id = only.upsert("sample.py", resolve::in_memory(isolated));
         only.resolve([](auto, auto) {});
         std::vector<std::string> targets;
         for (const auto& edge : only.edges(id)) {

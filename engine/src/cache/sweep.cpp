@@ -65,7 +65,7 @@ std::string unsafe(const fs::path& path, std::optional<std::uint32_t> owner) {
     }
     return {};
 #else
-    struct stat st{};
+    struct stat st {};
 
     if (::lstat(path.c_str(), &st) != 0) {
         return "'" + path.string() +
@@ -394,7 +394,7 @@ std::optional<SweepGate> SweepGate::claim(const fs::path& base, WallTime now, se
         return std::nullopt; // another process sweeps right now
     }
 
-    struct stat st{};
+    struct stat st {};
 
     if (::fstat(fd, &st) != 0) {
         return std::nullopt;

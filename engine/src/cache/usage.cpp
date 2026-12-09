@@ -125,7 +125,7 @@ std::optional<RootIdentity> root_identity(const fs::path& root) {
 #else
     RootIdentity id;
 #if defined(__linux__) && defined(STATX_BTIME)
-    struct statx stx{};
+    struct statx stx {};
 
     if (::statx(AT_FDCWD, root.c_str(), 0, STATX_INO | STATX_BTIME, &stx) != 0) {
         const int error = errno;
@@ -143,7 +143,7 @@ std::optional<RootIdentity> root_identity(const fs::path& root) {
             static_cast<std::int64_t>(stx.stx_btime.tv_sec) * 1'000'000'000 + stx.stx_btime.tv_nsec;
     }
 #else
-    struct stat st{};
+    struct stat st {};
 
     if (::stat(root.c_str(), &st) != 0) {
         const int error = errno;
@@ -174,7 +174,7 @@ std::optional<WallTime> modified_time(const fs::path& path) {
     }
     return std::chrono::clock_cast<std::chrono::system_clock>(time);
 #else
-    struct stat st{};
+    struct stat st {};
 
     if (::lstat(path.c_str(), &st) != 0) {
         return std::nullopt;

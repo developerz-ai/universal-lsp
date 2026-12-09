@@ -56,7 +56,7 @@ protected:
         records_ = root_.path() / "state" / "install";
         fs::create_directories(env_.home);
 #if !defined(_WIN32)
-        fs::permissions(root_, fs::perms::owner_all);
+        fs::permissions(root_.path(), fs::perms::owner_all);
 #endif
     }
 

@@ -243,8 +243,7 @@ void require_plain_access(const fs::path& path) {
         ::acl_free(acl);
     }
 #endif
-    // POSIX group bits can be the ACL mask, so copying just the mode can
-    // grant access to the owning group that did not have it before.
+    // A POSIX ACL mask may differ from the owning group’s permissions.
     if (!missing) {
         throw IoError("core::replace_file",
                       path.string() + (has_acl ? " has an access control list"

@@ -1,6 +1,7 @@
 #include "engine/daemon/footprint.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/heap.hpp"
 
 #include <charconv>
 #include <cstdint>
@@ -11,16 +12,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-
-#if defined(__GLIBC__)
-#include <malloc.h>
-#endif
-
-// mimalloc's collect, when mimalloc is linked in as the allocator (cli/: the
-// release `ulsp` binary); null in sanitizer builds, where it is not.
-#if defined(__GNUC__) && !defined(_WIN32)
-extern "C" void mi_collect(bool force) noexcept __attribute__((weak));
-#endif
 
 namespace ulsp::daemon {
 namespace {
@@ -107,14 +98,7 @@ std::optional<Footprint> read_footprint(const fs::path& proc_dir) {
 }
 
 void release_memory() noexcept {
-#if defined(__GNUC__) && !defined(_WIN32)
-    if (mi_collect != nullptr) {
-        mi_collect(true);
-    }
-#endif
-#if defined(__GLIBC__)
-    ::malloc_trim(0);
-#endif
+    core::release_free_heap();
 }
 
 } // namespace ulsp::daemon

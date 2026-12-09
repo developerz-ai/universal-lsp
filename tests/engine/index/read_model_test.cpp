@@ -100,10 +100,11 @@ TEST_F(ReadModelTest, ACheckpointWritesOnlyWhatChanged) {
 }
 
 TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
-    // Enough definitions that every read-model column spans several
-    // copy-on-write segments (4096 rows each).
+    // Enough definitions that every read-model column spans three copy-on-write
+    // segments (4096 rows each): the edit rewrites the last, the first two are
+    // named from the cold pack. More rows prove nothing more and cost seconds.
     std::string big = "package main\n\n";
-    for (int i = 0; i < 12000; ++i) {
+    for (int i = 0; i < 8500; ++i) {
         big += "func gen" + std::to_string(i) + "() {}\n";
     }
     spit(repo() / "go/big.go", big);
@@ -123,7 +124,7 @@ TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
                 static_cast<unsigned long long>(comment.pack_bytes),
                 static_cast<unsigned long long>(comment.index_bytes));
     EXPECT_GT(comment.pack_bytes, 0U);
-    EXPECT_LT(comment.pack_bytes * 2, cold.pack_bytes); // measured 1.25 MB of 2.76 MB
+    EXPECT_LT(comment.pack_bytes * 2, cold.pack_bytes); // measured 0.52 MB of 1.69 MB
     ASSERT_EQ(comment.packs.packs.size(), 2U);          // the cold pack is still mostly live
     std::size_t chunked = 0;
     for (const auto& section : comment.packs.sections) {
@@ -140,7 +141,7 @@ TEST_F(ReadModelTest, AnEditRewritesTheColumnsTouchedSegmentsNotTheColumns) {
 
     auto warm = open();
     warm->load_answers();
-    EXPECT_EQ(indexer::resolve_symbol(*warm->snapshot(), "gen11999").size(), 1U);
+    EXPECT_EQ(indexer::resolve_symbol(*warm->snapshot(), "gen8499").size(), 1U);
     EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
 }
 

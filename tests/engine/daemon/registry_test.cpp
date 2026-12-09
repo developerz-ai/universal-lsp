@@ -225,10 +225,14 @@ std::chrono::nanoseconds p99(std::vector<std::chrono::nanoseconds> samples) {
 }
 
 TEST_F(RegistryTest, APathologicalWorkspaceDoesNotMoveAnothersP99) {
+    // The storm is sized for the P99 assertion, which only an optimised build
+    // makes (timing_meaningful). Elsewhere a tenth of it still runs every path —
+    // the pool at every core, a settle beside live queries — in a tenth the time.
+    const int scale = timing_meaningful() ? 10 : 1;
     test::make_chain_repo(repo("b"), "beta", 200);
-    test::make_chain_repo(repo("a"), "alpha", 3000);
+    test::make_chain_repo(repo("a"), "alpha", 300 * scale);
     std::string huge = "export const table = [\n";
-    for (int i = 0; i < 200000; ++i) {
+    for (int i = 0; i < 20000 * scale; ++i) {
         huge += "  " + std::to_string(i) + ",\n";
     }
     test::write_file(repo("a") / "src/generated.ts", huge + "];\n");

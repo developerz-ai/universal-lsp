@@ -67,6 +67,13 @@ export const GATE_STEPS: GateStep[] = [
     scope: 'build',
   },
   {
+    // One slow test bounds the whole parallel suite (scripts/lib/test-budget.ts).
+    id: 'test-budget',
+    label: 'per-test time budget (dev)',
+    argv: ['bun', 'run', 'scripts/test-budget.ts'],
+    scope: 'build',
+  },
+  {
     id: 'standalone',
     label: 'graph-lite builds standalone',
     argv: [

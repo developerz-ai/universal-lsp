@@ -23,7 +23,7 @@ when done. Local sibling checkouts are read, never written.
 | `bin/qa smoke [repo...]`              | `init` (time, peak RSS), `status`, no-op `sync`, one-file edit then `sync`, a query mix on the top-PageRank symbols; checks against [performance.md](performance.md).                   |
 | `bin/qa mcp [repo]`                   | A scripted stdio session against `ulsp serve --mcp --no-daemon`: lifecycle errors, every tool with representative and bad arguments, cancellation, missing-index `isError`, EOF exit.   |
 | `bin/qa diff-codegraph [repo]`        | Same questions to ulsp and codegraph (callers, callees, impact, search) for N sampled symbols; Jaccard over reached symbols and files, ours-only / theirs-only lists, timings.          |
-| `bin/qa soak [minutes]`               | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; RSS every 5 s. Flat RSS, zero protocol errors, p99 ≤ 300 ms.                                          |
+| `bin/qa soak [minutes]`               | One runner-mode MCP process, concurrent clients, a seeded edit storm plus `sync`; memory every 5 s. Flat heap floor (below), zero protocol errors, p99 ≤ 300 ms.                        |
 | `bin/qa sandbox`                      | Every CTest test plus a `ulsp init` in a container with no compiler, git or network ([`tests/qa/sandbox/Dockerfile`](../../tests/qa/sandbox/Dockerfile)). Needs a full `bin/dev build`. |
 | `bin/qa evals [--dry-run]`            | [`evals/`](../../evals) suites run through `claude -p` per arm (grep-baseline, codegraph, ulsp); tokens, tool calls, MCP adoption, wall time, answers.                                  |
 | `bin/qa all [repo...]`                | Smoke on each repo (default: this repo, `../developerz.ai`, ripgrep), MCP on the first, the differential on the last. Writes `tmp/qa/<date>/all.md` — paste it into the PR.             |
@@ -52,6 +52,28 @@ it asks for a re-pin, and the spec budget stays a hard ceiling whenever the pinn
 meets it. The budget a pin does not meet yet is printed in the detail, not hidden. Every
 `nightly` row needs a baseline at its current pin (`scripts/qa/smoke.test.ts`), so a pin
 bump re-measures; other targets keep the absolute budgets.
+
+## The soak's memory gate
+
+The soak gates the slope of the **anonymous RSS floor**: RssAnon (heap and stacks)
+sampled every 5 s, the lowest sample of each 30 s window, least squares over the
+windows after the first 20 % of the run — at most 1 MiB/min. VmRSS is recorded and
+reported, not gated.
+
+- **Anonymous, not VmRSS.** The rest of VmRSS is file-backed: the binary (its
+  grammar tables are ~80 MB of demand-paged text), the mapped cache. Those pages
+  are clean, bounded by the files' sizes, and the kernel reclaims them under
+  pressure; they climb for minutes as queries touch more of them, which is not
+  memory the process grows.
+- **The floor, not every sample.** An edit storm keeps transients in flight — a new
+  snapshot's search index, an integration — that come and go between samples; a
+  slope over raw samples follows where the last spikes happened to land. The
+  resting level under them is what a long-lived process keeps, and a leak raises
+  it just the same.
+
+A leak the soak would miss for being slow is the in-process guard's job:
+`engine_mcp_memory_test` drives the soak's op mix and holds the live heap and the
+checkpoint cadence on every PR.
 
 ## The corpus
 

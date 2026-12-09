@@ -230,15 +230,25 @@ TEST(GraphLitePersistence, RefusesNewerVersionWithoutBody) {
     EXPECT_EQ(offset, 8u);
 }
 
-TEST(GraphLitePersistence, TruncationSweepAlwaysRefuses) {
+// Every proper prefix of the golden file is refused. The sweep is split into
+// interleaved shards (length % kTruncationShards == shard) so ctest runs them in
+// parallel and each stays inside the per-test budget; together they still cover
+// every length.
+constexpr size_t kTruncationShards = 8;
+
+class TruncationSweep : public ::testing::TestWithParam<size_t> {};
+
+TEST_P(TruncationSweep, AlwaysRefuses) {
     TempFile file("truncated.bin");
     const auto golden = read_file(fixture_path().c_str());
-    for (size_t length = 0; length < golden.size(); ++length) {
+    for (size_t length = GetParam(); length < golden.size(); length += kTruncationShards) {
         write_file(file.path, {golden.begin(), golden.begin() + static_cast<long>(length)});
         SCOPED_TRACE(length);
         expect_corrupt(file.path, length);
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(Shards, TruncationSweep, ::testing::Range(size_t{0}, kTruncationShards));
 
 TEST(GraphLitePersistence, LoadsSectionsSpanningSeveralBlocks) {
     TempFile file("large.bin");

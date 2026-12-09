@@ -21,7 +21,7 @@ shim
 ```
 
 The daemon holds `<uid>.lock` for its whole life, so a second one exits at once; 16
-shims started together start exactly one daemon (`engine_daemon_process_test`).
+shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
 `spawn.cpp` is the product's only spawn site, pinned in
 `scripts/lint/no-subprocess-allowlist.ts`.
 
@@ -124,7 +124,8 @@ else:
 
 `ulsp daemon stats` prints the live numbers. `engine_daemon_idle_test` holds the
 budget: freshly started and after eviction, 1 thread, ≤ 1 context switch and 0 CPU
-ticks over 10 s, no inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
+ticks over a 2.5 s window (the 1 s maintenance tick would fire twice in it), no
+inotify descriptor, no cache file mapped, anonymous RSS ≤ 8 MiB.
 
 Measured on a 16-thread Linux box, dev (Debug) build, mimalloc, 10 s windows:
 

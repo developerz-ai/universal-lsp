@@ -204,57 +204,61 @@ Ids walk(const graph_lite_graph* g, graph_lite_id start) {
 }
 
 // Random add/remove/property/compact sequences, compared after every op. Three
-// fixed seeds; compaction fires both on demand and by the store's own trigger.
-TEST(StoreCsr, ShadowModelChurnMatchesAfterEveryOperation) {
-    for (const uint64_t seed : {1u, 7u, 1234u}) {
-        GraphPtr g = make_graph();
-        Model m;
-        std::vector<graph_lite_id> dead;
-        std::mt19937_64 rng(seed);
-        const auto pick = [&](const auto& map) {
-            auto it = map.begin();
-            std::advance(it, static_cast<long>(rng() % map.size()));
-            return it->first;
-        };
-        for (int op = 0; op < 1500; ++op) {
-            const uint64_t roll = rng() % 100;
-            if (roll < 20 || m.nodes.size() < 2) {
-                const graph_lite_tag tag = rng() % 5;
-                m.add_node(add_node(g.get(), tag), tag);
-            } else if (roll < 60) {
-                const graph_lite_id from = pick(m.nodes);
-                const graph_lite_id to = pick(m.nodes);
-                const graph_lite_tag tag = rng() % 3;
-                m.add_edge(add_edge(g.get(), from, to, tag), {from, to, tag});
-            } else if (roll < 68) {
-                const graph_lite_id id = pick(m.nodes);
-                ASSERT_EQ(graph_lite_remove_node(g.get(), id), GRAPH_LITE_OK);
-                m.drop_node(id);
-                dead.push_back(id);
-            } else if (roll < 80 && !m.edges.empty()) {
-                const graph_lite_id id = pick(m.edges);
-                ASSERT_EQ(graph_lite_remove_edge(g.get(), id), GRAPH_LITE_OK);
-                m.drop_edge(id);
-            } else if (roll < 88) {
-                const graph_lite_id id = pick(m.nodes);
-                const auto value = static_cast<int64_t>(rng() % 1000);
-                ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, id, "v", value),
-                          GRAPH_LITE_OK);
-                m.node_values[id] = value;
-            } else if (roll < 96 && !m.edges.empty()) {
-                const graph_lite_id id = pick(m.edges);
-                const std::string text = "t" + std::to_string(rng() % 50);
-                ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_EDGE, id, "s", text.c_str()),
-                          GRAPH_LITE_OK);
-                m.edge_texts[id] = text;
-            } else {
-                g->compact();
-                ASSERT_EQ(g->store.delta().edge_count(), 0u);
-            }
-            ASSERT_TRUE(matches(g.get(), m, dead)) << "seed " << seed << " op " << op;
+// fixed seeds, one test each so ctest runs them side by side; compaction fires
+// both on demand and by the store's own trigger.
+class StoreCsrChurn : public ::testing::TestWithParam<uint64_t> {};
+
+TEST_P(StoreCsrChurn, ShadowModelMatchesAfterEveryOperation) {
+    const uint64_t seed = GetParam();
+    GraphPtr g = make_graph();
+    Model m;
+    std::vector<graph_lite_id> dead;
+    std::mt19937_64 rng(seed);
+    const auto pick = [&](const auto& map) {
+        auto it = map.begin();
+        std::advance(it, static_cast<long>(rng() % map.size()));
+        return it->first;
+    };
+    for (int op = 0; op < 1500; ++op) {
+        const uint64_t roll = rng() % 100;
+        if (roll < 20 || m.nodes.size() < 2) {
+            const graph_lite_tag tag = rng() % 5;
+            m.add_node(add_node(g.get(), tag), tag);
+        } else if (roll < 60) {
+            const graph_lite_id from = pick(m.nodes);
+            const graph_lite_id to = pick(m.nodes);
+            const graph_lite_tag tag = rng() % 3;
+            m.add_edge(add_edge(g.get(), from, to, tag), {from, to, tag});
+        } else if (roll < 68) {
+            const graph_lite_id id = pick(m.nodes);
+            ASSERT_EQ(graph_lite_remove_node(g.get(), id), GRAPH_LITE_OK);
+            m.drop_node(id);
+            dead.push_back(id);
+        } else if (roll < 80 && !m.edges.empty()) {
+            const graph_lite_id id = pick(m.edges);
+            ASSERT_EQ(graph_lite_remove_edge(g.get(), id), GRAPH_LITE_OK);
+            m.drop_edge(id);
+        } else if (roll < 88) {
+            const graph_lite_id id = pick(m.nodes);
+            const auto value = static_cast<int64_t>(rng() % 1000);
+            ASSERT_EQ(graph_lite_set_int(g.get(), GRAPH_LITE_NODE, id, "v", value), GRAPH_LITE_OK);
+            m.node_values[id] = value;
+        } else if (roll < 96 && !m.edges.empty()) {
+            const graph_lite_id id = pick(m.edges);
+            const std::string text = "t" + std::to_string(rng() % 50);
+            ASSERT_EQ(graph_lite_set_string(g.get(), GRAPH_LITE_EDGE, id, "s", text.c_str()),
+                      GRAPH_LITE_OK);
+            m.edge_texts[id] = text;
+        } else {
+            g->compact();
+            ASSERT_EQ(g->store.delta().edge_count(), 0u);
         }
+        ASSERT_TRUE(matches(g.get(), m, dead)) << "seed " << seed << " op " << op;
     }
 }
+
+INSTANTIATE_TEST_SUITE_P(Seeds, StoreCsrChurn,
+                         ::testing::Values(uint64_t{1}, uint64_t{7}, uint64_t{1234}));
 
 // Edge ids ascend in every list, across a base slice with tombstones and the
 // overlay list after it.

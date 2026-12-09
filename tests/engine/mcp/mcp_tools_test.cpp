@@ -112,6 +112,22 @@ TEST_F(EngineMcpTools, MapRepoMapFocused) {
     golden("tools/map_focus.txt", "map", R"({"focus":["pkg/service.py"],"budget_chars":2000})");
 }
 
+// An edit tombstones the file's old rows; the map ranks live rows only (it
+// asked a dead row for its handle and answered "row N is not a live row").
+TEST_F(EngineMcpTools, MapRepoMapAfterAnEdit) {
+    const auto without_epoch = [](std::string text) {
+        const auto at = text.find("index: epoch ");
+        return at == std::string::npos ? text : text.erase(at, text.find('\n', at) - at);
+    };
+    const auto before = call("map", R"({})");
+    ASSERT_FALSE(before.is_error) << before.text;
+    write_file("src/config.ts", ulsp::test::slurp(repo() / "src/config.ts") + "\n");
+    ASSERT_FALSE(call("settle", R"({"timeout_ms":8000})").is_error);
+    const auto after = call("map", R"({})");
+    EXPECT_FALSE(after.is_error) << after.text;
+    EXPECT_EQ(without_epoch(after.text), without_epoch(before.text));
+}
+
 TEST_F(EngineMcpTools, MapArchitecture) {
     golden("tools/map_architecture.txt", "map", R"({"mode":"architecture"})");
 }

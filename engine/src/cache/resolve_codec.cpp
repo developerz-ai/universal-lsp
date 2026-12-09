@@ -2,6 +2,7 @@
 
 #include "analysis/support/strings.hpp"
 #include "engine/cache/byte_codec.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 
 #include <algorithm>
@@ -130,7 +131,7 @@ std::string ResolutionEncoder::finish() {
     std::string bytes = out.take();
     bytes += state_->body.take();
     state_ = std::make_unique<State>();
-    return bytes;
+    return encode_cold_block(bytes);
 }
 
 std::string encode_resolutions(std::span<const analysis::resolve::FileResolution> resolutions) {
@@ -142,7 +143,8 @@ std::string encode_resolutions(std::span<const analysis::resolve::FileResolution
 }
 
 std::vector<analysis::resolve::FileResolution> decode_resolutions(std::string_view bytes) {
-    ByteReader r(bytes, "RESOLVE");
+    std::string scratch;
+    ByteReader r(decode_cold_block(bytes, scratch), "RESOLVE");
     std::vector<std::string_view> strings(r.count(1));
     for (auto& s : strings) {
         s = r.str();

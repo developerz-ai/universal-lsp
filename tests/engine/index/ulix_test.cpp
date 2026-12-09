@@ -2,6 +2,7 @@
 // codec, FileFacts round trips, the Merkle tree and the in-repo marker.
 #include "../core/temp_dir.hpp"
 #include "analysis/extract/file_facts.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "engine/cache/marker.hpp"
@@ -93,6 +94,24 @@ TEST(EngineUlix, WriteAtomicLeavesTheOldFileOnACrash) {
     }
     cache::write_atomic(p, "new");
     EXPECT_EQ(read_all(p), "new");
+}
+
+TEST(EngineColdBlock, CompactAndRawBlocksRoundTripAndRejectATruncatedFrame) {
+    std::string input;
+    for (int i = 0; i < 100; ++i) {
+        input += "A stored section repeats a similar symbol and path ";
+        input += std::to_string(i);
+    }
+    std::string scratch;
+    const auto packed = cache::encode_cold_block(input);
+    EXPECT_LT(packed.size(), input.size() / 2);
+    EXPECT_EQ(cache::decode_cold_block(packed, scratch), input);
+    EXPECT_THROW(
+        cache::decode_cold_block(std::string_view(packed).substr(0, packed.size() - 1), scratch),
+        cache::CacheRejected);
+    const auto raw = cache::encode_cold_block("abc");
+    EXPECT_EQ(raw.size(), 4U);
+    EXPECT_EQ(cache::decode_cold_block(raw, scratch), "abc");
 }
 
 TEST(EngineByteCodec, ReaderIsBoundsChecked) {

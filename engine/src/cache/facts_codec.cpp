@@ -1,5 +1,6 @@
 #include "engine/cache/facts_codec.hpp"
 
+#include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 
 #include <utility>
@@ -225,7 +226,8 @@ void to_surface(FileFacts& f) {
 }
 
 indexer::Extracted::Body decode_body(std::string_view encoded) {
-    ByteReader in(encoded, "FACTS entry");
+    std::string scratch;
+    ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
     indexer::Extracted::Body body;
     decode_facts(in, body.facts);
     const auto defs = body.facts.defs.size();
@@ -246,7 +248,8 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
 /// The digests that follow are not read: the whole entry was checked when
 /// its segment was (an XXH3 per section), and a full decode checks its end.
 FileFacts decode_surface(std::string_view encoded) {
-    ByteReader in(encoded, "FACTS entry");
+    std::string scratch;
+    ByteReader in(decode_cold_block(encoded, scratch), "FACTS entry");
     FileFacts f;
     decode_facts(in, f);
     to_surface(f);
@@ -273,7 +276,7 @@ void encode_extracted(ByteWriter& out, const indexer::Extracted& ex) {
     }
     ByteWriter body;
     encode_body(body, ex.facts(), ex.digests());
-    out.str(body.take());
+    out.str(encode_cold_block(body.take()));
 }
 
 std::shared_ptr<const indexer::Extracted> decode_extracted(ByteReader& in,

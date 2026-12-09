@@ -1,7 +1,7 @@
 // `impact`: what breaks if this changes. The change is named by handles, a
 // unified diff, or file ranges; all seeds walk together (one multi-source
-// reverse BFS) over certain edges, heuristic ones counted (`+K`) and followed
-// only with allow_heuristic (ADR 0010), then the affected tests and a risk class.
+// reverse BFS) over certain edges, the others counted (`+K`) and followed only
+// with allow_heuristic (ADR 0010), then the affected tests and a risk class.
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
 
@@ -122,9 +122,9 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
     }
     std::string guesses;
     if (p.allow_heuristic) {
-        guesses = ", " + std::to_string(guessed) + " heuristic";
+        guesses = ", " + std::to_string(guessed) + " uncertain";
     } else if (im.uncertain != 0) {
-        guesses = ", +" + std::to_string(im.uncertain) + " heuristic not followed";
+        guesses = ", +" + std::to_string(im.uncertain) + " uncertain not followed";
     }
     f.body += "\ndependents (" + std::to_string(im.items.size() - guessed) + " certain" + guesses +
               "; depth ≤ " + std::to_string(p.depth) + "):\n";
@@ -135,16 +135,16 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
             }
             f.body += "  " + std::to_string(item.depth) + " " +
                       std::string(analysis::graph::to_string(item.via)) + "  " +
-                      detail::node_line(snap, item.node) + (uncertain ? " (heuristic)" : "") + "\n";
+                      detail::node_line(snap, item.node) + (uncertain ? " (uncertain)" : "") + "\n";
         }
     }
     f.summary = std::to_string(im.seeds.size()) + " changed → " + std::to_string(im.items.size()) +
                 " dependents in " + std::to_string(im.files.size()) + " files, " +
                 std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "") +
-                (im.uncertain == 0 ? "" : ", +" + std::to_string(im.uncertain) + " heuristic");
+                (im.uncertain == 0 ? "" : ", +" + std::to_string(im.uncertain) + " uncertain");
     if (im.uncertain != 0) {
         f.next.push_back("impact with allow_heuristic:true to follow the " +
-                         std::to_string(im.uncertain) + " heuristic dependents");
+                         std::to_string(im.uncertain) + " uncertain dependents");
     }
     if (im.truncated) {
         f.next.push_back("impact with a smaller depth, or relations on one dependent");
@@ -160,11 +160,12 @@ render::Frame impact(const ToolEnv& env, const ImpactParams& p) {
 ToolSpec impact_tool(const ToolContext& ctx) {
     return ToolSpec{
         .name = "impact",
-        .description = "What depends on a change, transitively: give #handles, a unified diff "
-                       "(git diff output) or file ranges. Returns the changed symbols, their "
-                       "dependents over certain edges (heuristic/candidate ones counted, followed "
-                       "only with allow_heuristic:true), affected tests and a risk class "
-                       "(fan-in, public API, untested).",
+        .description =
+            "What depends on a change, transitively: give #handles, a unified diff "
+            "(git diff output) or file ranges. Returns the changed symbols, their "
+            "dependents over certain edges (heuristic, candidate and synthesized ones "
+            "counted, followed only with allow_heuristic:true), affected tests and a risk class "
+            "(fan-in, public API, untested).",
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("handles":{"type":"array","items":{"type":"string"},"maxItems":100},)j"
@@ -172,7 +173,7 @@ ToolSpec impact_tool(const ToolContext& ctx) {
             R"j("files_ranges":{"type":"array","items":{"type":"string"},"maxItems":500,"description":"path, path:12 or path:12-40"},)j"
             R"j("depth":{"type":"integer","minimum":1,"maximum":8},)j"
             R"j("limit":{"type":"integer","minimum":1,"maximum":5000},)j"
-            R"j("allow_heuristic":{"type":"boolean","description":"Also follow heuristic/candidate edges; default false"},)j"
+            R"j("allow_heuristic":{"type":"boolean","description":"Also follow edges that are not certain (heuristic, candidate, synthesized); default false"},)j"
             R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
         .read_only = true,
         .destructive = false,

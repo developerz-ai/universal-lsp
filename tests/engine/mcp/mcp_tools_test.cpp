@@ -94,7 +94,7 @@ TEST_F(EngineMcpTools, ImpactAndRelationsFollowGuessesOnlyOnRequest) {
     const auto callers = call("relations", R"({"handle":"Alpha.fetch"})");
     EXPECT_FALSE(callers.is_error) << callers.text;
     EXPECT_NE(callers.text.find("summary: 0 callers within 1 hop (0 certain, 0 uncertain; "
-                                "+1 heuristic not followed)"),
+                                "+1 uncertain not followed)"),
               std::string::npos)
         << callers.text;
     EXPECT_NE(callers.text.find("\"allow_heuristic\":true"), std::string::npos) << callers.text;
@@ -105,12 +105,12 @@ TEST_F(EngineMcpTools, ImpactAndRelationsFollowGuessesOnlyOnRequest) {
     EXPECT_NE(all.text.find("function guess"), std::string::npos) << all.text;
 
     const auto impact = call("impact", R"({"handles":["Alpha.fetch"]})");
-    EXPECT_NE(impact.text.find("dependents (0 certain, +1 heuristic not followed; depth ≤ 3)"),
+    EXPECT_NE(impact.text.find("dependents (0 certain, +1 uncertain not followed; depth ≤ 3)"),
               std::string::npos)
         << impact.text;
     EXPECT_EQ(impact.text.find("function guess"), std::string::npos) << impact.text;
     const auto wide = call("impact", R"({"handles":["Alpha.fetch"],"allow_heuristic":true})");
-    EXPECT_NE(wide.text.find("dependents (0 certain, 1 heuristic; depth ≤ 3)"), std::string::npos)
+    EXPECT_NE(wide.text.find("dependents (0 certain, 1 uncertain; depth ≤ 3)"), std::string::npos)
         << wide.text;
     EXPECT_NE(wide.text.find("function guess"), std::string::npos) << wide.text;
     EXPECT_TRUE(call("impact", R"({"handles":["Alpha.fetch"],"allow_heuristic":1})").is_error);

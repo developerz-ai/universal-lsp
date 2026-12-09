@@ -12,7 +12,9 @@ namespace {
 
 // `x.fetch()` on an untyped receiver: calls_candidate to Alpha.fetch and
 // Beta.fetch. `helper` reaches Alpha.fetch both ways: a candidate call (one
-// hop) and certainly, through the class it instantiates (two hops).
+// hop) and certainly, through the class it instantiates (two hops). `typed`
+// calls it through a receiver typed by a lexical hint: provenance
+// `heuristic` on a plain `calls` edge, no candidate count.
 constexpr const char* kGuesses = "class Alpha:\n"
                                  "    def fetch(self):\n"
                                  "        return 1\n\n\n"
@@ -24,7 +26,10 @@ constexpr const char* kGuesses = "class Alpha:\n"
                                  "def sure():\n"
                                  "    return helper()\n\n\n"
                                  "def helper():\n"
-                                 "    return Alpha().fetch()\n";
+                                 "    return Alpha().fetch()\n\n\n"
+                                 "def typed():\n"
+                                 "    a = Alpha()\n"
+                                 "    return a.fetch()\n";
 
 class DependencyPath : public IndexFixture {
 protected:
@@ -82,32 +87,48 @@ TEST_F(DependencyPath, PrefersALongerCertainRouteOverAShorterGuess) {
 
 TEST_F(DependencyPath, ImpactCountsGuessedDependentsWithoutFollowingThem) {
     const auto certain_only = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, 100, false);
-    EXPECT_TRUE(certain_only.items.empty()); // `guess` and `helper` only maybe call it
-    EXPECT_EQ(certain_only.uncertain, 2U);
+    EXPECT_TRUE(certain_only.items.empty()); // `guess`, `helper`, `typed` only maybe call it
+    EXPECT_EQ(certain_only.uncertain, 3U);
 
+    // Opted in, every dependent is uncertain: `sure` reaches it over a
+    // certain call to `helper`, but `helper`'s own call is a guess.
     const auto all = indexer::impact(*snap_, {node("Alpha.fetch")}, 3, 100, true);
     std::vector<std::string> reached;
     for (const auto& item : all.items) {
-        EXPECT_TRUE(item.heuristic || item.depth > 1) << indexer::view(*snap_, item.node).name;
+        EXPECT_TRUE(item.heuristic) << indexer::view(*snap_, item.node).name;
         reached.push_back(indexer::view(*snap_, item.node).name);
     }
     std::ranges::sort(reached);
-    EXPECT_EQ(reached, (std::vector<std::string>{"guess", "helper", "sure"}));
+    EXPECT_EQ(reached, (std::vector<std::string>{"guess", "helper", "sure", "typed"}));
     EXPECT_EQ(all.uncertain, 0U);
+}
+
+TEST_F(DependencyPath, ImpactCallsADependentCertainWhenACertainRouteReachesIt) {
+    // `sure` -> `helper` is certain; seen from `helper`, `sure` is certain
+    // whichever walk reaches it.
+    for (const bool allow : {false, true}) {
+        const auto im = indexer::impact(*snap_, {node("helper")}, 3, 100, allow);
+        ASSERT_EQ(im.items.size(), 1U) << allow;
+        EXPECT_EQ(indexer::view(*snap_, im.items[0].node).name, "sure");
+        EXPECT_FALSE(im.items[0].heuristic) << allow;
+    }
 }
 
 TEST_F(DependencyPath, RelationsCountGuessedEdgesWithoutListingThem) {
     const auto certain_only = indexer::relations(*snap_, node("Alpha.fetch"), false);
     EXPECT_TRUE(certain_only.incoming.empty());
-    EXPECT_EQ(certain_only.uncertain_incoming, 2U);
+    EXPECT_EQ(certain_only.uncertain_incoming, 3U);
 
     const auto all = indexer::relations(*snap_, node("Alpha.fetch"), true);
-    EXPECT_EQ(all.incoming.size(), 2U);
+    EXPECT_EQ(all.incoming.size(), 3U);
     EXPECT_EQ(all.uncertain_incoming, 0U);
+    bool lexical = false; // a heuristic receiver, not a candidate, is left out too
     for (const auto& r : all.incoming) {
-        EXPECT_TRUE(indexer::heuristic(r.edge));
         EXPECT_FALSE(indexer::certain(r.edge));
+        lexical = lexical || (r.edge.kind == analysis::graph::EdgeKind::calls &&
+                              r.edge.provenance == analysis::graph::Provenance::heuristic);
     }
+    EXPECT_TRUE(lexical);
 }
 
 TEST_F(DependencyPath, NoPathAtAll) {

@@ -12,6 +12,10 @@ main.cpp:main -references[resolved]-> geo/circle.hpp:geo::Circle
 qualified/edit.cpp -imports[resolved]-> qualified/parser.hpp
 qualified/edit.cpp:app::edit::syntax_error_count -calls[resolved]-> qualified/edit.cpp:app::edit::helper
 qualified/edit.cpp:app::edit::syntax_error_count -calls[resolved]-> qualified/parser.hpp:app::analysis::parse::parse
+qualified/numbers.hpp -imports[resolved]-> qualified/real.hpp
+qualified/overload.cpp -imports[resolved]-> qualified/numbers.hpp
+qualified/overload.cpp:app::calc::half -calls_candidate[heuristic of 2]-> qualified/numbers.hpp:app::num::parse
+qualified/overload.cpp:app::calc::half -calls_candidate[heuristic of 2]-> qualified/real.hpp:app::num::parse
 qualified/parser.cpp -imports[resolved]-> qualified/parser.hpp
 qualified/registry.hpp:app::parse::Served -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin
 qualified/registry.hpp:app::plugin::Location -references[resolved]-> qualified/registry.hpp:app::plugin::Plugin

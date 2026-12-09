@@ -149,7 +149,7 @@ Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_he
             if (e.kind == EdgeKind::contains) {
                 continue;
             }
-            if (!allow_heuristic && heuristic(e)) {
+            if (!allow_heuristic && !certain(e)) {
                 ++left_out;
                 continue;
             }

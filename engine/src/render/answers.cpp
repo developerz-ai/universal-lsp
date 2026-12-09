@@ -170,14 +170,14 @@ Rendered relations(const IndexSnapshot& snap, const indexer::Relations& rel, Jso
     const auto more = [](std::size_t uncertain) {
         return uncertain == 0 ? std::string()
                               : ", +" + std::to_string(uncertain) +
-                                    " heuristic (--allow-heuristic lists them)";
+                                    " uncertain (--allow-heuristic lists them)";
     };
     r.summary = node_line(snap, rel.subject) + ": " + std::to_string(rel.incoming.size()) +
                 " incoming, " + std::to_string(rel.outgoing.size()) + " outgoing" +
                 (rel.uncertain_incoming + rel.uncertain_outgoing == 0
                      ? ""
                      : " (+" + std::to_string(rel.uncertain_incoming + rel.uncertain_outgoing) +
-                           " heuristic)");
+                           " uncertain)");
     r.text = node_line(snap, rel.subject) + "\n";
     for (const auto& [title, list, uncertain] :
          {std::tuple{"incoming", &rel.incoming, rel.uncertain_incoming},
@@ -219,7 +219,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
                 std::to_string(im.tests.size()) + " tests" + (im.truncated ? " (truncated)" : "") +
                 (im.uncertain == 0 ? ""
                                    : ", +" + std::to_string(im.uncertain) +
-                                         " heuristic dependents (--allow-heuristic follows them)");
+                                         " uncertain dependents (--allow-heuristic follows them)");
     r.text = r.summary + "\n";
     const auto seeds = out.doc.array();
     for (const auto s : im.seeds) {
@@ -230,7 +230,7 @@ Rendered impact(const IndexSnapshot& snap, const indexer::Impact& im, std::uint3
     for (const auto& item : im.items) {
         r.text += "  " + std::to_string(item.depth) + " " +
                   pad(std::string(analysis::graph::to_string(item.via)), 22) + " " +
-                  node_line(snap, item.node) + (item.heuristic ? "  (heuristic)" : "") + "\n";
+                  node_line(snap, item.node) + (item.heuristic ? "  (uncertain)" : "") + "\n";
         const auto obj = node_json(out.doc, snap, item.node);
         out.doc.set(obj, "depth", out.doc.integer(item.depth));
         out.doc.set(obj, "via", out.doc.string(analysis::graph::to_string(item.via)));

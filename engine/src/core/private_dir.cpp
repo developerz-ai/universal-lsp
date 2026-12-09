@@ -41,18 +41,36 @@ namespace fs = std::filesystem;
 
 namespace {
 
-/// Creates `dir` owner-only from the first instant: no window in which a
-/// permissive umask (POSIX) or an inherited ACL (Windows) leaves it open.
-/// false when the name exists.
 #if defined(_WIN32)
-bool create_private(const fs::path& dir) {
-    // A protected DACL (no inheritance from the parent) granting the owner
-    // alone full access, to this directory and everything created in it.
+using UserSid = std::array<std::byte, sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE>;
+
+bool read_user_sid(UserSid& data) {
+    HANDLE token = nullptr;
+    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
+        return false;
+    }
+    DWORD bytes = 0;
+    const BOOL read =
+        GetTokenInformation(token, TokenUser, data.data(), static_cast<DWORD>(data.size()), &bytes);
+    CloseHandle(token);
+    return read != 0;
+}
+
+/// Grant the process user full access from creation, with no inherited ACL.
+bool create_private(const fs::path& dir, PSID user) {
+    LPWSTR spelling = nullptr;
+    if (ConvertSidToStringSidW(user, &spelling) == 0) {
+        throw IoError("core::PrivateDir", "cannot encode the current user SID",
+                      "run under a Windows account with a valid user SID");
+    }
+    const std::wstring sid(spelling);
+    LocalFree(spelling);
+    const std::wstring dacl = L"O:" + sid + L"D:P(A;OICI;FA;;;" + sid + L")";
     PSECURITY_DESCRIPTOR descriptor = nullptr;
-    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            L"D:P(A;OICI;FA;;;OW)", SDDL_REVISION_1, &descriptor, nullptr) == 0) {
+    if (ConvertStringSecurityDescriptorToSecurityDescriptorW(dacl.c_str(), SDDL_REVISION_1,
+                                                             &descriptor, nullptr) == 0) {
         throw IoError("core::PrivateDir", "cannot build an owner-only security descriptor",
-                      "report it: the descriptor is a constant");
+                      "run under a Windows account with a valid user SID");
     }
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), descriptor, FALSE};
     const BOOL created = CreateDirectoryW(dir.c_str(), &attributes);
@@ -60,23 +78,11 @@ bool create_private(const fs::path& dir) {
     return created != 0;
 }
 
-bool owned_directory(HANDLE directory) {
+bool owned_directory(HANDLE directory, PSID user) {
     BY_HANDLE_FILE_INFORMATION info{};
     if (GetFileInformationByHandle(directory, &info) == 0 ||
         (info.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
         (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0) {
-        return false;
-    }
-    HANDLE token = nullptr;
-    if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token) == 0) {
-        return false;
-    }
-    alignas(TOKEN_OWNER) std::array<std::byte, sizeof(TOKEN_OWNER) + SECURITY_MAX_SID_SIZE> data{};
-    DWORD bytes = 0;
-    const BOOL read = GetTokenInformation(token, TokenOwner, data.data(),
-                                          static_cast<DWORD>(data.size()), &bytes);
-    CloseHandle(token);
-    if (read == 0) {
         return false;
     }
     PSID owner = nullptr;
@@ -85,7 +91,7 @@ bool owned_directory(HANDLE directory) {
                         nullptr, nullptr, &descriptor) != ERROR_SUCCESS) {
         return false;
     }
-    const bool owned = EqualSid(owner, reinterpret_cast<const TOKEN_OWNER*>(data.data())->Owner);
+    const bool owned = EqualSid(owner, user) != 0;
     LocalFree(descriptor);
     return owned;
 }
@@ -106,6 +112,29 @@ bool same_directory(HANDLE directory, const fs::path& path) {
                       held_info.nFileIndexLow == named_info.nFileIndexLow;
     CloseHandle(named);
     return same;
+}
+
+/// Enumerate the locked handle. A path-based directory iterator may not
+/// share DELETE access with the handle that protects the directory's name.
+void clear_dir(HANDLE directory, const fs::path& path) {
+    alignas(FILE_ID_BOTH_DIR_INFO) std::array<std::byte, 4096> buffer{};
+    while (GetFileInformationByHandleEx(directory, FileIdBothDirectoryInfo, buffer.data(),
+                                        static_cast<DWORD>(buffer.size())) != 0) {
+        std::size_t offset = 0;
+        for (;;) {
+            const auto& entry =
+                *reinterpret_cast<const FILE_ID_BOTH_DIR_INFO*>(buffer.data() + offset);
+            const std::wstring_view name(entry.FileName, entry.FileNameLength / sizeof(wchar_t));
+            if (name != L"." && name != L"..") {
+                std::error_code ec;
+                fs::remove_all(path / fs::path(name), ec);
+            }
+            if (entry.NextEntryOffset == 0) {
+                break;
+            }
+            offset += entry.NextEntryOffset;
+        }
+    }
 }
 #else
 /// A trusted ancestor cannot be replaced by another UID. Sticky shared
@@ -220,7 +249,14 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         throw IoError("core::PrivateDir", "cannot inspect staging parent " + parent.string(),
                       "check that the directory exists and is accessible");
     }
-#if !defined(_WIN32)
+#if defined(_WIN32)
+    alignas(TOKEN_USER) UserSid user{};
+    if (!read_user_sid(user)) {
+        throw IoError("core::PrivateDir", "cannot read the current user SID",
+                      "run under a Windows account with a readable process token");
+    }
+    const auto sid = reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid;
+#else
     require_stable_parent(base);
     parent_ = UniqueFd(::open(base.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
     if (!parent_.valid()) {
@@ -234,16 +270,16 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
         const auto name = std::string(prefix) + std::to_string(seed());
         fs::path candidate = base / name;
 #if defined(_WIN32)
-        if (!create_private(candidate)) {
+        if (!create_private(candidate, sid)) {
             continue;
         }
         // Hold the directory open without FILE_SHARE_DELETE so its name
         // stays put until it can be removed through this handle.
-        directory_ =
-            CreateFileW(candidate.c_str(), DELETE | FILE_READ_ATTRIBUTES | READ_CONTROL,
-                        FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                        FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
-        if (directory_ == INVALID_HANDLE_VALUE || !owned_directory(directory_)) {
+        directory_ = CreateFileW(
+            candidate.c_str(), DELETE | FILE_LIST_DIRECTORY | FILE_READ_ATTRIBUTES | READ_CONTROL,
+            FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+        if (directory_ == INVALID_HANDLE_VALUE || !owned_directory(directory_, sid)) {
             if (directory_ != INVALID_HANDLE_VALUE) {
                 CloseHandle(directory_);
             }
@@ -273,12 +309,7 @@ PrivateDir::~PrivateDir() {
     // The open handle locks the root name. Remove its children first, then
     // mark the directory itself for deletion and close the handle.
     if (same_directory(directory_, path_)) {
-        std::error_code ec;
-        fs::directory_iterator entries(path_, ec);
-        while (entries != fs::directory_iterator{}) {
-            fs::remove_all(entries->path(), ec);
-            entries.increment(ec);
-        }
+        clear_dir(directory_, path_);
         FILE_DISPOSITION_INFO disposition{TRUE};
         SetFileInformationByHandle(directory_, FileDispositionInfo, &disposition,
                                    sizeof(disposition));

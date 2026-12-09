@@ -329,15 +329,15 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
 
 namespace {
 
-// The JVM class files of package directory `package` (`com/acme`): under each
-// source root the importer could share, i.e. each of its ancestor
-// directories. One directory lookup per ancestor, never a workspace scan; a
-// package under an unrelated source root (another Gradle module) stays
+// The JVM class files of package directory `package` (`com/acme`), under the
+// source roots the importer sees: each of its ancestor directories, then,
+// from a Gradle/Maven source set (`<p>/src/test/kotlin/...`), the project's
+// main roots (`<p>/src/main/kotlin`, `<p>/src/main/java`). A few directory
+// probes, never a workspace scan; a package under an unrelated project stays
 // unresolved.
 void package_files(const ImportRequest& r, const FileSet& files, std::string_view package,
                    bool kotlin_only, std::vector<FileId>& out) {
-    std::string_view root = paths::dirname(r.importer);
-    for (;;) {
+    const auto probe = [&](std::string_view root) {
         if (const auto dir = paths::join(root, package)) {
             for (const auto id : files.in_dir(*dir)) {
                 const auto ext = paths::extension(files.path(id));
@@ -346,10 +346,22 @@ void package_files(const ImportRequest& r, const FileSet& files, std::string_vie
                 }
             }
         }
-        if (!out.empty() || root.empty()) {
+        return !out.empty();
+    };
+    for (std::string_view root = paths::dirname(r.importer);; root = paths::dirname(root)) {
+        if (probe(root) || root.empty()) {
+            break;
+        }
+    }
+    const auto src = r.importer.starts_with("src/") ? 0 : r.importer.rfind("/src/");
+    if (!out.empty() || src == std::string_view::npos) {
+        return;
+    }
+    const auto project = r.importer.substr(0, src == 0 ? 0 : src + 1);
+    for (const std::string_view main : {"src/main/kotlin", "src/main/java"}) {
+        if (probe(std::string(project) + std::string(main))) {
             return;
         }
-        root = paths::dirname(root);
     }
 }
 
@@ -414,6 +426,8 @@ ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
     if (spec.starts_with('\\')) {
         spec.remove_prefix(1);
     }
+    // `use App\B as Bee`: the target declares B, whatever the import binds.
+    out.original = std::string(spec.substr(spec.rfind('\\') + 1));
     // The longest matching prefix decides; an empty prefix is the fallback
     // namespace, as composer has it.
     for (const auto& rule : config.psr4_for(r.importer)) {

@@ -56,6 +56,8 @@ defmodule Helpers do
 
   def label(kind_end), do: describe kind_end
 
+  def quoted, do: describe("a do: b")
+
   defp describe(kind), do: kind
 end
 
@@ -63,4 +65,6 @@ defmodule Shop.ReportTest do
   use ExUnit.Case
 
   test "runs", do: :ok
+
+  test "with context", ctx, do: ctx
 end

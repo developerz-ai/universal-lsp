@@ -94,15 +94,21 @@ std::optional<std::string> ProjectConfig::workspace_dir(std::string_view dir,
     if (!path.starts_with('/')) {
         return paths::join(dir, path);
     }
-    std::string_view root = root_;
-    while (root.ends_with('/')) {
-        root.remove_suffix(1);
-    }
-    if (root.empty() || !path.starts_with(root) ||
-        (path.size() > root.size() && path[root.size()] != '/')) {
+    if (root_.empty()) {
         return std::nullopt;
     }
-    return paths::join("", path.substr(root.size()));
+    std::string_view root = root_;
+    while (root.ends_with('/')) {
+        root.remove_suffix(1); // "/" itself becomes "": every absolute path is under it
+    }
+    if (!path.starts_with(root) || (path.size() > root.size() && path[root.size()] != '/')) {
+        return std::nullopt;
+    }
+    auto rest = path.substr(root.size());
+    while (rest.starts_with('/')) {
+        rest.remove_prefix(1);
+    }
+    return paths::join("", rest);
 }
 
 std::string ProjectConfig::relativize(std::string_view dir, std::string_view path) const {

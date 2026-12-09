@@ -30,6 +30,10 @@ ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_resolve_imports_test
+    SOURCES resolve_imports_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_search_test
     SOURCES search_test.cpp
     LINK    ulsp::analysis)

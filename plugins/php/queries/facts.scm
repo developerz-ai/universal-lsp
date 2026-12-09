@@ -13,7 +13,7 @@
 
 ; use Shop\Money\Amount; — a class the autoloader finds, not a file. Each
 ; clause is its own import (`use A, B;`); `use X\Route as R;` binds R; a bare
-; `use Foo;` is a global class, resolved as a path only.
+; `use Foo;` is a global class (composer's "" prefix may map it).
 (namespace_use_clause . (qualified_name (name) @import.name .) @import.source .) @import
 (namespace_use_clause
   . [(name) (qualified_name)] @import.source

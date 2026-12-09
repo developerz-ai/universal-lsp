@@ -124,6 +124,17 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
     EXPECT_EQ(both.blame(handle("serve"))->commit, sha256);
 }
 
+TEST_F(ExportsHistory, FoldedProfilesUseTheWholeParenthesizedLocation) {
+    spit(repo() / "my lib/store.ts", "export function full() {}\n");
+    spit(repo() / "lib/store.ts", "export function suffix() {}\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto profile = indexer::parse_folded("serve (my lib/store.ts:1) 9\n", *snap_);
+    ASSERT_EQ(profile.rows.size(), 1U);
+    EXPECT_EQ(profile.rows[0].name, "full");
+    EXPECT_EQ(profile.rows[0].self, 9U);
+}
+
 TEST_F(ExportsHistory, FoldedProfilesCountSelfAndTotalPerDefinition) {
     const auto profile = indexer::parse_folded("main;serve;open_store 30\n"
                                                "main;serve 10\n"

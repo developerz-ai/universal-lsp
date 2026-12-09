@@ -100,7 +100,7 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     }
     const bool drive = line.size() > 2 && line[1] == ':' && (line[2] == '\\' || line[2] == '/');
     if (line.starts_with("at ")) {
-        return std::nullopt; // the token parser handles unparenthesized V8 frames
+        return std::nullopt; // V8 frames are parsed with their column encoding
     }
     for (std::size_t colon = line.find(':', 2); colon != std::string_view::npos;
          colon = line.find(':', colon + 1)) {
@@ -193,21 +193,24 @@ std::optional<TraceFrame> path_frame(std::string_view token, std::string_view li
     return std::nullopt;
 }
 
-/// V8 parenthesizes the entire location, including any spaces in its path.
-std::optional<TraceFrame> parenthesized_v8_frame(std::string_view line) {
+/// A parenthesized location can contain a path with spaces.
+std::optional<TraceFrame> parenthesized_frame(std::string_view line) {
     const auto start = line.find(" (");
     const auto end = line.rfind(')');
     if (start == std::string_view::npos || end == std::string_view::npos || end <= start + 2) {
         return std::nullopt;
     }
-    auto frame = path_frame(line.substr(start + 2, end - start - 2), line);
-    return frame && frame->v8_column ? std::move(frame) : std::nullopt;
+    return path_frame(line.substr(start + 2, end - start - 2), line);
 }
 
 /// The first `<path>:<line>` token whose path has an extension.
 std::optional<TraceFrame> generic_frame(std::string_view line) {
-    if (auto at = location_frame(line)) {
-        return at;
+    const auto first = line.find_first_not_of(" \t");
+    if (first != std::string_view::npos && line.substr(first).starts_with("at ")) {
+        const auto path = line.substr(first + 3);
+        if (auto frame = path_frame(path, line); frame && frame->v8_column) {
+            return frame;
+        }
     }
     std::size_t i = 0;
     while (i < line.size()) {
@@ -306,11 +309,14 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
             line.remove_suffix(1);
         }
         auto frame = python_frame(line);
+        if (!frame) {
+            frame = location_frame(line);
+        }
+        if (!frame) {
+            frame = parenthesized_frame(line);
+        }
         if (!frame && line.find("at ") != std::string_view::npos) {
-            frame = parenthesized_v8_frame(line);
-            if (!frame) {
-                frame = java_frame(line);
-            }
+            frame = java_frame(line);
         }
         if (!frame) {
             frame = generic_frame(line);
@@ -369,11 +375,13 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
             break; // the caller's deadline: the frames so far are the answer
         }
         ResolvedFrame r{frame, std::nullopt, false, false, std::nullopt};
-        const std::filesystem::path written(frame.path);
-        std::string normal = written.lexically_normal().generic_string();
+        std::string separators = frame.path;
+        std::ranges::replace(separators, '\\', '/');
+        const auto written = std::filesystem::path(separators).lexically_normal();
+        std::string normal = written.generic_string();
         bool inside_workspace = false;
         if (written.is_absolute() && !root.empty()) {
-            const auto inside = written.lexically_normal().lexically_relative(root);
+            const auto inside = written.lexically_relative(root);
             if (!inside.empty() && *inside.begin() != "..") {
                 normal = inside.generic_string();
                 inside_workspace = true;

@@ -240,6 +240,22 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     EXPECT_FALSE(edge[5].suffix_only) << "an absolute path under the workspace is exact";
 }
 
+TEST_F(AgentQueries, TraceKeepsWholeNodeLocationsAndNormalizesWindowsSlashes) {
+    spit(repo() / "my dir/main.js", "function spaced() {\n  return 1;\n}\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto frames = parse_trace("    at my dir/main.js:2:7\nsrc\\main.ts:5\n");
+    ASSERT_EQ(frames.size(), 2U);
+    EXPECT_EQ(frames[0].path, "my dir/main.js");
+    EXPECT_TRUE(frames[0].v8_column);
+    const auto resolved = indexer::resolve_trace(*snap_, repo(), frames);
+    ASSERT_TRUE(resolved[0].symbol);
+    EXPECT_EQ(name(*resolved[0].symbol), "spaced");
+    ASSERT_TRUE(resolved[1].file);
+    EXPECT_FALSE(resolved[1].ambiguous);
+    EXPECT_EQ(snap_->files()[*resolved[1].file]->path, "src/main.ts");
+}
+
 TEST_F(AgentQueries, V8TraceColumnsCountUtf16CodeUnits) {
     spit(repo() / "src/astral.js", "/*🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂*/ function boom(){throw 0} "
                                    "function later(){}\n");

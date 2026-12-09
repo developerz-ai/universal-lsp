@@ -74,7 +74,9 @@ LocalsIndex::definition_site(TSNode node, std::string_view source,
     const auto at = ts_node_start_byte(node);
     const auto [first, last] = std::ranges::equal_range(definitions_, name, {}, &Definition::name);
     const Definition* nearest = nullptr;
-    for (auto it = first; it != last && it->position <= at; ++it) {
+    // A Python function's bindings are lexical across its entire body,
+    // including reads in closures defined before an assignment.
+    for (auto it = first; it != last; ++it) {
         const auto& scope = scopes_[it->scope];
         if (scope.begin <= at && at < scope.end &&
             (nearest == nullptr || nearest->scope < it->scope) &&

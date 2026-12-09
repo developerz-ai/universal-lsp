@@ -11,6 +11,7 @@
 #include "daemon/socket.hpp"
 #include "daemon/socket_identity_win.hpp"
 #include "engine/core/error.hpp"
+#include "transport/windows_stream_io.hpp"
 
 #include <asio/windows/overlapped_ptr.hpp>
 
@@ -414,17 +415,14 @@ void close_write(NativeHandle stream) {
 }
 
 int forward_stdio(NativeHandle stream) {
-    const HANDLE in = ::GetStdHandle(STD_INPUT_HANDLE);
-    const HANDLE out = ::GetStdHandle(STD_OUTPUT_HANDLE);
-    // A console or anonymous stdin pipe cannot join the overlapped wait:
-    // read it on a second thread while this one forwards daemon answers.
-    std::jthread pump([&](std::stop_token stop) {
+    transport::WindowsStreamIo in(::GetStdHandle(STD_INPUT_HANDLE));
+    transport::WindowsStreamIo out(::GetStdHandle(STD_OUTPUT_HANDLE));
+    // A separate reader also supports a synchronous console or pipe.
+    std::jthread pump([&in, stream](std::stop_token stop) {
         std::array<char, transport::read_chunk> buffer{};
         while (!stop.stop_requested()) {
-            DWORD got = 0;
-            if (::ReadFile(in, buffer.data(), static_cast<DWORD>(buffer.size()), &got, nullptr) ==
-                    0 ||
-                got == 0) {
+            const auto got = in.read(buffer, stop);
+            if (got == 0) {
                 break; // EOF, or cancelled
             }
             if (stop.stop_requested() || !write_all(stream, std::string_view(buffer.data(), got))) {
@@ -444,10 +442,8 @@ int forward_stdio(NativeHandle stream) {
         }
         std::string_view rest(buffer.data(), got);
         while (!rest.empty()) {
-            DWORD put = 0;
-            if (::WriteFile(out, rest.data(), static_cast<DWORD>(rest.size()), &put, nullptr) ==
-                    0 ||
-                put == 0) {
+            const auto put = out.write(rest);
+            if (put == 0) {
                 code = 1; // the client is gone
                 break;
             }
@@ -457,16 +453,7 @@ int forward_stdio(NativeHandle stream) {
             break;
         }
     }
-    pump.request_stop();
-    const HANDLE thread = pump.native_handle();
-    while (::WaitForSingleObject(thread, 0) == WAIT_TIMEOUT) {
-        // The pump may cross from its stdin read into a pipe write as we
-        // cancel. Wait for the thread and cancel both kinds of I/O until done.
-        ::CancelSynchronousIo(thread);
-        ::CancelIoEx(stream, nullptr);
-        (void)::WaitForSingleObject(thread, 10);
-    }
-    pump.join();
+    transport::stop_io_worker(pump, stream);
     return code;
 }
 

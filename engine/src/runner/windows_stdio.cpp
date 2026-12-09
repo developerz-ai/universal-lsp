@@ -3,13 +3,16 @@
 
 #include "engine/core/error.hpp"
 #include "engine/core/handles.hpp"
+#include "transport/windows_stream_io.hpp"
 
+#include <asio/post.hpp>
 #include <windows.h>
 // The security helpers need Windows types.
 #include <sddl.h>
 
 #include <array>
 #include <atomic>
+#include <chrono>
 #include <cstddef>
 #include <system_error>
 #include <utility>
@@ -18,6 +21,9 @@ namespace ulsp::runner {
 namespace {
 
 using Handle = core::Handle<void, ::CloseHandle>;
+using transport::WindowsStreamIo;
+
+constexpr auto drain_timeout = std::chrono::seconds{1};
 
 [[noreturn]] void failed(const char* operation, DWORD error = ::GetLastError()) {
     throw core::IoError("runner::WindowsStdio",
@@ -75,40 +81,23 @@ HANDLE std_handle(DWORD id) {
     return stream;
 }
 
-void pump(const std::stop_token& stop, HANDLE source, HANDLE target) {
+void pump(const std::stop_token& stop, WindowsStreamIo& source, WindowsStreamIo& target) {
     std::array<char, transport::read_chunk> bytes{};
-    while (!stop.stop_requested()) {
-        DWORD got = 0;
-        if (::ReadFile(source, bytes.data(), static_cast<DWORD>(bytes.size()), &got, nullptr) ==
-                0 ||
-            got == 0) {
-            return;
-        }
-        for (DWORD at = 0; at < got;) {
-            DWORD put = 0;
-            if (stop.stop_requested() ||
-                ::WriteFile(target, bytes.data() + at, got - at, &put, nullptr) == 0 || put == 0) {
+    while (const auto got = source.read(bytes, stop)) {
+        auto rest = std::string_view(bytes.data(), got);
+        while (!rest.empty()) {
+            const auto put = target.write(rest, stop);
+            if (put == 0) {
                 return;
             }
-            at += put;
+            rest.remove_prefix(put);
         }
     }
-}
-
-void stop_input(std::jthread& thread) {
-    thread.request_stop();
-    const HANDLE native = thread.native_handle();
-    while (::WaitForSingleObject(native, 0) == WAIT_TIMEOUT) {
-        // A synchronous read can begin after a cancellation attempt.
-        ::CancelSynchronousIo(native);
-        (void)::WaitForSingleObject(native, 10);
-    }
-    thread.join();
 }
 
 } // namespace
 
-WindowsStdio::WindowsStdio(asio::io_context& io) : input(io), output(io) {
+WindowsStdio::WindowsStdio(asio::io_context& io) : input(io), output(io), output_deadline_(io) {
     const HANDLE stdin_handle = std_handle(STD_INPUT_HANDLE);
     const HANDLE stdout_handle = std_handle(STD_OUTPUT_HANDLE);
     auto incoming = bridge(true);
@@ -120,12 +109,14 @@ WindowsStdio::WindowsStdio(asio::io_context& io) : input(io), output(io) {
 
     // Start the output worker first. If creating the input worker fails,
     // closing the output endpoint before joining releases the output worker.
-    to_stdout_ = std::jthread([pipe = std::move(outgoing.synchronous), stdout_handle](
-                                  std::stop_token stop) { pump(stop, pipe.get(), stdout_handle); });
+    to_stdout_ = std::jthread([source = WindowsStreamIo(std::move(outgoing.synchronous)),
+                               target = WindowsStreamIo(stdout_handle)](
+                                  std::stop_token stop) mutable { pump(stop, source, target); });
     try {
         from_stdin_ =
-            std::jthread([pipe = std::move(incoming.synchronous), stdin_handle](
-                             std::stop_token stop) { pump(stop, stdin_handle, pipe.get()); });
+            std::jthread([source = WindowsStreamIo(stdin_handle),
+                          target = WindowsStreamIo(std::move(incoming.synchronous))](
+                             std::stop_token stop) mutable { pump(stop, source, target); });
     } catch (...) {
         std::error_code ignored;
         output.close(ignored);
@@ -134,12 +125,43 @@ WindowsStdio::WindowsStdio(asio::io_context& io) : input(io), output(io) {
     }
 }
 
+void WindowsStdio::begin_drain() {
+    asio::post(output_deadline_.get_executor(), [this] {
+        if (closed_ || draining_) {
+            return;
+        }
+        draining_ = true;
+        output_deadline_.expires_after(drain_timeout);
+        output_deadline_.async_wait([this](const std::error_code& error) {
+            if (!error && !closed_) {
+                // Closing the bridge reader releases writes still queued by Asio.
+                transport::stop_io_worker(to_stdout_);
+            }
+        });
+    });
+}
+
+void WindowsStdio::end_drain() {
+    closed_ = true;
+    output_deadline_.cancel();
+}
+
 WindowsStdio::~WindowsStdio() {
     std::error_code ignored;
     input.close(ignored);
     output.close(ignored);
-    stop_input(from_stdin_);
-    to_stdout_.join(); // drain buffered output until the bridge delivers EOF
+    transport::stop_io_worker(from_stdin_);
+    if (to_stdout_.joinable()) {
+        // Asio may have written its last reply into the bridge while the caller's
+        // stdout remains full. Give buffered output a bounded chance to drain.
+        const auto timeout = std::chrono::duration_cast<std::chrono::milliseconds>(drain_timeout);
+        if (::WaitForSingleObject(to_stdout_.native_handle(),
+                                  static_cast<DWORD>(timeout.count())) == WAIT_OBJECT_0) {
+            to_stdout_.join();
+        } else {
+            transport::stop_io_worker(to_stdout_);
+        }
+    }
 }
 
 } // namespace ulsp::runner

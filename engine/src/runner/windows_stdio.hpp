@@ -6,6 +6,8 @@
 #if defined(_WIN32)
 #include "transport/stream_connection.hpp"
 
+#include <asio/steady_timer.hpp>
+
 #include <thread>
 
 namespace ulsp::runner {
@@ -17,12 +19,18 @@ public:
     WindowsStdio(const WindowsStdio&) = delete;
     WindowsStdio& operator=(const WindowsStdio&) = delete;
 
+    void begin_drain();
+    void end_drain();
+
     transport::NativeStream input;
     transport::NativeStream output;
 
 private:
+    asio::steady_timer output_deadline_;
     std::jthread from_stdin_;
     std::jthread to_stdout_;
+    bool draining_ = false;
+    bool closed_ = false;
 };
 
 } // namespace ulsp::runner

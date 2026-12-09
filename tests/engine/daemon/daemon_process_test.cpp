@@ -132,6 +132,21 @@ TEST_F(DaemonProcessTest, AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses) {
     EXPECT_NE(out.find("alphaFn1499"), std::string::npos) << out;
 }
 
+#if defined(_WIN32)
+TEST_F(DaemonProcessTest, DetachedDaemonDoesNotKeepTheShimWorkingDirectoryOpen) {
+    fs::create_directories(repo("disposable"));
+    auto session = mcp(repo("disposable"));
+    const auto pid = daemon_pid();
+    ASSERT_GT(pid, 0);
+    session.process->close_input();
+    ASSERT_EQ(session.process->wait(10s), 0);
+    std::error_code reason;
+    fs::rename(repo("disposable"), repo("moved"), reason);
+    EXPECT_FALSE(reason) << reason.message();
+    EXPECT_TRUE(alive(pid));
+}
+#endif
+
 TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
     extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "200";

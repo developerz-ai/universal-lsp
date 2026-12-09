@@ -18,6 +18,7 @@
 #endif
 #include <windows.h>
 
+#include <array>
 #include <cstddef>
 #include <memory>
 #include <type_traits>
@@ -136,10 +137,19 @@ void spawn_daemon(const fs::path& executable) {
     startup.lpAttributeList = attributes;
 
     std::wstring command = L"\"" + executable.native() + L"\" daemon run";
+    // The detached server outlives the shim and must not hold its disposable
+    // workspace as the process working directory.
+    std::array<wchar_t, MAX_PATH> system_dir{};
+    const auto count =
+        ::GetSystemDirectoryW(system_dir.data(), static_cast<UINT>(system_dir.size()));
+    if (count == 0 || count >= system_dir.size()) {
+        spawn_failure("GetSystemDirectoryW",
+                      count == 0 ? ::GetLastError() : ERROR_INSUFFICIENT_BUFFER);
+    }
     PROCESS_INFORMATION child{};
     if (::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, TRUE,
                          DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | EXTENDED_STARTUPINFO_PRESENT,
-                         nullptr, nullptr, &startup.StartupInfo, &child) == 0) {
+                         nullptr, system_dir.data(), &startup.StartupInfo, &child) == 0) {
         const DWORD code = ::GetLastError();
         spawn_failure("cannot start '" + executable.string() + "'", code);
     }

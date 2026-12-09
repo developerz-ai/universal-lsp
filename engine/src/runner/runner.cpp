@@ -40,6 +40,7 @@ transport::Framing framing_for(rpc::Protocol protocol) noexcept {
 struct Watchers {
     std::function<void(const std::function<void()>& stop)> arm;
     std::function<void()> disarm;
+    std::function<void()> begin_drain = {};
 };
 
 int serve(asio::io_context& io, rpc::Protocol protocol, NativeStream input, NativeStream output,
@@ -51,22 +52,27 @@ int serve(asio::io_context& io, rpc::Protocol protocol, NativeStream input, Nati
         protocol, pool, [&connection](std::string body) { connection.send(std::move(body)); }, log);
     const std::unique_ptr<FrontEnd> front_end = make_front_end(dispatcher);
 
-    dispatcher.on_exit([&connection] { connection.close(); });
+    const auto close = [&connection, watchers] {
+        if (watchers != nullptr && watchers->begin_drain) {
+            watchers->begin_drain();
+        }
+        connection.close();
+    };
+    dispatcher.on_exit(close);
     if (watchers != nullptr) {
-        watchers->arm([&dispatcher, &connection] {
+        watchers->arm([&dispatcher, close] {
             dispatcher.cancel_all();
-            connection.close();
+            close();
         });
     }
-    connection.start(
-        [&dispatcher](std::string_view body) { dispatcher.receive(body); },
-        // EOF: answer what is still in flight, then close.
-        [&dispatcher, &connection] { dispatcher.when_idle([&connection] { connection.close(); }); },
-        [watchers] {
-            if (watchers != nullptr) {
-                watchers->disarm();
-            }
-        });
+    connection.start([&dispatcher](std::string_view body) { dispatcher.receive(body); },
+                     // EOF: answer what is still in flight, then close.
+                     [&dispatcher, close] { dispatcher.when_idle(close); },
+                     [watchers] {
+                         if (watchers != nullptr) {
+                             watchers->disarm();
+                         }
+                     });
     io.run();
     return connection.protocol_failed() ? 1 : dispatcher.lifecycle().exit_code();
 }
@@ -137,7 +143,13 @@ int run_stdio(rpc::Protocol protocol, const FrontEndFactory& front_end) {
                 if (parent) {
                     parent->cancel();
                 }
+#if defined(_WIN32)
+                stdio.end_drain();
+#endif
             },
+#if defined(_WIN32)
+        .begin_drain = [&] { stdio.begin_drain(); },
+#endif
     };
 #if defined(_WIN32)
     return serve(io, protocol, std::move(stdio.input), std::move(stdio.output), log, front_end,

@@ -28,6 +28,9 @@
 #include <vector>
 
 namespace ulsp::test {
+
+enum class ChildStdio { synchronous, overlapped_messages };
+
 namespace process_detail {
 
 using daemon::OwnedHandle;
@@ -88,13 +91,59 @@ inline std::string environment(const std::map<std::string, std::string>& overrid
     return flat;
 }
 
-/// Child stdout: only the writing handle is inheritable and the parent read
-/// is overlapped. ConnectNamedPipe reports connected for the already-open end.
-inline std::pair<OwnedHandle, OwnedHandle> output_pipe(SECURITY_ATTRIBUTES& inherit) {
+inline std::wstring pipe_name() {
     static std::atomic<unsigned> next{0};
-    const std::wstring name = L"\\\\.\\pipe\\ulsp-test-" +
-                              std::to_wstring(::GetCurrentProcessId()) + L"-" +
-                              std::to_wstring(next.fetch_add(1));
+    return L"\\\\.\\pipe\\ulsp-test-" + std::to_wstring(::GetCurrentProcessId()) + L"-" +
+           std::to_wstring(next.fetch_add(1));
+}
+
+inline void accept_open_pipe(HANDLE pipe) {
+    OVERLAPPED accept{};
+    if (::ConnectNamedPipe(pipe, &accept) == 0 && ::GetLastError() != ERROR_PIPE_CONNECTED) {
+        fail("ConnectNamedPipe");
+    }
+}
+
+inline std::pair<OwnedHandle, OwnedHandle> input_pipe(SECURITY_ATTRIBUTES& inherit,
+                                                      ChildStdio mode) {
+    if (mode == ChildStdio::overlapped_messages) {
+        const auto name = pipe_name();
+        const HANDLE reader = ::CreateNamedPipeW(
+            name.c_str(),
+            PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_REJECT_REMOTE_CLIENTS, 1, 0,
+            256 * 1024, 0, &inherit);
+        if (reader == INVALID_HANDLE_VALUE) {
+            fail("CreateNamedPipeW");
+        }
+        OwnedHandle child_input(reader);
+        const HANDLE writer =
+            ::CreateFileW(name.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (writer == INVALID_HANDLE_VALUE) {
+            fail("CreateFileW");
+        }
+        OwnedHandle parent_input(writer);
+        accept_open_pipe(reader);
+        return {std::move(child_input), std::move(parent_input)};
+    }
+    HANDLE reader = nullptr;
+    HANDLE writer = nullptr;
+    if (::CreatePipe(&reader, &writer, &inherit, 0) == 0) {
+        fail("CreatePipe");
+    }
+    OwnedHandle child_input(reader);
+    OwnedHandle parent_input(writer);
+    if (::SetHandleInformation(writer, HANDLE_FLAG_INHERIT, 0) == 0) {
+        fail("SetHandleInformation");
+    }
+    return {std::move(child_input), std::move(parent_input)};
+}
+
+/// Child stdout: only the writing handle is inheritable, and the parent read
+/// is overlapped. Usually the child uses a synchronous writing handle.
+inline std::pair<OwnedHandle, OwnedHandle> output_pipe(SECURITY_ATTRIBUTES& inherit,
+                                                       ChildStdio mode) {
+    const auto name = pipe_name();
     constexpr DWORD output_capacity = 64 * 1024;
     HANDLE input = ::CreateNamedPipeW(
         name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_OVERLAPPED | FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -103,17 +152,14 @@ inline std::pair<OwnedHandle, OwnedHandle> output_pipe(SECURITY_ATTRIBUTES& inhe
         fail("CreateNamedPipeW");
     }
     OwnedHandle reader(input);
+    const DWORD flags = mode == ChildStdio::overlapped_messages ? FILE_FLAG_OVERLAPPED : 0;
     HANDLE output =
-        ::CreateFileW(name.c_str(), GENERIC_WRITE, 0, &inherit, OPEN_EXISTING, 0, nullptr);
+        ::CreateFileW(name.c_str(), GENERIC_WRITE, 0, &inherit, OPEN_EXISTING, flags, nullptr);
     if (output == INVALID_HANDLE_VALUE) {
         fail("CreateFileW");
     }
     OwnedHandle writer(output);
-    OVERLAPPED accept{};
-    if (::ConnectNamedPipe(reader.get(), &accept) == 0 &&
-        ::GetLastError() != ERROR_PIPE_CONNECTED) {
-        fail("ConnectNamedPipe");
-    }
+    accept_open_pipe(reader.get());
     return {std::move(reader), std::move(writer)};
 }
 
@@ -166,20 +212,13 @@ inline PROCESS_INFORMATION launch(const std::vector<std::string>& args,
 class ProcessTransport {
 public:
     ProcessTransport(const std::vector<std::string>& args, const std::filesystem::path& cwd,
-                     const std::map<std::string, std::string>& env) {
+                     const std::map<std::string, std::string>& env,
+                     ChildStdio mode = ChildStdio::synchronous) {
         using process_detail::fail;
         SECURITY_ATTRIBUTES inherit{sizeof(inherit), nullptr, TRUE};
-        HANDLE child_input = nullptr;
-        HANDLE parent_input = nullptr;
-        if (::CreatePipe(&child_input, &parent_input, &inherit, 0) == 0) {
-            fail("CreatePipe");
-        }
-        const daemon::OwnedHandle from_parent(child_input);
-        in_ = daemon::OwnedHandle(parent_input);
-        if (::SetHandleInformation(in_.get(), HANDLE_FLAG_INHERIT, 0) == 0) {
-            fail("SetHandleInformation");
-        }
-        auto [reader, writer] = process_detail::output_pipe(inherit);
+        auto [from_parent, parent_input] = process_detail::input_pipe(inherit, mode);
+        in_ = std::move(parent_input);
+        auto [reader, writer] = process_detail::output_pipe(inherit, mode);
         out_ = std::move(reader);
 
         HANDLE stderr_copy = nullptr;

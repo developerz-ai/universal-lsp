@@ -137,6 +137,50 @@ describe('test budget', () => {
     }
   });
 
+  it('closes a grandchild’s connection when the rerun times out', async () => {
+    const connected = Promise.withResolvers<void>();
+    const closed = Promise.withResolvers<boolean>();
+    const listener = Bun.listen({
+      hostname: '127.0.0.1',
+      port: 0,
+      socket: {
+        open: () => connected.resolve(),
+        close: () => closed.resolve(true),
+        data: () => {},
+      },
+    });
+    const grandchild = `
+      await Bun.connect({
+        hostname: '127.0.0.1',
+        port: ${listener.port},
+        socket: { close: () => process.exit(0), data: () => {} },
+      });
+    `;
+    const child = `
+      await Bun.spawn([process.execPath, '-e', ${JSON.stringify(grandchild)}]).exited;
+    `;
+    try {
+      const deadline = measureCommand([process.execPath, '-e', child], process.cwd(), 1.5).then(
+        () => '',
+        (error: Error) => error.message,
+      );
+      const started = await Promise.race([
+        connected.promise.then(() => true),
+        deadline.then(() => false),
+      ]);
+      expect(await deadline).toContain('exceeded the 1.5s wall deadline');
+      expect(started).toBe(true);
+      const timer = setTimeout(() => closed.resolve(false), 1000);
+      try {
+        expect(await closed.promise).toBe(true);
+      } finally {
+        clearTimeout(timer);
+      }
+    } finally {
+      listener.stop(true);
+    }
+  });
+
   it('does not count a blocked child’s wall time as CPU time', async () => {
     const child = [process.execPath, '-e', 'await Bun.sleep(200)'];
     const measured = await measureCommand(child, process.cwd(), 5);

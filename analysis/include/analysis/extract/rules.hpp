@@ -14,6 +14,7 @@
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @import + @import.source + @import.name   one statement, its spec, bound names
+//   @import.namespace                     a namespace using-directive, not a file
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
 //                                         names are exported, not bound

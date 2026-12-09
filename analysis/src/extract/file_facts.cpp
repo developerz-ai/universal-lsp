@@ -5,6 +5,7 @@
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/types/annotate.hpp"
 #include "collector.hpp"
+#include "cpp_namespace_types.hpp"
 
 #include <optional>
 #include <string>
@@ -98,6 +99,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    detail::cpp_namespace_type_sites(facts, root, bytes);
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {
         const auto inferred = types::infer(*rules, root, bytes,
@@ -141,6 +143,8 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(refs.receiver) + v(refs.receiver_is_path) + v(refs.receiver_type) +
            v(refs.receiver_via) + v(imports.spec) + v(imports.range) + v(imports.first_bound) +
            v(imports.bound_count) + v(imports.bound_names) + v(imports.reexport) +
+           v(namespace_directives.name) + v(namespace_directives.statement) +
+           v(namespace_directives.scope) + v(namespace_directives.signature_types) +
            v(literals.label) + v(literals.value) + v(literals.range) + v(tests.kind) +
            v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) + v(bindings.type) +
            v(bindings.scope);

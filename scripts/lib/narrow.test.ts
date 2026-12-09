@@ -52,12 +52,7 @@ describe('scriptTestsFor', () => {
 
 describe('narrowToFiles', () => {
   const ids = (files: string[]) =>
-    narrowToFiles(
-      GATE_STEPS.filter((s) => s.scope === 'always'),
-      files,
-      tests,
-      '',
-    ).map((s) => s.argv.join(' '));
+    narrowToFiles(GATE_STEPS, files, tests, '').map((s) => s.argv.join(' '));
 
   it('formats only the given C/C++ files and runs only the script tests that read them', () => {
     expect(ids(['engine/src/core/error.cpp', 'scripts/lib/pool.ts', 'README.md'])).toEqual([

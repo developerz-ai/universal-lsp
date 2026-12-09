@@ -75,6 +75,7 @@ export function narrowToFiles(
 ): GateStep[] {
   const out: GateStep[] = [];
   for (const s of steps) {
+    if (s.scope !== 'always') continue;
     if (s.id === 'format') {
       const sources = files.filter((f) => CXX.test(f) && FORMATTED_DIRS.test(f));
       if (files.includes('.clang-format')) out.push(s);

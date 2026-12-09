@@ -46,7 +46,6 @@ let selection = 'full gate';
 if (files.length > 0) {
   const affected = computeAffected(files);
   selection = `files: ${files.join(' ')} → ${affected.subsystems.join(', ') || 'no build'}`;
-  if (!affected.buildNeeded) steps = steps.filter((s) => s.scope === 'always');
   const tests = new Map<string, string>();
   for await (const t of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT }))
     tests.set(t, await Bun.file(`${REPO_ROOT}/${t}`).text());

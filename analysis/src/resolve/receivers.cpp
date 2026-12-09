@@ -391,9 +391,13 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     const auto receiver_binding = path ? ValueBinding{} : binding(receiver_sid, enclosing);
     if (const auto b = receiver_binding.type_row) {
         Provenance p = Provenance::resolved;
-        const auto type = facts_.str(facts_.bindings.type[*b]);
+        auto type = facts_.str(facts_.bindings.type[*b]);
         if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
             return kotlin_qualified_member(type, name, context, enclosing);
+        }
+        if (self_.language == "java") {
+            // Java's receiver heuristics still use the simple class name.
+            type = type.substr(type.rfind('.') + 1);
         }
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {

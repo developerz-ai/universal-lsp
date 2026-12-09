@@ -97,6 +97,9 @@ public:
     /// name index alone, so lookups never pay for building `search()`.
     std::vector<analysis::index::Row> exact(std::string_view name) const;
 
+    /// Live Java and Kotlin type rows with this exact package and nested name.
+    std::vector<analysis::index::Row> exact_jvm_type(std::string_view qualified) const;
+
     /// Live rows whose handle (SymbolKey::handle) starts with `#` + `hex`,
     /// 1 to 32 lowercase hex digits; nothing for any other `hex`. Backed by
     /// an index of every key's hash, built once per lineage: a lookup never
@@ -127,6 +130,8 @@ private:
         mutable std::unique_ptr<analysis::search::SymbolSearch> search;
         mutable std::mutex names_mutex;
         mutable std::shared_ptr<const NameIndex> names;
+        mutable std::mutex jvm_types_mutex;
+        mutable std::shared_ptr<const NameIndex> jvm_types;
         mutable std::mutex handles_mutex;
         mutable std::shared_ptr<const HandleIndex> handles;
     };

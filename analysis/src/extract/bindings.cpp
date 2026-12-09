@@ -122,7 +122,7 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
                 !receiver.empty() && receiver != "?" && start >= q &&
                 source.substr(start - q, q) == std::string(receiver) + ".") {
                 start -= q;
-                if (f.language == "kotlin") {
+                if (f.language == "kotlin" || f.language == "java") {
                     type.assign(source.substr(start, range.end - start));
                 }
             }

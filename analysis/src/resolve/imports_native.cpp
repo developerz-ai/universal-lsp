@@ -1,6 +1,7 @@
 // Import rules for the module systems that need build-file data or a module
 // tree: TS/JS (tsconfig, package.json), Rust (crate/mod tree), Go (go.mod),
 // Java/Kotlin (package directories), C/C++ (include paths).
+#include "analysis/resolve/js_modules.hpp"
 #include "imports.hpp"
 #include "paths.hpp"
 
@@ -28,47 +29,56 @@ constexpr std::array kJsExtensions{
 
 // The file a module path names: as is, with an extension, as a directory
 // index; TS ESM's `./x.js` that is really `./x.ts` included.
-std::vector<FileId> js_file(const FileSet& files, std::string_view base) {
-    std::vector<FileId> out;
-    if (!paths::extension(base).empty()) {
-        add_if(files, base, out);
-        if (!out.empty()) {
-            return out;
-        }
-    }
-    std::string stripped(base);
+std::optional<FileId> first_js_file(std::string_view base, const ModuleFileLookup& lookup,
+                                    bool typed) {
     const auto ext = paths::extension(base);
-    if (ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs") {
-        stripped = paths::without_extension(base);
+    const bool runtime = ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs";
+    const std::string stripped(runtime ? paths::without_extension(base) : base);
+    if (typed && runtime) {
+        const auto candidates = ext == ".mjs"   ? std::array{".mts", ".d.mts", ""}
+                                : ext == ".cjs" ? std::array{".cts", ".d.cts", ""}
+                                                : std::array{".ts", ".tsx", ".d.ts"};
+        for (const auto* e : candidates) {
+            if (*e != '\0') {
+                if (const auto found = lookup(stripped + e)) {
+                    return found;
+                }
+            }
+        }
     }
-    for (const auto e : kJsExtensions) {
-        add_if(files, stripped + std::string(e), out);
-        if (!out.empty()) {
-            return out;
+    if (!ext.empty()) {
+        if (const auto found = lookup(base)) {
+            return found;
         }
     }
     for (const auto e : kJsExtensions) {
-        add_if(files, (stripped.empty() ? "index" : stripped + "/index") + std::string(e), out);
-        if (!out.empty()) {
-            return out;
+        if (const auto found = lookup(stripped + std::string(e))) {
+            return found;
         }
     }
-    return out;
+    const auto index = stripped.empty() ? std::string("index") : stripped + "/index";
+    for (const auto e : kJsExtensions) {
+        if (const auto found = lookup(index + std::string(e))) {
+            return found;
+        }
+    }
+    return std::nullopt;
 }
 
 // A package.json target in the package's build output (`dist/index.js`,
 // `lib/x.d.ts`), which a source checkout rarely holds: the source file it
 // was built from, by the universal convention (`src/index.ts`, `src/x.ts`).
 // Nothing when the target exists or no source file mirrors it.
-std::vector<FileId> package_file(const FileSet& files, std::string_view pkg_dir,
-                                 std::string_view target) {
-    auto out = js_file(files, target);
-    if (!out.empty()) {
+std::optional<FileId> package_file(const ModuleFileLookup& lookup, std::string_view pkg_dir,
+                                   std::string_view target, bool typed) {
+    const auto out = first_js_file(target, lookup, typed);
+    if (out) {
         return out;
     }
     std::string_view rel = target;
     if (!pkg_dir.empty()) {
-        if (!rel.starts_with(pkg_dir) || rel.substr(pkg_dir.size()).front() != '/') {
+        if (!rel.starts_with(pkg_dir) || rel.size() == pkg_dir.size() ||
+            rel[pkg_dir.size()] != '/') {
             return out;
         }
         rel.remove_prefix(pkg_dir.size() + 1);
@@ -84,7 +94,7 @@ std::vector<FileId> package_file(const FileSet& files, std::string_view pkg_dir,
     if (source.ends_with(".d.ts")) {
         source.resize(source.size() - 5);
     }
-    return js_file(files, source);
+    return first_js_file(source, lookup, typed);
 }
 
 // `@scope/pkg/sub` -> ("@scope/pkg", "./sub"); `pkg` -> ("pkg", ".").
@@ -186,60 +196,95 @@ std::vector<std::string_view> split(std::string_view s, std::string_view sep) {
 
 } // namespace
 
-ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
-                            const ProjectConfig& config) {
-    ImportResolution out;
-    const auto spec = r.spec;
+} // namespace ulsp::analysis::resolve::detail
+
+namespace ulsp::analysis::resolve {
+
+JsModule js_module(std::string_view importer, std::string_view spec, const ModuleFileLookup& lookup,
+                   const ProjectConfig* config) {
+    const auto ext = paths::extension(importer);
+    const bool typed = ext == ".ts" || ext == ".tsx" || ext == ".mts" || ext == ".cts";
+    const auto js_file = [&](std::string_view base) {
+        return detail::first_js_file(base, lookup, typed);
+    };
     if (spec.starts_with('.')) {
-        if (const auto base = paths::join(paths::dirname(r.importer), spec)) {
-            out.targets = js_file(files, *base);
+        if (const auto base = paths::join(paths::dirname(importer), spec)) {
+            return {.file = js_file(*base)};
         }
-        out.external = false; // a relative import that misses is unresolved, not external
-        return out;
+        return {.file = {}};
     }
-    const auto ts = config.tsconfig_for(r.importer);
-    for (const auto& [pattern, targets] : ts.paths) {
-        if (const auto star = star_match(pattern, spec)) {
-            for (const auto& target : targets) {
-                out.targets = js_file(files, replace_star(target, *star));
-                if (!out.targets.empty()) {
-                    return out;
-                }
+    if (config == nullptr) {
+        return {.file = {}, .external = true};
+    }
+    const auto ts = config->tsconfig_for(importer);
+    auto best = ts.paths.end();
+    std::string_view captured;
+    for (auto it = ts.paths.begin(); it != ts.paths.end(); ++it) {
+        const auto& pattern = it->first;
+        if (const auto star = detail::star_match(pattern, spec)) {
+            const auto prefix = pattern.find('*');
+            if (best == ts.paths.end() || prefix == std::string::npos ||
+                (best->first.find('*') != std::string::npos && prefix > best->first.find('*'))) {
+                best = it;
+                captured = *star;
+            }
+        }
+    }
+    if (best != ts.paths.end()) {
+        for (const auto& target : best->second) {
+            if (const auto file = js_file(detail::replace_star(target, captured))) {
+                return {.file = file};
             }
         }
     }
     if (ts.has_base_url) {
         if (const auto base = paths::join(ts.base_url, spec)) {
-            out.targets = js_file(files, *base);
-            if (!out.targets.empty()) {
-                return out;
+            if (const auto file = js_file(*base)) {
+                return {.file = file};
             }
         }
     }
-    const auto [name, sub] = split_package(spec);
-    if (const auto* pkg = config.package_named(name)) {
+    const auto [name, sub] = detail::split_package(spec);
+    if (const auto* pkg = config->package_named(name)) {
         for (const auto& [subpath, target] : pkg->exports) {
-            if (const auto star = star_match(subpath, sub)) {
-                out.targets = package_file(files, pkg->dir, replace_star(target, *star));
-                if (!out.targets.empty()) {
-                    return out;
+            if (const auto star = detail::star_match(subpath, sub)) {
+                if (const auto file = detail::package_file(
+                        lookup, pkg->dir, detail::replace_star(target, *star), typed)) {
+                    return {.file = file};
                 }
             }
         }
         if (sub == "." && !pkg->main.empty()) {
-            out.targets = package_file(files, pkg->dir, pkg->main);
-        }
-        if (out.targets.empty()) {
-            if (const auto base = paths::join(pkg->dir, sub)) {
-                out.targets = js_file(files, *base);
+            if (const auto file = detail::package_file(lookup, pkg->dir, pkg->main, typed)) {
+                return {.file = file};
             }
         }
-        if (out.targets.empty() && sub == ".") {
-            out.targets = js_file(files, pkg->dir.empty() ? "src" : pkg->dir + "/src");
+        if (const auto base = paths::join(pkg->dir, sub)) {
+            if (const auto file = js_file(*base)) {
+                return {.file = file};
+            }
         }
-        return out;
+        if (sub == ".") {
+            return {.file = js_file(pkg->dir.empty() ? "src" : pkg->dir + "/src")};
+        }
+        return {.file = {}};
     }
-    out.external = true;
+    return {.file = {}, .external = true};
+}
+
+} // namespace ulsp::analysis::resolve
+
+namespace ulsp::analysis::resolve::detail {
+
+ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
+                            const ProjectConfig& config) {
+    const auto module = js_module(
+        r.importer, r.spec, [&](std::string_view path) { return files.find(path); }, &config);
+    ImportResolution out;
+    out.external = module.external;
+    if (module.file) {
+        out.targets.push_back(*module.file);
+    }
     return out;
 }
 

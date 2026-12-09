@@ -7,6 +7,8 @@ model: opus
 
 You own `engine/`, `daemon/`, `cli/`, `tests/engine/`.
 
+Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 06–08, 12–16, 22, 24; 17, 23 and 25 shared.
+
 ## What this is and is NOT
 
 The daemon core and its thin entrypoints. Business logic lives here; `daemon/` and

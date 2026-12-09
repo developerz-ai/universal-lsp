@@ -435,16 +435,6 @@ std::vector<std::string_view> file_stems(std::string_view path) {
     return out;
 }
 
-std::string_view family(std::string_view language) noexcept {
-    if (language == "typescript" || language == "tsx" || language == "javascript") {
-        return "js";
-    }
-    if (language == "c" || language == "cpp") {
-        return "c";
-    }
-    return language;
-}
-
 std::string zeitwerk_path(std::string_view constant) {
     std::string out;
     while (!constant.empty()) {

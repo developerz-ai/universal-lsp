@@ -284,6 +284,10 @@ describe('release + image workflows', () => {
     expect(bootstrap).toBeGreaterThan(-1);
     expect(bootstrap).toBeLessThan(publish);
     expect(steps[bootstrap]?.run).toContain('releasing.md § npm bootstrap');
+    // An existing package without its Trusted Publisher fails at publish, not at
+    // the bootstrap check: that error must name the fix too (v0.2.1 died ENEEDAUTH).
+    expect(steps[publish]?.run).toContain('ENEEDAUTH');
+    expect(steps[publish]?.run).toContain('npm bootstrap step 3');
     expect(steps[bootstrap]?.run).toContain('exit 1');
     for (const step of steps) expect(step.if).toBeUndefined();
   });
@@ -370,6 +374,13 @@ describe('Dockerfiles', () => {
     const pinned = (await Bun.file(`${REPO_ROOT}/.bun-version`).text()).trim();
     const dockerfile = await Bun.file(`${REPO_ROOT}/docker/ci.Dockerfile`).text();
     expect(dockerfile.match(/^ARG BUN_VERSION=(\S+)$/m)?.[1]).toBe(pinned);
+  });
+
+  it('the devcontainer builds the toolchain image, not a toolchain of its own', async () => {
+    // One toolchain definition: a second one drifts from CI's clang-format major.
+    const dc = await Bun.file(`${REPO_ROOT}/.devcontainer/devcontainer.json`).json();
+    expect(dc.build).toEqual({ dockerfile: '../docker/ci.Dockerfile', context: '../docker' });
+    expect(dc.image).toBeUndefined();
   });
 
   it('the release image is scratch and starts the MCP server in runner mode', async () => {

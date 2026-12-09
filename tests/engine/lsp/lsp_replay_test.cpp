@@ -87,6 +87,13 @@ protected:
             const rpc::JsonValue s = doc.root();
             const std::string where = file.filename().string() + ":" + std::to_string(number);
             if (s.field("send").present()) {
+                // A server-side wait the session asks for must end before the
+                // harness stops listening for its answer.
+                const rpc::JsonValue timeout = s.require("send").field("params").field("timeoutMs");
+                if (timeout.present()) {
+                    ASSERT_LE(std::chrono::milliseconds{timeout.as_int()}, settle_limit)
+                        << where << ": timeoutMs over settle_limit (tests/engine/rpc/harness.hpp)";
+                }
                 rpc::MutDoc d;
                 dispatcher_.receive(d.write(d.copy(s.require("send"))));
             } else if (s.field("open").present()) {

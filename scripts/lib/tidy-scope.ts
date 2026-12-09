@@ -49,6 +49,8 @@ export const TIDY_DRIVER = [
   'scripts/lib/log.ts',
   'scripts/lib/pool.ts',
   'scripts/lib/prereqs.ts',
+  'scripts/lib/file-changed.ts',
+  'scripts/lib/tidy-cache.ts',
   'scripts/lib/tidy-scope.ts',
 ];
 /**

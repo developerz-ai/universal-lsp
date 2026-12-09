@@ -3,6 +3,7 @@
 #ifndef ULSP_ENGINE_SRC_RUNNER_WINDOWS_STDIO_HPP
 #define ULSP_ENGINE_SRC_RUNNER_WINDOWS_STDIO_HPP
 
+#if defined(_WIN32)
 #include "transport/stream_connection.hpp"
 
 #include <thread>
@@ -26,4 +27,5 @@ private:
 
 } // namespace ulsp::runner
 
+#endif // _WIN32
 #endif // ULSP_ENGINE_SRC_RUNNER_WINDOWS_STDIO_HPP

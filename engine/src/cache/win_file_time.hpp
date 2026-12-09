@@ -1,6 +1,7 @@
 #ifndef ULSP_ENGINE_SRC_CACHE_WIN_FILE_TIME_HPP
 #define ULSP_ENGINE_SRC_CACHE_WIN_FILE_TIME_HPP
 
+#if defined(_WIN32)
 #include "engine/cache/usage.hpp"
 
 #ifndef NOMINMAX
@@ -42,4 +43,5 @@ inline FILETIME windows_time(WallTime time) noexcept {
 
 } // namespace ulsp::cache::detail
 
+#endif // _WIN32
 #endif // ULSP_ENGINE_SRC_CACHE_WIN_FILE_TIME_HPP

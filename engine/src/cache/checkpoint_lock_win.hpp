@@ -1,6 +1,7 @@
 #ifndef ULSP_ENGINE_CACHE_CHECKPOINT_LOCK_WIN_HPP
 #define ULSP_ENGINE_CACHE_CHECKPOINT_LOCK_WIN_HPP
 
+#if defined(_WIN32)
 #include "engine/core/error.hpp"
 
 #ifndef NOMINMAX
@@ -53,4 +54,5 @@ private:
 
 } // namespace ulsp::cache::detail
 
+#endif // _WIN32
 #endif // ULSP_ENGINE_CACHE_CHECKPOINT_LOCK_WIN_HPP

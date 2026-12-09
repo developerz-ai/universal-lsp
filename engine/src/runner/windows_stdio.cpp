@@ -1,3 +1,4 @@
+#if defined(_WIN32)
 #include "runner/windows_stdio.hpp"
 
 #include "engine/core/error.hpp"
@@ -74,7 +75,7 @@ HANDLE std_handle(DWORD id) {
     return stream;
 }
 
-void pump(std::stop_token stop, HANDLE source, HANDLE target) {
+void pump(const std::stop_token& stop, HANDLE source, HANDLE target) {
     std::array<char, transport::read_chunk> bytes{};
     while (!stop.stop_requested()) {
         DWORD got = 0;
@@ -142,3 +143,4 @@ WindowsStdio::~WindowsStdio() {
 }
 
 } // namespace ulsp::runner
+#endif // _WIN32

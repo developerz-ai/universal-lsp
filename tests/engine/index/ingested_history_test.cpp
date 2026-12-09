@@ -100,7 +100,10 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
                                   "Bob\nauthor-time 50\ncommitter-time 200\n"
                                   "filename repo-root/pkg/store.py\n\t    return Store()\n";
     const auto store = snap_->file_index("pkg/store.py");
-    ASSERT_TRUE(store);
+    if (!store) {
+        ADD_FAILURE() << "pkg/store.py was not indexed";
+        return;
+    }
     const auto blame =
         indexer::parse_blame(porcelain, *snap_, *store, slurp(repo() / "pkg/store.py"));
     ASSERT_EQ(blame.size(), 1U);
@@ -116,7 +119,10 @@ TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
     // SHA-256 object ids; another file's ingest keeps this file's rows.
     const std::string sha256(64, 'a');
     const auto service_file = snap_->file_index("pkg/service.py");
-    ASSERT_TRUE(service_file);
+    if (!service_file) {
+        ADD_FAILURE() << "pkg/service.py was not indexed";
+        return;
+    }
     const auto service = indexer::parse_blame(
         sha256 + " 4 4 1\nauthor Cy\nauthor-time 300\nfilename old/name.py\n\tdef serve():\n",
         *snap_, *service_file, slurp(repo() / "pkg/service.py"));

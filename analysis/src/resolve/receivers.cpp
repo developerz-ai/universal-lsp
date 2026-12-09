@@ -142,7 +142,6 @@ std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefCo
             continue;
         }
         Provenance ignored = Provenance::resolved;
-        there.at_ = refs.range[r].bytes.begin; // the base as written there
         if (const auto base = there.type_named(o.facts().str(refs.name[r]), owner.def, ignored)) {
             if (*base == owner) {
                 continue;
@@ -284,7 +283,6 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
                     if (o.facts().refs.context[r] == RefContext::inherit &&
                         o.facts().refs.enclosing[r] == owner->def) {
                         Provenance p = Provenance::resolved;
-                        there.at_ = o.facts().refs.range[r].bytes.begin;
                         if (const auto base = there.type_named(
                                 o.facts().str(o.facts().refs.name[r]), owner->def, p)) {
                             found = member_of(*base, name, context, 1);

@@ -93,25 +93,6 @@ struct FileRecord {
     /// Binding name -> rows of facts.bindings.
     Index bindings;
 
-    /// C++ using statements (facts.imports rows with `using_`), each with the
-    /// namespace it is written in (a module definition; kNone: the global
-    /// one), where its operand is looked up first. Directives in order;
-    /// declarations by the name they introduce (`using a::T;` -> T). Built
-    /// once per upsert, for Lookup::used.
-    struct Using {
-        std::uint32_t import = 0;
-        std::uint32_t name_space = extract::kNone;
-        /// Written in the namespace body (or the file) itself, not a block.
-        bool namespace_scope = false;
-        /// The operand's segments joined by `::`, spacing dropped (`a :: b`
-        /// -> `a::b`); a leading `::` kept.
-        std::string operand;
-    };
-
-    std::vector<Using> using_directives;
-    std::vector<Using> using_declarations;
-    Index using_declarations_by_name;
-
     /// Per import statement, filled when the file is resolved.
     std::vector<ImportResolution> imports;
     /// Bound name (written or implicit) -> import rows.

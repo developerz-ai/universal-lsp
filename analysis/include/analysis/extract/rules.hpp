@@ -17,13 +17,6 @@
 //   @import.reexport                      in place of @import: the statement
 //                                         re-exports (`export * from`); its
 //                                         names are exported, not bound
-//   @import.using                         in place of @import: the statement
-//                                         brings a name into scope (C++
-//                                         `using a::T;`): looked up by name,
-//                                         from where it is written on
-//   @import.using.namespace               ...every name of a namespace (C++
-//                                         `using namespace a;`); wins over
-//                                         @import.using on one statement
 //   @test | @test.suite [+ @name]         a test or a test group
 //   @scope.file                           a region whose definitions are seen
 //                                         by this file alone (C++ anonymous

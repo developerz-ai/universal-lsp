@@ -32,31 +32,5 @@ qualified/registry.hpp:app::plugin::Location -references[resolved]-> qualified/r
 qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::PropertyStore
 qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib::internal::Store
 store/rank.cpp -imports[resolved]-> store/store.hpp
-store/rank.cpp:rank -calls[heuristic]-> store/store.hpp:app::internal::Store::size
-store/rank.cpp:rank -references[resolved]-> store/store.hpp:app::internal::Store
-using/aliases.hpp -imports[resolved]-> using/ping.hpp
-using/calls.cpp -imports[resolved]-> using/ping.hpp
-using/calls.cpp:eighth -calls[resolved]-> using/ping.hpp:net::b::ping
-using/calls.cpp:fifth -calls[resolved]-> using/ping.hpp:alpha::pong
-using/calls.cpp:first -calls[resolved]-> using/ping.hpp:net::a::ping
-using/calls.cpp:fourth -calls[resolved]-> using/ping.hpp:net::a::ping
-using/calls.cpp:fourth -calls_candidate[heuristic of 2]-> using/ping.hpp:net::a::ping
-using/calls.cpp:fourth -calls_candidate[heuristic of 2]-> using/ping.hpp:net::b::ping
-using/calls.cpp:net::ninth -calls[resolved]-> using/ping.hpp:net::b::ping
-using/calls.cpp:net::sixth -calls[resolved]-> using/ping.hpp:net::a::ping
-using/calls.cpp:second -calls[resolved]-> using/ping.hpp:net::b::ping
-using/calls.cpp:third -calls_candidate[heuristic of 2]-> using/ping.hpp:net::a::ping
-using/calls.cpp:third -calls_candidate[heuristic of 2]-> using/ping.hpp:net::b::ping
-using/edges.cpp -imports[resolved]-> using/relay.hpp
-using/edges.cpp:fifteenth -calls[resolved]-> using/ping.hpp:net::b::ping
-using/edges.cpp:fourteenth -calls[resolved]-> using/ping.hpp:net::a::ping
-using/edges.cpp:sixteenth -calls[resolved]-> using/edges.cpp:ov::g
-using/edges.cpp:twelfth -calls[resolved]-> using/ping.hpp:net::a::ping
-using/later.cpp -imports[resolved]-> using/ping.hpp
-using/later.cpp:later::tenth -calls[resolved]-> using/ping.hpp:gamma::tick
-using/later.cpp:other::eleventh -calls[resolved]-> using/ping.hpp:alpha::pong
-using/outer.cpp -imports[resolved]-> using/ping.hpp
-using/outer.cpp:outer::seventh -calls[resolved]-> using/ping.hpp:outer::alpha::pong
-using/relay.hpp -imports[resolved]-> using/ping.hpp
-using/via_header.cpp -imports[resolved]-> using/aliases.hpp
-using/via_header.cpp:thirteenth -calls[resolved]-> using/ping.hpp:net::b::ping
+store/rank.cpp:app::internal::rank -calls[heuristic]-> store/store.hpp:app::internal::Store::size
+store/rank.cpp:app::internal::rank -references[resolved]-> store/store.hpp:app::internal::Store

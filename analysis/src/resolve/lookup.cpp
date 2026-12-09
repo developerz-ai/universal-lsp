@@ -138,18 +138,13 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     }
     const auto text = self_.facts().str(refs.name[ref]);
     const auto receiver = self_.facts().str(refs.receiver[ref]);
-    at_ = refs.range[ref].bytes.begin;
-    Outcome o;
     if (!receiver.empty()) {
         const TypeHint hint{.via = refs.receiver_via[ref],
                             .text = self_.facts().str(refs.receiver_type[ref])};
-        o = member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
-                   hint);
-    } else {
-        o = by_name(text, context, refs.enclosing[ref]);
+        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
+                      hint);
     }
-    at_ = ~std::uint32_t{0};
-    return o;
+    return by_name(text, context, refs.enclosing[ref]);
 }
 
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
@@ -173,9 +168,6 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
         return o;
     }
     if (auto o = nested(text, context, enclosing); o.kind != Outcome::Kind::none) {
-        return o;
-    }
-    if (auto o = used(text, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
     return global(name, context, false);

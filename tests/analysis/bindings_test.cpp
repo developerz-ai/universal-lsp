@@ -155,22 +155,6 @@ TEST(Linkage, AnonymousNamespacesAndStaticFunctionsAreFileLocal) {
     }
 }
 
-TEST(Usings, DirectivesAreToldFromDeclarationsAndIncludes) {
-    const auto f = extract("cpp", "#include \"a.hpp\"\nusing namespace a::b;\nusing a::b::T;\n"
-                                  "void g() { using namespace c; }\n");
-    ASSERT_EQ(f.imports.size(), 4U);
-    EXPECT_EQ(f.imports.using_[0], extract::kNotUsing);
-    EXPECT_EQ(f.imports.using_[1], extract::kUsingDirective);
-    EXPECT_EQ(f.imports.using_[2], extract::kUsingDeclaration);
-    EXPECT_EQ(f.imports.using_[3], extract::kUsingDirective);
-    EXPECT_EQ(f.str(f.imports.spec[3]), "c");
-    // Each reaches the end of what it is written in: the file, or g's body.
-    EXPECT_EQ(f.imports.scope_end[0], 0U);
-    EXPECT_EQ(f.imports.scope_end[1], f.imports.scope_end[2]);
-    EXPECT_GT(f.imports.scope_end[1], f.imports.scope_end[3]);
-    EXPECT_GT(f.imports.scope_end[3], f.imports.range[3].bytes.end);
-}
-
 TEST(HeadModifiers, TheDeclarationsOwnSpecifiersStillCount) {
     const auto f = extract("c", "static int add(const int a) { return a; }\n");
     const auto add = find_def(f, "add");

@@ -83,7 +83,7 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
         rank_rows(snap.symbols(), rows);
         return rows;
     }
-    std::string qualified = dotted(spec);
+    std::string_view written = spec; // the name part, as typed
     std::string file;
     // `path:A.b`: the last lone `:` whose prefix is an indexed file, so the
     // longest such path wins (`lib:x.cpp:A.b` over `lib`); a `::` is the
@@ -94,29 +94,35 @@ std::vector<Row> resolve_symbol(const IndexSnapshot& snap, std::string_view spec
             ++colon;
         } else if (colon > 0 && snap.file_index(spec.substr(0, colon))) {
             file = std::string(spec.substr(0, colon));
-            qualified = dotted(spec.substr(colon + 1));
+            written = spec.substr(colon + 1);
         }
     }
+    const std::string qualified = dotted(written);
     const std::string name = last_segment(qualified);
     const bool is_qualified = qualified != name;
+    // Best first: the stored name exactly as written; then the other spelling
+    // of the qualifier (`app.Store` for a stored `app::Store`); then, for a
+    // bare name, a case-insensitive match.
+    std::vector<Row> respelled;
     std::vector<Row> loose;
     for (const Row r : snap.exact(name)) {
         if (!file.empty() && t.path(r) != file) {
             continue;
         }
-        // Stored names keep their language's qualifier (`app::Store`); the
-        // spec matches in either spelling.
-        const bool same = is_qualified ? dotted(t.qualified_name(r)) == qualified
-                                       : t.name(r) == name || t.qualified_name(r) == name;
-        if (same) {
+        if (is_qualified) {
+            if (t.qualified_name(r) == written) {
+                rows.push_back(r);
+            } else if (dotted(t.qualified_name(r)) == qualified) {
+                respelled.push_back(r);
+            }
+        } else if (t.name(r) == name || t.qualified_name(r) == name) {
             rows.push_back(r);
-        } else if (!is_qualified &&
-                   analysis::search::normalize(t.name(r)) == analysis::search::normalize(name)) {
+        } else if (analysis::search::normalize(t.name(r)) == analysis::search::normalize(name)) {
             loose.push_back(r);
         }
     }
     if (rows.empty()) {
-        rows = std::move(loose);
+        rows = respelled.empty() ? std::move(loose) : std::move(respelled);
     }
     rank_rows(snap.symbols(), rows);
     return rows;

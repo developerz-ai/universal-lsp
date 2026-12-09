@@ -53,6 +53,21 @@ TEST_F(IndexFixture, ASymbolSpecTakesTheLanguagesOwnQualifier) {
     EXPECT_EQ(indexer::resolve_symbol(snap, "Vault").size(), 2U);
 }
 
+// An exact stored name wins over the other spelling of the qualifier: with a
+// Python `app.Vault` beside the C++ `app::Vault`, each spec names its own.
+TEST_F(IndexFixture, AnExactQualifiedNameWinsOverTheOtherSpelling) {
+    spit(repo() / "native/store.cpp", "namespace app {\nclass Vault {};\n} // namespace app\n");
+    spit(repo() / "pkg/vaults.py", "class app:\n    class Vault:\n        pass\n");
+    auto index = open();
+    const auto& snap = *index->settle().snapshot;
+    const auto dotted = indexer::resolve_symbol(snap, "app.Vault");
+    ASSERT_EQ(dotted.size(), 1U);
+    EXPECT_EQ(snap.symbols().path(dotted.front()), "pkg/vaults.py");
+    const auto colons = indexer::resolve_symbol(snap, "app::Vault");
+    ASSERT_EQ(colons.size(), 1U);
+    EXPECT_EQ(snap.symbols().path(colons.front()), "native/store.cpp");
+}
+
 TEST_F(IndexFixture, ASymbolSpecTakesTheLongestIndexedPathPrefix) {
 #ifdef _WIN32
     GTEST_SKIP() << "`:` is not a file-name character on Windows";

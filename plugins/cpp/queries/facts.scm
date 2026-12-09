@@ -27,11 +27,7 @@
   name: (qualified_identifier name: (qualified_identifier name: (identifier) @name)))) @reference.call
 (new_expression type: (type_identifier) @name) @reference.instantiate
 (base_class_clause (type_identifier) @name) @reference.inherit
-; `using namespace a;`, `using namespace a::b;`, `using a::b::T;`: names
-; brought into scope from where the statement is written, never an #include.
-(using_declaration [(identifier) (qualified_identifier)] @import.source) @import.using
-(using_declaration "namespace" [(identifier) (qualified_identifier)] @import.source)
-  @import.using.namespace
+(using_declaration (qualified_identifier) @import.source) @import
 
 ; Internal linkage: an anonymous namespace, a `static` function at namespace
 ; scope. What they define is seen by this file alone.

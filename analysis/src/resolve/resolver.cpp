@@ -78,7 +78,6 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const extract::FileFacts>
         bindings.emplace_back(ws.strings.intern(r.facts().str(b.name[i])), i);
     }
     r.bindings = Index(std::move(bindings));
-    index_usings(ws.strings, r);
     return r;
 }
 
@@ -130,24 +129,20 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
     }
     std::vector<Entry> before;
     std::vector<std::string> reexports_before;
-    std::vector<std::string> usings_before;
     std::shared_ptr<const extract::FileFacts> facts_before;
     std::string language_before;
     if (ws.records[id].live) {
         before = entries(ws.records[id]);
         reexports_before = reexports_of(ws.records[id].facts());
-        usings_before = using_surface(ws.records[id]);
         facts_before = ws.records[id].facts_owner;
         language_before = ws.records[id].language;
         ws.names.remove(id, ws.records[id]);
-        remove_usings(ws, id);
     }
     auto next = build_record(ws, std::move(facts), path);
     next.consulted = std::move(ws.records[id].consulted);
     next.import_stems = std::move(ws.records[id].import_stems);
     ws.records[id] = std::move(next);
     ws.names.add(id, ws.records[id]);
-    add_usings(ws, id);
 
     const auto after = entries(ws.records[id]);
     std::vector<Entry> changed;
@@ -168,14 +163,9 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const extract::Fi
             ws.reverse.dependents_of_name(name, dirty);
         }
     }
-    if (!existed || using_surface(ws.records[id]) != usings_before) {
-        // A new file, or its using statements moved: its includers and every
-        // file a directive may reach through it look again.
+    if (!existed) {
         for (const auto stem : file_stems(path)) {
             ws.reverse.dependents_of_stem(stem, dirty);
-        }
-        if (using_surface(ws.records[id]) != usings_before) {
-            dirty.insert(ws.using_files.begin(), ws.using_files.end());
         }
     }
     dirty_.insert(dirty_.end(), dirty.begin(), dirty.end());
@@ -227,7 +217,6 @@ FileId Resolver::restore(std::string_view path, std::shared_ptr<const extract::F
     auto& rec = ws.records[id];
     rec = build_record(ws, std::move(facts), path);
     ws.names.add(id, rec);
-    add_usings(ws, id);
     rec.imports = std::move(resolution.imports);
     index_imports(id);
     rec.import_stems = std::move(resolution.import_stems);
@@ -294,11 +283,7 @@ void Resolver::remove(std::string_view path) {
     for (const auto stem : file_stems(path)) {
         ws.reverse.dependents_of_stem(stem, dirty);
     }
-    if (!rec.using_directives.empty() || !rec.using_declarations.empty()) {
-        dirty.insert(ws.using_files.begin(), ws.using_files.end());
-    }
     ws.names.remove(*id, rec);
-    remove_usings(ws, *id);
     ws.reverse.update(*id, rec.consulted, {});
     ws.reverse.update_stems(*id, rec.import_stems, {});
     ws.files.remove(*id);
@@ -347,10 +332,6 @@ void Resolver::resolve_file(FileId file) {
     std::vector<std::string> stems;
     const auto& im = facts.imports;
     for (std::uint32_t i = 0; i < im.size(); ++i) {
-        if (im.using_[i] != extract::kNotUsing) {
-            rec.imports.emplace_back(); // a namespace, not a file: Lookup::used reads it
-            continue;
-        }
         const auto bound = bound_names(facts, i);
         std::uint32_t inline_modules = 0;
         for (std::uint32_t d = 0; rec.language == "rust" && d < facts.defs.size(); ++d) {

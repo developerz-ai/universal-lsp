@@ -5,7 +5,7 @@ def module geo @5:1-30:2 name@5:11-5:14 sig="namespace geo"
   def class geo::Circle @12:1-20:2 name@12:7-12:13 sig="class Circle : public Shape"
     def function geo::Circle::Circle @14:5-14:41 name@14:14-14:20 sig="explicit Circle(double r) : r_(r)"
     def method geo::Circle::area @16:5-16:60 name@16:12-16:16 sig="double area() const override"
-  def function geo::total @22:1-28:2 name@22:15-22:20 vis=file mods=static sig="static double total(const std::vector<Shape*>& shapes)"
+  def function geo::total @22:1-28:2 name@22:15-22:20 mods=static sig="static double total(const std::vector<Shape*>& shapes)"
 def function geo_helper @32:1-35:2 name@32:8-32:18 sig="double geo_helper()"
 def function TEST @37:1-39:2 name@37:1-37:5 sig="TEST(Geo, Area)"
 ref inherit Shape @12:23-12:28 in=geo::Circle

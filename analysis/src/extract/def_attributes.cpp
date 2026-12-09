@@ -176,15 +176,6 @@ void mark_file_scopes(std::pmr::vector<Span>& scopes, Defs& defs) {
     }
 }
 
-TSNode enclosing_block(TSNode statement) {
-    TSNode block = ts_node_parent(statement);
-    while (!ts_node_is_null(ts_node_parent(block)) &&
-           std::string_view(ts_node_type(block)).starts_with("preproc_")) {
-        block = ts_node_parent(block);
-    }
-    return block;
-}
-
 Range range_of(TSNode node) {
     const auto start = ts_node_start_point(node);
     const auto end = ts_node_end_point(node);

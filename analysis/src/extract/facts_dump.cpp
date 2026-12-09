@@ -118,10 +118,7 @@ std::string dump(const FileFacts& f, std::string_view source) {
     }
     const auto& im = f.imports;
     for (std::size_t i = 0; i < im.size(); ++i) {
-        out += std::string(im.reexport[i] != 0               ? "reexport "
-                           : im.using_[i] == kUsingDirective ? "using-namespace "
-                           : im.using_[i] != kNotUsing       ? "using "
-                                                             : "import ") +
+        out += std::string(im.reexport[i] != 0 ? "reexport " : "import ") +
                quoted(f.str(im.spec[i])) + " @" + pos(im.range[i]);
         if (im.bound_count[i] != 0) {
             out += " names=";

@@ -371,52 +371,14 @@ TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {
     expect_no_orphans(g);
 }
 
-// A header's using statements are part of what its includers see: editing
-// them re-resolves the includers.
-TEST(Resolve, EditingAHeadersUsingStatementsReResolvesItsIncluders) {
+TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
     CodeGraph g;
-    test::load(g, {{"ns.hpp", "namespace a {\nint f();\n}\nnamespace b {\nint f();\n}\n"},
-                   {"use.hpp", "#include \"ns.hpp\"\nusing a::f;\n"},
-                   {"main.cpp", "#include \"use.hpp\"\nint run() { return f(); }\n"}});
-    ASSERT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> ns.hpp:a::f"));
-    test::feed(g, "use.hpp", "#include \"ns.hpp\"\nusing b::f;\n");
-    g.settle();
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> ns.hpp:b::f"));
-    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> ns.hpp:a::f"));
-    expect_no_orphans(g);
-}
-
-// Where a using-declaration sits among the overloads it names is part of what
-// it introduces: moving it past one more re-resolves the includers.
-TEST(Resolve, MovingAUsingDeclarationPastAnOverloadReResolvesItsIncluders) {
-    CodeGraph g;
-    test::load(g, {{"ns.hpp", "namespace a {\nint f(double);\n}\nusing a::f;\n"
-                              "namespace a {\nint f(int);\n}\n"},
-                   {"main.cpp", "#include \"ns.hpp\"\nint run() { return f(0); }\n"}});
-    ASSERT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> ns.hpp:a::f"));
-    test::feed(g, "ns.hpp",
-               "namespace a {\nint f(double);\n}\n"
-               "namespace a {\nint f(int);\n}\nusing a::f;\n");
-    g.settle();
-    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> ns.hpp:a::f"));
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> ns.hpp:a::f"));
-    expect_no_orphans(g);
-}
-
-// A using operand looked up from its namespace outward depends on every
-// spelling it probed: `outer::a` appearing re-resolves `using namespace a;` in
-// `outer`, which then no longer means `::a`.
-TEST(Resolve, ANamespaceAppearingNearerAUsingOperandReResolvesIt) {
-    CodeGraph g;
-    test::load(g, {{"ns.hpp", "namespace a {\nint ping();\n}\nnamespace b {\nint ping();\n}\n"},
-                   {"outer.hpp", "// nothing yet\n"},
-                   {"main.cpp", "#include \"ns.hpp\"\n#include \"outer.hpp\"\nnamespace outer {\n"
-                                "using namespace a;\nint run() { return ping(); }\n}\n"}});
-    ASSERT_TRUE(has_edge(g, "main.cpp:outer::run -calls[resolved]-> ns.hpp:a::ping"));
-    test::feed(g, "outer.hpp", "namespace outer {\nnamespace a {}\n}\n");
-    g.settle();
-    EXPECT_FALSE(has_edge(g, "main.cpp:outer::run -calls[resolved]-> ns.hpp:a::ping"));
-    expect_no_orphans(g);
+    test::load(g, {{"main.cpp", "namespace a { int f(); }\n"
+                                "namespace b { int f(); }\n"
+                                "using a::f;\nint run() { using b::f; return f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:a::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:a::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:b::f"));
 }
 
 } // namespace

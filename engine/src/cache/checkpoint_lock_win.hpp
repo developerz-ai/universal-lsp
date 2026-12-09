@@ -20,11 +20,17 @@ class CheckpointLock {
 public:
     CheckpointLock(const std::filesystem::path& directory, bool exclusive) {
         const auto path = directory / "lock";
-        handle_ = ::CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE,
-                                FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
-                                FILE_ATTRIBUTE_NORMAL, nullptr);
+        const DWORD access = exclusive ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ;
+        handle_ =
+            ::CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                          exclusive ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (handle_ == INVALID_HANDLE_VALUE) {
-            fail(path, ::GetLastError());
+            const DWORD error = ::GetLastError();
+            // Published snapshots are immutable and have no writer lock file.
+            if (!exclusive && error == ERROR_FILE_NOT_FOUND) {
+                return;
+            }
+            fail(path, error);
         }
         OVERLAPPED offset{};
         if (!::LockFileEx(handle_, exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, 1, 0, &offset)) {
@@ -34,7 +40,11 @@ public:
         }
     }
 
-    ~CheckpointLock() { ::CloseHandle(handle_); }
+    ~CheckpointLock() {
+        if (handle_ != INVALID_HANDLE_VALUE) {
+            ::CloseHandle(handle_);
+        }
+    }
 
     CheckpointLock(const CheckpointLock&) = delete;
     CheckpointLock& operator=(const CheckpointLock&) = delete;
@@ -46,7 +56,7 @@ private:
         throw core::IoError("cache::CheckpointLock",
                             path.string() + ": " +
                                 std::system_category().message(static_cast<int>(error)),
-                            "use a writable cache directory");
+                            "check permissions on the checkpoint lock");
     }
 
     HANDLE handle_ = INVALID_HANDLE_VALUE;

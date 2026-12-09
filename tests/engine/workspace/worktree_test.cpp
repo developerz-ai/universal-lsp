@@ -60,6 +60,16 @@ TEST(EngineWorktree, RelativeGitdirIsRelativeToTheWorkTree) {
     EXPECT_FALSE(layout->is_linked_worktree());
 }
 
+TEST(EngineWorktree, InvalidCommonDirectoryFileFailsLoudly) {
+    const ulsp::test::TempDir dir;
+    fs::create_directories(dir.path() / "admin/commondir");
+    dir.write(".git", "gitdir: admin\n");
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
+    ASSERT_TRUE(fs::remove(dir.path() / "admin/commondir"));
+    dir.write("admin/commondir", "  \r\n");
+    EXPECT_THROW(static_cast<void>(find_git_layout(dir.path())), ConfigError);
+}
+
 TEST(EngineWorktree, BrokenGitFileFailsLoudly) {
     const ulsp::test::TempDir dir;
     dir.write(".git", "not a pointer\n");

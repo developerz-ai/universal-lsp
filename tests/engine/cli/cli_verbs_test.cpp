@@ -61,6 +61,24 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
     EXPECT_EQ(by_stdin.out, "tests/test_service.py\n");
 }
 
+TEST_F(CliVerbs, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
+    const auto changed = repo() / "src/config.ts";
+    ASSERT_TRUE(fs::remove(changed));
+    std::error_code error;
+    fs::create_symlink("log.ts", changed, error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    for (const auto& path : {std::string("src/config.ts"), changed.string()}) {
+        const auto result = run({"affected", path});
+        EXPECT_EQ(result.exit, Exit::ok) << result.err;
+        EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
+    }
+}
+
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
     spit(repo() / "pkg/store.py", slurp(repo() / "pkg/store.py") + "\n\ndef close_store():\n"

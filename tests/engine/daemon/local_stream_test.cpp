@@ -1,8 +1,10 @@
+#include "daemon/control_response.hpp"
 #include "daemon/socket.hpp"
 #include "endpoint_dir.hpp"
 #include "engine/core/clock.hpp"
 #include "engine/core/log.hpp"
 
+#include <asio/post.hpp>
 #include <gtest/gtest.h>
 
 #include <memory>
@@ -45,6 +47,30 @@ TEST(LocalStream, ThePeerCanAnswerAfterTheClientClosesItsWriteHalf) {
     peer.reset();
     io.run();
     EXPECT_FALSE(daemon::connect_local(path));
+}
+
+TEST(LocalStream, ASlowControlReaderDoesNotBlockTheLoopAndTheWriteExpires) {
+    using namespace std::chrono_literals;
+    const test::EndpointDir scratch;
+    const auto path = scratch.path() / "daemon.sock";
+    asio::io_context io;
+    daemon::Listener listener(io, path);
+    bool continued = false;
+    listener.start([&](transport::NativeStream stream) {
+        // Larger than either platform's kernel pipe or socket buffer.
+        daemon::detail::send_control_response(std::move(stream), std::string(4U << 20U, 'x'),
+                                              200ms);
+        asio::post(io, [&] {
+            continued = true;
+            listener.close();
+        });
+    });
+    const auto client = daemon::connect_local(path);
+    ASSERT_TRUE(client);
+    // This client never reads. The unrelated event runs, and then the deadline
+    // closes the blocked write so that run() can finish.
+    io.run();
+    EXPECT_TRUE(continued);
 }
 
 TEST(LocalStream, TheInstanceLockIsExclusiveAndReacquirableAfterClose) {

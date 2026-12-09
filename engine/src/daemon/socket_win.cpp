@@ -9,6 +9,7 @@
 // no completion packet reaches the daemon's I/O context for them.
 #if defined(_WIN32)
 #include "daemon/socket.hpp"
+#include "daemon/socket_identity_win.hpp"
 #include "engine/core/error.hpp"
 
 #include <asio/windows/overlapped_ptr.hpp>
@@ -123,7 +124,7 @@ std::optional<DWORD> blocking_io(NativeHandle handle, bool write, void* data, DW
 }
 
 auto owner_dacl(const std::string& sid) {
-    const std::string sddl = "D:P(A;;GA;;;" + sid + ")";
+    const std::string sddl = "O:" + sid + "D:P(A;;GA;;;" + sid + ")";
     PSECURITY_DESCRIPTOR descriptor = nullptr;
     if (::ConvertStringSecurityDescriptorToSecurityDescriptorA(sddl.c_str(), SDDL_REVISION_1,
                                                                &descriptor, nullptr) == 0) {
@@ -138,7 +139,7 @@ OwnedHandle create_instance(const std::wstring& name, const std::string& sid) {
     const auto dacl = owner_dacl(sid);
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), dacl.get(), FALSE};
     const HANDLE pipe = ::CreateNamedPipeW(
-        name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED,
+        name.c_str(), PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | READ_CONTROL,
         PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
         PIPE_UNLIMITED_INSTANCES, pipe_buffer, pipe_buffer, 0, &attributes);
     if (pipe == INVALID_HANDLE_VALUE) {
@@ -147,7 +148,27 @@ OwnedHandle create_instance(const std::wstring& name, const std::string& sid) {
                                 os_error(::GetLastError()),
                             "check who holds the pipe name; or run with --no-daemon");
     }
-    return OwnedHandle(pipe);
+    OwnedHandle owned(pipe);
+    // Later instances can inherit the first instance's existing descriptor.
+    if (!detail::owner_only_pipe(owned.get(), sid)) {
+        throw core::IoError("daemon::Listener",
+                            "the named pipe is not owned exclusively by this user",
+                            "check who holds the pipe name; or run with --no-daemon");
+    }
+    return owned;
+}
+
+bool client_is_ours(NativeHandle pipe, std::string_view sid) {
+    ULONG pid = 0;
+    if (::GetNamedPipeClientProcessId(pipe, &pid) == 0) {
+        return false;
+    }
+    const OwnedHandle process(::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid));
+    try {
+        return process.get() != nullptr && process_user_sid(process.get()) == sid;
+    } catch (const core::IoError&) {
+        return false; // exited or inaccessible before its identity could be read
+    }
 }
 
 /// Authenticate the pipe before sending requests. A vanished process is a
@@ -267,7 +288,7 @@ struct Listener::Impl {
                 const bool ok = !error || error.value() == ERROR_PIPE_CONNECTED;
                 listen(); // the next instance first: a racing client finds it
                 accept_next();
-                if (ok) {
+                if (ok && client_is_ours(connected.native_handle(), sid)) {
                     on_accept(std::move(connected));
                 }
             });

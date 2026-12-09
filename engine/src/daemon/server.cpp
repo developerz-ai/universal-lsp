@@ -1,5 +1,6 @@
 #include "daemon/server.hpp"
 
+#include "daemon/control_response.hpp"
 #include "daemon/spawn.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/core/thread_pool.hpp"
@@ -173,7 +174,7 @@ private:
             asio::async_read_until(pending->stream, pending->buffer, '\n',
                                    [this, pending](const std::error_code& error, std::size_t) {
                                        if (!error) {
-                                           control(*pending, take_line(pending->buffer));
+                                           control(pending, take_line(pending->buffer));
                                        }
                                    });
             return;
@@ -192,17 +193,21 @@ private:
         open(*pending, hello.value());
     }
 
-    void control(Pending& pending, const std::string& command) {
-        const auto stream = pending.stream.native_handle();
+    void control(const std::shared_ptr<Pending>& pending, const std::string& command) {
+        constexpr auto response_timeout = std::chrono::seconds(5);
         if (command == "status") {
-            write_all(stream, session::render_status(registry_, process_));
+            detail::send_control_response(std::move(pending->stream),
+                                          session::render_status(registry_, process_),
+                                          response_timeout);
         } else if (command == "stats") {
-            write_all(stream, stats());
+            detail::send_control_response(std::move(pending->stream), stats(), response_timeout);
         } else if (command == "stop") {
-            write_all(stream, "draining\n");
+            write_all(pending->stream.native_handle(), "draining\n");
             drain(true);
         } else {
-            write_all(stream, "unknown command '" + command + "' (status, stats, stop)\n");
+            detail::send_control_response(
+                std::move(pending->stream),
+                "unknown command '" + command + "' (status, stats, stop)\n", response_timeout);
         }
     }
 

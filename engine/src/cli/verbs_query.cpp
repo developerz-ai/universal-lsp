@@ -81,10 +81,14 @@ std::vector<std::string> workspace_paths(const Session& s, const std::vector<std
         if (path.is_relative()) {
             path = s.env().cwd / path;
         }
+        const auto lexical = path.lexically_normal().lexically_relative(s.root());
+        if (!lexical.empty() && *lexical.begin() != "..") {
+            out.push_back(lexical.generic_string());
+            continue;
+        }
         std::error_code ec;
         const auto relative = fs::relative(path, s.root(), ec);
-        out.push_back((ec ? path.lexically_normal().lexically_relative(s.root()) : relative)
-                          .generic_string());
+        out.push_back((ec ? lexical : relative).generic_string());
     }
     return out;
 }

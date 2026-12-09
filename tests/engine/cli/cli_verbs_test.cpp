@@ -74,6 +74,32 @@ TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
 }
 
+// ADR 0010 (#152): guessed edges are counted, followed only on request.
+TEST_F(CliVerbs, ImpactAndRelationsFollowGuessesOnlyWithAllowHeuristic) {
+    spit(repo() / "pkg/guesses.py", "class Alpha:\n    def fetch(self):\n        return 1\n\n\n"
+                                    "class Beta:\n    def fetch(self):\n        return 2\n\n\n"
+                                    "def guess(x):\n    return x.fetch()\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+
+    const auto impact = run({"impact", "Alpha.fetch"});
+    EXPECT_NE(impact.out.find("0 dependents in 1 files, 0 tests, +1 uncertain dependents"),
+              std::string::npos)
+        << impact.out;
+    const auto wide = run({"impact", "Alpha.fetch", "--allow-heuristic", "--json"});
+    ASSERT_EQ(wide.exit, Exit::ok);
+    const auto wide_doc = wide.json();
+    const auto dependents = wide_doc.root().require("data").require("dependents").elements();
+    ASSERT_EQ(dependents.size(), 1U);
+    EXPECT_EQ(dependents[0].require("name").as_string(), "guess");
+    EXPECT_TRUE(dependents[0].require("heuristic").as_bool());
+
+    const auto rel = run({"relations", "Alpha.fetch", "--json"}).json();
+    EXPECT_EQ(rel.root().require("data").require("incoming").elements().size(), 0U);
+    EXPECT_EQ(rel.root().require("data").require("uncertain_incoming").as_uint32(), 1U);
+    const auto all = run({"relations", "Alpha.fetch", "--allow-heuristic", "--json"}).json();
+    EXPECT_EQ(all.root().require("data").require("incoming").elements().size(), 1U);
+}
+
 TEST_F(CliVerbs, RelationsJsonSeparatesCallsFromOtherRelations) {
     const auto doc = run({"relations", "src/config.ts:parseConfig", "--json"}).json();
     const auto data = doc.root().require("data");

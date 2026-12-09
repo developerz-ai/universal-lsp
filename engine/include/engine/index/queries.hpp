@@ -52,17 +52,23 @@ struct Relations {
     std::uint32_t subject = 0; // dense
     std::vector<Related> incoming;
     std::vector<Related> outgoing;
+    /// Edges that are not `certain` left out (allow_heuristic false), per direction.
+    std::size_t uncertain_incoming = 0;
+    std::size_t uncertain_outgoing = 0;
 };
 
 /// Every non-`contains` edge of `node`, both directions, sorted by kind then
-/// the other end's path and line.
-Relations relations(const IndexSnapshot& snap, std::uint32_t node);
+/// the other end's path and line. Edges that are not `certain` are counted,
+/// not listed, unless `allow_heuristic` (ADR 0010).
+Relations relations(const IndexSnapshot& snap, std::uint32_t node, bool allow_heuristic);
 
 struct ImpactItem {
     std::uint32_t node = 0;
     std::uint32_t depth = 0;
     /// The edge that reached it (from the item toward the change).
     analysis::graph::EdgeKind via = analysis::graph::EdgeKind::calls;
+    /// No route of `certain` edges reaches it within the depth (only with
+    /// allow_heuristic: otherwise such a node is not an item).
     bool heuristic = false;
 };
 
@@ -75,12 +81,17 @@ struct Impact {
     std::vector<std::string> tests;
     /// A depth or result limit cut the walk short.
     bool truncated = false;
+    /// Dependents only an edge that is not `certain` reaches, not followed
+    /// (allow_heuristic false): the `+K` an answer reports.
+    std::size_t uncertain = 0;
 };
 
 /// Reverse dependency walk from `seeds`: who calls, references, imports,
 /// extends ... them, transitively, up to `depth` hops and `limit` items.
+/// Over `certain` edges only, unless `allow_heuristic` (ADR 0010): a guessed
+/// caller must not widen a blast radius by default.
 Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::uint32_t depth,
-              std::size_t limit);
+              std::size_t limit, bool allow_heuristic);
 
 /// Changed line ranges per path from a unified diff (`git diff` output):
 /// new-side 1-based inclusive ranges; a deleted file maps to {0, 0}.
@@ -103,6 +114,8 @@ std::vector<std::uint32_t> seeds_for_files(const IndexSnapshot& snap,
 /// A resolved edge, or one proven by the name being unique in the workspace.
 /// Not certain: a candidate (`*_candidate`, or `candidates` > 0), a receiver
 /// typed by a lexical hint (heuristic), a convention bridge (synthesized).
+/// The one rule impact, relations and path walk by default; the others only
+/// with `allow_heuristic` (ADR 0010).
 bool certain(const QueryEdge& edge) noexcept;
 
 struct DependencyPath {

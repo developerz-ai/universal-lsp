@@ -28,7 +28,7 @@
 # and the scanner keeps the full sanitizer set — no check is switched off. A
 # scanner whose `create` disagrees with the prototype is now a compile error.
 # Regression: the clang `asan` preset runs analysis_grammar_registry_test, which
-# parses through every scanner. Guard: scripts/lint/grammar-scanner-prototypes.ts.
+# parses through every scanner. Check: scripts/sanitizer-commands.ts (asan build).
 
 # Ids in manifest order; per id: ULSP_GRAMMAR_<id>_SYMBOL / _TAGS / _HIGHLIGHTS.
 set(ULSP_GRAMMAR_IDS "")

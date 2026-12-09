@@ -147,8 +147,10 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
                 *snap, indexer::parse_unified_diff(params.require("diff").as_string()), unknown);
         }
     }
-    const indexer::Impact result = indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
-                                                   uint_param(params, "limit", 200));
+    const rpc::JsonValue allow = params.field("allowHeuristic");
+    const indexer::Impact result =
+        indexer::impact(*snap, seeds, uint_param(params, "depth", 3),
+                        uint_param(params, "limit", 200), allow.present() && allow.as_bool());
     rpc::MutDoc& out = context.out();
     rpc::MutVal items = out.array();
     for (const indexer::ImpactItem& item : result.items) {
@@ -176,6 +178,7 @@ rpc::MutVal impact(Service& service, rpc::RequestContext& context) {
     out.set(answer, "files", strings(result.files));
     out.set(answer, "tests", strings(result.tests));
     out.set(answer, "truncated", out.boolean(result.truncated));
+    out.set(answer, "uncertain", out.integer(static_cast<std::int64_t>(result.uncertain)));
     return answer;
 }
 

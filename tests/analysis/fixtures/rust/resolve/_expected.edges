@@ -2,6 +2,7 @@ src/lib.rs -imports[resolved]-> src/shapes.rs
 src/lib.rs:total -calls[heuristic]-> src/shapes.rs:Circle::area
 src/lib.rs:total -calls[resolved]-> src/shapes.rs:Circle::new
 src/lib.rs:total -calls[resolved]-> src/util.rs:double
+src/lib.rs:twice -calls[resolved]-> src/util.rs:double
 src/shapes.rs:Circle::area -calls[resolved]-> src/shapes.rs:Circle::scale
 src/shapes.rs:Circle::new -instantiates[resolved]-> src/shapes.rs:Circle
 src/util.rs:tests::test_double -tests[synthesized]-> src/util.rs:double

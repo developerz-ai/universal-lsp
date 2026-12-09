@@ -282,6 +282,12 @@ jobs:
         run: ccache --zero-stats
       - name: Configure
         run: cmake --preset asan
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version-file: .bun-version
+      # Reads build/asan/compile_commands.json; fails here (CI) when it is absent.
+      - name: Compile commands keep -fsanitize=function
+        run: bun run scripts/sanitizer-commands.ts
       - name: Build
         run: cmake --build --preset asan
       - name: Test

@@ -100,7 +100,13 @@ TEST_F(CliVerbs, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
     const auto result = run({"affected", "--json", outside.string()});
     EXPECT_EQ(result.exit, Exit::ok) << result.err;
     EXPECT_EQ(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
-    EXPECT_NE(result.out.find("../external-config.ts"), std::string::npos) << result.out;
+    // The checkout root is canonical, but the supplied outside path may use a
+    // Windows short-name alias for a parent directory.
+    const auto lexical = outside.lexically_normal().lexically_relative(fs::canonical(repo()));
+    ASSERT_FALSE(lexical.empty());
+    EXPECT_NE(result.out.find("\"not_indexed\":[\"" + lexical.generic_string() + "\"]"),
+              std::string::npos)
+        << result.out;
 }
 
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {

@@ -89,14 +89,15 @@ TEST(EngineDaemonUnits, ProcessMemoryReportsAnonAndMappedApart) {
 }
 
 TEST(EngineDaemonUnits, HandshakeLinesRoundTrip) {
-    const daemon::Hello hello{"1.2.3", daemon::ClientKind::lsp, "/a dir/with spaces"};
+    const auto cwd = fs::current_path() / "a dir" / "with spaces";
+    const daemon::Hello hello{"1.2.3", daemon::ClientKind::lsp, cwd};
     const std::string line = daemon::encode(hello);
     ASSERT_EQ(line.back(), '\n');
     const auto parsed = daemon::parse_hello(std::string_view(line).substr(0, line.size() - 1));
     ASSERT_TRUE(parsed);
     EXPECT_EQ(parsed.value().version, "1.2.3");
     EXPECT_EQ(parsed.value().kind, daemon::ClientKind::lsp);
-    EXPECT_EQ(parsed.value().cwd, fs::path("/a dir/with spaces"));
+    EXPECT_EQ(parsed.value().cwd, cwd);
 
     const std::string reply = daemon::encode(daemon::Reply{false, "0.9", 42});
     const auto back = daemon::parse_reply(std::string_view(reply).substr(0, reply.size() - 1));
@@ -120,12 +121,14 @@ TEST(EngineDaemonUnits, HandshakeRefusesWhatIsNotOurs) {
 }
 
 TEST(EngineDaemonUnits, DaemonPathsAreUnderTheRuntimeDirOrAPerUserTempDir) {
-    const auto xdg = daemon::daemon_paths(std::string("/run/user/7"), 7, "/tmp");
-    EXPECT_EQ(xdg.socket, fs::path("/run/user/7/ulsp/7.sock"));
-    EXPECT_EQ(xdg.instance_lock, fs::path("/run/user/7/ulsp/7.lock"));
-    const auto fallback = daemon::daemon_paths(std::nullopt, 7, "/tmp");
-    EXPECT_EQ(fallback.dir, fs::path("/tmp/ulsp-7"));
-    EXPECT_EQ(daemon::daemon_paths(std::string("relative"), 7, "/tmp").dir, fallback.dir);
+    const auto temp = fs::current_path() / "tmp";
+    const auto runtime = fs::current_path() / "run" / "user" / "7";
+    const auto xdg = daemon::daemon_paths(runtime.string(), 7, temp);
+    EXPECT_EQ(xdg.socket, runtime / "ulsp" / "7.sock");
+    EXPECT_EQ(xdg.instance_lock, runtime / "ulsp" / "7.lock");
+    const auto fallback = daemon::daemon_paths(std::nullopt, 7, temp);
+    EXPECT_EQ(fallback.dir, temp / "ulsp-7");
+    EXPECT_EQ(daemon::daemon_paths(std::string("relative"), 7, temp).dir, fallback.dir);
 }
 
 TEST(EngineDaemonUnits, DurationsFromTheEnvironmentAreStrict) {

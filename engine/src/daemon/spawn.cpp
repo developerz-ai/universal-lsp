@@ -9,7 +9,12 @@
 #include <string>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -25,6 +30,14 @@
 namespace ulsp::daemon {
 
 namespace fs = std::filesystem;
+
+std::int64_t process_id() noexcept {
+#if defined(_WIN32)
+    return ::GetCurrentProcessId();
+#else
+    return ::getpid();
+#endif
+}
 
 fs::path self_executable() {
 #if defined(__linux__)
@@ -45,18 +58,44 @@ fs::path self_executable() {
                             "run with --no-daemon");
     }
     return fs::canonical(path.c_str());
+#elif defined(_WIN32)
+    std::wstring path(256, L'\0');
+    for (;;) {
+        const DWORD length =
+            ::GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+        if (length == 0) {
+            const auto error = std::system_category().message(static_cast<int>(::GetLastError()));
+            throw core::IoError("daemon::self_executable", "GetModuleFileNameW: " + error,
+                                "run with --no-daemon");
+        }
+        if (length < path.size()) {
+            path.resize(length);
+            return fs::path(path);
+        }
+        path.resize(path.size() * 2);
+    }
 #else
-    throw core::ConfigError("daemon::self_executable", "the shared daemon is POSIX-only for now",
-                            "run with --no-daemon (runner mode)");
+    throw core::ConfigError("daemon::self_executable", "the shared daemon is not supported here",
+                            "run with --no-daemon");
 #endif
 }
 
 void spawn_daemon(const fs::path& executable) {
 #if defined(_WIN32)
-    throw core::ConfigError("daemon::spawn_daemon",
-                            "cannot start '" + executable.string() +
-                                "': the shared daemon is not served on Windows yet",
-                            "run with --no-daemon (runner mode)");
+    std::wstring command = L"\"" + executable.native() + L"\" daemon run";
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION child{};
+    if (::CreateProcessW(executable.c_str(), command.data(), nullptr, nullptr, FALSE,
+                         DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP, nullptr, nullptr, &startup,
+                         &child) == 0) {
+        const auto error = std::system_category().message(static_cast<int>(::GetLastError()));
+        throw core::IoError("daemon::spawn_daemon",
+                            "cannot start '" + executable.string() + "': " + error,
+                            "run with --no-daemon");
+    }
+    ::CloseHandle(child.hThread);
+    ::CloseHandle(child.hProcess);
 #else
     // Everything the children need is built before fork: after it, only
     // async-signal-safe calls (the parent may have other threads).

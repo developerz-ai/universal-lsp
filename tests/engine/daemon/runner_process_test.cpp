@@ -3,7 +3,9 @@
 // writing over when it dies; a runner creates no file outside the cache.
 #include "daemon_fixture.hpp"
 
+#if defined(__linux__)
 #include <sys/inotify.h>
+#endif
 
 #include <array>
 #include <cstring>
@@ -68,8 +70,8 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
         })) << "a reader reloads the writer's checkpoint";
     }
 
-    // kill -9 the writer: one reader takes over, never two.
-    ::kill(on_a[a_writers[0]].process->pid(), SIGKILL);
+    // Kill the writer abruptly: one reader takes over, never two.
+    ASSERT_TRUE(terminate(on_a[a_writers[0]].process->pid()));
     on_a[a_writers[0]].process->wait();
     EXPECT_TRUE(test::wait_until([&] { return writers(on_a).size() == 1; }))
         << "a reader took the writer lock";
@@ -81,6 +83,7 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
     }
 }
 
+#if defined(__linux__) // This test deliberately uses an inotify watch.
 /// Every directory under `root`, except `skip` and what is under it.
 std::vector<fs::path> directories(const fs::path& root, const fs::path& skip) {
     std::vector<fs::path> out = {root};
@@ -142,5 +145,7 @@ TEST_F(RunnerProcessTest, RunnerModeCreatesNoFileOutsideTheCacheDirectory) {
     EXPECT_FALSE(fs::exists(repo("a") / ".ulsp")) << "only CLI verbs write the marker";
     EXPECT_TRUE(fs::exists(cache() / "ulsp"));
 }
+
+#endif
 
 } // namespace

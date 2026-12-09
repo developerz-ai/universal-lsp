@@ -5,12 +5,17 @@
 #define ULSP_TESTS_ENGINE_DAEMON_DAEMON_FIXTURE_HPP
 
 #include "../core/temp_dir.hpp"
+#include "daemon/socket.hpp"
+#include "endpoint_dir.hpp"
+#include "engine/daemon/protocol.hpp"
 #include "process.hpp"
 #include "repo_fixture.hpp"
 
 #include <gtest/gtest.h>
+#if !defined(_WIN32)
 #include <signal.h>
 #include <unistd.h>
+#endif
 
 #include <cstdlib>
 #include <filesystem>
@@ -19,18 +24,20 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 
 namespace ulsp::test {
 
 class DaemonWorld : public testing::Test {
 protected:
+    using ProcessId = decltype(std::declval<Process>().pid());
+
     DaemonWorld() {
+#if !defined(_WIN32)
         // A child that died makes a write fail (EPIPE) instead of killing the
-        // test before it can report — and print the daemon log below.
+        // test before it can report and print the log.
         ::signal(SIGPIPE, SIG_IGN);
-        std::string pattern = (std::filesystem::temp_directory_path() / "ulsp-rt-XXXXXX").string();
-        EXPECT_NE(::mkdtemp(pattern.data()), nullptr);
-        runtime_ = pattern;
+#endif
         std::filesystem::create_directories(home());
     }
 
@@ -45,8 +52,6 @@ protected:
             std::cerr << "--- end daemon.log ---\n";
         }
         stop_daemon();
-        std::error_code ec;
-        std::filesystem::remove_all(runtime_, ec);
     }
 
     DaemonWorld(const DaemonWorld&) = delete;
@@ -60,14 +65,22 @@ protected:
 
     std::filesystem::path repo(const std::string& name) const { return scratch_.path() / name; }
 
-    std::filesystem::path socket() const {
-        return runtime_ / "ulsp" / (std::to_string(::getuid()) + ".sock");
+    daemon::DaemonPaths paths() const {
+#if defined(_WIN32)
+        const std::uint64_t uid = 0;
+#else
+        const auto uid = static_cast<std::uint64_t>(::getuid());
+#endif
+        return daemon::daemon_paths(runtime_.string(), uid, runtime_);
     }
+
+    std::filesystem::path socket() const { return paths().socket; }
 
     std::map<std::string, std::string> env() const {
         auto e = extra_env_;
         e["HOME"] = home().string();
         e["XDG_CACHE_HOME"] = cache().string();
+        e["LOCALAPPDATA"] = cache().string();
         e["XDG_RUNTIME_DIR"] = runtime_.string();
         e["ULSP_MAX_THREADS"] = "4";
         return e;
@@ -96,7 +109,7 @@ protected:
     }
 
     /// The daemon's pid from `ulsp daemon status`; 0 when none runs.
-    pid_t daemon_pid() const {
+    ProcessId daemon_pid() const {
         const auto status = ulsp({"daemon", "status"}, home());
         std::string text;
         while (const auto line = status->read_line(std::chrono::seconds{10})) {
@@ -104,11 +117,15 @@ protected:
         }
         status->wait();
         const std::string pid = field(text, "pid");
-        return pid.empty() ? 0 : static_cast<pid_t>(std::stol(pid));
+        return pid.empty() ? 0 : static_cast<ProcessId>(std::stoll(pid));
     }
 
     /// Running, not a zombie waiting for a reaper (the daemon is re-parented).
-    static bool alive(pid_t pid) {
+    static bool alive(ProcessId pid) {
+#if defined(_WIN32)
+        const daemon::OwnedHandle process(::OpenProcess(SYNCHRONIZE, FALSE, pid));
+        return process.get() != nullptr && ::WaitForSingleObject(process.get(), 0) == WAIT_TIMEOUT;
+#else
         if (pid <= 0 || ::kill(pid, 0) != 0) {
             return false;
         }
@@ -118,22 +135,33 @@ protected:
         char state = '?';
         stat >> pid_field >> comm >> state;
         return state != 'Z';
+#endif
+    }
+
+    static bool terminate(ProcessId pid) {
+#if defined(_WIN32)
+        const daemon::OwnedHandle process(::OpenProcess(PROCESS_TERMINATE, FALSE, pid));
+        return process.get() != nullptr && ::TerminateProcess(process.get(), 1) != 0;
+#else
+        return ::kill(pid, SIGKILL) == 0;
+#endif
     }
 
     void stop_daemon() const {
-        const pid_t pid = daemon_pid();
+        const ProcessId pid = daemon_pid();
         if (pid == 0) {
             return;
         }
         ulsp({"daemon", "stop"}, home())->wait();
         if (!wait_until([&] { return !alive(pid); }, std::chrono::seconds{20})) {
-            ::kill(pid, SIGKILL);
+            (void)terminate(pid);
         }
     }
 
     std::map<std::string, std::string> extra_env_;
     TempDir scratch_;
-    std::filesystem::path runtime_;
+    EndpointDir endpoint_;
+    const std::filesystem::path& runtime_ = endpoint_.path();
 };
 
 } // namespace ulsp::test

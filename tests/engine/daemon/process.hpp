@@ -6,6 +6,9 @@
 
 #include "engine/rpc/json.hpp"
 
+#if defined(_WIN32)
+#include "process_win.hpp"
+#else
 #include <fcntl.h>
 #include <gtest/gtest.h>
 #include <poll.h>
@@ -19,6 +22,7 @@
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,12 +30,12 @@ extern char** environ;
 
 namespace ulsp::test {
 
-class Process {
+class ProcessTransport {
 public:
     /// Runs `args` (args[0] is the program) in `cwd` with this process's
     /// environment plus `env` (a value of "" removes the variable).
-    Process(const std::vector<std::string>& args, const std::filesystem::path& cwd,
-            const std::map<std::string, std::string>& env) {
+    ProcessTransport(const std::vector<std::string>& args, const std::filesystem::path& cwd,
+                     const std::map<std::string, std::string>& env) {
         std::map<std::string, std::string> vars;
         for (char** e = environ; *e != nullptr; ++e) {
             const std::string kv(*e);
@@ -85,7 +89,7 @@ public:
         out_ = out[0];
     }
 
-    ~Process() {
+    ~ProcessTransport() {
         close_input();
         if (out_ >= 0) {
             ::close(out_);
@@ -97,10 +101,10 @@ public:
         }
     }
 
-    Process(const Process&) = delete;
-    Process& operator=(const Process&) = delete;
-    Process(Process&&) = delete;
-    Process& operator=(Process&&) = delete;
+    ProcessTransport(const ProcessTransport&) = delete;
+    ProcessTransport& operator=(const ProcessTransport&) = delete;
+    ProcessTransport(ProcessTransport&&) = delete;
+    ProcessTransport& operator=(ProcessTransport&&) = delete;
 
     pid_t pid() const noexcept { return pid_; }
 
@@ -119,6 +123,69 @@ public:
             in_ = -1;
         }
     }
+
+    bool running() {
+        if (exited_) {
+            return false;
+        }
+        int status = 0;
+        const pid_t r = ::waitpid(pid_, &status, WNOHANG);
+        if (r == pid_) {
+            exited_ = true;
+            status_ = status;
+        }
+        return !exited_;
+    }
+
+    /// Waits for exit; the exit code, or -1 on timeout or a signal.
+    int wait(std::chrono::milliseconds timeout = std::chrono::seconds{60}) {
+        const auto until = std::chrono::steady_clock::now() + timeout;
+        while (running()) {
+            if (std::chrono::steady_clock::now() >= until) {
+                return -1;
+            }
+            std::array<pollfd, 1> none{};
+            ::poll(none.data(), 0, 5);
+        }
+        return WIFEXITED(status_) ? WEXITSTATUS(status_) : -1;
+    }
+
+    std::size_t read(std::span<char> buffer, std::chrono::steady_clock::time_point until) {
+        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+            until - std::chrono::steady_clock::now());
+        if (left.count() <= 0) {
+            return 0;
+        }
+        pollfd p{out_, POLLIN, 0};
+        if (::poll(&p, 1, static_cast<int>(left.count())) <= 0) {
+            return 0;
+        }
+        const ssize_t got = ::read(out_, buffer.data(), buffer.size());
+        return got <= 0 ? 0 : static_cast<std::size_t>(got);
+    }
+
+private:
+    pid_t pid_ = -1;
+    int in_ = -1;
+    int out_ = -1;
+    bool exited_ = false;
+    int status_ = 0;
+};
+
+} // namespace ulsp::test
+#endif
+
+namespace ulsp::test {
+
+/// One common pipe-buffering layer over the platform's child process.
+class Process : private ProcessTransport {
+public:
+    using ProcessTransport::close_input;
+    using ProcessTransport::pid;
+    using ProcessTransport::ProcessTransport;
+    using ProcessTransport::running;
+    using ProcessTransport::wait;
+    using ProcessTransport::write;
 
     /// The next `\n`-terminated line of stdout; nullopt at EOF or timeout.
     std::optional<std::string> read_line(std::chrono::milliseconds timeout = std::chrono::seconds{
@@ -155,58 +222,15 @@ public:
         return out;
     }
 
-    bool running() {
-        if (exited_) {
-            return false;
-        }
-        int status = 0;
-        const pid_t r = ::waitpid(pid_, &status, WNOHANG);
-        if (r == pid_) {
-            exited_ = true;
-            status_ = status;
-        }
-        return !exited_;
-    }
-
-    /// Waits for exit; the exit code, or -1 on timeout or a signal.
-    int wait(std::chrono::milliseconds timeout = std::chrono::seconds{60}) {
-        const auto until = std::chrono::steady_clock::now() + timeout;
-        while (running()) {
-            if (std::chrono::steady_clock::now() >= until) {
-                return -1;
-            }
-            std::array<pollfd, 1> none{};
-            ::poll(none.data(), 0, 5);
-        }
-        return WIFEXITED(status_) ? WEXITSTATUS(status_) : -1;
-    }
-
 private:
     bool fill(std::chrono::steady_clock::time_point until) {
-        const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
-            until - std::chrono::steady_clock::now());
-        if (left.count() <= 0) {
-            return false;
-        }
-        pollfd p{out_, POLLIN, 0};
-        if (::poll(&p, 1, static_cast<int>(left.count())) <= 0) {
-            return false;
-        }
         std::array<char, 65536> chunk{};
-        const ssize_t got = ::read(out_, chunk.data(), chunk.size());
-        if (got <= 0) {
-            return false;
-        }
-        buffer_.append(chunk.data(), static_cast<std::size_t>(got));
-        return true;
+        const auto got = read(chunk, until);
+        buffer_.append(chunk.data(), got);
+        return got != 0;
     }
 
-    pid_t pid_ = -1;
-    int in_ = -1;
-    int out_ = -1;
     std::string buffer_;
-    bool exited_ = false;
-    int status_ = 0;
 };
 
 /// A scripted MCP client over a Process (newline-delimited JSON-RPC).

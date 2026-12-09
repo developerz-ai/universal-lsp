@@ -7,12 +7,8 @@
 #include "engine/cache/sweep.hpp"
 #include "engine/cache/usage.hpp"
 #include "engine/daemon/protocol.hpp"
+#include "engine/lsp/uri.hpp"
 #include "engine/version.h"
-
-#include <fcntl.h>
-#include <sys/file.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 
 #include <atomic>
 #include <fstream>
@@ -31,20 +27,15 @@ class DaemonProcessTest : public test::DaemonWorld {};
 
 /// Connects to the daemon socket and says hello as `version`; the reply line.
 std::string hello_as(const fs::path& socket, const std::string& version) {
-    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    socket.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
-    EXPECT_EQ(::connect(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    const std::string line = daemon::encode(daemon::Hello{version, daemon::ClientKind::mcp, "/"});
-    EXPECT_EQ(::write(fd, line.data(), line.size()), static_cast<ssize_t>(line.size()));
-    std::string reply;
-    char c = 0;
-    while (::read(fd, &c, 1) == 1 && c != '\n') {
-        reply += c;
+    const auto stream = daemon::connect_local(socket);
+    EXPECT_TRUE(stream);
+    if (!stream) {
+        return {};
     }
-    ::close(fd);
-    return reply;
+    const auto cwd = fs::current_path() / std::string(750, 'p');
+    EXPECT_TRUE(daemon::write_all(
+        stream->get(), daemon::encode(daemon::Hello{version, daemon::ClientKind::mcp, cwd})));
+    return daemon::read_line(stream->get(), daemon::max_handshake_line).value_or("");
 }
 
 TEST_F(DaemonProcessTest, AClientOfAnotherVersionMakesTheDaemonHandOffAndDrain) {
@@ -65,36 +56,26 @@ TEST_F(DaemonProcessTest, AClientOfAnotherVersionMakesTheDaemonHandOffAndDrain) 
 
     old_session.process->close_input();
     EXPECT_EQ(old_session.process->wait(), 0);
-    EXPECT_TRUE(test::wait_until([&] { return !alive(std::stoi(old_pid)); }))
-        << "the old daemon exits once its last session ended";
+    EXPECT_TRUE(test::wait_until([&] {
+        return !alive(static_cast<ProcessId>(std::stoll(old_pid)));
+    })) << "the old daemon exits once its last session ended";
 }
 
 TEST_F(DaemonProcessTest, AShimMeetingAnOldDaemonReplacesItTransparently) {
     // An "old daemon": holds the instance lock and the socket, answers mismatch.
-    const fs::path dir = socket().parent_path();
-    fs::create_directories(dir);
-    fs::permissions(dir, fs::perms::owner_all);
-    const std::string id = std::to_string(::getuid());
-    const int lock = ::open((dir / (id + ".lock")).c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
-    ASSERT_EQ(::flock(lock, LOCK_EX), 0);
-    const int listener = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
-    sockaddr_un address{};
-    address.sun_family = AF_UNIX;
-    socket().string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
-    ASSERT_EQ(::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
-    ASSERT_EQ(::listen(listener, 4), 0);
-    std::thread old_daemon([&] {
-        const int client = ::accept(listener, nullptr, nullptr);
-        char c = 0;
-        while (::read(client, &c, 1) == 1 && c != '\n') {
-        }
-        ::close(listener);
-        fs::remove(socket());
-        ::close(lock); // hand-off: the successor may start
+    cache::ensure_private_dir(paths().dir);
+    auto lock = daemon::FileLock::try_lock(paths().instance_lock);
+    ASSERT_TRUE(lock);
+    asio::io_context io;
+    daemon::Listener listener(io, socket());
+    listener.start([&](transport::NativeStream client) {
+        EXPECT_TRUE(daemon::read_line(client.native_handle(), daemon::max_handshake_line));
+        listener.close();
+        lock.reset(); // hand-off: the successor may start
         const std::string line = daemon::encode(daemon::Reply{false, "0.0.0-old", 1});
-        EXPECT_EQ(::write(client, line.data(), line.size()), static_cast<ssize_t>(line.size()));
-        ::close(client);
+        EXPECT_TRUE(daemon::write_all(client.native_handle(), line));
     });
+    std::jthread old_daemon([&] { io.run(); });
     test::make_chain_repo(repo("a"), "alpha", 3);
     auto session = mcp(repo("a"));
     const std::string status = session.client->tool("status");
@@ -104,15 +85,15 @@ TEST_F(DaemonProcessTest, AShimMeetingAnOldDaemonReplacesItTransparently) {
     EXPECT_NE(field(status, "pid"), "1");
 }
 
-TEST_F(DaemonProcessTest, KillDashNineMidIndexLeavesACacheTheNextDaemonUses) {
+TEST_F(DaemonProcessTest, AnAbruptExitMidIndexLeavesACacheTheNextDaemonUses) {
     test::make_chain_repo(repo("a"), "alpha", 1500);
     {
         auto session = mcp(repo("a"));
         const std::string first = session.client->tool("search", R"({"query":"alphaFn700"})");
         EXPECT_NE(first.find("alphaFn700"), std::string::npos) << first;
-        const pid_t pid = daemon_pid();
+        const ProcessId pid = daemon_pid();
         ASSERT_GT(pid, 0);
-        ::kill(pid, SIGKILL);
+        ASSERT_TRUE(terminate(pid));
         ASSERT_TRUE(test::wait_until([&] { return !alive(pid); }));
         session.process->close_input();
         session.process->wait();
@@ -134,29 +115,29 @@ TEST_F(DaemonProcessTest, KillDashNineMidIndexLeavesACacheTheNextDaemonUses) {
     EXPECT_NE(out.find("alphaFn1499"), std::string::npos) << out;
 }
 
-TEST_F(DaemonProcessTest, SigtermDrainsAndAnIdleDaemonExitsByItself) {
+TEST_F(DaemonProcessTest, StopDrainsAndAnIdleDaemonExitsByItself) {
     extra_env_["ULSP_WORKSPACE_GRACE_MS"] = "50";
     extra_env_["ULSP_DAEMON_IDLE_EXIT_MS"] = "200";
     test::make_chain_repo(repo("a"), "alpha", 5);
     {
         auto session = mcp(repo("a"));
         EXPECT_TRUE(test::settled(session.client->settle()));
-        const pid_t pid = daemon_pid();
+        const ProcessId pid = daemon_pid();
         ASSERT_GT(pid, 0);
         session.process->close_input();
         EXPECT_EQ(session.process->wait(), 0);
         EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }))
             << "no session, workspace evicted after grace: the daemon exits";
-        EXPECT_FALSE(fs::exists(socket()));
+        EXPECT_FALSE(daemon::connect_local(socket()));
     }
     extra_env_.clear();
     auto session = mcp(repo("a"));
     EXPECT_EQ(field(session.client->tool("status"), "mode"), "daemon");
-    const pid_t pid = daemon_pid();
-    ASSERT_EQ(::kill(pid, SIGTERM), 0);
+    const ProcessId pid = daemon_pid();
+    ASSERT_EQ(ulsp({"daemon", "stop"}, home())->wait(), 0);
     EXPECT_EQ(session.process->wait(), 0) << "the daemon closed the session";
     EXPECT_TRUE(test::wait_until([&] { return !alive(pid); }));
-    EXPECT_FALSE(fs::exists(socket()));
+    EXPECT_FALSE(daemon::connect_local(socket()));
 }
 
 TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {
@@ -186,7 +167,7 @@ TEST_F(DaemonProcessTest, TwoTeamsOnTwoReposGetTheirOwnAnswersWithNoCrossTalk) {
                 // Naming the other repo explicitly routes there.
                 const std::string cross = session.client->tool(
                     "search", R"({"query":")" + other + R"(Fn3","projectPath":")" +
-                                  repo(other).string() + R"("})");
+                                  repo(other).generic_string() + R"("})");
                 if (cross.find(other + "Fn3") == std::string::npos) {
                     ++wrong;
                     ADD_FAILURE() << "projectPath " << other << " answered:\n" << cross;
@@ -210,13 +191,13 @@ TEST_F(DaemonProcessTest, ADaemonSessionExploresTheRepositoryItsProjectPathNames
     test::make_chain_repo(repo("a"), "alpha", 20);
     test::make_chain_repo(repo("b"), "beta", 20);
     auto session = mcp(repo("a"));
-    const std::string b = fs::canonical(repo("b")).string();
+    const auto b = fs::canonical(repo("b"));
     // Cold, never initialised: the call alone indexes what it needs (ADR 0015).
     // A loaded machine may cut the first answer short: `partial`, retried.
     std::string text;
     for (int i = 0; i < 10; ++i) {
-        text =
-            session.client->tool("explore", R"({"query":"betaFn7","projectPath":")" + b + R"("})");
+        text = session.client->tool("explore", R"({"query":"betaFn7","projectPath":")" +
+                                                   b.generic_string() + R"("})");
         if (!text.starts_with("status: partial\n")) {
             break;
         }
@@ -226,12 +207,13 @@ TEST_F(DaemonProcessTest, ADaemonSessionExploresTheRepositoryItsProjectPathNames
     EXPECT_EQ(text.find("alphaFn"), std::string::npos) << "answered from the cwd's repo:\n" << text;
     const std::string status = session.client->tool("status");
     EXPECT_EQ(field(status, "mode"), "daemon");
-    EXPECT_NE(status.find("- root: " + b + "\n"), std::string::npos) << status;
+    EXPECT_NE(status.find("- root: " + b.string() + "\n"), std::string::npos) << status;
 
     // Federated search from the cwd's workspace reaches the other loaded one.
     const std::string federated =
         session.client->tool("search", R"({"query":"betaFn3","federated":true})");
-    EXPECT_NE(federated.find("\n## workspace " + b + "\n"), std::string::npos) << federated;
+    EXPECT_NE(federated.find("\n## workspace " + b.string() + "\n"), std::string::npos)
+        << federated;
     EXPECT_NE(federated.find("betaFn3 src/d0/beta_3.ts:4"), std::string::npos) << federated;
     session.process->close_input();
     EXPECT_EQ(session.process->wait(), 0);
@@ -251,7 +233,7 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
         const auto length = std::stoul(header->substr(header->find(':') + 1));
         return shim->read_bytes(length, 30s).value_or("");
     };
-    const std::string uri = "file://" + repo("a").string();
+    const std::string uri = lsp::path_to_uri(repo("a"));
     shim->write(frame(
         R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"workspaceFolders":[{"uri":")" +
         uri + R"(","name":"a"}],"capabilities":{}}})"));
@@ -265,7 +247,7 @@ TEST_F(DaemonProcessTest, LspClientsGetTheirWorkspaceFoldersOnTheFirstRequest) {
     const std::string status = read_frame();
     EXPECT_NE(status.find(R"("state":"ready")"), std::string::npos) << status;
     EXPECT_NE(status.find(R"(  state: warm\n)"), std::string::npos) << status;
-    EXPECT_NE(status.find(fs::canonical(repo("a")).string()), std::string::npos) << status;
+    EXPECT_NE(status.find(fs::canonical(repo("a")).generic_string()), std::string::npos) << status;
     shim->write(frame(R"({"jsonrpc":"2.0","id":4,"method":"shutdown"})"));
     read_frame();
     shim->write(frame(R"({"jsonrpc":"2.0","method":"exit"})"));

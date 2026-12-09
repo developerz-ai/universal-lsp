@@ -2,6 +2,8 @@
 // writes and their install/uninstall round trip, the systemd protocol pieces
 // spoken natively ($LISTEN_FDS, $NOTIFY_SOCKET), and the footprint reader.
 #include "../core/temp_dir.hpp"
+#include "daemon/socket.hpp"
+#include "endpoint_dir.hpp"
 #include "engine/daemon/footprint.hpp"
 #include "engine/daemon/service.hpp"
 #include "engine/daemon/socket_activation.hpp"
@@ -13,6 +15,7 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <map>
@@ -185,23 +188,26 @@ TEST(EngineDaemonActivation, NotifySocketIsAnAbsolutePathOrAnAbstractName) {
 }
 
 TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
-    const test::TempDir dir;
+    const test::EndpointDir dir;
     const fs::path path = dir.path() / "notify";
-    const int receiver = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    ASSERT_LT(path.string().size(), sizeof(sockaddr_un{}.sun_path));
+    const daemon::OwnedHandle receiver(::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0));
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
     path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
-    ASSERT_EQ(::bind(receiver, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+    ASSERT_EQ(::bind(receiver.get(), reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
 
     ASSERT_EQ(::setenv("NOTIFY_SOCKET", path.c_str(), 1), 0);
     EXPECT_TRUE(daemon::notify_service("READY=1"));
     std::array<char, 64> got{};
-    const ssize_t n = ::recv(receiver, got.data(), got.size(), MSG_DONTWAIT);
+    const ssize_t n = ::recv(receiver.get(), got.data(), got.size(), MSG_DONTWAIT);
     EXPECT_EQ(std::string(got.data(), n > 0 ? static_cast<std::size_t>(n) : 0), "READY=1");
+
+    EXPECT_EQ(::recv(receiver.get(), got.data(), got.size(), MSG_DONTWAIT), -1) << "exactly one";
+    EXPECT_EQ(errno, EAGAIN);
 
     ASSERT_EQ(::unsetenv("NOTIFY_SOCKET"), 0);
     EXPECT_TRUE(daemon::notify_service("READY=1")) << "no manager: nothing to tell";
-    ::close(receiver);
 }
 
 TEST(EngineDaemonFootprint, ProcStatusFieldsAreReadInBytes) {

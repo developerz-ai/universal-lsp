@@ -272,6 +272,8 @@ add_library(ulsp_daemon
     src/daemon/shim.cpp
     src/daemon/socket.cpp
     src/daemon/socket_activation.cpp
+    src/daemon/socket_posix.cpp
+    src/daemon/socket_win.cpp
     src/daemon/spawn.cpp
     src/session/front_end.cpp)
 add_library(ulsp::daemon ALIAS ulsp_daemon)
@@ -301,3 +303,6 @@ target_include_directories(ulsp_daemon PRIVATE "${_service_gen}")
 target_link_libraries(ulsp_daemon
     PUBLIC  ulsp::index
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::asio)
+if(WIN32)
+    target_link_libraries(ulsp_daemon PRIVATE advapi32)
+endif()

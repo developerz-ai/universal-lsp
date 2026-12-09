@@ -1,5 +1,6 @@
 #include "daemon/server.hpp"
 
+#include "daemon/spawn.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/core/thread_pool.hpp"
 #include "engine/daemon/footprint.hpp"
@@ -10,15 +11,11 @@
 #include "engine/version.h"
 #include "transport/stream_connection.hpp"
 
-#if !defined(_WIN32)
-#include <asio/posix/stream_descriptor.hpp>
 #include <asio/post.hpp>
 #include <asio/read_until.hpp>
 #include <asio/signal_set.hpp>
 #include <asio/steady_timer.hpp>
 #include <asio/streambuf.hpp>
-#include <unistd.h>
-#endif
 
 #include <algorithm>
 #include <atomic>
@@ -33,14 +30,6 @@
 
 namespace ulsp::daemon {
 
-#if defined(_WIN32)
-// The shared daemon is POSIX only for now; shim.cpp refuses to connect to one.
-int serve_daemon(DaemonConfig /*config*/, FileLock /*instance*/, core::Logger& /*log*/,
-                 const core::Clock& /*clock*/) {
-    throw core::ConfigError("daemon", "the shared daemon is not served on Windows yet",
-                            "run with --no-daemon (runner mode)");
-}
-#else
 namespace {
 
 using transport::NativeStream;
@@ -49,7 +38,7 @@ class Server {
 public:
     Server(DaemonConfig config, FileLock instance, core::Logger& log, const core::Clock& clock)
         : config_(std::move(config)), log_(log), instance_(std::move(instance)),
-          process_{"daemon", ::getpid(), clock.now(), &clock}, registry_(config_.registry),
+          process_{"daemon", process_id(), clock.now(), &clock}, registry_(config_.registry),
           listener_(io_, config_.paths.socket, config_.inherited_socket), maintenance_(io_),
           idle_timer_(io_), signals_(io_, SIGTERM, SIGINT) {}
 
@@ -60,7 +49,7 @@ public:
     Server& operator=(Server&&) = delete;
 
     int run() {
-        listener_.start([this](int fd) { handshake(fd); });
+        listener_.start([this](NativeStream stream) { handshake(std::move(stream)); });
         signals_.async_wait([this](const std::error_code& error, int signal) {
             if (!error) {
                 info("signal " + std::to_string(signal) + ": draining");
@@ -88,10 +77,13 @@ private:
     };
 
     struct Pending {
-        asio::posix::stream_descriptor stream;
+        NativeStream stream;
         asio::streambuf buffer{max_handshake_line};
 
-        Pending(asio::io_context& io, int fd) : stream(io, fd) {}
+        explicit Pending(NativeStream accepted) : stream(std::move(accepted)) {
+            // An entire message-mode pipe write can arrive at once.
+            (void)buffer.prepare(max_handshake_line);
+        }
     };
 
     void info(const std::string& message) { log_.log(core::LogLevel::info, message); }
@@ -152,8 +144,8 @@ private:
         return line;
     }
 
-    void handshake(int fd) {
-        auto pending = std::make_shared<Pending>(io_, fd);
+    void handshake(NativeStream stream) {
+        auto pending = std::make_shared<Pending>(std::move(stream));
         handshakes_.push_back(pending);
         std::erase_if(handshakes_, [](const auto& weak) { return weak.expired(); });
         asio::async_read_until(pending->stream, pending->buffer, '\n',
@@ -164,9 +156,9 @@ private:
                                });
     }
 
-    void reply(Pending& pending, bool ok) {
+    void reply(NativeStream& stream, bool ok) {
         // A short line to a fresh local socket: written synchronously.
-        write_all(pending.stream.native_handle(),
+        write_all(stream.native_handle(),
                   encode(Reply{ok, std::string(version_string()), process_.pid}));
     }
 
@@ -177,7 +169,7 @@ private:
             return; // closing the descriptor tells the client
         }
         if (hello.value().kind == ClientKind::control) {
-            reply(*pending, true);
+            reply(pending->stream, true);
             asio::async_read_until(pending->stream, pending->buffer, '\n',
                                    [this, pending](const std::error_code& error, std::size_t) {
                                        if (!error) {
@@ -188,45 +180,39 @@ private:
         }
         if (hello.value().version != version_string()) {
             info("client of version " + hello.value().version + " connected: handing off");
-            drain(false); // unlink and release first, so the client can spawn its own
-            reply(*pending, false);
+            auto stream = std::move(pending->stream); // finish() only closes pending streams
+            drain(false); // withdraw and release first, so the client can spawn its own
+            reply(stream, false);
             return;
         }
         if (draining_ || pending->buffer.size() != 0) {
             return; // draining, or bytes before our reply: closing tells the client
         }
-        reply(*pending, true);
+        reply(pending->stream, true);
         open(*pending, hello.value());
     }
 
     void control(Pending& pending, const std::string& command) {
-        const int fd = pending.stream.native_handle();
+        const auto stream = pending.stream.native_handle();
         if (command == "status") {
-            write_all(fd, session::render_status(registry_, process_));
+            write_all(stream, session::render_status(registry_, process_));
         } else if (command == "stats") {
-            write_all(fd, stats());
+            write_all(stream, stats());
         } else if (command == "stop") {
-            write_all(fd, "draining\n");
+            write_all(stream, "draining\n");
             drain(true);
         } else {
-            write_all(fd, "unknown command '" + command + "' (status, stats, stop)\n");
+            write_all(stream, "unknown command '" + command + "' (status, stats, stop)\n");
         }
     }
 
     void open(Pending& pending, const Hello& hello) {
-        const int fd = pending.stream.release();
-        const int out = ::dup(fd);
-        if (out < 0) {
-            ::close(fd);
-            log_.log(core::LogLevel::error, "dup failed: out of descriptors; connection dropped");
-            return;
-        }
         const auto protocol =
             hello.kind == ClientKind::lsp ? rpc::Protocol::lsp : rpc::Protocol::mcp;
         const std::uint64_t id = next_id_++;
         auto conn = std::make_unique<Connection>();
         conn->stream = std::make_unique<transport::StreamConnection>(
-            io_, NativeStream(io_, fd), NativeStream(io_, out),
+            io_, std::move(pending.stream),
             protocol == rpc::Protocol::lsp ? transport::Framing::content_length
                                            : transport::Framing::newline,
             log_);
@@ -416,12 +402,13 @@ private:
 
 int serve_daemon(DaemonConfig config, FileLock instance, core::Logger& log,
                  const core::Clock& clock) {
+#if !defined(_WIN32)
     if (std::signal(SIGPIPE, SIG_IGN) == SIG_ERR || std::signal(SIGHUP, SIG_IGN) == SIG_ERR) {
         throw core::IoError("daemon", "cannot ignore SIGPIPE / SIGHUP", "report the platform");
     }
+#endif
     Server server(std::move(config), std::move(instance), log, clock);
     return server.run();
 }
-#endif
 
 } // namespace ulsp::daemon

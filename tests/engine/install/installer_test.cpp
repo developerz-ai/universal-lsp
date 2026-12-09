@@ -1,5 +1,6 @@
 // `ulsp install --client` / `uninstall` against a throwaway home directory:
 // the round trip leaves every file byte-identical (slice 21's contract).
+#include "../core/temp_dir.hpp"
 #include "engine/install/clients.hpp"
 #include "engine/install/command.hpp"
 #include "engine/install/installer.hpp"
@@ -47,23 +48,17 @@ std::map<std::string, std::string> snapshot(const fs::path& root) {
 class InstallTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        root_ = fs::temp_directory_path() /
-                ("ulsp-install-" +
-                 std::string(::testing::UnitTest::GetInstance()->current_test_info()->name()));
-        fs::remove_all(root_);
         env_.platform = Platform::linux_like;
-        env_.home = root_ / "home";
+        env_.home = root_.path() / "home";
         env_.config = env_.home / ".config";
         env_.codex_home = env_.home / ".codex";
         env_.appdata = env_.home / "AppData";
-        records_ = root_ / "state" / "install";
+        records_ = root_.path() / "state" / "install";
         fs::create_directories(env_.home);
 #if !defined(_WIN32)
         fs::permissions(root_, fs::perms::owner_all);
 #endif
     }
-
-    void TearDown() override { fs::remove_all(root_); }
 
     ulsp::install::ClientPlan plan(std::string_view client) const {
         return plan_client(client, env_, launch_).value();
@@ -81,7 +76,7 @@ protected:
         return done ? done.value() : "";
     }
 
-    fs::path root_;
+    ulsp::test::TempDir root_;
     Environment env_;
     fs::path records_;
     LaunchCommand launch_{"/opt/ulsp/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};

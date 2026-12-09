@@ -108,6 +108,7 @@ protected:
         const auto before = daemon::read_footprint(proc(pid));
         const std::uint64_t cpu_before = cpu_ticks(pid);
         ASSERT_TRUE(before) << when;
+        ASSERT_LE(before->threads, rest_threads) << when << ": measuring while a worker is exiting";
         quiet();
         const auto after = daemon::read_footprint(proc(pid));
         ASSERT_TRUE(after) << when << ": the daemon died";
@@ -139,7 +140,9 @@ TEST_F(DaemonIdleTest, FreshAndAfterEvictionTheDaemonIsOneBlockedThreadWithASmal
     auto daemon_process = ulsp({"daemon", "run"}, home());
     ASSERT_TRUE(test::wait_until([&] { return fs::exists(socket()); }));
     const pid_t pid = daemon_process->pid();
-    ASSERT_TRUE(test::wait_until([&] { return field(stats(), "at_rest") == "true"; }));
+    // Wait for startup workers to exit before taking the context-switch
+    // baseline. The sum of live threads' counters can drop when a worker exits.
+    ASSERT_TRUE(test::wait_until([&] { return at_rest(stats()); })) << stats();
     expect_at_rest(pid, "fresh");
 
     {

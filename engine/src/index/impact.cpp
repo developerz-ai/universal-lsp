@@ -95,13 +95,34 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
     seeds.erase(std::unique(seeds.begin(), seeds.end()), seeds.end());
     out.seeds = seeds;
     reverse_walk(g, seeds, depth, limit, true, out);
-    if (allow_heuristic && out.items.size() < limit) {
+    if (allow_heuristic && out.items.size() >= limit) {
+        // The certain walk filled the limit, so the merge below cannot decide
+        // whether a heuristic-dependent was dropped. Probe for one without
+        // changing the result: a single slot is enough to detect it.
+        Impact probe;
+        reverse_walk(g, seeds, depth, limit + 1, false, probe);
+        out.truncated = probe.truncated;
+        std::vector<bool> proven(g.size(), false);
+        for (const auto& item : out.items) {
+            proven[item.node] = true;
+        }
+        for (const auto& item : probe.items) {
+            if (!proven[item.node]) {
+                out.truncated = true;
+                break;
+            }
+        }
+        out.uncertain = 0;
+    } else if (allow_heuristic) {
         // A dependent a certain route reaches keeps that route's depth and
         // edge; the wider walk adds only the ones no certain route reaches.
         // The certain walk ended under the limit, so it holds every certain
         // dependent within the depth: `limit` more from the wider walk is enough.
         Impact wide;
         reverse_walk(g, seeds, depth, limit + out.items.size(), false, wide);
+        // The wider walk supersedes the certain walk's truncation flag, but
+        // the merge can still omit additional results at the result limit.
+        out.truncated = wide.truncated;
         std::vector<bool> proven(g.size(), false);
         for (const auto& item : out.items) {
             proven[item.node] = true;
@@ -117,7 +138,6 @@ Impact impact(const IndexSnapshot& snap, std::vector<std::uint32_t> seeds, std::
             item.heuristic = true;
             out.items.push_back(item);
         }
-        out.truncated = out.truncated || wide.truncated;
         out.uncertain = 0;
     }
     std::vector<std::tuple<std::uint32_t, std::string, std::uint32_t, std::size_t>> order;

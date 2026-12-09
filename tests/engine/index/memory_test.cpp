@@ -9,10 +9,13 @@
 // numbers from its output, update the budgets below and say why in the PR.
 #include "index_fixture.hpp"
 
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <string>
+#include <vector>
 
 namespace {
 
@@ -130,6 +133,41 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
     EXPECT_LT(live.bytes, 94'000U);     // measured 81'372: surfaces only, no references
     EXPECT_LT(save.bytes, 2'150'000U);  // measured 1'867'018
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
+}
+
+TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {
+    constexpr std::uint32_t edges = 32768;
+    const std::array<std::uint64_t, 2> ids{1, 2};
+    const std::array<indexer::NodeRef, 2> refs{};
+    std::vector<indexer::QueryEdge> endpoints;
+    endpoints.reserve(edges);
+    for (std::uint32_t i = 0; i < edges; ++i) {
+        endpoints.push_back({1, static_cast<std::uint16_t>(i),
+                             analysis::graph::EdgeKind::calls_candidate,
+                             analysis::graph::Provenance::heuristic});
+    }
+    const std::string out = indexer::QueryEdges::pack(endpoints);
+    for (auto& edge : endpoints) {
+        edge.node = 0;
+    }
+    const std::string in = indexer::QueryEdges::pack(endpoints);
+    const std::array<std::uint32_t, 3> out_offsets{0, edges, edges};
+    const std::array<std::uint32_t, 3> in_offsets{0, 0, edges};
+    const indexer::QueryGraph::Columns columns{
+        .ids = core::CowArray<std::uint64_t>::adopt(ids, {}),
+        .refs = core::CowArray<indexer::NodeRef>::adopt(refs, {}),
+        .out = out_offsets,
+        .in = in_offsets,
+        .out_edges = indexer::QueryEdges::adopt(out),
+        .in_edges = indexer::QueryEdges::adopt(in),
+    };
+    indexer::QueryGraph graph;
+    const Counted adopted = count([&] { graph = indexer::QueryGraph::adopt(columns, {}); });
+    EXPECT_EQ(graph.out(0).size(), edges);
+    EXPECT_EQ(graph.in(1)[edges - 1].candidates, edges - 1);
+    // The node-id lookup needs one page. Expanding either edge array
+    // would allocate 256 KiB regardless of the two-node graph.
+    EXPECT_LT(adopted.bytes, 32U * 1024);
 }
 
 } // namespace

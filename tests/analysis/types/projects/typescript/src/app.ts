@@ -25,8 +25,9 @@ export function main(flag: boolean): void {
   const maybe = makeAnything();
   maybe.save("b");
 
-  // Reassigned to another class: Tier 3 sees a conflict (unknown), and so does
-  // Tier 2 (two lexical hints, Store and Cache, in one scope): unknown.
+  // Reassigned to another class: Tier 3 sees a conflict (unknown).
+  // Tier 2 also keeps the alternatives because the lexical hints name two
+  // different receiver types in one scope.
   let either = new Store();
   either = new Cache();
   either.get("k");

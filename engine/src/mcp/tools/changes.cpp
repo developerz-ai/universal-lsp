@@ -23,9 +23,11 @@ std::string line_of(const indexer::SymbolDelta& d) {
 } // namespace
 
 render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::SymbolDelta>& deltas,
-                             const std::string& since) {
+                             const std::string& since, const ChangesPage& paging) {
     render::Frame f;
-    f.cap = render::resolve_budget(std::nullopt, env.tier());
+    f.cap = paging.limit == SIZE_MAX ? SIZE_MAX // the CLI: every delta, no budget
+                                     : render::resolve_budget(std::nullopt, env.tier());
+    const detail::Page pg = detail::page(deltas.size(), paging.offset, paging.limit);
     std::array<std::size_t, 4> counts{};
     std::vector<std::string> signature_handles;
     for (std::size_t i = 0; i < deltas.size(); ++i) {
@@ -39,14 +41,17 @@ render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::Symb
         if (change == SymbolChangeKind::signature && signature_handles.size() < 8) {
             signature_handles.push_back(render::quote(d.handle));
         }
-        if (i < max_listed) {
+        if (i >= pg.begin && i < pg.end) {
             f.body += std::string(indexer::to_string(change)) + "  " + d.kind + " " + d.name +
                       " (" + line_of(d) + ")" +
                       (change == SymbolChangeKind::removed ? "" : " " + d.handle) + "\n";
         }
     }
-    if (deltas.size() > max_listed) {
-        f.body += "... " + std::to_string(deltas.size() - max_listed) + " more\n";
+    if (const auto& cursor = pg.next_cursor) {
+        f.body += "... " + std::to_string(deltas.size() - pg.end) + " more\n";
+        f.next.push_back(
+            "changes_since " +
+            detail::json_args({{"epoch", paging.epoch_json}, {"cursor", render::quote(*cursor)}}));
     }
     f.summary = std::to_string(deltas.size()) + " definitions changed since " + since + ": " +
                 std::to_string(counts[0]) + " added, " + std::to_string(counts[1]) + " removed, " +
@@ -71,6 +76,7 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
         .input_schema =
             R"j({"type":"object","properties":{)j"
             R"j("epoch":{"type":"integer","minimum":0,"description":"The baseline epoch, from an earlier answer"},)j"
+            R"j("cursor":{"type":"string","description":"From a previous answer's next: line"},)j"
             R"j("projectPath":{"type":"string"}},)j"
             R"j("required":["epoch"],"additionalProperties":false})j",
         .read_only = true,
@@ -78,13 +84,16 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
         .handler =
             [ctx](const rpc::JsonValue& arguments, rpc::RequestContext& request) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
-                    const ToolArgs args(arguments, "changes_since", {"epoch"});
+                    const ToolArgs args(arguments, "changes_since", {"epoch", "cursor"});
                     const auto epoch = args.integer("epoch", 0, INT64_MAX);
                     if (!epoch) {
                         args.fail("'epoch' is required", "pass the epoch of an earlier answer");
                     }
                     const auto since = static_cast<std::uint64_t>(*epoch);
-                    const auto deltas = env.host->changes().since(since);
+                    // Bound to the answer's own snapshot: a publish racing this call
+                    // is not reported under an older epoch label.
+                    const auto now = env.snap->status().epoch;
+                    const auto deltas = env.host->changes().since(since, now);
                     if (!deltas) {
                         render::Frame f;
                         f.status = "not_found";
@@ -97,7 +106,8 @@ ToolSpec changes_since_tool(const ToolContext& ctx) {
                         f.next.push_back("settle " + detail::json_args({{"timeout_ms", "8000"}}));
                         return f;
                     }
-                    return symbol_changes(env, *deltas, "epoch " + std::to_string(since));
+                    return symbol_changes(env, *deltas, "epoch " + std::to_string(since),
+                                          {args.cursor(), max_listed, std::to_string(since)});
                 });
             },
         .meta = {},

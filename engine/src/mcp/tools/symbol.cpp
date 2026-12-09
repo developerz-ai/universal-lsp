@@ -71,6 +71,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
         rows.resize(max_overloads);
     }
     std::size_t remaining = f.cap > 1000 ? f.cap - 1000 : 0;
+    const auto docs = indexer::load_doc_spans(snap, env.root); // once for every overload
     for (const auto row : rows) {
         const auto node = snap.row_node(row);
         const auto v = indexer::view(snap, node);
@@ -96,7 +97,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
             "\n";
         f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
-        f.body += indexer::describe_mentions(indexer::doc_mentions(snap, env.root, row, 5), "");
+        f.body += indexer::describe_mentions(indexer::doc_mentions(docs, snap, row, 5), "");
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
             const std::string key = v.path + ":" + std::to_string(v.line) + "-" +

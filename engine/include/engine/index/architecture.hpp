@@ -10,6 +10,7 @@
 #include "engine/workspace/config.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -26,8 +27,11 @@ struct LayerViolation {
 /// Every certain dependency edge from a file of one declared layer to a file
 /// of another that the first's `may_use` does not list. Files in no layer
 /// are unconstrained. One entry per (from, to) pair, sorted by path and line.
+/// `only_file`: the violations starting in that file alone (an editor's open
+/// document), without walking the rest of the graph.
 std::vector<LayerViolation> layer_violations(const IndexSnapshot& snap,
-                                             const workspace::Config& config);
+                                             const workspace::Config& config,
+                                             std::optional<std::uint32_t> only_file = {});
 
 struct UnreferencedOptions {
     /// Also report exported / public definitions (a library's API is used

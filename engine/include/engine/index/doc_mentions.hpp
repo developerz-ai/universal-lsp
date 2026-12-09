@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::indexer {
@@ -35,8 +36,15 @@ struct DocMention {
     std::string section;
 };
 
-/// Markdown files of the snapshot whose code spans name `row`, at most `limit`.
-std::vector<DocMention> doc_mentions(const IndexSnapshot& snap, const std::filesystem::path& root,
+/// The code spans of every indexed Markdown file, read once per answer.
+struct DocSpans {
+    std::vector<std::pair<std::string, std::vector<CodeSpan>>> files;
+};
+
+DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root);
+
+/// Spans of `docs` that name `row`, at most `limit` (stops there).
+std::vector<DocMention> doc_mentions(const DocSpans& docs, const IndexSnapshot& snap,
                                      analysis::index::Row row, std::size_t limit);
 
 /// `prefix` + `docs: README.md:12 (## Setup), ...` and a newline; "" when none.

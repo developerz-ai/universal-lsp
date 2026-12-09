@@ -48,18 +48,27 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
     render::Frame f;
     f.cap = render::resolve_budget(std::nullopt, env.tier());
     const auto frames = indexer::parse_trace(trace);
-    const auto resolved = indexer::resolve_trace(snap, frames);
+    const auto resolved =
+        indexer::resolve_trace(snap, frames, [&] { return env.deadline.passed(); });
+    if (resolved.size() < frames.size()) {
+        f.status = "partial";
+        f.retry_after_s = 1;
+    }
     std::size_t outside = 0;
     std::size_t in_workspace = 0;
+    std::size_t listed = 0;
     std::set<std::uint32_t> symbols;
     std::string first_handle;
-    for (std::size_t i = 0; i < resolved.size() && i < max_frames; ++i) {
+    for (std::size_t i = 0; i < resolved.size(); ++i) {
         const auto& r = resolved[i];
         if (!r.file) {
-            ++outside;
+            ++outside; // counted, never listed: the cap is for workspace frames
             continue;
         }
         ++in_workspace;
+        if (listed++ >= max_frames) {
+            continue;
+        }
         const auto& path = snap.files()[*r.file]->path;
         f.body += "frame " + std::to_string(i + 1) + " (trace line " +
                   std::to_string(r.frame.trace_line) + "): " + path + ":" +
@@ -84,8 +93,8 @@ render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace) {
             f.body += "    (callers listed above)\n";
         }
     }
-    if (resolved.size() > max_frames) {
-        f.body += "... " + std::to_string(resolved.size() - max_frames) + " more frames\n";
+    if (listed > max_frames) {
+        f.body += "... " + std::to_string(listed - max_frames) + " more workspace frames\n";
     }
     if (outside != 0) {
         f.body += std::to_string(outside) + " frames outside the workspace (runtime, libraries)\n";

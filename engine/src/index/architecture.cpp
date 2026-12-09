@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <map>
+#include <numeric>
 #include <set>
 #include <tuple>
 #include <utility>
@@ -94,7 +95,8 @@ private:
 } // namespace
 
 std::vector<LayerViolation> layer_violations(const IndexSnapshot& snap,
-                                             const workspace::Config& config) {
+                                             const workspace::Config& config,
+                                             std::optional<std::uint32_t> only_file) {
     std::vector<LayerViolation> out;
     if (config.layers().empty()) {
         return out;
@@ -104,9 +106,19 @@ std::vector<LayerViolation> layer_violations(const IndexSnapshot& snap,
         layer_of_file[f] = config.layer_of(snap.files()[f]->path);
     }
     const auto& g = snap.graph();
+    std::vector<std::uint32_t> sources;
+    if (only_file) {
+        sources.push_back(snap.file_node(*only_file));
+        for (const auto r : snap.rows_of_file(*only_file)) {
+            sources.push_back(snap.row_node(r));
+        }
+    } else {
+        sources.resize(g.size());
+        std::iota(sources.begin(), sources.end(), 0U);
+    }
     std::set<std::pair<std::uint32_t, std::uint32_t>> seen;
-    for (std::uint32_t v = 0; v < g.size(); ++v) {
-        if (!g.live(v) || g.ref(v).file == kNoIndex) {
+    for (const std::uint32_t v : sources) {
+        if (v == kNoIndex || !g.live(v) || g.ref(v).file == kNoIndex) {
             continue;
         }
         const auto* from = layer_of_file[g.ref(v).file];
@@ -150,8 +162,12 @@ std::vector<Row> unreferenced(const IndexSnapshot& snap,
         }
         const std::string_view path = t.path(r);
         if (!options.paths.empty() &&
-            std::none_of(options.paths.begin(), options.paths.end(),
-                         [&](const std::string& p) { return path.starts_with(p); })) {
+            std::none_of(options.paths.begin(), options.paths.end(), [&](std::string_view p) {
+                while (p.ends_with('/')) {
+                    p.remove_suffix(1);
+                }
+                return path == p || (path.starts_with(p) && path[p.size()] == '/');
+            })) {
             continue;
         }
         const std::uint32_t node = snap.row_node(r);

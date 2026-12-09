@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <unordered_map>
 
 namespace ulsp::indexer {
 namespace {
@@ -157,6 +158,25 @@ std::size_t suffix_segments(std::string_view given, std::string_view indexed) {
     return matched;
 }
 
+/// Path segments, '.' and empty ones skipped ('/' and '\\' both separate).
+std::size_t segments(std::string_view path) {
+    std::size_t n = 0;
+    std::size_t start = 0;
+    for (std::size_t i = 0; i <= path.size(); ++i) {
+        if (i == path.size() || path[i] == '/' || path[i] == '\\') {
+            const std::string_view seg = path.substr(start, i - start);
+            n += seg.empty() || seg == "." ? 0U : 1U;
+            start = i + 1;
+        }
+    }
+    return n;
+}
+
+std::string_view basename(std::string_view path) {
+    const auto slash = path.find_last_of("/\\");
+    return slash == std::string_view::npos ? path : path.substr(slash + 1);
+}
+
 } // namespace
 
 std::vector<TraceFrame> parse_trace(std::string_view text) {
@@ -199,19 +219,41 @@ std::optional<Row> enclosing_definition(const IndexSnapshot& snap, std::uint32_t
 }
 
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
-                                         const std::vector<TraceFrame>& frames) {
+                                         const std::vector<TraceFrame>& frames,
+                                         const std::function<bool()>& expired) {
+    // Candidates by file name, built once: a frame looks at its namesakes only.
+    std::unordered_map<std::string_view, std::vector<std::uint32_t>> by_name;
+    for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
+        by_name[basename(snap.files()[f]->path)].push_back(f);
+    }
     std::vector<ResolvedFrame> out;
     for (const TraceFrame& frame : frames) {
+        if (expired && expired()) {
+            break; // the caller's deadline: the frames so far are the answer
+        }
         ResolvedFrame r{frame, std::nullopt, false, std::nullopt};
-        std::size_t best = 0;
-        for (std::uint32_t f = 0; f < snap.files().size(); ++f) {
-            const std::size_t score = suffix_segments(frame.path, snap.files()[f]->path);
-            if (score == 0 || score < best) {
+        const std::size_t given = segments(frame.path);
+        // Rank: the whole indexed path matched (an exact or absolute frame),
+        // then the most trailing segments. A frame with directories must match
+        // all of them or the whole indexed path: `/usr/lib/service.py` is not
+        // `pkg/service.py`. A bare file name may match any namesake.
+        std::pair<bool, std::size_t> best{false, 0};
+        const auto it = by_name.find(basename(frame.path));
+        for (const std::uint32_t f :
+             it == by_name.end() ? std::vector<std::uint32_t>{} : it->second) {
+            const std::string_view path = snap.files()[f]->path;
+            const std::size_t score = suffix_segments(frame.path, path);
+            const bool whole = score == segments(path);
+            if (score == 0 || (!whole && score < given)) {
                 continue;
             }
-            r.ambiguous = score == best;
-            if (score > best) {
-                best = score;
+            const std::pair<bool, std::size_t> rank{whole, score};
+            if (rank < best) {
+                continue;
+            }
+            r.ambiguous = rank == best;
+            if (best < rank) {
+                best = rank;
                 r.file = f;
             }
         }

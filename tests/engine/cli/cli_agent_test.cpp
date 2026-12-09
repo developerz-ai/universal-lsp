@@ -78,17 +78,29 @@ TEST_F(CliAgent, SgRewriteDryRunThenWrite) {
     expect_golden("sg_rewrite_dry_run.txt", dry.out);
     EXPECT_EQ(slurp(repo() / "src/main.ts"), before) << "a dry run writes nothing";
 
+    const std::string test_before = slurp(repo() / "test/config.test.ts");
+    EXPECT_EQ(test_before.find(", true)"), std::string::npos) << "a dry run writes nothing";
+    EXPECT_EQ(
+        run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite", "x", "--limit", "1"})
+            .exit,
+        Exit::usage)
+        << "a rewrite is never silently partial";
+    spit(repo() / "src-old/a.ts", "parseConfig(\"q\");\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
     const auto wrote = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",
-                            "parseConfig($X, true)", "src/"});
+                            "parseConfig($X, true)", "src"});
     EXPECT_EQ(wrote.exit, Exit::ok) << wrote.err;
     EXPECT_NE(slurp(repo() / "src/main.ts").find("parseConfig(\"ulsp.toml\", true)"),
               std::string::npos);
-    EXPECT_EQ(slurp(repo() / "test/config.test.ts").find(", true)"), std::string::npos)
-        << "outside the path prefix";
+    EXPECT_EQ(slurp(repo() / "test/config.test.ts"), test_before) << "outside the path prefix";
+    EXPECT_EQ(slurp(repo() / "src-old/a.ts"), "parseConfig(\"q\");\n") << "`src` is not `src-old`";
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
 
+    const std::string main_before = slurp(repo() / "src/main.ts");
     const auto broken = run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($X"});
     EXPECT_EQ(broken.exit, Exit::verdict_false);
     EXPECT_NE(broken.out.find("refused: src/main.ts"), std::string::npos) << broken.out;
+    EXPECT_EQ(slurp(repo() / "src/main.ts"), main_before) << "a refused rewrite writes nothing";
     EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($Y)"}).exit,
               Exit::usage);
     EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--dry-run"}).exit, Exit::usage);
@@ -105,6 +117,13 @@ TEST_F(CliAgent, SgRulesIsALintGate) {
     const auto r = run({"sg", "--rules", (scratch_.path() / "rules.toml").string()});
     EXPECT_EQ(r.exit, Exit::verdict_false);
     expect_golden("sg_rules.txt", r.out);
+    // A file the index has not seen yet would be skipped: a stale index refuses.
+    spit(repo() / "src/late.ts", "console.log(1);\n");
+    EXPECT_EQ(run({"sg", "--rules", (scratch_.path() / "rules.toml").string()}).exit,
+              Exit::unusable);
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto fresh = run({"sg", "--rules", (scratch_.path() / "rules.toml").string()});
+    EXPECT_NE(fresh.out.find("src/late.ts:1: no-console"), std::string::npos) << fresh.out;
     spit(scratch_.path() / "bad.toml",
          "[rule.x]\nlang = \"python\"\npattern = \"a\"\nfix = \"b\"\n");
     const auto bad = run({"sg", "--rules", (scratch_.path() / "bad.toml").string()});
@@ -119,14 +138,18 @@ TEST_F(CliAgent, MapUnreferencedAndGitRangeRefusal) {
     EXPECT_EQ(r.exit, Exit::ok) << r.err;
     EXPECT_NE(r.out.find("- function helper (pkg/unused.py:1)"), std::string::npos) << r.out;
 
-    const auto refused = run({"affected", "--git-range", "main..HEAD"});
+    const auto refused = run({"affected", "--git-range", "main..HEAD;rm -rf ~"});
     EXPECT_EQ(refused.exit, Exit::usage);
-    EXPECT_NE(refused.err.find("git diff main..HEAD | ulsp affected --diff -"), std::string::npos)
+    EXPECT_NE(refused.err.find("git diff A..B | ulsp affected --diff -"), std::string::npos)
         << refused.err;
+    EXPECT_EQ(refused.err.find("rm -rf"), std::string::npos) << "the value is never echoed";
 }
 
 TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     const auto out = scratch_.path() / "out";
+    // Files beside the output that look like staging names are the user's: never touched.
+    spit(out / "sqlite.out.ulsp-new", "sentinel");
+    spit(out / "jsonl.out.ulsp-new", "sentinel");
     for (const char* format : {"--jsonl", "--graphml", "--scip", "--sqlite"}) {
         const auto file = out / (std::string(format + 2) + ".out");
         const auto r = run({"export", format, file.string()});
@@ -138,6 +161,10 @@ TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
     EXPECT_EQ(run({"export", "--jsonl", "--scip", "x"}).exit, Exit::usage);
     EXPECT_EQ(run({"export", "--sqlite", "-"}).exit, Exit::usage);
     EXPECT_TRUE(slurp(out / "sqlite.out").starts_with(std::string("SQLite format 3\0", 16)));
+    EXPECT_EQ(slurp(out / "sqlite.out.ulsp-new"), "sentinel");
+    EXPECT_EQ(slurp(out / "jsonl.out.ulsp-new"), "sentinel");
+    const auto entries = std::distance(fs::directory_iterator(out), fs::directory_iterator{});
+    EXPECT_EQ(entries, 6) << "four exports, two sentinels: no staging left behind";
 
     const auto cmp = run({"import", "--scip", (out / "scip.out").string()});
     EXPECT_EQ(cmp.exit, Exit::ok) << cmp.err;
@@ -151,12 +178,19 @@ TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
                                               "commit bbbbbbb\n\npkg/store.py\npkg/service.py\n");
     EXPECT_EQ(log.exit, Exit::ok) << log.err;
     EXPECT_NE(log.out.find("co-change: 2 commits"), std::string::npos) << log.out;
-    const auto blame = run({"ingest-blame"},
+    const auto blame = run({"ingest-blame", "pkg/store.py"},
                            "3333333333333333333333333333333333333333 6 6 1\nauthor Ann\n"
                            "author-time 1765152000\nfilename pkg/store.py\n\tdef open_store():\n");
     EXPECT_EQ(blame.exit, Exit::ok) << blame.err;
+    const auto cold = run({"map"});
+    ASSERT_EQ(cold.exit, Exit::ok) << cold.err;
     const auto profile = run({"ingest-profile"}, "serve;open_store 9\n");
     EXPECT_EQ(profile.exit, Exit::ok) << profile.err;
+    // The map ranks around the profile: the hot definition moves up.
+    const auto hot = run({"map"});
+    ASSERT_EQ(hot.exit, Exit::ok) << hot.err;
+    ASSERT_NE(hot.out.find("open_store"), std::string::npos) << hot.out;
+    EXPECT_LT(hot.out.find("open_store"), cold.out.find("open_store")) << cold.out << hot.out;
 
     const auto r = run({"symbol", "open_store"});
     EXPECT_EQ(r.exit, Exit::ok) << r.err;
@@ -164,6 +198,10 @@ TEST_F(CliAgent, IngestedHistoryShowsInSymbolAnswers) {
         << r.out;
     EXPECT_NE(r.out.find("  profile: 9 samples (9 self)\n"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("  changes with: pkg/service.py (2)\n"), std::string::npos) << r.out;
+    const auto json = run({"symbol", "open_store", "--json"});
+    EXPECT_NE(json.out.find("\"history\":\"last changed 2025-12-08 by Ann (3333333)\\nprofile: 9"),
+              std::string::npos)
+        << json.out;
     EXPECT_EQ(run({"ingest-profile"}, "nothing 1\n").exit, Exit::verdict_false);
 }
 
@@ -177,6 +215,8 @@ TEST_F(CliAgent, CheckDocsAndDocMentions) {
                      "1 stale code references in the docs\n");
     const auto sym = run({"symbol", "parseConfig"});
     EXPECT_NE(sym.out.find("  docs: docs/api.md:3 (# API)\n"), std::string::npos) << sym.out;
+    EXPECT_NE(run({"symbol", "parseConfig", "--json"}).out.find("\"docs\":[\"docs/api.md:3\"]"),
+              std::string::npos);
 }
 
 TEST_F(CliAgent, BenchLeavesTheUsersIndexAlone) {

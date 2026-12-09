@@ -244,11 +244,11 @@ const std::array<Verb, 26>& verbs() {
          verb_ingest_cochange,
          std::nullopt},
         {{"ingest-blame",
-          "[file|-]",
-          "store who last changed each definition, from `git blame --line-porcelain`",
+          "<blamed file> [porcelain file|-]",
+          "store who last changed each definition of a file, from `git blame --line-porcelain`",
           {json_flag, root_flag},
-          0,
-          1},
+          1,
+          2},
          verb_ingest_blame,
          std::nullopt},
         {{"ingest-profile",
@@ -351,9 +351,8 @@ Exit run(std::span<const std::string_view> args, const CliEnv& env) {
     if (parsed.value().has("--git-range")) {
         return fail(args, env, Exit::usage,
                     "--git-range would run git, and ulsp spawns no process (ADR 0003) (pipe the "
-                    "diff instead: `git diff " +
-                        parsed.value().value("--git-range").value_or("A..B") + " | ulsp " +
-                        std::string(verb.spec.name) + " --diff -`)");
+                    "diff instead: `git diff A..B | ulsp " +
+                        std::string(verb.spec.name) + " --diff -`, with your range for A..B)");
     }
     try {
         auto root_operand = verb.root_operand;

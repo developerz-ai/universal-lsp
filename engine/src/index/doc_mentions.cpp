@@ -33,7 +33,9 @@ std::size_t indent_of(std::string_view line) {
     return n;
 }
 
-/// A fence opener/closer: up to 3 spaces, then 3+ of ` or ~.
+/// A fence opener/closer: up to 3 spaces, then 3+ of ` or ~. A backtick
+/// fence's info string may not hold a backtick (CommonMark): "```a```" on its
+/// own is an inline span, not a fence.
 std::size_t fence(std::string_view line, char& marker) {
     if (indent_of(line) > 3) {
         return 0;
@@ -47,7 +49,7 @@ std::size_t fence(std::string_view line, char& marker) {
     while (n < line.size() && line[n] == c) {
         ++n;
     }
-    if (n < 3) {
+    if (n < 3 || (c == '`' && line.substr(n).find('`') != std::string_view::npos)) {
         return 0;
     }
     marker = c;
@@ -126,14 +128,16 @@ bool names(std::string_view span, std::string_view name, std::string_view qualif
     return s == name || s == q || (s.size() > q.size() && s.ends_with("." + q));
 }
 
-template <class F>
-void each_markdown(const IndexSnapshot& snap, const std::filesystem::path& root, F&& fn) {
-    for (const auto& rec : snap.files()) {
-        if (!rec->extracted || rec->extracted->facts.language != "markdown") {
-            continue;
+/// Blockquote markers (`> `, nested) removed: a quoted fence is still a fence.
+std::string_view unquote(std::string_view line) {
+    while (true) {
+        const std::size_t indent = indent_of(line);
+        if (indent > 3 || indent >= line.size() || line[indent] != '>') {
+            return line;
         }
-        if (const auto text = workspace::read_text_if_exists(root / rec->path)) {
-            fn(rec->path, code_spans(*text));
+        line.remove_prefix(indent + 1);
+        if (!line.empty() && line.front() == ' ') {
+            line.remove_prefix(1);
         }
     }
 }
@@ -156,6 +160,7 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
         if (line.ends_with('\r')) {
             line.remove_suffix(1);
         }
+        line = unquote(line);
         char marker = 0;
         const std::size_t length = fence(line, marker);
         if (open_length != 0) {
@@ -195,19 +200,35 @@ std::vector<CodeSpan> code_spans(std::string_view markdown) {
     return out;
 }
 
-std::vector<DocMention> doc_mentions(const IndexSnapshot& snap, const std::filesystem::path& root,
+DocSpans load_doc_spans(const IndexSnapshot& snap, const std::filesystem::path& root) {
+    DocSpans out;
+    for (const auto& rec : snap.files()) {
+        if (!rec->extracted || rec->extracted->facts.language != "markdown") {
+            continue;
+        }
+        if (const auto text = workspace::read_text_if_exists(root / rec->path)) {
+            out.files.emplace_back(rec->path, code_spans(*text));
+        }
+    }
+    return out;
+}
+
+std::vector<DocMention> doc_mentions(const DocSpans& docs, const IndexSnapshot& snap,
                                      analysis::index::Row row, std::size_t limit) {
     std::vector<DocMention> out;
     const auto& t = snap.symbols();
     const std::string_view name = t.name(row);
     const std::string_view qualified = t.qualified_name(row);
-    each_markdown(snap, root, [&](const std::string& path, const std::vector<CodeSpan>& spans) {
+    for (const auto& [path, spans] : docs.files) {
         for (const auto& span : spans) {
-            if (out.size() < limit && names(span.text, name, qualified)) {
+            if (out.size() >= limit) {
+                return out;
+            }
+            if (names(span.text, name, qualified)) {
                 out.push_back({path, span.line, span.section});
             }
         }
-    });
+    }
     return out;
 }
 
@@ -226,7 +247,7 @@ std::string describe_mentions(const std::vector<DocMention>& mentions, std::stri
 
 std::vector<DocDrift> doc_drift(const IndexSnapshot& snap, const std::filesystem::path& root) {
     std::vector<DocDrift> out;
-    each_markdown(snap, root, [&](const std::string& path, const std::vector<CodeSpan>& spans) {
+    for (const auto& [path, spans] : load_doc_spans(snap, root).files) {
         for (const auto& span : spans) {
             const std::string s = normalized(span.text);
             if (!identifier_path(s)) {
@@ -239,7 +260,7 @@ std::vector<DocDrift> doc_drift(const IndexSnapshot& snap, const std::filesystem
                 out.push_back({path, span.line, span.text});
             }
         }
-    });
+    }
     std::sort(out.begin(), out.end(), [](const DocDrift& a, const DocDrift& b) {
         return std::tie(a.path, a.line, a.span) < std::tie(b.path, b.line, b.span);
     });

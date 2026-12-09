@@ -49,7 +49,9 @@ index: a snapshot, another checkout's cache — see [cache.md](cache.md#overlay)
 
 ## Questions
 
-Every question verb takes `--root <path>` (default: the current directory) and `--json`.
+Every question verb takes `--json`; those without a `[path]` operand also take `--root <path>`
+(default: the current directory). `cycles`, `check-layers` and `check-docs` take the workspace as
+that positional `[path]`.
 
 | Command                                         | Answers                                                                                                                                      |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -110,7 +112,7 @@ pipes. The engine runs no git and no profiler ([ADR 0017](../architecture/decisi
 | `ulsp export --sqlite <file>`                         | A SQLite database (`meta`, `files`, `nodes`, `edges`, indexed) for ad-hoc SQL. An export only: nothing reads it back, and no query path touches SQLite (`scripts/lint/sqlite-boundary.ts`).                                                 |
 | `ulsp import --scip <file\|->`                        | Measures the graph against a precise SCIP index from a compiler-backed indexer: references our graph proves, ones only a candidate or heuristic edge covers (SCIP settles them), and ones we miss, with examples. Never rewrites the graph. |
 | `git log --name-only -n 2000 \| ulsp ingest-cochange` | Files changed in the same commit (commits over 64 files skipped). `symbol` answers then say `changes with: a.ts (5), ...`.                                                                                                                  |
-| `git blame --line-porcelain f \| ulsp ingest-blame`   | Who last changed each definition, and when: `last changed 2026-12-01 by Ann (1a2b3c4)` in `symbol` answers.                                                                                                                                 |
+| `git blame --line-porcelain f \| ulsp ingest-blame f` | Who last changed each definition of `f` (lines placed by their current number, so renames are fine; other files' blame is kept), and when: `last changed 2026-12-01 by Ann (1a2b3c4)` in `symbol` answers.                                  |
 | `ulsp ingest-profile <folded>`                        | A folded-stack profile (`a;b;c 42`): samples per definition. `symbol` answers show them; `map` (repo_map) without a focus ranks around the hottest definitions.                                                                             |
 
 History lives in `<cache dir>/history/*.tsv`, replaced whole by the next ingest of its

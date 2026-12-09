@@ -1,0 +1,33 @@
+// A directory this process created itself, removed with its contents on scope
+// exit (RAII). Creating a directory is atomic and fails when the name exists,
+// so a PrivateDir never adopts — and never deletes — anything that was there
+// before: the staging area for an export written beside the user's file, and
+// `ulsp bench`'s throwaway cache.
+#ifndef ULSP_ENGINE_CORE_PRIVATE_DIR_HPP
+#define ULSP_ENGINE_CORE_PRIVATE_DIR_HPP
+
+#include <filesystem>
+#include <string_view>
+
+namespace ulsp::core {
+
+class PrivateDir {
+public:
+    /// Creates `<parent>/<prefix><random>` (owner-only permissions), retrying
+    /// on a name that exists. Throws IoError when none can be created.
+    PrivateDir(const std::filesystem::path& parent, std::string_view prefix);
+    ~PrivateDir();
+    PrivateDir(const PrivateDir&) = delete;
+    PrivateDir& operator=(const PrivateDir&) = delete;
+    PrivateDir(PrivateDir&&) = delete;
+    PrivateDir& operator=(PrivateDir&&) = delete;
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+
+private:
+    std::filesystem::path path_;
+};
+
+} // namespace ulsp::core
+
+#endif // ULSP_ENGINE_CORE_PRIVATE_DIR_HPP

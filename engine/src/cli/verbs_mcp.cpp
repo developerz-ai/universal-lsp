@@ -82,6 +82,10 @@ Answer verb_sg(Session& s) {
     p.paths.assign(s.args().positional.begin() + 1, s.args().positional.end());
     p.limit = s.args().number("--limit", p.limit);
     if (const auto replacement = s.args().value("--rewrite")) {
+        if (s.args().has("--limit")) {
+            throw UsageError("--limit with --rewrite",
+                             "a rewrite replaces every match; narrow it with path prefixes");
+        }
         return sg_rewrite(s, p, *replacement);
     }
     if (s.args().has("--dry-run")) {
@@ -105,7 +109,7 @@ Answer verb_changes(Session& s) {
     const auto baseline = s.open_baseline(*since);
     const auto before = baseline->snapshot();
     return answer(s, [&](const mcp::ToolEnv& env) {
-        return mcp::symbol_changes(env, indexer::symbol_diff(*before, *env.snap), *since);
+        return mcp::symbol_changes(env, indexer::symbol_diff(*before, *env.snap), *since, {});
     });
 }
 

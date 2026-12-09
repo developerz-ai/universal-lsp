@@ -93,10 +93,18 @@ render::Frame structural_search(const ToolEnv& env, const StructuralParams& para
 /// workspace, with its enclosing definition and that definition's callers.
 render::Frame trace_to_symbols(const ToolEnv& env, std::string_view trace);
 
+/// Which deltas an answer lists: [offset, offset + limit); `epoch_json` is the
+/// baseline for the next-page call (MCP). The CLI lists all (limit SIZE_MAX).
+struct ChangesPage {
+    std::size_t offset = 0;
+    std::size_t limit = SIZE_MAX;
+    std::string epoch_json;
+};
+
 /// The answer of `changes_since` (and `ulsp changes`): per-definition changes,
 /// `since` naming the baseline ("epoch 12", a snapshot directory).
 render::Frame symbol_changes(const ToolEnv& env, const std::vector<indexer::SymbolDelta>& deltas,
-                             const std::string& since);
+                             const std::string& since, const ChangesPage& paging);
 
 // --- MCP tool specs ---------------------------------------------------------
 

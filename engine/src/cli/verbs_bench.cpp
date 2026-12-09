@@ -3,12 +3,12 @@
 // few answers — in a throwaway cache, so the user's own index is never
 // touched. The numbers docs/engine/performance.md states, measurable by users.
 #include "cli/verbs.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/mcp/code_tools.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <random>
 #include <system_error>
 
 namespace ulsp::cli {
@@ -16,31 +16,6 @@ namespace {
 
 namespace fs = std::filesystem;
 using Clock = std::chrono::steady_clock;
-
-/// A scratch cache directory, removed with everything in it on scope exit.
-class ScratchCache {
-public:
-    ScratchCache() {
-        std::random_device seed;
-        path_ = fs::temp_directory_path() / ("ulsp-bench-" + std::to_string(seed()));
-        fs::create_directories(path_);
-    }
-
-    ~ScratchCache() {
-        std::error_code ec;
-        fs::remove_all(path_, ec);
-    }
-
-    ScratchCache(const ScratchCache&) = delete;
-    ScratchCache& operator=(const ScratchCache&) = delete;
-    ScratchCache(ScratchCache&&) = delete;
-    ScratchCache& operator=(ScratchCache&&) = delete;
-
-    const fs::path& path() const noexcept { return path_; }
-
-private:
-    fs::path path_;
-};
 
 double ms(Clock::duration d) {
     return std::chrono::duration<double, std::milli>(d).count();
@@ -56,7 +31,7 @@ std::string fixed(double v) {
 Answer verb_bench(Session& s) {
     const std::size_t runs = s.args().number("--runs", 5);
     const auto& clock = s.env().clock;
-    const ScratchCache cache;
+    const core::PrivateDir cache(fs::temp_directory_path(), "ulsp-bench-");
     indexer::IndexOptions o;
     o.registry = &analysis::parse::LanguageRegistry::builtin();
     o.pool = &s.pool();

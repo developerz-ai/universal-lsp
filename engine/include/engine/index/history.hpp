@@ -38,9 +38,12 @@ struct CoChangeLog {
 };
 
 /// Commits start at a line that is a bare hash (7-64 hex digits) or begins
-/// with `commit `; a blank line also ends one. Other lines are paths, kept
-/// when `snap` indexes them.
-CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap);
+/// with `commit `; a blank line also ends one. Other lines are paths relative
+/// to the repository root (git's default); `repo_prefix` is the workspace root
+/// relative to it ('/'-terminated, "" when they coincide). Paths outside the
+/// workspace, or not indexed, are dropped.
+CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
+                           std::string_view repo_prefix);
 
 struct Blame {
     std::string handle;
@@ -51,8 +54,12 @@ struct Blame {
     std::string commit;
 };
 
-/// The newest line of each definition in the blamed files.
-std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap);
+/// The newest line of each definition of indexed `file`, from `git blame
+/// --line-porcelain` of that file (SHA-1 or SHA-256 object ids). Lines are
+/// placed by their final line number; porcelain's `filename` is ignored — it
+/// names where a line came from, which differs after a rename.
+std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap,
+                               std::uint32_t file);
 
 struct Samples {
     std::string handle;
@@ -76,12 +83,17 @@ ProfileLog parse_folded(std::string_view folded, const IndexSnapshot& snap);
 /// What a workspace's cache directory holds of the three.
 class History {
 public:
-    /// Missing files are empty history, not an error; a corrupt one throws
-    /// ConfigError naming it and the ingest that rewrites it.
-    static History load(const std::filesystem::path& cache_dir);
+    enum class Part : unsigned { cochange = 1, blame = 2, samples = 4, all = 7 };
+
+    /// Reads `parts` only (a ranking needs the samples, not every co-change
+    /// pair). Missing files are empty history, not an error; a corrupt one
+    /// throws ConfigError naming it and the ingest that rewrites it.
+    static History load(const std::filesystem::path& cache_dir, Part parts = Part::all);
 
     static void save(const std::filesystem::path& cache_dir, const CoChangeLog& log);
-    static void save(const std::filesystem::path& cache_dir, const std::vector<Blame>& blame);
+    /// Replaces `path`'s blame and keeps every other file's.
+    static void save(const std::filesystem::path& cache_dir, const std::vector<Blame>& blame,
+                     std::string_view path);
     static void save(const std::filesystem::path& cache_dir, const ProfileLog& profile);
 
     bool empty() const noexcept { return cochange_.empty() && blame_.empty() && samples_.empty(); }

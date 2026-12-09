@@ -1,6 +1,7 @@
 #include "install/json_scan.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <utility>
 #include <variant>
 
@@ -65,6 +66,43 @@ private:
         return std::monostate{};
     }
 
+    core::Result<std::uint32_t> hex4() {
+        if (pos_ + 4 > text_.size()) {
+            return core::fail(error("truncated \\u escape"));
+        }
+        std::uint32_t v = 0;
+        for (int i = 0; i < 4; ++i) {
+            const char h = text_[pos_++];
+            const int d = h >= '0' && h <= '9'   ? h - '0'
+                          : h >= 'a' && h <= 'f' ? h - 'a' + 10
+                          : h >= 'A' && h <= 'F' ? h - 'A' + 10
+                                                 : -1;
+            if (d < 0) {
+                return core::fail(error("bad \\u escape"));
+            }
+            v = v * 16 + static_cast<std::uint32_t>(d);
+        }
+        return v;
+    }
+
+    static void append_utf8(std::string& out, std::uint32_t cp) {
+        if (cp < 0x80) {
+            out += static_cast<char>(cp);
+        } else if (cp < 0x800) {
+            out += static_cast<char>(0xC0 | (cp >> 6U));
+            out += static_cast<char>(0x80 | (cp & 0x3FU));
+        } else if (cp < 0x10000) {
+            out += static_cast<char>(0xE0 | (cp >> 12U));
+            out += static_cast<char>(0x80 | ((cp >> 6U) & 0x3FU));
+            out += static_cast<char>(0x80 | (cp & 0x3FU));
+        } else {
+            out += static_cast<char>(0xF0 | (cp >> 18U));
+            out += static_cast<char>(0x80 | ((cp >> 12U) & 0x3FU));
+            out += static_cast<char>(0x80 | ((cp >> 6U) & 0x3FU));
+            out += static_cast<char>(0x80 | (cp & 0x3FU));
+        }
+    }
+
     core::Result<std::string> parse_string() {
         std::string out;
         ++pos_; // opening quote
@@ -78,8 +116,44 @@ private:
                     break;
                 }
                 const char escaped = text_[pos_++];
-                // Keys are compared against ASCII names; other escapes keep their text.
-                out += escaped == 'n' ? '\n' : escaped == 't' ? '\t' : escaped;
+                if (escaped == 'u') {
+                    // Decoded, so `\u0050reToolUse` is the key `PreToolUse`.
+                    auto unit = hex4();
+                    if (!unit) {
+                        return core::fail(unit.error());
+                    }
+                    std::uint32_t cp = unit.value();
+                    if (cp >= 0xD800 && cp < 0xDC00 && text_.substr(pos_, 2) == "\\u") {
+                        pos_ += 2;
+                        auto low = hex4();
+                        if (!low) {
+                            return core::fail(low.error());
+                        }
+                        cp = 0x10000 + ((cp - 0xD800) << 10U) + (low.value() - 0xDC00);
+                    }
+                    append_utf8(out, cp);
+                    continue;
+                }
+                switch (escaped) {
+                case 'n':
+                    out += '\n';
+                    break;
+                case 't':
+                    out += '\t';
+                    break;
+                case 'r':
+                    out += '\r';
+                    break;
+                case 'b':
+                    out += '\b';
+                    break;
+                case 'f':
+                    out += '\f';
+                    break;
+                default:
+                    out += escaped;
+                    break; // " \\ /
+                }
                 continue;
             }
             out += c;

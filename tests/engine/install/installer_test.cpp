@@ -225,6 +225,40 @@ TEST_F(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
     EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), edited);
 }
 
+TEST_F(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
+    spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
+    ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                              records_, false));
+    std::string edited = slurp(env_.home / ".claude" / "settings.json");
+    edited.replace(edited.find("\"opus\""), 6, "\"sonnet\"");
+    spit(env_.home / ".claude" / "settings.json", edited);
+    // Uninstalled by a ulsp at another path: its regenerated hook differs, the
+    // digest recorded at install still says the hook is ours.
+    const LaunchCommand moved{"/usr/local/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
+    const auto done = ulsp::install::uninstall_client(
+        plan_client("claude", env_, moved, true).value(), records_, false);
+    ASSERT_TRUE(done);
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), "{\n  \"model\": \"sonnet\"\n}\n");
+}
+
+TEST_F(InstallTest, AnEscapedHookKeyIsStillTheUsers) {
+    const std::string mine = "{\"hooks\": {\"\\u0050reToolUse\": [{\"matcher\": \"Bash\"}]}}";
+    spit(env_.home / ".claude" / "settings.json", mine);
+    EXPECT_FALSE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                               records_, false));
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), mine);
+}
+
+TEST_F(InstallTest, AnUnreadableConfigAbortsInsteadOfBeingReplaced) {
+    // A directory where the file should be: it exists and cannot be read as text.
+    fs::create_directories(env_.home / ".claude.json");
+    const auto done = ulsp::install::install_client(plan("claude"), records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("exists but cannot be read"), std::string::npos)
+        << done.error().what();
+    EXPECT_TRUE(fs::is_directory(env_.home / ".claude.json"));
+}
+
 TEST_F(InstallTest, HooksRefuseAnExistingPreToolUseList) {
     const std::string mine = "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\"}]}}";
     spit(env_.home / ".claude" / "settings.json", mine);

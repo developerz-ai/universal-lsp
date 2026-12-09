@@ -257,7 +257,7 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
     }
     if (focus.empty() && params.mode == "repo_map" && !env.cache_dir.empty()) {
         // An ingested profile: rank around where the time goes (F14).
-        focus = indexer::History::load(env.cache_dir).hottest(20);
+        focus = indexer::History::load(env.cache_dir, indexer::History::Part::samples).hottest(20);
     }
     if (params.mode == "architecture") {
         f.body = architecture(env, f.summary);

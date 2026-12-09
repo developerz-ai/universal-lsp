@@ -44,9 +44,31 @@ std::string join(const Parts&... parts) {
     return out;
 }
 
+/// `path` is `prefix` or inside it: `src` covers `src/a.ts`, never `src-old/a.ts`.
+bool inside(std::string_view path, std::string_view prefix) {
+    while (prefix.ends_with('/')) {
+        prefix.remove_suffix(1);
+    }
+    return prefix.empty() || path == prefix ||
+           (path.starts_with(prefix) && path[prefix.size()] == '/');
+}
+
 bool under(std::string_view path, const std::vector<std::string>& prefixes) {
     return prefixes.empty() || std::any_of(prefixes.begin(), prefixes.end(),
-                                           [&](const auto& p) { return path.starts_with(p); });
+                                           [&](const auto& p) { return inside(path, p); });
+}
+
+/// Rewrites and lint verdicts read every file of the language: a file the
+/// index has not seen yet would be skipped silently, so a stale index refuses.
+void require_fresh(const indexer::IndexSnapshot& snap) {
+    const auto pending = snap.status().pending.size();
+    if (pending != 0) {
+        throw VerbFailure(Exit::unusable,
+                          std::to_string(pending) +
+                              " files changed on disk since the last sync; this answer would miss "
+                              "them",
+                          "run `ulsp sync` first");
+    }
 }
 
 /// Indexed files of `lang` under `prefixes`, with their text on disk now.
@@ -130,6 +152,7 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     const auto pattern = compile(lang, params.pattern);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
+    require_fresh(*snap);
     const bool dry_run = s.args().has("--dry-run");
     std::string diff;
     std::size_t replaced = 0;
@@ -155,6 +178,11 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
                       diff += edit::unified_diff(path, text, edits);
                       d.push(changed, d.string(path));
                       if (!dry_run) {
+                          // An editor may have saved since the read: never write over it.
+                          if (workspace::read_text_if_exists(s.root() / path) != text) {
+                              refused.push_back(path);
+                              return;
+                          }
                           edit::atomic_write(s.root() / path, after);
                       }
                   });
@@ -167,7 +195,8 @@ Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::st
     std::string refused_text;
     for (const auto& r : refused) {
         d.push(refused_list, d.string(r));
-        refused_text += "refused: " + r + " (the rewrite adds parse errors; left unchanged)\n";
+        refused_text += "refused: " + r +
+                        " (the rewrite adds parse errors, or the file changed; left unchanged)\n";
     }
     d.set(s.data(), "refused", refused_list);
     d.set(s.data(), "dry_run", d.boolean(dry_run));
@@ -194,6 +223,7 @@ Answer sg_rules(Session& s, const std::string& file) {
     }
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
+    require_fresh(*snap);
     auto& d = s.doc();
     const auto list = d.array();
     std::string text;

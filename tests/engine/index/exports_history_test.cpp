@@ -8,6 +8,9 @@
 #include "index/protobuf.hpp"
 #include "index_fixture.hpp"
 
+#include <set>
+#include <tuple>
+
 namespace ulsp::test {
 namespace {
 
@@ -99,7 +102,7 @@ TEST_F(ExportsHistory, ScipExportComparesCleanAgainstItself) {
     const auto rows = indexer::resolve_symbol(*snap_, "Store.get");
     EXPECT_EQ(indexer::scip_symbol(*snap_, rows.front()), "ulsp . . . `pkg/store.py`/Store#get().");
 
-    const auto cmp = indexer::compare_scip(*snap_, scip.str());
+    const auto cmp = indexer::compare_scip(*snap_, repo(), scip.str());
     EXPECT_EQ(cmp.documents, counts.nodes);
     EXPECT_EQ(cmp.documents_indexed, cmp.documents);
     EXPECT_EQ(cmp.definitions_matched, cmp.definitions);
@@ -109,7 +112,83 @@ TEST_F(ExportsHistory, ScipExportComparesCleanAgainstItself) {
     }
     EXPECT_EQ(cmp.missing, 0U);
     EXPECT_EQ(cmp.confirmed + cmp.settled, cmp.references);
-    EXPECT_THROW(static_cast<void>(indexer::compare_scip(*snap_, "\x12\x7f")), core::Error);
+    EXPECT_THROW(static_cast<void>(indexer::compare_scip(*snap_, repo(), "\x12\x7f")), core::Error);
+}
+
+/// A SCIP index built by hand, as a compiler-backed indexer would: one
+/// occurrence per (line, column, symbol, roles).
+std::string scip_index(const std::string& path,
+                       const std::vector<std::tuple<int, int, std::string, int>>& occurrences) {
+    proto::Writer doc;
+    doc.bytes(1, path);
+    for (const auto& [line, column, symbol, roles] : occurrences) {
+        proto::Writer occ;
+        occ.packed(1, {line, column, column + 1});
+        occ.bytes(2, symbol);
+        occ.varint(3, static_cast<std::uint64_t>(roles));
+        doc.bytes(2, occ.data());
+    }
+    proto::Writer index;
+    index.bytes(2, doc.data());
+    return index.data();
+}
+
+TEST_F(ExportsHistory, ScipComparisonUsesColumnsAndCountsEveryOccurrence) {
+    const std::string line0 = "export function f(): number { return 1; } "
+                              "export function g(): number { return 2; }";
+    const std::string line2 = "export function use(): number { return f() + f() + g(); }";
+    spit(repo() / "one/line.ts", line0 + "\n// h is defined nowhere ulsp sees\n" + line2 + "\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    const auto col = [](const std::string& text, const std::string& what, std::size_t nth = 0) {
+        std::size_t at = text.find(what);
+        while (nth-- > 0) {
+            at = text.find(what, at + 1);
+        }
+        return static_cast<int>(at);
+    };
+    const auto scip =
+        scip_index("one/line.ts", {{0, col(line0, "f("), "s f.", 1},
+                                   {0, col(line0, "g("), "s g.", 1},
+                                   {1, 3, "s h.", 1}, // inside a comment: no ulsp definition there
+                                   {2, col(line2, "use("), "s use.", 1},
+                                   {2, col(line2, "f()"), "s f.", 8},
+                                   {2, col(line2, "f()", 1), "s f.", 8},
+                                   {2, col(line2, "g()"), "s g.", 8},
+                                   {2, col(line2, "+ g") - 2, "s h.", 8}});
+    const auto c = indexer::compare_scip(*snap_, repo(), scip);
+    EXPECT_EQ(c.documents_indexed, 1U);
+    EXPECT_EQ(c.definitions, 4U);
+    EXPECT_EQ(c.definitions_matched, 3U) << "f and g share a line, not a definition";
+    EXPECT_EQ(c.references, 4U) << "two calls to f are two references";
+    EXPECT_EQ(c.confirmed, 3U);
+    EXPECT_EQ(c.missing, 1U) << "a target ulsp never defined is missing, not dropped";
+    ASSERT_EQ(c.missing_examples.size(), 1U);
+    EXPECT_NE(c.missing_examples[0].find("s h. (no ulsp definition)"), std::string::npos);
+
+    const auto none = indexer::compare_scip(*snap_, repo(), scip_index("not/indexed.ts", {}));
+    EXPECT_EQ(none.references, 0U);
+}
+
+TEST_F(ExportsHistory, ScipSymbolsKeepOverloadsApart) {
+    spit(repo() / "cpp/over.cpp", "int f(int x) { return x; }\nint f(double x) { return 1; }\n"
+                                  "int g() { return f(1) + f(2.0); }\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    std::set<std::string> symbols;
+    for (const auto r : snap_->rows_of_file(*snap_->file_index("cpp/over.cpp"))) {
+        if (snap_->symbols().name(r) == "f") {
+            symbols.insert(indexer::scip_symbol(*snap_, r));
+        }
+    }
+    EXPECT_EQ(symbols, (std::set<std::string>{"ulsp . . . `cpp/over.cpp`/f().",
+                                              "ulsp . . . `cpp/over.cpp`/f(+1)."}));
+}
+
+TEST_F(ExportsHistory, ScipExportRefusesASourceChangedSinceIndexing) {
+    spit(repo() / "src/config.ts", "// a new first line\n" + slurp(repo() / "src/config.ts"));
+    std::ostringstream out;
+    EXPECT_THROW(static_cast<void>(indexer::export_scip(*snap_, repo(), out)), core::ConfigError);
 }
 
 TEST_F(ExportsHistory, CoChangeFromGitLog) {
@@ -118,7 +197,7 @@ TEST_F(ExportsHistory, CoChangeFromGitLog) {
                                              "bbbbbbbbbb\n\nsrc/config.ts\r\ntest/config.test.ts\n"
                                              "src/main.ts\n\n"
                                              "commit ccccccc\n\nsrc/log.ts\n",
-                                             *snap_);
+                                             *snap_, "");
     EXPECT_EQ(log.commits, 3U);
     EXPECT_EQ((log.pairs.at({"src/config.ts", "src/main.ts"})), 2U);
     EXPECT_EQ((log.pairs.at({"src/config.ts", "test/config.test.ts"})), 1U);
@@ -131,22 +210,47 @@ TEST_F(ExportsHistory, CoChangeFromGitLog) {
     EXPECT_TRUE(h.cochanges("go/main.go", 5).empty());
 }
 
+TEST_F(ExportsHistory, CoChangePathsAreRepositoryRelative) {
+    // The workspace is `app/` in its repository: `app/src/config.ts` is ours,
+    // the sibling `tools/src/config.ts` is not, whatever its suffix.
+    const auto log =
+        indexer::parse_cochange("commit aaaaaaa\n\napp/src/config.ts\napp/src/main.ts\n"
+                                "tools/src/config.ts\nsrc/log.ts\n",
+                                *snap_, "app/");
+    EXPECT_EQ(log.pairs.size(), 1U);
+    EXPECT_EQ((log.pairs.at({"src/config.ts", "src/main.ts"})), 1U);
+}
+
 TEST_F(ExportsHistory, BlameNamesTheNewestLineOfEachDefinition) {
     const std::string porcelain =
         "1111111111111111111111111111111111111111 1 6 1\nauthor Ann\nauthor-time 100\n"
         "filename repo-root/pkg/store.py\n\tdef open_store():\n"
         "2222222222222222222222222222222222222222 2 7 1\nauthor Bob\nauthor-time 200\n"
         "filename repo-root/pkg/store.py\n\t    return Store()\n";
-    const auto blame = indexer::parse_blame(porcelain, *snap_);
+    const auto store = *snap_->file_index("pkg/store.py");
+    const auto blame = indexer::parse_blame(porcelain, *snap_, store);
     ASSERT_EQ(blame.size(), 1U);
     EXPECT_EQ(blame[0].name, "open_store");
     EXPECT_EQ(blame[0].author, "Bob");
     EXPECT_EQ(blame[0].time, 200);
-    indexer::History::save(cache(), blame);
+    indexer::History::save(cache(), blame, "pkg/store.py");
     const auto history = indexer::History::load(cache());
     const auto* b = history.blame(handle("open_store"));
     ASSERT_NE(b, nullptr);
     EXPECT_EQ(b->commit, "2222222222222222222222222222222222222222");
+
+    // SHA-256 object ids; another file's ingest keeps this file's rows.
+    const std::string sha256(64, 'a');
+    const auto service = indexer::parse_blame(
+        sha256 + " 4 4 1\nauthor Cy\nauthor-time 300\nfilename old/name.py\n\tdef serve():\n",
+        *snap_, *snap_->file_index("pkg/service.py"));
+    ASSERT_EQ(service.size(), 1U) << "the line's final position, whatever file it came from";
+    EXPECT_EQ(service[0].name, "serve");
+    indexer::History::save(cache(), service, "pkg/service.py");
+    const auto both = indexer::History::load(cache());
+    EXPECT_NE(both.blame(handle("open_store")), nullptr);
+    ASSERT_NE(both.blame(handle("serve")), nullptr);
+    EXPECT_EQ(both.blame(handle("serve"))->commit, sha256);
 }
 
 TEST_F(ExportsHistory, FoldedProfilesCountSelfAndTotalPerDefinition) {

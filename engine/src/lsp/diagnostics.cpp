@@ -1,6 +1,7 @@
 #include "lsp/diagnostics.hpp"
 
 #include "analysis/parse/ts_handles.hpp"
+#include "engine/core/hash.hpp"
 #include "engine/index/architecture.hpp"
 #include "lsp/features.hpp"
 
@@ -103,26 +104,55 @@ std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
                                                const std::filesystem::path& root,
                                                std::string_view relative) {
     std::vector<IndexDiagnostic> out;
-    const auto config = workspace::Config::load(root, "");
-    if (config.layers().empty()) {
+    const auto file = snap.file_index(relative);
+    const std::string& text = view.text();
+    // The violations are the index's: on a buffer that differs from what was
+    // indexed they would point at the wrong lines, or at code already gone.
+    if (!file || core::hash128(text) != snap.files()[*file]->content) {
         return out;
     }
-    const std::string& text = view.text();
-    for (const auto& v : indexer::layer_violations(snap, config)) {
+    std::optional<workspace::Config> config;
+    try {
+        config = workspace::Config::load(root, "");
+    } catch (const core::ConfigError& e) {
+        // A broken ulsp.toml is the config's problem: say so once, and never
+        // hold back this document's syntax diagnostics for it.
+        out.push_back(
+            {0, 0, 3, "layer-config", std::string("layer rules not checked: ") + e.what()});
+        return out;
+    }
+    const auto& facts = snap.files()[*file]->extracted;
+    for (const auto& v : indexer::layer_violations(snap, *config, file)) {
         const auto from = indexer::view(snap, v.from);
-        if (from.path != relative) {
-            continue;
-        }
         const auto to = indexer::view(snap, v.to);
         std::size_t begin = 0;
-        for (std::uint32_t line = 1; line < std::max<std::uint32_t>(from.line, 1U); ++line) {
-            const auto nl = text.find('\n', begin);
-            if (nl == std::string::npos) {
-                break;
+        std::size_t end = 0;
+        if (!from.row && facts) {
+            // A file-level import: the import statement naming the target file.
+            const auto& imports = facts->facts.imports;
+            const std::string_view stem = std::filesystem::path(to.path).stem().native();
+            for (std::size_t i = 0; i < imports.size(); ++i) {
+                const auto spec = std::string_view(facts->facts.strings)
+                                      .substr(imports.spec[i].offset, imports.spec[i].length);
+                const auto tail = spec.substr(spec.find_last_of("/.:") + 1);
+                if (tail == stem || spec.ends_with(stem)) {
+                    begin = imports.range[i].bytes.begin;
+                    end = imports.range[i].bytes.end;
+                    break;
+                }
             }
-            begin = nl + 1;
         }
-        const std::size_t end = std::min(text.find('\n', begin), text.size());
+        if (end == 0) {
+            // A definition: its first line.
+            for (std::uint32_t line = 1; line < std::max<std::uint32_t>(from.line, 1U); ++line) {
+                const auto nl = text.find('\n', begin);
+                if (nl == std::string::npos) {
+                    break;
+                }
+                begin = nl + 1;
+            }
+            end = std::min(text.find('\n', begin), text.size());
+        }
         out.push_back({static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end), 2,
                        "layer",
                        "layer `" + v.from_layer + "` may not use `" + v.to_layer +

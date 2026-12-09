@@ -9,6 +9,7 @@
 #include "engine/index/index_snapshot.hpp"
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,13 +18,15 @@ namespace ulsp::indexer {
 
 struct ScipComparison {
     std::size_t documents = 0;
-    /// Documents whose relative_path is an indexed file.
+    /// Documents whose relative_path is an indexed file unchanged since indexing
+    /// (positions in a drifted file would be compared against the wrong lines).
     std::size_t documents_indexed = 0;
     std::size_t definitions = 0;
-    /// Definitions that fall inside one of our definitions.
+    /// Definitions whose position (line and column) falls inside one of ours.
     std::size_t definitions_matched = 0;
-    /// Reference occurrences of a symbol defined in an indexed file, from
-    /// another definition (or a file's top level).
+    /// Reference occurrences — each one, two calls are two — of a symbol SCIP
+    /// defines in an indexed document, from another definition (or a file's
+    /// top level). A target our index has no definition for counts as missing.
     std::size_t references = 0;
     /// Our graph has a certain edge from the enclosing source to the target.
     std::size_t confirmed = 0;
@@ -37,7 +40,8 @@ struct ScipComparison {
 
 /// Throws proto::ProtobufError (a core::Error) for bytes that are not a
 /// protobuf message.
-ScipComparison compare_scip(const IndexSnapshot& snap, std::string_view scip);
+ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::path& root,
+                            std::string_view scip);
 
 } // namespace ulsp::indexer
 

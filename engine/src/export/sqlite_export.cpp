@@ -1,5 +1,6 @@
 #include "engine/export/sqlite_export.hpp"
 
+#include "engine/core/private_dir.hpp"
 #include "engine/index/queries.hpp"
 #include "engine/version.h"
 
@@ -36,7 +37,11 @@ class Writer {
 public:
     explicit Writer(const fs::path& file) : file_(file) {
         sqlite3* raw = nullptr;
-        const int rc = sqlite3_open_v2(file.string().c_str(), &raw,
+        // SQLite takes UTF-8 on every platform; a narrow path() would use the
+        // Windows code page.
+        const auto utf8 = file.u8string();
+        const std::string name(reinterpret_cast<const char*>(utf8.data()), utf8.size());
+        const int rc = sqlite3_open_v2(name.c_str(), &raw,
                                        SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nullptr);
         db_.reset(raw);
         if (rc != SQLITE_OK) {
@@ -160,19 +165,15 @@ void write(const indexer::IndexSnapshot& snap, const fs::path& root, const fs::p
 
 indexer::ExportCounts export_sqlite(const indexer::IndexSnapshot& snap, const fs::path& root,
                                     const fs::path& file) {
-    const fs::path staging = file.parent_path() / (file.filename().string() + ".ulsp-new");
-    std::error_code ec;
-    fs::remove(staging, ec);
+    // Staged in a directory this call created: nothing already beside `file`
+    // (a user's `graph.db.tmp`, another export's staging) is touched.
+    const core::PrivateDir staging(file.parent_path(), ".ulsp-export-");
+    const fs::path db = staging.path() / "export.db";
     indexer::ExportCounts counts;
-    try {
-        write(snap, root, staging, counts);
-    } catch (...) {
-        fs::remove(staging, ec);
-        throw;
-    }
-    fs::rename(staging, file, ec);
+    write(snap, root, db, counts);
+    std::error_code ec;
+    fs::rename(db, file, ec);
     if (ec) {
-        fs::remove(staging, ec);
         throw core::IoError("exporter::sqlite", file.string() + ": cannot replace it",
                             "check the directory is writable");
     }

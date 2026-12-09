@@ -242,8 +242,10 @@ Exit Session::emit(const Answer& answer) {
     }
     env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);
     if (pending_ != 0) {
-        env_.out << "note: " << pending_
-                 << " files changed on disk since the last sync (run `ulsp sync`)\n";
+        // Raw output is data (paths for a pipe, an export): the note goes to stderr.
+        (answer.raw ? env_.err : env_.out)
+            << "note: " << pending_
+            << " files changed on disk since the last sync (run `ulsp sync`)\n";
     }
     return answer.exit;
 }

@@ -1,12 +1,12 @@
 #include "engine/index/scip_import.hpp"
 
 #include "engine/index/queries.hpp"
-#include "engine/index/trace.hpp"
+#include "engine/render/source_block.hpp"
 #include "index/protobuf.hpp"
 
 #include <map>
 #include <optional>
-#include <set>
+#include <unordered_map>
 
 namespace ulsp::indexer {
 namespace {
@@ -19,8 +19,10 @@ constexpr std::int32_t role_import = 2;
 
 struct Occ {
     std::int32_t line = 0;
+    std::int32_t column = 0;
     std::string symbol;
     std::int32_t roles = 0;
+    bool valid = false; // a 3- or 4-element range of non-negative numbers
 };
 
 struct Doc {
@@ -35,7 +37,13 @@ Occ read_occurrence(std::string_view bytes) {
     while (r.next(f)) {
         if (f.number == 1) {
             const auto range = proto::Reader::int32s(f);
-            o.line = range.empty() ? 0 : range.front();
+            o.valid =
+                (range.size() == 3 || range.size() == 4) &&
+                std::all_of(range.begin(), range.end(), [](std::int32_t v) { return v >= 0; });
+            if (o.valid) {
+                o.line = range[0];
+                o.column = range[1];
+            }
         } else if (f.number == 2 && f.wire == proto::Wire::bytes) {
             o.symbol = std::string(f.bytes);
         } else if (f.number == 3 && f.wire == proto::Wire::varint) {
@@ -73,66 +81,143 @@ std::string where(const IndexSnapshot& snap, std::uint32_t node) {
     return v.name.empty() ? v.path : v.name;
 }
 
+/// An indexed document's text as the index saw it, as line starts; nullopt
+/// when the file drifted (byte positions would be wrong).
+struct Located {
+    std::uint32_t file = 0;
+    std::vector<std::uint32_t> starts;
+};
+
+std::optional<Located> locate(const IndexSnapshot& snap, const std::filesystem::path& root,
+                              const std::string& path) {
+    const auto file = snap.file_index(path);
+    if (!file) {
+        return std::nullopt;
+    }
+    const auto source = render::SourceFile::read(root, *snap.files()[*file]);
+    if (source.state() != render::SourceFile::State::fresh) {
+        return std::nullopt;
+    }
+    Located out{*file, {0}};
+    const std::string_view text = source.text();
+    for (std::uint32_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\n') {
+            out.starts.push_back(i + 1);
+        }
+    }
+    return out;
+}
+
+/// The innermost live definition containing the occurrence's position
+/// (line and column: two definitions on one line stay apart).
+std::optional<analysis::index::Row> at(const IndexSnapshot& snap, const Located& doc,
+                                       const Occ& o) {
+    const auto line = static_cast<std::size_t>(o.line);
+    if (line >= doc.starts.size()) {
+        return std::nullopt;
+    }
+    const std::uint64_t byte =
+        std::uint64_t{doc.starts[line]} + static_cast<std::uint64_t>(o.column);
+    const auto& t = snap.symbols();
+    std::optional<analysis::index::Row> best;
+    for (const auto r : snap.rows_of_file(doc.file)) {
+        if (t.live(r) && t.start_byte[r] <= byte && byte < t.end_byte[r] &&
+            (!best || t.start_byte[r] >= t.start_byte[*best])) {
+            best = r;
+        }
+    }
+    return best;
+}
+
 } // namespace
 
-ScipComparison compare_scip(const IndexSnapshot& snap, std::string_view scip) {
+ScipComparison compare_scip(const IndexSnapshot& snap, const std::filesystem::path& root,
+                            std::string_view scip) {
     const auto docs = read_documents(scip);
     ScipComparison out;
     out.documents = docs.size();
-    std::map<std::string, std::uint32_t> defined; // SCIP symbol -> our dense node
+    std::vector<std::optional<Located>> located;
+    located.reserve(docs.size());
+    // Every symbol SCIP defines in an indexed, fresh document is in scope; its
+    // ULSP node is absent when our index has no definition there.
+    std::map<std::string, std::optional<std::uint32_t>, std::less<>> defined;
     for (const auto& doc : docs) {
-        const auto file = snap.file_index(doc.path);
-        out.documents_indexed += file ? 1U : 0U;
+        located.push_back(locate(snap, root, doc.path));
+        const auto& here = located.back();
+        out.documents_indexed += here ? 1U : 0U;
         for (const auto& o : doc.occurrences) {
-            if ((o.roles & role_definition) == 0 || o.symbol.starts_with("local ")) {
+            if ((o.roles & role_definition) == 0 || o.symbol.starts_with("local ") || !o.valid) {
                 continue;
             }
             ++out.definitions;
-            if (!file) {
+            if (!here) {
                 continue;
             }
-            if (const auto row =
-                    enclosing_definition(snap, *file, static_cast<std::uint32_t>(o.line))) {
-                ++out.definitions_matched;
-                defined.emplace(o.symbol, snap.row_node(*row));
-            }
+            const auto row = at(snap, *here, o);
+            out.definitions_matched += row ? 1U : 0U;
+            defined.emplace(o.symbol,
+                            row ? std::optional<std::uint32_t>(snap.row_node(*row)) : std::nullopt);
         }
     }
     const auto& g = snap.graph();
-    std::set<std::pair<std::uint32_t, std::uint32_t>> seen;
-    for (const auto& doc : docs) {
-        const auto file = snap.file_index(doc.path);
-        if (!file) {
+    // Per source: its targets and whether a certain edge reaches each.
+    std::unordered_map<std::uint32_t, std::unordered_map<std::uint32_t, bool>> edges;
+    const auto edges_of =
+        [&](std::uint32_t source) -> const std::unordered_map<std::uint32_t, bool>& {
+        auto it = edges.find(source);
+        if (it == edges.end()) {
+            std::unordered_map<std::uint32_t, bool> targets;
+            for (const auto& e : g.out(source)) {
+                if (e.kind != EdgeKind::contains && e.kind != EdgeKind::co_changes) {
+                    targets[e.node] = targets[e.node] || certain(e);
+                }
+            }
+            it = edges.emplace(source, std::move(targets)).first;
+        }
+        return it->second;
+    };
+    for (std::size_t d = 0; d < docs.size(); ++d) {
+        const auto& doc = docs[d];
+        const auto& here = located[d];
+        if (!here) {
             continue;
         }
         for (const auto& o : doc.occurrences) {
-            if ((o.roles & role_definition) != 0) {
+            if ((o.roles & role_definition) != 0 || !o.valid) {
                 continue;
             }
             const auto target = defined.find(o.symbol);
             if (target == defined.end()) {
-                continue;
+                continue; // a library's symbol: out of scope
             }
-            const auto row = enclosing_definition(snap, *file, static_cast<std::uint32_t>(o.line));
-            const std::uint32_t source = row ? snap.row_node(*row) : snap.file_node(*file);
-            if (source == kNoIndex || source == target->second ||
-                !seen.emplace(source, target->second).second) {
-                continue;
+            const auto row = at(snap, *here, o);
+            const std::uint32_t source = row ? snap.row_node(*row) : snap.file_node(here->file);
+            if (source == kNoIndex || (target->second && source == *target->second)) {
+                continue; // recursion: the definition referring to itself
             }
             ++out.references;
+            const std::string example = doc.path + ":" + std::to_string(std::int64_t{o.line} + 1) +
+                                        " " + where(snap, source) + " -> " +
+                                        (target->second ? where(snap, *target->second)
+                                                        : o.symbol + " (no ulsp definition)");
+            if (!target->second) {
+                ++out.missing;
+                if (out.missing_examples.size() < max_examples) {
+                    out.missing_examples.push_back(example);
+                }
+                continue;
+            }
             // An import names a symbol; the graph records it file to file.
             const std::uint32_t target_file = (o.roles & role_import) != 0
-                                                  ? snap.file_node(g.ref(target->second).file)
+                                                  ? snap.file_node(g.ref(*target->second).file)
                                                   : kNoIndex;
+            const auto& targets = edges_of(source);
             std::optional<bool> sure;
-            for (const auto& e : g.out(source)) {
-                if ((e.node == target->second || e.node == target_file) &&
-                    e.kind != EdgeKind::contains && e.kind != EdgeKind::co_changes) {
-                    sure = sure.value_or(false) || certain(e);
+            for (const std::uint32_t t : {*target->second, target_file}) {
+                if (const auto it = targets.find(t); it != targets.end()) {
+                    sure = sure.value_or(false) || it->second;
                 }
             }
-            const std::string example = doc.path + ":" + std::to_string(o.line + 1) + " " +
-                                        where(snap, source) + " -> " + where(snap, target->second);
             if (sure.value_or(false)) {
                 ++out.confirmed;
             } else if (sure) {

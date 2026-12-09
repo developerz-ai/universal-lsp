@@ -80,20 +80,15 @@ std::vector<std::string_view> cells(std::string_view line) {
     return out;
 }
 
-/// `path` as the index names it: as given, else with leading directories
-/// dropped (git paths are relative to the repository, a workspace may be below it).
-std::optional<std::uint32_t> indexed(const IndexSnapshot& snap, std::string_view path) {
-    while (!path.empty()) {
-        if (const auto f = snap.file_index(path)) {
-            return f;
-        }
-        const auto slash = path.find('/');
-        if (slash == std::string_view::npos) {
-            return std::nullopt;
-        }
-        path.remove_prefix(slash + 1);
+/// A repository-relative path (git's) as the index names it: `repo_prefix`
+/// (the workspace root relative to the repository root, '/'-terminated, ""
+/// when they coincide) stripped; nullopt outside the workspace or unindexed.
+std::optional<std::uint32_t> indexed(const IndexSnapshot& snap, std::string_view path,
+                                     std::string_view repo_prefix) {
+    if (!path.starts_with(repo_prefix)) {
+        return std::nullopt; // a sibling of the workspace in the same repository
     }
-    return std::nullopt;
+    return snap.file_index(path.substr(repo_prefix.size()));
 }
 
 void write(const fs::path& cache_dir, std::string_view name, const std::string& text) {
@@ -132,7 +127,8 @@ std::optional<Row> frame_row(const IndexSnapshot& snap, std::string_view frame) 
 
 } // namespace
 
-CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap) {
+CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap,
+                           std::string_view repo_prefix) {
     CoChangeLog log;
     std::set<std::string> files;
     bool open = false;
@@ -166,7 +162,7 @@ CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap) 
             return;
         }
         open = true;
-        if (const auto f = indexed(snap, t)) {
+        if (const auto f = indexed(snap, t, repo_prefix)) {
             files.insert(snap.files()[*f]->path);
         }
     });
@@ -174,28 +170,30 @@ CoChangeLog parse_cochange(std::string_view git_log, const IndexSnapshot& snap) 
     return log;
 }
 
-std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap) {
+std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& snap,
+                               std::uint32_t file) {
     struct Line {
         std::string commit;
         std::string author;
         std::int64_t time = 0;
     };
 
-    std::map<std::uint32_t, std::map<std::uint32_t, Line>> lines; // file -> 0-based line
+    // Every line belongs to `file` at its FINAL line number; porcelain's
+    // `filename` is where the line came from (before a rename), not where it is.
+    std::map<std::uint32_t, Line> by_line; // 0-based final line
     Line current;
     std::uint32_t final_line = 0;
-    std::string filename;
     each_line(porcelain, [&](std::string_view line) {
         if (line.starts_with('\t')) {
-            if (const auto f = indexed(snap, filename); f && final_line > 0) {
-                lines[*f][final_line - 1] = current;
+            if (final_line > 0) {
+                by_line[final_line - 1] = current;
             }
             return;
         }
         const auto space = line.find(' ');
         const std::string_view head = line.substr(0, space);
         const std::string_view rest = space == std::string_view::npos ? "" : line.substr(space + 1);
-        if (head.size() == 40 && hex(head)) {
+        if ((head.size() == 40 || head.size() == 64) && hex(head)) { // SHA-1 or SHA-256
             current.commit = std::string(head);
             const auto second = rest.find(' ');
             const std::string_view after =
@@ -205,13 +203,11 @@ std::vector<Blame> parse_blame(std::string_view porcelain, const IndexSnapshot& 
             current.author = std::string(rest);
         } else if (head == "author-time") {
             current.time = number<std::int64_t>(rest).value_or(0);
-        } else if (head == "filename") {
-            filename = std::string(rest);
         }
     });
     std::vector<Blame> out;
     const auto& t = snap.symbols();
-    for (const auto& [file, by_line] : lines) {
+    {
         for (const auto r : snap.rows_of_file(file)) {
             if (!t.live(r)) {
                 continue;
@@ -292,9 +288,18 @@ void History::save(const fs::path& cache_dir, const CoChangeLog& log) {
     write(cache_dir, cochange_file, text);
 }
 
-void History::save(const fs::path& cache_dir, const std::vector<Blame>& blame) {
+void History::save(const fs::path& cache_dir, const std::vector<Blame>& blame,
+                   std::string_view path) {
+    // One file's blame replaces that file's rows; the other files' stay.
+    std::vector<Blame> all;
+    for (auto& [handle, b] : load(cache_dir, Part::blame).blame_) {
+        if (b.path != path) {
+            all.push_back(std::move(b));
+        }
+    }
+    all.insert(all.end(), blame.begin(), blame.end());
     std::string text;
-    for (const auto& b : blame) {
+    for (const auto& b : all) {
         text += cell(b.handle) + "\t" + std::to_string(b.time) + "\t" + cell(b.commit) + "\t" +
                 cell(b.author) + "\t" + cell(b.path) + "\t" + cell(b.name) + "\n";
     }
@@ -310,10 +315,15 @@ void History::save(const fs::path& cache_dir, const ProfileLog& profile) {
     write(cache_dir, samples_file, text);
 }
 
-History History::load(const fs::path& cache_dir) {
+History History::load(const fs::path& cache_dir, Part parts) {
     History h;
     const fs::path dir = cache_dir / "history";
-    if (const auto text = workspace::read_text_if_exists(dir / cochange_file)) {
+    const auto wants = [&](Part p) {
+        return (static_cast<unsigned>(parts) & static_cast<unsigned>(p)) != 0;
+    };
+    if (const auto text = wants(Part::cochange)
+                              ? workspace::read_text_if_exists(dir / cochange_file)
+                              : std::nullopt) {
         each_line(*text, [&](std::string_view line) {
             const auto c = cells(line);
             const auto n = c.size() == 3 ? number<std::uint32_t>(c[0]) : std::nullopt;
@@ -324,7 +334,8 @@ History History::load(const fs::path& cache_dir) {
             h.cochange_[std::string(c[2])].emplace_back(std::string(c[1]), *n);
         });
     }
-    if (const auto text = workspace::read_text_if_exists(dir / blame_file)) {
+    if (const auto text =
+            wants(Part::blame) ? workspace::read_text_if_exists(dir / blame_file) : std::nullopt) {
         each_line(*text, [&](std::string_view line) {
             const auto c = cells(line);
             const auto time = c.size() == 6 ? number<std::int64_t>(c[1]) : std::nullopt;
@@ -336,7 +347,8 @@ History History::load(const fs::path& cache_dir) {
                 std::string(c[2])};
         });
     }
-    if (const auto text = workspace::read_text_if_exists(dir / samples_file)) {
+    if (const auto text = wants(Part::samples) ? workspace::read_text_if_exists(dir / samples_file)
+                                               : std::nullopt) {
         each_line(*text, [&](std::string_view line) {
             const auto c = cells(line);
             const auto self = c.size() == 5 ? number<std::uint64_t>(c[1]) : std::nullopt;

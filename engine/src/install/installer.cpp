@@ -26,6 +26,10 @@ struct RecordEntry {
     bool created_container = false;
     /// Directories install created for the file, deepest first.
     std::vector<fs::path> created_dirs;
+    /// sha256 of a RawJson member's value as install wrote it (the hook): the
+    /// value regenerated at uninstall may differ (another binary path, another
+    /// model) and still be ours.
+    std::string raw_sha256;
 };
 
 core::IoError io_error(const fs::path& path, const std::string& problem) {
@@ -41,6 +45,21 @@ std::optional<std::string> read_file(const fs::path& path) {
     std::stringstream text;
     text << in.rdbuf();
     return text.str();
+}
+
+/// A client config: nullopt only when it does not exist. One that exists but
+/// cannot be read fails: treating it as absent would overwrite it unsaved.
+core::Result<std::optional<std::string>> read_config(const fs::path& path) {
+    std::error_code ec;
+    if (!fs::exists(path, ec) && !ec) {
+        return std::optional<std::string>{};
+    }
+    std::optional<std::string> text =
+        fs::is_regular_file(path, ec) ? read_file(path) : std::nullopt;
+    if (!text) {
+        return core::fail(io_error(path, "exists but cannot be read"));
+    }
+    return text;
 }
 
 /// Written beside, then renamed over; keeps an existing file's permissions
@@ -79,7 +98,7 @@ std::string record_json(const std::vector<RecordEntry>& entries) {
                ",\"existed\":" + (e.existed ? "true" : "false") +
                ",\"installed_sha256\":" + json_quote(e.installed_sha256) +
                ",\"created_container\":" + (e.created_container ? "true" : "false") +
-               ",\"created_dirs\":[";
+               ",\"raw_sha256\":" + json_quote(e.raw_sha256) + ",\"created_dirs\":[";
         for (std::size_t j = 0; j < e.created_dirs.size(); ++j) {
             out += (j == 0 ? "" : ",") + json_quote(e.created_dirs[j].string());
         }
@@ -111,6 +130,8 @@ core::Result<std::vector<RecordEntry>> load_record(const fs::path& dir) {
         const char* sha = yyjson_get_str(yyjson_obj_get(item, "installed_sha256"));
         entry.file = path == nullptr ? fs::path{} : fs::path(path);
         entry.installed_sha256 = sha == nullptr ? "" : sha;
+        const char* raw = yyjson_get_str(yyjson_obj_get(item, "raw_sha256"));
+        entry.raw_sha256 = raw == nullptr ? "" : raw;
         entry.existed = yyjson_get_bool(yyjson_obj_get(item, "existed"));
         entry.created_container = yyjson_get_bool(yyjson_obj_get(item, "created_container"));
         std::size_t d = 0;
@@ -163,8 +184,9 @@ core::Result<std::string> apply_edit(const FileEdit& edit, std::string_view text
     return append_block(text, block.markers, block.body);
 }
 
-/// A RawJson member still present but no longer what install wrote.
-bool kept_raw(const FileEdit& edit, std::string_view text) {
+/// A RawJson member still present but no longer what install wrote: compared
+/// with the digest recorded at install, else (no record) with this plan's value.
+bool kept_raw(const FileEdit& edit, std::string_view text, std::string_view recorded_sha256) {
     const auto* json = std::get_if<JsonEdit>(&edit.edit);
     const auto* raw = json == nullptr ? nullptr : std::get_if<RawJson>(&json->value);
     if (raw == nullptr) {
@@ -175,14 +197,18 @@ bool kept_raw(const FileEdit& edit, std::string_view text) {
         return false;
     }
     const std::optional<std::string>& value = now.value();
-    return value.has_value() && *value != raw->text;
+    if (!value) {
+        return false;
+    }
+    return recorded_sha256.empty() ? *value != raw->text
+                                   : update::sha256_hex(*value) != recorded_sha256;
 }
 
 /// Removes only the ulsp entry, for a file that changed after install.
 core::Result<std::string> unapply_edit(const FileEdit& edit, std::string_view text,
-                                       bool created_container) {
+                                       bool created_container, std::string_view raw_sha256) {
     if (const auto* json = std::get_if<JsonEdit>(&edit.edit)) {
-        if (kept_raw(edit, text)) {
+        if (kept_raw(edit, text, raw_sha256)) {
             return std::string(text); // the user's list now: left alone, reported
         }
         core::Result<std::string> out = remove_member(text, json->path, json->name);
@@ -228,7 +254,11 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
     std::vector<std::string> results;
     std::string report;
     for (const FileEdit& edit : plan.edits) {
-        const std::optional<std::string> before = read_file(edit.file);
+        core::Result<std::optional<std::string>> read = read_config(edit.file);
+        if (!read) {
+            return core::fail(read.error());
+        }
+        const std::optional<std::string> before = std::move(read).value();
         core::Result<std::string> after = apply_edit(edit, before.value_or(""));
         if (!after) {
             // The edit's own fix names what to do; the file names where.
@@ -241,8 +271,11 @@ core::Result<std::string> install_client(const ClientPlan& plan, const fs::path&
             return core::fail(had_container.error());
         }
         report += unified_diff(edit.file.string(), before.value_or(""), after.value());
+        const auto* json = std::get_if<JsonEdit>(&edit.edit);
+        const auto* raw = json == nullptr ? nullptr : std::get_if<RawJson>(&json->value);
         entries.push_back({edit.file, before.has_value(), update::sha256_hex(after.value()),
-                           !had_container.value(), missing_dirs(edit.file)});
+                           !had_container.value(), missing_dirs(edit.file),
+                           raw == nullptr ? "" : update::sha256_hex(raw->text)});
         originals.push_back(before);
         results.push_back(std::move(after).value());
     }
@@ -286,14 +319,18 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
     const bool recorded = !entries.empty();
     if (!recorded) {
         for (const FileEdit& edit : plan.edits) {
-            entries.push_back({edit.file, true, "", false, {}});
+            entries.push_back({edit.file, true, "", false, {}, ""});
         }
     }
     std::string report;
     std::string done;
     for (std::size_t i = 0; i < entries.size(); ++i) {
         const RecordEntry& entry = entries[i];
-        const std::optional<std::string> current = read_file(entry.file);
+        core::Result<std::optional<std::string>> read = read_config(entry.file);
+        if (!read) {
+            return core::fail(read.error());
+        }
+        const std::optional<std::string> current = std::move(read).value();
         if (!current) {
             continue; // already gone
         }
@@ -314,12 +351,12 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
                 continue;
             }
             core::Result<std::string> stripped =
-                unapply_edit(*edit, *current, entry.created_container);
+                unapply_edit(*edit, *current, entry.created_container, entry.raw_sha256);
             if (!stripped) {
                 return core::fail(io_error(entry.file, stripped.error().problem()));
             }
             target = std::move(stripped).value();
-            if (kept_raw(*edit, *current)) {
+            if (kept_raw(*edit, *current, entry.raw_sha256)) {
                 done += entry.file.string() + ": hooks.PreToolUse changed since install; left " +
                         "unchanged: remove the ulsp hook from it by hand\n";
                 continue;

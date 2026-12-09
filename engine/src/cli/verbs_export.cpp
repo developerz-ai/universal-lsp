@@ -4,13 +4,15 @@
 // profiles beside the index. The engine reads text; it runs neither git nor a
 // profiler (ADR 0017).
 #include "cli/verbs.hpp"
+#include "engine/core/private_dir.hpp"
 #include "engine/edit/text_edit.hpp"
 #include "engine/export/sqlite_export.hpp"
 #include "engine/index/export.hpp"
 #include "engine/index/history.hpp"
 #include "engine/index/scip_import.hpp"
 
-#include <sstream>
+#include <fstream>
+#include <system_error>
 
 namespace ulsp::cli {
 namespace {
@@ -22,8 +24,19 @@ fs::path output_path(const Session& s, const std::string& out) {
     return p.is_relative() ? s.env().cwd / p : p;
 }
 
-std::string input_of(const Session& s) {
-    return s.read_input(s.args().positional.empty() ? "-" : s.args().positional.front());
+std::string input_of(const Session& s, std::size_t operand = 0) {
+    return s.read_input(s.args().positional.size() <= operand ? "-" : s.args().positional[operand]);
+}
+
+/// The workspace root relative to its git work tree ('/'-terminated; "" when
+/// they coincide or there is no git): git prints paths from the work tree root.
+std::string repo_prefix(const Session& s, const indexer::WorkspaceIndex& index) {
+    const auto* ws = index.workspace();
+    if (ws == nullptr || !ws->git()) {
+        return "";
+    }
+    const std::string rel = s.root().lexically_relative(ws->git()->work_root).generic_string();
+    return rel.empty() || rel == "." ? "" : rel + "/";
 }
 
 } // namespace
@@ -57,32 +70,49 @@ Answer verb_export(Session& s) {
                     std::to_string(counts.edges) + " edges written to " + path.string();
         return a;
     }
-    std::ostringstream bytes;
-    indexer::ExportCounts counts;
-    std::string format;
-    if (jsonl) {
-        counts = indexer::export_jsonl(*snap, bytes);
-        format = "jsonl";
-    } else if (graphml) {
-        counts = indexer::export_graphml(*snap, bytes);
-        format = "graphml";
-    } else {
-        counts = indexer::export_scip(*snap, s.root(), bytes);
-        format = "scip";
-    }
+    const std::string format = jsonl ? "jsonl" : graphml ? "graphml" : "scip";
+    // Streamed: the export is never held in memory beside the graph.
+    const auto write_to = [&](std::ostream& stream) {
+        if (jsonl) {
+            return indexer::export_jsonl(*snap, stream);
+        }
+        if (graphml) {
+            return indexer::export_graphml(*snap, stream);
+        }
+        return indexer::export_scip(*snap, s.root(), stream);
+    };
     Answer a;
-    a.summary = scip ? "scip: " + std::to_string(counts.nodes) + " documents, " +
-                           std::to_string(counts.edges) + " occurrences"
-                     : format + ": " + std::to_string(counts.nodes) + " nodes, " +
-                           std::to_string(counts.edges) + " edges";
     if (out == "-") {
-        a.raw = true;
-        a.text = bytes.str();
+        const auto counts = write_to(s.env().out);
+        a.raw = true; // the export is the whole of stdout
+        a.summary = format + " written to stdout: " + std::to_string(counts.nodes) + " / " +
+                    std::to_string(counts.edges);
         return a;
     }
     const fs::path path = output_path(s, out);
     fs::create_directories(path.parent_path());
-    edit::atomic_write(path, bytes.str());
+    const core::PrivateDir staging(path.parent_path(), ".ulsp-export-");
+    const fs::path staged = staging.path() / "export";
+    indexer::ExportCounts counts;
+    {
+        std::ofstream file(staged, std::ios::binary | std::ios::trunc);
+        counts = write_to(file);
+        file.flush();
+        if (!file) {
+            throw core::IoError("ulsp export", "cannot write " + staged.string(),
+                                "check the disk has space");
+        }
+    }
+    std::error_code ec;
+    fs::rename(staged, path, ec);
+    if (ec) {
+        throw core::IoError("ulsp export", path.string() + ": cannot replace it",
+                            "check the directory is writable");
+    }
+    a.summary = scip ? "scip: " + std::to_string(counts.nodes) + " documents, " +
+                           std::to_string(counts.edges) + " occurrences"
+                     : format + ": " + std::to_string(counts.nodes) + " nodes, " +
+                           std::to_string(counts.edges) + " edges";
     auto& d = s.doc();
     d.set(s.data(), "format", d.string(format));
     d.set(s.data(), "path", d.string(path.string()));
@@ -102,7 +132,7 @@ Answer verb_import(Session& s) {
     s.attach_index(*snap);
     indexer::ScipComparison c;
     try {
-        c = indexer::compare_scip(*snap, bytes);
+        c = indexer::compare_scip(*snap, s.root(), bytes);
     } catch (const core::Error& e) {
         throw VerbFailure(Exit::usage, *file + " is not a SCIP index: " + e.problem(), e.fix());
     }
@@ -133,21 +163,23 @@ Answer verb_import(Session& s) {
         text += "missing: " + e + "\n";
     }
     Answer a;
-    const double recall =
-        c.references == 0 ? 1.0
-                          : static_cast<double>(c.confirmed) / static_cast<double>(c.references);
+    // No comparable reference: no percentage (0 of 0 is not "100% proven").
+    const std::string percent = c.references == 0
+                                    ? "no comparable references"
+                                    : std::to_string(c.confirmed * 100 / c.references) + "%";
     a.summary = "SCIP: " + std::to_string(c.confirmed) + " of " + std::to_string(c.references) +
-                " references proven (" + std::to_string(static_cast<int>(recall * 100.0)) + "%), " +
-                std::to_string(c.settled) + " guessed, " + std::to_string(c.missing) + " missing";
+                " references proven (" + percent + "), " + std::to_string(c.settled) +
+                " guessed, " + std::to_string(c.missing) + " missing";
     a.text = text + a.summary + "\n";
     return a;
 }
 
 Answer verb_ingest_cochange(Session& s) {
     const std::string log = input_of(s);
-    const auto snap = s.open_for_query().snapshot();
+    auto& index = s.open_for_query();
+    const auto snap = index.snapshot();
     s.attach_index(*snap);
-    const auto parsed = indexer::parse_cochange(log, *snap);
+    const auto parsed = indexer::parse_cochange(log, *snap, repo_prefix(s, index));
     indexer::History::save(s.cache_dir(), parsed);
     Answer a;
     a.summary = "co-change: " + std::to_string(parsed.commits) + " commits (" +
@@ -162,16 +194,28 @@ Answer verb_ingest_cochange(Session& s) {
 }
 
 Answer verb_ingest_blame(Session& s) {
-    const std::string porcelain = input_of(s);
+    const std::string porcelain = input_of(s, 1);
     const auto snap = s.open_for_query().snapshot();
     s.attach_index(*snap);
-    const auto blame = indexer::parse_blame(porcelain, *snap);
-    indexer::History::save(s.cache_dir(), blame);
+    fs::path blamed = s.args().positional.front();
+    if (blamed.is_relative()) {
+        blamed = s.env().cwd / blamed;
+    }
+    const std::string path =
+        blamed.lexically_normal().lexically_relative(s.root()).generic_string();
+    const auto file = snap->file_index(path);
+    if (!file) {
+        throw VerbFailure(Exit::verdict_false, "'" + path + "' is not an indexed file",
+                          "pass the file you blamed: `git blame --line-porcelain f | ulsp "
+                          "ingest-blame f`");
+    }
+    const auto blame = indexer::parse_blame(porcelain, *snap, *file);
+    indexer::History::save(s.cache_dir(), blame, path);
     Answer a;
     a.summary = "blame: " + std::to_string(blame.size()) + " definitions";
     a.exit = blame.empty() ? Exit::verdict_false : Exit::ok;
     if (blame.empty()) {
-        a.next.push_back("git blame --line-porcelain <file> | ulsp ingest-blame");
+        a.next.push_back("git blame --line-porcelain <file> | ulsp ingest-blame <file>");
     }
     return a;
 }

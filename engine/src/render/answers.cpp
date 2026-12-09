@@ -133,6 +133,7 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
                     : std::to_string(rows.size()) + " symbols match \"" + std::string(spec) + "\"";
     r.text = r.summary + "\n";
     const auto arr = out.doc.array();
+    const auto docs = indexer::load_doc_spans(snap, root); // once for every overload
     for (const auto row : rows) {
         const auto node = snap.row_node(row);
         const NodeView v = view(snap, node);
@@ -155,9 +156,19 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
         r.text += "  in " + std::to_string(rel.incoming.size()) + ", out " +
                   std::to_string(rel.outgoing.size()) + ", pagerank " + pr.data() + "\n";
         if (history != nullptr) {
-            r.text += history->describe(indexer::symbol_handle(snap, row), v.path, "  ");
+            const auto handle = indexer::symbol_handle(snap, row);
+            r.text += history->describe(handle, v.path, "  ");
+            if (const std::string lines = history->describe(handle, v.path, ""); !lines.empty()) {
+                out.doc.set(item, "history", out.doc.string(lines.substr(0, lines.size() - 1)));
+            }
         }
-        r.text += indexer::describe_mentions(indexer::doc_mentions(snap, root, row, 5), "  ");
+        const auto mentions = indexer::doc_mentions(docs, snap, row, 5);
+        r.text += indexer::describe_mentions(mentions, "  ");
+        const auto docs_json = out.doc.array();
+        for (const auto& m : mentions) {
+            out.doc.push(docs_json, out.doc.string(m.path + ":" + std::to_string(m.line)));
+        }
+        out.doc.set(item, "docs", docs_json);
         out.doc.set(item, "incoming",
                     out.doc.integer(static_cast<std::int64_t>(rel.incoming.size())));
         out.doc.set(item, "outgoing",

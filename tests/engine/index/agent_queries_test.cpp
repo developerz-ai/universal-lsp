@@ -5,6 +5,7 @@
 #include "engine/index/doc_mentions.hpp"
 #include "engine/index/symbol_diff.hpp"
 #include "engine/index/trace.hpp"
+#include "engine/session/change_log.hpp"
 #include "index_fixture.hpp"
 
 namespace ulsp::test {
@@ -88,12 +89,18 @@ TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
     EXPECT_EQ(spans("first ` tick and `then`\n``\n`🙂`"),
               (std::vector<std::string>{"1:tick and@", "3:🙂@"}));
     EXPECT_TRUE(spans("").empty());
+    EXPECT_EQ(spans("> ```ts\n> `quoted code`\n> ```\n> `quoted prose`\n"),
+              std::vector<std::string>{"4:quoted prose@"})
+        << "a fence inside a blockquote is still a fence";
+    EXPECT_EQ(spans("```a``` then `b`\n`c`\n"), (std::vector<std::string>{"1:a@", "1:b@", "2:c@"}))
+        << "a backtick run with a backtick after it is an inline span, not a fence";
 }
 
 class AgentQueries : public IndexFixture {
 protected:
     void SetUp() override {
         spit(repo() / "lib/main.ts", "export function other(): void {}\n");
+        spit(repo() / "vendor-copy/src/main.ts", "export function copy(): void {}\n");
         spit(repo() / "docs/guide.md", "# Guide\n\nCall `parseConfig()` then `Store.get`.\n\n"
                                        "## Old\n`Store.fetch` is gone; `printf()` and `npm i`.\n\n"
                                        "```ts\n`parseConfig` in a fence\n```\n");
@@ -128,6 +135,19 @@ TEST_F(AgentQueries, TraceFramesResolveToTheirEnclosingDefinitions) {
     ASSERT_TRUE(resolved[3].symbol.has_value()) << "a bare file name";
     EXPECT_EQ(name(*resolved[3].symbol), "open_store");
     EXPECT_TRUE(resolved[4].ambiguous) << "src/main.ts and lib/main.ts";
+
+    const auto strict = indexer::resolve_trace(
+        *snap_, parse_trace("/usr/lib/python3/service.py:6\nsrc/main.ts:5\n./pkg/store.py:3\n"));
+    ASSERT_EQ(strict.size(), 3U);
+    EXPECT_FALSE(strict[0].file.has_value()) << "a directory mismatch is another file";
+    EXPECT_FALSE(strict[1].ambiguous) << "the exact workspace path wins over namesakes";
+    ASSERT_TRUE(strict[1].symbol.has_value());
+    EXPECT_EQ(name(*strict[1].symbol), "main");
+    ASSERT_TRUE(strict[2].symbol.has_value());
+    EXPECT_EQ(name(*strict[2].symbol), "Store.get");
+
+    EXPECT_TRUE(
+        indexer::resolve_trace(*snap_, parse_trace("a.py:1\n"), [] { return true; }).empty());
 }
 
 TEST_F(AgentQueries, DeclaredLayersReportCertainViolationsOnly) {
@@ -175,7 +195,8 @@ TEST_F(AgentQueries, UnreferencedSkipsEntrypointsTestsExportsAndDunders) {
 TEST_F(AgentQueries, DocsMentionDefinitionsAndDriftShows) {
     const auto rows = indexer::resolve_symbol(*snap_, "parseConfig");
     ASSERT_EQ(rows.size(), 1U);
-    const auto mentions = indexer::doc_mentions(*snap_, repo(), rows.front(), 10);
+    const auto mentions =
+        indexer::doc_mentions(indexer::load_doc_spans(*snap_, repo()), *snap_, rows.front(), 10);
     ASSERT_EQ(mentions.size(), 1U);
     EXPECT_EQ(mentions[0].path, "docs/guide.md");
     EXPECT_EQ(mentions[0].line, 3U);
@@ -213,6 +234,27 @@ TEST_F(AgentQueries, SymbolDiffTellsSignatureFromBodyAndIgnoresMoves) {
                            "signature src/config.ts parseConfig", "body src/config.ts defaults",
                            "removed src/log.ts restart", "added src/log.ts fresh"}));
     EXPECT_TRUE(indexer::symbol_diff(*after, *after).empty());
+
+    // A bulk edit published in chunks: the partial publish is never a baseline,
+    // so the edits survive into the next complete one.
+    const auto at = [&](std::uint64_t epoch, std::vector<std::string> pending) {
+        auto status = after->status();
+        status.epoch = epoch;
+        status.pending = std::move(pending);
+        return indexer::IndexSnapshot::restatus(*after, status);
+    };
+    const std::uint64_t e = before->status().epoch;
+    session::ChangeLog log;
+    log.record(before);
+    log.record(at(e + 1, {"src/log.ts"}));
+    log.record(at(e + 2, {}));
+    log.record(at(e + 3, {})); // nothing changed: the epoch advances, nothing retained
+    const auto since = log.since(e, e + 3);
+    ASSERT_TRUE(since.has_value());
+    EXPECT_EQ(since->size(), 4U);
+    EXPECT_TRUE(log.since(e + 2, e + 3).value().empty());
+    EXPECT_FALSE(log.since(e + 4, e + 3).has_value()) << "past the answer's own epoch";
+    EXPECT_FALSE(log.since(e - 1, e + 3).has_value()) << "older than the history";
 }
 
 TEST(EngineSymbolDiff, ComposeKeepsTheFirstBeforeAndTheLastAfter) {

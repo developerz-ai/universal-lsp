@@ -13,6 +13,7 @@
 #include "engine/index/queries.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -42,8 +43,12 @@ struct ResolvedFrame {
     std::optional<Row> symbol;
 };
 
+/// A frame whose path has directories resolves only to a file whose path it
+/// ends with, or that ends with it; an exact workspace-relative path wins
+/// over longer namesakes. Stops early once `expired()` (fewer frames come back).
 std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
-                                         const std::vector<TraceFrame>& frames);
+                                         const std::vector<TraceFrame>& frames,
+                                         const std::function<bool()>& expired = {});
 
 /// The innermost live definition of `file` containing 0-based `line`.
 std::optional<Row> enclosing_definition(const IndexSnapshot& snap, std::uint32_t file,

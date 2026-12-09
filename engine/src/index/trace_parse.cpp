@@ -125,8 +125,8 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
     while (end < line.size() && digit(line[end])) {
         ++end;
     }
-    const auto line_number = number(line.substr(colon + 1, end - colon - 1));
-    if (!line_number ||
+    const auto line_number = number(line.substr(colon + 1, end - colon - 1)).value_or(0);
+    if (line_number == 0 ||
         (end < line.size() && line[end] != ':' && line[end] != ' ' && line[end] != '\t')) {
         return std::nullopt;
     }
@@ -143,7 +143,7 @@ std::optional<TraceFrame> location_frame(std::string_view line) {
         std::ranges::count(path, '(') > std::ranges::count(path, ')')) {
         return std::nullopt; // a diagnostic wrapper, not part of the path
     }
-    return TraceFrame{std::string(path), *line_number, 0, column};
+    return TraceFrame{std::string(path), line_number, 0, column};
 }
 
 /// An ASan stack frame starts with its frame number and instruction address.

@@ -262,6 +262,12 @@ TypeRuleTables types(const Table& table, std::string_view source) {
     out.opaque = strings_at(table, "opaque");
     out.array_type = text_at(table, "array_type");
     out.promise_type = text_at(table, "promise_type");
+    out.primitives = strings_at(table, "primitives");
+    out.optional_type = text_at(table, "optional_type");
+    out.union_type = text_at(table, "union_type");
+    out.closed_classes = flag_at(table, "closed_classes");
+    out.object_members = strings_at(table, "object_members");
+    out.strict_arity = flag_at(table, "strict_arity");
     const auto nodes = tables_at(table, "nodes");
     for (std::size_t i = 0; i < nodes.size(); ++i) {
         const Table& n = *nodes[i];
@@ -293,12 +299,15 @@ TypeRuleTables types(const Table& table, std::string_view source) {
                           .optional = flag_at(n, "optional"),
                           .method = flag_at(n, "method")};
         for (std::size_t k = 0; k < i; ++k) {
-            if (out.nodes[k].node == rule.node &&
-                (out.nodes[k].role != "operator" || rule.role != "operator")) {
+            const auto& other = out.nodes[k];
+            const bool operators = other.role == "operator" && rule.role == "operator";
+            const bool annotation = (other.role == "annotation") != (rule.role == "annotation");
+            if (other.node == rule.node && !operators && !annotation) {
                 fail_at(source, item_key("types.nodes", i) + ".node",
                         "repeats node type \"" + rule.node + "\" (also " +
                             item_key("types.nodes", k) + ")",
-                        "give each node type one row (only `operator` rows may share one)");
+                        "give each node type one row (`operator` rows may share one, and one "
+                        "`annotation` row may sit beside another)");
             }
         }
         out.nodes.push_back(std::move(rule));

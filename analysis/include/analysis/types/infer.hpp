@@ -63,6 +63,13 @@ struct TypeAt {
     std::vector<Reason> why;
 };
 
+/// A diagnostic the engine is certain of: `type.arity`, `type.member`.
+struct TypeDiagnostic {
+    extract::Span span;
+    std::string code;
+    std::string message;
+};
+
 /// An inlay hint: `: <type>` after the name ending at `offset`.
 struct TypeHint {
     std::uint32_t offset = 0;
@@ -95,6 +102,10 @@ public:
     std::string_view nominal_name(TermId type) const;
     /// The callee of an external type, or empty.
     std::string_view external_callee(TermId type) const;
+    /// A foreign type as the path the resolver follows: the base — a type
+    /// name (`Repo`) or a callee (`makeRepo()`) — then each member, `m()`
+    /// when called, space-separated: `Repo find()`. Empty for any other type.
+    std::string foreign_path(TermId type) const;
 
     /// The innermost name or member site containing `offset` with a known
     /// type, explained.
@@ -106,6 +117,10 @@ public:
     std::string dump(std::string_view source) const;
 
     std::size_t error_count() const noexcept { return solver_.errors().size(); }
+
+    /// Diagnostics in span order: none for a file with a syntax error, an
+    /// exhausted budget, or a cancelled job.
+    std::span<const TypeDiagnostic> diagnostics() const noexcept { return diagnostics_; }
 
     std::uint64_t steps() const noexcept { return solver_.steps(); }
 
@@ -119,6 +134,7 @@ private:
     TypeStore store_;
     Solver solver_;
     std::vector<Site> sites_;
+    std::vector<TypeDiagnostic> diagnostics_;
     bool cancelled_ = false;
 };
 

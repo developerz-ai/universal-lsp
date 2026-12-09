@@ -27,12 +27,23 @@ TermId Solver::subject(TermId t) {
     return kept == kNoId ? store_.unknown() : kept;
 }
 
-TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local) {
+Sym Solver::member_owner(Sym klass, Sym member, bool statics) {
+    if (statics) {
+        const auto* info = find_class(klass);
+        return info != nullptr && info->statics.contains(member) ? klass : kNoId;
+    }
+    bool local = false;
+    Sym owner = kNoId;
+    return find_member(klass, member, 0, local, owner) == kNoId ? kNoId : owner;
+}
+
+TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local, Sym& owner) {
     const auto it = classes_.find(klass);
     if (it == classes_.end()) {
         return kNoId;
     }
     local = true;
+    owner = klass;
     const ClassInfo& info = it->second;
     if (const auto m = info.members.find(member); m != info.members.end()) {
         return m->second;
@@ -52,7 +63,8 @@ TermId Solver::find_member(Sym klass, Sym member, int depth, bool& local) {
     const std::vector<Sym> bases = info.bases;
     for (const auto base : bases) {
         bool ignored = false;
-        if (const auto found = find_member(base, member, depth + 1, ignored); found != kNoId) {
+        if (const auto found = find_member(base, member, depth + 1, ignored, owner);
+            found != kNoId) {
             return found;
         }
     }
@@ -85,12 +97,21 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
     }
     case TermKind::nominal: {
         bool local = false;
-        const auto found = find_member(term.name, c.member, 0, local);
-        if (found != kNoId) {
-            unify(c.b, found, index);
+        Sym owner = kNoId;
+        const auto found = find_member(term.name, c.member, 0, local, owner);
+        if (found == kNoId && !local) {
+            // A type from another file: its member is the resolver's to find.
+            unify(c.b, foreign(obj, c.member), index);
             return true;
         }
-        return !local; // a class of this file may still gain the member
+        if (found == kNoId) {
+            return false; // a class of this file may still gain the member
+        }
+        if (!classes_[owner].params.empty()) {
+            return read_generic(obj, owner, found, c, index);
+        }
+        unify(c.b, found, index);
+        return true;
     }
     case TermKind::statics: {
         if (const auto* info = find_class(term.name)) {
@@ -100,13 +121,59 @@ bool Solver::read_member(const Constraint& c, std::uint32_t index) {
         }
         return true;
     }
+    case TermKind::external:
+    case TermKind::foreign:
+        unify(c.b, foreign(obj, c.member), index);
+        return true;
     case TermKind::unknown:
     case TermKind::prim:
     case TermKind::function:
     case TermKind::union_:
-    case TermKind::external:
         return true;
     }
+    return true;
+}
+
+TermId Solver::foreign(TermId receiver, Sym member) {
+    // A path longer than this is unknown: each hop is a lookup in the resolver.
+    constexpr int kMaxHops = 4;
+    int hops = 1;
+    for (auto r = receiver; store_.term(r).kind == TermKind::foreign; r = store_.args(r)[0]) {
+        if (++hops > kMaxHops) {
+            return store_.unknown();
+        }
+    }
+    return store_.foreign(member, receiver);
+}
+
+bool Solver::read_generic(TermId obj, Sym owner, TermId found, const Constraint& c,
+                          std::uint32_t index) {
+    const auto& params = classes_[owner].params;
+    const auto args = store_.args(obj);
+    const bool own = store_.term(obj).name == owner;
+    if (own && std::ranges::equal(args, params)) {
+        unify(c.b, found, index); // `this.value` inside `Box<T>`: T itself
+        return true;
+    }
+    if (!generic_reads_) {
+        return false; // the member's type is copied once it is complete
+    }
+    // Each parameter replaced by the use's argument; a raw `Box`, or a base
+    // reached through a subclass, gets fresh (unknown) ones.
+    FlatMap<VarId, TermId> replace;
+    for (std::size_t i = 0; i < params.size(); ++i) {
+        const auto p = store_.shallow(params[i]);
+        if (store_.term(p).kind == TermKind::var) {
+            replace.insert_or_assign(store_.term(p).name, own && args.size() == params.size()
+                                                              ? args[i]
+                                                              : store_.fresh_var(level_));
+        }
+    }
+    if (const auto f = store_.shallow(found);
+        store_.term(f).kind == TermKind::var && !replace.contains(store_.term(f).name)) {
+        return true; // a member nothing typed: unknown, never a shared variable
+    }
+    unify(c.b, instantiate_at(found, replace, 0), index);
     return true;
 }
 
@@ -159,9 +226,24 @@ bool Solver::write_member(const Constraint& c, std::uint32_t index) {
     case TermKind::record:
     case TermKind::union_:
     case TermKind::external:
+    case TermKind::foreign:
         return true;
     }
     return true;
+}
+
+TermId Solver::instance(Sym klass, const Constraint& c) {
+    const auto it = classes_.find(klass);
+    if (it == classes_.end() || it->second.params.empty()) {
+        return store_.nominal(klass);
+    }
+    // `new Box<Store>()`: the type arguments given; `new Box()`: fresh ones.
+    std::vector<TermId> args;
+    for (std::size_t i = 0; i < it->second.params.size(); ++i) {
+        args.push_back(c.count == it->second.params.size() ? call_args_[c.first + i]
+                                                           : store_.fresh_var(level_));
+    }
+    return store_.nominal(klass, args);
 }
 
 bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
@@ -172,7 +254,13 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
     }
     switch (c.kind) {
     case ConstraintKind::call:
-        if (term.kind == TermKind::function) {
+        if (term.kind == TermKind::statics) {
+            unify(c.b, instance(term.name, {}), index); // Python: `Store()`
+        } else if (term.kind == TermKind::foreign && !store_.name(term.name).ends_with(")")) {
+            // `repo.find()`, Repo from another file: what `find` returns.
+            const auto called = std::string(store_.name(term.name)) + "()";
+            unify(c.b, store_.foreign(store_.intern(called), store_.args(callee)[0]), index);
+        } else if (term.kind == TermKind::function) {
             const auto sig = store_.args(callee);
             const std::vector<TermId> params(sig.begin(), sig.end() - 1);
             const auto result = sig.back();
@@ -190,7 +278,7 @@ bool Solver::decide_call(const Constraint& c, std::uint32_t index) {
         return true;
     case ConstraintKind::construct:
         if (term.kind == TermKind::statics) {
-            unify(c.b, store_.nominal(term.name), index);
+            unify(c.b, instance(term.name, c), index);
         }
         return true;
     case ConstraintKind::await_:

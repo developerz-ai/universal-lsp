@@ -70,7 +70,8 @@ TermId Solver::instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth
     case TermKind::nominal:
     case TermKind::function:
     case TermKind::record:
-    case TermKind::union_: {
+    case TermKind::union_:
+    case TermKind::foreign: {
         const auto old = store_.args(t);
         std::vector<TermId> args(old.begin(), old.end());
         for (auto& a : args) {
@@ -78,6 +79,9 @@ TermId Solver::instantiate_at(TermId t, FlatMap<VarId, TermId>& fresh, int depth
         }
         if (term.kind == TermKind::nominal) {
             return store_.nominal(term.name, args);
+        }
+        if (term.kind == TermKind::foreign) {
+            return store_.foreign(term.name, args.front());
         }
         if (term.kind == TermKind::function) {
             const auto result = args.back();
@@ -126,7 +130,8 @@ TermId Solver::zonk_at(TermId t, int depth) {
     case TermKind::nominal:
     case TermKind::function:
     case TermKind::record:
-    case TermKind::union_: {
+    case TermKind::union_:
+    case TermKind::foreign: {
         const auto old = store_.args(t);
         std::vector<TermId> args(old.begin(), old.end());
         for (auto& a : args) {
@@ -134,6 +139,8 @@ TermId Solver::zonk_at(TermId t, int depth) {
         }
         if (term.kind == TermKind::nominal) {
             out = store_.nominal(term.name, args);
+        } else if (term.kind == TermKind::foreign) {
+            out = store_.foreign(term.name, args.front());
         } else if (term.kind == TermKind::function) {
             const auto result = args.back();
             args.pop_back();

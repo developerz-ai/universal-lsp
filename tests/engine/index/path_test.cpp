@@ -11,10 +11,11 @@ namespace ulsp::test {
 namespace {
 
 // `x.fetch()` on an untyped receiver: calls_candidate to Alpha.fetch and
-// Beta.fetch. `helper` reaches Alpha.fetch both ways: a candidate call (one
-// hop) and certainly, through the class it instantiates (two hops). `typed`
-// calls it through a receiver typed by a lexical hint: provenance
-// `heuristic` on a plain `calls` edge, no candidate count.
+// Beta.fetch. `helper` reaches Alpha.fetch both ways: a candidate call on a
+// receiver no tier types (one hop) and certainly, through the class it
+// instantiates (two hops). `typed` calls it through a receiver only a
+// lexical hint types (Tier 3 sees `a` assigned two types: unknown):
+// provenance `heuristic` on a plain `calls` edge, no candidate count.
 constexpr const char* kGuesses = "class Alpha:\n"
                                  "    def fetch(self):\n"
                                  "        return 1\n\n\n"
@@ -26,10 +27,12 @@ constexpr const char* kGuesses = "class Alpha:\n"
                                  "def sure():\n"
                                  "    return helper()\n\n\n"
                                  "def helper():\n"
-                                 "    return Alpha().fetch()\n\n\n"
+                                 "    return (Alpha() or None).fetch()\n\n\n"
                                  "def typed():\n"
                                  "    a = Alpha()\n"
-                                 "    return a.fetch()\n";
+                                 "    a.fetch()\n"
+                                 "    a = None\n"
+                                 "    return a\n";
 
 // `both` calls Gamma.load as a guess (one hop) and certainly through
 // `direct` (two hops).

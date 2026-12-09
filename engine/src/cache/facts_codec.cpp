@@ -28,6 +28,8 @@ constexpr unsigned via_shift = 3;
 constexpr unsigned path_bit = 5;
 static_assert(static_cast<unsigned>(analysis::extract::RefContext::decorate) < (1U << via_shift),
               "a new RefContext needs a wider field in the reference flags");
+static_assert(static_cast<unsigned>(analysis::extract::TypeVia::member_path) < 4U,
+              "a new TypeVia needs a wider field in the reference flags");
 
 std::vector<std::uint8_t> ref_flags(const analysis::extract::Refs& r) {
     std::vector<std::uint8_t> out(r.size());
@@ -47,7 +49,7 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
     for (std::size_t i = 0; i < flags.size(); ++i) {
         const unsigned f = flags[i];
         const unsigned via = (f >> via_shift) & 3U;
-        if (via > static_cast<unsigned>(analysis::extract::TypeVia::call_result) ||
+        if (via > static_cast<unsigned>(analysis::extract::TypeVia::member_path) ||
             (f >> (path_bit + 1)) != 0) {
             in.fail("reference flags " + std::to_string(f) + " hold no TypeVia or stray bits");
         }

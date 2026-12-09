@@ -19,6 +19,10 @@
 //   union     an annotation `A | B`, arguments in a canonical order.
 //   external  "whatever the callee `name` returns": a function the file does
 //             not define. The resolver looks the callee up across files.
+//   foreign   "the member `name` of the argument", a type from another file
+//             (a nominal this file does not declare, an external, a foreign):
+//             `name` is `m` for the member's value, `m()` for what calling
+//             it returns. The resolver follows the path across files.
 #ifndef ULSP_ANALYSIS_TYPES_TERM_HPP
 #define ULSP_ANALYSIS_TYPES_TERM_HPP
 
@@ -51,12 +55,13 @@ enum class TermKind : std::uint8_t {
     table,
     union_,
     external,
+    foreign,
 };
 
 struct Term {
     TermKind kind = TermKind::unknown;
-    /// prim / nominal / statics / external: the name; var: the VarId;
-    /// table: the table id.
+    /// prim / nominal / statics / external: the name; foreign: the member;
+    /// var: the VarId; table: the table id.
     std::uint32_t name = 0;
     /// Arguments (and, for a record, labels) at [first, first + count).
     std::uint32_t first = 0;
@@ -101,6 +106,8 @@ public:
     /// Flattened, deduplicated, canonically ordered; one member is itself.
     TermId union_of(std::span<const TermId> members);
     TermId external(Sym callee);
+    /// `member` of `receiver`: `m`, or `m()` for a call's result.
+    TermId foreign(Sym member, TermId receiver);
     TermId fresh_var(std::uint32_t level);
 
     const Term& term(TermId id) const { return terms_[id]; }

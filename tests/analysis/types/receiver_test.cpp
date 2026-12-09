@@ -3,7 +3,7 @@
 // resolve), and the gain over Tier 2 alone is pinned — upgrades counted, and
 // not one Tier 2 certain edge lost.
 #include "../project.hpp"
-#include "precision.hpp"
+#include "scip.hpp"
 
 #include <gtest/gtest.h>
 
@@ -42,7 +42,7 @@ TEST_P(TypedProject, ResolvesToTheGoldenEdges) {
         << ": resolved edges changed. If intended: `bin/dev golden`, review the diff.";
 }
 
-INSTANTIATE_TEST_SUITE_P(Languages, TypedProject, ::testing::Values("typescript", "lua"),
+INSTANTIATE_TEST_SUITE_P(Languages, TypedProject, ::testing::Values("typescript", "lua", "python"),
                          [](const auto& param_info) { return param_info.param; });
 
 TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
@@ -50,11 +50,31 @@ TEST(TypedReceivers, TypeScriptUpgradesCandidatesAndLosesNothing) {
     // repo.save, repo.find (a factory's declared type, across files),
     // pick(..).put (a local function's return), alias.put (an alias): each a
     // candidate set over Store/Cache/Repo before; s.get was a lexical
-    // `heuristic` edge and is `resolved` now.
-    EXPECT_EQ(p.candidate_to_certain, 4U) << p.report();
-    EXPECT_EQ(p.heuristic_to_resolved, 1U) << p.report();
+    // `heuristic` edge and is `resolved` now. Members of types from other
+    // files (chain.ts, and repo.find(..).get in app.ts) follow a member path:
+    // Shelf.top() -> Store, Shelf.cache -> Cache, makeRepo().find() -> Store.
+    EXPECT_EQ(p.candidate_to_certain, 7U) << p.report();
+    EXPECT_EQ(p.heuristic_to_resolved, 3U) << p.report();
     EXPECT_EQ(p.lost_certain, 0U) << p.report();
     EXPECT_GE(p.typed_receivers, 5U) << p.report();
+}
+
+TEST(TypedReceivers, EveryTier3EdgeIsConfirmedBySCIP) {
+    // _scip.tsv: scip-typescript's reference -> definition pairs for this
+    // project (scripts/fixtures/scip-truth.ts). Every certain edge receiver
+    // typing adds is one the compiler agrees with, and precision never drops.
+    const auto dir = project("typescript");
+    const auto r =
+        test::scip_measure(test::read_tree(dir), test::read_file((dir / "_scip.tsv").string()));
+    std::cout << "[ scip ] types/projects/typescript: " << r.report() << '\n';
+    for (const auto& w : r.wrong) {
+        ADD_FAILURE() << "not in SCIP: " << w;
+    }
+    EXPECT_EQ(r.gained_confirmed, r.gained) << r.report();
+    EXPECT_GE(r.gained, 5U) << r.report();
+    EXPECT_GE(r.tier3.precision(), r.tier2.precision()) << r.report();
+    EXPECT_GE(r.tier3.precision(), 0.95) << r.report();
+    EXPECT_GT(r.tier3.recall(), r.tier2.recall()) << r.report();
 }
 
 TEST(TypedReceivers, TheResolveFixturesGainAndLoseNothing) {
@@ -64,6 +84,16 @@ TEST(TypedReceivers, TheResolveFixturesGainAndLoseNothing) {
         EXPECT_EQ(p.lost_certain, 0U) << language << ": " << p.report();
         std::cout << "[ precision ] fixtures/" << language << "/resolve: " << p.report() << '\n';
     }
+}
+
+TEST(TypedReceivers, PythonAnnotationsUpgradeCandidatesAndLoseNothing) {
+    const auto p = test::measure(test::read_tree(project("python")));
+    // repo.find, then Store.get through find's declared type (another file);
+    // make_repo().find().put; maybe.get through Optional; fresh.put. The
+    // untyped `something.get` stays a candidate pair.
+    EXPECT_GE(p.candidate_to_certain + p.heuristic_to_resolved, 4U) << p.report();
+    EXPECT_EQ(p.lost_certain, 0U) << p.report();
+    std::cout << "[ precision ] types/projects/python: " << p.report() << '\n';
 }
 
 TEST(TypedReceivers, LuaMetatableClassesResolveTheirMethods) {

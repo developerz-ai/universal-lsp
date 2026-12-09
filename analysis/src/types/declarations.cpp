@@ -37,29 +37,53 @@ void Generator::named_function(TSNode n, const NodeRule& r, int depth) {
     if (!scopes_.back().names.contains(text(name))) {
         declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
                              .annotated = false,
-                             .scheme = std::nullopt});
+                             .scheme = std::nullopt,
+                             .arity = std::nullopt});
     }
     const auto x = lookup(text(name))->type;
     const auto f = function(n, r, kNoId, depth, &result);
+    const auto arity = last_arity_;
     equal(x, f, name, "function");
     auto scheme = solver_.generalize(x);
     // The body may have declared names: look the binding up again.
-    if (auto* again = lookup(text(name));
-        again != nullptr && again->type == x && !scheme.quantified.empty()) {
-        again->scheme = std::move(scheme);
+    if (auto* again = lookup(text(name)); again != nullptr && again->type == x) {
+        if (!scheme.quantified.empty()) {
+            again->scheme = std::move(scheme);
+        }
+        // A second declaration (an overload signature) leaves the count open.
+        again->arity = again->arity ? Arity{.min = 0, .max = 0, .known = false} : arity;
     }
     site(name, SiteKind::name, x);
     site(name, SiteKind::def_type, result);
 }
 
-void Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
+Arity Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
+    Arity arity;
+    const auto receiver = std::exchange(receiver_first_, kNoId);
+    bool first = true;
     for (const auto c : named(list)) {
         const auto* r = rule(c);
         const auto p = store_.fresh_var(solver_.level());
         out.push_back(p);
         TSNode name = c;
+        if (std::exchange(first, false) && receiver != kNoId) {
+            // A method's `self`: the instance, never an argument a call passes.
+            equal(p, receiver, c, "self");
+            const auto self_name = r != nullptr && r->role == Role::parameter && !r->name.empty()
+                                        ? field(c, r->name)
+                                        : c;
+            declare(text(self_name),
+                    {.type = p, .annotated = true, .scheme = std::nullopt, .arity = std::nullopt});
+            site(self_name, SiteKind::name, p);
+            continue;
+        }
         if (r != nullptr && r->role == Role::parameter) {
-            name = r->name.empty() ? c : field(c, r->name);
+            if (r->name.empty()) {
+                const auto all = named(c);
+                name = all.empty() ? TSNode{} : all.front(); // Python `x: int`
+            } else {
+                name = field(c, r->name);
+            }
             const auto note = field(c, r->annotation);
             TermId annotated = kNoId;
             if (!ts_node_is_null(note)) {
@@ -80,23 +104,36 @@ void Generator::parameters(TSNode list, std::vector<TermId>& out, int depth) {
             }
             const auto* nr = rule(name);
             if (nr != nullptr && nr->role == Role::identifier) {
-                declare(text(name),
-                        {.type = p, .annotated = annotated != kNoId, .scheme = std::nullopt});
+                declare(text(name), {.type = p,
+                                     .annotated = annotated != kNoId,
+                                     .scheme = std::nullopt,
+                                     .arity = std::nullopt});
                 site(name, SiteKind::name, p);
             } else if (!ts_node_is_null(name)) {
                 declare_unknown(name, depth);
+                arity.known = false; // `...rest`, `*args`, `this`: not one positional
             }
+            const bool optional = r->optional || !ts_node_is_null(field(c, r->value));
+            ++arity.max;
+            arity.min += optional ? 0U : 1U;
+            arity.known = arity.known && (optional || arity.min == arity.max);
             continue;
         }
         if (r != nullptr && r->role == Role::identifier) {
-            declare(text(c), {.type = p, .annotated = false, .scheme = std::nullopt});
+            declare(text(c),
+                    {.type = p, .annotated = false, .scheme = std::nullopt, .arity = std::nullopt});
             site(c, SiteKind::name, p);
+            ++arity.max;
+            arity.known = arity.known && ++arity.min == arity.max;
             continue;
         }
-        // A rest or destructuring parameter: its names have no known type.
+        // A rest or destructuring parameter, a keyword-only marker: its names
+        // have no known type, and the count is not certain.
         declare_unknown(c, depth);
         equal(p, store_.unknown(), c, "parameter");
+        arity.known = false;
     }
+    return arity;
 }
 
 TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result) {
@@ -105,9 +142,11 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     std::vector<TermId> params;
     if (self != kNoId) {
         params.push_back(self);
-        declare("self", {.type = self, .annotated = true, .scheme = std::nullopt});
+        declare("self",
+                {.type = self, .annotated = true, .scheme = std::nullopt, .arity = std::nullopt});
     }
-    parameters(field(n, r.parameters), params, depth);
+    const auto arity = parameters(field(n, r.parameters), params, depth);
+    receiver_first_ = kNoId; // a method without parameters leaves it to no one
     // A parameter spelled outside the list (`x => x`): no type, but declared,
     // so the body never reads an outer `x` instead.
     for (const auto c : named(n)) {
@@ -147,7 +186,54 @@ TermId Generator::function(TSNode n, const NodeRule& r, TermId self, int depth, 
     if (result != nullptr) {
         *result = ret;
     }
+    last_arity_ = arity;
     return store_.function(params, ret);
+}
+
+bool Generator::alias(TSNode n, const NodeRule& r, int depth) {
+    const auto body = field(n, r.body);
+    const auto* br = rule(body);
+    if (br == nullptr || br->role != Role::annotation) {
+        return false; // an object type: members, read like a class body
+    }
+    const auto name = std::string(text(field(n, r.name)));
+    if (!aliases_.contains(name)) {
+        // A generic alias is unknown: its parameters are not substituted.
+        aliases_.emplace(name, ts_node_is_null(field(n, r.type_parameters))
+                                   ? annotation(body, depth + 1)
+                                   : store_.unknown());
+    }
+    return true;
+}
+
+void Generator::bases(TSNode n, const NodeRule& r, Sym sym) {
+    // The base clause sits at most two levels down (`class_heritage >
+    // extends_clause`); its `value`, or else each named child, is a base.
+    std::vector<TSNode> frontier{n};
+    for (int level = 0; level < 2; ++level) {
+        std::vector<TSNode> next;
+        for (const auto f : frontier) {
+            for (const auto c : named(f)) {
+                if (std::string_view(ts_node_type(c)) != r.extends) {
+                    next.push_back(c);
+                    continue;
+                }
+                const auto value = field(c, "value");
+                for (auto base : ts_node_is_null(value) ? named(c) : std::vector<TSNode>{value}) {
+                    // `Holder<T>`: the base's name.
+                    const auto* gr = rule(base);
+                    if (gr != nullptr && gr->role == Role::annotation &&
+                        gr->form == AnnotationForm::generic) {
+                        base = field(base, gr->name);
+                    }
+                    if (!ts_node_is_null(base)) {
+                        solver_.klass(sym).bases.push_back(store_.intern(text(base)));
+                    }
+                }
+            }
+        }
+        frontier = std::move(next);
+    }
 }
 
 void Generator::klass(TSNode n, const NodeRule& r, int depth) {
@@ -156,100 +242,29 @@ void Generator::klass(TSNode n, const NodeRule& r, int depth) {
         children(n, depth);
         return;
     }
+    if (alias(n, r, depth)) {
+        return;
+    }
     const auto sym = store_.intern(text(name));
     (void)solver_.klass(sym);
     if (!r.extends.empty()) {
-        // The base clause sits at most two levels down (`class_heritage >
-        // extends_clause`); its `value` (or first named child) is the base.
-        std::vector<TSNode> frontier{n};
-        for (int level = 0; level < 2; ++level) {
-            std::vector<TSNode> next;
-            for (const auto f : frontier) {
-                for (const auto c : named(f)) {
-                    if (std::string_view(ts_node_type(c)) != r.extends) {
-                        next.push_back(c);
-                        continue;
-                    }
-                    auto base = field(c, "value");
-                    if (ts_node_is_null(base)) {
-                        const auto all = named(c);
-                        base = all.empty() ? TSNode{} : all.front();
-                    }
-                    if (!ts_node_is_null(base)) {
-                        solver_.klass(sym).bases.push_back(store_.intern(text(base)));
-                    }
-                }
-            }
-            frontier = std::move(next);
-        }
+        bases(n, r, sym);
     }
     if (!lookup(text(name))) {
         declare(text(name),
-                {.type = store_.statics(sym), .annotated = true, .scheme = std::nullopt});
+                {.type = store_.statics(sym), .annotated = true, .scheme = std::nullopt, .arity = std::nullopt});
     }
     site(name, SiteKind::name, store_.statics(sym));
-    push_scope(field(n, r.type_parameters));
+    const auto params = push_scope(field(n, r.type_parameters));
+    auto& info = solver_.klass(sym);
+    if (info.params.empty()) {
+        info.params = params; // a merged redeclaration keeps the first's
+    }
+    const auto self = store_.nominal(sym, info.params);
     for (const auto m : named(field(n, r.body))) {
-        class_member(m, sym, depth + 1);
+        class_member(m, sym, self, depth + 1);
     }
     pop_scope();
-}
-
-void Generator::class_member(TSNode m, Sym klass, int depth) {
-    const auto* r = rule(m);
-    if (r == nullptr || (r->role != Role::field && r->role != Role::function)) {
-        visit(m, depth);
-        return;
-    }
-    bool is_static = false;
-    for (std::uint32_t i = 0; !r->modifier.empty() && i < ts_node_child_count(m); ++i) {
-        is_static = is_static || text(ts_node_child(m, i)) == r->modifier;
-    }
-    const auto name = field(m, r->name);
-    if (ts_node_is_null(name)) {
-        visit(m, depth);
-        return;
-    }
-    const auto member = store_.intern(text(name));
-    auto slot_of = [&] {
-        auto& info = solver_.klass(klass);
-        auto& slots = is_static ? info.statics : info.members;
-        const auto it = slots.find(member);
-        if (it != slots.end()) {
-            return it->second;
-        }
-        const auto fresh = store_.fresh_var(0); // a member slot outlives any function
-        slots.emplace(member, fresh);
-        return fresh;
-    };
-    self_.push_back(is_static ? store_.statics(klass) : store_.nominal(klass));
-    if (r->role == Role::field) {
-        const auto slot = slot_of();
-        const auto note = field(m, r->annotation);
-        const bool annotated = !ts_node_is_null(note);
-        if (annotated) {
-            equal(slot, annotation(note, depth + 1), note, "class.field");
-        }
-        if (const auto value = field(m, r->value); !ts_node_is_null(value)) {
-            const auto v = expr(value, depth + 1);
-            if (annotated) {
-                flows(v, slot, value, "class.field");
-            } else {
-                equal(slot, v, value, "class.field");
-            }
-        }
-        site(name, SiteKind::name, slot);
-        site(name, SiteKind::def_type, slot);
-    } else {
-        TermId result = kNoId;
-        const auto f = function(m, *r, kNoId, depth, &result);
-        if (text(name) != "constructor") {
-            equal(slot_of(), f, name, "class.method");
-        }
-        site(name, SiteKind::name, f);
-        site(name, SiteKind::def_type, result);
-    }
-    self_.pop_back();
 }
 
 } // namespace ulsp::analysis::types::detail

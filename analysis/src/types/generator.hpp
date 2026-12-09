@@ -16,10 +16,48 @@ namespace ulsp::analysis::types::detail {
 
 inline constexpr int kMaxNodeDepth = 200;
 
+/// How many arguments a declared function takes. `known` is false when the
+/// count is not certain: a rest or keyword-only parameter, a second
+/// declaration (an overload), a reassignment.
+struct Arity {
+    std::uint32_t min = 0;
+    std::uint32_t max = 0;
+    bool known = true;
+};
+
+/// `x.m(a, b)`: checked against m's arity once x's type is solved.
+struct MethodCall {
+    TermId receiver = 0;
+    Sym member = 0;
+    std::uint32_t argc = 0;
+    extract::Span span;
+};
+
+/// What the walk leaves for diagnostics (diagnostics.cpp).
+struct Checks {
+    std::vector<TypeDiagnostic> found;
+    std::vector<MethodCall> method_calls;
+    /// (class << 33 | static << 32 | member) -> the method's arity.
+    FlatMap<std::uint64_t, Arity> methods;
+    /// Classes with a member the rules do not describe (an index
+    /// signature): any member may exist.
+    FlatSet<Sym> open_classes;
+};
+
+inline std::uint64_t method_key(Sym klass, bool is_static, Sym member) {
+    return (std::uint64_t{klass} << 33U) | (std::uint64_t{is_static ? 1U : 0U} << 32U) | member;
+}
+
+// diagnostics.cpp
+std::string arity_message(std::string_view name, const Arity& arity, std::uint32_t argc);
+/// After solving: `checks` and the solved types as diagnostics, in span order.
+void check(const Checks& checks, Solver& solver, const TypeRules& rules,
+           std::vector<TypeDiagnostic>& out);
+
 class Generator {
 public:
     Generator(const TypeRules& rules, std::string_view source, Solver& solver,
-              std::vector<Site>& sites, const std::stop_token& stop);
+              std::vector<Site>& sites, Checks& checks, const std::stop_token& stop);
 
     /// Walks the tree from `root`; false when cancelled.
     bool run(TSNode root);
@@ -29,11 +67,14 @@ private:
         TermId type = 0;
         bool annotated = false;
         std::optional<Scheme> scheme;
+        /// A declared function's: what a call is checked against.
+        std::optional<Arity> arity;
     };
 
     struct Scope {
         StringMap<Binding> names;
-        StringMap<bool> type_params;
+        /// A type parameter: a variable, or unknown when bounded.
+        StringMap<TermId> type_params;
     };
 
     struct Fn {
@@ -41,18 +82,37 @@ private:
         bool annotated = false;
     };
 
+
     // generator.cpp: statements, declarations, functions, classes.
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
     void hoist(TSNode block, int depth);
     void binding(TSNode n, const NodeRule& r, int depth);
-    void bind_target(TSNode target, TermId value, TermId annotated, bool declare, int depth);
+    /// `global`: a new name an assignment binds is a global, not a local.
+    void bind_target(TSNode target, TermId value, TermId annotated, bool declare, bool global,
+                     int depth);
     void declare_unknown(TSNode pattern, int depth);
     void named_function(TSNode n, const NodeRule& r, int depth);
     TermId function(TSNode n, const NodeRule& r, TermId self, int depth, TermId* result);
-    void parameters(TSNode list, std::vector<TermId>& out, int depth);
+    /// Declares the parameters; returns how many arguments they take.
+    Arity parameters(TSNode list, std::vector<TermId>& out, int depth);
+    /// One `class_member` read through a wrapper no row describes (Python's
+    /// `decorated_definition`): a decorator may change it, so it is unknown.
+    bool wrapped_member(TSNode m, Sym klass, TermId self, int depth);
+    /// A binding in a class body (Python `limit: int = 10`): a member.
+    void class_binding(TSNode m, const NodeRule& r, Sym klass, int depth);
+    /// A member `slot` declared with an annotation `note` and a `value`.
+    void member_value(TermId slot, TSNode note, TSNode value, int depth);
+    /// `constructor(private repo: Repo)`: `repo` is a member too.
+    void parameter_properties(TSNode m, const NodeRule& r, Sym klass, TermId f);
+    /// A call `x(args)` of a function declared with `arity`.
+    void check_arity(const Arity& arity, std::uint32_t argc, TSNode call, std::string_view name);
     void klass(TSNode n, const NodeRule& r, int depth);
-    void class_member(TSNode m, Sym klass, int depth);
+    /// `type A = B` with B a type the annotation rows read: A is an alias.
+    bool alias(TSNode n, const NodeRule& r, int depth);
+    void bases(TSNode n, const NodeRule& r, Sym sym);
+    /// `self`: the instance type members see (`Box<T>` in `class Box<T>`).
+    void class_member(TSNode m, Sym klass, TermId self, int depth);
     void find_metatable_classes(TSNode root);
 
     // expressions.cpp
@@ -67,7 +127,12 @@ private:
     TermId operation(TSNode n, int depth);
 
     // Helpers.
+    /// The node's row outside annotations, or null.
     const NodeRule* rule(TSNode n) const;
+    /// The node's `annotation` row, or null.
+    const NodeRule* annotation_rule(TSNode n) const;
+    /// Every argument is one a row describes (no spread, no keyword).
+    bool plain(std::span<const TSNode> args) const;
     std::string_view text(TSNode n) const;
     TSNode field(TSNode n, const std::string& name) const;
     std::vector<TSNode> named(TSNode n) const;
@@ -76,9 +141,11 @@ private:
     void flows(TermId a, TermId b, TSNode at, std::string_view rule);
     void site(TSNode n, SiteKind kind, TermId type);
     Binding* lookup(std::string_view name);
-    bool type_param(std::string_view name) const;
+    /// The innermost type parameter named `name`, or null.
+    const TermId* type_param(std::string_view name) const;
     void declare(std::string_view name, Binding b);
-    void push_scope(TSNode type_params);
+    /// Opens a scope declaring `type_params`; returns their terms in order.
+    std::vector<TermId> push_scope(TSNode type_params);
 
     void pop_scope() { scopes_.pop_back(); }
 
@@ -92,12 +159,20 @@ private:
     Solver& solver_;
     TypeStore& store_;
     std::vector<Site>& sites_;
+    Checks& checks_;
     const std::stop_token& stop_;
+    /// The type the next function's first parameter has (a method's
+    /// instance, Python `self`), or kNoId.
+    TermId receiver_first_ = kNoId;
+    /// The arity of the function `function()` generated last.
+    Arity last_arity_;
     bool cancelled_ = false;
     std::uint32_t visited_ = 0;
 
     StringMap<std::vector<const NodeRule*>> by_node_;
     StringMap<bool> metatable_classes_;
+    /// `type A = B`: A's type, hoisted; unknown for a generic alias.
+    StringMap<TermId> aliases_;
     std::vector<Scope> scopes_;
     std::vector<Fn> fns_;
     /// The `this` of the innermost class member being generated, or kNoId.

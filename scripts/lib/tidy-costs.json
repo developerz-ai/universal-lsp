@@ -107,8 +107,6 @@
   "analysis/src/types/members.cpp": 30.1,
   "analysis/src/types/render.cpp": 33.8,
   "analysis/src/types/rules.cpp": 29.3,
-  "analysis/src/types/rules_builtin.hpp": 4.7,
-  "analysis/src/types/rules_typescript.cpp": 6.1,
   "analysis/src/types/solver.cpp": 25.3,
   "analysis/src/types/term.cpp": 31.5,
   "cli/main.cpp": 16.6,

@@ -181,7 +181,7 @@ inline constexpr std::array<std::string_view, 23> type_role_names{
 inline constexpr std::array<std::string_view, 7> type_form_names{
     "wrapper", "primitive", "named", "generic", "array", "union", "literal"};
 
-inline constexpr std::array<std::string_view, 2> type_style_names{"typescript", "lua"};
+inline constexpr std::array<std::string_view, 3> type_style_names{"typescript", "lua", "python"};
 
 /// One `types.nodes[]` row, as written; empty strings are absent keys.
 struct TypeNodeRule {
@@ -227,6 +227,12 @@ struct TypeRuleTables {
     std::vector<std::string> opaque;
     std::string array_type;
     std::string promise_type;
+    std::vector<std::string> primitives;
+    std::string optional_type;
+    std::string union_type;
+    bool closed_classes = false;
+    std::vector<std::string> object_members;
+    bool strict_arity = false;
 };
 
 struct Rules {
@@ -246,7 +252,8 @@ struct Rules {
 /// Compiles the tier tables of a schema-validated plugin.lua `root`. Throws
 /// `PluginError` (seam `source`) for what the schema cannot say: a resolver
 /// whose `fn` does not match its kind, an argument index below 1, a keyword
-/// that sets nothing, a type rule naming one node type twice.
+/// that sets nothing, a type rule naming one node type twice (one
+/// `annotation` row beside another is allowed).
 Rules compile_rules(const Table& root, std::string_view source);
 
 } // namespace ulsp::plugin

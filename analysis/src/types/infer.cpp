@@ -66,8 +66,12 @@ FileTypes::FileTypes(const TypeRules& rules, std::uint64_t budget)
 std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::string_view source,
                                  const InferOptions& options) {
     auto out = std::make_unique<FileTypes>(rules, options.budget);
-    detail::Generator generator(rules, source, out->solver_, out->sites_, options.stop);
+    detail::Checks checks;
+    detail::Generator generator(rules, source, out->solver_, out->sites_, checks, options.stop);
     out->cancelled_ = !generator.run(root);
+    if (!out->exhausted() && !ts_node_has_error(root)) {
+        detail::check(checks, out->solver_, rules, out->diagnostics_);
+    }
     for (auto& s : out->sites_) {
         s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);
     }

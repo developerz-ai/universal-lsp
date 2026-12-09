@@ -1,0 +1,133 @@
+// Python with annotations (plugins/python/plugin.lua `types`): annotated
+// parameters, returns and assignments, classes constructed by a call, `self`
+// in methods — and what must stay unknown: decorated members, a name a
+// lambda or comprehension rebinds, a name assigned two types.
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+const std::string kRepo = "class Store:\n"
+                          "    def get(self, key: str) -> str:\n"
+                          "        return key\n"
+                          "\n"
+                          "class Repo:\n"
+                          "    limit: int = 10\n"
+                          "\n"
+                          "    def __init__(self, store: Store) -> None:\n"
+                          "        self.store = store\n"
+                          "        self.count: int = 0\n"
+                          "\n"
+                          "    def find(self, id: str) -> Store:\n"
+                          "        return self.store\n"
+                          "\n"
+                          "def make() -> Repo:\n"
+                          "    return Repo(Store())\n"
+                          "\n"
+                          "repo = make()\n"
+                          "found = repo.find('a')\n"
+                          "value = found.get('k')\n"
+                          "n = repo.count\n"
+                          "cap = repo.limit\n"
+                          "made = Store()\n";
+
+TEST(TypesPython, AnnotationsTypeCallsMembersAndSelf) {
+    const auto in = test::infer_text("python", kRepo);
+    EXPECT_EQ(test::type_at(in, kRepo, "repo ="), "Repo");
+    EXPECT_EQ(test::type_at(in, kRepo, "found ="), "Store");
+    EXPECT_EQ(test::type_at(in, kRepo, "value ="), "str");
+    EXPECT_EQ(test::type_at(in, kRepo, "n ="), "int");
+    EXPECT_EQ(test::type_at(in, kRepo, "cap ="), "int");
+    EXPECT_EQ(test::type_at(in, kRepo, "made ="), "Store");
+    EXPECT_EQ(test::type_at(in, kRepo, "self.store\n", 5), "Store");
+    EXPECT_EQ(test::type_at(in, kRepo, "find(self", 5), "Repo");
+    EXPECT_EQ(test::type_at(in, kRepo, "make()"), "() -> Repo");
+    EXPECT_EQ(in.types->error_count(), 0U);
+}
+
+TEST(TypesPython, LiteralsHaveTheirBuiltinTypes) {
+    const std::string text = "a = 1\nb = 1.5\nc = 's'\nd = True\ne = None\nf = [1, 2]\n"
+                             "g = a < 2\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "int");
+    EXPECT_EQ(test::type_at(in, text, "b ="), "float");
+    EXPECT_EQ(test::type_at(in, text, "c ="), "str");
+    EXPECT_EQ(test::type_at(in, text, "d ="), "bool");
+    EXPECT_EQ(test::type_at(in, text, "e ="), "None");
+    EXPECT_EQ(test::type_at(in, text, "f ="), "list[int]");
+    EXPECT_EQ(test::type_at(in, text, "g ="), "bool");
+}
+
+TEST(TypesPython, OptionalUnionAndGenericAnnotations) {
+    const std::string text = "from typing import Optional, Union\n"
+                             "class Store:\n"
+                             "    def get(self) -> int:\n"
+                             "        return 1\n"
+                             "def f(a: Optional[Store], b: Union[int, str], c: int | None,\n"
+                             "      d: list[Store], e: 'Store', g: dict[str, int]) -> None:\n"
+                             "    got = a.get()\n"
+                             "    first = d[0]\n"
+                             "    pass\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "a: Opt"), "Store | None");
+    EXPECT_EQ(test::type_at(in, text, "b: Union"), "int | str");
+    EXPECT_EQ(test::type_at(in, text, "c: int"), "int | None");
+    EXPECT_EQ(test::type_at(in, text, "d: list"), "list[Store]");
+    EXPECT_EQ(test::type_at(in, text, "e: 'Store'"), "Store");
+    EXPECT_EQ(test::type_at(in, text, "g: dict"), "dict[str, int]");
+    EXPECT_EQ(test::type_at(in, text, "got ="), "int");
+    EXPECT_EQ(test::type_at(in, text, "first ="), "Store");
+}
+
+TEST(TypesPython, DecoratedMembersAreUnknown) {
+    const std::string text = "class Box:\n"
+                             "    @property\n"
+                             "    def size(self) -> int:\n"
+                             "        return 1\n"
+                             "    @staticmethod\n"
+                             "    def make(first, x: int) -> 'Box':\n"
+                             "        return Box()\n"
+                             "b = Box()\n"
+                             "s = b.size\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "s ="), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "x: int"), "int");
+}
+
+TEST(TypesPython, LambdasAndComprehensionsNeverReadAnOuterName) {
+    const std::string text = "x = 1\n"
+                             "f = lambda x: x\n"
+                             "s = 'outer'\n"
+                             "names = [s.upper() for s in items]\n"
+                             "after = s\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "x: x", 3), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "s.upper"), "<none>");
+    EXPECT_EQ(test::type_at(in, text, "after ="), "str");
+}
+
+TEST(TypesPython, ANameAssignedTwoTypesIsUnknown) {
+    const std::string text = "def g(c: bool) -> None:\n"
+                             "    v = 1\n"
+                             "    if c:\n"
+                             "        v = 'a'\n"
+                             "    w = v\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "w ="), "<none>");
+}
+
+TEST(TypesPython, AFunctionLocalNeverLeaksIntoAnotherFunction) {
+    const std::string text = "def a() -> None:\n"
+                             "    tmp = 1\n"
+                             "def b() -> None:\n"
+                             "    tmp = 'two'\n"
+                             "    t = tmp\n";
+    const auto in = test::infer_text("python", text);
+    EXPECT_EQ(test::type_at(in, text, "t ="), "str");
+    EXPECT_EQ(in.types->error_count(), 0U);
+}
+
+} // namespace

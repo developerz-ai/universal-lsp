@@ -1,5 +1,6 @@
 // Types spelled for people: TypeScript's syntax for TypeScript, LuaLS's for
-// Lua. Unknown is spelled `unknown` in both; past a nesting depth, `…`.
+// Lua, Python's annotations for Python. Unknown is spelled `unknown` in all;
+// past a nesting depth, `…`.
 #include "analysis/types/infer.hpp"
 
 #include <algorithm>
@@ -11,8 +12,8 @@ constexpr int kMaxRenderDepth = 8;
 
 class Renderer {
 public:
-    Renderer(const TypeStore& store, const Solver& solver, Style style)
-        : store_(store), solver_(solver), style_(style) {}
+    Renderer(const TypeStore& store, const Solver& solver, const TypeRules& rules)
+        : store_(store), solver_(solver), style_(rules.style), nullish_(rules.nullish) {}
 
     std::string operator()(TermId t, int depth) const {
         if (depth > kMaxRenderDepth) {
@@ -21,24 +22,29 @@ public:
         t = store_.shallow_const(t);
         const Term& term = store_.term(t);
         const bool ts = style_ == Style::typescript;
+        const bool py = style_ == Style::python;
         switch (term.kind) {
         case TermKind::unknown:
         case TermKind::var:
         case TermKind::external:
+        case TermKind::foreign:
             return "unknown";
         case TermKind::prim:
             return std::string(store_.name(term.name));
         case TermKind::statics:
+            if (py) {
+                return "type[" + std::string(store_.name(term.name)) + "]";
+            }
             return (ts ? "typeof " : "") + std::string(store_.name(term.name));
         case TermKind::nominal:
             return nominal(t, depth);
         case TermKind::function: {
             const auto args = store_.args(t);
-            std::string out = ts ? "(" : "fun(";
+            std::string out = ts || py ? "(" : "fun(";
             for (std::size_t i = 0; i + 1 < args.size(); ++i) {
                 out += (i == 0 ? "" : ", ") + (*this)(args[i], depth + 1);
             }
-            return out + (ts ? ") => " : "): ") + (*this)(args.back(), depth + 1);
+            return out + (ts ? ") => " : py ? ") -> " : "): ") + (*this)(args.back(), depth + 1);
         }
         case TermKind::record: {
             const auto labels = store_.labels(t);
@@ -71,14 +77,17 @@ public:
             return fields.empty() ? "{}" : out + " }";
         }
         case TermKind::union_: {
-            std::vector<std::string> parts;
+            // Sorted, the null-like last: `Store | None`, `number | undefined`.
+            std::vector<std::pair<bool, std::string>> parts;
             for (const auto m : store_.args(t)) {
-                parts.push_back((*this)(m, depth + 1));
+                auto part = (*this)(m, depth + 1);
+                const bool null_like = std::ranges::find(nullish_, part) != nullish_.end();
+                parts.emplace_back(null_like, std::move(part));
             }
             std::ranges::sort(parts);
             std::string out;
             for (const auto& p : parts) {
-                out += (out.empty() ? "" : " | ") + p;
+                out += (out.empty() ? "" : " | ") + p.second;
             }
             return out;
         }
@@ -102,16 +111,18 @@ private:
             }
             return element + "[]";
         }
-        std::string out = name + "<";
+        const bool py = style_ == Style::python;
+        std::string out = name + (py ? "[" : "<");
         for (std::size_t i = 0; i < args.size(); ++i) {
             out += (i == 0 ? "" : ", ") + (*this)(args[i], depth + 1);
         }
-        return out + ">";
+        return out + (py ? "]" : ">");
     }
 
     const TypeStore& store_;
     const Solver& solver_;
     Style style_;
+    const std::vector<std::string>& nullish_;
     /// Tables being rendered, outermost first.
     mutable std::vector<std::uint32_t> open_tables_;
 };
@@ -123,14 +134,15 @@ bool FileTypes::known(TermId type) const {
         return false;
     }
     const auto kind = store_.term(store_.shallow_const(type)).kind;
-    return kind != TermKind::unknown && kind != TermKind::var && kind != TermKind::external;
+    return kind != TermKind::unknown && kind != TermKind::var && kind != TermKind::external &&
+           kind != TermKind::foreign;
 }
 
 std::string FileTypes::render(TermId type) const {
     if (exhausted()) {
         return "unknown";
     }
-    return Renderer(store_, solver_, rules_.style)(type, 0);
+    return Renderer(store_, solver_, rules_)(type, 0);
 }
 
 std::string_view FileTypes::nominal_name(TermId type) const {
@@ -160,6 +172,33 @@ std::string_view FileTypes::nominal_name(TermId type) const {
     }
     const auto& t = store_.term(type);
     return t.kind == TermKind::nominal ? store_.name(t.name) : std::string_view{};
+}
+
+std::string FileTypes::foreign_path(TermId type) const {
+    type = store_.shallow_const(type);
+    if (exhausted() || store_.term(type).kind != TermKind::foreign) {
+        return {};
+    }
+    std::vector<std::string_view> steps;
+    for (; store_.term(type).kind == TermKind::foreign;
+         type = store_.shallow_const(store_.args(type)[0])) {
+        steps.push_back(store_.name(store_.term(type).name));
+    }
+    std::string out;
+    if (const auto& base = store_.term(type); base.kind == TermKind::external) {
+        out = std::string(store_.name(base.name)) + "()";
+    } else if (base.kind == TermKind::nominal) {
+        out = store_.name(base.name);
+    } else {
+        return {};
+    }
+    for (auto s = steps.rbegin(); s != steps.rend(); ++s) {
+        out += ' ';
+        out += *s;
+    }
+    // A name the path syntax cannot hold (`ns . T`) is not a path.
+    const auto words = static_cast<std::size_t>(std::ranges::count(out, ' '));
+    return words == steps.size() ? out : std::string{};
 }
 
 std::string_view FileTypes::external_callee(TermId type) const {

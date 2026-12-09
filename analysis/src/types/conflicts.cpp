@@ -36,6 +36,7 @@ bool Solver::same_shape(TermId x, TermId y) const {
     case TermKind::table:
     case TermKind::union_:
     case TermKind::external:
+    case TermKind::foreign:
         return false; // equal ones are the same hash-consed term
     }
     return false;

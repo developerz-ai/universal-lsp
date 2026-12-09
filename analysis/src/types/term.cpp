@@ -3,6 +3,7 @@
 #include "engine/core/error.hpp"
 
 #include <algorithm>
+#include <array>
 #include <numeric>
 #include <string>
 
@@ -152,6 +153,11 @@ TermId TypeStore::union_of(std::span<const TermId> members) {
 
 TermId TypeStore::external(Sym callee) {
     return cons(TermKind::external, callee, {}, {});
+}
+
+TermId TypeStore::foreign(Sym member, TermId receiver) {
+    const std::array<TermId, 1> args{receiver};
+    return cons(TermKind::foreign, member, args, {});
 }
 
 TermId TypeStore::fresh_var(std::uint32_t level) {

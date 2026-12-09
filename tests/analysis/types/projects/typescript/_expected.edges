@@ -8,15 +8,24 @@ src/app.ts:main -calls[resolved]-> src/repo.ts:Repo.save
 src/app.ts:main -calls[resolved]-> src/repo.ts:makeAnything
 src/app.ts:main -calls[resolved]-> src/repo.ts:makeRepo
 src/app.ts:main -calls[resolved]-> src/store.ts:Cache.put
+src/app.ts:main -calls[resolved]-> src/store.ts:Store.get
 src/app.ts:main -calls[resolved]-> src/store.ts:Store.put
 src/app.ts:main -calls_candidate[heuristic of 1]-> src/repo.ts:Repo.save
-src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Cache.get
-src/app.ts:main -calls_candidate[heuristic of 2]-> src/store.ts:Store.get
 src/app.ts:main -instantiates[resolved]-> src/store.ts:Cache
 src/app.ts:main -instantiates[resolved]-> src/store.ts:Store
 src/app.ts:main.viaParam -calls[resolved]-> src/store.ts:Store.get
 src/app.ts:main.viaParam -references[resolved]-> src/store.ts:Store
 src/app.ts:pick -references[resolved]-> src/store.ts:Cache
+src/chain.ts -imports[resolved]-> src/repo.ts
+src/chain.ts -imports[resolved]-> src/shelf.ts
+src/chain.ts:chain -calls[resolved]-> src/repo.ts:Repo.find
+src/chain.ts:chain -calls[resolved]-> src/repo.ts:makeRepo
+src/chain.ts:chain -calls[resolved]-> src/shelf.ts:Shelf.top
+src/chain.ts:chain -calls[resolved]-> src/store.ts:Cache.put
+src/chain.ts:chain -calls[resolved]-> src/store.ts:Store.put
+src/chain.ts:chain -calls_candidate[heuristic of 2]-> src/store.ts:Cache.put
+src/chain.ts:chain -calls_candidate[heuristic of 2]-> src/store.ts:Store.put
+src/chain.ts:chain -references[resolved]-> src/shelf.ts:Shelf
 src/repo.ts -imports[resolved]-> src/store.ts
 src/repo.ts:Repo.find -references[resolved]-> src/store.ts:Store
 src/repo.ts:Repo.store -instantiates[resolved]-> src/store.ts:Store
@@ -24,3 +33,8 @@ src/repo.ts:Repo.store -references[resolved]-> src/store.ts:Store
 src/repo.ts:makeAnything -instantiates[resolved]-> src/repo.ts:Repo
 src/repo.ts:makeRepo -instantiates[resolved]-> src/repo.ts:Repo
 src/repo.ts:makeRepo -references[resolved]-> src/repo.ts:Repo
+src/shelf.ts -imports[resolved]-> src/store.ts
+src/shelf.ts:Shelf.cache -instantiates[resolved]-> src/store.ts:Cache
+src/shelf.ts:Shelf.cache -references[resolved]-> src/store.ts:Cache
+src/shelf.ts:Shelf.top -instantiates[resolved]-> src/store.ts:Store
+src/shelf.ts:Shelf.top -references[resolved]-> src/store.ts:Store

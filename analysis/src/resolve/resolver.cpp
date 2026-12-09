@@ -306,22 +306,28 @@ void Resolver::resolve(const EdgeSink& sink) {
     dirty_.erase(dup.begin(), dup.end());
     const auto files = std::move(dirty_);
     dirty_.clear();
-    for (const auto f : files) {
-        if (live(f)) {
-            resolve_file(f);
-            sink(f, ws_->records[f].edges);
+    // Every file's imports first: a reference can be resolved through another
+    // file's scope (a type a callee there declares, Tier 3 member paths), and
+    // that lookup must not depend on which file happened to come first.
+    std::vector<std::vector<std::string>> stems(files.size());
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (live(files[i])) {
+            stems[i] = resolve_imports(files[i]);
+        }
+    }
+    for (std::size_t i = 0; i < files.size(); ++i) {
+        if (live(files[i])) {
+            resolve_file(files[i], std::move(stems[i]));
+            sink(files[i], ws_->records[files[i]].edges);
         }
     }
 }
 
-void Resolver::resolve_file(FileId file) {
+std::vector<std::string> Resolver::resolve_imports(FileId file) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
     const auto& facts = rec.facts();
     const auto path = ws.files.path(file);
-    ++files_resolved_;
-
-    // ---- imports
     rec.imports.clear();
     std::vector<std::string> stems;
     const auto& im = facts.imports;
@@ -349,6 +355,14 @@ void Resolver::resolve_file(FileId file) {
         stems.emplace_back(paths::stem(*subject)); // the subject may appear later
     }
     index_imports(file);
+    return stems;
+}
+
+void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
+    auto& ws = *ws_;
+    auto& rec = ws.records[file];
+    const auto& facts = rec.facts();
+    ++files_resolved_;
 
     // ---- edges: structure, imports, references, synthesized
     std::vector<ResolvedEdge> edges;

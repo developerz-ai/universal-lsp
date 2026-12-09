@@ -5,9 +5,9 @@
 namespace ulsp::analysis::types::detail {
 
 Generator::Generator(const TypeRules& rules, std::string_view source, Solver& solver,
-                     std::vector<Site>& sites, const std::stop_token& stop)
+                     std::vector<Site>& sites, Checks& checks, const std::stop_token& stop)
     : rules_(rules), source_(source), solver_(solver), store_(solver.store()), sites_(sites),
-      stop_(stop) {
+      checks_(checks), stop_(stop) {
     for (const auto& r : rules.nodes) {
         by_node_[r.node].push_back(&r);
     }
@@ -22,7 +22,7 @@ bool Generator::run(TSNode root) {
     children(root, 0);
     pop_scope();
     if (!cancelled_) {
-        solver_.solve();
+        solver_.finish();
     }
     return !cancelled_;
 }
@@ -34,10 +34,42 @@ const NodeRule* Generator::rule(TSNode n) const {
         return nullptr;
     }
     const auto it = by_node_.find(std::string_view(ts_node_type(n)));
-    return it == by_node_.end() ? nullptr : it->second.front();
+    if (it == by_node_.end()) {
+        return nullptr;
+    }
+    for (const auto* r : it->second) {
+        if (r->role != Role::annotation) {
+            return r;
+        }
+    }
+    // Only an annotation row: outside an annotation the node is not read,
+    // and it is no expression (TypeScript's type nodes).
+    return it->second.front();
+}
+
+const NodeRule* Generator::annotation_rule(TSNode n) const {
+    if (ts_node_is_null(n)) {
+        return nullptr;
+    }
+    const auto it = by_node_.find(std::string_view(ts_node_type(n)));
+    if (it == by_node_.end()) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find(it->second, Role::annotation, &NodeRule::role);
+    return found == it->second.end() ? nullptr : *found;
+}
+
+bool Generator::plain(std::span<const TSNode> args) const {
+    return std::ranges::all_of(args, [this](TSNode a) {
+        const auto* r = rule(a);
+        return r != nullptr && r->role != Role::annotation;
+    });
 }
 
 std::string_view Generator::text(TSNode n) const {
+    if (ts_node_is_null(n)) {
+        return {}; // an absent field: no text
+    }
     const auto b = ts_node_start_byte(n);
     const auto e = ts_node_end_byte(n);
     return b <= e && e <= source_.size() ? source_.substr(b, e - b) : std::string_view{};
@@ -109,22 +141,38 @@ Generator::Binding* Generator::lookup(std::string_view name) {
     return nullptr;
 }
 
-bool Generator::type_param(std::string_view name) const {
-    return std::ranges::any_of(scopes_,
-                               [name](const Scope& s) { return s.type_params.contains(name); });
+const TermId* Generator::type_param(std::string_view name) const {
+    for (auto s = scopes_.rbegin(); s != scopes_.rend(); ++s) {
+        if (const auto it = s->type_params.find(name); it != s->type_params.end()) {
+            return &it->second;
+        }
+    }
+    return nullptr;
 }
 
 void Generator::declare(std::string_view name, Binding b) {
     scopes_.back().names.insert_or_assign(std::string(name), std::move(b));
 }
 
-void Generator::push_scope(TSNode type_params) {
+std::vector<TermId> Generator::push_scope(TSNode type_params) {
     scopes_.emplace_back();
+    std::vector<TermId> out;
     for (const auto p : named(type_params)) {
         const auto name = field(p, "name");
-        scopes_.back().type_params.emplace(std::string(text(ts_node_is_null(name) ? p : name)),
-                                           true);
+        // `T extends Base`, `T = Default`: bounded, so unknown (a first pass
+        // never guesses which subtype a use picks). Otherwise a variable at
+        // this level: a function's are generalized with it, a class's are
+        // substituted by each use's type arguments.
+        bool bounded = false;
+        for (const auto c : named(p)) {
+            bounded = bounded || (!ts_node_is_null(name) && !ts_node_eq(c, name));
+        }
+        const auto t = bounded ? store_.unknown() : store_.fresh_var(solver_.level());
+        scopes_.back().type_params.insert_or_assign(
+            std::string(text(ts_node_is_null(name) ? p : name)), t);
+        out.push_back(t);
     }
+    return out;
 }
 
 bool Generator::cancelled() {
@@ -206,11 +254,11 @@ void Generator::hoist(TSNode block, int depth) {
             // generalized when its body is done (named_function).
             declare(text(name), {.type = store_.fresh_var(solver_.level() + 1),
                                  .annotated = false,
-                                 .scheme = std::nullopt});
-        } else if (r->role == Role::class_) {
+                                 .scheme = std::nullopt, .arity = std::nullopt});
+        } else if (r->role == Role::class_ && !alias(c, *r, depth)) {
             declare(text(name), {.type = store_.statics(store_.intern(text(name))),
                                  .annotated = true,
-                                 .scheme = std::nullopt});
+                                 .scheme = std::nullopt, .arity = std::nullopt});
         }
     }
 }
@@ -249,6 +297,13 @@ void Generator::visit(TSNode n, int depth) {
     }
     case Role::scope:
         push_scope({});
+        // `[s.x for s in items]`: the clause's names are declared before the
+        // body that reads them is.
+        for (const auto c : named(n)) {
+            if (!r->names.empty() && std::string_view(ts_node_type(c)) == r->names) {
+                declare_unknown(field(c, r->name), depth);
+            }
+        }
         hoist(n, 0);
         children(n, depth);
         pop_scope();
@@ -287,154 +342,6 @@ void Generator::visit(TSNode n, int depth) {
     case Role::self:
         (void)expr(n, depth);
         return;
-    }
-}
-
-void Generator::declare_unknown(TSNode pattern, int depth) {
-    if (depth > kMaxNodeDepth || cancelled()) {
-        return;
-    }
-    const std::string_view type = ts_node_type(pattern);
-    const auto* r = rule(pattern);
-    if ((r != nullptr && r->role == Role::identifier) ||
-        type.find("identifier") != std::string_view::npos) {
-        if (ts_node_named_child_count(pattern) == 0) {
-            declare(text(pattern),
-                    {.type = store_.unknown(), .annotated = true, .scheme = std::nullopt});
-            return;
-        }
-    }
-    for (const auto c : named(pattern)) {
-        declare_unknown(c, depth + 1);
-    }
-}
-
-void Generator::binding(TSNode n, const NodeRule& r, int depth) {
-    const auto parent = ts_node_parent(n);
-    const bool declares = !r.assign || (!r.local_under.empty() && !ts_node_is_null(parent) &&
-                                        std::string_view(ts_node_type(parent)) == r.local_under);
-    if (!r.names.empty()) {
-        TSNode names{};
-        TSNode values{};
-        for (const auto c : named(n)) {
-            const std::string_view type = ts_node_type(c);
-            if (type == r.names && ts_node_is_null(names)) {
-                names = c;
-            } else if (type == r.values && ts_node_is_null(values)) {
-                values = c;
-            }
-        }
-        std::vector<TermId> vs;
-        for (const auto v : named(values)) {
-            vs.push_back(expr(v, depth + 1));
-        }
-        const auto targets = named(names);
-        for (std::size_t i = 0; i < targets.size(); ++i) {
-            bind_target(targets[i], i < vs.size() ? vs[i] : kNoId, kNoId, declares, depth + 1);
-        }
-        return;
-    }
-    const auto target = field(n, r.name);
-    const auto note = field(n, r.annotation);
-    const auto annotated = ts_node_is_null(note) ? kNoId : annotation(note, depth + 1);
-    const auto value = field(n, r.value);
-    if (ts_node_is_null(value)) {
-        bind_target(target, kNoId, annotated, declares, depth + 1);
-        return;
-    }
-    const auto* vr = rule(value);
-    if (declares && annotated == kNoId && vr != nullptr && vr->role == Role::function &&
-        rule(target) != nullptr && rule(target)->role == Role::identifier) {
-        // `const f = (x) => x`: a let-bound function, generalized like a
-        // declaration.
-        const auto x = store_.fresh_var(solver_.level() + 1);
-        TermId result = kNoId;
-        const auto f = function(value, *vr, kNoId, depth + 1, &result);
-        equal(x, f, value, "function");
-        auto scheme = solver_.generalize(x);
-        declare(text(target),
-                {.type = x,
-                 .annotated = false,
-                 .scheme = scheme.quantified.empty() ? std::nullopt
-                                                     : std::optional<Scheme>(std::move(scheme))});
-        site(target, SiteKind::name, x);
-        site(target, SiteKind::def_type, result);
-        return;
-    }
-    bind_target(target, expr(value, depth + 1), annotated, declares, depth + 1);
-}
-
-void Generator::bind_target(TSNode target, TermId value, TermId annotated, bool declare_it,
-                            int depth) {
-    if (ts_node_is_null(target)) {
-        return;
-    }
-    const auto* tr = rule(target);
-    if (tr != nullptr && tr->role == Role::identifier) {
-        const auto name = text(target);
-        auto* existing = declare_it ? nullptr : lookup(name);
-        if (existing != nullptr) {
-            if (value != kNoId) {
-                if (existing->annotated) {
-                    flows(value, existing->type, target, "assignment");
-                } else {
-                    equal(existing->type, value, target, "assignment");
-                }
-            }
-            site(target, SiteKind::name, existing->type);
-            return;
-        }
-        const auto x = store_.fresh_var(solver_.level());
-        if (annotated != kNoId) {
-            equal(x, annotated, target, "annotation");
-            if (value != kNoId) {
-                flows(value, x, target, "binding");
-            }
-        } else if (value != kNoId) {
-            equal(x, value, target, "binding");
-        }
-        const Binding b{.type = x, .annotated = annotated != kNoId, .scheme = std::nullopt};
-        if (declare_it) {
-            declare(name, b);
-        } else {
-            // An assignment to a name nothing declared: a global.
-            scopes_.front().names.insert_or_assign(std::string(name), b);
-        }
-        site(target, SiteKind::name, x);
-        site(target, SiteKind::def_type, x);
-        if (annotated == kNoId) {
-            site(target, SiteKind::declared, x);
-        }
-        return;
-    }
-    if (tr != nullptr && tr->role == Role::member) {
-        const auto object = expr(field(target, tr->object), depth + 1);
-        const auto property = field(target, tr->property);
-        const auto name = store_.intern(text(property));
-        if (value != kNoId) {
-            solver_.add({.kind = ConstraintKind::member_write,
-                         .a = object,
-                         .b = value,
-                         .member = name,
-                         .first = 0,
-                         .count = 0,
-                         .why = why(target, "member.write")});
-        }
-        const auto read = store_.fresh_var(solver_.level());
-        solver_.add({.kind = ConstraintKind::member_read,
-                     .a = object,
-                     .b = read,
-                     .member = name,
-                     .first = 0,
-                     .count = 0,
-                     .why = why(target, "member")});
-        site(property, SiteKind::receiver, object);
-        site(property, SiteKind::member, read);
-        return;
-    }
-    // A pattern (destructuring): its names are declared, with no type.
-    if (declare_it) {
-        declare_unknown(target, depth);
     }
 }
 

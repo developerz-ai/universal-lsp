@@ -1,0 +1,146 @@
+// Generics and interfaces: a type parameter is a variable instantiated per
+// use, a bounded one stays unknown; an interface or an object type alias is
+// a nominal type with members, like a class.
+#include "support.hpp"
+
+#include <gtest/gtest.h>
+
+namespace {
+
+using namespace ulsp::analysis;
+
+TEST(TypesGenerics, AGenericFunctionIsInstantiatedPerCall) {
+    const std::string text = "class Store {}\n"
+                             "function first<T>(xs: T[]): T { return xs[0]; }\n"
+                             "const got = first([new Store()]);\n"
+                             "const n = first([1, 2]);\n"
+                             "const s = first(['a']);\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "got"), "Store");
+    EXPECT_EQ(test::type_at(in, text, "n ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "s ="), "string");
+    EXPECT_EQ(in.types->error_count(), 0U);
+}
+
+TEST(TypesGenerics, ATypeParameterNeverReadsAClassOfTheSameName) {
+    const std::string text = "function first<T>(xs: T[]): T { return xs[0]; }\n"
+                             "const got = first([new Date()]);\n"
+                             "class T {}\n";
+    const auto in = test::infer_text("typescript", text);
+    // `Date` is a nominal the file does not declare; `T` the class is not it.
+    EXPECT_EQ(test::type_at(in, text, "got"), "Date");
+}
+
+TEST(TypesGenerics, ABoundedTypeParameterIsUnknown) {
+    const std::string text = "class Base { size(): number { return 1; } }\n"
+                             "function keep<T extends Base>(x: T): T { return x; }\n"
+                             "const k = keep(new Base());\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "k ="), "<none>");
+}
+
+TEST(TypesGenerics, AGenericArrowIsInstantiatedPerCall) {
+    const std::string text = "const wrap = <T>(x: T): T[] => [x];\n"
+                             "const a = wrap(1);\n"
+                             "const b = wrap('b');\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "number[]");
+    EXPECT_EQ(test::type_at(in, text, "b ="), "string[]");
+}
+
+TEST(TypesGenerics, AGenericClassSubstitutesItsArguments) {
+    const std::string text = "class Store { save(): void {} }\n"
+                             "class Box<T> {\n"
+                             "  value: T;\n"
+                             "  get(): T { return this.value; }\n"
+                             "}\n"
+                             "const box: Box<Store> = new Box<Store>();\n"
+                             "const inside = box.get();\n"
+                             "const field = box.value;\n"
+                             "const made = new Box<number>().get();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "inside"), "Store");
+    EXPECT_EQ(test::type_at(in, text, "field"), "Store");
+    EXPECT_EQ(test::type_at(in, text, "made"), "number");
+    EXPECT_EQ(test::type_at(in, text, "box:"), "Box<Store>");
+}
+
+TEST(TypesGenerics, ARawGenericClassReadsUnknownMembers) {
+    const std::string text = "class Box<T> { value: T; }\n"
+                             "const raw = new Box();\n"
+                             "const v = raw.value;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "v ="), "<none>");
+}
+
+TEST(TypesGenerics, TwoUsesOfAGenericClassStayApart) {
+    const std::string text = "class Box<T> { value: T; }\n"
+                             "const a: Box<number> = new Box<number>();\n"
+                             "const b: Box<string> = new Box<string>();\n"
+                             "const x = a.value;\n"
+                             "const y = b.value;\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "x ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "y ="), "string");
+    EXPECT_EQ(in.types->error_count(), 0U);
+}
+
+TEST(TypesInterfaces, AnInterfaceTypesItsMembers) {
+    const std::string text = "class Store {}\n"
+                             "interface Shape {\n"
+                             "  area(): number;\n"
+                             "  owner: Store;\n"
+                             "}\n"
+                             "function measure(s: Shape) {\n"
+                             "  const a = s.area();\n"
+                             "  const o = s.owner;\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "a ="), "number");
+    EXPECT_EQ(test::type_at(in, text, "o ="), "Store");
+}
+
+TEST(TypesInterfaces, AnInterfaceInheritsThroughExtends) {
+    const std::string text = "interface Named { name(): string; }\n"
+                             "interface Sized { size(): number; }\n"
+                             "interface Item extends Named, Sized {}\n"
+                             "declare const item: Item;\n"
+                             "const n = item.name();\n"
+                             "const z = item.size();\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "n ="), "string");
+    EXPECT_EQ(test::type_at(in, text, "z ="), "number");
+}
+
+TEST(TypesInterfaces, AGenericInterfaceSubstitutesItsArguments) {
+    const std::string text = "interface Holder<T> { held(): T; }\n"
+                             "function open(h: Holder<boolean>) {\n"
+                             "  const v = h.held();\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "v ="), "boolean");
+}
+
+TEST(TypesInterfaces, AnObjectTypeAliasIsNominalWithMembers) {
+    const std::string text = "type Point = { x: number; label(): string };\n"
+                             "function show(p: Point) {\n"
+                             "  const x = p.x;\n"
+                             "  const l = p.label();\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "x = p"), "number");
+    EXPECT_EQ(test::type_at(in, text, "l ="), "string");
+}
+
+TEST(TypesInterfaces, AUnionAliasIsUnknownNotAClass) {
+    const std::string text = "class A { a(): number { return 1; } }\n"
+                             "class B { a(): number { return 2; } }\n"
+                             "type AB = A | B;\n"
+                             "function f(x: AB) {\n"
+                             "  const r = x.a();\n"
+                             "}\n";
+    const auto in = test::infer_text("typescript", text);
+    EXPECT_EQ(test::type_at(in, text, "r ="), "<none>");
+}
+
+} // namespace

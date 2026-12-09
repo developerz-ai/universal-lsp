@@ -369,13 +369,25 @@ Rules of thumb:
 - **Every binding form needs a row**, or a `declares` row that names its names
   with no type. A binding the rules miss would read as an outer variable of the
   same spelling — a confidently wrong type.
-- Only `operator` rows may share a node type (one row per result type).
+- Only `operator` rows may share a node type (one row per result type), plus
+  one `annotation` row beside any other: Python's `identifier` is a name read
+  in an expression and a type in an annotation.
 - An annotation `form` says how to read a type node: `wrapper`, `primitive`,
-  `named`, `generic`, `array`, `union`, `literal`. Type parameters in scope are
-  unknown in this first pass, as are `opaque` names (`any`).
-- `plugins/lua/plugin.lua` is the worked example; TypeScript's rows are built
-  in (`analysis/src/types/rules_typescript.cpp`) until its plugin lands. The
-  golden dumps under `tests/analysis/types/fixtures/` show what each produces.
+  `named`, `generic`, `array`, `union`, `literal`. Type parameters are
+  variables (a generic function is instantiated per call, a generic class's
+  members see each use's type arguments); a bounded one (`T extends Base`) is
+  unknown, as are `opaque` names (`any`). `primitives` names annotation names
+  that are the literal rows' types (Python `int`); `optional_type` and
+  `union_type` name generics that are unions (`Optional[T]`, `Union[A, B]`).
+- A `class` row reads interfaces and object type aliases too: a body of
+  `field`/`function` rows is a nominal type with members; a body an annotation
+  row reads (`type A = B | C`) is an alias.
+- Diagnostics are opt-in and certain-only: `strict_arity` (a call's count
+  outside what the function declares) and `closed_classes` (a member a class
+  and every base lack; `object_members` lists what every instance has).
+- `plugins/lua`, `plugins/typescript` (and `tsx`) and `plugins/python` are the
+  worked examples. The golden dumps under `tests/analysis/types/fixtures/` show
+  what each produces.
 
 ## Testing a plugin
 

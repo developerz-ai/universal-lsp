@@ -124,6 +124,16 @@ private:
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
                   std::uint32_t enclosing);
+    /// A type name as spelled in `file`, inside `enclosing`.
+    struct TypeIn {
+        std::string_view type;
+        FileId file = 0;
+        std::uint32_t enclosing = extract::kNone;
+    };
+    /// What `target` gives: a callee's declared type, a class's instance.
+    std::optional<TypeIn> type_of(SymRef target) const;
+    /// One hop of a member path (types::FileTypes::foreign_path).
+    std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,

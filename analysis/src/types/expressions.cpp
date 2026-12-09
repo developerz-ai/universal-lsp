@@ -167,10 +167,24 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     }
     std::vector<TermId> args;
     TermId callee_type = kNoId;
-    if (cr != nullptr && cr->role == Role::member && cr->method) {
+    const bool counted = rules_.strict_arity && plain(arg_nodes);
+    if (cr != nullptr && cr->role == Role::member) {
         TermId obj = kNoId;
         callee_type = member(callee, *cr, depth + 1, &obj);
-        args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
+        if (cr->method) {
+            args.push_back(obj); // `a:b(x)` is `a.b(a, x)`
+        } else if (counted) {
+            checks_.method_calls.push_back(
+                {.receiver = obj,
+                 .member = store_.intern(text(field(callee, cr->property))),
+                 .argc = static_cast<std::uint32_t>(arg_nodes.size()),
+                 .span = {.begin = ts_node_start_byte(n), .end = ts_node_end_byte(n)}});
+        }
+    }
+    if (bare && counted) {
+        if (const auto* b = lookup(text(callee)); b != nullptr && b->arity) {
+            check_arity(*b->arity, static_cast<std::uint32_t>(arg_nodes.size()), n, text(callee));
+        }
     }
     if (bare && lookup(text(callee)) == nullptr) {
         // A function this file does not define: what it returns is the
@@ -191,6 +205,17 @@ TermId Generator::call(TSNode n, const NodeRule& r, int depth) {
     return out;
 }
 
+void Generator::check_arity(const Arity& arity, std::uint32_t argc, TSNode call,
+                            std::string_view name) {
+    if (!arity.known || (argc >= arity.min && argc <= arity.max)) {
+        return;
+    }
+    checks_.found.push_back(
+        {.span = {.begin = ts_node_start_byte(call), .end = ts_node_end_byte(call)},
+         .code = "type.arity",
+         .message = arity_message(name, arity, argc)});
+}
+
 TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
     const auto callee = field(n, r.callee);
     for (const auto a : named(field(n, r.arguments))) {
@@ -201,30 +226,33 @@ TermId Generator::construct(TSNode n, const NodeRule& r, int depth) {
         (void)expr(callee, depth + 1);
         return store_.unknown();
     }
+    // `new Box<Store>()`: the explicit type arguments.
+    std::vector<TermId> type_args;
+    for (const auto a : named(field(n, r.type_parameters))) {
+        type_args.push_back(annotation(a, depth + 1));
+    }
     const auto* b = lookup(text(callee));
     if (b == nullptr) {
-        return store_.nominal(store_.intern(text(callee))); // `new Store()`, Store imported
+        // `new Store()`, Store imported
+        return store_.nominal(store_.intern(text(callee)), type_args);
     }
     site(callee, SiteKind::name, b->type);
     const auto out = store_.fresh_var(solver_.level());
-    solver_.add({.kind = ConstraintKind::construct,
-                 .a = b->type,
-                 .b = out,
-                 .member = 0,
-                 .first = 0,
-                 .count = 0,
-                 .why = why(n, "new")});
+    solver_.add_call(b->type, type_args, out, why(n, "new"), ConstraintKind::construct);
     return out;
 }
 
 TermId Generator::operation(TSNode n, int depth) {
     const auto& rows = by_node_.find(std::string_view(ts_node_type(n)))->second;
-    const auto op = text(field(n, rows.front()->field));
+    const auto op = text(field(n, rule(n)->field));
     for (const auto c : named(n)) {
         (void)expr(c, depth + 1);
     }
     for (const auto* r : rows) {
-        if (std::ranges::find(r->operators, op) != r->operators.end()) {
+        // No operators listed: every operator of the node gives `type`
+        // (Python's comparisons, chained or not).
+        if (r->role == Role::operator_ &&
+            (r->operators.empty() || std::ranges::find(r->operators, op) != r->operators.end())) {
             return store_.prim(r->type);
         }
     }
@@ -294,17 +322,23 @@ TermId Generator::table(TSNode n, const NodeRule& r, int depth) {
 }
 
 TermId Generator::annotation(TSNode n, int depth) {
-    const auto* r = rule(n);
-    if (r == nullptr || r->role != Role::annotation || depth > kMaxNodeDepth) {
+    const auto* r = annotation_rule(n);
+    if (r == nullptr || depth > kMaxNodeDepth) {
         return store_.unknown();
     }
     const auto inner = named(n);
     auto by_text = [&](std::string_view name) {
-        if (type_param(name)) {
-            return store_.unknown(); // generics are unknown in this first pass
+        if (const auto* p = type_param(name)) {
+            return *p;
+        }
+        if (const auto a = aliases_.find(name); a != aliases_.end()) {
+            return a->second;
         }
         if (std::ranges::find(rules_.opaque, name) != rules_.opaque.end()) {
             return store_.unknown();
+        }
+        if (std::ranges::find(rules_.primitives, name) != rules_.primitives.end()) {
+            return store_.prim(name); // Python `int`: the type the literal `1` has
         }
         return store_.nominal(store_.intern(name));
     };
@@ -318,16 +352,37 @@ TermId Generator::annotation(TSNode n, int depth) {
         }
         return store_.prim(name);
     }
-    case AnnotationForm::named:
-        return by_text(text(n));
-    case AnnotationForm::generic: {
-        const auto base = by_text(text(field(n, r->name)));
-        if (base == store_.unknown()) {
-            return base;
+    case AnnotationForm::named: {
+        auto name = text(n);
+        if (name.size() >= 2 && (name.front() == '"' || name.front() == '\'') &&
+            name.back() == name.front()) {
+            name = name.substr(1, name.size() - 2); // Python's forward reference `'Repo'`
         }
+        return by_text(name);
+    }
+    case AnnotationForm::generic: {
+        // Absent fields: the first named child names it, the last holds the
+        // arguments (Python `list[int]`).
+        const auto name = r->name.empty() ? (inner.empty() ? TSNode{} : inner.front())
+                                          : field(n, r->name);
+        const auto list = r->arguments.empty() ? (inner.empty() ? TSNode{} : inner.back())
+                                               : field(n, r->arguments);
         std::vector<TermId> args;
-        for (const auto a : named(field(n, r->arguments))) {
+        for (const auto a : named(list)) {
             args.push_back(annotation(a, depth + 1));
+        }
+        const auto spelled = text(name);
+        if (!rules_.union_type.empty() && spelled == rules_.union_type) {
+            return store_.union_of(args);
+        }
+        if (!rules_.optional_type.empty() && spelled == rules_.optional_type && args.size() == 1 &&
+            !rules_.nullish.empty()) {
+            args.push_back(store_.prim(rules_.nullish.front()));
+            return store_.union_of(args);
+        }
+        const auto base = by_text(spelled);
+        if (store_.term(base).kind != TermKind::nominal) {
+            return store_.unknown(); // an alias or a parameter applied: not read
         }
         return store_.nominal(store_.term(base).name, args);
     }

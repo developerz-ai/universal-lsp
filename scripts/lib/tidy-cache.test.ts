@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import { mkdtemp, readdir, rm, utimes } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, symlink, unlink, utimes } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import {
   cacheConfig,
+  compileDirectory,
   compileFlags,
   entriesInTree,
   fileChangedAt,
@@ -13,6 +14,7 @@ import {
   TIDY_CACHE_DIR,
   TidyCache,
   TidyCacheError,
+  treeLinks,
 } from './tidy-cache.ts';
 
 let root: string;
@@ -56,6 +58,7 @@ const cache = (
     tree: listing,
     since,
     inputs: [],
+    directory: compileDirectory(DATABASE()),
   });
 
 describe('splitIncludeTrace', () => {
@@ -134,14 +137,44 @@ describe('compileFlags', () => {
 });
 
 describe('cacheConfig', () => {
-  it('changes with the binary and any config file', () => {
-    const base = cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' });
-    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' })).toBe(base);
-    expect(cacheConfig('LLVM 18.1.8', { '.clang-tidy': 'Checks: a' })).not.toBe(base);
-    expect(cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: b' })).not.toBe(base);
-    expect(
-      cacheConfig('LLVM 18.1.3', { '.clang-tidy': 'Checks: a', 'x/.clang-tidy': '' }),
-    ).not.toBe(base);
+  it("changes with the binary, any config file and the tree's links", () => {
+    const config = (version: string, files: Record<string, string>, links = 'L') =>
+      cacheConfig(version, files, links);
+    const base = config('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' });
+    expect(config('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' })).toBe(base);
+    expect(config('LLVM 18.1.8', { '.clang-tidy': 'Checks: a' })).not.toBe(base);
+    expect(config('LLVM 18.1.3', { '.clang-tidy': 'Checks: b' })).not.toBe(base);
+    expect(config('LLVM 18.1.3', { '.clang-tidy': 'Checks: a', 'x/.clang-tidy': '' })).not.toBe(
+      base,
+    );
+    expect(config('LLVM 18.1.3', { '.clang-tidy': 'Checks: a' }, 'M')).not.toBe(base);
+  });
+});
+
+describe('treeLinks', () => {
+  it('changes when a link in the tree is retargeted, not when a plain file appears', async () => {
+    await tree({ 'v1/a.hpp': '1', 'v2/a.hpp': '2' });
+    await symlink('v1', join(root, 'inc'));
+    const listing = ['v1/a.hpp', 'v2/a.hpp', 'inc'];
+    const before = await treeLinks(root, listing);
+    await tree({ 'v1/b.hpp': 'b' });
+    expect(await treeLinks(root, [...listing, 'v1/b.hpp'])).toBe(before);
+    await unlink(join(root, 'inc'));
+    await symlink('v2', join(root, 'inc'));
+    expect(await treeLinks(root, listing)).not.toBe(before);
+  });
+});
+
+describe('compileDirectory', () => {
+  it("is a translation unit's one directory, and nothing for a header or a disagreement", () => {
+    const dir = compileDirectory(DATABASE());
+    expect(dir(`${root}/src/a.cpp`)).toBe(`${root}/build`);
+    expect(dir(`${root}/inc/a.hpp`)).toBeUndefined();
+    const twice = compileDirectory([
+      ...DATABASE(),
+      { directory: `${root}/other`, file: `${root}/src/a.cpp`, command: 'c++ -c src/a.cpp' },
+    ]);
+    expect(twice(`${root}/src/a.cpp`)).toBeUndefined();
   });
 });
 
@@ -243,6 +276,14 @@ describe('fileChangedAt', () => {
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(950);
   });
 
+  it('on POSIX a backslash is part of a name, not a separator', async () => {
+    const fs = fakeFs({
+      '/r/inc/a\\b.hpp': { at: 7 },
+      '/r/inc/a': { at: 1, gone: true },
+    });
+    expect(await fileChangedAt('/r/inc/a\\b.hpp', fs)).toBe(7);
+  });
+
   it('a directory moved into place: its change time moved', async () => {
     const fs = fakeFs({ '/r/inc': { at: 800 }, '/r/inc/a.hpp': { at: 5 } });
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(800);
@@ -285,22 +326,22 @@ describe('TidyCache', () => {
 
   it('misses when the file, any header it opened, or a header it had is gone', async () => {
     await tree(FILES);
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     await tree({ 'inc/a.hpp': 'int a; // edited\n' });
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
 
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     await tree({ 'src/a.cpp': '#include "a.hpp"\nint b;\n' });
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
 
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     await rm(join(root, 'inc/a.hpp'));
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
   it('misses when the config or the compile flags changed', async () => {
     await tree(FILES);
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     expect(await cache('another clang-tidy').lookup('src/a.cpp')).toBeUndefined();
     const edited = DATABASE();
     (edited[0] as { command: string }).command = 'c++ -O2 -c src/a.cpp';
@@ -316,7 +357,7 @@ describe('TidyCache', () => {
 
   it('fails loudly on an entry it cannot read, naming the fix', async () => {
     await tree(FILES);
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     const [name] = await readdir(join(root, 'cache'));
     await Bun.write(join(root, 'cache', name as string), '{"truncated');
     await expect(cache().lookup('src/a.cpp')).rejects.toThrow(/is not JSON.*Fix: delete/s);
@@ -326,7 +367,7 @@ describe('TidyCache', () => {
     // `#include "a.hpp"` resolved to inc/a.hpp through -Iinc; a.hpp beside the
     // source would now win the search, and no digest of what was read changed.
     await tree(FILES);
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
     listing = [...listing, 'src/a.hpp'];
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
@@ -346,12 +387,17 @@ describe('TidyCache', () => {
       tree: listing,
       since: 100,
       inputs: inputs.map((p) => join(root, p)),
+      directory: compileDirectory(DATABASE()),
       changedAt: async (path) => changed[path.slice(root.length + 1)],
     });
 
   it('stores a run whose inputs all changed before it began', async () => {
     await tree(FILES);
-    await timed({ 'src/a.cpp': 50, 'inc/a.hpp': 99 }).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await timed({ 'src/a.cpp': 50, 'inc/a.hpp': 99 }).store(
+      'src/a.cpp',
+      [join(root, 'inc/a.hpp')],
+      CLEAN,
+    );
     expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
   });
 
@@ -359,20 +405,24 @@ describe('TidyCache', () => {
     // The verdict is for whatever clang-tidy read; a later edit would be
     // recorded under a digest of text it never saw.
     await tree(FILES);
-    await timed({ 'src/a.cpp': 50, 'inc/a.hpp': 100 }).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await timed({ 'src/a.cpp': 50, 'inc/a.hpp': 100 }).store(
+      'src/a.cpp',
+      [join(root, 'inc/a.hpp')],
+      CLEAN,
+    );
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
   it('stores nothing when an input is gone', async () => {
     await tree(FILES);
-    await timed({ 'src/a.cpp': 50 }).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await timed({ 'src/a.cpp': 50 }).store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
   it('stores nothing when a run-wide input (a config, the database) changed after it began', async () => {
     await tree({ ...FILES, '.clang-tidy': 'Checks: -*\n' });
     const changed = { 'src/a.cpp': 50, 'inc/a.hpp': 50, '.clang-tidy': 120 };
-    await timed(changed, ['.clang-tidy']).store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await timed(changed, ['.clang-tidy']).store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
@@ -391,24 +441,56 @@ describe('TidyCache', () => {
       tree: listing,
       since: 100,
       inputs: [],
+      directory: compileDirectory(DATABASE()),
       changedAt: (path) => fileChangedAt(path, fs),
     });
-    await run.store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await run.store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     expect(await cache().lookup('src/a.cpp')).toBeUndefined();
   });
 
-  it('keepOnly leaves exactly the entries of the given files', async () => {
+  it("exportTo copies the given files' entries out and leaves the cache whole", async () => {
     await tree({ ...FILES, 'src/b.cpp': 'int b;\n' });
-    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
     await cache().store('src/b.cpp', [], CLEAN);
-    await cache().keepOnly(['src/b.cpp']);
-    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
-    expect(await cache().lookup('src/b.cpp')).toEqual(CLEAN);
-    expect(await readdir(join(root, 'cache'))).toHaveLength(1);
+    await Bun.write(join(root, 'out/leftover.json'), '{}');
+    expect(await cache().exportTo(['src/b.cpp', 'src/none.cpp'], join(root, 'out'))).toBe(1);
+    expect(await readdir(join(root, 'out'))).toHaveLength(1);
+    expect(await readdir(join(root, 'cache'))).toHaveLength(2);
   });
 
-  it('keepOnly on a cache that does not exist yet is a no-op', async () => {
-    await cache().keepOnly(['src/a.cpp']);
-    expect(await Bun.file(join(root, 'cache')).exists()).toBe(false);
+  it('resolves a relative trace path where the file compiles, or stores nothing', async () => {
+    // -Iinc in build/: clang prints `inc/a.hpp`, which is build/inc/a.hpp.
+    await tree({ ...FILES, 'build/inc/a.hpp': 'int real;\n' });
+    await cache().store('src/a.cpp', ['inc/a.hpp'], CLEAN);
+    expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
+    await tree({ 'inc/a.hpp': 'int a; // the checkout copy, never read\n' });
+    expect(await cache().lookup('src/a.cpp')).toEqual(CLEAN);
+    await tree({ 'build/inc/a.hpp': '#error edited\n' });
+    expect(await cache().lookup('src/a.cpp')).toBeUndefined();
+    // A header compiles under a stand-in's flags: no one directory to resolve in.
+    await cache().store('inc/a.hpp', ['inc/other.hpp'], CLEAN);
+    expect(await cache().lookup('inc/a.hpp')).toBeUndefined();
+  });
+
+  it('staleHits names every replayed file one of whose inputs moved during the run', async () => {
+    await tree({ ...FILES, 'src/b.cpp': 'int b;\n' });
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
+    await cache().store('src/b.cpp', [], CLEAN);
+    const changed: Record<string, number> = { 'src/a.cpp': 50, 'inc/a.hpp': 50, 'src/b.cpp': 50 };
+    const run = timed(changed);
+    expect(await run.lookup('src/a.cpp')).toEqual(CLEAN);
+    expect(await run.lookup('src/b.cpp')).toEqual(CLEAN);
+    expect(await run.staleHits()).toEqual([]);
+    // The header was edited after its digest was memoised by the lookup above.
+    changed['inc/a.hpp'] = 150;
+    expect(await run.staleHits()).toEqual(['src/a.cpp']);
+  });
+
+  it('staleHits names every replayed file when a run-wide input moved', async () => {
+    await tree({ ...FILES, '.clang-tidy': 'Checks: -*\n' });
+    await cache().store('src/a.cpp', [join(root, 'inc/a.hpp')], CLEAN);
+    const run = timed({ 'src/a.cpp': 50, 'inc/a.hpp': 50, '.clang-tidy': 150 }, ['.clang-tidy']);
+    expect(await run.lookup('src/a.cpp')).toEqual(CLEAN);
+    expect(await run.staleHits()).toEqual(['src/a.cpp']);
   });
 });

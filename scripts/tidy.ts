@@ -40,13 +40,16 @@ import { runPool } from './lib/pool.ts';
 import { PINNED_CLANG_TIDY } from './lib/prereqs.ts';
 import {
   cacheConfig,
+  compileDirectory,
   compileFlags,
   entriesInTree,
   fileHasher,
   INCLUDE_TRACE_ARGS,
   splitIncludeTrace,
   TIDY_CACHE_DIR,
+  TIDY_SHARD_EXPORT_DIR,
   TidyCache,
+  treeLinks,
 } from './lib/tidy-cache.ts';
 import {
   lintSources,
@@ -151,11 +154,13 @@ if (extra.length === 0) {
   for (const path of tree.filter((p) => /(?:^|\/)\.clang-(?:tidy|format)$/.test(p))) {
     configFiles[path] = await Bun.file(`${REPO_ROOT}/${path}`).text();
   }
+  const commands = await Bun.file(`${REPO_ROOT}/${database}`).json();
   cache = new TidyCache({
     dir: `${REPO_ROOT}/${TIDY_CACHE_DIR}`,
     root: REPO_ROOT,
-    config: cacheConfig(version.stdout, configFiles),
-    flags: compileFlags(await Bun.file(`${REPO_ROOT}/${database}`).json(), database),
+    config: cacheConfig(version.stdout, configFiles, await treeLinks(REPO_ROOT, tree)),
+    flags: compileFlags(commands, database),
+    directory: compileDirectory(commands),
     hash: fileHasher(),
     tree,
     since: began,
@@ -167,9 +172,16 @@ if (extra.length === 0) {
   step(`extra clang-tidy arguments: every file is linted, nothing is cached`);
 }
 
-const started = Date.now();
-const results = await runPool(files, jobs, async (file) => {
-  const cached = await cache?.lookup(file);
+interface Linted {
+  file: string;
+  code: number;
+  cached: boolean;
+  stored?: boolean;
+}
+
+/** One file: replayed when the cache may, else linted (and stored when clean). */
+async function lint(file: string, useCache: boolean): Promise<Linted> {
+  const cached = useCache ? await cache?.lookup(file) : undefined;
   if (cached !== undefined) {
     // No seconds on this line: scripts/tidy-costs.ts reads costs from those.
     ok(`${file} ${dim('(cached)')}`);
@@ -186,17 +198,34 @@ const results = await runPool(files, jobs, async (file) => {
   if (result.code === 0) {
     ok(`${file} ${secs}`);
     if (result.stdout.trim()) console.log(result.stdout.trimEnd());
-    const stored = (await cache?.store(file, headers, { stdout: result.stdout, stderr })) ?? false;
+    const stored = useCache
+      ? ((await cache?.store(file, headers, { stdout: result.stdout, stderr })) ?? false)
+      : false;
     return { file, code: result.code, cached: false, stored };
-  } else {
-    fail(`${file} ${secs}`);
-    console.error(result.stdout.trimEnd());
-    console.error(stderr.trimEnd());
   }
+  fail(`${file} ${secs}`);
+  console.error(result.stdout.trimEnd());
+  console.error(stderr.trimEnd());
   return { file, code: result.code, cached: false };
-});
-// A shard hands on only its own entries: CI merges every shard's into one cache.
-if (shard !== undefined) await cache?.keepOnly(files);
+}
+
+const started = Date.now();
+const results = await runPool(files, jobs, (file) => lint(file, true));
+// A replayed verdict whose inputs moved during the run (an edit after their
+// digests were memoised) describes bytes no longer on disk: lint those again,
+// uncached, and let that verdict stand.
+const stale = new Set((await cache?.staleHits()) ?? []);
+if (stale.size > 0) {
+  step(`${stale.size} replayed file(s) changed during the run: linting them again`);
+  const again = await runPool([...stale], jobs, (file) => lint(file, false));
+  for (const redo of again) results[results.findIndex((r) => r.file === redo.file)] = redo;
+}
+// A shard hands on only its own entries, in their own directory: CI merges
+// every shard's into one cache. The cache itself stays whole.
+if (shard !== undefined && cache !== undefined) {
+  const out = `${REPO_ROOT}/${TIDY_SHARD_EXPORT_DIR}`;
+  step(`${await cache.exportTo(files, out)} cache entries exported to ${TIDY_SHARD_EXPORT_DIR}`);
+}
 
 const failed = results.filter((r) => r.code !== 0).map((r) => r.file);
 const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);

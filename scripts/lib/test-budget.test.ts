@@ -6,6 +6,7 @@ import {
   overBudget,
   overBudgetAlone,
   parseLastTestLog,
+  parseTestCommands,
 } from './test-budget.ts';
 
 /** The shape `ctest` writes to Testing/Temporary/LastTest.log, trimmed. */
@@ -15,7 +16,8 @@ const log = (entries: Array<[string, number]>) =>
       ([name, secs], i) =>
         `${i + 1}/${entries.length} Testing: ${name}\n` +
         `${i + 1}/${entries.length} Test: ${name}\n` +
-        'Command: "/build/x" "--gtest_filter=A.B"\n' +
+        `Command: "/build/x" "--gtest_filter=${name}"\n` +
+        'Directory: /build/tests\n' +
         'Output:\n----------------------------------------------------------\n' +
         '[==========] Running 1 test\n' +
         `<end of output>\nTest time = ${secs.toFixed(2).padStart(7)} sec\n` +
@@ -96,5 +98,31 @@ describe('test budget', () => {
       throw new Error('measured an exempt test');
     });
     expect(over).toEqual([]);
+  });
+
+  it("reads each test's command and directory, to run it again without ctest", () => {
+    const commands = parseTestCommands(
+      log([
+        ['a.A.fast', 0.08],
+        ['b.B.slow', 31.5],
+      ]),
+    );
+    expect(commands.get('b.B.slow')).toEqual({
+      argv: ['/build/x', '--gtest_filter=b.B.slow'],
+      cwd: '/build/tests',
+    });
+    expect(commands.size).toBe(2);
+  });
+
+  it('keeps a quoted argument with spaces or escaped quotes whole', () => {
+    const text =
+      '1/1 Test: q.Q.t\n' +
+      'Command: "/b/x y" "--gtest_filter=Q.t" "say \\"hi\\""\n' +
+      'Directory: /b\n';
+    expect(parseTestCommands(text).get('q.Q.t')?.argv).toEqual([
+      '/b/x y',
+      '--gtest_filter=Q.t',
+      'say "hi"',
+    ]);
   });
 });

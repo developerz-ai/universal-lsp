@@ -63,6 +63,42 @@ export function parseLastTestLog(text: string): Map<string, number> {
   return times;
 }
 
+export interface TestCommand {
+  argv: string[];
+  cwd: string;
+}
+
+/**
+ * name → the command and directory ctest ran it with, from the same log. The
+ * budget re-runs an overrun from these itself: a ctest re-run would rewrite
+ * LastTest.log, which another ctest run in the build may be writing too.
+ */
+export function parseTestCommands(text: string): Map<string, TestCommand> {
+  const commands = new Map<string, TestCommand>();
+  let current: string | undefined;
+  let argv: string[] | undefined;
+  for (const line of text.split('\n')) {
+    const test = /^\d+\/\d+ Test: (.+)$/.exec(line);
+    if (test) {
+      current = test[1];
+      argv = undefined;
+      continue;
+    }
+    const command = /^Command: (.*)$/.exec(line);
+    if (command && current !== undefined) {
+      argv = [...(command[1] as string).matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) =>
+        (m[1] as string).replace(/\\(.)/g, '$1'),
+      );
+      continue;
+    }
+    const directory = /^Directory: (.+)$/.exec(line);
+    if (directory && current !== undefined && argv !== undefined) {
+      commands.set(current, { argv, cwd: directory[1] as string });
+    }
+  }
+  return commands;
+}
+
 export interface Overrun {
   name: string;
   seconds: number;

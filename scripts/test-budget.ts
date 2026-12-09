@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 /**
  * Fails when a test of the last dev ctest run took longer than the per-test
- * budget (scripts/lib/test-budget.ts) there AND when ctest runs it again
- * alone, one at a time. Run after `ctest --preset dev`, by bin/check and by
+ * budget (scripts/lib/test-budget.ts) there AND when run again alone, one at
+ * a time, with the command ctest recorded. Run after `ctest --preset dev`, by bin/check and by
  * CI's build job.
  *
  * Fix, in order: make the test cheaper (inject the clock, share the fixture,
@@ -17,37 +17,35 @@ import {
   overBudget,
   overBudgetAlone,
   parseLastTestLog,
+  parseTestCommands,
 } from './lib/test-budget.ts';
 
 const build = `${REPO_ROOT}/build/dev`;
-const log = `${build}/Testing/Temporary/LastTest.log`;
-const suiteLog = await Bun.file(log).text();
-const times = parseLastTestLog(suiteLog);
+const log = await Bun.file(`${build}/Testing/Temporary/LastTest.log`).text();
+const times = parseLastTestLog(log);
+const commands = parseTestCommands(log);
 
 /**
- * Seconds of one test run again by itself, by ctest: the same command,
- * directory and timing as the suite's. That run rewrites LastTest.log; the
- * suite's log is put back afterwards, pass or fail, so the next reader (or
- * this guard run again) still sees the whole suite. The test must pass again.
+ * Wall seconds of one test run again by itself, with the command and
+ * directory ctest used. Run directly, not through ctest: LastTest.log stays
+ * the suite's, whatever else runs in the build meanwhile. It must pass again.
  */
 async function aloneSeconds(name: string): Promise<number> {
+  const command = commands.get(name);
+  if (command === undefined) throw new Error(`LastTest.log records no command for '${name}'`);
   step(`re-running alone: ${name}`);
-  const exact = `^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`;
-  const result = await run(['ctest', '--test-dir', build, '-R', exact]);
+  const started = performance.now();
+  const result = await run(command.argv, command.cwd);
+  const seconds = (performance.now() - started) / 1000;
   if (result.code !== 0) {
-    throw new Error(`'${name}' did not pass when re-run alone:\n${result.stdout}`);
+    throw new Error(
+      `'${name}' did not pass when re-run alone (exit ${result.code}):\n${result.stdout}`,
+    );
   }
-  const seconds = parseLastTestLog(await Bun.file(log).text()).get(name);
-  if (seconds === undefined) throw new Error(`re-running '${name}' ran no test of that name`);
   return seconds;
 }
 
-let over: Awaited<ReturnType<typeof overBudgetAlone>>;
-try {
-  over = await overBudgetAlone(times, aloneSeconds);
-} finally {
-  await Bun.write(log, suiteLog);
-}
+const over = await overBudgetAlone(times, aloneSeconds);
 if (over.length === 0) {
   const slowest = Math.max(...times.values());
   const rerun = overBudget(times).length;

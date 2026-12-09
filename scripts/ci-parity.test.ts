@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
-import { TIDY_CACHE_DIR } from './lib/tidy-cache.ts';
+import { TIDY_CACHE_DIR, TIDY_SHARD_EXPORT_DIR } from './lib/tidy-cache.ts';
 import { tidyArgv } from './lib/tidy-scope.ts';
 
 /**
@@ -356,7 +356,8 @@ describe('CI parity', () => {
     expect(steps.filter((s) => isCache(s, 'save'))).toEqual([]);
     const upload = steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'));
     expect(upload?.if).toBe("github.event_name == 'push' && github.ref == 'refs/heads/main'");
-    expect(upload?.with?.path).toBe(dir);
+    // The shard's export, never the cache it pruned nothing from (tidy.ts --shard).
+    expect(upload?.with?.path).toBe(TIDY_SHARD_EXPORT_DIR);
     // One artifact per shard: a shared name would make the shards overwrite each other.
     expect(upload?.with?.name).toBe('tidy-cache-$' + '{{ strategy.job-index }}');
     expect(steps.indexOf(upload as Step)).toBeGreaterThan(tidy);

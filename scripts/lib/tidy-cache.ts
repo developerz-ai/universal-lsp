@@ -19,19 +19,26 @@
  *            headers. A header that starts to exist where an include search
  *            would now find it first must share the name it shadows, so a new
  *            `src/a.hpp` misses every entry that opened some `a.hpp`.
+ *   links    (in config) every symlink in the tree and its target: retargeting
+ *            one, an include directory say, changes what a search finds while
+ *            no header's bytes or name change.
  *
  * Only a clean run (exit 0) is stored, with its output, which a hit replays: a
  * warning that is not an error still shows on every run. A failure is never
- * cached, so a red file is linted every time until it is fixed. Nor is a run
- * any of whose inputs changed after the driver started: its verdict is for
- * text the digests would not describe.
+ * cached, so a red file is linted every time until it is fixed.
+ *
+ * THE TREE MOVING DURING A RUN. Every verdict — stored or replayed — is for
+ * the bytes on disk when it was made, and a digest taken earlier in the run
+ * (they are memoised) may describe older ones. So nothing is trusted that
+ * changed after the run began (fileChangedAt): a store is skipped, and
+ * `staleHits` names every replayed file one of whose inputs moved, for the
+ * driver to lint again.
  *
  * What the key cannot see: a `__has_include` of a file that does not exist
- * (no linted source uses one), and a new header outside the tree shadowing a
- * system one (a new runner image changes the binary's headers first).
+ * (no linted source uses one), and a change outside the tree to what an
+ * include search finds (a new runner image changes the binary first).
  */
-import { existsSync } from 'node:fs';
-import { lstat, mkdir, readdir, readlink, rename, rm } from 'node:fs/promises';
+import { lstat, mkdir, readlink, rename, rm } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, parse, resolve, sep } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
@@ -39,8 +46,11 @@ import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 /** Where the entries live: beside the compile database they were keyed on. */
 export const TIDY_CACHE_DIR = `${TIDY_BUILD_DIR}/tidy-cache`;
 
+/** Where `tidy.ts --shard` exports that shard's entries, for CI to merge. */
+export const TIDY_SHARD_EXPORT_DIR = `${TIDY_BUILD_DIR}/tidy-cache-shard`;
+
 /** Bump when the entry shape or the meaning of a key changes: every entry misses. */
-const CACHE_FORMAT = 'tidy-cache/2';
+const CACHE_FORMAT = 'tidy-cache/3';
 
 /**
  * Paths in the working tree's file listing that would decide what the cache
@@ -142,10 +152,49 @@ export function compileFlags(database: unknown, source: string): (absPath: strin
   return (absPath) => own.get(absPath) ?? whole;
 }
 
+/**
+ * The directory clang-tidy compiles a file in, which relative `-H` paths are
+ * relative to: a translation unit's entry's, when all its entries agree.
+ * Undefined for a header (clang-tidy picks a stand-in entry) or a file whose
+ * entries disagree: a relative trace path then names no one file.
+ */
+export function compileDirectory(database: unknown): (absPath: string) => string | undefined {
+  const dirs = new Map<string, Set<string>>();
+  for (const entry of database as CompileCommand[]) {
+    const file = isAbsolute(entry.file) ? entry.file : resolve(entry.directory, entry.file);
+    dirs.set(file, (dirs.get(file) ?? new Set()).add(entry.directory));
+  }
+  return (absPath) => {
+    const found = dirs.get(absPath);
+    return found?.size === 1 ? [...found][0] : undefined;
+  };
+}
+
+/**
+ * The `links` key: every symlink among the tree's paths and where it points.
+ * `lstat` of a listed path, so a link inside a linked directory is not
+ * followed twice; a path gone since the listing is skipped.
+ */
+export async function treeLinks(root: string, tree: string[]): Promise<string> {
+  const links: Array<[string, string]> = [];
+  for (const path of tree) {
+    const node = await lstat(`${root}${sep}${path}`).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return undefined;
+      throw error;
+    });
+    if (node?.isSymbolicLink()) links.push([path, await readlink(`${root}${sep}${path}`)]);
+  }
+  return sha256(JSON.stringify(links.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))));
+}
+
 /** The `config` key: everything every clang-tidy process reads, whatever it lints. */
-export function cacheConfig(tidyVersion: string, configFiles: Record<string, string>) {
+export function cacheConfig(
+  tidyVersion: string,
+  configFiles: Record<string, string>,
+  links: string,
+) {
   const files = Object.entries(configFiles).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
-  return sha256(JSON.stringify([CACHE_FORMAT, tidyVersion, files]));
+  return sha256(JSON.stringify([CACHE_FORMAT, tidyVersion, files, links]));
 }
 
 /** A clean result, replayed on a hit. */
@@ -178,6 +227,8 @@ export interface TidyCacheOptions {
   since: number;
   /** Absolute paths every lint reads (configs, the compile database): checked like deps. */
   inputs: string[];
+  /** Where each file compiles (compileDirectory): relative trace paths resolve there. */
+  directory: (absPath: string) => string | undefined;
   /** When a path last changed (fileChangedAt); injected by tests, whose writes share a clock tick. */
   changedAt?: (path: string) => Promise<number | undefined>;
 }
@@ -221,10 +272,11 @@ export async function fileChangedAt(
     throw error;
   };
   const walk = async (absolute: string): Promise<string | undefined> => {
-    // From the native root (`/`, `C:\`), by either separator.
+    // From the native root (`/`, `C:\`).
     const { root } = parse(absolute);
     let at = root;
-    for (const part of absolute.slice(root.length).split(/[\\/]/)) {
+    // A backslash is a name character on POSIX, a separator only on Windows.
+    for (const part of absolute.slice(root.length).split(sep === '/' ? '/' : /[\\/]/)) {
       if (part === '' || part === '.') continue;
       if (part === '..') {
         at = dirname(at);
@@ -255,8 +307,16 @@ export async function fileChangedAt(
 
 export class TidyCache {
   private byName: Map<string, string[]> | undefined;
+  /** Every file replayed this run, with the paths its verdict depends on. */
+  private readonly hits = new Map<string, string[]>();
 
   constructor(private readonly options: TidyCacheOptions) {}
+
+  /** Changed at or after the run began, or no longer resolving. */
+  private async unstable(path: string): Promise<boolean> {
+    const at = await (this.options.changedAt ?? fileChangedAt)(path);
+    return at === undefined || at >= this.options.since;
+  }
 
   /** The `shadows` key of a set of deps: every tree path named like one of them. */
   private shadows(deps: string[]): string {
@@ -296,33 +356,63 @@ export class TidyCache {
     for (const [dep, digest] of Object.entries(entry.deps)) {
       if ((await hash(dep)) !== digest) return undefined;
     }
+    this.hits.set(file, Object.keys(entry.deps));
     return { stdout: entry.stdout, stderr: entry.stderr };
   }
 
   /**
-   * Record a CLEAN run of `file`, which opened `headers` (absolute or relative to
-   * the root, as clang printed them). Written whole and renamed into place: a
-   * killed run leaves no half entry. False when an input changed under the run.
+   * The files replayed this run whose verdict may describe bytes no longer on
+   * disk: an input of theirs, or a run-wide one, changed after the run began.
+   * Their digests may have been taken (and memoised) before the change. The
+   * driver lints them again, uncached. Call once every lookup is done.
+   */
+  async staleHits(): Promise<string[]> {
+    if (this.hits.size === 0) return [];
+    for (const input of this.options.inputs) {
+      if (await this.unstable(input)) return [...this.hits.keys()];
+    }
+    const moved = new Map<string, boolean>();
+    const stale: string[] = [];
+    for (const [file, deps] of this.hits) {
+      for (const dep of deps) {
+        if (!moved.has(dep)) moved.set(dep, await this.unstable(dep));
+        if (moved.get(dep)) {
+          stale.push(file);
+          break;
+        }
+      }
+    }
+    return stale;
+  }
+
+  /**
+   * Record a CLEAN run of `file`, which opened `headers` (as clang printed them:
+   * absolute, or relative to the directory the file compiles in). Written whole
+   * and renamed into place: a killed run leaves no half entry. False when it
+   * was not stored: an input changed under the run, or a relative path names no
+   * one file.
    */
   async store(file: string, headers: string[], output: TidyOutput): Promise<boolean> {
-    const { dir, root, config, flags, hash, since, inputs } = this.options;
-    const changedAt = this.options.changedAt ?? fileChangedAt;
-    // Changed at or after the run began, or gone: the tree changed under clang-tidy.
-    const unstable = async (path: string) => {
-      const at = await changedAt(path);
-      return at === undefined || at >= since;
-    };
+    const { dir, root, config, flags, hash, inputs, directory } = this.options;
     const self = resolve(root, file);
+    const cwd = directory(self);
+    const paths: string[] = [self];
+    for (const header of headers) {
+      if (isAbsolute(header)) paths.push(header);
+      else if (cwd === undefined) return false;
+      // Joined as text: `..` in a trace path climbs from where links led.
+      else paths.push(`${cwd}${sep}${header}`);
+    }
     const deps: Record<string, string> = {};
-    for (const dep of [self, ...headers.map((h) => (isAbsolute(h) ? h : `${root}${sep}${h}`))]) {
+    for (const dep of paths) {
       const digest = await hash(dep);
-      // Checked AFTER hashing: an edit before this stat shows in its mtime, and
+      // Checked AFTER hashing: an edit before this check shows in its times, and
       // an edit after it came after both clang-tidy's read and the digest.
-      if (digest === undefined || (await unstable(dep))) return false;
+      if (digest === undefined || (await this.unstable(dep))) return false;
       deps[dep] = digest;
     }
     for (const input of inputs) {
-      if (await unstable(input)) return false;
+      if (await this.unstable(input)) return false;
     }
     const entry: Entry = {
       file,
@@ -340,16 +430,20 @@ export class TidyCache {
     return true;
   }
 
-  /** Drop every entry but the ones for `files`: what one CI shard hands on to be saved. */
-  async keepOnly(files: string[]): Promise<void> {
-    const { dir } = this.options;
-    const keep = new Set(files.map((file) => this.entryPath(file).slice(dir.length + 1)));
-    if (!existsSync(dir)) return;
-    const present = await readdir(dir);
-    await Promise.all(
-      present
-        .filter((name) => !keep.has(name))
-        .map((name) => rm(`${dir}/${name}`, { force: true })),
-    );
+  /**
+   * Copy the entries of `files` into `out`, emptied first: what one CI shard
+   * hands on to be merged and saved. The cache itself is left whole.
+   */
+  async exportTo(files: string[], out: string): Promise<number> {
+    await rm(out, { recursive: true, force: true });
+    await mkdir(out, { recursive: true });
+    let copied = 0;
+    for (const file of files) {
+      const entry = Bun.file(this.entryPath(file));
+      if (!(await entry.exists())) continue;
+      await Bun.write(`${out}/${basename(this.entryPath(file))}`, entry);
+      copied += 1;
+    }
+    return copied;
   }
 }

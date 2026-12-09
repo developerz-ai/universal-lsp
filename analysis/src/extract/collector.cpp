@@ -11,6 +11,7 @@
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace ulsp::analysis::extract::detail {
 namespace {
@@ -247,8 +248,12 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             std::string q(parent != kNone && !d.absolute ? f.str(defs.qualified_name[parent])
                                                          : std::string_view{});
             if (d.prefix) {
-                q = std::string(parse::node_text(d.qualifier, source_)) +
-                    (q.empty() ? std::string{} : d.rules->qualifier + q);
+                std::string outer(parse::node_text(d.qualifier, source_));
+                if (!q.empty()) {
+                    outer += d.rules->qualifier;
+                    outer += q;
+                }
+                q = std::move(outer);
             } else if (!ts_node_is_null(d.qualifier)) {
                 if (!q.empty()) {
                     q += d.rules->qualifier;

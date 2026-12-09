@@ -32,7 +32,7 @@
  */
 import { existsSync } from 'node:fs';
 import { lstat, mkdir, readdir, readlink, rename, rm } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join, parse, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, parse, resolve, sep } from 'node:path';
 
 import { TIDY_BUILD_DIR } from './tidy-scope.ts';
 
@@ -230,7 +230,7 @@ export async function fileChangedAt(
         at = dirname(at);
         continue;
       }
-      const next = join(at, part);
+      const next = at.endsWith(sep) ? `${at}${part}` : `${at}${sep}${part}`;
       const node = await fs.lstat(next).catch(moved);
       if (node === undefined) return undefined;
       latest = Math.max(latest, node.mtimeMs, node.ctimeMs);
@@ -242,13 +242,15 @@ export async function fileChangedAt(
       if (links > MAX_LINKS) return undefined;
       const target = await fs.readlink(next).catch(moved);
       if (target === undefined) return undefined;
-      const resolved = await walk(isAbsolute(target) ? target : join(at, target));
+      // Joined as text: path.join would fold `x/..` before `x` is resolved.
+      const resolved = await walk(isAbsolute(target) ? target : `${at}${sep}${target}`);
       if (resolved === undefined) return undefined;
       at = resolved;
     }
     return at;
   };
-  return (await walk(resolve(path))) === undefined ? undefined : latest;
+  const absolute = isAbsolute(path) ? path : `${process.cwd()}${sep}${path}`;
+  return (await walk(absolute)) === undefined ? undefined : latest;
 }
 
 export class TidyCache {
@@ -312,7 +314,7 @@ export class TidyCache {
     };
     const self = resolve(root, file);
     const deps: Record<string, string> = {};
-    for (const dep of [self, ...headers.map((h) => resolve(root, h))]) {
+    for (const dep of [self, ...headers.map((h) => (isAbsolute(h) ? h : `${root}${sep}${h}`))]) {
       const digest = await hash(dep);
       // Checked AFTER hashing: an edit before this stat shows in its mtime, and
       // an edit after it came after both clang-tidy's read and the digest.

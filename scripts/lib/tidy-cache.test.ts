@@ -231,6 +231,18 @@ describe('fileChangedAt', () => {
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(900);
   });
 
+  it('`..` after a symlink climbs from where the link led, not lexically', async () => {
+    // a.hpp -> via/../a.hpp, via -> /r/real/sub: the header is /r/real/a.hpp,
+    // not the /r/inc/a.hpp a lexical join would name.
+    const fs = fakeFs({
+      '/r/inc/a.hpp': { at: 1, link: 'via/../real.hpp' },
+      '/r/inc/via': { at: 1, link: '/r/real/sub' },
+      '/r/inc/real.hpp': { at: 2 },
+      '/r/real/real.hpp': { at: 950 },
+    });
+    expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(950);
+  });
+
   it('a directory moved into place: its change time moved', async () => {
     const fs = fakeFs({ '/r/inc': { at: 800 }, '/r/inc/a.hpp': { at: 5 } });
     expect(await fileChangedAt('/r/inc/a.hpp', fs)).toBe(800);

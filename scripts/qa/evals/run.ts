@@ -23,7 +23,7 @@ import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable, ms } from '../lib/table.ts';
 import { ulsp } from '../lib/ulsp.ts';
-import { snapshotTree } from '../lib/workspace.ts';
+import { copyFiles, snapshotIdentity, snapshotTree } from '../lib/workspace.ts';
 import {
   ARMS,
   type Arm,
@@ -114,6 +114,7 @@ interface Row extends Partial<GradingInputs> {
   suite: string;
   repo: string;
   revision: string;
+  sourceSha256: string;
   case: string;
   arm: Arm;
   record: RunRecord | null;
@@ -174,8 +175,11 @@ export async function evalsMain(args: string[]): Promise<number> {
     const target = await resolveTarget(suite.repo.split('@')[0] as string);
     const revision = await suiteRevision(suite, corpus);
     using scratch = new Scratch(`evals-${suite.name}`);
+    const source = await snapshotTree(target.root, join(scratch.dir, 'source'), target.subdir);
+    const sourceSha256 = await snapshotIdentity(source.root, source.files);
     for (const a of arms) {
-      const root = (await snapshotTree(target.root, join(scratch.dir, a), target.subdir)).root;
+      const root = join(scratch.dir, a, target.subdir ?? '');
+      copyFiles(source.root, source.files, root);
       const cacheHome = join(scratch.dir, `cache-${a}`);
       if (a === 'ulsp') {
         const init = await ulsp(
@@ -191,6 +195,7 @@ export async function evalsMain(args: string[]): Promise<number> {
               suite: suite.name,
               repo: suite.repo,
               revision,
+              sourceSha256,
               case: c.id,
               arm: a,
               record: null,
@@ -237,6 +242,7 @@ export async function evalsMain(args: string[]): Promise<number> {
           suite: suite.name,
           repo: suite.repo,
           revision,
+          sourceSha256,
           case: c.id,
           arm: a,
           ...grading,

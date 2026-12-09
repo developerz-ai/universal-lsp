@@ -5,10 +5,19 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { run } from '../lib/cmd.ts';
 import { loadManifest } from './corpus-manifest.ts';
 import { REPO_ROOT } from './lib/paths.ts';
 import { answerLocations } from './lsp/ask.ts';
-import { decodeScip, lspEncoding, rebase, type ScipDocument, type ScipIndex } from './scip.ts';
+import {
+  decodeScip,
+  lspEncoding,
+  prepareScipRepository,
+  rebase,
+  type ScipDocument,
+  type ScipIndex,
+  scipGitOverrides,
+} from './scip.ts';
 import {
   BASELINE,
   type Baseline,
@@ -20,6 +29,27 @@ import {
   symbolKind,
   type TruthRef,
 } from './scip-score.ts';
+
+it('initializes and commits a SCIP scratch repo with local Git settings isolated', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'ulsp-scip-git-'));
+  try {
+    const repo = join(root, 'repo');
+    mkdirSync(repo);
+    const config = join(root, 'gitconfig');
+    await Bun.write(config, '[commit]\n  gpgSign = true\n[gpg]\n  program = missing-gpg\n');
+    await Bun.write(join(repo, 'target.py'), 'def f(): pass\n');
+    const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: root, GIT_DIR: 'absent.git' };
+    await Bun.write(join(root, '.gitconfig'), await Bun.file(config).text());
+    expect(scipGitOverrides(env).GIT_DIR).toBeUndefined();
+    await prepareScipRepository(repo, env);
+    expect(
+      (await run(['git', 'show', 'HEAD:target.py'], repo, { ...env, ...scipGitOverrides(env) }))
+        .stdout,
+    ).toBe('def f(): pass\n');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
 
 /** A tiny protobuf writer: just the wire types the SCIP subset uses. */
 const varint = (n: number): number[] => {

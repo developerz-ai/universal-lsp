@@ -53,6 +53,22 @@ describe('merge proof comes from the remote-tracking ref only', () => {
     return { root, git };
   }
 
+  it('keeps a checked-out branch distinct from the same-named tag', async () => {
+    const { root, git } = await repo();
+    try {
+      await git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+      await git('checkout', '--quiet', '-b', 'topic');
+      await git('update-ref', 'refs/tags/topic', 'HEAD');
+      const { branches } = await inspectBranches(root);
+      expect(branches.find((j) => j.branch.name === 'topic')).toMatchObject({
+        branch: { checkedOut: true },
+        verdict: { stale: false },
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   // A local tag named origin/main must not authorize deleting unmerged work.
   it('ignores a local ref that shadows origin/main', async () => {
     const { root, git } = await repo();

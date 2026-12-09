@@ -13,10 +13,13 @@ const record = {
   verdict: 'theirs_wrong',
   reason: 'codegraph matched a same-named function in another namespace',
 };
-const file = (records: unknown[]) => ({
+const identity = {
   repo: 'universal-lsp',
   commit: '664c2a84',
   codegraph: '0.9.0',
+};
+const file = (records: unknown[]) => ({
+  ...identity,
   symbols: 8,
   records,
 });
@@ -85,6 +88,7 @@ describe('differential triage records', () => {
 
 describe('triage coverage of the raw differential', () => {
   const raw = {
+    ...identity,
     triage: [
       {
         kind: 'callers',
@@ -119,14 +123,22 @@ describe('triage coverage of the raw differential', () => {
     ]);
   });
 
+  it('rejects a different comparison identity even with no differing items', () => {
+    for (const key of ['repo', 'commit', 'codegraph']) {
+      expect(coverage({ ...identity, [key]: 'changed', triage: [] }, file([]))).toEqual([
+        `comparison identity mismatch: ${key}`,
+      ]);
+    }
+  });
+
   it('accepts empty verdicts exactly when the report has no differences', () => {
     expect(checkTriage(file([]), exists)).toEqual([]);
-    expect(coverage({ triage: [] }, file([]))).toEqual([]);
+    expect(coverage({ ...identity, triage: [] }, file([]))).toEqual([]);
     expect(coverage(raw, file([]))).toHaveLength(3);
   });
 
   it('names every raw item no record covers', () => {
-    const problems = coverage(raw, { records: [rec({})] });
+    const problems = coverage(raw, file([rec({})]));
     expect(problems).toHaveLength(2);
     expect(problems.join('\n')).toContain('engine/x.cpp#g');
     expect(problems.join('\n')).toContain('b.cpp#h');
@@ -138,20 +150,21 @@ describe('triage coverage of the raw differential', () => {
       rec({ items: ['engine/**'] }),
       rec({ side: 'theirs-only', items: ['b.cpp#h'] }),
     ];
-    expect(coverage(raw, { records: all })).toEqual([]);
-    const twice = coverage(raw, { records: [...all, rec({ items: ['**'] })] });
+    expect(coverage(raw, file(all))).toEqual([]);
+    const twice = coverage(raw, file([...all, rec({ items: ['**'] })]));
     expect(twice.join('\n')).toContain('covered by 2 records');
   });
 
   it('flags a record that covers nothing in the raw report: a stale verdict', () => {
-    const stale = coverage(raw, {
-      records: [
+    const stale = coverage(
+      raw,
+      file([
         rec({}),
         rec({ items: ['engine/**'] }),
         rec({ side: 'theirs-only', items: ['b.cpp#h'] }),
         rec({ items: ['gone/**'] }),
-      ],
-    });
+      ]),
+    );
     expect(stale.join('\n')).toContain('covers nothing');
   });
 

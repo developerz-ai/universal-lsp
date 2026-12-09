@@ -19,7 +19,7 @@ describe('repoPaths', () => {
 
 const tests = new Map([
   ['scripts/lib/pool.test.ts', "import { runPool } from './pool.ts';"],
-  ['scripts/ci-parity.test.ts', 'Bun.file(`${REPO_ROOT}/.github/workflows/nightly.yml`)'],
+  ['scripts/ci-parity.test.ts', 'Bun.file(".github/workflows/nightly.yml")'],
   ['scripts/qa/triage.test.ts', 'readdirSync(TRIAGE_DIR)'],
   ['scripts/dz-cutover.test.ts', "const DOC = 'docs/engine/dz-cutover.md';"],
 ]);
@@ -35,6 +35,12 @@ describe('scriptTestsFor', () => {
       'scripts/ci-parity.test.ts',
       'scripts/dz-cutover.test.ts',
       'scripts/lib/pool.test.ts',
+    ]);
+  });
+
+  it('picks CI parity for workflows discovered by glob', () => {
+    expect(scriptTestsFor(['.github/workflows/new.yml'], tests)).toEqual([
+      'scripts/ci-parity.test.ts',
     ]);
   });
 

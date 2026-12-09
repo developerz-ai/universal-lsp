@@ -38,6 +38,7 @@ export interface Target {
   subdir?: string;
   /** `name@commit` for fetched rows, `local` / `self` otherwise. */
   pin: string;
+  revision?: string;
 }
 
 async function must(argv: string[]): Promise<string> {
@@ -69,7 +70,13 @@ export async function resolveTarget(spec: string): Promise<Target> {
   if (!existsSync(join(root, '.complete'))) {
     throw new QaError(`${r.name} is not fetched (fix: bin/qa corpus fetch ${r.name})`);
   }
-  return { name: r.name, root, subdir: r.subdir, pin: `${r.tag}@${r.commit?.slice(0, 12)}` };
+  return {
+    name: r.name,
+    root,
+    subdir: r.subdir,
+    pin: `${r.tag}@${r.commit?.slice(0, 12)}`,
+    revision: r.commit,
+  };
 }
 
 async function sha256(path: string): Promise<string> {

@@ -171,6 +171,7 @@ interface EvalRow extends Partial<GradingInputs> {
   suite: string;
   repo?: string;
   revision?: string;
+  sourceSha256?: string;
   case: string;
   arm: string;
   record: RunRecord | null;
@@ -296,6 +297,7 @@ async function planJudging(
   input: string,
 ): Promise<Planned[]> {
   const revisions = new Map<string, string>();
+  const snapshots = new Map<string, string>();
   const rubrics = new Map<string, string>();
   const seen = new Set<string>();
   const plan: Planned[] = [];
@@ -324,6 +326,18 @@ async function planJudging(
         `${input}: ${where} corpus revision changed or was not recorded; re-run bin/qa evals`,
       );
     }
+    const source = row.sourceSha256;
+    const previous = snapshots.get(row.suite);
+    if (
+      typeof source !== 'string' ||
+      !/^[0-9a-f]{64}$/.test(source) ||
+      (previous && previous !== source)
+    ) {
+      throw new QaError(
+        `${input}: ${where} arms need the same recorded source snapshot; re-run bin/qa evals`,
+      );
+    }
+    snapshots.set(row.suite, source);
     const { record } = row;
     if (record === null) continue;
     if (!record || typeof record.isError !== 'boolean')

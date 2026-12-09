@@ -20,6 +20,12 @@ const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()
   repos: Array<{ name: string; nightly?: boolean }>;
 };
 
+function scipRepos(steps: Job['steps']): string[] {
+  return steps.flatMap(({ run }) =>
+    [...(run ?? '').matchAll(/^ *bin\/qa scip ([\w-]+) *$/gm)].map((m) => m[1] ?? ''),
+  );
+}
+
 describe('nightly QA parity', () => {
   it('runs on the pinned runner, with a timeout on every job', () => {
     const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
@@ -89,8 +95,16 @@ describe('nightly QA parity', () => {
     expect(pinned.length).toBeGreaterThan(0);
     const run = (jobsOf(nightly).scip?.steps ?? []).map((s) => s.run ?? '').join('\n');
     expect(run).toContain(`bin/qa corpus fetch ${pinned.join(' ')}`);
-    expect(run).toContain(`bin/qa scip ${pinned.join(' ')}`);
+    expect(scipRepos(jobsOf(nightly).scip?.steps ?? [])).toEqual(pinned);
     expect(run).toContain('--preset release');
+  });
+
+  it('requires one SCIP command per corpus', () => {
+    expect(scipRepos([{ run: 'bin/qa scip fastapi django' }])).toEqual([]);
+    expect(scipRepos([{ run: 'bin/qa scip fastapi\nbin/qa scip django' }])).toEqual([
+      'fastapi',
+      'django',
+    ]);
   });
 
   // ThreadSanitizer cannot share a build with ASan, so it has no PR lane: the

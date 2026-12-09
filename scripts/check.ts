@@ -1,5 +1,4 @@
 #!/usr/bin/env bun
-import { appendFileSync, mkdirSync } from 'node:fs';
 import { Glob } from 'bun';
 /**
  * The gate. Three tiers — run the tightest one that answers your question:
@@ -17,6 +16,7 @@ import { Glob } from 'bun';
  * known-failing state.
  */
 import { computeAffected } from './lib/affected.ts';
+import { createCheckLog } from './lib/check-log.ts';
 import { run } from './lib/cmd.ts';
 
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
@@ -65,18 +65,19 @@ step(`${selection} ${dim(`${steps.length} steps`)}`);
 // Every run keeps its full output in its own file under this checkout:
 // tmp/check/<start>-<pid>.log. Agents sharing one scratch directory used to
 // redirect the gate into the same fixed-name file and read each other's verdicts.
-mkdirSync(`${REPO_ROOT}/tmp/check`, { recursive: true });
-const logPath = `tmp/check/${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`;
-const record = (text: string) => appendFileSync(`${REPO_ROOT}/${logPath}`, `${text}\n`);
-record(`${selection}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
-console.log(dim(`full output: ${logPath}`));
+using log = createCheckLog(
+  REPO_ROOT,
+  `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`,
+);
+log.write(`${selection}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
+console.log(dim(`full output: ${log.path}`));
 
 const started = Date.now();
 for (const s of steps) {
   const at = Date.now();
   const result = await run(s.argv, REPO_ROOT);
   const secs = ((Date.now() - at) / 1000).toFixed(1);
-  record(
+  log.write(
     `\n== ${stepCommand(s)} (exit ${result.code}, ${secs}s)\n${result.stdout}${result.stderr}`,
   );
 
@@ -84,11 +85,11 @@ for (const s of steps) {
     fail(`${s.label} ${dim(`${secs}s`)}`);
     console.error(result.stdout.trimEnd());
     console.error(result.stderr.trimEnd());
-    console.error(`\nRe-run just this step: ${stepCommand(s)}\nFull output: ${logPath}`);
+    console.error(`\nRe-run just this step: ${stepCommand(s)}\nFull output: ${log.path}`);
     process.exit(result.code);
   }
   ok(`${s.label} ${dim(`${secs}s`)}`);
 }
 
-ok(`gate green ${dim(`${((Date.now() - started) / 1000).toFixed(1)}s`)} ${dim(logPath)}`);
-record('gate green');
+ok(`gate green ${dim(`${((Date.now() - started) / 1000).toFixed(1)}s`)} ${dim(log.path)}`);
+log.write('gate green');

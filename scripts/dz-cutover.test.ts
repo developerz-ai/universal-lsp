@@ -47,7 +47,8 @@ function withoutInactiveArms(src: string): string {
       if (current?.active !== false) out.push(line);
       continue;
     }
-    const cond = directive[2]?.trim();
+    let cond = directive[2]?.trim();
+    while (cond?.startsWith('(') && cond.endsWith(')')) cond = cond.slice(1, -1).trim();
     switch (directive[1]) {
       case 'if':
       case 'ifdef':
@@ -103,6 +104,11 @@ function refProblem(path: string, name: string, src: string): string | null {
 }
 
 describe('reference checks', () => {
+  it('drops arms with parenthesized literal conditions', () => {
+    expect(refProblem('a.cpp', 'S.T', '#if (( 0 ))\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
+    expect(refProblem('a.cpp', 'S.T', '#if (1)\n#else\nTEST(S, T) {}\n#endif\n')).not.toBeNull();
+  });
+
   it('a CTest reference must be registered by add_test(NAME ...) in that file', () => {
     const cmake = 'add_test(NAME engine_cli_smoke.version COMMAND ulsp --version)\n';
     expect(refProblem('t/CMakeLists.txt', 'engine_cli_smoke.version', cmake)).toBeNull();

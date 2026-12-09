@@ -27,6 +27,7 @@ export function unpaired(files: string[]): string[] {
   return out;
 }
 
+const IDENTITY = ['repo', 'commit', 'codegraph'] as const;
 const VERDICTS = ['ours_wrong', 'theirs_wrong', 'both_acceptable'];
 const SIDES = ['ours-only', 'theirs-only'];
 const KINDS = ['callers', 'callees', 'impact', 'search'];
@@ -40,7 +41,7 @@ const text = (v: unknown): v is string => typeof v === 'string' && v.trim().leng
 export function checkTriage(doc: unknown, exists: (repoPath: string) => boolean): string[] {
   const out: string[] = [];
   const d = (doc ?? {}) as Record<string, unknown>;
-  for (const key of ['repo', 'commit', 'codegraph'])
+  for (const key of IDENTITY)
     if (!text(d[key])) out.push(`header: "${key}" is missing — record what was compared`);
   if (!Array.isArray(d.records)) return [...out, '"records" must be an array'];
   const records = d.records as Array<Record<string, unknown>>;
@@ -99,8 +100,12 @@ interface RawRow {
  * reads as "triaged" while most of the diff went unread.
  */
 export function coverage(raw: unknown, triage: unknown): string[] {
-  const rows = ((raw ?? {}) as { triage?: RawRow[] }).triage;
+  const report = (raw ?? {}) as Record<string, unknown>;
+  const verdicts = (triage ?? {}) as Record<string, unknown>;
+  const rows = report.triage as RawRow[];
   if (!Array.isArray(rows)) return ['raw report must provide a triage array'];
+  const mismatches = IDENTITY.filter((key) => !text(report[key]) || report[key] !== verdicts[key]);
+  if (mismatches.length) return mismatches.map((key) => `comparison identity mismatch: ${key}`);
   const records = ((triage ?? {}) as { records?: Array<Record<string, unknown>> }).records ?? [];
   const used = new Set<number>();
   const out: string[] = [];

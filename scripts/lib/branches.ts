@@ -41,7 +41,7 @@ export async function inspectBranches(
   const refs = await git(
     'for-each-ref',
     'refs/heads',
-    '--format=%(refname:short)%00%(objectname)%00%(upstream:track)%00%(symref)',
+    '--format=%(refname)%00%(objectname)%00%(upstream:track)%00%(symref)',
   );
   if (refs.code !== 0) throw new BranchError(`git for-each-ref failed: ${refs.stderr.trim()}`);
   // No origin/main (a single-branch clone): no ancestry proof, not a failure.
@@ -57,7 +57,7 @@ export async function inspectBranches(
       'for-each-ref',
       '--merged',
       main,
-      '--format=%(refname:short)%00%(objectname)',
+      '--format=%(refname)%00%(objectname)',
       'refs/heads',
     );
     if (merged.code !== 0)
@@ -66,7 +66,8 @@ export async function inspectBranches(
   }
   const branches: JudgedBranch[] = [];
   for (const line of refs.stdout.split('\n').filter(Boolean)) {
-    const [name = '', head = '', track = '', symref = ''] = line.split('\0');
+    const [ref = '', head = '', track = '', symref = ''] = line.split('\0');
+    const name = ref.slice('refs/heads/'.length);
     const branch = {
       name,
       head,
@@ -75,7 +76,7 @@ export async function inspectBranches(
       checkedOut: checkedOut.has(name) || symref !== '',
     };
     const facts = {
-      merged: mergedTips.has(`${name}\0${head}`),
+      merged: mergedTips.has(`${ref}\0${head}`),
       mergedPr: await mergedPrOf(repoRoot, main, name, head, mergedPrs),
     };
     branches.push({ branch, verdict: judgeBranch(branch, facts) });

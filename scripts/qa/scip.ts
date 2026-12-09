@@ -230,19 +230,45 @@ export function rebase(idx: ScipIndex, root: string): ScipIndex {
 
 const TIMEOUT_MS = 20 * 60_000;
 
-/** Run the pinned indexer in `root` (a scratch copy, made a git repo: scip-python needs one). */
-async function index(root: string, scratch: string, spec: { indexer: string; args: string[] }) {
+/** Git inherited from a hook can refer to the caller's checkout. */
+export function scipGitOverrides(env: Record<string, string | undefined>) {
+  return Object.fromEntries(
+    Object.keys(env)
+      .filter((key) => key.startsWith('GIT_'))
+      .map((key) => [key, undefined]),
+  );
+}
+
+export async function prepareScipRepository(root: string, env = process.env) {
   for (const argv of [
-    ['git', 'init', '-q'],
+    ['git', 'init', '-q', '--template='],
     ['git', 'add', '-A'],
-    ['git', '-c', 'user.email=qa@localhost', '-c', 'user.name=qa', 'commit', '-qm', 'qa'],
+    [
+      'git',
+      '-c',
+      'user.email=qa@localhost',
+      '-c',
+      'user.name=qa',
+      '-c',
+      `core.hooksPath=${join(root, '.git', 'disabled-hooks')}`,
+      'commit',
+      '--no-gpg-sign',
+      '-qm',
+      'qa',
+    ],
   ]) {
-    const r = await run(argv, root);
+    const r = await run(argv, root, { ...env, ...scipGitOverrides(env) });
     if (r.code !== 0) throw new QaError(`\`${argv.join(' ')}\` failed: ${r.stderr.trim()}`);
   }
+}
+
+/** Run the pinned indexer in a scratch Git repo, as required by scip-python. */
+async function index(root: string, scratch: string, spec: { indexer: string; args: string[] }) {
+  await prepareScipRepository(root);
   const out = join(scratch, 'index.scip');
   const t = await timed(['npx', '-y', spec.indexer, ...spec.args, '--output', out], {
     cwd: root,
+    env: scipGitOverrides(process.env),
     scratch,
     timeoutMs: TIMEOUT_MS,
   });
@@ -268,7 +294,7 @@ export async function scipMain(argv: string[]): Promise<number> {
   const p = parseArgs(argv, ['--refs']);
   const n = intFlag(p, '--refs', 2000);
   const name = p.positional[0];
-  if (!name) throw new QaError('usage: bin/qa scip <repo> [--refs N]');
+  if (!name || p.positional.length !== 1) throw new QaError('usage: bin/qa scip <repo> [--refs N]');
   const row = (await loadManifest()).repos.find((r) => r.name === name);
   if (!row?.scip) throw new QaError(`${name}: no \`scip\` indexer pinned on its manifest row`);
   const target = await resolveTarget(name);

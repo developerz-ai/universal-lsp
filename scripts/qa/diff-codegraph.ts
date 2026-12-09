@@ -12,7 +12,7 @@
 import { appendFileSync, readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { has } from '../lib/cmd.ts';
+import { has, run } from '../lib/cmd.ts';
 import { ok, step, warn } from '../lib/log.ts';
 import {
   type Comparison,
@@ -31,13 +31,15 @@ import { sampleSymbols } from './lib/sample.ts';
 import { median } from './lib/stats.ts';
 import { markdownTable, mib, ms } from './lib/table.ts';
 import { type Ctx, ulsp } from './lib/ulsp.ts';
-import { languageOf, snapshotTree } from './lib/workspace.ts';
+import { copyFiles, languageOf, snapshotIdentity, snapshotTree } from './lib/workspace.ts';
 
 const KINDS: QueryKind[] = ['callers', 'callees', 'impact', 'search'];
 const TIMEOUT_MS = 30 * 60_000;
 
 export interface DiffReport {
   repo: string;
+  commit?: string;
+  codegraph?: string;
   skipped?: string;
   timing: Array<{ step: string; ulsp: number | null; codegraph: number | null }>;
   rss: { ulsp: number | null; codegraph: number | null };
@@ -82,7 +84,18 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
   }
   using scratch = new Scratch(`diff-${target.name}`);
   const ours = await snapshotTree(target.root, join(scratch.dir, 'ulsp'), target.subdir);
-  const theirs = await snapshotTree(target.root, join(scratch.dir, 'codegraph'), target.subdir);
+  const theirs = join(scratch.dir, 'codegraph', target.subdir ?? '');
+  copyFiles(ours.root, ours.files, theirs);
+  const head =
+    target.revision ??
+    (await run(['git', 'rev-parse', '--verify', 'HEAD'], target.root)).stdout.trim();
+  report.commit = head || `snapshot:${await snapshotIdentity(ours.root, ours.files)}`;
+  const version = await run(['codegraph', '--version']);
+  if (version.code !== 0 || !version.stdout.trim()) {
+    report.problems.push('codegraph --version did not report a version');
+    return report;
+  }
+  report.codegraph = version.stdout.trim();
   const ctx: Ctx = {
     bin: ulspBin(),
     root: ours.root,
@@ -92,7 +105,7 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
   };
   const cg = (args: string[]): Promise<Timed> =>
     timed(['codegraph', ...args], {
-      cwd: theirs.root,
+      cwd: theirs,
       scratch: scratch.dir,
       timeoutMs: TIMEOUT_MS,
     });
@@ -107,22 +120,22 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
   step(`${target.name}: init (ulsp, codegraph)`);
   const ui = await ulsp(ctx, 'init');
   if (ui.problem) report.problems.push(`ulsp init: ${ui.problem}`);
-  const ci = await cg(['init', '-y', theirs.root]);
+  const ci = await cg(['init', '-y', theirs]);
   note('codegraph', ci, 'init');
   report.rss = { ulsp: ui.timed.rssKib, codegraph: ci.rssKib };
   report.timing.push({ step: 'init', ulsp: ui.timed.ms, codegraph: ci.ms });
 
   const us = await ulsp(ctx, 'sync');
-  const cs = await cg(['sync', theirs.root]);
+  const cs = await cg(['sync', theirs]);
   note('codegraph', cs, 'sync');
   report.timing.push({ step: 'no-op sync', ulsp: us.timed.ms, codegraph: cs.ms });
 
   const edit = ours.files.find((f) => languageOf(f));
   if (edit) {
     appendFileSync(join(ours.root, edit), '\n');
-    appendFileSync(join(theirs.root, edit), '\n');
+    appendFileSync(join(theirs, edit), '\n');
     const ue = await ulsp(ctx, 'sync');
-    const ce = await cg(['sync', theirs.root]);
+    const ce = await cg(['sync', theirs]);
     note('codegraph', ce, 'edit sync');
     report.timing.push({ step: 'one-file edit sync', ulsp: ue.timed.ms, codegraph: ce.ms });
   }
@@ -147,7 +160,7 @@ export async function diffRepo(target: Target, symbols: number): Promise<DiffRep
       const [verb, ...rest] = args.u;
       const u = await ulsp(ctx, verb as string, rest);
       if (u.problem) report.problems.push(`ulsp ${args.u.join(' ')}: ${u.problem}`);
-      const c = await cg([...args.c, '--json', '-p', theirs.root]);
+      const c = await cg([...args.c, '--json', '-p', theirs]);
       note('codegraph', c, args.c.join(' '));
       const bucket = qms[kind] ?? { ulsp: [], codegraph: [] };
       qms[kind] = bucket;

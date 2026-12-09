@@ -264,6 +264,7 @@ describe('judgeMain against the checked-in suites', () => {
     return {
       suite,
       ...(await suiteMeta),
+      sourceSha256: 'a'.repeat(64),
       case: c.id,
       arm,
       record,
@@ -298,24 +299,28 @@ describe('judgeMain against the checked-in suites', () => {
     }
   });
 
-  it('refuses a report from a different corpus revision', async () => {
+  it('refuses changed corpus revisions or inconsistent source snapshots before grading', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-revision-'));
     try {
       const input = join(dir, 'evals.json');
-      writeFileSync(
-        input,
-        JSON.stringify([{ ...(await row('ulsp')), repo: 'universal-lsp@old', revision: 'prior' }]),
-      );
-      await expect(
-        judgeMain(
-          [input],
-          async () => true,
-          async () => {
-            throw new Error('judge must not run');
-          },
-          () => dir,
-        ),
-      ).rejects.toThrow(/corpus revision changed/);
+      const original = await row('ulsp');
+      const other = await row('codegraph');
+      for (const [changed, error] of [
+        [{ ...other, repo: 'universal-lsp@old', revision: 'prior' }, /corpus revision changed/],
+        [{ ...other, sourceSha256: 'b'.repeat(64) }, /same recorded source snapshot/],
+      ] as const) {
+        writeFileSync(input, JSON.stringify([original, changed]));
+        await expect(
+          judgeMain(
+            [input],
+            async () => true,
+            async () => {
+              throw new Error('judge must not run');
+            },
+            () => dir,
+          ),
+        ).rejects.toThrow(error);
+      }
       expect(existsSync(join(dir, 'judged.json'))).toBe(false);
     } finally {
       rmSync(dir, { recursive: true, force: true });

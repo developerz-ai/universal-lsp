@@ -54,6 +54,7 @@ export function scriptTestsFor(
   const picked = new Set<string>();
   for (const file of files) {
     if (tests.has(file)) picked.add(file);
+    if (/^\.github\/workflows\/[^/]+\.ya?ml$/.test(file)) picked.add('scripts/ci-parity.test.ts');
     if (cutoverPaths.has(file)) picked.add('scripts/dz-cutover.test.ts');
     if (file.startsWith(`${TRIAGE_DIR}/`)) picked.add('scripts/qa/triage.test.ts');
     const sibling = file.replace(/\.ts$/, '.test.ts');

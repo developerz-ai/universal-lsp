@@ -204,7 +204,11 @@ TEST(EngineStringPoolMemory, QualifiedNamesDoNotAllocateAStringPerId) {
 TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) {
     constexpr std::uint32_t edges = 32768;
     const std::array<std::uint64_t, 2> ids{1, 2};
-    const std::array<indexer::NodeRef, 2> refs{};
+    const std::array<std::uint64_t, 2> files{4, 9};
+    const std::array<std::uint64_t, 2> rows{indexer::kNoIndex, 6};
+    const auto packed_ids = core::PackedScalarColumn::encode(ids, 8);
+    const auto packed_files = core::PackedScalarColumn::encode(files, 4);
+    const auto packed_rows = core::PackedScalarColumn::encode(rows, 4);
     std::vector<indexer::QueryEdge> endpoints;
     endpoints.reserve(edges);
     for (std::uint32_t i = 0; i < edges; ++i) {
@@ -217,23 +221,41 @@ TEST(EngineQueryGraphMemory, PackedEdgesDoNotAllocateAnExpandedArrayOnAdoption) 
         edge.node = 0;
     }
     const std::string in = indexer::QueryEdges::pack(endpoints);
-    const std::array<std::uint32_t, 3> out_offsets{0, edges, edges};
-    const std::array<std::uint32_t, 3> in_offsets{0, 0, edges};
+    const std::array<std::uint64_t, 3> out_offsets{0, edges, edges};
+    const std::array<std::uint64_t, 3> in_offsets{0, 0, edges};
+    const auto packed_out_offsets = core::PackedScalarColumn::encode(out_offsets, 4);
+    const auto packed_in_offsets = core::PackedScalarColumn::encode(in_offsets, 4);
     const indexer::QueryGraph::Columns columns{
-        .ids = core::CowArray<std::uint64_t>::adopt(ids, {}),
-        .refs = core::CowArray<indexer::NodeRef>::adopt(refs, {}),
-        .out = out_offsets,
-        .in = in_offsets,
+        .ids = core::PackedCowArray<std::uint64_t>::adopt_packed_segments(
+            std::array{core::PackedScalarColumn::adopt(packed_ids, 8)}, {}),
+        .ref_files = core::PackedCowArray<std::uint32_t>::adopt_packed_segments(
+            std::array{core::PackedScalarColumn::adopt(packed_files, 4)}, {}),
+        .ref_rows = core::PackedCowArray<std::uint32_t>::adopt_packed_segments(
+            std::array{core::PackedScalarColumn::adopt(packed_rows, 4)}, {}),
+        .out = core::PackedScalarColumn::adopt(packed_out_offsets, 4),
+        .in = core::PackedScalarColumn::adopt(packed_in_offsets, 4),
         .out_edges = indexer::QueryEdges::adopt(out),
         .in_edges = indexer::QueryEdges::adopt(in),
     };
     indexer::QueryGraph graph;
     const Counted adopted = count([&] { graph = indexer::QueryGraph::adopt(columns, {}); });
+    EXPECT_EQ(graph.id(0), 1U);
+    EXPECT_EQ(graph.ref(0).file, 4U);
+    EXPECT_EQ(graph.ref(0).row, indexer::kNoIndex);
+    EXPECT_EQ(graph.ref(1).row, 6U);
     EXPECT_EQ(graph.out(0).size(), edges);
     EXPECT_EQ(graph.in(1)[edges - 1].candidates, edges - 1);
     // The node-id lookup needs one page. Expanding either edge array
     // would allocate 256 KiB regardless of the two-node graph.
     EXPECT_LT(adopted.bytes, 32U * 1024);
+
+    auto edited = graph;
+    edited.set_ref(0, {7, 27});
+    edited.set_out(0, {});
+    EXPECT_EQ(edited.ref(0).row, 27U);
+    EXPECT_TRUE(edited.out(0).empty());
+    EXPECT_EQ(graph.ref(0).row, indexer::kNoIndex);
+    EXPECT_EQ(graph.out(0).size(), edges);
 }
 
 } // namespace

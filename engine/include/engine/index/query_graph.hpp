@@ -37,6 +37,7 @@ struct EdgeBlock {
     std::vector<QueryEdge> owned;
     QueryEdges edges;
     std::shared_ptr<const void> keep;
+    std::unique_ptr<const PackedQueryEdges> packed;
 };
 
 class QueryGraph {
@@ -63,7 +64,7 @@ public:
 
     bool live(std::uint32_t node) const { return ids_.at(node) != 0; }
 
-    const NodeRef& ref(std::uint32_t node) const { return refs_.at(node); }
+    NodeRef ref(std::uint32_t node) const { return {ref_files_.at(node), ref_rows_.at(node)}; }
 
     QueryEdges out(std::uint32_t node) const { return edges(out_adj(node)); }
 
@@ -74,7 +75,10 @@ public:
     /// The dense index of node `id`, appending a slot when it has none.
     std::uint32_t place(std::uint64_t id, NodeRef ref);
 
-    void set_ref(std::uint32_t node, NodeRef ref) { refs_.set(node, ref); }
+    void set_ref(std::uint32_t node, NodeRef ref) {
+        ref_files_.set(node, ref.file);
+        ref_rows_.set(node, ref.row);
+    }
 
     /// Tombstones a node; its edges must have been rewired away already.
     void remove(std::uint32_t node);
@@ -100,13 +104,14 @@ public:
 
     struct Columns {
         /// Adopted already (a cache stores them per copy-on-write segment).
-        core::CowArray<std::uint64_t> ids;
-        core::CowArray<NodeRef> refs;
-        std::span<const std::uint32_t> out;
-        std::span<const std::uint32_t> in;
+        core::PackedCowArray<std::uint64_t> ids;
+        core::PackedCowArray<std::uint32_t> ref_files;
+        core::PackedCowArray<std::uint32_t> ref_rows;
+        core::PackedScalarColumn out;
+        core::PackedScalarColumn in;
         /// Every out-edge, then every in-edge: block 0 and block 1.
-        QueryEdges out_edges;
-        QueryEdges in_edges;
+        PackedQueryEdges out_edges;
+        PackedQueryEdges in_edges;
     };
 
     /// Zero-copy over persisted columns (`keep` keeps them alive). Throws
@@ -114,7 +119,7 @@ public:
     static QueryGraph adopt(const Columns& columns, const std::shared_ptr<const void>& keep);
 
     /// The graph with its edges gathered into two blocks (out, in): what a
-    /// cache writes. `fn(ids, refs, out, in, out_edges, in_edges)`.
+    /// cache writes.
     struct Flat {
         std::vector<std::uint32_t> out;
         std::vector<std::uint32_t> in;
@@ -124,35 +129,39 @@ public:
 
     Flat flatten() const;
 
-    const core::CowArray<std::uint64_t>& ids() const noexcept { return ids_; }
+    const core::PackedCowArray<std::uint64_t>& ids() const noexcept { return ids_; }
 
-    const core::CowArray<NodeRef>& refs() const noexcept { return refs_; }
+    const core::PackedCowArray<std::uint32_t>& ref_files() const noexcept { return ref_files_; }
+
+    const core::PackedCowArray<std::uint32_t>& ref_rows() const noexcept { return ref_rows_; }
 
 private:
     QueryEdges edges(const Adj& a) const {
         return a.size == 0 ? QueryEdges{} : blocks_[a.block]->edges.subspan(a.offset, a.size);
     }
 
-    static Adj adjacency(Adj entry, std::span<const std::uint32_t> base, std::uint32_t node,
+    static Adj adjacency(Adj entry, const core::PackedScalarColumn& base, std::uint32_t node,
                          std::uint32_t block) {
         if (entry.block != kNoIndex) {
             return entry;
         }
-        return {block, base[node], base[std::size_t{node} + 1] - base[node]};
+        const auto offset = static_cast<std::uint32_t>(base[node]);
+        return {block, offset, static_cast<std::uint32_t>(base[std::size_t{node} + 1]) - offset};
     }
 
     void account(const Adj& before, const Adj& after, bool out);
 
-    core::CowArray<std::uint64_t> ids_;
-    core::CowArray<NodeRef> refs_;
+    core::PackedCowArray<std::uint64_t> ids_;
+    core::PackedCowArray<std::uint32_t> ref_files_;
+    core::PackedCowArray<std::uint32_t> ref_rows_;
     /// Graph-lite id -> dense index (kNoIndex): ids are small and never reused.
     core::CowArray<std::uint32_t> dense_of_;
     core::CowArray<Adj> out_;
     core::CowArray<Adj> in_;
     /// CSR offsets alias the checkpoint held by blocks_[0] and blocks_[1].
     /// An adjacency with block == kNoIndex still comes from those offsets.
-    std::span<const std::uint32_t> base_out_;
-    std::span<const std::uint32_t> base_in_;
+    core::PackedScalarColumn base_out_;
+    core::PackedScalarColumn base_in_;
     std::vector<std::shared_ptr<const EdgeBlock>> blocks_;
     std::size_t live_ = 0;
     std::size_t edges_ = 0;

@@ -15,6 +15,8 @@ namespace ulsp::core {
 /// borrows the checkpoint bytes and reads one entry without inflating a block.
 class PackedScalarColumn {
 public:
+    PackedScalarColumn() = default;
+
     static std::string encode(std::span<const std::uint64_t> values, std::uint8_t scalar_bytes);
     static PackedScalarColumn adopt(std::string_view bytes, std::uint8_t scalar_bytes);
 
@@ -30,8 +32,8 @@ private:
         : bytes_(bytes), size_(size), scalar_bytes_(scalar_bytes) {}
 
     std::string_view bytes_;
-    std::size_t size_;
-    std::uint8_t scalar_bytes_;
+    std::size_t size_ = 0;
+    std::uint8_t scalar_bytes_ = 0;
 };
 
 } // namespace ulsp::core

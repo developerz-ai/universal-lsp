@@ -15,7 +15,7 @@
 namespace ulsp::test {
 namespace {
 
-TEST(EngineQueryEdges, PackedEdgesSelectTheWidthAndPreserveWideValues) {
+TEST(EngineQueryEdges, PackedColumnsPreserveEdgeValuesAndSlices) {
     using analysis::graph::EdgeKind;
     using analysis::graph::Provenance;
     using indexer::QueryEdge;
@@ -24,18 +24,20 @@ TEST(EngineQueryEdges, PackedEdgesSelectTheWidthAndPreserveWideValues) {
     const std::array narrow{QueryEdge{70000, 32, EdgeKind::calls_candidate, Provenance::heuristic},
                             QueryEdge{0, 0, EdgeKind::contains, Provenance::resolved}};
     const std::string packed = QueryEdges::pack(narrow);
-    ASSERT_EQ(packed.front(), 4);
-    const auto mapped = QueryEdges::adopt(packed);
+    const auto columns = QueryEdges::adopt(packed);
+    const QueryEdges mapped(columns);
     EXPECT_TRUE(std::ranges::equal(mapped, narrow));
+    EXPECT_TRUE(std::ranges::equal(QueryEdges(narrow), mapped));
     EXPECT_EQ(mapped.subspan(1, 1)[0], narrow[1]);
+    EXPECT_EQ(*mapped.subspan(1, 1).begin(), narrow[1]);
 
     const std::array wide{QueryEdge{std::numeric_limits<std::uint32_t>::max() - 1,
                                     std::numeric_limits<std::uint16_t>::max(), EdgeKind::co_changes,
                                     Provenance::synthesized}};
     const std::string wide_bytes = QueryEdges::pack(wide);
-    ASSERT_EQ(wide_bytes.front(), 7);
-    EXPECT_TRUE(std::ranges::equal(QueryEdges::adopt(wide_bytes), wide));
-    EXPECT_TRUE(QueryEdges::adopt(QueryEdges::pack({})).empty());
+    const auto wide_columns = QueryEdges::adopt(wide_bytes);
+    EXPECT_TRUE(std::ranges::equal(QueryEdges(wide_columns), wide));
+    EXPECT_EQ(QueryEdges::adopt(QueryEdges::pack({})).size(), 0U);
 
     EXPECT_THROW(static_cast<void>(QueryEdges::adopt(std::string_view(wide_bytes).substr(1))),
                  core::InvariantError);

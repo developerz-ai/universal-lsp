@@ -28,6 +28,15 @@ core::CowArray<QueryGraph::Adj> checkpoint_adjacency(std::size_t nodes) {
     return Rows::adopt_segments(parts, shared);
 }
 
+std::shared_ptr<const EdgeBlock> adopt_edges(const PackedQueryEdges& edges,
+                                             const std::shared_ptr<const void>& keep) {
+    auto block = std::make_shared<EdgeBlock>();
+    block->keep = keep;
+    block->packed = std::make_unique<const PackedQueryEdges>(edges);
+    block->edges = QueryEdges(*block->packed);
+    return block;
+}
+
 } // namespace
 
 std::optional<std::uint32_t> QueryGraph::dense(std::uint64_t id) const {
@@ -43,7 +52,7 @@ std::uint32_t QueryGraph::place(std::uint64_t id, NodeRef ref) {
                                    "place nodes the materializer issued (ids start at 1)");
     }
     if (const auto known = dense(id)) {
-        refs_.set(*known, ref);
+        set_ref(*known, ref);
         return *known;
     }
     if (id >= dense_of_.size()) {
@@ -51,7 +60,8 @@ std::uint32_t QueryGraph::place(std::uint64_t id, NodeRef ref) {
     }
     const auto node = static_cast<std::uint32_t>(ids_.size());
     ids_.push_back(id);
-    refs_.push_back(ref);
+    ref_files_.push_back(ref.file);
+    ref_rows_.push_back(ref.row);
     out_.push_back({});
     in_.push_back({});
     dense_of_.set(id, node);
@@ -70,7 +80,7 @@ void QueryGraph::remove(std::uint32_t node) {
     set_in(node, {});
     dense_of_.set(id, kNoIndex);
     ids_.set(node, 0);
-    refs_.set(node, {});
+    set_ref(node, {});
     --live_;
 }
 
@@ -98,22 +108,24 @@ void QueryGraph::set_in(std::uint32_t node, Adj adj) {
 
 QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>& keep) {
     const auto n = c.ids.size();
-    if (n > kNoIndex || c.refs.size() != n || c.out.size() != n + 1 || c.in.size() != n + 1 ||
-        c.out.front() != 0 || c.in.front() != 0 || c.out.back() != c.out_edges.size() ||
-        c.in.back() != c.in_edges.size() || c.out_edges.size() != c.in_edges.size()) {
+    if (n > kNoIndex || c.ref_files.size() != n || c.ref_rows.size() != n ||
+        c.out.size() != n + 1 || c.in.size() != n + 1 || c.out[0] != 0 || c.in[0] != 0 ||
+        c.out[n] != c.out_edges.size() || c.in[n] != c.in_edges.size() ||
+        c.out_edges.size() != c.in_edges.size()) {
         throw invalid_graph("checkpoint adjacency size or endpoints do not match " +
                             std::to_string(n) + " nodes and " + std::to_string(c.out_edges.size()) +
                             " edges");
     }
     QueryGraph g;
     g.ids_ = c.ids;
-    g.refs_ = c.refs;
+    g.ref_files_ = c.ref_files;
+    g.ref_rows_ = c.ref_rows;
     g.out_ = checkpoint_adjacency(n);
     g.in_ = g.out_;
     g.base_out_ = c.out;
     g.base_in_ = c.in;
-    g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.out_edges, keep}));
-    g.blocks_.push_back(std::make_shared<const EdgeBlock>(EdgeBlock{{}, c.in_edges, keep}));
+    g.blocks_.push_back(adopt_edges(c.out_edges, keep));
+    g.blocks_.push_back(adopt_edges(c.in_edges, keep));
     std::uint64_t max_id = 0;
     for (std::size_t v = 0; v < n; ++v) {
         max_id = std::max(max_id, c.ids[v]);
@@ -135,7 +147,7 @@ QueryGraph QueryGraph::adopt(const Columns& c, const std::shared_ptr<const void>
         g.dense_of_.set(c.ids[v], v);
         ++g.live_;
     }
-    for (const auto direction : std::array{c.out_edges, c.in_edges}) {
+    for (const auto direction : std::array{QueryEdges(c.out_edges), QueryEdges(c.in_edges)}) {
         for (const QueryEdge edge : direction) {
             if (edge.node >= n || c.ids[edge.node] == 0 ||
                 edge.kind > analysis::graph::EdgeKind::co_changes ||

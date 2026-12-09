@@ -4,64 +4,93 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstring>
+#include <limits>
+#include <vector>
 
 namespace ulsp::indexer {
 namespace {
 
-constexpr std::size_t layout_bytes = 2;
+constexpr std::size_t layout_bytes = 2 * sizeof(std::uint32_t);
+constexpr unsigned kind_bits = 5;
+constexpr unsigned provenance_bits = 2;
+constexpr unsigned kind_mask = (1U << kind_bits) - 1;
 static_assert(std::endian::native == std::endian::little);
 
 core::InvariantError invalid_layout(const std::string& problem) {
     return {"indexer::QueryEdges", problem, "pack checkpoint edges with their recorded layout"};
 }
 
+std::uint64_t edge_tag(const QueryEdge& edge) {
+    const auto kind = static_cast<unsigned>(edge.kind);
+    const auto provenance = static_cast<unsigned>(edge.provenance);
+    if (kind > kind_mask || provenance >= (1U << provenance_bits)) {
+        throw invalid_layout("edge kind or provenance does not fit its field");
+    }
+    return (provenance << kind_bits) | kind;
+}
+
 } // namespace
 
+QueryEdge PackedQueryEdges::operator[](std::size_t i) const noexcept {
+    const auto tag = tags_[i];
+    return {
+        .node = static_cast<std::uint32_t>(nodes_[i]),
+        .candidates = static_cast<std::uint16_t>(candidates_[i]),
+        .kind = static_cast<analysis::graph::EdgeKind>(tag & kind_mask),
+        .provenance = static_cast<analysis::graph::Provenance>(tag >> kind_bits),
+    };
+}
+
 std::string QueryEdges::pack(std::span<const QueryEdge> edges) {
-    std::uint32_t max_node = 0;
-    std::uint16_t max_candidates = 0;
-    for (const QueryEdge& edge : edges) {
-        max_node = std::max(max_node, edge.node);
-        max_candidates = std::max(max_candidates, edge.candidates);
+    std::vector<std::uint64_t> column;
+    column.reserve(edges.size());
+    const auto pack_column = [&](std::uint8_t width, auto project) {
+        column.clear();
+        std::ranges::transform(edges, std::back_inserter(column), project);
+        return core::PackedScalarColumn::encode(column, width);
+    };
+    const auto nodes = pack_column(4, &QueryEdge::node);
+    const auto tags = pack_column(1, edge_tag);
+    const auto candidates = pack_column(2, &QueryEdge::candidates);
+    if (nodes.size() > std::numeric_limits<std::uint32_t>::max() ||
+        tags.size() > std::numeric_limits<std::uint32_t>::max()) {
+        throw invalid_layout("checkpoint edge column exceeds the 32-bit section length");
     }
-    const auto candidate_bits = static_cast<unsigned>(std::bit_width(max_candidates));
-    const auto node_bits = static_cast<unsigned>(std::bit_width(max_node));
-    const unsigned width = (node_bits + tag_bits + candidate_bits + 7U) / 8U;
-    const std::size_t padding = native_width - width;
-    std::string bytes(layout_bytes + edges.size() * width + padding, '\0');
-    bytes[0] = static_cast<char>(width);
-    bytes[1] = static_cast<char>(candidate_bits);
-    std::size_t at = layout_bytes;
-    for (const QueryEdge& edge : edges) {
-        const auto kind = static_cast<unsigned>(edge.kind);
-        const auto provenance = static_cast<unsigned>(edge.provenance);
-        if (kind >= (1U << kind_bits) || provenance >= (1U << provenance_bits)) {
-            throw invalid_layout("edge kind or provenance does not fit its field");
-        }
-        const auto word = (std::uint64_t{edge.node} << (tag_bits + candidate_bits)) |
-                          (std::uint64_t{edge.candidates} << tag_bits) | (provenance << kind_bits) |
-                          kind;
-        std::memcpy(bytes.data() + at, &word, width);
-        at += width;
-    }
+
+    const auto node_bytes = static_cast<std::uint32_t>(nodes.size());
+    const auto tag_bytes = static_cast<std::uint32_t>(tags.size());
+    std::string bytes(layout_bytes, '\0');
+    bytes.reserve(layout_bytes + nodes.size() + tags.size() + candidates.size());
+    std::memcpy(bytes.data(), &node_bytes, sizeof(node_bytes));
+    std::memcpy(bytes.data() + sizeof(node_bytes), &tag_bytes, sizeof(tag_bytes));
+    bytes += nodes;
+    bytes += tags;
+    bytes += candidates;
     return bytes;
 }
 
-QueryEdges QueryEdges::adopt(std::string_view bytes) {
+PackedQueryEdges QueryEdges::adopt(std::string_view bytes) {
     if (bytes.size() < layout_bytes) {
         throw invalid_layout("checkpoint edges have no layout header");
     }
-    const auto width = static_cast<std::uint8_t>(bytes[0]);
-    const auto candidates = static_cast<std::uint8_t>(bytes[1]);
-    if (width == 0 || width >= native_width || candidates > 16 ||
-        tag_bits + candidates > width * 8U) {
-        throw invalid_layout("checkpoint edges have an invalid record width or candidate field");
+    std::uint32_t node_bytes = 0;
+    std::uint32_t tag_bytes = 0;
+    std::memcpy(&node_bytes, bytes.data(), sizeof(node_bytes));
+    std::memcpy(&tag_bytes, bytes.data() + sizeof(node_bytes), sizeof(tag_bytes));
+    bytes.remove_prefix(layout_bytes);
+    if (node_bytes > bytes.size() || tag_bytes > bytes.size() - node_bytes) {
+        throw invalid_layout("checkpoint edge column extends past its section");
     }
-    const std::size_t overhead = layout_bytes + native_width - width;
-    if (bytes.size() < overhead || (bytes.size() - overhead) % width != 0) {
-        throw invalid_layout("checkpoint edges have a truncated record or padding");
+    const auto node = core::PackedScalarColumn::adopt(bytes.substr(0, node_bytes), 4);
+    bytes.remove_prefix(node_bytes);
+    const auto tag = core::PackedScalarColumn::adopt(bytes.substr(0, tag_bytes), 1);
+    bytes.remove_prefix(tag_bytes);
+    const auto candidates = core::PackedScalarColumn::adopt(bytes, 2);
+    if (node.size() != tag.size() || node.size() != candidates.size()) {
+        throw invalid_layout("checkpoint edge columns have different row counts");
     }
-    return {bytes.data() + layout_bytes, (bytes.size() - overhead) / width, {width, candidates}};
+    return {node, tag, candidates};
 }
 
 } // namespace ulsp::indexer

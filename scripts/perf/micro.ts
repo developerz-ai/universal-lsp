@@ -237,13 +237,18 @@ async function main(argv: string[]): Promise<number> {
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
-  const baseline = parseBaseline(await Bun.file(baselineFile).json(), baselineFile);
+  // --record may start a baseline from nothing; a comparison needs one.
+  const recording = argv.includes('--record');
+  const baseline =
+    recording && !(await Bun.file(baselineFile).exists())
+      ? undefined
+      : parseBaseline(await Bun.file(baselineFile).json(), baselineFile);
   const pinned = JSON.stringify(
     record(measured, process.env.MICRO_BOX ?? 'local', baseline),
     null,
     2,
   );
-  if (argv.includes('--record')) {
+  if (recording || baseline === undefined) {
     console.log(pinned);
     return 0;
   }

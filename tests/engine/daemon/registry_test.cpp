@@ -302,6 +302,22 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     // Every file of `a` rewritten, round after round, until enough of b's
     // queries overlapped a's integration work.
     std::atomic<bool> stop{false};
+
+    // Stops the storm on every way out of this test, a failed ASSERT included:
+    // the future's destructor waits for the writer, which would never end.
+    struct StopOnExit {
+        explicit StopOnExit(std::atomic<bool>& f) : flag(f) {}
+
+        ~StopOnExit() { flag.store(true); }
+
+        StopOnExit(const StopOnExit&) = delete;
+        StopOnExit& operator=(const StopOnExit&) = delete;
+        StopOnExit(StopOnExit&&) = delete;
+        StopOnExit& operator=(StopOnExit&&) = delete;
+
+        std::atomic<bool>& flag;
+    };
+
     auto storm = std::async(std::launch::async, [&] {
         for (int round = 0; !stop.load(); ++round) {
             for (int i = 0; i < 400; ++i) {
@@ -317,6 +333,7 @@ TEST_F(RegistryTest, AWatchStormInOneWorkspaceDoesNotMoveAnothersP99) {
     // Pooling the samples taken between bursts would let a slow overlap hide
     // under the p99 of fast ones.
     const auto a_status = [&] { return a.host().latest()->status(); };
+    const StopOnExit stopper{stop};
     std::vector<std::chrono::nanoseconds> stormy;
     std::size_t taken = 0;
     for (int i = 0; stormy.size() < 300; ++i) {

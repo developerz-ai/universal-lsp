@@ -115,11 +115,12 @@ private:
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
+    bool java_static_import_visible(SymRef member) const;
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
-    Outcome global(Sid name, extract::RefContext context, bool member);
+    Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false);
     /// `name` in the export tables of `files`, following re-exports
     /// (`export * from`, `export { name } from`) where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
@@ -191,7 +192,13 @@ private:
     /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-    std::optional<std::uint32_t> binding(Sid name, std::uint32_t enclosing) const;
+
+    struct ValueBinding {
+        std::optional<std::uint32_t> type_row;
+        bool visible = false;
+    };
+
+    ValueBinding binding(Sid name, std::uint32_t enclosing) const;
     /// `o` without free functions where a value's member is never one
     /// (FileRecord::members_only).
     Outcome members(Outcome o) const;

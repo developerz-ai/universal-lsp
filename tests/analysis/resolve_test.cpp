@@ -358,6 +358,15 @@ TEST(Resolve, CppQualifiedCallsAreLookedUpFromTheEnclosingNamespaces) {
     EXPECT_TRUE(has_edge(g, "b.cpp:ulsp::cli::run -calls[resolved]-> a.hpp:ulsp::cache::dir"));
 }
 
+TEST(Resolve, QualifiedCppCallsSeeInternalHelpersInUpperCaseHeaders) {
+    CodeGraph g;
+    test::load(g, {{"internal.HPP", "namespace detail { static int helper() { return 1; } }\n"},
+                   {"main.cpp", "#include \"internal.HPP\"\n"
+                                "int run() { return detail::helper(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> internal.HPP:detail::helper"))
+        << test::reference_edges(g);
+}
+
 // Internal linkage is part of a definition's surface: hiding one in an
 // anonymous namespace re-resolves its callers in other files.
 TEST(Resolve, MovingADefinitionIntoAnAnonymousNamespaceCutsOtherFilesEdges) {

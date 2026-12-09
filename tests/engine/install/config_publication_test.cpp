@@ -8,6 +8,11 @@
 #include <fstream>
 #include <sstream>
 
+#ifdef _WIN32
+#include <sddl.h>
+#include <windows.h>
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -66,6 +71,26 @@ TEST(ConfigPublicationTest, ConfigPublicationKeepsTheOriginalMode) {
     ASSERT_TRUE(save.finish());
     EXPECT_EQ(fs::status(file).permissions(), mode);
     EXPECT_EQ(slurp(file), "installed");
+}
+#else
+TEST(ConfigPublicationTest, RefusesACaptureThatItCouldNotRecover) {
+    ulsp::test::TempDir temp;
+    const auto file = temp.write("settings.json", "before");
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    ASSERT_NE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(
+                  L"D:P(A;;GA;;;OW)(A;;GWGR;;;WD)", SDDL_REVISION_1, &descriptor, nullptr),
+              FALSE);
+    const auto configured = ::SetFileSecurityW(
+        file.c_str(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor);
+    ::LocalFree(descriptor);
+    ASSERT_NE(configured, FALSE);
+
+    ulsp::install::ConfigPublication save(file, "installed");
+    const auto captured = save.capture("before");
+    ASSERT_FALSE(captured);
+    EXPECT_NE(std::string(captured.error().what()).find("cannot safely recover"),
+              std::string::npos);
+    EXPECT_EQ(slurp(file), "before");
 }
 #endif
 

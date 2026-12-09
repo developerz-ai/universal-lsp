@@ -149,6 +149,10 @@ ConfigPublication::ConfigPublication(const fs::path& file, std::optional<std::st
 ConfigPublication::~ConfigPublication() = default;
 
 core::Result<std::monostate> ConfigPublication::capture(std::string_view expected) {
+    if (!owned_recovery_file(file_)) {
+        return core::fail(
+            failed(file_, "cannot safely recover the existing owner and access rules"));
+    }
     lease_ = std::make_unique<ConfigLease>(staging_.path() / "lease", true);
     if (!lease_->valid()) {
         return core::fail(failed(file_, "could not lock its recovery directory"));
@@ -178,7 +182,7 @@ core::Result<std::monostate> ConfigPublication::capture(std::string_view expecte
     }
     captured_ = true;
     staging_.keep_contents(true);
-    if (read_regular(backup_) != expected) {
+    if (!owned_recovery_file(backup_) || read_regular(backup_) != expected) {
         return rollback(failed(file_, "changed while ulsp was editing it"));
     }
     if (!replacement_.empty()) {

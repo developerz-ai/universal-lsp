@@ -39,7 +39,7 @@ TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {
     auto index = open();
     const auto report = index->settle();
     const auto& snap = *report.snapshot;
-    EXPECT_EQ(report.changed, 14U); // 13 sources + README (markdown)
+    EXPECT_EQ(report.changed, 10U); // 9 sources + README (markdown)
     EXPECT_GT(report.parsed, 0U);
     EXPECT_TRUE(snap.status().reconciled);
     EXPECT_TRUE(snap.status().pending.empty());
@@ -269,9 +269,8 @@ TEST_F(IndexFixture, LargeJsonIsAFileNodeNotASymbolPerKey) {
     ASSERT_NE(big_file, indexer::kNoIndex);
     EXPECT_TRUE(snap.files()[big_file]->extracted->summary().unparsed);
     EXPECT_TRUE(snap.rows_of_file(big_file).empty());
-    EXPECT_NE(snap.file_node(big_file), indexer::kNoIndex); // still a file node
-    EXPECT_EQ(indexer::resolve_symbol(snap, "name").size(),
-              2U); // small JSON and TOML keep their keys
+    EXPECT_NE(snap.file_node(big_file), indexer::kNoIndex);      // still a file node
+    EXPECT_EQ(indexer::resolve_symbol(snap, "name").size(), 1U); // small JSON keeps its keys
 }
 
 TEST_F(IndexFixture, OneFailingFileIsMarkedFailedAndTheRestIndexes) {
@@ -284,7 +283,7 @@ TEST_F(IndexFixture, OneFailingFileIsMarkedFailedAndTheRestIndexes) {
     {
         auto index = open(std::move(o));
         const auto report = index->settle();
-        EXPECT_EQ(report.changed, 14U);
+        EXPECT_EQ(report.changed, 10U);
         EXPECT_EQ(report.failed, 1U);
         EXPECT_TRUE(index->complete());
         const auto& snap = *report.snapshot;

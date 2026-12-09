@@ -166,7 +166,6 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     }
     if (reexports_of(ws.records[id].surface()) != reexports_before) {
         // Its export surface moved: whoever looked up a name it re-exports,
-        // before or now, resolves again.
         FlatSet<Sid> reexported;
         if (facts_before) {
             reexported_names(ws, path, language_before, facts_before->surface(), reexported);
@@ -340,7 +339,6 @@ void Resolver::resolve(const EdgeSink& sink) {
 void Resolver::resolve_file(FileId file) {
     auto& ws = *ws_;
     auto& rec = ws.records[file];
-    // Decode references for this resolution only.
     const auto full = rec.source->full();
     const auto& facts = *full;
     const auto path = ws.files.path(file);

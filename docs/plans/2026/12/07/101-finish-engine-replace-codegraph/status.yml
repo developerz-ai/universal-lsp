@@ -5,7 +5,7 @@ created_by: sebi
 worked_by: "agent fleet"
 owner: sebi
 percent: 78
-current_focus: "M5 — parity + cutover: SCIP precision (10/18/20; Python parameters #146), graph-lite perf targets (02-05), dz cutover (26, sibling repo)"
+current_focus: "M5 — parity + cutover: SCIP precision (10/18/20), Django cache and settle budgets, graph-lite perf targets (02-05), dz cutover (26, sibling repo)"
 milestones:
   - { id: M0, name: Ground, slices: [01, 06, 07, 25, 24, 23], status: done }
   - { id: M1, name: graph-lite v2, slices: [02, 03, 04, 05], status: in_progress }
@@ -75,8 +75,8 @@ slices:
   - file: 12-engine-cache.md
     status: in_progress
     percent: 90
-    evidence: "#70, #74, #96, #111, #120: persistent cache, worktree overlay, incremental checkpoint and cache hygiene. #173 meets the two remaining corpus ceilings with Django at 140.5 MB/MLOC and 0.431x source, and ripgrep at 120.8 MB/MLOC and 0.487x. Main CI run 48348267622 passed."
-    open: "Verify the incompatible checkpoint rebuild with the next published ULSP binary (#162)."
+    evidence: "#70, #74, #96, #111, #120: persistent cache, worktree overlay, incremental checkpoint and cache hygiene. #173 met both corpus ceilings with Django at 140.5 MB/MLOC and 0.431x source, and ripgrep at 120.8 MB/MLOC and 0.487x. Main CI run 48348267622 passed."
+    open: "Restore the Django cache and live memory budgets after #159. Verify the incompatible checkpoint rebuild with the next published ULSP binary (#162)."
   - file: 13-mcp-server.md
     status: done
     percent: 95
@@ -166,14 +166,14 @@ slices:
   - file: 22-qa-strategy.md
     status: in_progress
     percent: 75
-    evidence: "#72: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals, nightly smoke+fuzz+soak. Crash consistency shipped: graph-lite saves killed at every fs step via the failure-injection shim (tests/graph-lite/persistence_crash_test.cpp) and engine checkpoints crashed at every step (tests/engine/index/cache_test.cpp). This PR: nightly TSan lane; differential triage records checked in + validated (tests/qa/differential/, scripts/qa/triage.ts) — universal-lsp vs codegraph 1.6.7: callers J 0.30, callees 0.83, impact 0.19, search 0.50; full triage of 1,029 differing items (tests/qa/differential/universal-lsp.{diff,}.json, coverage checked item by item): 585 ours_wrong -> #135 (PR #147), #136 (reproduced on ec4939fb), #152 impact follows candidate edges, #153 field-typed / qualified-call refs missing, #154 template param bound to a class; 439 both_acceptable; 5 theirs_wrong; ulsp init 8.0 s vs 38.4 s, RSS 268 vs 1311 MiB. SCIP ground truth: `bin/qa scip` (protobuf decoder + LSP client, scripts/qa/scip.ts) vs pinned scip-python 0.6.8 on fastapi, nightly, gated 1 pt under tests/corpus/scip/baseline.json — defs recall 15.3% / precision 94.6% (matched by column), refs recall 26.5% / precision 75.1% (after #137) (parameters 0%: #146; wrong-language answers #137 fixed here). LLM judge: `bin/qa judge` (blind claude -p per answer vs its rubric, 0..1 per arm), run end to end on navigation-self."
+    evidence: "#72: bin/qa corpus/smoke/mcp/diff-codegraph/soak/sandbox/evals, nightly smoke+fuzz+soak. Crash consistency shipped: graph-lite saves killed at every fs step via the failure-injection shim (tests/graph-lite/persistence_crash_test.cpp) and engine checkpoints crashed at every step (tests/engine/index/cache_test.cpp). This PR: nightly TSan lane; differential triage records checked in + validated (tests/qa/differential/, scripts/qa/triage.ts) — universal-lsp vs codegraph 1.6.7: callers J 0.30, callees 0.83, impact 0.19, search 0.50; full triage of 1,029 differing items (tests/qa/differential/universal-lsp.{diff,}.json, coverage checked item by item): 585 ours_wrong -> #135 (PR #147), #136 (reproduced on ec4939fb), #152 impact follows candidate edges, #153 field-typed / qualified-call refs missing, #154 template param bound to a class; 439 both_acceptable; 5 theirs_wrong; ulsp init 8.0 s vs 38.4 s, RSS 268 vs 1311 MiB. SCIP ground truth: `bin/qa scip` (protobuf decoder + LSP client, scripts/qa/scip.ts) vs pinned scip-python 0.6.8 on fastapi, nightly, gated 1 pt under tests/corpus/scip/baseline.json — defs recall 15.3% / precision 94.6% (matched by column), refs recall 26.5% / precision 75.1% (after #137) (parameters 0%: #146; wrong-language answers #137 fixed here). #159 then measured 1,454/2,000 FastAPI references (72.7% recall, 99.6% precision and 100% parameter precision). LLM judge: `bin/qa judge` (blind claude -p per answer vs its rubric, 0..1 per arm), run end to end on navigation-self."
     open: "SCIP ground truth covers only Python (fastapi) — add a pinned indexer per deep language; 7 consecutive green nightlies (nightly red: #121, #123); 'ours wrong' follow-ups include #136, #152, #153, #154 (#135 via PR #147)"
   - file: 23-perf-benchmarks.md
     status: in_progress
     percent: 80
     note: in flight (cache/perf agent) — coordinator updates after
     evidence: "#74, #96, #111: benches emit JSON, scripts/perf/gate.ts vs pinned baselines, perf.yml (ripgrep, django), binary-size guard in release.yml."
-    open: "perf.yml not a general PR gate (path-filtered); nightly dashboard; graph-lite targets (02-05)"
+    open: "Main Perf run 48386773315 passed ripgrep and failed Django at 24.91 ms settle p50, 0.645x cache/source and 197.2 MB/MLOC live anonymous memory. Restore the existing limits of 20 ms, 0.50x and 150 MB/MLOC. Graph-lite targets remain in slices 02-05."
   - file: 24-ci-release-packaging.md
     status: in_progress
     percent: 90
@@ -191,10 +191,10 @@ slices:
     open: "dz-side PR batch in ../developerz.ai (checklist in docs/engine/dz-cutover.md); shadow -> eval gate -> per-lane flip -> delete codegraph; before/after fleet metrics; gaps: MCP handshake time untested (#10), release immutability is a repo setting (#11); blocked on 22 gates (7 green nightlies, no open 'ours wrong')"
 evidence:
   - "PRs #55-#130 merged 2026-12-07..08; releases ulsp 0.1.0, 0.2.0, 0.2.1 and graph-lite 0.2.0, 0.2.1"
-  - "Branch Nightly QA run 48346169027 completed SCIP, TSan, corpus, fuzz, soak and native release builds. Scheduled main evidence remains pending."
+  - "Branch Nightly QA run 48346169027 completed SCIP, TSan, corpus, fuzz, soak and native release builds. Scheduled main run 48355214917 failed the ripgrep impact smoke check. The seven successful scheduled runs remain pending."
   - "A verified v0.2.1 binary generated a format-5 checkpoint in a scratch checkout. The newer local release build refused it without mutating it and rebuilt it to format 11, then answered the symbol query."
 notes: >
-  Updated 2026-12-09 against main 0d0eb977 and verified runs. Slices marked
+  Updated 2026-12-09 against main 81880df8 and verified runs. Slices marked
   "in flight" have parallel agents working. Update their evidence when the
   corresponding changes land.
   Human-only: CLAUDE.md:7 status line and the CLAUDE.md one-PR-per-slice wording

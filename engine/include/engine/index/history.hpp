@@ -83,7 +83,7 @@ ProfileLog parse_folded(std::string_view folded, const IndexSnapshot& snap);
 /// What a workspace's cache directory holds of the three.
 class History {
 public:
-    enum class Part : unsigned { cochange = 1, blame = 2, samples = 4, all = 7 };
+    enum class Part : std::uint8_t { cochange = 1, blame = 2, samples = 4, all = 7 };
 
     /// Reads `parts` only (a ranking needs the samples, not every co-change
     /// pair). Missing files are empty history, not an error; a corrupt one

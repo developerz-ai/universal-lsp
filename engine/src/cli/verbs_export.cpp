@@ -32,10 +32,14 @@ std::string input_of(const Session& s, std::size_t operand = 0) {
 /// they coincide or there is no git): git prints paths from the work tree root.
 std::string repo_prefix(const Session& s, const indexer::WorkspaceIndex& index) {
     const auto* ws = index.workspace();
-    if (ws == nullptr || !ws->git()) {
+    if (ws == nullptr) {
         return "";
     }
-    const std::string rel = s.root().lexically_relative(ws->git()->work_root).generic_string();
+    const auto& git = ws->git();
+    if (!git) {
+        return "";
+    }
+    const std::string rel = s.root().lexically_relative(git->work_root).generic_string();
     return rel.empty() || rel == "." ? "" : rel + "/";
 }
 

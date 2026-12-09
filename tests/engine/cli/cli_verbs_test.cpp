@@ -216,6 +216,19 @@ TEST_F(CliVerbs, HandlesNameOneSymbol) {
     EXPECT_EQ(symbols.front().require("name").as_string(), "open_store");
 }
 
+// #161: a C++ name spelled with its own `::` qualifier names the symbol.
+TEST_F(CliVerbs, ImpactTakesACppQualifiedName) {
+    spit(repo() / "native/plugin.hpp", "namespace ulsp::plugin {\nstruct Plugin {\n    int id = "
+                                       "0;\n};\n} // namespace ulsp::plugin\n");
+    spit(repo() / "native/load.cpp",
+         "#include \"plugin.hpp\"\n\n"
+         "int load(const ulsp::plugin::Plugin& p) {\n    return p.id;\n}\n");
+    ASSERT_EQ(run({"init"}).exit, Exit::ok);
+    const auto r = run({"impact", "ulsp::plugin::Plugin"});
+    EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
+    EXPECT_NE(r.out.find("native/load.cpp"), std::string::npos) << r.out;
+}
+
 TEST_F(CliVerbs, DoctorReportsOneRowPerCheck) {
     const auto r = run({"doctor"});
     EXPECT_NE(r.out.find("ok    engine: ulsp "), std::string::npos) << r.out;

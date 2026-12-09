@@ -145,8 +145,8 @@ void add_view(PackWriter& out, const indexer::ReadModel& model) {
     add_column(out, graph_refs, model.graph.refs());
     out.add(graph_out, bytes_of(flat.out));
     out.add(graph_in, bytes_of(flat.in));
-    out.add(graph_out_edges, bytes_of(flat.out_edges));
-    out.add(graph_in_edges, bytes_of(flat.in_edges));
+    out.add(graph_out_edges, indexer::QueryEdges::pack(flat.out_edges));
+    out.add(graph_in_edges, indexer::QueryEdges::pack(flat.in_edges));
 }
 
 std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, SymbolTable& t) {
@@ -158,7 +158,7 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
         std::vector<std::string> langs;
         {
             ByteReader r(f.require(languages, "VIEW languages"), "VIEW languages");
-            langs.resize(r.count(4));
+            langs.resize(r.count(1));
             for (auto& l : langs) {
                 l = std::string(r.str());
             }
@@ -220,10 +220,10 @@ adopt_view(const std::shared_ptr<const CheckpointFile>& mapping,
         model->graph = QueryGraph::adopt(
             {.ids = column<std::uint64_t>(f, graph_ids, "VIEW graph ids", keep),
              .refs = column<indexer::NodeRef>(f, graph_refs, "VIEW graph refs", keep),
-             .out = array_of<QueryGraph::Adj>(f, graph_out, "VIEW graph out"),
-             .in = array_of<QueryGraph::Adj>(f, graph_in, "VIEW graph in"),
-             .out_edges = array_of<indexer::QueryEdge>(f, graph_out_edges, "VIEW out edges"),
-             .in_edges = array_of<indexer::QueryEdge>(f, graph_in_edges, "VIEW in edges")},
+             .out = array_of<std::uint32_t>(f, graph_out, "VIEW graph out offsets"),
+             .in = array_of<std::uint32_t>(f, graph_in, "VIEW graph in offsets"),
+             .out_edges = indexer::QueryEdges::adopt(f.require(graph_out_edges, "VIEW out edges")),
+             .in_edges = indexer::QueryEdges::adopt(f.require(graph_in_edges, "VIEW in edges"))},
             keep);
         model->records = std::move(records);
         model->saved_search = search;

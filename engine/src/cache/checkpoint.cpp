@@ -6,6 +6,7 @@
 #include "engine/cache/view_codec.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <system_error>
 
 #if !defined(_WIN32)
@@ -26,7 +27,8 @@ enum Section : std::uint8_t {
     languages_section = 2,
     files_section = 3,
     records_section = 5,
-    merkle_section = 7,
+    // 7 was MERKLE until ulix format 8: a tree derived from FILES (path,
+    // hash), stored and decoded on every open, read by nothing.
     resolve_section = 8,
     facts_section = 9,
     search_section = 10,
@@ -77,7 +79,7 @@ std::string encode_files(const std::vector<workspace::StoredFile>& files) {
 
 std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
     ByteReader r(bytes, "FILES");
-    std::vector<workspace::StoredFile> files(r.count(4 + sizeof(workspace::FileStat)));
+    std::vector<workspace::StoredFile> files(r.count(1 + sizeof(workspace::FileStat)));
     for (auto& f : files) {
         f.path = std::string(r.str());
         f.stat = r.pod<workspace::FileStat>();
@@ -107,31 +109,6 @@ std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
         columns::put_column(w, rec->def_nodes); // ascending ids: one byte each, mostly
     }
     return w.take();
-}
-
-std::string encode_merkle(const MerkleTree& tree) {
-    ByteWriter w;
-    w.u32(static_cast<std::uint32_t>(tree.entries().size()));
-    for (const auto& e : tree.entries()) {
-        w.str(e.path);
-        w.pod(e.hash);
-    }
-    return w.take();
-}
-
-MerkleTree decode_merkle(std::string_view bytes) {
-    ByteReader r(bytes, "MERKLE");
-    std::vector<MerkleTree::Entry> entries(r.count(4 + sizeof(core::Hash128)));
-    for (auto& e : entries) {
-        e.path = std::string(r.str());
-        e.hash = r.pod<core::Hash128>();
-    }
-    r.expect_done();
-    try {
-        return MerkleTree::from_entries(std::move(entries));
-    } catch (const core::InvariantError& e) {
-        r.fail(e.problem());
-    }
 }
 
 /// An exclusive advisory lock on `dir/lock`, held for one checkpoint write.
@@ -176,6 +153,22 @@ std::uint64_t newest_sequence(const fs::path& dir) {
         return read_meta(dir).sequence;
     } catch (const CacheRejected&) {
         return 0; // a corrupt checkpoint is about to be replaced: its number is moot
+    }
+}
+
+std::uint64_t next_sequence(const fs::path& dir, std::uint64_t latest, std::uint64_t requested) {
+    // Cache parts can outlive an interrupted publish or an older index layout.
+    // Keep every existing part intact until the new index names its replacement.
+    for (auto sequence = std::max(latest, requested == 0 ? 0 : requested - 1);;) {
+        if (sequence == std::numeric_limits<std::uint64_t>::max()) {
+            throw core::IoError("cache::write_checkpoint", "checkpoint sequence exhausted",
+                                "remove the cache directory and rebuild the index");
+        }
+        const auto suffix = std::to_string(++sequence);
+        if (!fs::exists(fs::symlink_status(dir / ("facts-" + suffix + ".ulf"))) &&
+            !fs::exists(fs::symlink_status(dir / ("pack-" + suffix + ".ulp")))) {
+            return sequence;
+        }
     }
 }
 
@@ -226,7 +219,7 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     }
     const WriterLock lock(dir);
     Written out;
-    state.meta.sequence = std::max(state.meta.sequence, newest_sequence(dir) + 1);
+    state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);
     const auto& records = state.model->records;
 
     const FactsWrite facts =
@@ -253,15 +246,9 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     UlixWriter ulix;
     ulix.add(meta_section, encode_meta(state.meta));
     ulix.add(languages_section, encode_languages(state.languages));
-    std::vector<MerkleLeaf> leaves;
-    leaves.reserve(state.files.size());
-    for (const auto& f : state.files) {
-        leaves.push_back({f.path, f.hash});
-    }
     ulix.add(files_section, encode_files(state.files));
     ulix.add(facts_section, encode_segments(facts.segments));
     ulix.add(records_section, encode_records(records));
-    ulix.add(merkle_section, encode_merkle(MerkleTree::build(leaves)));
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
@@ -278,7 +265,7 @@ CheckpointReader::CheckpointReader(const fs::path& dir)
     : dir_(dir), file_(CheckpointFile::open(dir)),
       meta_(decode_meta(file_->require(meta_section, "META"))) {
     ByteReader r(file_->require(languages_section, "LANGS"), "LANGS");
-    const auto n = r.count(4 + 8);
+    const auto n = r.count(1 + 8);
     for (std::uint32_t i = 0; i < n; ++i) {
         std::string id(r.str());
         languages_.emplace_back(std::move(id), r.u64());
@@ -345,7 +332,7 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
-        const auto n = r.count(4 + 16 + 1 + 8 + 4);
+        const auto n = r.count(1 + 16 + 1 + 1 + 8 + 1);
         out.state.records.reserve(n);
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
@@ -382,7 +369,6 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
         }
         r.expect_done();
     }
-    out.merkle = decode_merkle(file.require(merkle_section, "MERKLE"));
     if (!out.missing_facts.empty()) {
         return out; // the view's rows name records that are gone: not usable
     }

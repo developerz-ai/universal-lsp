@@ -23,7 +23,7 @@ constexpr std::uint32_t kSeed = 12345;
 
 /// A source text with every width a UTF-16 conversion branches on — ASCII,
 /// 2- and 3-byte, astral (surrogate pairs) — and all three line endings.
-std::string mixed_text() {
+std::string mixed_text(std::uint32_t divisor) {
     constexpr std::array<std::string_view, 6> pieces{
         "let value = 42; ",
         "caf\xc3\xa9 ",
@@ -35,17 +35,19 @@ std::string mixed_text() {
     std::mt19937 rng(kSeed);
     std::uniform_int_distribution<std::size_t> piece(0, pieces.size() - 1);
     std::string text;
-    for (int line = 0; line < 2000; ++line) {
+    for (std::uint32_t line = 0; line < 2000 / divisor; ++line) {
         for (int i = 0; i < 8; ++i) {
             text += pieces.at(piece(rng));
         }
-        text += endings.at(static_cast<std::size_t>(line) % endings.size());
+        text += endings.at(line % endings.size());
     }
     return text;
 }
 
 class PositionKernel final : public Kernel {
 public:
+    explicit PositionKernel(std::uint32_t divisor) : text_(mixed_text(divisor)) {}
+
     std::uint64_t run() override {
         const text::LineIndex lines(text_);
         std::uint64_t sum = 0;
@@ -65,18 +67,19 @@ public:
     }
 
 private:
-    std::string text_ = mixed_text();
+    std::string text_;
 };
 
 // --- interner: the read model's string store -------------------------------
 
 class InternerKernel final : public Kernel {
 public:
-    InternerKernel() {
+    explicit InternerKernel(std::uint32_t divisor) {
+        const auto n = static_cast<int>(100000 / divisor);
         std::mt19937 rng(kSeed);
-        std::uniform_int_distribution<int> id(0, 49999); // ~half the interns are repeats
-        words_.reserve(100000);
-        for (int i = 0; i < 100000; ++i) {
+        std::uniform_int_distribution<int> id(0, (n / 2) - 1); // ~half the interns are repeats
+        words_.reserve(static_cast<std::size_t>(n));
+        for (int i = 0; i < n; ++i) {
             words_.push_back("symbol_" + std::to_string(id(rng)) + "_name");
         }
     }
@@ -159,8 +162,8 @@ struct SearchInput {
     std::vector<std::string> fragments;
     std::vector<std::string> typos;
 
-    SearchInput() {
-        constexpr std::uint32_t total = 20000;
+    explicit SearchInput(std::uint32_t divisor) {
+        const std::uint32_t total = 20000 / divisor;
         constexpr std::uint32_t per_file = 100;
         std::mt19937 rng(kSeed);
         std::vector<std::string> names;
@@ -170,7 +173,7 @@ struct SearchInput {
                            synthetic_file(rng, first, per_file, names), "", {});
         }
         std::uniform_int_distribution<std::size_t> pick(0, names.size() - 1);
-        for (std::size_t i = 0; i < 100; ++i) {
+        for (std::size_t i = 0; i < 100 / divisor; ++i) {
             const std::string& n = names[pick(rng)];
             exact.push_back(n);
             fragments.push_back(n.substr(0, std::min<std::size_t>(n.size(), 4 + (i % 6))));
@@ -183,6 +186,8 @@ struct SearchInput {
 
 class SearchBuildKernel final : public Kernel {
 public:
+    explicit SearchBuildKernel(std::uint32_t divisor) : input_(divisor) {}
+
     std::uint64_t run() override {
         const analysis::search::SymbolSearch search(input_.table);
         return search.exact(input_.exact.front()).size();
@@ -194,6 +199,8 @@ private:
 
 class SearchQueryKernel final : public Kernel {
 public:
+    explicit SearchQueryKernel(std::uint32_t divisor) : input_(divisor) {}
+
     std::uint64_t run() override {
         std::uint64_t sum = 0;
         for (const auto* queries : {&input_.exact, &input_.fragments, &input_.typos}) {
@@ -212,8 +219,8 @@ private:
 };
 
 template <class K>
-std::unique_ptr<Kernel> make() {
-    return std::make_unique<K>();
+std::unique_ptr<Kernel> make(std::uint32_t divisor) {
+    return std::make_unique<K>(divisor);
 }
 
 const std::array kAll{

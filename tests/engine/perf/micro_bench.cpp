@@ -49,7 +49,7 @@ int main(int argc, char** argv) {
             return 0;
         }
         const auto& spec = ulsp::perf::kernel(name);
-        const auto kernel = spec.prepare();
+        const auto kernel = spec.prepare(1);
         std::uint64_t checksum = 0;
         const auto allocs =
             ulsp::perf::count_allocations([&] { checksum = micro_kernel_measured(*kernel); });

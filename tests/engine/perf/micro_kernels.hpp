@@ -35,8 +35,9 @@ public:
 struct KernelSpec {
     std::string_view name;
     std::string_view what;
-    /// Builds the kernel's input; not measured.
-    std::function<std::unique_ptr<Kernel>()> prepare;
+    /// Builds the kernel's input; not measured. `divisor` shrinks it: 1 for
+    /// the gate's counts, more for a debug-build test of determinism.
+    std::function<std::unique_ptr<Kernel>(std::uint32_t divisor)> prepare;
 };
 
 /// Every kernel, in a fixed order.

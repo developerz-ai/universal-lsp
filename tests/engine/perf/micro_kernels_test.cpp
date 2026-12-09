@@ -21,7 +21,10 @@ struct Outcome {
 };
 
 Outcome run_once(const perf::KernelSpec& spec) {
-    const auto kernel = spec.prepare();
+    // A tenth of the gate's input: determinism does not depend on size, and
+    // a debug build runs every kernel twice within the per-test budget.
+    constexpr std::uint32_t divisor = 10;
+    const auto kernel = spec.prepare(divisor);
     Outcome r;
     r.allocations = perf::count_allocations([&] { r.checksum = kernel->run(); });
     return r;

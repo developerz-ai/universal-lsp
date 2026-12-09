@@ -160,6 +160,10 @@ void Resolver::index_imports(FileId file) {
     rec.imports_by_name = Index(std::move(by_name));
 }
 
+void Resolver::reserve_for_restore(std::size_t files) {
+    ws_->records.reserve(files);
+}
+
 FileId Resolver::restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
                          FileResolution resolution) {
     auto& ws = *ws_;
@@ -369,6 +373,7 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
     }
     Lookup lookup(ws, file, facts, consulted, stems);
     rec.parked = rec.over_cap = rec.external = 0;
+    rec.keyword_targets.clear();
     for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
         const auto kind = graph::edge_kind(facts.refs.context[r]);
         if (!kind || (*kind == EdgeKind::extends && facts.refs.enclosing[r] == kNone)) {
@@ -379,6 +384,9 @@ void Resolver::resolve_file(FileId file, std::vector<std::string> stems) {
         switch (o.kind) {
         case Outcome::Kind::resolved:
             edges.push_back({from, o.targets.front(), *kind, o.provenance, 0});
+            if (o.provenance == Provenance::resolved && facts.refs.keyword_owner(r) != nullptr) {
+                rec.keyword_targets.push_back({r, o.targets.front()});
+            }
             break;
         case Outcome::Kind::candidates:
             for (const auto t : o.targets) {
@@ -462,6 +470,13 @@ std::span<const ResolvedEdge> Resolver::edges(FileId file) const {
         throw not_live("resolve::Resolver::edges", file);
     }
     return ws_->records[file].edges;
+}
+
+std::span<const KeywordTarget> Resolver::keyword_targets(FileId file) const {
+    if (!live(file)) {
+        throw not_live("resolve::Resolver::keyword_targets", file);
+    }
+    return ws_->records[file].keyword_targets;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -2,6 +2,7 @@
 
 #include "cpp_namespace_lookup.hpp"
 #include "imports.hpp"
+#include "keyword_args.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -146,6 +147,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
                             .text = facts_.str(refs.receiver_type[ref])};
         return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
                       hint);
+    }
+    if (auto o = keyword_argument(*this, ref, text)) {
+        return *o;
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {

@@ -25,6 +25,13 @@ def load(user_id):
     return User()
 
 
+def build(tags=None):
+    def read_tags(tags):
+        return tags
+
+    return read_tags(tags=tags)
+
+
 def _private_helper():
     return os.getenv("HOME")
 
@@ -35,3 +42,4 @@ urlpatterns = [path("users/<int:id>/", show_user)]
 class TestViews:
     def test_show_user(self):
         assert show_user(1)
+        build(tags="users")

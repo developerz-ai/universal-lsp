@@ -315,7 +315,7 @@ What moved it:
   so the edit is recovered as the common prefix / suffix with the last parse's text and
   the tree reparses incrementally (`InteractiveTree`'s periodic full reparse is the
   safety net). django's `query.py`: parse 100M → 6M instructions, a save 276M → 180M.
-- **Facts decoded on first use** ([cache.md](cache.md), `ulix_format` 13): a warm start
+- **Facts decoded on first use** ([cache.md](cache.md)): a warm start
   reads each facts entry's header only; references, imports and literals stay in the
   mapped segment until a consumer reads them. This was 60% of a warm `ulsp search` on
   developerz.ai and 210 MB of the answers-only heap.

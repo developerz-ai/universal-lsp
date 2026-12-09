@@ -386,6 +386,59 @@ TEST(EngineFactsCodec, RoundTripsEveryRefColumn) {
     EXPECT_EQ(back->facts().refs.receiver_via, refs.receiver_via);
 }
 
+TEST(EngineFactsCodec, PythonKeywordMetadataSurvivesCheckpointEncoding) {
+    constexpr std::string_view text = "def f(pos, /, named):\n"
+                                      "    pass\n"
+                                      "f(1, named=2)\n";
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* python = registry.find("python");
+    ASSERT_NE(python, nullptr);
+    const core::ArenaScope scope;
+    auto facts = analysis::extract::extract_file_facts(
+        *python, text,
+        {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    ASSERT_TRUE(facts.has_value());
+    const auto defs = facts.value().defs.size();
+    const indexer::Extracted ex(analysis::extract::facts_key(*python, text),
+                                std::move(facts).value(), std::vector<indexer::DefDigest>(defs));
+    ASSERT_EQ(ex.facts().defs.keyword_parameters.size(), 1U);
+    ASSERT_EQ(ex.facts().refs.keyword_labels.size(), 1U);
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, ex);
+    const std::string bytes = writer.take();
+    cache::ByteReader reader(bytes, "EXTRACTED");
+    const auto restored = cache::decode_extracted(reader);
+    EXPECT_TRUE(reader.done());
+    EXPECT_EQ(restored->facts().defs.keyword_parameters, ex.facts().defs.keyword_parameters);
+    EXPECT_EQ(restored->facts().refs.keyword_labels, ex.facts().refs.keyword_labels);
+    EXPECT_EQ(restored->facts().refs.keyword_calls, ex.facts().refs.keyword_calls);
+}
+
+TEST(EngineFactsCodec, JavaStaticSignaturesSurviveCheckpointEncoding) {
+    constexpr std::string_view text =
+        "package p; class Tools { static void run(int value) {} void own() {} }";
+    const auto& registry = analysis::parse::LanguageRegistry::builtin();
+    const auto* java = registry.find("java");
+    ASSERT_NE(java, nullptr);
+    const core::ArenaScope scope;
+    auto facts = analysis::extract::extract_file_facts(
+        *java, text, {.registry = &registry, .stop = {}, .scratch = scope.resource(), .skip = {}});
+    ASSERT_TRUE(facts.has_value());
+    const auto defs = facts.value().defs.size();
+    const indexer::Extracted ex(analysis::extract::facts_key(*java, text), std::move(facts).value(),
+                                std::vector<indexer::DefDigest>(defs));
+    const auto& signatures = ex.facts().defs.static_parameters;
+    ASSERT_EQ(
+        std::ranges::count_if(signatures, [&](auto s) { return ex.facts().str(s) == "(int)"; }), 1);
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, ex);
+    const auto bytes = std::make_shared<const std::string>(writer.take());
+    cache::ByteReader reader(*bytes, "EXTRACTED");
+    const auto restored = cache::decode_extracted(reader, bytes);
+    EXPECT_TRUE(reader.done());
+    EXPECT_EQ(restored->surface().defs.static_parameters, signatures);
+}
+
 core::Hash128 h(std::uint64_t v) {
     return {v, v};
 }

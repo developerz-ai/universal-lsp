@@ -20,7 +20,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-21";
+constexpr std::string_view kExtractorRevision = "filefacts-23";
 
 std::string_view tags_source(const LanguageSpec& spec) {
     return spec.rules.tags_query.empty() ? spec.grammar->tags_query

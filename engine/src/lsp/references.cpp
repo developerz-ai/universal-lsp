@@ -1,3 +1,4 @@
+#include "engine/core/hash.hpp"
 #include "engine/index/reference_sites.hpp"
 #include "lsp/navigation.hpp"
 
@@ -29,8 +30,8 @@ bool within(const FileFacts& facts, std::uint32_t def, std::uint32_t scope) {
 void scan(const FileFacts& facts, std::string_view name,
           const std::map<std::uint32_t, bool>& scopes, const Places::Text& text,
           std::vector<Site>& out) {
-    for (std::size_t i = 0; i < facts.refs.size(); ++i) {
-        if (facts.str(facts.refs.name[i]) != name) {
+    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+        if (facts.refs.keyword_owner(i) != nullptr || facts.str(facts.refs.name[i]) != name) {
             continue;
         }
         auto scope = scopes.find(facts.refs.enclosing[i]);
@@ -54,13 +55,18 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
     std::map<std::uint32_t, std::map<std::uint32_t, bool>>
         by_file; // file -> source node -> certain
     for (const auto& site : sites) {
-        auto [it, inserted] = by_file[site.file].try_emplace(site.source, site.certain);
+        auto& sources = by_file[site.file];
+        if (site.keyword) {
+            continue; // changed buffers cannot recover call bindings from a stale graph
+        }
+        auto [it, inserted] = sources.try_emplace(site.source, site.certain);
         it->second = it->second && site.certain;
     }
     for (const auto& [file, sources] : by_file) {
         const std::string& path = snap.files()[file]->path;
-        if (ViewPtr open = open_view(service, *symbol.folder, path);
-            open && open->language() != nullptr) {
+        const ViewPtr open = open_view(service, *symbol.folder, path);
+        if (open && open->language() != nullptr &&
+            core::hash128(open->text()) != snap.files()[file]->content) {
             const FileFacts& live = open->facts(stop);
             std::map<std::uint32_t, bool> scopes;
             for (const auto& [source, certain] : sources) {
@@ -74,7 +80,8 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
             scan(live, symbol.name, scopes, places.doc(open), out);
             continue;
         }
-        const auto text = places.file(*symbol.folder, path);
+        const auto text =
+            open ? std::optional(places.doc(open)) : places.file(*symbol.folder, path);
         if (!text) {
             continue;
         }
@@ -100,8 +107,12 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
 std::vector<Site> references(Service& service, Places& places, const Symbol& symbol,
                              bool include_declaration, const std::stop_token& stop) {
     std::vector<Site> out;
-    if (include_declaration) {
-        if (const auto defined = place(places, symbol, stop)) {
+    if (include_declaration || symbol.requires_exact_text) {
+        const auto defined = place(places, symbol, stop);
+        if (!defined && symbol.requires_exact_text) {
+            return out;
+        }
+        if (defined && include_declaration) {
             out.push_back({defined->text, defined->name, true, false, true});
         }
     }
@@ -113,8 +124,9 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
         const FileFacts& facts = symbol.view->facts(stop);
         const std::uint32_t scope = facts.defs.parent[symbol.def];
         const Places::Text text = places.doc(symbol.view);
-        for (std::size_t r = 0; r < facts.refs.size(); ++r) {
-            if (facts.str(facts.refs.name[r]) == symbol.name &&
+        for (std::uint32_t r = 0; r < facts.refs.size(); ++r) {
+            if (facts.refs.keyword_owner(r) == nullptr &&
+                facts.str(facts.refs.name[r]) == symbol.name &&
                 within(facts, facts.refs.enclosing[r], scope)) {
                 out.push_back({text, facts.refs.range[r].bytes, false,
                                facts.refs.context[r] == RefContext::write, false});

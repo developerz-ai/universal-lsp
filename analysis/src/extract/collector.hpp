@@ -23,6 +23,7 @@ enum class RoleKind : std::uint8_t {
     def,
     ref,
     ref_class,
+    ref_parameter_read,
     package,
     import,
     import_reexport,

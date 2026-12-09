@@ -23,6 +23,7 @@
 //                                         `namespace a::b {`): one definition
 //                                         per segment (its named leaves), each
 //                                         nested in the one before
+//   @reference.parameter_read             a bare return of a local Python parameter
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path

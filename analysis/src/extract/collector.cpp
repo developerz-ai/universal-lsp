@@ -4,10 +4,10 @@
 #include "def_attributes.hpp"
 #include "interner.hpp"
 #include "java_parameters.hpp"
+#include "keyword_owner.hpp"
 #include "lexical_hints.hpp"
 
 #include <algorithm>
-#include <functional>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -143,7 +143,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             break;
         case RoleKind::ref:
         case RoleKind::ref_class:
-            ref = c.node;
+        case RoleKind::ref_parameter_read:
+            ref = role.kind == RoleKind::ref_parameter_read ? direct_parameter_read(c.node, source_)
+                                                            : c.node;
             ref_role = role;
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);
@@ -273,6 +275,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     }
 
     auto& defs = f.defs;
+    const bool python = f.language == "python";
+    std::pmr::unordered_map<std::uint32_t, std::uint32_t> positional_cutoffs(scratch_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     // A declaration may emit several symbols sharing one body. Keep their
     // contiguous rows for reference ownership and use the first for lexical nesting.
@@ -321,6 +325,10 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
             const auto key =
                 (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
+            if (python && d.kind == DefKind::variable && parent != kNone &&
+                is_keyword_parameter(d.name, positional_cutoffs)) {
+                defs.keyword_parameters.push_back(static_cast<std::uint32_t>(defs.size()));
+            }
             defs.kind.push_back(d.kind);
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
@@ -368,6 +376,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     const MemberSyntax syntax{.arrow = receivers.arrow, .colon = receivers.colon};
     std::uint32_t next_def = 0;
     std::uint64_t previous = ~std::uint64_t{0};
+    std::pmr::unordered_map<std::uint64_t, std::uint32_t> call_refs(scratch_);
     for (const auto& r : refs_) {
         const auto key = span_key(r.name);
         if (key == previous || by_name_span.contains(key)) {
@@ -392,6 +401,11 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             f.refs.name.push_back(name);
             f.refs.range.push_back(range);
             f.refs.enclosing.push_back(owner + i);
+            if (python && r.context == RefContext::call) {
+                call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
+            } else if (python && r.context == RefContext::read) {
+                record_keyword_owner(f.refs, r.name, call_refs);
+            }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);
             f.refs.receiver_type.emplace_back();

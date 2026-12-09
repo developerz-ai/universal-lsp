@@ -127,6 +127,13 @@ private:
 /// The summary `facts` imply.
 FactsSummary summarize(const analysis::extract::FileFacts& facts);
 
+struct KeywordTarget {
+    std::uint32_t reference = 0; // FileFacts reference row
+    std::uint64_t parameter_node = 0;
+
+    friend bool operator==(const KeywordTarget&, const KeywordTarget&) = default;
+};
+
 struct FileRecord {
     std::string path;
     core::Hash128 content;
@@ -137,6 +144,7 @@ struct FileRecord {
     std::uint64_t file_node = 0;
     /// One per definition, in defs order.
     std::vector<std::uint64_t> def_nodes;
+    std::vector<KeywordTarget> keyword_targets; // sorted by reference row
 
     bool is_config() const noexcept { return extracted == nullptr; }
 };

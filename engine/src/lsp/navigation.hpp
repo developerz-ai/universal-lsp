@@ -66,6 +66,8 @@ struct Symbol {
     std::uint32_t def = kNone;
     bool certain = true;
     std::string name;
+    // A keyword binding is proof about the indexed revision of the callee.
+    bool requires_exact_text = false;
 };
 
 /// The document's folder, relative path and snapshot (each may be absent).
@@ -87,6 +89,12 @@ std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFa
 /// The snapshot row of definition `def` of `live` (file `file`); kNoRow when not indexed.
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
+
+/// A Python binding from the open document's current lexical scopes.
+std::optional<analysis::extract::Span> python_local_definition(const DocView& view,
+                                                               const FileFacts& facts,
+                                                               const Cursor& cursor,
+                                                               const std::stop_token& stop);
 
 /// The definitions the cursor means, best first.
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,

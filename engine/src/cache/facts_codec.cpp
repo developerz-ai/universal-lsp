@@ -84,6 +84,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, d.parent);
     columns::put_column(out, d.ordinal);
     columns::put_column(out, d.type);
+    columns::put_column(out, d.keyword_parameters);
     columns::put_column(out, d.static_parameters);
 
     const auto& r = f.refs;
@@ -91,6 +92,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, r.name);
     columns::put_column(out, r.range);
     columns::put_column(out, r.enclosing);
+    columns::put_column(out, r.keyword_labels);
+    columns::put_column(out, r.keyword_calls);
     columns::put_column(out, r.receiver);
     columns::put_column(out, r.receiver_type);
 
@@ -154,6 +157,14 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, d.parent, defs, "defs.parent");
     read_column(in, d.ordinal, defs, "defs.ordinal");
     read_column(in, d.type, defs, "defs.type");
+    d.keyword_parameters = columns::get_column<std::uint32_t>(in);
+    for (std::size_t i = 0; i < d.keyword_parameters.size(); ++i) {
+        const auto row = d.keyword_parameters[i];
+        if (row >= defs || (i != 0 && row <= d.keyword_parameters[i - 1]) ||
+            d.kind[row] != analysis::extract::DefKind::variable || d.parent[row] >= defs) {
+            in.fail("invalid keyword parameter definition");
+        }
+    }
     d.static_parameters = columns::get_column<analysis::extract::StrRef>(in);
     if (!d.static_parameters.empty() && d.static_parameters.size() != defs) {
         in.fail("defs.static_parameters has the wrong number of rows");
@@ -165,6 +176,18 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
+    r.keyword_labels = columns::get_column<std::uint32_t>(in);
+    read_column(in, r.keyword_calls, r.keyword_labels.size(), "refs.keyword_calls");
+    for (std::size_t k = 0; k < r.keyword_labels.size(); ++k) {
+        const auto label = r.keyword_labels[k];
+        const auto call = r.keyword_calls[k];
+        if (label >= refs || (k != 0 && label <= r.keyword_labels[k - 1]) ||
+            r.context[label] != analysis::extract::RefContext::read ||
+            (call != analysis::extract::kNone &&
+             (call >= label || r.context[call] != analysis::extract::RefContext::call))) {
+            in.fail("invalid keyword call reference");
+        }
+    }
     read_column(in, r.receiver, refs, "refs.receiver");
     read_column(in, r.receiver_type, refs, "refs.receiver_type");
 

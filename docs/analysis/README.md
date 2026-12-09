@@ -114,6 +114,11 @@ files and rewrites only their edges.
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
   `f/0` vs `f/1` share one name (several of them ⇒ candidates).
+- **Python parameters**: definition and reference lookups recognize keyword
+  labels when their caller and parameter are identified, and bare returns of a
+  parameter in its own function body. LSP and MCP refuse
+  parameter renames because the index can miss reads in the function body.
+
 - **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the
   owner named by an `impl Foo` / Go receiver; an import namespace → its export
   table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →

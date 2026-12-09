@@ -245,13 +245,21 @@ TEST_F(ReadModelTest, SegmentsCompactOnceMostOfTheirFactsAreDead) {
     auto index = open_live();
     index->settle();
     index->checkpoint();
-    // Rewrite most files: the cold segment's facts die.
-    for (const auto* path : {"src/config.ts", "src/main.ts", "src/log.ts", "pkg/store.py",
-                             "pkg/service.py", "go/main.go", "tests/test_service.py"}) {
-        edit(path, slurp(repo() / path) + "\n\n");
+    // Keep one file live in the mostly dead cold segment.
+    std::vector<fs::path> edited;
+    for (const auto& entry : fs::recursive_directory_iterator(repo())) {
+        if (entry.is_regular_file() && entry.path() != repo() / "src/config.ts") {
+            edited.push_back(entry.path());
+        }
+    }
+    ASSERT_FALSE(edited.empty());
+    for (const auto& file : edited) {
+        spit(file, slurp(file) + "\n\n");
+        kernel_.path(fs::relative(file, repo()).generic_string());
     }
     index->settle();
     index->checkpoint();
+    EXPECT_EQ(indexer::resolve_symbol(*index->snapshot(), "parseConfig").size(), 1U);
     const auto& written = index->last_written();
     EXPECT_EQ(written.segments.size(), 1U); // compacted into the new one
     std::size_t files = 0;
@@ -262,6 +270,7 @@ TEST_F(ReadModelTest, SegmentsCompactOnceMostOfTheirFactsAreDead) {
     index.reset();
     auto warm = open();
     warm->load_answers();
+    EXPECT_EQ(indexer::resolve_symbol(*warm->snapshot(), "parseConfig").size(), 1U);
     EXPECT_EQ(answers(*warm->snapshot()), fresh_answers());
 }
 

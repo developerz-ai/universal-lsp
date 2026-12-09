@@ -30,6 +30,12 @@ struct SymRef {
     friend constexpr bool operator==(SymRef, SymRef) noexcept = default;
 };
 
+/// A keyword label occurrence with a uniquely resolved parameter.
+struct KeywordTarget {
+    std::uint32_t reference;
+    SymRef parameter;
+};
+
 /// One edge a file owns. `from_def` is kNone for the file node itself.
 struct ResolvedEdge {
     std::uint32_t from_def = extract::kNone;

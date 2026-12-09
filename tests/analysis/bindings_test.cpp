@@ -33,6 +33,11 @@ bool has(const std::vector<std::string>& v, std::string_view line) {
 
 using Lines = std::vector<std::string>;
 
+TEST(Bindings, KotlinAnnotationsKeepTheirPackageAndNestedOwner) {
+    EXPECT_EQ(binds("kotlin", "fun f(x: acme.Shape, y: acme.Outer.Inner, z: Shape) {}\n"),
+              (Lines{"x: acme.Shape", "y: acme.Outer.Inner", "z: Shape"}));
+}
+
 TEST(Bindings, GoCallsOnPackagesAreNotTypes) {
     EXPECT_EQ(binds("go", "package p\nfunc port() string {\n\tp := os.Getenv(\"PORT\")\n"
                           "\tname := strings.ToUpper(p)\n\tr := gin.Default()\n"

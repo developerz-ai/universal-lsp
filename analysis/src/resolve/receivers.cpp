@@ -207,6 +207,46 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
     }
 }
 
+Outcome Lookup::kotlin_qualified_member(std::string_view type, Sid member, RefContext context) {
+    // Use the same source-root search and declaration check as Kotlin imports.
+    // A qualified annotation cannot be satisfied by the bound short name.
+    const auto resolution = resolve_import(
+        {.language = self_.language, .importer = ws_.files.path(file_), .spec = type, .bound = {}},
+        ws_.files, ws_.config);
+    for (auto& stem : import_stems(type)) {
+        stems_.push_back(std::move(stem));
+    }
+    const auto leaf = consult(type.substr(type.rfind('.') + 1));
+    std::vector<SymRef> owners;
+    for (const auto file : resolution.targets) {
+        const auto& target = rec(file);
+        for (const auto row : target.by_name.find(leaf)) {
+            ++ws_.candidates_examined;
+            if (target.family == self_.family && class_like(target.facts().defs.kind[row]) &&
+                target.declares_import(type, row)) {
+                owners.push_back({file, row});
+            }
+        }
+    }
+    std::vector<SymRef> members;
+    if (owners.size() == 1) {
+        const auto owner = owners.front();
+        const auto& target = rec(owner.file);
+        const auto& defs = target.facts().defs;
+        for (const auto row : target.by_name.find(member)) {
+            ++ws_.candidates_examined;
+            if (defs.parent[row] == owner.def && accepts(context, defs.kind[row])) {
+                members.push_back({owner.file, row});
+            }
+        }
+    }
+    auto result = Outcome::of(std::move(members), Provenance::heuristic);
+    if (result.kind == Outcome::Kind::none) {
+        result.kind = Outcome::Kind::parked;
+    }
+    return result;
+}
+
 Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
                                std::uint32_t enclosing) {
     Provenance p = Provenance::resolved;
@@ -315,6 +355,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     if (const auto b = path ? std::nullopt : binding(receiver_sid, enclosing)) {
         Provenance p = Provenance::resolved;
         const auto type = self_.facts().str(self_.facts().bindings.type[*b]);
+        if (self_.language == "kotlin" && type.find('.') != std::string_view::npos) {
+            return kotlin_qualified_member(type, name_sid, context);
+        }
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
                 return with(std::move(found), Provenance::heuristic);

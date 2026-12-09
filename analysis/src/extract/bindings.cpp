@@ -114,7 +114,7 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
             break;
         }
         case RefContext::type: {
-            const std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
+            std::string type(f.str(f.refs.name[i])); // outlives add()s that grow f.strings
             // `x: Foo`, or a qualified `x: a.b.Foo`: the annotation starts
             // where the qualifier does.
             auto start = range.begin;
@@ -122,6 +122,9 @@ void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& r
                 !receiver.empty() && receiver != "?" && start >= q &&
                 source.substr(start - q, q) == std::string(receiver) + ".") {
                 start -= q;
+                if (f.language == "kotlin") {
+                    type.assign(source.substr(start, range.end - start));
+                }
             }
             if (receiver.empty() || start != range.begin) {
                 add(annotated_name_before(source, start), type, scope);

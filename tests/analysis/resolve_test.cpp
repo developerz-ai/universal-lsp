@@ -382,4 +382,42 @@ TEST(Resolve, CppQualifiedCallsAreLookedUpFromTheEnclosingNamespaces) {
     EXPECT_TRUE(has_edge(g, "b.cpp:ulsp::cli::run -calls[resolved]-> a.hpp:ulsp::cache::dir"));
 }
 
+TEST(Resolve, KotlinQualifiedReceiverDoesNotUseTheImportedShortName) {
+    CodeGraph g;
+    test::load(g, {{"src/acme/Shape.kt", "package acme\nclass Shape { fun area() = 1 }\n"},
+                   {"src/other/Shape.kt", "package other\nclass Shape { fun area() = 2 }\n"},
+                   {"src/app/App.kt", "package app\nimport other.Shape\n"
+                                      "fun exact(x: acme.Shape) = x.area()\n"
+                                      "fun short(x: Shape) = x.area()\n"
+                                      "fun missing(x: absent.Shape) = x.area()\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_TRUE(
+        has_edge(g, "src/app/App.kt:exact -calls[heuristic]-> src/acme/Shape.kt:Shape.area"))
+        << ::testing::PrintToString(edges);
+    EXPECT_TRUE(
+        has_edge(g, "src/app/App.kt:short -calls[heuristic]-> src/other/Shape.kt:Shape.area"))
+        << ::testing::PrintToString(edges);
+    for (const auto& edge : edges) {
+        if (edge.starts_with("src/app/App.kt:exact -calls")) {
+            EXPECT_EQ(edge.find("src/other/Shape.kt"), std::string::npos) << edge;
+        }
+        EXPECT_FALSE(edge.starts_with("src/app/App.kt:missing -calls")) << edge;
+    }
+
+    // The selected class may disappear without any change to the file's
+    // short definition names. Its callers must drop the edge and stay parked.
+    test::feed(g, "src/acme/Shape.kt", "package moved\nclass Shape { fun area() = 1 }\n");
+    g.settle();
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("src/app/App.kt:exact -calls")) << edge;
+    }
+
+    // An exact class without the member cannot borrow it from another Shape.
+    test::feed(g, "src/acme/Shape.kt", "package acme\nclass Shape\n");
+    g.settle();
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("src/app/App.kt:exact -calls")) << edge;
+    }
+}
+
 } // namespace

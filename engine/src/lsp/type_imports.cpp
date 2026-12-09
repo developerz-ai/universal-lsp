@@ -40,6 +40,16 @@ TSNode field(TSNode node, std::string_view name) {
     return ts_node_child_by_field_name(node, name.data(), static_cast<std::uint32_t>(name.size()));
 }
 
+TSNode named_child(TSNode node, std::string_view kind) {
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(node); ++i) {
+        const auto child = ts_node_named_child(node, i);
+        if (ts_node_type(child) == kind) {
+            return child;
+        }
+    }
+    return {};
+}
+
 std::string_view node_text(const DocView& view, TSNode node) {
     if (ts_node_is_null(node)) {
         return {};
@@ -88,11 +98,12 @@ bool exported_inside_namespace(const analysis::extract::Defs& defs, std::uint32_
 /// module's exported name for the local alias.
 std::optional<std::string> exported_type_path(const DocView& view, TSNode statement,
                                               std::string_view bound, std::string_view tail) {
-    const auto clause = ts_node_named_child(statement, 0);
+    const auto clause = named_child(statement, "import_clause");
     for (std::uint32_t i = 0; i < ts_node_named_child_count(clause); ++i) {
         const auto child = ts_node_named_child(clause, i);
         const std::string_view kind = ts_node_type(child);
-        if (kind == "namespace_import" && node_text(view, ts_node_named_child(child, 0)) == bound) {
+        if (kind == "namespace_import" &&
+            node_text(view, named_child(child, "identifier")) == bound) {
             return tail.empty() ? std::nullopt : std::optional(std::string(tail));
         }
         if (kind == "identifier" && node_text(view, child) == bound) {
@@ -214,33 +225,35 @@ private:
                 continue;
             }
 
-            const auto payload = ts_node_named_child(statement, 0);
-            if (ts_node_is_null(payload)) {
+            const auto value = field(statement, "value");
+            if (head == "default" && !ts_node_is_null(value) && has_token(statement, "default")) {
+                explicit_export = true;
+                if (std::string_view(ts_node_type(value)) == "identifier") {
+                    local_export(file, view, root, importer, node_text(*view, value), tail,
+                                 targets);
+                }
                 continue;
             }
-            const std::string_view kind = ts_node_type(payload);
-            if (kind == "export_clause") {
-                for (std::uint32_t j = 0; j < ts_node_named_child_count(payload); ++j) {
-                    const auto item = ts_node_named_child(payload, j);
+
+            const auto clause = named_child(statement, "export_clause");
+            const auto space = named_child(statement, "namespace_export");
+            if (!ts_node_is_null(clause)) {
+                for (std::uint32_t j = 0; j < ts_node_named_child_count(clause); ++j) {
+                    const auto item = ts_node_named_child(clause, j);
                     if (node_text(*view, renamed(item)) != head) {
                         continue;
                     }
                     explicit_export = true;
-                    std::string actual(node_text(*view, field(item, "name")));
-                    actual += tail;
+                    const auto actual = node_text(*view, field(item, "name"));
                     if (spec.empty()) {
-                        const auto count = targets.size();
-                        local(file, view, actual, targets);
-                        if (targets.size() == count) {
-                            follow_import(*view, root, importer,
-                                          node_text(*view, field(item, "name")), tail);
-                        }
+                        local_export(file, view, root, importer, actual, tail, targets);
                     } else if (const auto next = resolve(importer, spec)) {
-                        pending_.emplace_back(*next, std::move(actual));
+                        pending_.emplace_back(*next, std::string(actual) + std::string(tail));
                     }
                 }
-            } else if (kind == "namespace_export") {
-                if (node_text(*view, ts_node_named_child(payload, 0)) == head) {
+            } else if (!ts_node_is_null(space)) {
+                if (node_text(*view, named_child(space, "identifier")) == head ||
+                    node_text(*view, named_child(space, "string")) == head) {
                     explicit_export = true;
                     if (const auto next = resolve(importer, spec); next && !tail.empty()) {
                         pending_.emplace_back(*next, tail.substr(1));
@@ -256,6 +269,15 @@ private:
                     pending_.emplace_back(*next, path);
                 }
             }
+        }
+    }
+
+    void local_export(FileId file, const ViewPtr& view, TSNode root, std::string_view importer,
+                      std::string_view name, std::string_view tail, std::vector<Symbol>& targets) {
+        const auto count = targets.size();
+        local(file, view, std::string(name) + std::string(tail), targets);
+        if (targets.size() == count) {
+            follow_import(*view, root, importer, name, tail);
         }
     }
 
@@ -289,6 +311,38 @@ private:
     std::vector<ExportStep> pending_;
 };
 
+std::uint32_t scope_at(const FileFacts& facts, std::uint32_t scope, std::uint32_t byte) {
+    for (; scope != kNone; scope = facts.defs.parent[scope]) {
+        const auto range = facts.defs.range[scope].bytes;
+        if (range.begin <= byte && byte < range.end) {
+            break;
+        }
+    }
+    return scope;
+}
+
+std::optional<std::string> local_type_path(const FileFacts& facts, std::string_view path,
+                                           std::uint32_t scope, std::uint32_t limit,
+                                           const std::stop_token& stop) {
+    const auto& defs = facts.defs;
+    for (; !stop.stop_requested(); scope = defs.parent[scope]) {
+        const auto qualified = scope == kNone ? std::string(path)
+                                              : std::string(facts.str(defs.qualified_name[scope])) +
+                                                    "." + std::string(path);
+        for (std::uint32_t d = 0; d < defs.size(); ++d) {
+            const auto kind = defs.kind[d];
+            if ((kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type) &&
+                facts.str(defs.qualified_name[d]) == qualified) {
+                return qualified;
+            }
+        }
+        if (scope == limit || scope == kNone) {
+            break;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& facts,
                                          const DocView& view, const Context& ctx,
                                          const Cursor& cursor, std::string_view spelled,
@@ -305,6 +359,7 @@ std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& fact
     std::optional<std::string> path;
     std::string_view spec;
     auto nearest = ts_node_end_byte(root);
+    auto import_scope = kNone;
     for (std::size_t i = 0; i < im.size(); ++i) {
         if (im.reexport[i] != 0 || !names_binding(facts, i, bound)) {
             continue;
@@ -331,11 +386,24 @@ std::optional<TypeImport> ts_type_import(Service& service, const FileFacts& fact
             result = TypeImport{.local_alias = std::move(alias), .targets = {}};
             path.reset();
             nearest = width;
+            import_scope = scope_at(facts, cursor.enclosing, range.begin);
         } else if (kind == "import_statement") {
             result = TypeImport{};
             path = exported_type_path(view, stmt, bound, tail);
             spec = written;
             nearest = width;
+            import_scope = scope_at(facts, cursor.enclosing, range.begin);
+        }
+    }
+    if (result) {
+        if (auto local = local_type_path(facts, spelled, cursor.enclosing, import_scope, stop)) {
+            return TypeImport{.local_alias = std::move(*local), .targets = {}};
+        }
+        if (!result->local_alias.empty()) {
+            if (auto local =
+                    local_type_path(facts, result->local_alias, import_scope, kNone, stop)) {
+                result->local_alias = std::move(*local);
+            }
         }
     }
     if (result && path && ctx.snap && ctx.folder) {

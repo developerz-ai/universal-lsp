@@ -107,7 +107,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         }
         const DefKind kind = facts.defs.kind[d];
         if (facts.str(facts.defs.name[d]) != type ||
-            (type != path && facts.str(facts.defs.qualified_name[d]) != path) ||
+            ((type != path || local_alias) && facts.str(facts.defs.qualified_name[d]) != path) ||
             (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
             continue;
         }

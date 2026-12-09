@@ -5,11 +5,10 @@ name: PR title
 # the next version (feat → minor, fix/perf → patch, `!` → breaking). A title that
 # is not a conventional commit is a change no release ever mentions.
 #
-# pull_request_target, so the check also reports on PRs from forks. That event
-# runs with the base repository's token, which is safe here and only here: this
-# job checks out nothing and reads one field of the event, the title.
+# The pinned action reads pull request metadata with the read-only token
+# available to fork PRs. Fork workflow approval settings still apply.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions: {}

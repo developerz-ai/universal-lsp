@@ -138,8 +138,8 @@ describe('PR title workflow', () => {
   const job = prTitle.jobs.conventional as Job;
   const lint = job.steps[0] as Step;
 
-  it('checks out nothing: it runs on pull_request_target', () => {
-    expect(Object.keys(prTitle.on)).toEqual(['pull_request_target']);
+  it('runs on pull_request with a read-only token and no checkout', () => {
+    expect(Object.keys(prTitle.on)).toEqual(['pull_request']);
     expect(job.steps).toHaveLength(1);
     expect(lint.uses).toStartWith('amannn/action-semantic-pull-request@');
     expect(lint.run).toBeUndefined();
@@ -147,8 +147,8 @@ describe('PR title workflow', () => {
     expect(job.permissions).toEqual({ 'pull-requests': 'read' });
   });
 
-  it('re-checks when the title is edited', () => {
-    expect(prTitle.on.pull_request_target?.types).toContain('edited');
+  it('checks titles at opening and again when edited, reopened or synchronized', () => {
+    expect(prTitle.on.pull_request?.types).toEqual(['opened', 'edited', 'reopened', 'synchronize']);
   });
 
   it('accepts exactly the types the changelog knows', () => {

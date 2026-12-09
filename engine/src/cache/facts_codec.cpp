@@ -229,7 +229,7 @@ indexer::Extracted::Body decode_body(std::string_view encoded) {
     indexer::Extracted::Body body;
     decode_facts(in, body.facts);
     const auto defs = body.facts.defs.size();
-    const auto digests = in.count(4 + 8 + 8);
+    const auto digests = in.count(1 + 8 + 8);
     check_rows(in, defs, digests, "digests");
     body.digests.reserve(digests);
     for (std::uint32_t k = 0; k < digests; ++k) {

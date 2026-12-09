@@ -171,14 +171,14 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
     EXPECT_TRUE(r.done());
 
     cache::ByteWriter bad;
-    bad.u32(1);
+    bad.varint(1);
     bad.varint(0x10001); // a u16 column value of 0x10000
     const std::string b = bad.take();
     cache::ByteReader too_wide(b, "C");
     EXPECT_THROW(static_cast<void>(cache::columns::get_column<std::uint16_t>(too_wide)),
                  cache::CacheRejected);
     cache::ByteWriter negative;
-    negative.u32(1);
+    negative.varint(1);
     negative.varint(1);
     negative.varint(cache::columns::zigzag(-1)); // an offset before the first byte
     const std::string n = negative.take();
@@ -188,19 +188,23 @@ TEST(EngineColumnCodec, RoundTripsEdgeValuesAndRejectsWhatDoesNotFit) {
 }
 
 // Most references have no receiver and no receiver type, and most ranges are
-// one line of ASCII: those cost a byte less each, the bulk of the facts.
+// one line of ASCII: those cost a byte less each, the bulk of the facts. A
+// column's row count is a varint: a file's facts are ~30 short columns.
 TEST(EngineColumnCodec, EmptyStringsAndOneLineRangesCostLess) {
     using analysis::extract::Range;
     using analysis::extract::StrRef;
+    cache::ByteWriter empty;
+    cache::columns::put_column(empty, std::vector<std::uint32_t>{});
+    EXPECT_EQ(empty.size(), 1U);
     cache::ByteWriter strings;
     cache::columns::put_column(strings, std::vector<StrRef>(100));
-    EXPECT_EQ(strings.size(), 4U + 100U);
+    EXPECT_EQ(strings.size(), 1U + 100U);
     // begin +0, length 5, line +0, column 4, "one line, end column implied".
     const Range one_line{{10, 15}, 3, 4, 3, 9};
     std::vector<Range> ranges(100, one_line);
     cache::ByteWriter w;
     cache::columns::put_column(w, ranges);
-    EXPECT_EQ(w.size(), 4U + 100U * 5U);
+    EXPECT_EQ(w.size(), 1U + 100U * 5U);
     const std::string bytes = w.take();
     cache::ByteReader r(bytes, "C");
     const auto back = cache::columns::get_column<Range>(r);

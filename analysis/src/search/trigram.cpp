@@ -307,6 +307,11 @@ std::vector<std::uint32_t> TrigramIndex::some_of(std::string_view query, std::si
     return out;
 }
 
+// Saved as varints: tokens ascending as gaps; per token its count, then one
+// skip per started block of kBlock rows — the first row as a gap from the
+// previous block's, the byte offset (none for block 0, always 0) as a gap —
+// then the coded gaps. Most tokens have a few rows: fixed-width headers and
+// skips were over a third of the index.
 void TrigramIndex::save(BytesOut& out) const {
     if (!finished_) {
         throw core::InvariantError("search::TrigramIndex::save", "the index is not finished",
@@ -318,26 +323,63 @@ void TrigramIndex::save(BytesOut& out) const {
         tokens.push_back(token);
     }
     std::ranges::sort(tokens);
-    out.pods(tokens);
+    out.varint(tokens.size());
+    std::uint32_t previous = 0;
     for (const auto token : tokens) {
         const auto& p = postings_.at(token);
-        out.pods(p.bytes);
-        out.pods(p.skips);
-        out.pod(p.count);
+        out.varint(token - previous);
+        previous = token;
+        out.varint(p.count);
+        for (std::size_t b = 0; b < p.skips.size(); ++b) {
+            out.varint(p.skips[b].first - (b == 0 ? 0 : p.skips[b - 1].first));
+            if (b != 0) {
+                out.varint(p.skips[b].offset - p.skips[b - 1].offset);
+            }
+        }
+        out.str(std::string_view(reinterpret_cast<const char*>(p.bytes.data()), p.bytes.size()));
     }
 }
 
-void TrigramIndex::load(BytesIn& in) {
+void TrigramIndex::load(BytesIn& in, std::size_t table_rows) {
     raw_.clear();
     postings_.clear();
-    const auto tokens = in.pods<std::uint32_t>();
-    postings_.reserve(tokens.size());
-    for (const auto token : tokens) {
+    const auto tokens = in.count(4);
+    postings_.reserve(tokens);
+    std::uint64_t token = 0;
+    for (std::uint64_t t = 0; t < tokens; ++t) {
+        const auto gap = in.varint();
+        const auto count = in.varint();
+        if ((t != 0 && gap == 0) || gap > 0xffffffffU - token || count == 0 || count > table_rows ||
+            count > 0xffffffffU) {
+            in.fail("trigram token " + std::to_string(t) + " is out of order or has " +
+                    std::to_string(count) + " rows");
+        }
+        token += gap;
         Postings p;
-        p.bytes = in.pods<std::uint8_t>();
-        p.skips = in.pods<Skip>();
-        p.count = in.pod<std::uint32_t>();
-        postings_.emplace(token, std::move(p));
+        p.count = static_cast<std::uint32_t>(count);
+        const auto blocks = (count + kBlock - 1) / kBlock;
+        p.skips.resize(blocks);
+        std::uint64_t first = 0;
+        std::uint64_t offset = 0;
+        for (std::uint64_t b = 0; b < blocks; ++b) {
+            const auto first_gap = in.varint();
+            const auto offset_gap = b == 0 ? 0 : in.varint();
+            if (first_gap > 0xffffffffU - first || offset_gap > 0xffffffffU - offset) {
+                in.fail("a trigram skip does not fit 32 bits");
+            }
+            first += first_gap;
+            offset += offset_gap;
+            if (first >= table_rows) {
+                in.fail("a trigram skip points past the symbol table");
+            }
+            p.skips[b] = {static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(offset)};
+        }
+        const auto bytes = in.str();
+        if (offset > bytes.size()) {
+            in.fail("a trigram skip points past its postings");
+        }
+        p.bytes.assign(bytes.begin(), bytes.end());
+        postings_.emplace(static_cast<std::uint32_t>(token), std::move(p));
     }
     finished_ = true;
 }

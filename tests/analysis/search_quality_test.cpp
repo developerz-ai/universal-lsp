@@ -5,6 +5,7 @@
 #include "analysis/index/symbol_table.hpp"
 #include "analysis/rank/pagerank_job.hpp"
 #include "analysis/search/symbol_search.hpp"
+#include "analysis/support/bytes.hpp"
 #include "project.hpp"
 
 #include <gtest/gtest.h>
@@ -106,6 +107,45 @@ TEST(SearchQuality, IdenticalIndexesGiveIdenticalResults) {
             EXPECT_EQ(ra[i].score, rb[i].score) << q.query;
         }
     }
+}
+
+// What a cache persists (SymbolSearch::save) answers exactly as the index it
+// was saved from, saves back to the same bytes, refuses truncated inputs, and
+// stays compact: varint headers and skips, front-coded keys, no stored lengths.
+TEST(SearchQuality, ASavedIndexAnswersAsTheBuiltOne) {
+    const auto corpus = load_corpus();
+    const search::SymbolSearch built(corpus->table);
+    const std::string saved = built.save();
+    const search::SymbolSearch loaded(corpus->table, saved);
+    EXPECT_EQ(loaded.save(), saved);
+    for (const auto& q : queries()) {
+        const auto want = built.search(q.query);
+        const auto got = loaded.search(q.query);
+        ASSERT_EQ(got.size(), want.size()) << q.query;
+        for (std::size_t i = 0; i < want.size(); ++i) {
+            EXPECT_EQ(got[i].row, want[i].row) << q.query;
+            EXPECT_EQ(got[i].score, want[i].score) << q.query;
+        }
+    }
+    std::printf("measured: %zu bytes for %zu rows\n", saved.size(), corpus->table.size());
+    EXPECT_LT(saved.size(), 5'650U);
+    for (std::size_t cut = 0; cut < saved.size(); cut += 13) {
+        EXPECT_THROW(search::SymbolSearch(corpus->table, std::string_view(saved).substr(0, cut)),
+                     ulsp::core::InvariantError)
+            << cut;
+    }
+}
+
+TEST(SearchQuality, ACompactSearchIndexCannotClaimMoreBm25RowsThanTheTable) {
+    const auto corpus = load_corpus();
+    BytesOut out;
+    out.pod(static_cast<std::uint64_t>(corpus->table.size()));
+    out.varint(0); // trigram tokens
+    out.varint(0); // prefix entries
+    out.varint(0); // BM25 terms
+    out.varint(corpus->table.size() + 1);
+    out.varint(0); // BM25 documents
+    EXPECT_THROW(search::SymbolSearch(corpus->table, out.take()), ulsp::core::InvariantError);
 }
 
 TEST(SearchQuality, FocusPathRanksTheNeighbourhoodFirst) {

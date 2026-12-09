@@ -158,7 +158,7 @@ std::size_t adopt_symbols(const std::shared_ptr<const CheckpointFile>& mapping, 
         std::vector<std::string> langs;
         {
             ByteReader r(f.require(languages, "VIEW languages"), "VIEW languages");
-            langs.resize(r.count(4));
+            langs.resize(r.count(1));
             for (auto& l : langs) {
                 l = std::string(r.str());
             }

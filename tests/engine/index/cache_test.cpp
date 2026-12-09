@@ -3,8 +3,10 @@
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
+#include "engine/core/hash.hpp"
 #include "index_fixture.hpp"
 
+#include <cstring>
 #include <stdexcept>
 
 namespace ulsp::test {
@@ -87,6 +89,44 @@ TEST_F(CacheTest, ACorruptCheckpointIsDiscardedWithAReasonAndRebuilt) {
     EXPECT_EQ(index->snapshot()->symbol_count(), 0U); // never the corrupt answer
     const auto report = index->settle();
     EXPECT_EQ(symbols(*report.snapshot), before);
+}
+
+TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
+    spit(repo() / "go.mod", "module example.org/workspace\n");
+    const auto before = first_checkpoint();
+    const auto index_path = cache() / cache::index_file;
+    {
+        const auto loaded = cache::load_checkpoint(cache(), {});
+        bool has_go_config = false;
+        bool has_python = false;
+        for (const auto& record : loaded.state.records) {
+            if (record->path == "go.mod") {
+                EXPECT_TRUE(record->is_config());
+                EXPECT_EQ(record->config, "module example.org/workspace\n");
+                has_go_config = true;
+            }
+            if (!record->is_config() && record->extracted->summary().language == "python") {
+                has_python = true;
+            }
+        }
+        EXPECT_TRUE(has_go_config);
+        EXPECT_TRUE(has_python);
+    }
+    auto bytes = slurp(index_path);
+    // Keep a valid checksum, so only the ULIX format rejects the checkpoint.
+    const std::uint32_t version = cache::ulix_format - 1;
+    std::memcpy(bytes.data() + 8, &version, sizeof(version));
+    constexpr std::size_t checksum = 32;
+    const auto digest = core::hash64(std::string_view(bytes).substr(0, checksum));
+    std::memcpy(bytes.data() + checksum, &digest, sizeof(digest));
+    spit(index_path, bytes);
+
+    auto index = open();
+    index->load_answers();
+    const auto& load = index->load_report();
+    EXPECT_EQ(load.source, LoadReport::Source::none);
+    EXPECT_NE(load.discarded.find("this binary reads"), std::string::npos) << load.discarded;
+    EXPECT_EQ(symbols(*index->settle().snapshot), before);
 }
 
 TEST_F(CacheTest, ANodeEndBelowTheRecordsNodeIdsIsRebuiltWhenGoingLive) {
@@ -195,6 +235,25 @@ TEST_F(CacheTest, NeitherAWarmSearchNorGoingLiveDecodesFileFacts) {
     // The resolver holds each file's surface only (resolve::FactsSource).
     warm->prepare_live().wait();
     EXPECT_EQ(decoded(), 0U);
+}
+
+// Cache size regression guard (docs/engine/performance.md, ≤ 0.5× source):
+// a first checkpoint of the polyglot fixture, by part. Deterministic for a
+// build; pinned with headroom. A section that stores what another already
+// holds, or a looser encoding, fails here before it shows on a corpus. To
+// re-pin after a deliberate change: read the measured line, update, say why.
+TEST_F(CacheTest, AFirstCheckpointStaysWithinItsSizeBudget) {
+    auto index = open();
+    index->settle();
+    ASSERT_TRUE(index->checkpoint().has_value());
+    const auto& w = index->last_written();
+    std::printf("measured: facts %llu B, packs %llu B, index %llu B\n",
+                static_cast<unsigned long long>(w.facts_bytes),
+                static_cast<unsigned long long>(w.pack_bytes),
+                static_cast<unsigned long long>(w.index_bytes));
+    EXPECT_LT(w.facts_bytes, 2'650U);
+    EXPECT_LT(w.pack_bytes, 5'300U);
+    EXPECT_LT(w.index_bytes, 4'550U);
 }
 
 TEST(EngineCacheLocation, IsKeyedByRealpathUnderXdgCacheHome) {

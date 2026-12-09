@@ -7,6 +7,7 @@
 #include <cctype>
 #include <charconv>
 #include <filesystem>
+#include <system_error>
 #include <unordered_map>
 
 namespace ulsp::indexer {
@@ -207,7 +208,10 @@ std::optional<TraceFrame> parenthesized_frame(std::string_view line) {
 std::optional<TraceFrame> generic_frame(std::string_view line) {
     const auto first = line.find_first_not_of(" \t");
     if (first != std::string_view::npos && line.substr(first).starts_with("at ")) {
-        const auto path = line.substr(first + 3);
+        auto path = line.substr(first + 3);
+        if (path.starts_with("async ")) {
+            path.remove_prefix(6);
+        }
         if (auto frame = path_frame(path, line); frame && frame->v8_column) {
             return frame;
         }
@@ -230,7 +234,27 @@ std::optional<TraceFrame> generic_frame(std::string_view line) {
     return std::nullopt;
 }
 
-/// `at a.b.C.m(File.java:12)` (Java, Kotlin, C#'s `in File.cs:line 12` is generic-ish).
+/// `at App.Main() in /path/Program.cs:line 12` (.NET).
+std::optional<TraceFrame> dotnet_frame(std::string_view line) {
+    const auto first = line.find_first_not_of(" \t");
+    if (first == std::string_view::npos || !line.substr(first).starts_with("at ")) {
+        return std::nullopt;
+    }
+    constexpr std::string_view location = ") in ";
+    constexpr std::string_view marker = ":line ";
+    const auto start = line.rfind(location);
+    const auto suffix = line.rfind(marker);
+    if (start == std::string_view::npos || suffix == std::string_view::npos ||
+        suffix <= start + location.size()) {
+        return std::nullopt;
+    }
+    const auto path = line.substr(start + location.size(), suffix - start - location.size());
+    const auto num = number(line.substr(suffix + marker.size()));
+    return num && has_extension(path) ? std::optional(TraceFrame{std::string(path), *num, 0})
+                                      : std::nullopt;
+}
+
+/// `at a.b.C.m(File.java:12)` (Java, Kotlin).
 std::optional<TraceFrame> java_frame(std::string_view line) {
     const auto open = line.rfind('(');
     const auto close = line.rfind(')');
@@ -295,6 +319,37 @@ std::string_view basename(std::string_view path) {
     return slash == std::string_view::npos ? path : path.substr(slash + 1);
 }
 
+std::filesystem::path workspace_relative(const std::filesystem::path& written,
+                                         const std::filesystem::path& root) {
+    auto relative = written.lexically_relative(root);
+    if (!relative.empty() && *relative.begin() != "..") {
+        return relative;
+    }
+#if defined(_WIN32)
+    // Compare the existing root prefix by identity so the volume decides whether
+    // different spellings match. The traced leaf itself may no longer exist.
+    std::filesystem::path prefix;
+    auto part = written.begin();
+    for (const auto& component : root) {
+        if (!component.empty()) {
+            if (part == written.end()) {
+                return {};
+            }
+            prefix /= *part++;
+        }
+    }
+    std::error_code ec;
+    if (std::filesystem::equivalent(prefix, root, ec)) {
+        relative.clear();
+        for (; part != written.end(); ++part) {
+            relative /= *part;
+        }
+        return relative.empty() ? std::filesystem::path(".") : relative;
+    }
+#endif
+    return {};
+}
+
 } // namespace
 
 std::vector<TraceFrame> parse_trace(std::string_view text) {
@@ -311,6 +366,9 @@ std::vector<TraceFrame> parse_trace(std::string_view text) {
         auto frame = python_frame(line);
         if (!frame) {
             frame = location_frame(line);
+        }
+        if (!frame) {
+            frame = dotnet_frame(line);
         }
         if (!frame) {
             frame = parenthesized_frame(line);
@@ -381,8 +439,8 @@ std::vector<ResolvedFrame> resolve_trace(const IndexSnapshot& snap,
         std::string normal = written.generic_string();
         bool inside_workspace = false;
         if (written.is_absolute() && !root.empty()) {
-            const auto inside = written.lexically_relative(root);
-            if (!inside.empty() && *inside.begin() != "..") {
+            const auto inside = workspace_relative(written, root);
+            if (!inside.empty()) {
                 normal = inside.generic_string();
                 inside_workspace = true;
             }

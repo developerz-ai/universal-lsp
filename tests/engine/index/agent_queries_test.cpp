@@ -256,6 +256,53 @@ TEST_F(AgentQueries, TraceKeepsWholeNodeLocationsAndNormalizesWindowsSlashes) {
     EXPECT_EQ(snap_->files()[*resolved[1].file]->path, "src/main.ts");
 }
 
+TEST_F(AgentQueries, AsyncV8LocationsKeepTheWorkspaceBoundary) {
+    const auto existing = (repo() / "src/config.ts").generic_string();
+    const auto missing = (repo() / "old/src/config.ts").generic_string();
+    const auto frames =
+        parse_trace("    at async " + existing + ":3:10\n    at async " + missing + ":3:10\n");
+    ASSERT_EQ(frames.size(), 2U);
+    EXPECT_EQ(frames[0].path, existing);
+    EXPECT_EQ(frames[1].path, missing);
+    EXPECT_TRUE(frames[0].v8_column);
+    const auto resolved = indexer::resolve_trace(*snap_, repo(), frames);
+    ASSERT_TRUE(resolved[0].file);
+    EXPECT_FALSE(resolved[0].suffix_only);
+    EXPECT_FALSE(resolved[1].file);
+}
+
+TEST(EngineTraceParse, DotNetFramesKeepTheFullPathAndLine) {
+    const auto frames = parse_trace("   at App.Main() in /repo/my app/Program.cs:line 12\r\n"
+                                    "   at A.B() in C:\\src\\Other.cs:line 23\n");
+    ASSERT_EQ(frames.size(), 2U);
+    EXPECT_EQ(frames[0].path, "/repo/my app/Program.cs");
+    EXPECT_EQ(frames[0].line, 12U);
+    EXPECT_EQ(frames[0].column, 0U);
+    EXPECT_FALSE(frames[0].v8_column);
+    EXPECT_EQ(frames[1].path, "C:\\src\\Other.cs");
+    EXPECT_EQ(frames[1].line, 23U);
+}
+
+#if defined(_WIN32)
+TEST_F(AgentQueries, WindowsAbsoluteTraceUsesTheWorkspaceVolumesPathRules) {
+    spit(repo() / "root.js", "function root() {}\n");
+    index_ = open();
+    snap_ = index_->settle().snapshot;
+    auto root = repo().generic_string();
+    ASSERT_GT(root.size(), 2U);
+    ASSERT_EQ(root[1], ':');
+    root[0] = root[0] >= 'A' && root[0] <= 'Z' ? static_cast<char>(root[0] - 'A' + 'a')
+                                               : static_cast<char>(root[0] - 'a' + 'A');
+    const auto frames = parse_trace(root + "/root.js:1\n" + root + "/old/src/config.ts:3\n");
+    ASSERT_EQ(frames.size(), 2U);
+    const auto resolved = indexer::resolve_trace(*snap_, repo(), frames);
+    ASSERT_TRUE(resolved[0].file);
+    EXPECT_EQ(snap_->files()[*resolved[0].file]->path, "root.js");
+    EXPECT_FALSE(resolved[0].suffix_only);
+    EXPECT_FALSE(resolved[1].file);
+}
+#endif
+
 TEST_F(AgentQueries, V8TraceColumnsCountUtf16CodeUnits) {
     spit(repo() / "src/astral.js", "/*🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂*/ function boom(){throw 0} "
                                    "function later(){}\n");

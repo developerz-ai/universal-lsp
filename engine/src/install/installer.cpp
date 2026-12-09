@@ -10,6 +10,7 @@
 #include <yyjson.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <fstream>
 #include <optional>
 #include <system_error>
@@ -222,7 +223,7 @@ core::Result<std::string> apply_edit(const FileEdit& edit, std::string_view text
     return append_block(text, block.markers, block.body);
 }
 
-enum class RawOwner { absent, ours, other };
+enum class RawOwner : std::uint8_t { absent, ours, other };
 
 RawOwner raw_owner(const FileEdit& edit, std::string_view text, std::string_view recorded_sha256) {
     const auto* json = std::get_if<JsonEdit>(&edit.edit);
@@ -230,10 +231,11 @@ RawOwner raw_owner(const FileEdit& edit, std::string_view text, std::string_view
         return RawOwner::absent;
     }
     const auto now = member_value(text, json->path, json->name);
-    if (!now || !now.value()) {
+    const auto value = now ? now.value() : std::nullopt;
+    if (!value) {
         return RawOwner::absent;
     }
-    return update::sha256_hex(*now.value()) == recorded_sha256 ? RawOwner::ours : RawOwner::other;
+    return update::sha256_hex(*value) == recorded_sha256 ? RawOwner::ours : RawOwner::other;
 }
 
 /// Removes only the ulsp entry, for a file that changed after install.

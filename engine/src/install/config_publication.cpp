@@ -4,6 +4,7 @@
 #include "engine/core/stdio.hpp"
 #include "engine/update/verify.hpp"
 
+#include <cstdint>
 #include <fstream>
 #include <random>
 #include <utility>
@@ -22,7 +23,7 @@ namespace fs = std::filesystem;
 
 class ConfigLease {
 public:
-    enum class Mode { capture, inspect, client };
+    enum class Mode : std::uint8_t { capture, inspect, client };
 
     ConfigLease(const fs::path& lock, Mode mode) {
 #ifdef _WIN32

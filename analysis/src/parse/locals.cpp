@@ -79,7 +79,7 @@ LocalsIndex::definition_site(TSNode node, std::string_view source,
         if (scope.begin <= at && at < scope.end &&
             (nearest == nullptr || nearest->scope < it->scope) &&
             std::ranges::none_of(excluded_scopes, [&](TSNode excluded) {
-                return scope.begin == ts_node_start_byte(excluded) &&
+                return !ts_node_is_null(excluded) && scope.begin == ts_node_start_byte(excluded) &&
                        scope.end == ts_node_end_byte(excluded);
             })) {
             nearest = &*it;

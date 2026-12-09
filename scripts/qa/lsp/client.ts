@@ -111,13 +111,32 @@ export class LspClient implements AsyncDisposable {
     });
   }
 
-  async shutdown(): Promise<void> {
+  /**
+   * `shutdown`, `exit`, stdin EOF, then the exit status within `exitTimeoutMs`.
+   * A server still running after that throws, so the caller's disposal kills it
+   * instead of the run hanging on a process that will never exit.
+   */
+  async shutdown(exitTimeoutMs = 10_000): Promise<void> {
     await this.request('shutdown');
     this.notify('exit');
     this.proc.stdin.end();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const exited = await Promise.race([
+      this.proc.exited.then((code) => ({ code })),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), exitTimeoutMs);
+      }),
+    ]);
+    clearTimeout(timer);
+    if (exited === null) {
+      throw new QaError(
+        `the server is still running ${exitTimeoutMs} ms after shutdown + exit + stdin EOF; ` +
+          `LSP wants it gone. stderr: ${this.stderr.trim().slice(-300)}`,
+      );
+    }
     // A server that answered everything and then died uncleanly did not pass:
     // LSP's own contract is exit 0 after `shutdown` + `exit`.
-    const code = await this.proc.exited;
+    const code = exited.code;
     if (code !== 0 || this.proc.signalCode !== null) {
       throw new QaError(
         `the server exited ${code}${this.proc.signalCode ? ` (${this.proc.signalCode})` : ''} ` +

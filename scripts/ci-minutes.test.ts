@@ -1,6 +1,89 @@
 import { describe, expect, it } from 'bun:test';
 
-import { billedMinutes, coverageNote, jobsPath, minutesTable, type RunJob } from './ci-minutes.ts';
+import {
+  billedMinutes,
+  collect,
+  coverageNote,
+  jobsPath,
+  minutesTable,
+  type RunJob,
+  utcDayWindow,
+} from './ci-minutes.ts';
+
+describe('fixed UTC day windows', () => {
+  it('covers whole UTC days ending at today 00:00Z, whatever time the job ran', () => {
+    const first = utcDayWindow(Date.parse('2026-12-03T05:24:00Z'), 1);
+    const second = utcDayWindow(Date.parse('2026-12-04T05:28:00Z'), 1);
+    expect(new Date(first.start).toISOString()).toBe('2026-12-02T00:00:00.000Z');
+    expect(new Date(first.end).toISOString()).toBe('2026-12-03T00:00:00.000Z');
+    // Consecutive reports tile the timeline: no gap, no overlap.
+    expect(second.start).toBe(first.end);
+  });
+});
+
+describe('collecting under a request budget', () => {
+  const window = {
+    start: Date.parse('2026-12-02T00:00:00Z'),
+    end: Date.parse('2026-12-03T00:00:00Z'),
+  };
+  type FakeRun = { id: number; name: string; created_at: string; updated_at: string };
+  const listing = (runs: FakeRun[]) => ({ total_count: runs.length, workflow_runs: runs });
+  const jobs = (n: number, total = n) => ({
+    total_count: total,
+    jobs: Array.from({ length: n }, (_, i) => ({
+      name: `j${i}`,
+      started_at: '2026-12-02T10:00:00Z',
+      completed_at: '2026-12-02T10:01:00Z',
+    })),
+  });
+  const run = (id: number, created: string, updated: string): FakeRun => ({
+    id,
+    name: 'CI',
+    created_at: created,
+    updated_at: updated,
+  });
+
+  it('finds a run created days ago but re-run in the window, and skips runs idle in it', async () => {
+    const runs = [
+      run(1, '2026-12-02T09:00:00Z', '2026-12-02T10:00:00Z'),
+      run(2, '2026-11-29T09:00:00Z', '2026-12-02T11:00:00Z'), // re-run today
+      run(3, '2026-11-28T09:00:00Z', '2026-11-28T09:30:00Z'), // idle in the window
+    ];
+    const asked: string[] = [];
+    const got = await collect(
+      async (path) => {
+        asked.push(path);
+        if (path.includes('/runs?')) return listing(path.includes('&page=1') ? runs : []);
+        return jobs(1);
+      },
+      window,
+      100,
+    );
+    expect(got.jobs).toHaveLength(2);
+    expect(asked.filter((p) => p.includes('/jobs?'))).toHaveLength(2);
+    expect(got.note).toBe('');
+  });
+
+  it('counts every request, job pages included, and reports a partial read instead of failing', async () => {
+    const runs = Array.from({ length: 5 }, (_, i) =>
+      run(i + 1, '2026-12-02T09:00:00Z', '2026-12-02T10:00:00Z'),
+    );
+    let requests = 0;
+    const got = await collect(
+      async (path) => {
+        requests++;
+        if (path.includes('/runs?')) return listing(path.includes('&page=1') ? runs : []);
+        // 101 jobs across attempts: two pages per run.
+        return path.includes('&page=1') ? jobs(100, 101) : jobs(1, 101);
+      },
+      window,
+      6,
+    );
+    expect(requests).toBeLessThanOrEqual(6);
+    expect(got.note).toContain('**partial**');
+    expect(got.note).toContain('2 of 5 runs');
+  });
+});
 
 const job = (workflow: string, name: string, start: string, end: string | null): RunJob => ({
   workflow,
@@ -36,9 +119,9 @@ describe('ci minutes', () => {
   it('renders a table with the total first', () => {
     const md = minutesTable(
       billedMinutes([job('CI', 'b', '2026-12-01T10:00:00Z', '2026-12-01T10:02:30Z')]),
-      7,
+      utcDayWindow(Date.parse('2026-12-03T05:00:00Z'), 1),
     );
-    expect(md).toContain('3 billed minutes over the last 7 days');
+    expect(md).toContain('3 billed minutes on 2026-12-02 (UTC)');
     expect(md).toContain('| CI | b | 1 | 3 |');
   });
 });
@@ -73,13 +156,13 @@ describe('the report window and its coverage', () => {
   });
 
   it('asks the jobs endpoint for every attempt, not only the latest', () => {
-    expect(jobsPath(42)).toContain('filter=all');
+    expect(jobsPath(42, 1)).toContain('filter=all');
   });
 
   it('says when the run listing was capped instead of passing a partial total as whole', () => {
     expect(coverageNote(250, 250)).toBe('');
     expect(coverageNote(600, 1450)).toBe(
-      '**partial**: jobs of 600 of 1450 runs; the API budget caps one report, so run it more often or with fewer --days',
+      '**partial**: jobs of 600 of 1450 runs active in the window; the request budget caps one report, so run it more often or with fewer --days',
     );
   });
 });

@@ -9,8 +9,9 @@
 #include <sstream>
 
 #ifdef _WIN32
-#include <sddl.h>
 #include <windows.h>
+// The security headers require the Windows base types.
+#include <sddl.h>
 #endif
 
 namespace {

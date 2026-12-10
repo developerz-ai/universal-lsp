@@ -44,6 +44,23 @@ function runsTsanConcurrency(job: Job | undefined): boolean {
   );
 }
 
+/**
+ * A bare `apt-get update && apt-get install ninja-build` broke the nightly TSan
+ * job on Ubuntu 26.04: the update refreshed only packages.microsoft.com, so apt
+ * could not resolve ninja-build. Require the same shape as
+ * scripts/lib/prereqs.ts installMissing: check the binary first, tolerate a
+ * failed index refresh, fail loudly if the install itself fails.
+ */
+function gatesNinjaInstall(job: Job | undefined): boolean {
+  const lines = commands(job);
+  const check = lines.findIndex((line) => /^if ! command -v ninja >\/dev\/null; then$/.test(line));
+  if (check < 0) return false;
+  const update = lines.findIndex((line) => /^sudo apt-get update(?: -qq)? \|\| /.test(line));
+  const install = lines.findIndex((line) => /^sudo apt-get install -y ninja-build$/.test(line));
+  const done = lines.indexOf('fi', check);
+  return check < update && update < install && install < done;
+}
+
 function fuzzTargets(job: Job | undefined): Array<string | undefined> {
   return (job?.strategy?.matrix?.include ?? []).map(({ target }) => target).sort();
 }
@@ -67,6 +84,34 @@ describe('nightly QA parity', () => {
     const jobs = [...nightlyJobs.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)];
     expect(jobs.length).toBeGreaterThan(0);
     expect([...nightlyJobs.matchAll(/^ {4}timeout-minutes:/gm)].length).toBe(jobs.length);
+  });
+
+  it('gates ninja installation on presence in every Linux job', () => {
+    const jobs = Object.entries(jobsOf(nightly)).filter(
+      ([, job]) => job['runs-on'] === 'ubuntu-latest',
+    );
+    expect(jobs.map(([id]) => id)).toEqual(['smoke', 'fuzz', 'soak', 'scip', 'tsan']);
+    for (const [, job] of jobs) expect(gatesNinjaInstall(job)).toBe(true);
+    // The old step, and every way of half-fixing it, still fails.
+    expect(
+      gatesNinjaInstall({
+        steps: [{ run: 'sudo apt-get update && sudo apt-get install -y ninja-build' }],
+      }),
+    ).toBe(false);
+    expect(
+      gatesNinjaInstall({
+        steps: [
+          {
+            run: [
+              'if ! command -v ninja >/dev/null; then',
+              'sudo apt-get update -qq',
+              'sudo apt-get install -y ninja-build',
+              'fi',
+            ].join('\n'),
+          },
+        ],
+      }),
+    ).toBe(false);
   });
 
   it('pins every action by commit SHA', () => {

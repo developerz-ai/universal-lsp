@@ -34,12 +34,15 @@ bool nested_in_body(const extract::FileFacts& facts, std::uint32_t def) {
 }
 
 void QualifiedNames::add(FileId file, const FileRecord& record) {
+    if (!record.surface().package.empty()) {
+        packages_[record.package].push_back(file);
+    }
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         const NameEntry e{.ref = {file, d},
-                          .kind = record.facts().defs.kind[d],
+                          .kind = record.surface().defs.kind[d],
                           .family = record.family,
-                          .global = !nested_in_body(record.facts(), d),
-                          .file_local = !record.header && record.facts().defs.visibility[d] ==
+                          .global = !nested_in_body(record.surface(), d),
+                          .file_local = !record.header && record.surface().defs.visibility[d] ==
                                                               extract::Visibility::file};
         names_[record.def_name[d]].push_back(e);
         qnames_[record.def_qname[d]].push_back(e);
@@ -47,6 +50,13 @@ void QualifiedNames::add(FileId file, const FileRecord& record) {
 }
 
 void QualifiedNames::remove(FileId file, const FileRecord& record) {
+    if (!record.surface().package.empty()) {
+        const auto it = packages_.find(record.package);
+        std::erase(it->second, file);
+        if (it->second.empty()) {
+            packages_.erase(it);
+        }
+    }
     for (std::uint32_t d = 0; d < record.def_name.size(); ++d) {
         erase_file(names_, record.def_name[d], file);
         erase_file(qnames_, record.def_qname[d], file);
@@ -59,6 +69,11 @@ std::span<const NameEntry> QualifiedNames::by_name(Sid name) const {
 
 std::span<const NameEntry> QualifiedNames::by_qname(Sid qname) const {
     return find(qnames_, qname);
+}
+
+std::span<const FileId> QualifiedNames::in_package(Sid package) const {
+    const auto it = packages_.find(package);
+    return it == packages_.end() ? std::span<const FileId>{} : std::span<const FileId>(it->second);
 }
 
 } // namespace ulsp::analysis::resolve

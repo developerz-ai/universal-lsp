@@ -2,6 +2,8 @@
 // writes and their install/uninstall round trip, the systemd protocol pieces
 // spoken natively ($LISTEN_FDS, $NOTIFY_SOCKET), and the footprint reader.
 #include "../core/temp_dir.hpp"
+#include "daemon/socket.hpp"
+#include "endpoint_dir.hpp"
 #include "engine/daemon/footprint.hpp"
 #include "engine/daemon/service.hpp"
 #include "engine/daemon/socket_activation.hpp"
@@ -13,16 +15,42 @@
 #include <unistd.h>
 
 #include <array>
+#include <cerrno>
 #include <cstdlib>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <system_error>
 
 namespace {
 
 using namespace ulsp;
 namespace fs = std::filesystem;
+
+class ScopedEnvironment {
+public:
+    ScopedEnvironment(const char* key, const char* value) : key_(key) {
+        if (const char* prior = std::getenv(key)) {
+            prior_ = prior;
+        }
+        set(value);
+    }
+
+    ~ScopedEnvironment() { set(prior_ ? prior_->c_str() : nullptr); }
+
+    ScopedEnvironment(const ScopedEnvironment&) = delete;
+    ScopedEnvironment& operator=(const ScopedEnvironment&) = delete;
+
+    void set(const char* value) const {
+        EXPECT_EQ(value == nullptr ? ::unsetenv(key_) : ::setenv(key_, value, 1), 0) << key_;
+    }
+
+private:
+    const char* key_;
+    std::optional<std::string> prior_;
+};
 
 std::string slurp(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
@@ -185,23 +213,33 @@ TEST(EngineDaemonActivation, NotifySocketIsAnAbsolutePathOrAnAbstractName) {
 }
 
 TEST(EngineDaemonActivation, ReadinessIsOneDatagramToTheNotifySocket) {
-    const test::TempDir dir;
+    const test::TempDir scratch;
+    const auto long_tmp = scratch.path() / std::string(120, 'p');
+    ASSERT_TRUE(fs::create_directory(long_tmp));
+    ASSERT_GT(long_tmp.string().size(), sizeof(sockaddr_un{}.sun_path));
+    const ScopedEnvironment tmp("TMPDIR", long_tmp.c_str());
+    const test::EndpointDir dir;
     const fs::path path = dir.path() / "notify";
-    const int receiver = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    ASSERT_LT(path.string().size(), sizeof(sockaddr_un{}.sun_path));
+    const daemon::OwnedHandle receiver(::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0));
+    ASSERT_GE(receiver.get(), 0);
     sockaddr_un address{};
     address.sun_family = AF_UNIX;
     path.string().copy(static_cast<char*>(address.sun_path), sizeof(address.sun_path) - 1);
-    ASSERT_EQ(::bind(receiver, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+    ASSERT_EQ(::bind(receiver.get(), reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
 
-    ASSERT_EQ(::setenv("NOTIFY_SOCKET", path.c_str(), 1), 0);
+    const ScopedEnvironment notify("NOTIFY_SOCKET", path.c_str());
     EXPECT_TRUE(daemon::notify_service("READY=1"));
     std::array<char, 64> got{};
-    const ssize_t n = ::recv(receiver, got.data(), got.size(), MSG_DONTWAIT);
+    const ssize_t n = ::recv(receiver.get(), got.data(), got.size(), MSG_DONTWAIT);
     EXPECT_EQ(std::string(got.data(), n > 0 ? static_cast<std::size_t>(n) : 0), "READY=1");
+    const auto extra = ::recv(receiver.get(), got.data(), got.size(), MSG_DONTWAIT);
+    const int error = errno;
+    EXPECT_EQ(extra, -1) << "exactly one";
+    EXPECT_EQ(error, EAGAIN);
 
-    ASSERT_EQ(::unsetenv("NOTIFY_SOCKET"), 0);
+    notify.set(nullptr);
     EXPECT_TRUE(daemon::notify_service("READY=1")) << "no manager: nothing to tell";
-    ::close(receiver);
 }
 
 TEST(EngineDaemonFootprint, ProcStatusFieldsAreReadInBytes) {

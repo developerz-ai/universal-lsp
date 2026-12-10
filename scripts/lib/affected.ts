@@ -14,6 +14,14 @@ export const UNKNOWN_BASE = '<unknown-base>';
 
 export type Subsystem = 'graph-lite' | 'engine' | 'analysis' | 'daemon' | 'cli' | 'plugins';
 
+export const PORTABILITY_RUNNERS = ['macos-15', 'windows-2025'] as const;
+
+/** Keep both portability slots for graph-lite. Windows also serves the engine. */
+export function portabilityRunners(subsystems: readonly Subsystem[]): string[] {
+  if (subsystems.includes('graph-lite')) return [...PORTABILITY_RUNNERS];
+  return subsystems.length > 0 ? [PORTABILITY_RUNNERS[1]] : [];
+}
+
 /** Who must be re-verified when a subsystem changes. Dependencies flow one way. */
 const DEPENDENTS: Record<Subsystem, Subsystem[]> = {
   'graph-lite': ['engine', 'analysis', 'daemon', 'cli'],
@@ -80,8 +88,31 @@ const CTEST_PREFIX: Record<Subsystem, string> = {
 
 const ALL = Object.keys(DEPENDENTS) as Subsystem[];
 
+/**
+ * Under `scripts/`, what the build never runs: guards, dev-time QA, release and
+ * perf tooling, and every script test. A change there is checked by the
+ * always-steps (guards + `bun test scripts/`), so rebuilding C++ for it buys
+ * nothing. The gate machinery (check.ts, lib/, format.ts, tidy.ts, ...) stays
+ * full-gate: it decides what everything else runs.
+ */
+const SCRIPTS_OUTSIDE_THE_BUILD = [
+  'scripts/lint/',
+  'scripts/qa/',
+  'scripts/release/',
+  'scripts/perf/',
+];
+
+function widens(file: string): boolean {
+  if (
+    file.startsWith('scripts/') &&
+    (file.endsWith('.test.ts') || SCRIPTS_OUTSIDE_THE_BUILD.some((p) => file.startsWith(p)))
+  )
+    return false;
+  return FULL_GATE_PATHS.some((p) => file.startsWith(p));
+}
+
 export function computeAffected(changedFiles: string[]): Affected {
-  const fullGate = changedFiles.some((f) => FULL_GATE_PATHS.some((p) => f.startsWith(p)));
+  const fullGate = changedFiles.some(widens);
 
   const direct = new Set<Subsystem>();
   for (const file of changedFiles) {

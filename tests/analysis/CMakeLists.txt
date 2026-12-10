@@ -1,6 +1,10 @@
+add_library(analysis_astro_tag_cases OBJECT astro_tag_test.c)
+get_target_property(_astro_scanner_dirs ts_grammar_astro_scanner INCLUDE_DIRECTORIES)
+target_include_directories(analysis_astro_tag_cases SYSTEM PRIVATE ${_astro_scanner_dirs})
+target_link_libraries(analysis_astro_tag_cases PRIVATE ulsp_warnings ulsp_sanitizers)
 ulsp_add_test(analysis_grammar_registry_test
     SOURCES grammar_registry_test.cpp
-    LINK    ulsp::analysis)
+    LINK    ulsp::analysis analysis_astro_tag_cases)
 
 ulsp_add_test(analysis_file_facts_golden_test
     SOURCES file_facts_golden_test.cpp
@@ -27,7 +31,11 @@ ulsp_add_test(analysis_resolve_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_test
-    SOURCES resolve_test.cpp
+    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp
+    LINK    ulsp::analysis)
+
+ulsp_add_test(analysis_resolve_imports_test
+    SOURCES resolve_imports_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_search_test
@@ -48,6 +56,7 @@ endforeach()
 # dumps with provenance for the fixtures under types/fixtures/.
 ulsp_add_test(analysis_types_solver_test
     SOURCES types/solver_test.cpp types/solver_conflict_test.cpp types/infer_test.cpp
+            types/generics_test.cpp types/python_test.cpp types/diagnostics_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_types_golden_test

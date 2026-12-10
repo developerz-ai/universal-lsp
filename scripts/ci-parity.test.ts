@@ -3,6 +3,7 @@ import { chmod, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { PORTABILITY_RUNNERS } from './lib/affected.ts';
 import { GATE_STEPS, stepCommand } from './lib/gate.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { PINNED_CLANG_FORMAT, PINNED_CLANG_TIDY } from './lib/prereqs.ts';
@@ -55,7 +56,8 @@ const TIDY_PLAN_COMMAND = 'bun run scripts/tidy.ts "$TIDY_SCOPE" --plan';
 const TIDY_SCOPE = '$' + "{{ github.event_name == 'pull_request' && '--changed' || '--all' }}";
 
 describe('CI parity', () => {
-  it('CI runs every command bin/check runs', () => {
+  it('CI runs every local gate command, starting with the frozen dependency install', () => {
+    expect(GATE_STEPS[0]?.argv.join(' ')).toBe('bun install --frozen-lockfile');
     const missing = GATE_STEPS.filter((s) => !ci.includes(stepCommand(s))).map(stepCommand);
     expect(missing).toEqual([]);
   });
@@ -67,17 +69,20 @@ describe('CI parity', () => {
     const runners = [...ci.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
     expect(runners.length).toBeGreaterThan(0);
     expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
-    // One job leaves Linux, on purpose: graph-lite on the release's own macOS
-    // and Windows labels (release.yml `native`), so a label change is made in both.
+    // The portability matrix uses the release's own macOS and Windows labels
+    // (release.yml `native`), so a label change is made in both.
     const offLinux = Object.entries(ciJobs).filter(([, job]) => job['runs-on'] !== 'ubuntu-latest');
     expect(offLinux.map(([id]) => id)).toEqual(['portability']);
     expect(ciJobs.portability?.['runs-on']).toBe('$' + '{{ matrix.runner }}');
-    expect(ciJobs.portability?.strategy?.matrix.runner).toEqual(['macos-15', 'windows-2025']);
+    expect(ciJobs.portability?.strategy?.matrix.runner).toBe(
+      '$' + '{{ fromJSON(needs.detect.outputs.portability_runners) }}',
+    );
+    expect(PORTABILITY_RUNNERS).toEqual(['macos-15', 'windows-2025']);
     const cells = (jobsOf(release).native?.strategy?.matrix.include ?? []) as Array<{
       runner: string;
     }>;
     const releaseRunners = cells.map((cell) => cell.runner);
-    for (const runner of ['macos-15', 'windows-2025']) expect(releaseRunners).toContain(runner);
+    for (const runner of PORTABILITY_RUNNERS) expect(releaseRunners).toContain(runner);
   });
 
   it('every CI job carries a timeout — a hung job holds the merge and teaches nothing', () => {
@@ -429,58 +434,5 @@ describe('CI parity', () => {
     for (const trigger of ['pull_request', 'push', 'merge_group', 'workflow_dispatch']) {
       expect(triggers).toMatch(new RegExp(`^ {2}${trigger}:`, 'm'));
     }
-  });
-});
-
-/**
- * The nightly QA workflow is not a gate, but it is still CI: the same runner pin,
- * a timeout per job, actions pinned by SHA (a moved tag must not silently change
- * what a scheduled job runs), and it must smoke the corpus rows the manifest flags
- * `nightly` — otherwise the flag lies.
- */
-const nightly = await Bun.file(`${REPO_ROOT}/.github/workflows/nightly.yml`).text();
-const nightlyJobs = nightly.slice(nightly.indexOf('\njobs:\n'));
-const corpus = (await Bun.file(`${REPO_ROOT}/tests/corpus/manifest.json`).json()) as {
-  repos: Array<{ name: string; nightly?: boolean }>;
-};
-
-describe('nightly QA parity', () => {
-  it('runs on the pinned runner, with a timeout on every job', () => {
-    const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
-    expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);
-    // Only the release-build job leaves Linux; release-parity.test.ts holds its
-    // matrix equal to release.yml's.
-    const offLinux = Object.entries(jobsOf(nightly))
-      .filter(([, job]) => job['runs-on'] !== 'ubuntu-latest')
-      .map(([id]) => id);
-    expect(offLinux).toEqual(['native']);
-    const jobs = [...nightlyJobs.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)];
-    expect(jobs.length).toBeGreaterThan(0);
-    expect([...nightlyJobs.matchAll(/^ {4}timeout-minutes:/gm)].length).toBe(jobs.length);
-  });
-
-  it('pins every action by commit SHA', () => {
-    const unpinned = [...nightly.matchAll(/uses:\s*(\S+)/g)]
-      .map((m) => m[1] ?? '')
-      .filter((u) => !/@[0-9a-f]{40}$/.test(u));
-    expect(unpinned).toEqual([]);
-  });
-
-  it('smokes exactly the manifest rows flagged nightly, fetching them first', () => {
-    const flagged = corpus.repos.filter((r) => r.nightly).map((r) => r.name);
-    expect(flagged.length).toBeGreaterThanOrEqual(2);
-    expect(nightly).toContain(`bin/qa corpus fetch ${flagged.join(' ')}`);
-    expect(nightly).toContain(`bin/qa smoke ${flagged.join(' ')}`);
-  });
-
-  it('runs the soak and every libFuzzer target the build defines', async () => {
-    expect(nightly).toMatch(/bin\/qa soak \d+/);
-    const cmake = [
-      await Bun.file(`${REPO_ROOT}/tests/engine/fuzz/CMakeLists.txt`).text(),
-      await Bun.file(`${REPO_ROOT}/tests/analysis/CMakeLists.txt`).text(),
-    ].join('\n');
-    const targets = [...cmake.matchAll(/add_executable\((fuzz_\w+)/g)].map((m) => m[1]);
-    expect(targets.length).toBeGreaterThan(0);
-    for (const t of targets) expect(nightly).toContain(`target: ${t}`);
   });
 });

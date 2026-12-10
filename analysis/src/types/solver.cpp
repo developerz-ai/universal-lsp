@@ -32,10 +32,10 @@ std::uint32_t Solver::add(Constraint constraint) {
 }
 
 std::uint32_t Solver::add_call(TermId callee, std::span<const TermId> args, TermId result,
-                               const Provenance& why) {
+                               const Provenance& why, ConstraintKind kind) {
     const auto first = static_cast<std::uint32_t>(call_args_.size());
     call_args_.insert(call_args_.end(), args.begin(), args.end());
-    return add({.kind = ConstraintKind::call,
+    return add({.kind = kind,
                 .a = callee,
                 .b = result,
                 .member = 0,
@@ -195,14 +195,19 @@ void Solver::flows(TermId a, TermId b, std::uint32_t reason) {
     // flows into, and a slot's type is never guessed from a value's.
 }
 
+void Solver::solve_equalities() {
+    zonked_.clear();
+    while (!equalities_.empty() && !exhausted_) {
+        const auto i = equalities_.back();
+        equalities_.pop_back();
+        unify(log_[i].a, log_[i].b, i);
+    }
+}
+
 void Solver::solve() {
     zonked_.clear();
     while (!exhausted_) {
-        while (!equalities_.empty() && !exhausted_) {
-            const auto i = equalities_.back();
-            equalities_.pop_back();
-            unify(log_[i].a, log_[i].b, i);
-        }
+        solve_equalities();
         bool moved = false;
         std::vector<std::uint32_t> still;
         const auto pass = std::move(waiting_);
@@ -219,7 +224,9 @@ void Solver::solve() {
         }
         // A flow decided as a check only is retried while classes grow: it
         // unifies once its sides share a shape, whenever that happens.
-        std::erase_if(checks_, [&](std::uint32_t i) {
+        // Budget exhaustion clears the live queues, so filter a detached pass.
+        auto checks = std::move(checks_);
+        std::erase_if(checks, [&](std::uint32_t i) {
             if (!step() || !shares_shape(log_[i].a, log_[i].b)) {
                 return false;
             }
@@ -230,10 +237,15 @@ void Solver::solve() {
         if (exhausted_) {
             break;
         }
+        checks_ = std::move(checks);
         // Decisions may queue more constraints: keep them after the rest.
         still.insert(still.end(), waiting_.begin(), waiting_.end());
         waiting_ = std::move(still);
         if (moved || !equalities_.empty()) {
+            continue;
+        }
+        if (final_ && !generic_reads_) {
+            generic_reads_ = true;
             continue;
         }
         // Stuck: a value flowing into a still-unknown slot gives it its type.
@@ -256,6 +268,11 @@ void Solver::solve() {
             break;
         }
     }
+}
+
+void Solver::finish() {
+    final_ = true;
+    solve();
 }
 
 bool Solver::try_waiting(std::uint32_t index) {

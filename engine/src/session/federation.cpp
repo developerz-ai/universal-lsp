@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <fstream>
-#include <iterator>
 #include <sstream>
 #include <system_error>
 #include <tuple>
@@ -20,7 +19,9 @@ std::optional<std::string> read_file(const fs::path& file) {
         return std::nullopt;
     }
     std::ifstream in(file, std::ios::binary);
-    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
 }
 
 std::string_view trim(std::string_view s) {

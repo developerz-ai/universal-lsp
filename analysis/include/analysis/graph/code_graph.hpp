@@ -29,16 +29,20 @@ public:
 
     void remove_config(std::string_view path) { resolver_.remove_config(path); }
 
-    void upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts);
+    void upsert(std::string_view path, std::shared_ptr<const resolve::FactsSource> facts);
 
     /// Warm start, before anything else: the graph is rebuilt from what a
     /// cache saved — begin_restore, restore() every file in FileId order,
     /// restore_edges() every file, finish_restore — then upserts go on as usual.
     /// `node_end`: what sink().node_end() was when the cache was saved.
-    void begin_restore(GraphId node_end) { materializer_.begin_restore(node_end); }
+    void begin_restore(GraphId node_end, std::size_t files) {
+        resolver_.reserve_for_restore(files);
+        materializer_.begin_restore(node_end);
+    }
 
     /// The file's facts, its persisted resolution and the node ids it had.
-    resolve::FileId restore(std::string_view path, std::shared_ptr<const extract::FileFacts> facts,
+    resolve::FileId restore(std::string_view path,
+                            std::shared_ptr<const resolve::FactsSource> facts,
                             resolve::FileResolution resolution, GraphId file_node,
                             std::span<const GraphId> def_nodes);
 

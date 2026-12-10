@@ -117,6 +117,7 @@ private:
     /// The graph's id for a source path; throws InvariantError if it is not fed.
     analysis::resolve::FileId file_of(const std::string& path) const;
     RecordPtr with_nodes(const FileRecord& record) const;
+    std::vector<KeywordTarget> keyword_targets(analysis::resolve::FileId file) const;
     /// Every out-edge of a resolver file, in graph-lite ids.
     std::vector<GraphEdge> edges_of(analysis::resolve::FileId file) const;
     std::uint64_t graph_changes() const noexcept;

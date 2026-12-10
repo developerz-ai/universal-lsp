@@ -12,7 +12,7 @@
  * the spec budget is a hard ceiling as soon as the pinned value meets it.
  */
 import { type Baseline, compare, parseBaseline } from '../perf/gate.ts';
-import { at } from './lib/ulsp.ts';
+import { at, list } from './lib/ulsp.ts';
 import type { LanguageCensus } from './lib/workspace.ts';
 
 export const BUDGET = {
@@ -87,7 +87,7 @@ export interface QueryRun {
   args: string[];
   ms: number;
   nonEmpty: boolean;
-  /** Whether an empty answer is acceptable for this query (`path` may find none). */
+  /** Whether the sampled query can legitimately have no answer. */
   mayBeEmpty: boolean;
   problem: string | null;
 }
@@ -101,6 +101,8 @@ export interface SmokeMeasure {
   queries: QueryRun[];
   /** Problems met while sampling symbols (search / symbol calls). */
   sampleProblems: string[];
+  /** Problem from the fixture with one known proven and one guessed dependent. */
+  impactProblem: string | null;
 }
 
 const totals = (c: Record<string, LanguageCensus>) =>
@@ -297,6 +299,11 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
       : empty.map((q) => `${q.verb} ${q.args.join(' ')}`).join('; ') ||
           `${m.queries.length} answers`,
   );
+  add(
+    'default impact follows proven dependents',
+    m.impactProblem === null,
+    m.impactProblem ?? 'one proven dependent, one omitted guess',
+  );
   const slow = m.queries.filter((q) => q.ms > BUDGET.firstAnswerMs);
   add(
     `every CLI question ≤ ${BUDGET.firstAnswerMs} ms`,
@@ -306,6 +313,16 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
       : 'all within',
   );
   return out;
+}
+
+/** The fixture's impact answer must carry one known caller and count the skipped guess. */
+export function impactProbeProblem(data: unknown): string | null {
+  const items = list(at(data, 'dependents'));
+  const names = items.map((item) => at(item, 'name'));
+  if (items.length !== 1 || names[0] !== 'proven' || at(items[0], 'heuristic') !== false)
+    return `expected only the proven dependent; got ${JSON.stringify(names)}`;
+  const uncertain = at(data, 'uncertain');
+  return uncertain === 1 ? null : `expected one omitted guess; got ${String(uncertain)}`;
 }
 
 /** Whether `data` (one verb's answer) carries anything. */

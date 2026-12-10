@@ -179,7 +179,10 @@ void Workspace::commit(const watch::Batch& batch) {
             }
             continue;
         }
-        if (!id || !table_.unchanged(*id, stat)) {
+        // A direct watcher event can carry a same-size edit within one timestamp tick.
+        const bool watched_path = std::ranges::binary_search(batch.interactive, path) ||
+                                  std::ranges::binary_search(batch.background, path);
+        if (watched_path || !id || !table_.unchanged(*id, stat)) {
             paths.push_back(path);
             sizes.push_back(stat.size);
         }

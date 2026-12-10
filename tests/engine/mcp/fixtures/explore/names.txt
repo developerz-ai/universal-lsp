@@ -1,10 +1,10 @@
 status: ok
-summary: 13 symbols across 6 files; source for 2, ≈382 tokens
+summary: 15 symbols across 6 files; source for 2, ≈394 tokens
 index: epoch 1 · pending 0 files
 
 **Exploration: parseConfig open_store**
 
-Found 13 symbols across 6 files.
+Found 15 symbols across 6 files.
 
 **Blast radius — what depends on these (update/verify before editing)**
 
@@ -18,7 +18,7 @@ Found 13 symbols across 6 files.
 
 **Uses of `open_store`** (1)
 
-- pkg/service.py:5 in `serve`: `store = open_store()`
+- pkg/service.py:5 in `serve`: `store = open_store() or None`
 
 `parseConfig` calls `defaults` src/config.ts:6
 `open_store` calls `Store` pkg/store.py:1
@@ -45,7 +45,7 @@ Found 13 symbols across 6 files.
 **Not shown above — explore these names for their source**
 
 - pkg/service.py: serve:4
-- pkg/store.py: Store:1, Store.get:2
+- pkg/store.py: Store:1, Store.get:2, Store.get.key:2, Store.get.self:2
 - src/config.ts: Config:10, defaults:6, Config.path:11, Config.verbose:12
 - src/main.ts: main:4
 - tests/test_service.py: test_serve:4

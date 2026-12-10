@@ -11,8 +11,9 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
+#include "analysis/resolve/project_config.hpp"
 #include "file_set.hpp"
-#include "project_config.hpp"
+#include "keyword_args_fwd.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 
@@ -94,8 +95,11 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
 class Lookup {
 public:
     /// `consulted` and `stems` collect what the lookups depended on: names
-    /// (ReverseNames) and import-spec stems of re-exports followed.
-    Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted, std::vector<std::string>& stems);
+    /// (ReverseNames) and import-spec stems of re-exports followed. `facts`:
+    /// the file's full facts for resolve(); its surface (FactsSource) is
+    /// enough for type_named and member_of_type, which read no reference.
+    Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
+           std::vector<std::string>& stems);
 
     Outcome resolve(std::uint32_t ref);
 
@@ -109,10 +113,14 @@ public:
 private:
     // lookup.cpp
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
-    Outcome imported(Sid name, std::string_view text, extract::RefContext context);
+    Outcome imported(Sid name, std::string_view text, extract::RefContext context,
+                     std::uint32_t enclosing);
+    bool java_static_import_visible(SymRef member) const;
+    std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
+                                            std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
-    Outcome global(Sid name, extract::RefContext context, bool member);
+    Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false);
     /// `name` in the export tables of `files`, following re-exports
     /// (`export * from`, `export { name } from`) where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
@@ -120,6 +128,9 @@ private:
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
                       std::uint32_t depth, std::vector<FileId>& visited,
                       Workspace::ExportWalk& out);
+
+    // Preserve the inheritance limit across a base type's named static imports.
+    int member_depth_ = 0;
 
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
@@ -129,10 +140,51 @@ private:
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
                   std::uint32_t enclosing);
+    Outcome csharp_alias_member(Sid receiver_sid, std::string_view receiver, std::string_view name,
+                                extract::RefContext context, std::uint32_t enclosing);
+    Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
+                                    extract::RefContext context, std::uint32_t enclosing);
+
+    /// A type name as spelled in `file`, inside `enclosing`.
+    struct TypeIn {
+        std::string_view type;
+        FileId file = 0;
+        std::uint32_t enclosing = extract::kNone;
+    };
+
+    /// What `target` gives: a callee's declared type, a class's instance.
+    std::optional<TypeIn> type_of(SymRef target);
+    /// One hop of a member path (types::FileTypes::foreign_path).
+    std::optional<TypeIn> step(const TypeIn& in, std::string_view member);
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
+    std::optional<SymRef> proven_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
-                                  int depth);
+                                  int depth, bool static_only = false);
+
+    bool ordered_python_member(std::string_view language, std::size_t parent_count, SymRef base,
+                               std::span<const SymRef> inherited) const {
+        if (language == "python" && parent_count > 1) {
+            // A later direct base can precede a grandparent in Python's C3 order.
+            for (const auto member : inherited) {
+                if (member.file != base.file ||
+                    rec(member.file).surface().defs.parent[member.def] != base.def) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    /// nullopt means an unresolved base could supply the member.
+    std::optional<std::vector<SymRef>> find_member(SymRef owner, std::string_view name,
+                                                   extract::RefContext context, int depth,
+                                                   bool static_only = false);
+    std::vector<SymRef> direct_members(SymRef owner, std::string_view name,
+                                       extract::RefContext context, bool static_only);
+    void remove_shadowed_java_imports(std::span<const SymRef> named,
+                                      std::vector<SymRef>& on_demand);
+    bool same_java_parameters(SymRef derived, SymRef inherited);
     /// The class a `self`/`this` inside `enclosing` means: a class-like
     /// ancestor, or the owner named by a qualified method (`impl Foo`, Go
     /// receivers: `Foo::m`, `Foo.m`).
@@ -142,12 +194,20 @@ private:
     /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
-    std::optional<std::uint32_t> binding(Sid name, std::uint32_t enclosing) const;
+
+    struct ValueBinding {
+        std::optional<std::uint32_t> type_row;
+        bool visible = false;
+    };
+
+    ValueBinding binding(Sid name, std::uint32_t enclosing) const;
     /// `o` without free functions where a value's member is never one
     /// (FileRecord::members_only).
     Outcome members(Outcome o) const;
 
     bool visible_from(std::uint32_t scope, std::uint32_t enclosing) const;
+
+    Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
 
     /// A workspace-table entry this file may land on: not another file's
     /// internal-linkage definition.
@@ -155,15 +215,22 @@ private:
 
     Sid consult(std::string_view text);
 
+    friend std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref,
+                                                   std::string_view text);
+
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
 
     Workspace& ws_;
     FileId file_;
     const FileRecord& self_;
+    const extract::FileFacts& facts_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
+    /// Parameter definitions indexed once per target file during this lookup batch.
+    std::map<FileId, std::map<std::pair<std::uint32_t, std::string>, std::vector<SymRef>>>
+        keyword_params_;
 };
 
 } // namespace ulsp::analysis::resolve

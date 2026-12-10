@@ -67,7 +67,7 @@ Vue/Svelte/ERB injections wait for their grammars.
 ## Resolution (slice 10)
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
-files as data (`set_config`: tsconfig.json, package.json, go.mod,
+files as data (`set_config`: tsconfig.json, package.json, go.mod, composer.json,
 compile_commands.json — never a compiler), then `settle()` resolves the dirty
 files and rewrites only their edges.
 
@@ -95,7 +95,12 @@ files and rewrites only their edges.
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
-  `_test.go`); Java/Kotlin package path → class file, `.*` → directory; Ruby
+  `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
+  `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
+  probes package directories and class owners under the importer's
+  visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
+  its nearest ancestor holding the name); PHP
+  `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
@@ -107,6 +112,13 @@ files and rewrites only their edges.
   unique name. More than one target ⇒ candidate edges, capped at 32; past the
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
+  Matching is by name only: no arity or signature, so overloads and Elixir's
+  `f/0` vs `f/1` share one name (several of them ⇒ candidates).
+- **Python parameters**: definition and reference lookups recognize keyword
+  labels when their caller and parameter are identified, and bare returns of a
+  parameter in its own function body. LSP and MCP refuse
+  parameter renames because the index can miss reads in the function body.
+
 - **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the
   owner named by an `impl Foo` / Go receiver; an import namespace → its export
   table; a lexical binding (`x = new Foo()`, `x: Foo`, `Foo x`, Go `x *Foo`) →
@@ -138,11 +150,10 @@ Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 `_expected.edges` lists its edges (minus `contains`) with provenance, and
 regenerates with `bin/dev golden`.
 
-Not done yet, by plan: the P2 partial-path resolver (stack-graphs style) and
-the SCIP ground-truth accuracy harness (precision/recall per language against
-scip-typescript / scip-python / rust-analyzer output for pinned repos). Until
-that harness exists, the goldens are the precision evidence and no
-precision/recall number is claimed.
+Precision/recall against real indexers: `bin/qa scip <repo>`
+([qa.md](../engine/qa.md#ground-truth-bin-qa-scip)); the goldens are the unit-level
+evidence. When you build the P2 partial-path resolver (stack-graphs style), land
+it behind the same goldens and the SCIP baseline.
 
 ## Search and ranking (slice 11)
 
@@ -178,8 +189,9 @@ Labelled queries: `tests/analysis/fixtures/search/queries.tsv` over
 questions), top-3 hit rate ≥ 0.9 gated in `analysis_search_quality_test`.
 Latency: `analysis_search_bench` (not a ctest; run from `build/release`).
 
-Not done yet: `text_scan` (literal grep over mapped files, hits → enclosing
-symbols) and prefix-array front-coding, which only pays past ~32 MB of names.
+When you add `text_scan` (literal grep over mapped files, hits → enclosing
+symbols), follow the search bench above. Prefix-array front-coding only pays past
+~32 MB of names.
 
 ## What it owns
 
@@ -210,16 +222,24 @@ has the design; the files:
 | -------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | `types/term`                                       | Hash-consed terms, union-find variables with levels, per-file arena                     |
 | `types/solver` · `members`                         | Worklist unification, occurs check, budget; waiting member/call/await/index constraints |
-| `types/rules` · `rules_typescript`                 | One row per node type; Lua's from its plugin, TypeScript's built in                     |
-| `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables                |
-| `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, the golden dump                    |
+| `types/rules`                                      | One row per node type, from each plugin's `types` (lua, typescript, tsx, python)        |
+| `types/generator` · `declarations` · `expressions` | The tree walk: scopes, hoisting, let-generalization, classes, metatables, generics      |
+| `types/bindings` · `members_gen`                   | Declarations and assignments; class members (Python bodies, parameter properties)       |
+| `types/diagnostics`                                | Certain-only diagnostics: arity, a member a closed class lacks                          |
+| `types/infer` · `render`                           | `FileTypes`: typed sites, hover (`at`), inlay hints, diagnostics, the golden dump       |
 | `types/annotate`                                   | Receiver and definition types into FileFacts, for the resolver                          |
 
 Extraction runs it for every file of a language with type rules (budgeted,
 cancellable); the rules' fingerprint is part of the extractor version. The
 resolver tries a typed receiver before any Tier 2 receiver rule: the type's
 class (or a qualified owner, for a Lua class table) and its member, or — for
-`x = make()` with `make` in another file — `make`'s `Defs::type`. Goldens:
+`x = make()` with `make` in another file — `make`'s `Defs::type`, or a member
+path through types from other files (`Repo find()`: what `find` of the
+imported `Repo` returns), each hop a certain lookup in the file that declares
+it. Every file's imports are resolved before any file's references, so a hop
+into another file never depends on resolution order. Goldens:
 `tests/analysis/types/fixtures/` (types with provenance) and
 `tests/analysis/types/projects/` (edges); `analysis_types_receiver_test` pins the
-candidate → certain gain and that no Tier 2 certain edge is lost.
+candidate → certain gain, that no Tier 2 certain edge is lost, and that every
+edge Tier 3 adds is one SCIP ground truth (`_scip.tsv`, from
+`scripts/fixtures/scip-truth.ts`) confirms.

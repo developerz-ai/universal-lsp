@@ -1,5 +1,5 @@
 status: ok
-summary: repo map: top 16 of 16 symbols by PageRank around the focus
+summary: repo map: top 18 of 18 symbols by PageRank around the focus
 index: epoch 1 · pending 0 files
 
 pkg/service.py:
@@ -7,6 +7,8 @@ pkg/service.py:
 pkg/store.py:
   1  class Store:  #c23a49
   2  def get(self, key):  #d4ad72
+  2  key  #514f2f
+  2  self  #3d1d76
   6  def open_store():  #698d88
 README.md:
   1  # polyglot  #62dfac

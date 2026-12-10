@@ -59,7 +59,9 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 
 # One watcher backend and one directory lister per platform (engine/include/engine/watch/watcher.hpp).
 if(WIN32)
-    target_sources(ulsp_engine PRIVATE src/watch/rdcw.cpp src/workspace/dir_reader_win.cpp)
+    target_sources(ulsp_engine PRIVATE src/runner/windows_stdio.cpp src/watch/rdcw.cpp
+        src/workspace/dir_reader_win.cpp)
+    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt)
 elseif(APPLE)
     target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
@@ -168,6 +170,7 @@ target_link_libraries(ulsp_install
 # meet, and the `ulsp` binary links it.
 add_library(ulsp_index
     src/cache/checkpoint.cpp
+    src/cache/cold_block.cpp
     src/cache/facts_codec.cpp
     src/cache/facts_store.cpp
     src/cache/location.cpp
@@ -203,6 +206,7 @@ add_library(ulsp_index
     src/index/read_model.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
+    src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
     src/index/structural.cpp
@@ -218,6 +222,8 @@ add_library(ulsp_index
     src/lsp/links.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
+    src/lsp/type_imports.cpp
+    src/lsp/type_imports_jvm.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
     src/lsp/semantic_tokens.cpp
@@ -258,7 +264,16 @@ add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
-    PRIVATE ulsp_warnings ulsp_sanitizers)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd)
+if(WIN32)
+    target_sources(ulsp_index PRIVATE src/cache/marker_win.cpp)
+    target_link_libraries(ulsp_index PRIVATE ntdll)
+else()
+    target_sources(ulsp_index PRIVATE src/cache/marker_posix.cpp)
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_sources(ulsp_index PRIVATE src/cache/marker_prepare_linux.cpp)
+    endif()
+endif()
 
 # ulsp_daemon — the serving layer over ulsp_index (plan 101 slice 16, ADR 0015):
 # a connection's protocol front-end (session/front_end), and the shared per-user
@@ -272,6 +287,8 @@ add_library(ulsp_daemon
     src/daemon/shim.cpp
     src/daemon/socket.cpp
     src/daemon/socket_activation.cpp
+    src/daemon/socket_posix.cpp
+    src/daemon/socket_win.cpp
     src/daemon/spawn.cpp
     src/session/front_end.cpp)
 add_library(ulsp::daemon ALIAS ulsp_daemon)
@@ -301,3 +318,6 @@ target_include_directories(ulsp_daemon PRIVATE "${_service_gen}")
 target_link_libraries(ulsp_daemon
     PUBLIC  ulsp::index
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::asio)
+if(WIN32)
+    target_link_libraries(ulsp_daemon PRIVATE advapi32)
+endif()

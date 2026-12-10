@@ -6,9 +6,12 @@
 #include "engine/cache/view_codec.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include "cache/checkpoint_lock_win.hpp"
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -26,11 +29,15 @@ enum Section : std::uint8_t {
     languages_section = 2,
     files_section = 3,
     records_section = 5,
-    merkle_section = 7,
+    // 7 was MERKLE until ulix format 8: a tree derived from FILES (path,
+    // hash), stored and decoded on every open, read by nothing.
     resolve_section = 8,
     facts_section = 9,
     search_section = 10,
+    keyword_targets_section = 12,
 };
+
+constexpr std::uint8_t records_format = 1;
 
 std::string encode_meta(const CheckpointMeta& m) {
     ByteWriter w;
@@ -77,7 +84,7 @@ std::string encode_files(const std::vector<workspace::StoredFile>& files) {
 
 std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
     ByteReader r(bytes, "FILES");
-    std::vector<workspace::StoredFile> files(r.count(4 + sizeof(workspace::FileStat)));
+    std::vector<workspace::StoredFile> files(r.count(1 + sizeof(workspace::FileStat)));
     for (auto& f : files) {
         f.path = std::string(r.str());
         f.stat = r.pod<workspace::FileStat>();
@@ -92,12 +99,12 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
 
 std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     ByteWriter w;
+    w.u8(records_format);
     w.u32(static_cast<std::uint32_t>(records.size()));
-    w.u8(1); // format version marker: 1 = language field included
     for (const auto& rec : records) {
         w.str(rec->path);
         w.pod(rec->content);
-        w.str(rec->language); // language field added in format version 1
+        w.str(rec->language());
         w.u8(rec->is_config() ? 1 : 0);
         if (rec->is_config()) {
             w.str(rec->config);
@@ -111,52 +118,39 @@ std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     return w.take();
 }
 
-std::string encode_merkle(const MerkleTree& tree) {
+std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& records) {
     ByteWriter w;
-    w.u32(static_cast<std::uint32_t>(tree.entries().size()));
-    for (const auto& e : tree.entries()) {
-        w.str(e.path);
-        w.pod(e.hash);
+    for (std::uint32_t i = 0; i < records.size(); ++i) {
+        const auto& targets = records[i]->keyword_targets;
+        if (targets.empty()) {
+            continue;
+        }
+        w.u32(i);
+        w.u32(static_cast<std::uint32_t>(targets.size()));
+        for (const auto& target : targets) {
+            w.u32(target.reference);
+            w.u64(target.parameter_node);
+        }
     }
     return w.take();
 }
 
-MerkleTree decode_merkle(std::string_view bytes) {
-    ByteReader r(bytes, "MERKLE");
-    std::vector<MerkleTree::Entry> entries(r.count(4 + sizeof(core::Hash128)));
-    for (auto& e : entries) {
-        e.path = std::string(r.str());
-        e.hash = r.pod<core::Hash128>();
-    }
-    r.expect_done();
-    try {
-        return MerkleTree::from_entries(std::move(entries));
-    } catch (const core::InvariantError& e) {
-        r.fail(e.problem());
-    }
-}
-
+#if !defined(_WIN32)
 /// An exclusive advisory lock on `dir/lock`, held for one checkpoint write.
 class WriterLock {
 public:
     explicit WriterLock(const fs::path& dir) {
-#if !defined(_WIN32)
         const fs::path path = dir / "lock";
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) {
             throw core::IoError("cache::write_checkpoint", "cannot lock '" + path.string() + "'",
                                 "check permissions of the cache directory");
         }
-#else
-        static_cast<void>(dir); // Windows: one writer per cache dir until the daemon (slice 16)
-#endif
     }
 
     ~WriterLock() {
         if (fd_ >= 0) {
-#if !defined(_WIN32)
             ::close(fd_); // releases the flock
-#endif
         }
     }
 
@@ -168,6 +162,7 @@ public:
 private:
     int fd_ = -1;
 };
+#endif
 
 std::uint64_t newest_sequence(const fs::path& dir) {
     std::error_code ec;
@@ -178,6 +173,22 @@ std::uint64_t newest_sequence(const fs::path& dir) {
         return read_meta(dir).sequence;
     } catch (const CacheRejected&) {
         return 0; // a corrupt checkpoint is about to be replaced: its number is moot
+    }
+}
+
+std::uint64_t next_sequence(const fs::path& dir, std::uint64_t latest, std::uint64_t requested) {
+    // Cache parts can outlive an interrupted publish or an older index layout.
+    // Keep every existing part intact until the new index names its replacement.
+    for (auto sequence = std::max(latest, requested == 0 ? 0 : requested - 1);;) {
+        if (sequence == std::numeric_limits<std::uint64_t>::max()) {
+            throw core::IoError("cache::write_checkpoint", "checkpoint sequence exhausted",
+                                "remove the cache directory and rebuild the index");
+        }
+        const auto suffix = std::to_string(++sequence);
+        if (!fs::exists(fs::symlink_status(dir / ("facts-" + suffix + ".ulf"))) &&
+            !fs::exists(fs::symlink_status(dir / ("pack-" + suffix + ".ulp")))) {
+            return sequence;
+        }
     }
 }
 
@@ -226,9 +237,13 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
         throw core::InvariantError("cache::write_checkpoint", "no read model",
                                    "save the model the snapshot was published from");
     }
+#if defined(_WIN32)
+    const detail::CheckpointLock lock(dir, true);
+#else
     const WriterLock lock(dir);
+#endif
     Written out;
-    state.meta.sequence = std::max(state.meta.sequence, newest_sequence(dir) + 1);
+    state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);
     const auto& records = state.model->records;
 
     const FactsWrite facts =
@@ -255,15 +270,12 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
     UlixWriter ulix;
     ulix.add(meta_section, encode_meta(state.meta));
     ulix.add(languages_section, encode_languages(state.languages));
-    std::vector<MerkleLeaf> leaves;
-    leaves.reserve(state.files.size());
-    for (const auto& f : state.files) {
-        leaves.push_back({f.path, f.hash});
-    }
     ulix.add(files_section, encode_files(state.files));
     ulix.add(facts_section, encode_segments(facts.segments));
     ulix.add(records_section, encode_records(records));
-    ulix.add(merkle_section, encode_merkle(MerkleTree::build(leaves)));
+    if (auto targets = encode_keyword_targets(records); !targets.empty()) {
+        ulix.add(keyword_targets_section, std::move(targets));
+    }
     ulix.add(packs_section, encode_pack_index(out.packs));
     const std::string bytes = ulix.bytes();
     write_atomic(dir / index_file, bytes, fault);
@@ -280,7 +292,7 @@ CheckpointReader::CheckpointReader(const fs::path& dir)
     : dir_(dir), file_(CheckpointFile::open(dir)),
       meta_(decode_meta(file_->require(meta_section, "META"))) {
     ByteReader r(file_->require(languages_section, "LANGS"), "LANGS");
-    const auto n = r.count(4 + 8);
+    const auto n = r.count(1 + 8);
     for (std::uint32_t i = 0; i < n; ++i) {
         std::string id(r.str());
         languages_.emplace_back(std::move(id), r.u64());
@@ -347,78 +359,75 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
-        // Read format version marker (u8 written by encode_records; 1 = language field included, 0
-        // = old format)
         const std::uint8_t format_version = r.u8();
-        const auto n = r.count(4 + 16 + 1 + 8 + 4);
+        if (format_version != records_format) {
+            r.fail("unknown checkpoint record format version: " + std::to_string(format_version));
+        }
+        const auto n = r.count(1 + 16 + 1 + 1 + 1 + 8 + 1);
         out.state.records.reserve(n);
+        ByteReader targets(file.section(keyword_targets_section).value_or(""), "KEYWORD_TARGETS");
+        auto next = targets.done() ? n : targets.u32();
         for (std::uint32_t i = 0; i < n; ++i) {
             auto rec = std::make_shared<indexer::FileRecord>();
-            bool found = false;
-            if (format_version == 1) {
-                // New format: language field after content, before is_config
-                rec->path = std::string(r.str());
-                rec->content = r.pod<core::Hash128>();
-                rec->language = std::string(r.str());
-                const bool config = r.u8() != 0;
-                if (config) {
-                    rec->config = std::string(r.str());
-                } else {
-                    FactsKey key;
-                    key.content = r.pod<core::Hash128>();
-                    key.extractor_version = r.u64();
-                    if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
-                        rec->extracted = it->second;
-                        found = true;
-                    } else if (auto hit = base ? base(key) : nullptr) {
-                        rec->extracted = std::move(hit);
-                        found = true;
-                    }
-                }
-            } else if (format_version == 0) {
-                // Old format: no language field; fields are shifted.
-                // Read in old order: path, content, is_config, config/key, file_node, def_nodes
-                // Language field missing; leave empty
-                rec->path = std::string(r.str());
-                rec->content = r.pod<core::Hash128>();
-                const bool old_config = r.u8() != 0;
-                if (old_config) {
-                    rec->config = std::string(r.str());
-                    rec->language = "";
-                } else {
-                    FactsKey key;
-                    key.content = r.pod<core::Hash128>();
-                    key.extractor_version = r.u64();
-                    rec->language = "";
-                    // Try to resolve with old key layout
-                    if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
-                        rec->extracted = it->second;
-                        found = true;
-                    } else if (auto hit = base ? base(key) : nullptr) {
-                        rec->extracted = std::move(hit);
-                        found = true;
-                    }
-                }
-                rec->file_node = r.u64();
-                rec->def_nodes = columns::get_column<std::uint64_t>(r);
+            rec->path = std::string(r.str());
+            rec->content = r.pod<core::Hash128>();
+            const auto language = r.str();
+            const bool config = r.u8() != 0;
+            if (config) {
+                rec->config = std::string(r.str());
             } else {
-                r.fail("unknown checkpoint record format version: " +
-                       std::to_string(format_version));
+                FactsKey key;
+                key.content = r.pod<core::Hash128>();
+                key.extractor_version = r.u64();
+                if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
+                    rec->extracted = it->second;
+                } else if (base) {
+                    rec->extracted = base(key);
+                }
             }
-            if (!found) {
+            rec->file_node = r.u64();
+            rec->def_nodes = columns::get_column<std::uint64_t>(r);
+            if (i == next) {
+                const auto count = targets.count(12);
+                if (config || count == 0) {
+                    targets.fail("keyword targets require a source file and at least one label");
+                }
+                rec->keyword_targets.reserve(count);
+                for (std::uint32_t j = 0; j < count; ++j) {
+                    const auto reference = targets.u32();
+                    const auto node = targets.u64();
+                    if (node == 0 || node >= out.state.meta.node_end ||
+                        (!rec->keyword_targets.empty() &&
+                         rec->keyword_targets.back().reference >= reference)) {
+                        targets.fail("invalid node or unordered keyword reference");
+                    }
+                    rec->keyword_targets.push_back({reference, node});
+                }
+                next = targets.done() ? n : targets.u32();
+                if (next <= i || next > n || (next == n && !targets.done())) {
+                    targets.fail("invalid record ordinal");
+                }
+            }
+            if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);
                 continue;
             }
-            if (!rec->config.empty() && rec->def_nodes.size() != rec->extracted->summary().defs) {
+            if (language != rec->language()) {
+                r.fail("language mismatch for record '" + rec->path + "'");
+            }
+            if (!config && rec->def_nodes.size() != rec->extracted->summary().defs) {
                 r.fail("record '" + rec->path + "' has " + std::to_string(rec->def_nodes.size()) +
                        " nodes for " + std::to_string(rec->extracted->summary().defs) +
                        " definitions");
             }
             out.state.records.push_back(std::move(rec));
         }
+        if (next != n) {
+            targets.fail("invalid record ordinal");
+        }
+        targets.expect_done();
         r.expect_done();
     }
-    out.merkle = decode_merkle(file.require(merkle_section, "MERKLE"));
     if (!out.missing_facts.empty()) {
         return out; // the view's rows name records that are gone: not usable
     }

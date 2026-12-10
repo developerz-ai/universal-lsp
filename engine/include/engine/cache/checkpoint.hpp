@@ -29,7 +29,6 @@
 
 #include "engine/cache/byte_codec.hpp"
 #include "engine/cache/facts_store.hpp"
-#include "engine/cache/merkle.hpp"
 #include "engine/cache/pack_store.hpp"
 #include "engine/cache/ulix.hpp"
 #include "engine/index/extract_job.hpp"
@@ -111,7 +110,6 @@ Written write_checkpoint(const std::filesystem::path& dir, CheckpointState state
 
 struct LoadedCheckpoint {
     CheckpointState state;
-    MerkleTree merkle;
     /// The facts this checkpoint itself stores: what it offers as a base.
     FactsMap extracted;
     /// Records dropped because their facts were in a base that no longer has them.

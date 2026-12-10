@@ -1,11 +1,11 @@
 #include "engine/workspace/worktree.hpp"
 
 #include "engine/core/error.hpp"
+#include "workspace/read_text.hpp"
 
-#include <fstream>
-#include <iterator>
 #include <string>
 #include <system_error>
+#include <utility>
 
 namespace ulsp::workspace {
 namespace {
@@ -14,9 +14,26 @@ namespace fs = std::filesystem;
 
 constexpr std::string_view seam = "workspace::find_git_layout";
 
-std::string read_text(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+[[noreturn]] void bad_metadata(const fs::path& path) {
+    throw core::ConfigError(std::string(seam), "cannot read metadata from '" + path.string() + "'",
+                            "run `git worktree repair` from the main checkout");
+}
+
+std::string read_worktree_text(const fs::path& path) {
+    std::error_code error;
+    if (!fs::is_regular_file(path, error)) {
+        bad_metadata(path);
+    }
+    try {
+        if (auto text = read_text_if_exists(path)) {
+            return std::move(*text);
+        }
+    } catch (const core::Error& failure) {
+        if (failure.code() != core::ErrorCode::io) {
+            throw;
+        }
+    }
+    bad_metadata(path);
 }
 
 std::string trim(std::string text) {
@@ -35,7 +52,7 @@ fs::path resolve(const fs::path& against, const std::string& target) {
 }
 
 GitLayout layout_from_file(const fs::path& work_root, const fs::path& dot_git) {
-    const std::string text = trim(read_text(dot_git));
+    const std::string text = trim(read_worktree_text(dot_git));
     constexpr std::string_view prefix = "gitdir:";
     if (!text.starts_with(prefix)) {
         throw core::ConfigError(std::string(seam),
@@ -58,11 +75,19 @@ GitLayout layout_from_file(const fs::path& work_root, const fs::path& dot_git) {
                                 "repair` from the main checkout");
     }
     const fs::path commondir_file = layout.git_dir / "commondir";
-    if (!fs::exists(commondir_file, ec)) {
+    const auto common_status = fs::symlink_status(commondir_file, ec);
+    if (ec && ec != std::errc::no_such_file_or_directory) {
+        bad_metadata(commondir_file);
+    }
+    if (!fs::exists(common_status)) {
         layout.common_dir = layout.git_dir; // a submodule: its own repository
         return layout;
     }
-    layout.common_dir = resolve(layout.git_dir, trim(read_text(commondir_file)));
+    const auto common_target = trim(read_worktree_text(commondir_file));
+    if (common_target.empty()) {
+        bad_metadata(commondir_file);
+    }
+    layout.common_dir = resolve(layout.git_dir, common_target);
     if (layout.common_dir.filename() == ".git") {
         layout.base_checkout = layout.common_dir.parent_path();
     }

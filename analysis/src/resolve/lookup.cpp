@@ -2,6 +2,7 @@
 
 #include "cpp_namespace_lookup.hpp"
 #include "imports.hpp"
+#include "keyword_args.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -93,8 +94,10 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     return false;
 }
 
-Lookup::Lookup(Workspace& ws, FileId file, FlatSet<Sid>& consulted, std::vector<std::string>& stems)
-    : ws_(ws), file_(file), self_(ws.records[file]), consulted_(consulted), stems_(stems) {}
+Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
+               std::vector<std::string>& stems)
+    : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts), consulted_(consulted),
+      stems_(stems) {}
 
 std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
     std::vector<std::string> out;
@@ -123,7 +126,7 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
     if (scope == extract::kNone) {
         return true;
     }
-    for (auto p = enclosing; p != extract::kNone; p = self_.facts().defs.parent[p]) {
+    for (auto p = enclosing; p != extract::kNone; p = facts_.defs.parent[p]) {
         if (p == scope) {
             return true;
         }
@@ -132,24 +135,27 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 }
 
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto& refs = self_.facts().refs;
+    const auto& refs = facts_.refs;
     const auto context = refs.context[ref];
     if (context == RefContext::import) {
         return {};
     }
-    const auto text = self_.facts().str(refs.name[ref]);
-    const auto receiver = self_.facts().str(refs.receiver[ref]);
+    const auto text = facts_.str(refs.name[ref]);
+    const auto receiver = facts_.str(refs.receiver[ref]);
     if (!receiver.empty()) {
         const TypeHint hint{.via = refs.receiver_via[ref],
-                            .text = self_.facts().str(refs.receiver_type[ref])};
+                            .text = facts_.str(refs.receiver_type[ref])};
         return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
                       hint);
     }
-    const auto& directives = self_.facts().namespace_directives;
+    if (auto o = keyword_argument(*this, ref, text)) {
+        return *o;
+    }
+    const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
-        const auto name_space = self_.facts().str(directives.name.front());
+        const auto name_space = facts_.str(directives.name.front());
         if (auto found =
-                cpp_namespace_lookup(self_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }
@@ -171,7 +177,7 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
             }
         }
     }
-    if (auto o = imported(name, text, context); o.kind != Outcome::Kind::none) {
+    if (auto o = imported(name, text, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
     if (auto o = same_module(name, context); o.kind != Outcome::Kind::none) {
@@ -188,7 +194,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     if (rows.empty()) {
         return {};
     }
-    const auto& defs = self_.facts().defs;
+    const auto& defs = facts_.defs;
     int best_depth = -1;
     std::vector<SymRef> best;
     for (const auto d : rows) {
@@ -227,7 +233,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     const auto sid = consult(name);
     auto usable = [&](const FileRecord& r, std::uint32_t d) {
         ++ws_.candidates_examined;
-        return accepts(context, r.facts().defs.kind[d]) && !member_kind(r.facts().defs.kind[d]);
+        return accepts(context, r.surface().defs.kind[d]) && !member_kind(r.surface().defs.kind[d]);
     };
     std::vector<SymRef> found;
     bool barrel = false;
@@ -263,7 +269,8 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
     for (const auto k : walk.missing) {
         if (stemmed_.insert(k).second) {
             const auto& r = rec(static_cast<FileId>(k >> 32U));
-            for (auto& s : import_stems(r.facts().str(r.facts().imports.spec[k & 0xFFFFFFFFU]))) {
+            for (auto& s :
+                 import_stems(r.surface().str(r.surface().imports.spec[k & 0xFFFFFFFFU]))) {
                 stems_.push_back(std::move(s));
             }
         }
@@ -298,14 +305,14 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             }
             continue; // its own definition shadows anything it re-exports
         }
-        const auto& im = r.facts().imports;
+        const auto& im = r.surface().imports;
         for (std::uint32_t i = 0; i < im.size() && depth < max_reexport_depth; ++i) {
             if (im.reexport[i] == 0) {
                 continue;
             }
             bool named = im.bound_count[i] == 0; // `export * from`: every name
             for (std::uint32_t k = 0; k < im.bound_count[i] && !named; ++k) {
-                named = r.facts().str(im.bound_names[im.first_bound[i] + k]) == name;
+                named = r.surface().str(im.bound_names[im.first_bound[i] + k]) == name;
             }
             if (!named) {
                 continue;
@@ -315,9 +322,9 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             if (it == ws_.reexport_targets.end()) {
                 auto res = resolve_import({.language = r.language,
                                            .importer = ws_.files.path(f),
-                                           .spec = r.facts().str(im.spec[i]),
+                                           .spec = r.surface().str(im.spec[i]),
                                            .bound = {}},
-                                          ws_.files, ws_.config);
+                                          ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {
@@ -347,8 +354,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 continue;
             }
             const auto res = resolve_import(
-                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}},
-                ws.files, ws.config);
+                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
             for (const auto t : res.targets) {
                 const auto& target = ws.records[t];
                 if (!target.live || std::ranges::find(visited, t) != visited.end()) {
@@ -356,38 +362,11 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                 }
                 visited.push_back(t);
                 target.exports.for_each_name([&](Sid name) { out.insert(name); });
-                self(self, ws.files.path(t), target.language, target.facts(), depth + 1);
+                self(self, ws.files.path(t), target.language, target.surface(), depth + 1);
             }
         }
     };
     walk(walk, importer, language, facts, 0);
-}
-
-Outcome Lookup::imported(Sid name, std::string_view text, RefContext context) {
-    if (const auto rows = self_.imports_by_name.find(name); !rows.empty()) {
-        for (const auto i : rows) {
-            const auto& imp = self_.imports[i];
-            if (imp.external) {
-                Outcome o;
-                o.kind = Outcome::Kind::external;
-                return o;
-            }
-            auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
-            if (o.kind != Outcome::Kind::none) {
-                return o;
-            }
-        }
-        // Bound by an import that names no such definition (a module alias,
-        // a missing file): never fall through to an unrelated global name.
-        Outcome o;
-        o.kind = Outcome::Kind::parked;
-        return o;
-    }
-    std::vector<FileId> wild;
-    for (const auto i : self_.wildcard_imports) {
-        wild.insert(wild.end(), self_.imports[i].targets.begin(), self_.imports[i].targets.end());
-    }
-    return wild.empty() ? Outcome{} : in_exports(wild, text, context);
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {
@@ -405,8 +384,8 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
         if (const auto rows = r.exports.find(name); !rows.empty()) {
             for (const auto d : rows) {
                 ++ws_.candidates_examined;
-                if (accepts(context, r.facts().defs.kind[d]) &&
-                    !member_kind(r.facts().defs.kind[d])) {
+                if (accepts(context, r.surface().defs.kind[d]) &&
+                    !member_kind(r.surface().defs.kind[d])) {
                     found.push_back({f, d});
                 }
             }
@@ -416,12 +395,12 @@ Outcome Lookup::same_module(Sid name, RefContext context) {
 }
 
 Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t enclosing) {
-    const auto& defs = self_.facts().defs;
+    const auto& defs = facts_.defs;
     for (auto scope = enclosing; scope != extract::kNone; scope = defs.parent[scope]) {
         if (!class_like(defs.kind[scope])) {
             continue;
         }
-        std::string q(self_.facts().str(defs.qualified_name[scope]));
+        std::string q(facts_.str(defs.qualified_name[scope]));
         q += self_.sep;
         q += text;
         const auto qsid = ws_.strings.find(q);
@@ -446,7 +425,7 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
     return {};
 }
 
-Outcome Lookup::global(Sid name, RefContext context, bool member) {
+Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_only) {
     const auto entries = ws_.names.by_name(name);
     Outcome o;
     if (entries.empty()) {
@@ -470,8 +449,11 @@ Outcome Lookup::global(Sid name, RefContext context, bool member) {
             continue; // bare names never land on members; `x.m` lands on members or functions
         }
         if (member && self_.members_only && e.kind == DefKind::function &&
-            !in_class(rec(e.ref.file).facts(), e.ref.def)) {
+            !in_class(rec(e.ref.file).surface(), e.ref.def)) {
             continue; // C++ `x.f()` / `x->f()` is a member: never a free function
+        }
+        if (instance_only && rec(e.ref.file).is_static(e.ref.def)) {
+            continue;
         }
         found.push_back(e.ref);
     }
@@ -487,6 +469,28 @@ Outcome Lookup::global(Sid name, RefContext context, bool member) {
         o.provenance = Provenance::heuristic;
     }
     return o;
+}
+
+Outcome Lookup::csharp_alias_member(Sid receiver_sid, std::string_view receiver,
+                                    std::string_view name, RefContext context,
+                                    std::uint32_t enclosing) {
+    auto alias = imported(receiver_sid, receiver, RefContext::type, enclosing);
+    if (!alias.found()) {
+        return alias;
+    }
+    std::vector<SymRef> found;
+    for (const auto owner : alias.targets) {
+        auto members = member_of(owner, name, context, 0, true);
+        found.insert(found.end(), members.begin(), members.end());
+    }
+    auto result = Outcome::of(std::move(found), alias.provenance);
+    if (result.kind == Outcome::Kind::none) {
+        result.kind = Outcome::Kind::parked;
+    } else if (alias.kind == Outcome::Kind::candidates && result.certain()) {
+        // One surviving member cannot disambiguate the alias's owner.
+        result.kind = Outcome::Kind::candidates;
+    }
+    return result;
 }
 
 } // namespace ulsp::analysis::resolve

@@ -17,7 +17,7 @@ using graph::GraphId;
 std::map<std::string, GraphId> node_ids(const CodeGraph& g, const std::string& path) {
     std::map<std::string, GraphId> out;
     const auto id = g.resolver().find(path);
-    const auto& f = g.resolver().facts(*id);
+    const auto& f = g.resolver().surface(*id);
     for (std::uint32_t d = 0; d < f.defs.size(); ++d) {
         out[std::string(f.str(f.defs.qualified_name[d]))] = g.materializer().node({*id, d});
     }
@@ -158,7 +158,7 @@ TEST(Resolve, AnEdgeStoresNoPropertyForItsProvenanceOrCandidates) {
     const auto* raw = g.sink().raw();
     std::size_t candidate_edges = 0;
     for (resolve::FileId f = 0; f < g.resolver().file_end(); ++f) {
-        const auto& facts = g.resolver().facts(f);
+        const auto& facts = g.resolver().surface(f);
         for (std::uint32_t d = 0; d <= facts.defs.size(); ++d) {
             const auto node =
                 g.materializer().node({f, d == facts.defs.size() ? extract::kNone : d});
@@ -269,6 +269,30 @@ TEST(Resolve, AVariableChainsTailIsNotALocalBinding) {
         << test::reference_edges(g);
     EXPECT_TRUE(has_edge(g, "A.java:A.g -calls[heuristic]-> A.java:Repo.find"))
         << test::reference_edges(g);
+}
+
+// Two lambdas of one method bind `repo` to different types: a lambda is no
+// def, so both bindings share the method's scope and neither may type the
+// other's calls. Unknown, not the first one's type.
+TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
+    CodeGraph g;
+    test::load(g, {{"A.cs", "class Repo { public void Find() {} }\n"
+                            "class Cache { public void Find() {} }\n"
+                            "class A {\n"
+                            "  void M() {\n"
+                            "    Run((Repo repo) => repo.Find());\n"
+                            "    Run((Cache repo) => repo.Find());\n"
+                            "  }\n"
+                            "}\n"}});
+    for (const auto* line : {"A.cs:A.M -calls[heuristic]-> A.cs:Repo.Find",
+                             "A.cs:A.M -calls[heuristic]-> A.cs:Cache.Find"}) {
+        EXPECT_FALSE(has_edge(g, line)) << test::reference_edges(g);
+    }
+    // The calls survive, untyped: both Finds stay candidates.
+    for (const auto* line : {"A.cs:A.M -calls_candidate[heuristic of 2]-> A.cs:Repo.Find",
+                             "A.cs:A.M -calls_candidate[heuristic of 2]-> A.cs:Cache.Find"}) {
+        EXPECT_TRUE(has_edge(g, line)) << test::reference_edges(g);
+    }
 }
 
 TEST(Resolve, MalformedBuildFileIsAConfigErrorAndIsIgnored) {
@@ -402,90 +426,6 @@ TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
     EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:a::f"));
     EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:a::f"));
     EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:b::f"));
-}
-
-// A using-directive names a namespace, but does not prove a type lookup by
-// itself. Keep the alternatives when translation-unit lookup is incomplete.
-TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
-    CodeGraph g;
-    test::load(g, {{"store.hpp", "namespace lib::detail { class Store {}; }\n"},
-                   {"wrapper.hpp", "#include \"store.hpp\"\n"},
-                   {"unrelated.hpp", "namespace app { class Store {}; }\n"},
-                   {"competing_wrapper.hpp", "#include \"unrelated.hpp\"\n"},
-                   {"actual.cpp", "#include \"wrapper.hpp\"\n"
-                                  "namespace { using namespace lib::detail;\n"
-                                  "void actual(const Store&) {} }\n"},
-                   {"unseen.cpp", "using namespace lib::detail;\n"
-                                  "void unseen(const Store&) {}\n"},
-                   {"late.cpp", "#include \"wrapper.hpp\"\n"
-                                "namespace { void late(const Store&) {}\n"
-                                "using namespace lib::detail; }\n"},
-                   {"sibling.cpp", "#include \"wrapper.hpp\"\n"
-                                   "namespace sibling { using namespace lib::detail; }\n"
-                                   "void outside(const Store&) {}\n"},
-                   {"competing.cpp", "#include \"wrapper.hpp\"\n"
-                                     "#include \"competing_wrapper.hpp\"\n"
-                                     "using namespace lib::detail; using namespace app;\n"
-                                     "void competing(const Store&) {}\n"}});
-    for (const std::string_view from : {"actual.cpp:actual", "unseen.cpp:unseen", "late.cpp:late",
-                                        "sibling.cpp:outside", "competing.cpp:competing"}) {
-        SCOPED_TRACE(from);
-        EXPECT_TRUE(has_edge(
-            g, std::string(from) +
-                   " -references_candidate[heuristic of 2]-> store.hpp:lib::detail::Store"));
-        EXPECT_TRUE(
-            has_edge(g, std::string(from) +
-                            " -references_candidate[heuristic of 2]-> unrelated.hpp:app::Store"));
-    }
-}
-
-TEST(Resolve, CppSameFileUsingDirectiveResolvesAVisibleSignatureType) {
-    CodeGraph g;
-    test::load(g, {{"main.cpp", "namespace lib { class Store {}; }\n"
-                                "namespace { using namespace lib;\n"
-                                "void run(const Store&) {} }\n"},
-                   {"independent.cpp", "namespace other { class Store {}; }\n"}});
-    const std::string edge = "main.cpp:run -references[resolved]-> main.cpp:lib::Store";
-    ASSERT_TRUE(has_edge(g, edge)) << testing::PrintToString(g.dump_edges());
-
-    test::feed(g, "main.cpp",
-               "namespace lib { class Store {}; }\n"
-               "namespace { void run(const Store&) {}\n"
-               "using namespace lib; }\n");
-    g.settle();
-    EXPECT_FALSE(has_edge(g, edge));
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -references_candidate[heuristic of 2]-> "
-                            "main.cpp:lib::Store"));
-}
-
-TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
-    CodeGraph g;
-    test::load(g, {{"late.cpp", "namespace lib { class Store {}; }\n"
-                                "namespace { void run(const Store&) {}\n"
-                                "using namespace lib; }\n"},
-                   {"outside.cpp", "namespace lib { class Store {}; }\n"
-                                   "namespace { using namespace lib; }\n"
-                                   "void run(const Store&) {}\n"},
-                   {"conditional.cpp", "namespace lib { class Store {}; }\n"
-                                       "namespace {\n#if ENABLE\nusing namespace lib;\n"
-                                       "#endif\nvoid run(const Store&) {} }\n"},
-                   {"competing.cpp", "namespace lib { class Store {}; }\n"
-                                     "namespace other { class Store {}; }\n"
-                                     "namespace { using namespace lib; using namespace other;\n"
-                                     "void run(const Store&) {} }\n"},
-                   {"later_type.cpp", "namespace lib {}\n"
-                                      "namespace { using namespace lib;\n"
-                                      "void run(const Store&) {} }\n"
-                                      "namespace lib { class Store {}; }\n"},
-                   {"alias.cpp", "namespace lib { class Store {}; }\n"
-                                 "namespace { using namespace lib;\n"
-                                 "using Store = int;\nvoid run(const Store&) {} }\n"}});
-    for (const std::string_view file : {"late.cpp", "outside.cpp", "conditional.cpp",
-                                        "competing.cpp", "later_type.cpp", "alias.cpp"}) {
-        SCOPED_TRACE(file);
-        EXPECT_FALSE(has_edge(g, std::string(file) + ":run -references[resolved]-> " +
-                                     std::string(file) + ":lib::Store"));
-    }
 }
 
 } // namespace

@@ -4,8 +4,8 @@
 #include <atomic>
 #include <cctype>
 #include <fstream>
-#include <iterator>
 #include <map>
+#include <sstream>
 #include <system_error>
 #include <unordered_map>
 #include <utility>
@@ -92,7 +92,9 @@ std::size_t content_hits(const fs::path& file, std::span<const std::string> toke
         return 0;
     }
     std::ifstream in(file, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::ostringstream contents;
+    contents << in.rdbuf();
+    const std::string text = std::move(contents).str();
     return static_cast<std::size_t>(std::ranges::count_if(
         tokens, [&](const std::string& t) { return text.find(t) != std::string::npos; }));
 }

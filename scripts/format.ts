@@ -17,6 +17,8 @@
  * running different commands. `resolveClangFormat` finds the pinned major
  * (`clang-format-18`, then `$CLANG_FORMAT`, then `clang-format`) or the gate fails.
  */
+import { existsSync } from 'node:fs';
+
 import { Glob } from 'bun';
 
 import { has, run, runOrThrow } from './lib/cmd.ts';
@@ -39,10 +41,27 @@ if (probe.bin === null) {
 }
 const BIN = probe.bin;
 
+// Given paths narrow the check to them (`bin/check --files`, scripts/lib/narrow.ts);
+// none means the whole tree, as the gate and CI run it.
+const given = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const files: string[] = [];
-for await (const rel of new Glob(SOURCES).scan({ cwd: REPO_ROOT })) files.push(rel);
+if (given.length > 0) {
+  const glob = new Glob(SOURCES);
+  const outside = given.filter((f) => !glob.match(f));
+  if (outside.length > 0) {
+    fail(`not a formatted C/C++ source (${SOURCES}): ${outside.join(' ')}. Fix: pass only those.`);
+    process.exit(2);
+  }
+  files.push(...given.filter((f) => existsSync(`${REPO_ROOT}/${f}`)));
+} else {
+  for await (const rel of new Glob(SOURCES).scan({ cwd: REPO_ROOT })) files.push(rel);
+}
 files.sort();
 
+if (files.length === 0 && given.length > 0) {
+  ok('no given C/C++ source exists any more (deleted): nothing to check');
+  process.exit(0);
+}
 if (files.length === 0) {
   // Not a pass. Every subsystem directory is committed, so zero matches means the
   // glob is wrong or the checkout is broken — either way the gate learned nothing.

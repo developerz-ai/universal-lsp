@@ -1,6 +1,8 @@
 #include "engine/index/index_snapshot.hpp"
 
 #include "analysis/search/query_parse.hpp"
+#include "engine/cache/byte_codec.hpp"
+#include "engine/cache/cold_block.hpp"
 #include "engine/core/error.hpp"
 
 #include <algorithm>
@@ -21,7 +23,11 @@ std::unique_ptr<analysis::search::SymbolSearch> saved_search(const ReadModel& m)
         return nullptr;
     }
     try {
-        return std::make_unique<analysis::search::SymbolSearch>(m.table, m.saved_search);
+        std::string scratch;
+        return std::make_unique<analysis::search::SymbolSearch>(
+            m.table, cache::decode_cold_block(m.saved_search, scratch));
+    } catch (const cache::CacheRejected&) {
+        return nullptr;
     } catch (const core::InvariantError&) {
         return nullptr;
     }
@@ -67,10 +73,14 @@ std::shared_ptr<const IndexSnapshot> IndexSnapshot::make(std::shared_ptr<const R
     auto body = std::make_shared<Body>();
     body->model = std::move(model);
     if (previous != nullptr && previous->model().lineage == body->model->lineage) {
-        // Rows only grow within a lineage: both indexes stay valid below their `upto`.
+        // Rows only grow within a lineage: indexes stay valid below their `upto`.
         {
             const std::scoped_lock lock(previous->body_->names_mutex);
             body->names = previous->body_->names;
+        }
+        {
+            const std::scoped_lock lock(previous->body_->jvm_types_mutex);
+            body->jvm_types = previous->body_->jvm_types;
         }
         const std::scoped_lock lock(previous->body_->handles_mutex);
         body->handles = previous->body_->handles;
@@ -196,6 +206,54 @@ std::vector<analysis::index::Row> IndexSnapshot::exact(std::string_view name) co
                 out.push_back(r);
             }
         }
+    }
+    return out;
+}
+
+std::vector<analysis::index::Row> IndexSnapshot::exact_jvm_type(std::string_view qualified) const {
+    using analysis::index::Row;
+    if (qualified.empty()) {
+        return {};
+    }
+    const auto& model = *body_->model;
+    const auto& table = model.table;
+    const auto rows = static_cast<Row>(table.size());
+    const auto key = [&](Row row) {
+        const auto language = table.language(row);
+        const auto kind = table.kind[row];
+        using analysis::graph::NodeKind;
+        if ((language != "java" && language != "kotlin") ||
+            (kind != NodeKind::class_ && kind != NodeKind::interface && kind != NodeKind::type)) {
+            return std::string{};
+        }
+        const auto& record = model.records[model.row_file[row]];
+        return qualified_jvm_type(record->extracted->surface(), model.row_def[row]);
+    };
+    const auto index = shared_index(body_->jvm_types_mutex, body_->jvm_types, rows, [&](Row upto) {
+        auto initial = std::make_shared<NameIndex>();
+        for (Row row = 0; row < upto; ++row) {
+            if (table.live(row)) {
+                const auto name = key(row);
+                if (!name.empty()) {
+                    initial->index.add(row, name);
+                }
+            }
+        }
+        initial->index.finish();
+        initial->upto = upto;
+        return initial;
+    });
+    std::vector<Row> out;
+    const auto append_match = [&](Row row) {
+        if (table.live(row) && key(row) == qualified) {
+            out.push_back(row);
+        }
+    };
+    for (const Row row : index->index.exact(qualified)) {
+        append_match(row);
+    }
+    for (auto row = index->upto; row < rows; ++row) {
+        append_match(row);
     }
     return out;
 }

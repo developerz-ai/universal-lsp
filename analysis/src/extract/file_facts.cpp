@@ -7,6 +7,7 @@
 #include "collector.hpp"
 #include "cpp_namespace_types.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -132,22 +133,31 @@ core::Result<FileFacts> extract_file_facts(const parse::Language& language, std:
     return extract_from_tree(language, tree.value().get(), bytes, context);
 }
 
+const std::uint32_t* Refs::keyword_owner(std::uint32_t ref) const noexcept {
+    const auto label = std::ranges::lower_bound(keyword_labels, ref);
+    if (label == keyword_labels.end() || *label != ref) {
+        return nullptr;
+    }
+    return &keyword_calls[static_cast<std::size_t>(label - keyword_labels.begin())];
+}
+
 std::size_t FileFacts::memory_bytes() const noexcept {
     auto v = [](const auto& vec) {
         return vec.capacity() * sizeof(typename std::decay_t<decltype(vec)>::value_type);
     };
-    return language.capacity() + strings.capacity() + v(defs.kind) + v(defs.name) +
-           v(defs.qualified_name) + v(defs.range) + v(defs.name_range) + v(defs.signature) +
-           v(defs.doc) + v(defs.visibility) + v(defs.modifiers) + v(defs.parent) + v(defs.ordinal) +
-           v(defs.type) + v(refs.context) + v(refs.name) + v(refs.range) + v(refs.enclosing) +
-           v(refs.receiver) + v(refs.receiver_is_path) + v(refs.receiver_type) +
-           v(refs.receiver_via) + v(imports.spec) + v(imports.range) + v(imports.first_bound) +
-           v(imports.bound_count) + v(imports.bound_names) + v(imports.reexport) +
-           v(namespace_directives.name) + v(namespace_directives.statement) +
-           v(namespace_directives.scope) + v(namespace_directives.signature_types) +
-           v(literals.label) + v(literals.value) + v(literals.range) + v(tests.kind) +
-           v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) + v(bindings.type) +
-           v(bindings.scope);
+    return language.capacity() + package.capacity() + strings.capacity() + v(defs.kind) +
+           v(defs.name) + v(defs.qualified_name) + v(defs.range) + v(defs.name_range) +
+           v(defs.signature) + v(defs.doc) + v(defs.visibility) + v(defs.modifiers) +
+           v(defs.parent) + v(defs.ordinal) + v(defs.type) + v(defs.static_parameters) +
+           v(defs.keyword_parameters) + v(refs.context) + v(refs.name) + v(refs.range) +
+           v(refs.enclosing) + v(refs.keyword_calls) + v(refs.keyword_labels) + v(refs.receiver) +
+           v(refs.receiver_is_path) + v(refs.receiver_type) + v(refs.receiver_via) +
+           v(imports.spec) + v(imports.range) + v(imports.first_bound) + v(imports.bound_count) +
+           v(imports.bound_names) + v(imports.reexport) + v(namespace_directives.name) +
+           v(namespace_directives.statement) + v(namespace_directives.scope) +
+           v(namespace_directives.signature_types) + v(literals.label) + v(literals.value) +
+           v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
+           v(bindings.name) + v(bindings.type) + v(bindings.scope);
 }
 
 } // namespace ulsp::analysis::extract

@@ -6,10 +6,12 @@ L10 class User
 L15 def display
 L20 async def show_user
 L24 def load
-L28 def _private_helper
-L32 urlpatterns
-L35 class TestViews
-L36 def test_show_user
+L28 def build
+L29 def read_tags
+L35 def _private_helper
+L39 urlpatterns
+L42 class TestViews
+L43 def test_show_user
 
 ## facts
 language python
@@ -18,12 +20,20 @@ def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 sig="DATABASE_URL = os.environ
 def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\", \"0\") == \"1\""
 def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
   def method User.display @15:5-16:25 name@15:9-15:16 sig="def display(self):"
-def function show_user @20:1-21:25 name@20:11-20:20 mods=async sig="async def show_user(user_id: int) -> User:"
+    def variable User.display.self @15:17-15:21 name@15:17-15:21 sig="self"
+def function show_user @20:1-21:25 name@20:11-20:20 mods=async type=Coroutine sig="async def show_user(user_id: int) -> User:"
+  def variable show_user.user_id @20:21-20:28 name@20:21-20:28 sig="user_id"
 def function load @24:1-25:18 name@24:5-24:9 sig="def load(user_id):"
-def function _private_helper @28:1-29:29 name@28:5-28:20 vis=private sig="def _private_helper():"
-def constant urlpatterns @32:1-32:51 name@32:1-32:12 sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
-def class TestViews @35:1-37:28 name@35:7-35:16 sig="class TestViews:"
-  def method TestViews.test_show_user @36:5-37:28 name@36:9-36:23 sig="def test_show_user(self):"
+  def variable load.user_id @24:10-24:17 name@24:10-24:17 sig="user_id"
+def function build @28:1-32:32 name@28:5-28:10 sig="def build(tags=None):"
+  def variable build.tags @28:11-28:15 name@28:11-28:15 sig="tags"
+  def function build.read_tags @29:5-30:20 name@29:9-29:18 sig="def read_tags(tags):"
+    def variable build.read_tags.tags @29:19-29:23 name@29:19-29:23 sig="tags"
+def function _private_helper @35:1-36:29 name@35:5-35:20 vis=private sig="def _private_helper():"
+def constant urlpatterns @39:1-39:51 name@39:1-39:12 type=list sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
+def class TestViews @42:1-45:28 name@42:7-42:16 sig="class TestViews:"
+  def method TestViews.test_show_user @43:5-45:28 name@43:9-43:23 sig="def test_show_user(self):"
+    def variable TestViews.test_show_user.self @43:24-43:28 name@43:24-43:28 sig="self"
 ref import os @1:8-1:10
 ref import APIRouter @2:21-2:30
 ref import ModelBase @3:29-3:38
@@ -31,31 +41,43 @@ ref call APIRouter @5:10-5:19 in=router
 ref call get @7:20-7:23 in=DEBUG recv=os.environ
 ref inherit ModelBase @10:12-10:21 in=User
 ref write __tablename__ @13:5-13:18 in=User
-ref decorate get @19:9-19:12 recv=@router
+ref decorate get @19:9-19:12 recv=@router rcall=APIRouter
 ref type int @20:30-20:33 in=show_user
 ref type User @20:38-20:42 in=show_user
 ref call load @21:12-21:16 in=show_user
 ref call User @25:12-25:16 in=load
-ref call getenv @29:15-29:21 in=_private_helper recv=os
-ref call path @32:16-32:20 in=urlpatterns
-ref call show_user @37:16-37:25 in=TestViews.test_show_user
+ref read tags @30:16-30:20 in=build.read_tags
+ref call read_tags @32:12-32:21 in=build
+ref read tags @32:22-32:26 in=build
+ref read tags @32:27-32:31 in=build
+ref call getenv @36:15-36:21 in=_private_helper recv=os
+ref call path @39:16-39:20 in=urlpatterns
+ref call show_user @44:16-44:25 in=TestViews.test_show_user
+ref call build @45:9-45:14 in=TestViews.test_show_user
+ref read tags @45:15-45:19 in=TestViews.test_show_user
 bind router: APIRouter
 bind user_id: int in=show_user
 import "os" @1:1-1:10 names=os
 import "fastapi" @2:1-2:30 names=APIRouter
 import ".models" @3:1-3:38 names=ModelBase
-test suite "TestViews" @35:1-37:28 def=TestViews
-test test "test_show_user" @36:5-37:28 def=TestViews.test_show_user
+test suite "TestViews" @42:1-45:28 def=TestViews
+test test "test_show_user" @43:5-45:28 def=TestViews.test_show_user
 literal env_var "DATABASE_URL" @6:27-6:41
 literal env_var "DEBUG" @7:24-7:31
 literal sql_table "users" @13:21-13:28
 literal route "/users/{user_id}" @19:13-19:31
-literal env_var "HOME" @29:22-29:28
-literal route "users/<int:id>/" @32:21-32:38
+literal env_var "HOME" @36:22-36:28
+literal route "users/<int:id>/" @39:21-39:38
 
 ## edges
+views.py:TestViews.test_show_user -calls[resolved]-> views.py:build
 views.py:TestViews.test_show_user -calls[resolved]-> views.py:show_user
+views.py:TestViews.test_show_user -reads[resolved]-> views.py:build.tags
 views.py:TestViews.test_show_user -tests[synthesized]-> views.py:show_user
+views.py:build -calls[resolved]-> views.py:build.read_tags
+views.py:build -reads[resolved]-> views.py:build.read_tags.tags
+views.py:build -reads[resolved]-> views.py:build.tags
+views.py:build.read_tags -reads[resolved]-> views.py:build.read_tags.tags
 views.py:load -calls[resolved]-> views.py:User
 views.py:show_user -calls[resolved]-> views.py:load
 views.py:show_user -references[resolved]-> views.py:User

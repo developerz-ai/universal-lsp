@@ -2,7 +2,16 @@
  * Where QA reads and writes. Nothing here touches a target repository: every run
  * works on a scratch copy, with the engine's cache redirected into the scratch dir.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
@@ -29,10 +38,29 @@ export function ulspBin(env: Record<string, string | undefined> = process.env): 
 }
 
 /** `tmp/qa/<YYYY-MM-DD>/` under the repo (gitignored). */
-export function reportDir(now: Date): string {
-  const dir = join(REPO_ROOT, 'tmp/qa', now.toISOString().slice(0, 10));
-  mkdirSync(dir, { recursive: true });
+export function reportDir(now: Date, root = REPO_ROOT): string {
+  let dir = realpathSync(root);
+  for (const component of ['tmp', 'qa', now.toISOString().slice(0, 10)]) {
+    dir = join(dir, component);
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isSymbolicLink())
+      throw new QaError(
+        `QA report directory ${dir} is a symlink. Use a directory in the checkout.`,
+      );
+    mkdirSync(dir, { recursive: true });
+  }
   return dir;
+}
+
+/** Publish a complete JSON report from a private directory on the same filesystem. */
+export function writeReport(path: string, report: unknown): void {
+  const stage = mkdtempSync(join(dirname(path), '.report-'));
+  try {
+    const file = join(stage, 'report.json');
+    writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
+    renameSync(file, path);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
 }
 
 /**

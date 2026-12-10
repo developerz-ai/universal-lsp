@@ -24,14 +24,24 @@ struct ReferenceSite {
     std::uint32_t line = 0;   // 0-based, of `begin`
     /// The name in an import statement, not a use.
     bool import = false;
+    bool keyword = false;
 };
 
 /// Edges a change propagates along (not structure, not history).
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;
 
+/// The parameter resolved from this keyword label occurrence.
+analysis::index::Row keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
+                                       std::uint32_t reference);
+
+/// Python's indexed function-local variables currently represent parameters.
+bool is_python_parameter(const analysis::extract::FileFacts& facts, std::uint32_t def);
+bool is_python_parameter(const IndexSnapshot& snap, analysis::index::Row row);
+
 /// References named `name` inside `source` (a definition, or a file's top level).
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
-                     bool certain, std::vector<ReferenceSite>& out);
+                     bool certain, std::vector<ReferenceSite>& out,
+                     analysis::index::Row target = kNoIndex);
 
 /// Every reference site of dense node `node` (its definition excluded),
 /// sorted by file then offset, one per offset.

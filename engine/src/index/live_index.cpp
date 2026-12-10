@@ -12,9 +12,9 @@ using analysis::extract::kNone;
 using analysis::resolve::FileId;
 using analysis::resolve::kNoFile;
 
-std::shared_ptr<const analysis::extract::FileFacts> facts_of(const FileRecord& record) {
-    // Aliasing: the resolver shares the record's facts, it never copies them.
-    return {record.extracted, &record.extracted->facts()};
+std::shared_ptr<const analysis::resolve::FactsSource> facts_of(const FileRecord& record) {
+    // The resolver shares the record's facts, it never copies them.
+    return record.extracted;
 }
 
 /// Rewrites every FileId of `r` through `map` (old id -> new id).
@@ -121,10 +121,20 @@ RecordPtr LiveIndex::with_nodes(const FileRecord& record) const {
     const auto file = file_of(record.path);
     const auto& materializer = code_graph_->materializer();
     out->file_node = materializer.node({file, kNone});
+    out->keyword_targets = keyword_targets(file);
     const auto defs = record.extracted->summary().defs;
     out->def_nodes.reserve(defs);
     for (std::uint32_t d = 0; d < defs; ++d) {
         out->def_nodes.push_back(materializer.node({file, d}));
+    }
+    return out;
+}
+
+std::vector<KeywordTarget> LiveIndex::keyword_targets(FileId file) const {
+    const auto& materializer = code_graph_->materializer();
+    std::vector<KeywordTarget> out;
+    for (const auto& target : code_graph_->resolver().keyword_targets(file)) {
+        out.push_back({target.reference, materializer.node(target.parameter)});
     }
     return out;
 }
@@ -159,7 +169,7 @@ bool LiveIndex::restore(ApplyStats& stats) {
                                        "save one resolution per source record");
         }
         code_graph_ = std::make_unique<analysis::graph::CodeGraph>(root_);
-        code_graph_->begin_restore(adopted_node_end_);
+        code_graph_->begin_restore(adopted_node_end_, sources);
         for (const auto& record : model_->records) {
             if (record->is_config()) {
                 if (auto set = code_graph_->restore_config(record->path, record->config); !set) {
@@ -322,7 +332,14 @@ ApplyStats LiveIndex::apply(const std::vector<std::shared_ptr<FileRecord>>& upse
                                            "', which the read model does not hold",
                                        "keep the read model and the code graph in step");
         }
-        change.upserts.push_back({model.records[*index], edges_of(f)});
+        auto record = model.records[*index];
+        auto targets = keyword_targets(f);
+        if (targets != record->keyword_targets) {
+            auto updated = std::make_shared<FileRecord>(*record);
+            updated->keyword_targets = std::move(targets);
+            record = std::move(updated);
+        }
+        change.upserts.push_back({std::move(record), edges_of(f)});
     }
     change.pagerank = [this](std::uint64_t id) { return rank_.score(id); };
     change.rescored = rescored;

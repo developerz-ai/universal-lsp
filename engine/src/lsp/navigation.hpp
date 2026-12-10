@@ -9,19 +9,23 @@
 //
 // Resolution degrades, never guesses silently (spec §6.1): the index's
 // proven edges first, then a same-name definition visible in the document,
-// then same-name definitions anywhere — marked uncertain.
+// then same-name definitions anywhere in the source's language family —
+// marked uncertain.
 #ifndef ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 #define ULSP_ENGINE_SRC_LSP_NAVIGATION_HPP
 
 #include "engine/index/index_snapshot.hpp"
 #include "lsp/service.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -62,6 +66,10 @@ struct Symbol {
     std::uint32_t def = kNone;
     bool certain = true;
     std::string name;
+    // A keyword binding is proof about the indexed revision of the callee.
+    bool requires_exact_text = false;
+    // A syntax-only declaration with no named definition row.
+    std::optional<analysis::extract::Span> syntax_span = std::nullopt;
 };
 
 /// The document's folder, relative path and snapshot (each may be absent).
@@ -84,9 +92,26 @@ std::uint32_t live_def(const indexer::IndexSnapshot& snap, Row row, const FileFa
 Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const FileFacts& live,
                 std::uint32_t def);
 
+/// A Python binding from the open document's current lexical scopes.
+std::optional<analysis::extract::Span> python_local_definition(const DocView& view,
+                                                               const FileFacts& facts,
+                                                               const Cursor& cursor,
+                                                               const std::stop_token& stop);
+
 /// The definitions the cursor means, best first.
 std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor& cursor,
                             const std::stop_token& stop);
+
+/// Same-name guesses answer at most this many definitions.
+inline constexpr std::size_t kMaxGuesses = 50;
+
+/// Visits the live indexed rows named `name` that a `language` source can mean:
+/// those of its family (analysis::resolve::family) only, never a config key or
+/// a Markdown heading for code, until `visit` returns false — so a caller that
+/// needs a few never walks a bucket of thousands. Every same-name guess goes
+/// through here.
+void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
+                        std::string_view language, const std::function<bool(Row)>& visit);
 
 /// A symbol for an indexed row, placed in its open document when open.
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,

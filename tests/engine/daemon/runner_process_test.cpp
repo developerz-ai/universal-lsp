@@ -2,8 +2,11 @@
 // processes on shared caches elect one writer per repository and hand
 // writing over when it dies; a runner creates no file outside the cache.
 #include "daemon_fixture.hpp"
+#include "engine/transport/framing.hpp"
 
+#if defined(__linux__)
 #include <sys/inotify.h>
+#endif
 
 #include <array>
 #include <cstring>
@@ -68,8 +71,8 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
         })) << "a reader reloads the writer's checkpoint";
     }
 
-    // kill -9 the writer: one reader takes over, never two.
-    ::kill(on_a[a_writers[0]].process->pid(), SIGKILL);
+    // Kill the writer abruptly: one reader takes over, never two.
+    ASSERT_TRUE(terminate(on_a[a_writers[0]].process->pid()));
     on_a[a_writers[0]].process->wait();
     EXPECT_TRUE(test::wait_until([&] { return writers(on_a).size() == 1; }))
         << "a reader took the writer lock";
@@ -81,6 +84,61 @@ TEST_F(RunnerProcessTest, ManyRunnersOnTwoReposElectOneWriterEachAndHandOver) {
     }
 }
 
+TEST_F(RunnerProcessTest, LspExitStopsWhileTheClientKeepsStdinOpen) {
+    std::filesystem::create_directories(repo("a"));
+    const auto session = ulsp({"serve", "--lsp", "--no-daemon"}, repo("a"));
+    session->write(transport::encode_frame(transport::Framing::content_length,
+                                           R"({"jsonrpc":"2.0","method":"exit"})"));
+    EXPECT_EQ(session->wait(10s), 1) << "LSP exit without shutdown has exit code 1";
+}
+
+#if defined(_WIN32)
+void expect_frame_on_overlapped_stdio(test::Process& client) {
+    // JSON allows leading whitespace. Send one 96 KiB message to force a
+    // partial ReadFile while preserving the exact ordinary MCP request.
+    client.write(
+        std::string(96 * 1024, ' ') +
+        R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{}}})"
+        "\n");
+    const auto response = client.read_line(10s);
+    ASSERT_TRUE(response);
+    EXPECT_NE(response->find(R"("protocolVersion")"), std::string::npos) << *response;
+    client.close_input();
+    EXPECT_EQ(client.wait(10s), 0);
+}
+
+TEST_F(RunnerProcessTest, RunnerOverlappedStdioDeliversLargeMessages) {
+    fs::create_directories(repo("a"));
+    test::Process client({ULSP_BINARY, "serve", "--mcp", "--no-daemon"}, repo("a"), env(),
+                         test::ChildStdio::overlapped_messages);
+    expect_frame_on_overlapped_stdio(client);
+}
+
+TEST_F(RunnerProcessTest, DaemonShimOverlappedStdioDeliversLargeMessages) {
+    fs::create_directories(repo("a"));
+    test::Process client({ULSP_BINARY, "serve", "--mcp"}, repo("a"), env(),
+                         test::ChildStdio::overlapped_messages);
+    expect_frame_on_overlapped_stdio(client);
+}
+
+TEST_F(RunnerProcessTest, LspExitBoundsTheDrainWhenTheClientStopsReading) {
+    fs::create_directories(repo("a"));
+    const auto session = ulsp({"serve", "--lsp", "--no-daemon"}, repo("a"));
+    const auto invalid =
+        transport::encode_frame(transport::Framing::content_length,
+                                R"({"jsonrpc":"2.0","id":1,"method":"ulsp/unrecognized"})");
+    std::string requests;
+    for (int i = 0; i < 4096; ++i) {
+        requests += invalid;
+    }
+    requests += transport::encode_frame(transport::Framing::content_length,
+                                        R"({"jsonrpc":"2.0","method":"exit"})");
+    session->write(requests);
+    EXPECT_EQ(session->wait(10s), 1);
+}
+#endif
+
+#if defined(__linux__) // This test deliberately uses an inotify watch.
 /// Every directory under `root`, except `skip` and what is under it.
 std::vector<fs::path> directories(const fs::path& root, const fs::path& skip) {
     std::vector<fs::path> out = {root};
@@ -142,5 +200,7 @@ TEST_F(RunnerProcessTest, RunnerModeCreatesNoFileOutsideTheCacheDirectory) {
     EXPECT_FALSE(fs::exists(repo("a") / ".ulsp")) << "only CLI verbs write the marker";
     EXPECT_TRUE(fs::exists(cache() / "ulsp"));
 }
+
+#endif
 
 } // namespace

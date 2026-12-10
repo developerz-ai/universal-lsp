@@ -107,9 +107,15 @@ public:
     SweepGate& operator=(SweepGate&& other) = delete;
 
 private:
+#if defined(_WIN32)
+    explicit SweepGate(void* handle) noexcept : handle_(handle) {}
+
+    void* handle_ = nullptr;
+#else
     explicit SweepGate(int fd) noexcept : fd_(fd) {}
 
     int fd_ = -1;
+#endif
 };
 
 /// The automatic sweep: nullopt when the TTL is 0, `base` does not exist, or

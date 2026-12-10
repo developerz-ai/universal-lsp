@@ -58,7 +58,7 @@ std::string encode_pack_index(const PackIndex& index) {
 PackIndex decode_pack_index(std::string_view bytes) {
     ByteReader r(bytes, "PACKS");
     PackIndex out;
-    out.packs.resize(r.count(4 + 8));
+    out.packs.resize(r.count(1 + 8));
     for (auto& p : out.packs) {
         p.file = std::string(r.str());
         p.bytes = r.u64();

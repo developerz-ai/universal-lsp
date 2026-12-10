@@ -24,8 +24,8 @@ declared, not implied: T1+tags or T2+T4
 - Official plugins are compiled in: no install step.
 - Community plugins are git repositories, **pinned to a full commit** in the
   project's checked-in `ulsp.lock` ([authoring.md](authoring.md#distribution)).
-  Fetching from git is not implemented yet; a community plugin loads from a local
-  directory until it is.
+  When you add fetching from git, follow [authoring.md](authoring.md#distribution);
+  a community plugin loads from a local directory.
 - Because no plugin depends on an external tool, a project's tooling is fully
   reproducible from those pins alone.
 - A curated short-name index may come later, purely for discovery. It is not a

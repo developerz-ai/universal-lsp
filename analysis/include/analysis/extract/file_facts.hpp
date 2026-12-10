@@ -61,6 +61,9 @@ enum class TypeVia : std::uint8_t {
     /// The text names a callee this file does not define: the type is what
     /// that function returns (its `Defs::type`, wherever it resolves).
     call_result,
+    /// The text is a path through types from other files (types::FileTypes::
+    /// foreign_path): `Repo find()` is what `find` of `Repo` returns.
+    member_path,
 };
 
 struct Defs {
@@ -80,6 +83,10 @@ struct Defs {
     /// Tier 3: a function's return type, a field's or variable's type, as a
     /// nominal name the file spells; empty when unknown.
     std::vector<StrRef> type;
+    /// Definition rows eligible to receive a named argument, sorted.
+    std::vector<std::uint32_t> keyword_parameters;
+    /// Erased Java static method parameters. Absent for other languages.
+    std::vector<StrRef> static_parameters;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -90,6 +97,12 @@ struct Refs {
     std::vector<Range> range;
     /// Innermost definition containing the reference, or kNone.
     std::vector<std::uint32_t> enclosing;
+    /// Reference rows naming a keyword argument, sorted.
+    std::vector<std::uint32_t> keyword_labels;
+    /// The owning call reference per label, or kNone when the callee is unknown.
+    std::vector<std::uint32_t> keyword_calls;
+    /// Null for an ordinary reference; otherwise the call row or kNone.
+    const std::uint32_t* keyword_owner(std::uint32_t ref) const noexcept;
     /// What a member access hangs off (`obj` in `obj.m()`, `Mod` in `Mod::m`),
     /// read lexically; `?` for an expression receiver, empty for none.
     std::vector<StrRef> receiver;
@@ -166,6 +179,7 @@ struct TestMarkers {
 
 struct FileFacts {
     std::string language;
+    std::string package;
     std::string strings;
     Defs defs;
     Refs refs;
@@ -184,6 +198,11 @@ struct FileFacts {
 
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
+    }
+
+    std::string_view static_parameters(std::uint32_t def) const {
+        return defs.static_parameters.empty() ? std::string_view{}
+                                              : str(defs.static_parameters[def]);
     }
 
     /// Heap bytes held (capacity, not size): what a cache charges for this entry.

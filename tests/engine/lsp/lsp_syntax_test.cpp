@@ -28,6 +28,154 @@ constexpr const char* python = "import os\n"
                                "def open_store():\n"
                                "    return Store()\n";
 
+TEST_F(LspSyntax, UnindexedPythonUsesOnlyTheNearestLexicalBinding) {
+    const std::string source = "untitled:shadowed.py";
+    open(source,
+         "def outer(x):\n    def inner(x):\n        return x\n"
+         "    def shadow():\n        x = 1\n        return x\n    return 'x'\n",
+         "python");
+    const auto definitions = [&](std::uint32_t line, std::uint32_t column) {
+        return request("textDocument/definition", at(source, line, column)).result().elements();
+    };
+    const auto parameter = definitions(2, 15);
+    ASSERT_EQ(parameter.size(), 1U);
+    EXPECT_EQ(parameter.front().require("range").require("start").require("line").as_int(), 1);
+    const auto local = definitions(5, 15);
+    ASSERT_EQ(local.size(), 1U);
+    EXPECT_EQ(local.front().require("range").require("start").require("line").as_int(), 4);
+    EXPECT_TRUE(definitions(6, 12).empty());
+}
+
+TEST_F(LspSyntax, PythonClosuresUseBindingsAssignedLaterInTheirEnclosingScope) {
+    const std::string source = "untitled:closure.py";
+    open(source,
+         "def outer(x):\n    def middle():\n        def inner():\n"
+         "            return x\n        x = 1\n        return inner()\n"
+         "    return middle()\n",
+         "python");
+    const auto response = request("textDocument/definition", at(source, 3, 19));
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 4);
+}
+
+TEST_F(LspSyntax, UnindexedPythonParameterReferencesSkipShadowingParameters) {
+    const std::string source = "untitled:references.py";
+    open(source,
+         "def outer(x):\n    def inner(x):\n        return x\n    return x\n"
+         "def sibling(x):\n    return x\n",
+         "python");
+    const auto response = request(
+        "textDocument/references",
+        R"({"textDocument":{"uri":")" + source +
+            R"("},"position":{"line":0,"character":10},"context":{"includeDeclaration":false}})");
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 3);
+}
+
+TEST_F(LspSyntax, EditedPythonParameterReferencesSkipShadowingLambdaParameters) {
+    const std::string original = "def outer(x):\n    return x\n";
+    spit(repo() / "pkg/references.py", original);
+    settle_index();
+    const auto source = uri("pkg/references.py");
+    open(source, original, "python");
+    const std::string edited =
+        "def outer(x):\n    defer = lambda x: identity(arg=x)\n    return x\n";
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + source +
+                                         R"(","version":2},"contentChanges":[{"text":)" +
+                                         json_string(edited) + "}]}");
+    const auto response = request(
+        "textDocument/references",
+        R"({"textDocument":{"uri":")" + source +
+            R"("},"position":{"line":0,"character":10},"context":{"includeDeclaration":false}})");
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 2);
+}
+
+TEST_F(LspSyntax, PythonParameterReferencesRequireCurrentKeywordEvidence) {
+    const std::string owner = "def f(tags):\n    return tags\n";
+    const std::string caller = "from keyword_owner import f\nf(tags=1)\n";
+    spit(repo() / "keyword_owner.py", owner);
+    const auto call_path = repo() / "keyword_call.py";
+    spit(call_path, caller);
+    settle_index();
+    const auto source = uri("keyword_owner.py");
+    open(source, owner, "python");
+    const auto sites = [&] {
+        return request(
+                   "textDocument/references",
+                   R"({"textDocument":{"uri":")" + source +
+                       R"("},"position":{"line":0,"character":7},"context":{"includeDeclaration":false}})")
+            .result()
+            .elements();
+    };
+    const auto expect_site = [](const auto& loc, std::string_view expected_uri, std::uint32_t line,
+                                std::uint32_t column) {
+        EXPECT_EQ(loc.require("uri").as_string(), expected_uri);
+        const auto range = loc.require("range");
+        EXPECT_EQ(range.require("start").require("line").as_uint32(), line);
+        EXPECT_EQ(range.require("start").require("character").as_uint32(), column);
+        EXPECT_EQ(range.require("end").require("line").as_uint32(), line);
+        EXPECT_EQ(range.require("end").require("character").as_uint32(), column + 4);
+    };
+    const auto original = sites();
+    ASSERT_EQ(original.size(), 2U);
+    expect_site(original[0], uri("keyword_call.py"), 1, 2);
+    expect_site(original[1], source, 1, 11);
+
+    spit(call_path, "# inserted before the indexed keyword\n" + caller);
+    const auto moved_caller = sites();
+    ASSERT_EQ(moved_caller.size(), 1U);
+    expect_site(moved_caller.front(), source, 1, 11);
+    spit(call_path, caller);
+
+    const std::string edited = "def f(tags, /):\n    return tags\n";
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + source +
+                                         R"(","version":2},"contentChanges":[{"text":)" +
+                                         json_string(edited) + "}]}");
+    const auto changed_callee = sites();
+    ASSERT_EQ(changed_callee.size(), 1U);
+    expect_site(changed_callee.front(), source, 1, 11);
+}
+
+TEST_F(LspSyntax, PythonDefaultsReadBindingsFromTheEnclosingFunction) {
+    const std::string source = "untitled:defaults.py";
+    const std::string header = "    def inner(x, y=x, z: int=x, cb=(lambda x=x: x)):\n";
+    open(source, "def outer(x):\n" + header + "        return x\n    return inner\n", "python");
+    for (const auto column :
+         {header.find("y=x") + 2, header.find("int=x") + 4, header.find("x=x") + 2}) {
+        const auto reply =
+            request("textDocument/definition", at(source, 1, static_cast<std::uint32_t>(column)));
+        const auto locations = reply.result().elements();
+        ASSERT_EQ(locations.size(), 1U);
+        EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 0);
+    }
+}
+
+TEST_F(LspSyntax, QuotedPythonTypeAnnotationsKeepDefinitionNavigation) {
+    const std::string source = "untitled:annotation.py";
+    open(source, "class Target: pass\ndef use() -> \"Target\": pass\n", "python");
+    const auto response = request("textDocument/definition", at(source, 1, 15));
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 0);
+}
+
+TEST_F(LspSyntax, PythonLocalImportsNavigateToTheImportedDefinition) {
+    spit(repo() / "pkg/entity.py", "class Entity: pass\n");
+    const std::string text = "def use():\n    from pkg.entity import Entity\n    return Entity()\n";
+    spit(repo() / "pkg/use.py", text);
+    settle_index();
+    const auto source = uri("pkg/use.py");
+    open(source, text, "python");
+    const auto response = request("textDocument/definition", at(source, 2, 13));
+    const auto locations = response.result().elements();
+    ASSERT_EQ(locations.size(), 1U);
+    EXPECT_EQ(locations.front().require("uri").as_string(), uri("pkg/entity.py"));
+}
+
 TEST_F(LspSyntax, DocumentSymbolsNestByDefinition) {
     const auto u = doc("pkg/s.py");
     open(u, python, "python");
@@ -59,7 +207,7 @@ TEST_F(LspFlatSymbols, ForAClientWithoutHierarchy) {
     const auto symbols =
         request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + u + R"("}})")
             .result();
-    ASSERT_EQ(symbols.elements().size(), 3U);
+    ASSERT_EQ(symbols.elements().size(), 5U);
     EXPECT_EQ(symbols.elements()[1].require("containerName").as_string(), "Store");
     EXPECT_TRUE(symbols.elements()[1].require("location").is_object());
 }

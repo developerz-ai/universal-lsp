@@ -45,7 +45,7 @@ public:
     }
 
     std::shared_ptr<const EdgeBlock> finish() {
-        block_->edges = block_->owned;
+        block_->edges = QueryEdges(block_->owned);
         return std::move(block_);
     }
 
@@ -175,8 +175,10 @@ void ReadModel::apply(const ReadModelChange& change) {
         const auto index = *file_index(path);
         if (old != before.end()) {
             release(*old->second, now.get());
-            if (old->second == now) {
-                continue; // only the edges changed: rows and nodes stay
+            if (old->second == now || (old->second->extracted == now->extracted &&
+                                       old->second->file_node == now->file_node &&
+                                       old->second->def_nodes == now->def_nodes)) {
+                continue; // only resolution changed: rows and nodes stay
             }
         }
         if (now->is_config()) {

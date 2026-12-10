@@ -9,11 +9,16 @@ namespace {
 
 Builtins builtins_for(TypeStore& store, const TypeRules& rules) {
     Builtins b;
+    b.python_mro = rules.style == Style::python;
     if (!rules.array_type.empty()) {
         b.array = store.intern(rules.array_type);
     }
     if (!rules.promise_type.empty()) {
         b.promise = store.intern(rules.promise_type);
+        b.javascript_await = rules.promise_type == "Promise";
+        if (b.javascript_await) {
+            b.then = store.intern("then");
+        }
     }
     for (const auto& n : rules.nullish) {
         b.nullish.push_back(store.prim(n));
@@ -66,8 +71,15 @@ FileTypes::FileTypes(const TypeRules& rules, std::uint64_t budget)
 std::unique_ptr<FileTypes> infer(const TypeRules& rules, TSNode root, std::string_view source,
                                  const InferOptions& options) {
     auto out = std::make_unique<FileTypes>(rules, options.budget);
-    detail::Generator generator(rules, source, out->solver_, out->sites_, options.stop);
+    detail::Checks checks;
+    detail::Generator generator(rules, source, out->solver_, out->sites_, checks, options.stop);
     out->cancelled_ = !generator.run(root);
+    if (!out->exhausted() && !ts_node_has_error(root)) {
+        detail::check(checks, out->solver_, rules, out->diagnostics_);
+        if (out->exhausted()) {
+            out->diagnostics_.clear(); // the check itself ran out: nothing is trusted
+        }
+    }
     for (auto& s : out->sites_) {
         s.type = out->exhausted() ? out->store_.unknown() : out->solver_.zonk(s.origin);
     }

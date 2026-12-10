@@ -9,6 +9,7 @@
 #define ULSP_ANALYSIS_RESOLVE_RESOLVER_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "engine/core/error.hpp"
 
@@ -43,13 +44,17 @@ public:
 
     /// Adds or replaces a file's facts. `path` is workspace-relative. The
     /// facts are shared, not copied: the caller's record stays their one owner.
-    FileId upsert(std::string_view path, std::shared_ptr<const extract::FileFacts> facts);
+    /// Only their surface is held; the full facts are read while the file resolves.
+    FileId upsert(std::string_view path, std::shared_ptr<const FactsSource> facts);
+
+    /// Allocates the file table before restoring the known number of sources.
+    void reserve_for_restore(std::size_t files);
 
     /// Warm start: installs a file with the resolution a cache persisted,
     /// marking nothing dirty — the restored workspace answers exactly as the
     /// one that was saved. Files are restored in FileId order (the ids
     /// `resolution` names); a config restored with restore_config.
-    FileId restore(std::string_view path, std::shared_ptr<const extract::FileFacts> facts,
+    FileId restore(std::string_view path, std::shared_ptr<const FactsSource> facts,
                    FileResolution resolution);
     /// set_config without re-resolving every file (warm start).
     core::Result<bool> restore_config(std::string_view path, std::string_view content);
@@ -76,12 +81,16 @@ public:
     bool live(FileId file) const noexcept;
     /// One past the largest FileId issued.
     FileId file_end() const noexcept;
+    /// The file's surface (FactsSource): `refs` and `literals` may be empty.
     /// Throws InvariantError for a dead file.
-    const extract::FileFacts& facts(FileId file) const;
+    const extract::FileFacts& surface(FileId file) const;
     std::span<const ResolvedEdge> edges(FileId file) const;
+    std::span<const KeywordTarget> keyword_targets(FileId file) const;
 
 private:
-    void resolve_file(FileId file);
+    /// A file's imports, resolved and indexed; returns their spec stems.
+    std::vector<std::string> resolve_imports(FileId file);
+    void resolve_file(FileId file, std::vector<std::string> stems);
     /// Rebuilds the per-import lookup tables from rec.imports.
     void index_imports(FileId file);
 

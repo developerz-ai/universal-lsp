@@ -1296,6 +1296,16 @@
       "sha256": "7bd54db053e9cd9290cd28a6a4250ea8d4cc3f2e2598da29387e4ea2b956f2e3",
       "spdx": "Zlib",
       "license": "LICENSE"
+    },
+    {
+      "name": "zstd",
+      "url": "https://github.com/meta/zstd",
+      "tag": "v1.5.7",
+      "commit": "f8745da6ff1ad1e7bab384bd1f9d742439278e99",
+      "archive": "https://github.com/meta/zstd/archive/f8745da6ff1ad1e7bab384bd1f9d742439278e99.tar.gz",
+      "sha256": "4b0bd1f0cfb25e61b9103c35f27395530ff5b4c0d2513a00fd745849e85ea52c",
+      "spdx": "BSD-3-Clause",
+      "license": "LICENSE"
     }
   ]
 }

@@ -15,10 +15,14 @@
 namespace ulsp::test {
 namespace {
 
-#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+#if defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
 constexpr double budget_scale = 10.0;
 #elif !defined(NDEBUG)
 constexpr double budget_scale = 3.0;
+#else
+constexpr double budget_scale = 1.0;
+#endif
 #else
 constexpr double budget_scale = 1.0;
 #endif

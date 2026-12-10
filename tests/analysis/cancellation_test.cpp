@@ -91,6 +91,7 @@ void expect_prompt_abort(Work work) {
     for (int attempt = 0; attempt < max_attempts; ++attempt) {
         std::stop_source stop;
         std::latch started(1);
+        std::latch sampled(1);
         std::promise<Outcome> done;
         auto future = done.get_future();
 #if defined(__linux__)
@@ -105,7 +106,16 @@ void expect_prompt_abort(Work work) {
             started.count_down();
             const bool cancelled = work(stop.get_token());
             done.set_value({cancelled, now_on_worker()});
+            sampled.wait();
         });
+
+        // Release before the jthread joins, including on fatal assertion exits.
+        struct ReleaseWorker {
+            std::latch& sampled;
+
+            ~ReleaseWorker() { sampled.count_down(); }
+        } release_worker{sampled};
+
         started.wait();
 #if defined(__linux__)
         clockid_t worker_clock{};

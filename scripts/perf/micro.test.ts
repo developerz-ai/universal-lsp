@@ -51,6 +51,18 @@ describe('micro gate: which kernels a change reaches', () => {
       'KERNEL_SOURCES',
     );
   });
+
+  it('micro.yml has no retry or skip escape hatch on the job or the Gate step', async () => {
+    const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/micro.yml`).text();
+    const job = yml.slice(yml.indexOf('  micro:\n'));
+    expect(job).not.toMatch(/^ {4}continue-on-error:/m);
+    expect(job).not.toMatch(/^ {4}retries:/m);
+    expect(job).toContain('name: Gate');
+    const gate = job.slice(job.indexOf('      - name: Gate'));
+    expect(gate).not.toMatch(/continue-on-error/);
+    expect(gate).not.toMatch(/^ {6}if:/m);
+    expect(gate).toContain('bun run scripts/perf/micro.ts');
+  });
 });
 
 describe('micro gate: reading the tools', () => {
@@ -118,6 +130,30 @@ describe('micro gate: verdicts', () => {
     expect(() => verdicts({ ...measured, toolchain: 'clang 20' }, baseline)).toThrow(
       'compare only within one toolchain',
     );
+  });
+
+  it('gives the same verdict on repeated runs of unchanged inputs', () => {
+    const a = verdicts(measured, baseline);
+    const b = verdicts(
+      { ...measured, metrics: { ...measured.metrics } },
+      {
+        ...baseline,
+        metrics: { ...baseline.metrics },
+      },
+    );
+    expect(b).toEqual(a);
+    expect(microFailed(b)).toBe(microFailed(a));
+    expect(microFailed(a)).toBe(false);
+  });
+
+  it('rejects a large instruction-count regression', () => {
+    const spike = {
+      ...measured,
+      metrics: { ...measured.metrics, 'position.instructions': 2000 },
+    };
+    const rows = verdicts(spike, baseline);
+    expect(rows.find((r) => r.metric === 'position.instructions')?.verdict).toBe('regressed');
+    expect(microFailed(rows)).toBe(true);
   });
 
   it('fails a measured count the baseline does not pin', () => {

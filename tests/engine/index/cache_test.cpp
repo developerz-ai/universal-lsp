@@ -1,6 +1,7 @@
 // The engine cache's failure modes: a crash at every checkpoint step, a
 // corrupt or foreign checkpoint, a plugin/grammar version bump. The rule
 // under test: never a wrong answer — the previous checkpoint, or a rebuild.
+#include "engine/cache/column_codec.hpp"
 #include "engine/cache/facts_codec.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/ulix.hpp"
@@ -146,10 +147,30 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
         }
         EXPECT_TRUE(has_go_config);
         EXPECT_TRUE(has_python);
+
+        const auto file = cache::UlixFile::open(index_path);
+        cache::ByteReader records(file.require(5, "RECORDS"), "RECORDS fixture");
+        EXPECT_EQ(records.u8(), 1U);
+        ASSERT_EQ(records.u32(), loaded.state.records.size());
+        for (const auto& record : loaded.state.records) {
+            EXPECT_EQ(records.str(), record->path);
+            EXPECT_EQ(records.pod<core::Hash128>(), record->content);
+            EXPECT_EQ(records.str(), record->language());
+            EXPECT_EQ(records.u8(), record->is_config() ? 1U : 0U);
+            if (record->is_config()) {
+                EXPECT_EQ(records.str(), record->config);
+            } else {
+                EXPECT_EQ(records.pod<core::Hash128>(), record->extracted->key.content);
+                EXPECT_EQ(records.u64(), record->extracted->key.extractor_version);
+            }
+            EXPECT_EQ(records.u64(), record->file_node);
+            EXPECT_EQ(cache::columns::get_column<std::uint64_t>(records), record->def_nodes);
+        }
+        EXPECT_TRUE(records.done());
     }
     auto bytes = slurp(index_path);
     // Keep a valid checksum, so only the ULIX format rejects the checkpoint.
-    const std::uint32_t version = cache::ulix_format - 1;
+    const std::uint32_t version = 15;
     std::memcpy(bytes.data() + 8, &version, sizeof(version));
     constexpr std::size_t checksum = 32;
     const auto digest = core::hash64(std::string_view(bytes).substr(0, checksum));
@@ -160,7 +181,8 @@ TEST_F(CacheTest, AnOldCheckpointIsRejectedBeforeReadingRecords) {
     index->load_answers();
     const auto& load = index->load_report();
     EXPECT_EQ(load.source, LoadReport::Source::none);
-    EXPECT_NE(load.discarded.find("this binary reads"), std::string::npos) << load.discarded;
+    EXPECT_NE(load.discarded.find("format 15, this binary reads"), std::string::npos)
+        << load.discarded;
     EXPECT_EQ(symbols(*index->settle().snapshot), before);
 
     std::vector<std::pair<fs::path, std::string>> previous_parts;

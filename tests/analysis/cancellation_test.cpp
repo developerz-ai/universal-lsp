@@ -56,6 +56,19 @@ struct Outcome {
     microseconds returned{};
 };
 
+// The stop flag is published between the two samples. Only the earlier
+// sample gives an upper bound on CPU consumed after publication.
+bool within_stop_budget(microseconds before, microseconds after, microseconds returned) {
+    return before <= after && before <= returned && returned - before < microseconds{5000};
+}
+
+TEST(Cancellation, MeasurementRejectsUncertainOrSlowStop) {
+    EXPECT_TRUE(within_stop_budget(microseconds{100}, microseconds{101}, microseconds{5099}));
+    EXPECT_FALSE(within_stop_budget(microseconds{100}, microseconds{6100}, microseconds{7100}));
+    EXPECT_FALSE(within_stop_budget(microseconds{100}, microseconds{101}, microseconds{5100}));
+    EXPECT_FALSE(within_stop_budget(microseconds{100}, microseconds{101}, microseconds{99}));
+}
+
 template <class Work>
 void expect_prompt_abort(Work work) {
     std::stop_source stop;
@@ -83,16 +96,18 @@ void expect_prompt_abort(Work work) {
 #else
     const auto now_at_stop = now_on_worker;
 #endif
-    // Take the baseline inside the stop callback: request_stop() runs it on
-    // this thread before waking the worker, so CPU the worker burns while the
-    // requester is descheduled before the call is not charged to the budget.
-    microseconds requested{};
-    const std::stop_callback on_stop(stop.get_token(), [&] { requested = now_at_stop(); });
+    // Bracket publication. The callback runs after the stop flag is set, so
+    // its sample alone could omit arbitrary post-stop worker CPU time. The
+    // earlier sample conservatively includes any requester scheduling delay.
+    const auto before = now_at_stop();
+    microseconds after{};
+    const std::stop_callback on_stop(stop.get_token(), [&] { after = now_at_stop(); });
     stop.request_stop();
     const auto outcome = future.get();
     EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
-    const auto latency = outcome.returned - requested;
-    EXPECT_LT(latency.count(), 5000) << "stop took " << latency.count() << " us to take effect";
+    EXPECT_TRUE(within_stop_budget(before, after, outcome.returned))
+        << "cannot establish the 5 ms stop bound: before=" << before.count()
+        << " us, after=" << after.count() << " us, returned=" << outcome.returned.count() << " us";
 }
 
 TEST(Cancellation, TenMegabyteParseAbortsWithinFiveMilliseconds) {

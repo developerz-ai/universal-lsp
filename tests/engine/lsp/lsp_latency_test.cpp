@@ -16,14 +16,36 @@ namespace ulsp::test {
 namespace {
 
 #if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
-constexpr double budget_scale = 10.0;
-#elif !defined(NDEBUG)
-constexpr double budget_scale = 3.0;
+constexpr bool sanitized = true;
+#elif defined(__has_feature)
+constexpr bool sanitized = __has_feature(address_sanitizer) || __has_feature(thread_sanitizer);
 #else
-constexpr double budget_scale = 1.0;
+constexpr bool sanitized = false;
+#endif
+
+#if defined(NDEBUG)
+constexpr double budget_scale = sanitized ? 10.0 : 1.0;
+#else
+constexpr double budget_scale = sanitized ? 10.0 : 3.0;
 #endif
 
 constexpr double p99_budget_ms = 30.0 * budget_scale;
+
+#if defined(__SANITIZE_ADDRESS__) || defined(__SANITIZE_THREAD__)
+static_assert(p99_budget_ms == 300.0);
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer) || __has_feature(thread_sanitizer)
+static_assert(p99_budget_ms == 300.0);
+#elif defined(NDEBUG)
+static_assert(p99_budget_ms == 30.0);
+#else
+static_assert(p99_budget_ms == 90.0);
+#endif
+#elif defined(NDEBUG)
+static_assert(p99_budget_ms == 30.0);
+#else
+static_assert(p99_budget_ms == 90.0);
+#endif
 
 class LspLatency : public LspFixture {};
 

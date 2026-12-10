@@ -15,6 +15,7 @@
 #include <chrono>
 #include <future>
 #include <latch>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -78,10 +79,15 @@ void expect_prompt_abort(Work work) {
 #if defined(__linux__)
     clockid_t worker_clock{};
     ASSERT_EQ(::pthread_getcpuclockid(worker.native_handle(), &worker_clock), 0);
-    const auto requested = cpu_now(worker_clock);
+    const auto now_at_stop = [&] { return cpu_now(worker_clock); };
 #else
-    const auto requested = now_on_worker();
+    const auto now_at_stop = now_on_worker;
 #endif
+    // Take the baseline inside the stop callback: request_stop() runs it on
+    // this thread before waking the worker, so CPU the worker burns while the
+    // requester is descheduled before the call is not charged to the budget.
+    microseconds requested{};
+    const std::stop_callback on_stop(stop.get_token(), [&] { requested = now_at_stop(); });
     stop.request_stop();
     const auto outcome = future.get();
     EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";

@@ -32,10 +32,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Install toolchain
-        run: |
-          if ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ninja-build
-          fi
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build ulsp (release)
         run: cmake --preset release && cmake --build --preset release --target ulsp
       - name: Fetch the pinned corpus (sha256-checked)
@@ -81,10 +78,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: |
-          if ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ninja-build
-          fi
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Configure (the fuzz preset — what bin/dev fuzz uses)
         run: cmake --preset fuzz
       - name: Build
@@ -122,10 +116,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Install toolchain
-        run: |
-          if ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ninja-build
-          fi
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build ulsp (release)
         run: cmake --preset release && cmake --build --preset release --target ulsp
       - name: Soak
@@ -154,10 +145,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Install toolchain
-        run: |
-          if ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ninja-build
-          fi
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build ulsp (release)
         run: cmake --preset release && cmake --build --preset release --target ulsp
       - name: Fetch the pinned corpus (sha256-checked)
@@ -186,10 +174,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install toolchain
-        run: |
-          if ! command -v ninja >/dev/null 2>&1; then
-            sudo apt-get update && sudo apt-get install -y ninja-build
-          fi
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
       - name: Build (tsan)
         run: cmake --preset tsan && cmake --build --preset tsan
       - name: Test the concurrency suites

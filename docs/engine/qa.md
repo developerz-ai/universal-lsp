@@ -49,15 +49,19 @@ Budgets come from [performance.md](performance.md). A one-shot CLI question is a
 cold process, so its budget is "warm restart → first answer ≤ 250 ms", not the
 in-process query targets; the full-index budget is scaled by the copy's LOC.
 
-Full-index time, init peak RSS and the on-disk index ratio are macro numbers, which
-[performance.md §Gates](performance.md#gates) makes a trend, never an absolute gate. A
-corpus with a smoke baseline (`bench/baselines/smoke/<repo>.json`, the
+Full-index time, init peak RSS, the on-disk index ratio and the one-file edit sync time
+are macro numbers, which [performance.md §Gates](performance.md#gates) makes a trend, never
+an absolute gate. The edit's `changed === 1` assertion stays an absolute correctness check;
+only its timing is trend-graded. A corpus with a smoke baseline (`bench/baselines/smoke/<repo>.json`, the
 [`scripts/perf/gate.ts`](../../scripts/perf/gate.ts) format, its `corpus` the repo and
 pin) is graded by that gate's rules: past the pinned tolerance fails, an improvement past
 it asks for a re-pin, and the spec budget stays a hard ceiling whenever the pinned value
 meets it. The budget a pin does not meet yet is printed in the detail, not hidden. Every
 `nightly` row needs a baseline at its current pin (`scripts/qa/smoke.test.ts`), so a pin
-bump re-measures; other targets keep the absolute budgets.
+bump re-measures; other targets keep the absolute budgets. When a runner image or region
+changes and every timing moves together while RSS, idx/src and file counts hold, re-measure on
+the new runner and re-pin in a PR that says why, keeping the checks and tolerances. Deleting
+or loosening a failing assertion is not a re-pin.
 
 ## The soak's memory gate
 

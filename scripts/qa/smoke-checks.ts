@@ -38,7 +38,12 @@ export const BUDGET = {
 export type Verdict = 'pass' | 'fail' | 'gap';
 
 /** What a smoke baseline pins: exactly these, all `better: "lower"`, no stored `target`. */
-export const SMOKE_METRICS = ['index_ms', 'init_rss_mib', 'index_to_source'] as const;
+export const SMOKE_METRICS = [
+  'index_ms',
+  'init_rss_mib',
+  'index_to_source',
+  'edit_sync_ms',
+] as const;
 type SmokeMetric = (typeof SMOKE_METRICS)[number];
 
 export class SmokeBaselineError extends Error {}
@@ -284,10 +289,17 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
     m.noopSync.changed === 0 && m.noopSync.ms <= BUDGET.noopSyncMs,
     `changed ${m.noopSync.changed}, ${Math.round(m.noopSync.ms)} ms`,
   );
-  add(
-    `one-file edit → sync changes 1, ≤ ${BUDGET.firstAnswerMs} ms`,
-    m.editSync.changed === 1 && m.editSync.ms <= BUDGET.firstAnswerMs,
-    `changed ${m.editSync.changed}, ${Math.round(m.editSync.ms)} ms`,
+  add('one-file edit → sync changes 1', m.editSync.changed === 1, `changed ${m.editSync.changed}`);
+  out.push(
+    macro(
+      'one-file edit → sync timing',
+      'edit_sync_ms',
+      m.editSync.ms,
+      BUDGET.firstAnswerMs,
+      (v) => `${Math.round(v)} ms`,
+      '',
+      baseline,
+    ),
   );
 
   const empty = m.queries.filter((q) => !q.nonEmpty && !q.mayBeEmpty);

@@ -147,6 +147,11 @@ struct FileRecord {
     std::vector<KeywordTarget> keyword_targets; // sorted by reference row
 
     bool is_config() const noexcept { return extracted == nullptr; }
+
+    /// Source language, or empty for a resolver config file.
+    std::string_view language() const noexcept {
+        return extracted ? std::string_view(extracted->summary().language) : std::string_view();
+    }
 };
 
 /// The declared package and nested name of a Java or Kotlin type, or empty.

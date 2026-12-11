@@ -116,6 +116,22 @@ describe('the clang-format prerequisite', () => {
   });
 });
 
+describe('the clang prerequisite', () => {
+  it('is required, installed from the apt package that provides clang++', () => {
+    const p = prereqs().find((x) => x.bin === 'clang++');
+    expect(p).toMatchObject({ bin: 'clang++', apt: 'clang', required: true });
+  });
+
+  it('makes setup install clang when clang++ is absent', async () => {
+    // The asan preset pins CMAKE_CXX_COMPILER=clang++; setup must not leave a box
+    // without it, or cmake configure fails with 'compiler not found in the PATH'.
+    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT];
+    const missing = await missingRequired(prereqs(), box(present));
+    expect(missing.map((p) => p.bin)).toEqual(['clang++']);
+    expect(await installMissing(missing, box(['apt-get', 'sudo']))).toEqual(['clang']);
+  });
+});
+
 describe('resolveClangFormat', () => {
   /** A PATH where each named binary reports the given major; `probed` records lookup order. */
   function path(majors: Record<string, number>) {

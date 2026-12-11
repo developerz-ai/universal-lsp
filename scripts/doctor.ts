@@ -145,7 +145,12 @@ const ROWS: Row[] = [
     probe: async () =>
       (await has('clang++'))
         ? { good: true, detail: await version('clang++') }
-        : { good: false, optional: true, detail: 'missing — the fuzz preset cannot configure' },
+        : {
+            good: false,
+            detail:
+              'missing — the asan and fuzz presets pin clang++; bin/setup installs it. ' +
+              'Install: sudo apt install clang',
+          },
   },
   {
     name: 'build tree',

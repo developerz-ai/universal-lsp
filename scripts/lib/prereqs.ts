@@ -47,7 +47,8 @@ export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
     // Probed by cmake/BuildSpeed.cmake and used when found, never required.
     { bin: 'ccache', why: 'faster rebuilds', apt: 'ccache', required: false },
     { bin: 'mold', why: 'faster links (lld is the fallback)', apt: 'mold', required: false },
-    { bin: 'clang++', why: 'the fuzz preset', apt: 'clang', required: false },
+    // The asan/fuzz presets pin clang and clang++; apt's `clang` package provides both.
+    { bin: 'clang++', why: 'the asan and fuzz presets', apt: 'clang', required: true },
   ];
 }
 

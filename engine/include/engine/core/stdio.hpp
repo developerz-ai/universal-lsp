@@ -7,7 +7,14 @@
 #ifndef ULSP_ENGINE_CORE_STDIO_HPP
 #define ULSP_ENGINE_CORE_STDIO_HPP
 
+#include <iosfwd>
+#include <optional>
+#include <string>
+
 namespace ulsp::core {
+
+/// Reads all bytes, preserving an empty stream and reporting an I/O failure as nullopt.
+std::optional<std::string> read_stream(std::istream& in);
 
 /// Puts stdin, stdout and stderr in binary mode. Throws `IoError` naming the
 /// stream when the runtime refuses.

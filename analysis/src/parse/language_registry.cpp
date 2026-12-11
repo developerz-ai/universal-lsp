@@ -147,7 +147,8 @@ std::vector<LanguageSpec> builtin_specs() {
                              .file_names = lang.filenames,
                              .interpreters = lang.shebangs,
                              .aliases = lang.aliases,
-                             .imports = s->second.plugin->rules.imports});
+                             .imports = s->second.plugin->rules.imports,
+                             .entrypoints = s->second.plugin->rules.entrypoints});
             continue;
         }
         throw core::InvariantError("parse::LanguageRegistry::builtin",

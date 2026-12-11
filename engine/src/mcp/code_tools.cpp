@@ -138,7 +138,8 @@ ToolResult run_tool(const ToolContext& ctx, rpc::RequestContext& request,
         const Deadline deadline(*ctx.clock, ctx.deadline, request.stop());
         const auto ready = prepared(host, demand_of(arguments), request.stop(), ctx.deadline);
         const auto& snap = ready.snapshot;
-        const ToolEnv env{snap, host.root(), deadline, ctx.session.get(), &host};
+        const ToolEnv env{
+            snap, host.root(), deadline, ctx.session.get(), &host, host.status().cache_dir};
         render::Frame frame = answer(env);
         if (ready.timed_out) {
             mark_cut_short(frame);
@@ -171,7 +172,8 @@ void federate(const ToolContext& ctx, rpc::RequestContext& request, const ToolEn
             frame.body += "(still loading)\n";
             continue;
         }
-        const ToolEnv env{other.snapshot, host->root(), own.deadline, nullptr, host.get()};
+        const ToolEnv env{other.snapshot, host->root(), own.deadline,
+                          nullptr,        host.get(),   host->status().cache_dir};
         const render::Frame part = answer(env);
         frame.body += "index: " + render::freshness(other.snapshot->status()) + "\n" +
                       (part.body.empty() ? part.summary + "\n" : part.body);
@@ -202,6 +204,8 @@ ToolRegistry code_tools(session::Session& workspaces, const core::Clock& clock,
     tools.add(settle_tool(ctx));
     tools.add(edit_symbol_tool(ctx));
     tools.add(rename_tool(ctx));
+    tools.add(changes_since_tool(ctx));
+    tools.add(trace_to_symbols_tool(ctx));
     return tools;
 }
 

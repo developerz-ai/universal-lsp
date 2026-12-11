@@ -32,9 +32,10 @@ TEST_F(EngineMcpConformance, ListsTheAdr0012ToolsWithHonestAnnotations) {
             EXPECT_TRUE(tool.require("_meta").require("anthropic/alwaysLoad").as_bool());
         }
     }
-    EXPECT_EQ(names, (std::set<std::string>{"explore", "search", "symbol", "relations", "impact",
-                                            "path", "map", "structural_search", "status", "settle",
-                                            "edit_symbol", "rename"}));
+    EXPECT_EQ(names,
+              (std::set<std::string>{"explore", "search", "symbol", "relations", "impact", "path",
+                                     "map", "structural_search", "status", "settle", "edit_symbol",
+                                     "rename", "changes_since", "trace_to_symbols"}));
 }
 
 TEST_F(EngineMcpConformance, DescriptionsAndInstructionsStateFactsNotOrders) {

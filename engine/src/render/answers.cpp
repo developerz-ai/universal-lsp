@@ -125,13 +125,15 @@ Rendered search(const IndexSnapshot& snap, std::string_view query,
 }
 
 Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
-                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out) {
+                 std::string_view spec, const std::vector<indexer::Row>& rows, JsonOut out,
+                 const indexer::History* history) {
     Rendered r;
     r.summary = rows.empty()
                     ? "no symbol matches \"" + std::string(spec) + "\""
                     : std::to_string(rows.size()) + " symbols match \"" + std::string(spec) + "\"";
     r.text = r.summary + "\n";
     const auto arr = out.doc.array();
+    const auto docs = indexer::load_doc_spans(snap, root); // once for every overload
     for (const auto row : rows) {
         const auto node = snap.row_node(row);
         const NodeView v = view(snap, node);
@@ -153,6 +155,20 @@ Rendered symbols(const IndexSnapshot& snap, const std::filesystem::path& root,
         std::snprintf(pr.data(), pr.size(), "%.6f", static_cast<double>(t.pr_score[row]));
         r.text += "  in " + std::to_string(rel.incoming.size()) + ", out " +
                   std::to_string(rel.outgoing.size()) + ", pagerank " + pr.data() + "\n";
+        if (history != nullptr) {
+            const auto handle = indexer::symbol_handle(snap, row);
+            r.text += history->describe(handle, v.path, "  ");
+            if (const std::string lines = history->describe(handle, v.path, ""); !lines.empty()) {
+                out.doc.set(item, "history", out.doc.string(lines.substr(0, lines.size() - 1)));
+            }
+        }
+        const auto mentions = indexer::doc_mentions(docs, snap, row, 5);
+        r.text += indexer::describe_mentions(mentions, "  ");
+        const auto docs_json = out.doc.array();
+        for (const auto& m : mentions) {
+            out.doc.push(docs_json, out.doc.string(m.path + ":" + std::to_string(m.line)));
+        }
+        out.doc.set(item, "docs", docs_json);
         out.doc.set(item, "incoming",
                     out.doc.integer(static_cast<std::int64_t>(rel.incoming.size())));
         out.doc.set(item, "outgoing",

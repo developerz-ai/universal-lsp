@@ -1,0 +1,13 @@
+status: ok
+summary: 2 frames, 2 in the workspace, 2 distinct definitions
+index: epoch 1 · pending 0 files
+
+frame 1 (trace line 2): src/config.ts:3 (matched `/ci/repo/src/config.ts` by its trailing path)
+    in function parseConfig (src/config.ts:2) #ca17fc
+    caller: function main (src/main.ts:4) #3fd5ab
+    caller: file test/config.test.ts
+frame 2 (trace line 3): src/main.ts:5 (matched `/ci/repo/src/main.ts` by its trailing path)
+    in function main (src/main.ts:4) #3fd5ab
+    caller: function restart (src/log.ts:7) #8707a4
+
+next: explore {"query":"#ca17fc"}

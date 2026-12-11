@@ -254,6 +254,12 @@ TEST_F(LspNavigation, ImpactFollowsGuessesOnlyWithAllowHeuristic) {
 }
 
 TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
+    // This request shares didOpen's document lane. The workspace extensions
+    // have their own lane and can otherwise observe the state before didOpen.
+    const Reply opened =
+        request("textDocument/documentSymbol", R"({"textDocument":{"uri":")" + main_ + R"("}})");
+    ASSERT_EQ(opened.error(), 0) << opened.message();
+
     const Reply impact = request("ulsp/impact", at(main_, 4, 18));
     ASSERT_EQ(impact.error(), 0) << impact.message();
     std::set<std::string> names;

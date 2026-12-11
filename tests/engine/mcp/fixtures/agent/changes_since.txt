@@ -1,0 +1,9 @@
+status: ok
+summary: 3 definitions changed since epoch 1: 1 added, 0 removed, 1 signature, 1 body
+index: epoch 2 · pending 0 files
+
+signature  function parseConfig (src/config.ts:2) #ca17fc
+body  function defaults (src/config.ts:6) #4db975
+added  function added (src/config.ts:10) #7cfc85
+
+next: impact {"handles":["#ca17fc"]}

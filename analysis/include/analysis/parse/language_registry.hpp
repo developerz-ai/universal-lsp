@@ -48,6 +48,9 @@ struct LanguageSpec {
     std::vector<std::string> aliases;
     /// The plugin's `imports` table; resolution reads its resolvers.
     plugin::ImportRules imports;
+    /// The plugin's `entrypoints` table: where execution starts, so code only
+    /// they reach is not reported as unreferenced.
+    plugin::EntrypointRules entrypoints;
 };
 
 /// One language's compiled queries, alive as long as a handle to them is.

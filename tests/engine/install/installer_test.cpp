@@ -1,82 +1,13 @@
 // `ulsp install --client` / `uninstall` against a throwaway home directory:
 // the round trip leaves every file byte-identical (slice 21's contract).
-#include "../core/temp_dir.hpp"
-#include "engine/install/clients.hpp"
 #include "engine/install/command.hpp"
-#include "engine/install/installer.hpp"
-
-#include <gtest/gtest.h>
+#include "installer_fixture.hpp"
 
 #include <array>
-#include <filesystem>
-#include <fstream>
-#include <map>
-#include <sstream>
 
 namespace {
 
-namespace fs = std::filesystem;
-using ulsp::install::Environment;
-using ulsp::install::LaunchCommand;
-using ulsp::install::plan_client;
-using ulsp::install::Platform;
-
-std::string slurp(const fs::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::stringstream text;
-    text << in.rdbuf();
-    return text.str();
-}
-
-void spit(const fs::path& path, std::string_view bytes) {
-    fs::create_directories(path.parent_path());
-    std::ofstream out(path, std::ios::binary);
-    out << bytes;
-}
-
-/// Every file (with its bytes) and directory under `root`.
-std::map<std::string, std::string> snapshot(const fs::path& root) {
-    std::map<std::string, std::string> tree;
-    for (const auto& entry : fs::recursive_directory_iterator(root)) {
-        const std::string rel = fs::relative(entry.path(), root).generic_string();
-        tree[rel] = entry.is_directory() ? "<dir>" : slurp(entry.path());
-    }
-    return tree;
-}
-
-class InstallTest : public ::testing::Test {
-protected:
-    void SetUp() override {
-        env_.platform = Platform::linux_like;
-        env_.home = root_.path() / "home";
-        env_.config = env_.home / ".config";
-        env_.codex_home = env_.home / ".codex";
-        env_.appdata = env_.home / "AppData";
-        records_ = root_.path() / "state" / "install";
-        fs::create_directories(env_.home);
-    }
-
-    ulsp::install::ClientPlan plan(std::string_view client) const {
-        return plan_client(client, env_, launch_).value();
-    }
-
-    std::string install(std::string_view client, bool dry_run = false) const {
-        const auto done = ulsp::install::install_client(plan(client), records_, dry_run);
-        EXPECT_TRUE(done) << (done ? "" : done.error().what());
-        return done ? done.value() : "";
-    }
-
-    std::string uninstall(std::string_view client, bool dry_run = false) const {
-        const auto done = ulsp::install::uninstall_client(plan(client), records_, dry_run);
-        EXPECT_TRUE(done) << (done ? "" : done.error().what());
-        return done ? done.value() : "";
-    }
-
-    ulsp::test::TempDir root_;
-    Environment env_;
-    fs::path records_;
-    LaunchCommand launch_{"/opt/ulsp/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
-};
+using namespace ulsp::test::install_fixture;
 
 TEST_F(InstallTest, RoundTripIntoAnEmptyHomeLeavesNothingBehind) {
     for (const std::string_view client : ulsp::install::client_names()) {
@@ -186,6 +117,163 @@ TEST_F(InstallTest, AnEntryTheUserWroteIsNeverOverwritten) {
     EXPECT_EQ(slurp(env_.codex_home / "config.toml"), "[mcp_servers.ulsp]\ncommand = \"mine\"\n");
 }
 
+TEST_F(InstallTest, HooksRoundTripAndNeverTouchTheUsersOwnHooks) {
+    spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
+    const auto before = snapshot(env_.home);
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    const std::string settings = slurp(env_.home / ".claude" / "settings.json");
+    EXPECT_NE(settings.find("\"PreToolUse\": [{\"matcher\": \"Grep|Glob\""), std::string::npos)
+        << settings;
+    EXPECT_NE(settings.find("\"command\": \"/opt/ulsp/bin/ulsp hook pre-tool-use\""),
+              std::string::npos)
+        << settings;
+    EXPECT_NE(settings.find("\"model\": \"opus\""), std::string::npos);
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(snapshot(env_.home), before);
+
+    // Changed since install: only the hook goes; a hook list the user edited stays.
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    std::string edited = slurp(env_.home / ".claude" / "settings.json");
+    edited.replace(edited.find("\"opus\""), 6, "\"sonnet\"");
+    spit(env_.home / ".claude" / "settings.json", edited);
+    ASSERT_TRUE(ulsp::install::uninstall_client(hooked, records_, false));
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), "{\n  \"model\": \"sonnet\"\n}\n");
+
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    edited = slurp(env_.home / ".claude" / "settings.json");
+    edited.replace(edited.find("\"timeout\": 2"), 12, "\"timeout\": 9");
+    spit(env_.home / ".claude" / "settings.json", edited);
+    const auto kept = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(kept);
+    EXPECT_NE(kept.value().find("hooks.PreToolUse changed since install"), std::string::npos)
+        << kept.value();
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), edited);
+}
+
+TEST_F(InstallTest, HookInstalledFromAnotherBinaryIsStillOurs) {
+    spit(env_.home / ".claude" / "settings.json", "{\n  \"model\": \"opus\"\n}\n");
+    ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                              records_, false));
+    std::string edited = slurp(env_.home / ".claude" / "settings.json");
+    edited.replace(edited.find("\"opus\""), 6, "\"sonnet\"");
+    spit(env_.home / ".claude" / "settings.json", edited);
+    // Uninstalled by a ulsp at another path: its regenerated hook differs, the
+    // digest recorded at install still says the hook is ours.
+    const LaunchCommand moved{"/usr/local/bin/ulsp", {"serve", "--mcp", "--no-daemon"}};
+    const auto done = ulsp::install::uninstall_client(
+        plan_client("claude", env_, moved, true).value(), records_, false);
+    ASSERT_TRUE(done);
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), "{\n  \"model\": \"sonnet\"\n}\n");
+}
+
+TEST_F(InstallTest, AnEscapedHookKeyIsStillTheUsers) {
+    const std::string mine = "{\"hooks\": {\"\\u0050reToolUse\": [{\"matcher\": \"Bash\"}]}}";
+    spit(env_.home / ".claude" / "settings.json", mine);
+    EXPECT_FALSE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                               records_, false));
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), mine);
+}
+
+TEST_F(InstallTest, AnUnreadableConfigAbortsInsteadOfBeingReplaced) {
+    // A directory where the file should be: it exists and cannot be read as text.
+    fs::create_directories(env_.home / ".claude.json");
+    const auto done = ulsp::install::install_client(plan("claude"), records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("exists but cannot be read"), std::string::npos)
+        << done.error().what();
+    EXPECT_TRUE(fs::is_directory(env_.home / ".claude.json"));
+}
+
+TEST_F(InstallTest, StagingNeverTouchesAFileOfTheUsers) {
+    spit(env_.home / ".claude" / "settings.json", "{}\n");
+    spit(env_.home / ".claude" / "settings.json.ulsp-new", "mine");
+    ASSERT_TRUE(ulsp::install::install_client(plan_client("claude", env_, launch_, true).value(),
+                                              records_, false));
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json.ulsp-new"), "mine");
+    const auto entries =
+        std::distance(fs::directory_iterator(env_.home / ".claude"), fs::directory_iterator{});
+    std::string names;
+    for (const auto& e : fs::directory_iterator(env_.home / ".claude")) {
+        names += e.path().filename().string() + " ";
+    }
+    EXPECT_EQ(entries, 3) << "settings.json, CLAUDE.md and the user's file, no staging left: "
+                          << names;
+}
+
+TEST_F(InstallTest, ASymlinkedConfigIsRefused) {
+    spit(env_.home / "real-settings.json", "{}\n");
+    fs::create_directories(env_.home / ".claude");
+    std::error_code ec;
+    fs::create_symlink(env_.home / "real-settings.json", env_.home / ".claude" / "settings.json",
+                       ec);
+    if (ec) {
+        GTEST_SKIP() << ec.message();
+    }
+    const auto done = ulsp::install::install_client(
+        plan_client("claude", env_, launch_, true).value(), records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("symbolic link"), std::string::npos)
+        << done.error().what();
+    EXPECT_TRUE(fs::is_symlink(env_.home / ".claude" / "settings.json"));
+    EXPECT_EQ(slurp(env_.home / "real-settings.json"), "{}\n");
+}
+
+TEST_F(InstallTest, UnappliedRecordDoesNotClaimAUsersEntry) {
+    const auto file = env_.home / ".claude.json";
+    const std::string mine = R"({"mcpServers":{"ulsp":{"command":"my-own-tool"}}})";
+    spit(file, mine);
+    spit(records_ / "claude" / "record.json",
+         "{\"files\":[{\"path\":" + ulsp::install::json_quote(file.string()) +
+             ",\"existed\":true,\"applied\":false,\"installed_sha256\":\"never-published\"}]}");
+    const auto preview = ulsp::install::uninstall_client(plan("claude"), records_, true);
+    ASSERT_TRUE(preview);
+    EXPECT_EQ(preview.value(), "dry run: nothing written\n");
+    EXPECT_EQ(slurp(file), mine);
+}
+
+TEST_F(InstallTest, WithoutARecordUninstallSkipsASymlinkedHookConfig) {
+    const auto file = env_.home / "settings.json";
+    const auto hook = env_.home / ".claude" / "settings.json";
+    spit(file, "{}\n");
+    fs::create_directories(hook.parent_path());
+    std::error_code ec;
+    fs::create_symlink(file, hook, ec);
+    if (ec) {
+        GTEST_SKIP() << ec.message();
+    }
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    const auto done = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(done) << done.error().what();
+    EXPECT_TRUE(fs::is_symlink(hook));
+    EXPECT_EQ(slurp(file), "{}\n");
+}
+
+TEST_F(InstallTest, WithoutARecordAHookListIsNeverRemoved) {
+    // Byte-identical to what install would write, but no install recorded it.
+    const auto hooked = plan_client("claude", env_, launch_, true).value();
+    spit(env_.home / ".claude" / "settings.json", "{}\n");
+    ASSERT_TRUE(ulsp::install::install_client(hooked, records_, false));
+    fs::remove_all(records_);
+    const auto done = ulsp::install::uninstall_client(hooked, records_, false);
+    ASSERT_TRUE(done);
+    EXPECT_NE(slurp(env_.home / ".claude" / "settings.json").find("PreToolUse"), std::string::npos)
+        << "a list nobody recorded may be the user's";
+}
+
+TEST_F(InstallTest, HooksRefuseAnExistingPreToolUseList) {
+    const std::string mine = "{\"hooks\": {\"PreToolUse\": [{\"matcher\": \"Bash\"}]}}";
+    spit(env_.home / ".claude" / "settings.json", mine);
+    const auto done = ulsp::install::install_client(
+        plan_client("claude", env_, launch_, true).value(), records_, false);
+    ASSERT_FALSE(done);
+    EXPECT_NE(std::string(done.error().what()).find("packaging/agents/claude-code/hooks.json"),
+              std::string::npos)
+        << done.error().what();
+    EXPECT_EQ(slurp(env_.home / ".claude" / "settings.json"), mine);
+    EXPECT_FALSE(plan_client("codex", env_, launch_, true)) << "hooks are Claude Code's";
+}
+
 TEST(EngineInstallClients, PlatformPathsAndUnknownClients) {
     Environment mac;
     mac.platform = Platform::macos;
@@ -210,6 +298,9 @@ TEST(EngineInstallClients, NpmInstallsLaunchThroughNpx) {
     EXPECT_EQ(npm.command, "npx");
     EXPECT_EQ(npm.args.front(), "-y");
     EXPECT_EQ(npm.args[1], "@developerz.ai/ulsp");
+    EXPECT_EQ(ulsp::install::hook_command(npm), "npx -y @developerz.ai/ulsp hook pre-tool-use");
+    EXPECT_EQ(ulsp::install::hook_command({"/Apps/My Tools/it's/ulsp", {"serve"}}),
+              "'/Apps/My Tools/it'\\''s/ulsp' hook pre-tool-use");
     const auto direct = ulsp::install::launch_command("/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.command, "/home/u/.local/bin/ulsp");
     EXPECT_EQ(direct.args, (std::vector<std::string>{"serve", "--mcp", "--no-daemon"}));
@@ -224,6 +315,8 @@ TEST(EngineInstallCommand, ParsesFlags) {
     EXPECT_TRUE(parsed.value().dry_run);
     const std::array<std::string_view, 1> bare{"install"};
     EXPECT_FALSE(ulsp::install::parse_install_command(bare));
+    const std::array<std::string_view, 4> hooks{"install", "--client", "claude", "--hooks"};
+    EXPECT_TRUE(ulsp::install::parse_install_command(hooks).value().hooks);
     const std::array<std::string_view, 2> unknown{"install", "--force"};
     EXPECT_FALSE(ulsp::install::parse_install_command(unknown));
 }

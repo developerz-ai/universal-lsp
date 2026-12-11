@@ -58,6 +58,36 @@ The debounce defaults follow [filesystem-changes.md](filesystem-changes.md):
 ~150 ms keeps diagnostics responsive, the 1 s cap bounds latency under a burst
 that never goes quiet (a long `git checkout`, a formatter over the tree).
 
+## Layers
+
+Optional architecture rules, checked by `ulsp check-layers` (exit 1 on a violation),
+shown by `map` `architecture` and published as LSP warnings (code `layer`) on the
+offending line.
+
+```toml
+[layers.ui]
+paths = ["src/ui/", "src/app.ts"]   # gitignore patterns, WORKSPACE-relative
+may_use = ["domain"]                # layers its files may depend on
+
+[layers.domain]
+paths = ["src/domain/"]
+may_use = ["infra"]
+
+[layers.infra]
+paths = ["src/infra/"]
+```
+
+| Key                     | Type             | Notes                                                       |
+| ----------------------- | ---------------- | ----------------------------------------------------------- |
+| `layers.<name>.paths`   | array of strings | required, non-empty, positive patterns                      |
+| `layers.<name>.may_use` | array of strings | names of declared layers; default `[]` (depends on nothing) |
+
+A file belongs to the first declared layer whose paths cover it (file order). A
+dependency (call, import, reference, extends ... — not `contains`) from a file in one
+layer to a file in another that `may_use` does not list is a violation; files in no
+layer are unconstrained, and a layer always may use itself. Only certain edges count:
+a guessed edge never fails the gate. `[layers]` itself takes no keys.
+
 ## TOML subset
 
 Tables (`[a]`, `[a.b]`), bare or quoted keys, `"basic"` and `'literal'`

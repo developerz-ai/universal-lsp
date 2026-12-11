@@ -74,9 +74,10 @@ TEST_F(LspSyntax, UnindexedPythonParameterReferencesSkipShadowingParameters) {
     EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 3);
 }
 
-TEST_F(LspSyntax, EditedPythonParameterReferencesSkipShadowingLambdaParameters) {
+TEST_F(LspFixture, EditedPythonParameterReferencesSkipShadowingLambdaParameters) {
     const std::string original = "def outer(x):\n    return x\n";
     spit(repo() / "pkg/references.py", original);
+    start(R"(["utf-16"])");
     settle_index();
     const auto source = uri("pkg/references.py");
     open(source, original, "python");
@@ -94,12 +95,13 @@ TEST_F(LspSyntax, EditedPythonParameterReferencesSkipShadowingLambdaParameters) 
     EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 2);
 }
 
-TEST_F(LspSyntax, PythonParameterReferencesRequireCurrentKeywordEvidence) {
+TEST_F(LspFixture, PythonParameterReferencesRequireCurrentKeywordEvidence) {
     const std::string owner = "def f(tags):\n    return tags\n";
     const std::string caller = "from keyword_owner import f\nf(tags=1)\n";
     spit(repo() / "keyword_owner.py", owner);
     const auto call_path = repo() / "keyword_call.py";
     spit(call_path, caller);
+    start(R"(["utf-16"])");
     settle_index();
     const auto source = uri("keyword_owner.py");
     open(source, owner, "python");
@@ -163,14 +165,17 @@ TEST_F(LspSyntax, QuotedPythonTypeAnnotationsKeepDefinitionNavigation) {
     EXPECT_EQ(locations.front().require("range").require("start").require("line").as_int(), 0);
 }
 
-TEST_F(LspSyntax, PythonLocalImportsNavigateToTheImportedDefinition) {
+TEST_F(LspFixture, PythonLocalImportsNavigateToTheImportedDefinition) {
+    // The fixture's NullWatcher cannot report files added after the initial scan.
     spit(repo() / "pkg/entity.py", "class Entity: pass\n");
     const std::string text = "def use():\n    from pkg.entity import Entity\n    return Entity()\n";
     spit(repo() / "pkg/use.py", text);
+    start(R"(["utf-16"])");
     settle_index();
     const auto source = uri("pkg/use.py");
     open(source, text, "python");
     const auto response = request("textDocument/definition", at(source, 2, 13));
+    ASSERT_EQ(response.error(), 0) << response.message();
     const auto locations = response.result().elements();
     ASSERT_EQ(locations.size(), 1U);
     EXPECT_EQ(locations.front().require("uri").as_string(), uri("pkg/entity.py"));
@@ -346,6 +351,52 @@ TEST_F(LspSyntax, MissingTokensAreNamed) {
         messages += std::string(item.require("message").as_string()) + "\n";
     }
     EXPECT_NE(messages.find("syntax error"), std::string::npos) << messages;
+}
+
+TEST_F(LspSyntax, DeclaredLayerViolationsAreWarnings) {
+    spit(repo() / "ulsp.toml", "[layers.app]\npaths = [\"src/main.ts\"]\nmay_use = [\"util\"]\n"
+                               "[layers.util]\npaths = [\"src/log.ts\", \"src/config.ts\"]\n");
+    // The forbidden import below line 1, after an allowed import sharing its
+    // stem: the warning sits on the forbidden one.
+    spit(repo() / "lib/main.ts", "export const allowed = 1;\n");
+    spit(repo() / "src/log.ts",
+         "import { allowed } from \"../lib/main\";\n" + slurp(repo() / "src/log.ts"));
+    settle_index();
+    const auto u = doc("src/log.ts");
+    open(u, slurp(repo() / "src/log.ts"), "typescript");
+    const auto d = diagnostics(u, 1);
+    std::vector<std::string> found;
+    for (const auto& item : d->root().require("params").require("diagnostics").elements()) {
+        EXPECT_EQ(item.require("severity").as_int(), 2);
+        EXPECT_EQ(item.require("code").as_string(), "layer");
+        found.push_back(
+            std::to_string(item.require("range").require("start").require("line").as_int()) + " " +
+            std::string(item.require("message").as_string()));
+    }
+    EXPECT_EQ(found, (std::vector<std::string>{
+                         "1 layer `util` may not use `app`: src/log.ts imports src/main.ts "
+                         "(src/main.ts); see ulsp.toml [layers]",
+                         "7 layer `util` may not use `app`: restart calls main (src/main.ts:4); "
+                         "see ulsp.toml [layers]"}));
+
+    // An unsaved edit: the index's violations no longer describe this text.
+    notify("textDocument/didChange",
+           R"({"textDocument":{"uri":")" + u +
+               R"(","version":2},"contentChanges":[{"text":"export function log(): void {}\n"}]})");
+    EXPECT_TRUE(
+        diagnostics(u, 2)->root().require("params").require("diagnostics").elements().empty());
+
+    // A broken ulsp.toml never holds back the document's syntax diagnostics.
+    spit(repo() / "ulsp.toml", "[layers.app]\npaths = [\"src/\"]\nmay_use = [\"nope\"]\n");
+    notify("textDocument/didChange", R"({"textDocument":{"uri":")" + u +
+                                         R"(","version":3},"contentChanges":[{"text":)" +
+                                         json_string(slurp(repo() / "src/log.ts")) + "}]}");
+    std::vector<std::string> codes;
+    for (const auto& item :
+         diagnostics(u, 3)->root().require("params").require("diagnostics").elements()) {
+        codes.emplace_back(item.require("code").as_string());
+    }
+    EXPECT_EQ(codes, std::vector<std::string>{"layer-config"});
 }
 
 TEST_F(LspSyntax, ClosingClearsDiagnostics) {

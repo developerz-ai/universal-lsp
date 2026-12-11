@@ -2,6 +2,7 @@
 // --json envelope's shape, and the exit-code table (0 ok, 1 verdict false,
 // 2 usage, 3 index unusable, 4 internal).
 #include "cli_fixture.hpp"
+#include "engine/core/path_encoding.hpp"
 
 namespace ulsp::test {
 namespace {
@@ -119,6 +120,91 @@ TEST_F(CliVerbs, AffectedStdinPrefersAnIndexedPathEndingInCarriageReturn) {
     EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
 }
 #endif
+
+#ifndef _WIN32
+TEST_F(CliVerbs, BlameUsesTheFilesystemParentOfTheSuppliedPath) {
+    constexpr auto source = "def probe():\n    return 1\n";
+    spit(repo() / "leaf.py", source);
+    spit(repo() / "other/leaf.py", source);
+    fs::create_directory(repo() / "other/nested");
+    fs::create_directory_symlink("other/nested", repo() / "link");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+
+    const auto blame = run({"ingest-blame", "link/../leaf.py"},
+                           "3333333333333333333333333333333333333333 1 1 1\nauthor Ann\n"
+                           "author-time 1765152000\n\tdef probe():\n");
+    ASSERT_EQ(blame.exit, Exit::ok) << blame.err;
+    const auto nested = run({"symbol", "other/leaf.py:probe"});
+    EXPECT_EQ(nested.exit, Exit::ok) << nested.err;
+    EXPECT_NE(nested.out.find("by Ann"), std::string::npos) << nested.out;
+    const auto root = run({"symbol", "leaf.py:probe"});
+    EXPECT_EQ(root.exit, Exit::ok) << root.err;
+    EXPECT_EQ(root.out.find("by Ann"), std::string::npos) << root.out;
+}
+#endif
+
+TEST_F(CliVerbs, CochangeAcceptsAUnicodeGitWorkspacePrefix) {
+    fs::create_directory(repo() / ".git");
+    const auto workspace = repo() / fs::path(u8"caf\u00e9");
+    spit(workspace / "first.ts", "export const first = 1;\n");
+    spit(workspace / "second.ts", "export const second = 2;\n");
+    const auto initialized = run({"init"}, {}, workspace);
+    ASSERT_EQ(initialized.exit, Exit::ok) << initialized.err;
+
+    constexpr char log[] = "\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
+                           "\"caf\\303\\251/first.ts\"\n"
+                           "\"caf\\303\\251/second.ts\"\n";
+    const auto result = run({"ingest-cochange"}, std::string(log, sizeof(log) - 1), workspace);
+    ASSERT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.out.find("1 file pairs"), std::string::npos) << result.out;
+}
+
+TEST_F(CliVerbs, ExportsReportUnicodePathsFromTheWorkingDirectory) {
+    const auto cwd = scratch_.path() / fs::path(u8"output-\u4e00");
+    fs::create_directory(cwd);
+    const auto root = repo().string();
+    const auto graph = run({"export", "--jsonl", "--json", "--root", root, "graph.jsonl"}, {}, cwd);
+    ASSERT_EQ(graph.exit, Exit::ok) << graph.err;
+    const auto graph_path = cwd / "graph.jsonl";
+    const auto graph_json = graph.json();
+    EXPECT_EQ(graph_json.root().require("data").require("path").as_string(),
+              core::path_to_utf8(graph_path));
+    EXPECT_TRUE(
+        graph_json.root().require("summary").as_string().ends_with(core::path_to_utf8(graph_path)));
+    EXPECT_TRUE(fs::is_regular_file(graph_path));
+
+    const auto sqlite = run({"export", "--sqlite", "--json", "--root", root, "graph.db"}, {}, cwd);
+    ASSERT_EQ(sqlite.exit, Exit::ok) << sqlite.err;
+    const auto database = cwd / "graph.db";
+    const auto sqlite_json = sqlite.json();
+    EXPECT_TRUE(
+        sqlite_json.root().require("summary").as_string().ends_with(core::path_to_utf8(database)));
+    EXPECT_TRUE(fs::is_regular_file(database));
+}
+
+TEST_F(CliVerbs, ExportWithJsonRequiresANamedDestination) {
+    for (const std::string_view format : {"--jsonl", "--graphml", "--scip"}) {
+        const auto rejected = run({"export", format, "--json", "-"});
+        ASSERT_EQ(rejected.exit, Exit::usage) << format << rejected.err;
+        ASSERT_TRUE(rejected.out.starts_with('{') && rejected.out.ends_with('\n'));
+        EXPECT_EQ(rejected.out.find('\n'), rejected.out.size() - 1);
+        const auto error = rejected.json();
+        EXPECT_EQ(error.root().require("status").as_string(), "usage");
+
+        const auto raw = run({"export", format, "-"});
+        ASSERT_EQ(raw.exit, Exit::ok) << format << raw.err;
+        ASSERT_FALSE(raw.out.empty());
+        const auto file = scratch_.path() / ("graph." + std::string(format.substr(2)));
+        const auto path = file.string();
+        const auto named = run({"export", format, "--json", path});
+        ASSERT_EQ(named.exit, Exit::ok) << format << named.err;
+        const auto envelope = named.json();
+        EXPECT_EQ(envelope.root().require("status").as_string(), "ok");
+        EXPECT_EQ(raw.out, slurp(file)) << format;
+    }
+    const auto unindexed = scratch_.path().string();
+    EXPECT_EQ(run({"export", "--jsonl", "--json", "--root", unindexed, "-"}).exit, Exit::usage);
+}
 
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");

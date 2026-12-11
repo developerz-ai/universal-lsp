@@ -58,6 +58,11 @@ public:
 
     const std::filesystem::path& root() const noexcept { return root_; }
 
+    std::string workspace_path(std::filesystem::path path) const;
+
+    /// Existing parent resolved through the filesystem, with the filename retained.
+    std::optional<std::string> workspace_source_path(std::filesystem::path path) const;
+
     const std::filesystem::path& cache_dir() const noexcept { return cache_dir_; }
 
     bool json() const noexcept { return parsed_.has("--json"); }
@@ -80,6 +85,20 @@ public:
     /// with a hard latency budget (the agent hook) that accepts "as of the
     /// last sync". Same failures as `open_for_query`.
     indexer::WorkspaceIndex& open_warm();
+
+    /// The index checkpointed in `dir` (a `ulsp index snapshot`, another
+    /// cache directory) for this root, read-only, answers loaded. An unusable
+    /// one is a VerbFailure with Exit::unusable.
+    std::unique_ptr<indexer::WorkspaceIndex> open_baseline(const std::filesystem::path& dir);
+
+    /// A file's bytes (relative to the cwd), or stdin for "-". An unreadable
+    /// file is a VerbFailure with Exit::usage.
+    std::string read_input(const std::string& path) const;
+
+    /// A gate (a lint verdict, a rewrite of every match) must see every file:
+    /// one changed on disk since the last sync would be missed silently, so a
+    /// snapshot with pending files throws VerbFailure (Exit::unusable).
+    static void require_fresh(const indexer::IndexSnapshot& snap);
 
     /// `data.index`: epoch, pending files, the cache directory; with
     /// `counts`, the files and symbols the snapshot holds; with `stats`,

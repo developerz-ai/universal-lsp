@@ -1,8 +1,11 @@
 #include "cli/session.hpp"
 
 #include "engine/cache/overlay.hpp"
+#include "engine/core/path_encoding.hpp"
+#include "engine/core/stdio.hpp"
 #include "engine/index/index_stats.hpp"
 
+#include <fstream>
 #include <ostream>
 #include <system_error>
 
@@ -15,6 +18,10 @@ constexpr std::size_t max_listed_pending = 20;
 
 std::int64_t to_int(std::size_t n) {
     return static_cast<std::int64_t>(n);
+}
+
+bool inside_root(const fs::path& relative) {
+    return !relative.empty() && *relative.begin() != "..";
 }
 
 } // namespace
@@ -54,6 +61,42 @@ Session::Session(const Parsed& parsed, const CliEnv& env, std::optional<std::siz
     root_ = fs::canonical(root);
     cache_dir_ = cache::cache_dir_for(root_, env.cache);
     pool_ = std::make_unique<core::BackgroundPool>(core::default_thread_count());
+}
+
+std::string Session::workspace_path(fs::path path) const {
+    if (path.is_relative()) {
+        path = env_.cwd / path;
+    }
+    const auto lexical = path.lexically_normal().lexically_relative(root_);
+    if (inside_root(lexical)) {
+        return core::path_to_utf8(lexical);
+    }
+    std::error_code ec;
+    // Canonicalize the parent to recognize checkout aliases while preserving
+    // the final component's identity if the file now has a symlink there.
+    const auto parent = fs::weakly_canonical(path.parent_path(), ec);
+    if (!ec) {
+        const auto named = (parent / path.filename()).lexically_relative(root_);
+        if (inside_root(named)) {
+            return core::path_to_utf8(named);
+        }
+    }
+    return core::path_to_utf8(lexical.empty() ? path.lexically_normal() : lexical);
+}
+
+std::optional<std::string> Session::workspace_source_path(fs::path path) const {
+    if (path.is_relative()) {
+        path = env_.cwd / path;
+    }
+    std::error_code error;
+    // Follow parent aliases before interpreting '..', and retain the leaf
+    // name as written so it must itself identify an indexed source file.
+    const auto parent = fs::canonical(path.parent_path(), error);
+    if (error) {
+        return std::nullopt;
+    }
+    const auto relative = (parent / path.filename()).lexically_relative(root_);
+    return inside_root(relative) ? std::optional(core::path_to_utf8(relative)) : std::nullopt;
 }
 
 indexer::IndexOptions Session::options(bool load_cache) {
@@ -101,6 +144,59 @@ void Session::open_checkpoint() {
                               (load.discarded.empty() ? "" : ": " + load.discarded),
                           "run `ulsp init " + root_.string() + "` to rebuild it");
     }
+}
+
+std::unique_ptr<indexer::WorkspaceIndex> Session::open_baseline(const fs::path& dir) {
+    const fs::path at = dir.is_relative() ? env_.cwd / dir : dir;
+    std::error_code ec;
+    if (!fs::exists(at / cache::index_file, ec)) {
+        throw VerbFailure(Exit::unusable, "no index checkpoint in '" + at.string() + "'",
+                          "pass a directory made by `ulsp index snapshot <dir>`");
+    }
+    auto o = options(true);
+    o.cache_dir = at;
+    o.base_dir.reset();
+    o.auto_base = false;
+    o.write_cache = false;
+    auto index = std::make_unique<indexer::WorkspaceIndex>(root_, std::move(o));
+    if (index->load_report().source == indexer::LoadReport::Source::none) {
+        throw VerbFailure(Exit::unusable,
+                          "the index in '" + at.string() +
+                              "' is unusable: " + index->load_report().discarded,
+                          "take a new one with `ulsp index snapshot <dir>`");
+    }
+    index->load_answers();
+    return index;
+}
+
+void Session::require_fresh(const indexer::IndexSnapshot& snap) {
+    const auto pending = snap.status().pending.size();
+    if (pending != 0) {
+        throw VerbFailure(Exit::unusable,
+                          std::to_string(pending) +
+                              " files changed on disk since the last sync; this answer would miss "
+                              "them",
+                          "run `ulsp sync` first");
+    }
+}
+
+std::string Session::read_input(const std::string& path) const {
+    if (path == "-") {
+        if (auto text = core::read_stream(env_.in)) {
+            return std::move(*text);
+        }
+        throw VerbFailure(Exit::usage, "cannot read stdin", "pass readable input or a file path");
+    }
+    fs::path file = path;
+    if (file.is_relative()) {
+        file = env_.cwd / file;
+    }
+    std::ifstream in(file, std::ios::binary);
+    if (auto text = core::read_stream(in)) {
+        return std::move(*text);
+    }
+    throw VerbFailure(Exit::usage, "cannot read '" + file.string() + "'",
+                      "pass a readable file, or - for stdin");
 }
 
 indexer::WorkspaceIndex& Session::open_warm() {
@@ -198,8 +294,10 @@ Exit Session::emit(const Answer& answer) {
     }
     env_.out << (answer.text.empty() && !answer.raw ? answer.summary + "\n" : answer.text);
     if (pending_ != 0) {
-        env_.out << "note: " << pending_
-                 << " files changed on disk since the last sync (run `ulsp sync`)\n";
+        // Raw output is data (paths for a pipe, an export): the note goes to stderr.
+        (answer.raw ? env_.err : env_.out)
+            << "note: " << pending_
+            << " files changed on disk since the last sync (run `ulsp sync`)\n";
     }
     return answer.exit;
 }

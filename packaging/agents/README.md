@@ -42,7 +42,17 @@ nothing. The Grep always runs.
   few keywords (`def`, `function`, …) are skipped; a glob contributes its file-name
   words minus the extension. At most three words, three definitions each.
 
-## Install by hand (until the installer ships)
+## Install
+
+`ulsp install --client claude --hooks` writes the MCP server, the instructions block and
+the PreToolUse hook into the user configuration (`~/.claude.json`, `~/.claude/CLAUDE.md`,
+`~/.claude/settings.json`); `--dry-run` prints the diff first, and
+`ulsp uninstall --client claude` takes all three out again byte for byte. The hook is added only when
+`hooks.PreToolUse` does not exist yet (install refuses rather than rewrite a list you
+own; add `claude-code/hooks.json`'s entry by hand then), and uninstall removes it only
+while it is still exactly what install wrote. Codex: `ulsp install --client codex`.
+
+By hand instead:
 
 ```sh
 ulsp init                                   # once per workspace

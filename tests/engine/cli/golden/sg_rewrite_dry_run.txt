@@ -1,0 +1,21 @@
+--- a/src/main.ts
++++ b/src/main.ts
+@@ -2,6 +2,6 @@
+ import { log } from "./log";
+ 
+ export function main(): void {
+-  const config = parseConfig("ulsp.toml");
++  const config = parseConfig("ulsp.toml", true);
+   log(config.path);
+ }
+--- a/test/config.test.ts
++++ b/test/config.test.ts
+@@ -2,6 +2,6 @@
+ 
+ describe("parseConfig", () => {
+   it("reads the path", () => {
+-    parseConfig("a");
++    parseConfig("a", true);
+   });
+ });
+2 replacements in 2 files (dry run: nothing written)

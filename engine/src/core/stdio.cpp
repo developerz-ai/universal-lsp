@@ -2,17 +2,32 @@
 
 #include "engine/core/error.hpp"
 
+#include <array>
+#include <istream>
+
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
 
-#include <array>
 #include <cstdio>
 #include <string>
 #include <utility>
 #endif
 
 namespace ulsp::core {
+
+std::optional<std::string> read_stream(std::istream& in) {
+    std::array<char, 8192> buffer{};
+    std::string text;
+    do {
+        in.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+        text.append(buffer.data(), static_cast<std::size_t>(in.gcount()));
+    } while (in);
+    if (in.bad() || !in.eof()) {
+        return std::nullopt;
+    }
+    return text;
+}
 
 void use_binary_stdio() {
 #ifdef _WIN32

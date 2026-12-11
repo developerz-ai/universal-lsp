@@ -170,4 +170,38 @@ TEST(EngineConfig, LoadErrorsNameTheFile) {
     }
 }
 
+TEST(EngineConfig, LayersDeclareWhoMayDependOnWhom) {
+    const Config config = Config::parse("[layers.ui]\n"
+                                        "paths = [\"src/ui/\", \"src/app.ts\"]\n"
+                                        "may_use = [\"domain\"]\n"
+                                        "[layers.domain]\n"
+                                        "paths = [\"src/\"]\n",
+                                        "ulsp.toml", "sub/");
+    ASSERT_EQ(config.layers().size(), 2U);
+    EXPECT_EQ(config.layers()[0].name, "ui") << "file order, not alphabetical";
+    EXPECT_EQ(config.layers()[1].name, "domain");
+    EXPECT_EQ(config.layers()[0].may_use, std::vector<std::string>{"domain"});
+    // Workspace-relative paths, whatever the git root prefix; the first declared match wins.
+    ASSERT_NE(config.layer_of("src/ui/button.ts"), nullptr);
+    EXPECT_EQ(config.layer_of("src/ui/button.ts")->name, "ui");
+    EXPECT_EQ(config.layer_of("src/app.ts")->name, "ui");
+    EXPECT_EQ(config.layer_of("src/core.ts")->name, "domain");
+    EXPECT_EQ(config.layer_of("tools/x.ts"), nullptr);
+    EXPECT_TRUE(Config().layers().empty());
+}
+
+TEST(EngineConfig, LayerMistakesFailLoudly) {
+    EXPECT_NE(error_of("[layers.ui]\nmay_use = []\n").find("layers.ui has no paths"),
+              std::string::npos);
+    EXPECT_NE(error_of("[layers.ui]\npaths = [\"src/\"]\nmay_use = [\"nope\"]\n")
+                  .find("layers.ui.may_use names 'nope', which is not a declared layer"),
+              std::string::npos);
+    EXPECT_NE(error_of("[layers.ui]\npaths = [\"src/\"]\nbogus = []\n")
+                  .find("unknown key 'layers.ui.bogus'"),
+              std::string::npos);
+    EXPECT_NE(error_of("[layers.ui]\npaths = [\"!src/\"]\n").find("not a positive pattern"),
+              std::string::npos);
+    EXPECT_NE(error_of("[layers]\nui = [\"src/\"]\n").find("[layers.<name>]"), std::string::npos);
+}
+
 } // namespace

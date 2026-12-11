@@ -82,11 +82,12 @@ std::string_view instructions() noexcept {
            "and line-numbered verbatim source. `explore` takes a question or symbol names and "
            "returns blast radius, relationships and source in one call: the general entry "
            "point. `search` finds symbols; `symbol`, `relations`, `impact` (also from a diff), "
-           "`path` and `map` go deeper; `structural_search` matches code shapes ($X, $$$). "
-           "Every symbol line carries a #handle any tool accepts. `settle` waits until edits "
-           "on disk are indexed. `edit_symbol` and `rename` write only with apply:true and "
-           "refuse edits that add parse errors. Answers open with status, summary and index "
-           "freshness and close with next: calls. A missing index is an error naming the fix.";
+           "`path` and `map` go deeper; `structural_search` matches code shapes ($X, $$$); "
+           "`trace_to_symbols` maps a stack trace to definitions. Every symbol line carries a "
+           "#handle any tool accepts. `settle` waits until edits on disk are indexed; "
+           "`changes_since` lists definitions changed after an epoch. `edit_symbol` and "
+           "`rename` write only with apply:true and refuse edits that add parse errors. "
+           "Answers open with status, summary and index freshness and close with next: calls.";
 }
 
 void ToolRegistry::add(ToolSpec spec) {

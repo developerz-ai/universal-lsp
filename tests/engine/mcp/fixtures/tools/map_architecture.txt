@@ -1,5 +1,5 @@
 status: ok
-summary: 6 communities, 1 import cycles, 0 layer violations
+summary: 6 communities, 1 import cycles, 0 layer violations, 0 stale doc references
 index: epoch 1 · pending 0 files
 
 ## communities
@@ -27,3 +27,8 @@ index: epoch 1 · pending 0 files
 - src/log.ts ↔ src/main.ts
 
 ## layer violations: production code depending on test code (0)
+
+## declared layer violations (0)
+- no [layers.<name>] tables in ulsp.toml (docs/engine/config.md)
+
+## docs drift: code spans naming no definition (0)

@@ -1,6 +1,8 @@
 // `symbol`: one symbol — every overload of an ambiguous name — with its
 // body and the signatures of what it calls, one hop out, so reading it needs
 // no second call. With only `file`: the file's outline, signatures only.
+#include "engine/index/doc_mentions.hpp"
+#include "engine/index/history.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "engine/session/federation.hpp"
 #include "mcp/tools/common.hpp"
@@ -66,7 +68,15 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     if (rows.size() > max_overloads) {
         rows.resize(max_overloads);
     }
+    const auto history = indexer::History::for_symbols(env.cache_dir, snap, rows);
     std::size_t remaining = f.cap > 1000 ? f.cap - 1000 : 0;
+    // Once for every overload; the deadline stops it (docs lines are then partial).
+    const auto docs =
+        indexer::load_doc_spans(snap, env.root, [&] { return env.deadline.passed(); });
+    if (!docs.complete) {
+        f.status = "partial";
+        f.retry_after_s = 1;
+    }
     for (const auto row : rows) {
         const auto node = snap.row_node(row);
         const auto v = indexer::view(snap, node);
@@ -91,6 +101,8 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
             ", other relations: " +
             std::to_string(rel.incoming.size() + rel.outgoing.size() - n_callers - n_callees) +
             "\n";
+        f.body += history.describe(indexer::symbol_handle(snap, row), v.path, "");
+        f.body += indexer::describe_mentions(indexer::doc_mentions(docs, snap, row, 5), "");
         const auto& src = sources.get(snap.row_file(row));
         if (p.include_code && src.state() == render::SourceFile::State::fresh) {
             const std::string key = v.path + ":" + std::to_string(v.line) + "-" +

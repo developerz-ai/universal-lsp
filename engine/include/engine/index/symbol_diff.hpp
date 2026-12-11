@@ -1,0 +1,67 @@
+// Symbol-level structural diff (plan 101 slice 21, F5): what changed between
+// two versions of the index, per definition, keyed by the stable symbol key
+// (ADR 0009) — so a moved definition is not a change, and a signature change
+// is told apart from a body change by the per-row `sig_xxh3` / `body_xxh3`
+// hashes. No git, no text diff.
+#ifndef ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP
+#define ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP
+
+#include "engine/index/index_snapshot.hpp"
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace ulsp::indexer {
+
+enum class SymbolChangeKind : std::uint8_t { added, removed, signature, body };
+
+std::string_view to_string(SymbolChangeKind kind) noexcept;
+
+/// A definition's state in one version.
+struct SymbolState {
+    std::uint64_t signature = 0;
+    std::uint64_t body = 0;
+    std::uint32_t line = 0; // 1-based
+
+    friend bool operator==(const SymbolState&, const SymbolState&) = default;
+};
+
+/// One definition across two versions; `before` / `after` absent when it
+/// did not exist then.
+struct SymbolDelta {
+    std::string key; // SymbolKey::canonical()
+    std::string handle;
+    std::string path;
+    std::string name; // qualified
+    std::string kind;
+    std::optional<SymbolState> before;
+    std::optional<SymbolState> after;
+
+    /// nullopt: nothing a reader would call a change (same hashes; a move).
+    std::optional<SymbolChangeKind> change() const;
+};
+
+/// What a diff keeps: changes only (an answer), or moves too — a definition
+/// whose hashes are equal but whose line moved — so that composing diffs
+/// reports where a changed definition is NOW, not where an earlier step left it.
+enum class Moves : std::uint8_t { drop, keep };
+
+/// The definitions that differ between `before` and `after`, sorted by
+/// path, then line, then key. Files whose content hash is equal in both are
+/// skipped without looking at their rows.
+std::vector<SymbolDelta> symbol_diff(const IndexSnapshot& before, const IndexSnapshot& after,
+                                     Moves moves = Moves::drop);
+
+/// `later` applied on top of `earlier`: per key the first `before` and the
+/// last `after`. Keys whose result is identical drop out; move-only results
+/// stay (compose again, and the line is right) — an answer filters them with
+/// `change()`. Result sorted like symbol_diff.
+std::vector<SymbolDelta> compose(std::vector<SymbolDelta> earlier,
+                                 const std::vector<SymbolDelta>& later);
+
+} // namespace ulsp::indexer
+
+#endif // ULSP_ENGINE_INDEX_SYMBOL_DIFF_HPP

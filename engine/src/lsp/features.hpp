@@ -7,12 +7,15 @@
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/graph/vocabulary.hpp"
 #include "analysis/types/infer.hpp"
+#include "engine/index/index_snapshot.hpp"
 #include "lsp/service.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <stop_token>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace ulsp::lsp::detail {
@@ -75,9 +78,28 @@ struct SyntaxError {
 /// ERROR and MISSING nodes, in document order, at most `limit`.
 std::vector<SyntaxError> syntax_errors(const DocView& view, std::size_t limit = 200);
 
-/// `params` of `textDocument/publishDiagnostics` for `view`.
+/// A diagnostic from the index rather than the parse (a layer violation).
+struct IndexDiagnostic {
+    std::uint32_t begin = 0; // bytes of the document
+    std::uint32_t end = 0;
+    int severity = 2; // warning
+    std::string code;
+    std::string message;
+};
+
+/// `params` of `textDocument/publishDiagnostics` for `view`: its syntax
+/// errors, then `extra`.
 rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
-                               text::PositionEncoding encoding);
+                               text::PositionEncoding encoding,
+                               const std::vector<IndexDiagnostic>& extra = {});
+
+/// Declared layer violations (ulsp.toml [layers.*]) starting in `relative`
+/// (workspace-relative), each on the first line of its definition in
+/// `view`'s text (a file-level import: line 1).
+std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
+                                               const indexer::IndexSnapshot& snap,
+                                               const std::filesystem::path& root,
+                                               std::string_view relative);
 
 } // namespace ulsp::lsp::detail
 

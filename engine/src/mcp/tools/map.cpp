@@ -4,6 +4,11 @@
 //                 binary-searched to the most that fit (aider's repo map)
 //   architecture  file communities, hubs, import cycles, layer violations
 //   file_tree     indexed files by directory with language and symbol counts
+//   unreferenced  definitions with no static references (never "dead":
+//                 reflection and outside callers are invisible)
+#include "engine/index/architecture.hpp"
+#include "engine/index/doc_mentions.hpp"
+#include "engine/index/history.hpp"
 #include "engine/index/repo_map.hpp"
 #include "engine/mcp/code_tools.hpp"
 #include "mcp/tools/common.hpp"
@@ -101,7 +106,7 @@ std::string repo_map(const ToolEnv& env, const std::vector<std::string>& focus, 
     return render_top(lo);
 }
 
-std::string architecture(const ToolEnv& env, std::string& summary) {
+std::string architecture(const ToolEnv& env, std::string& summary, bool& partial) {
     const auto& snap = *env.snap;
     const auto communities = indexer::file_communities(snap);
     const auto fan = indexer::fan_in(snap);
@@ -162,9 +167,58 @@ std::string architecture(const ToolEnv& env, std::string& summary) {
     for (std::size_t i = 0; i < violations.size() && i < shown; ++i) {
         out += "- " + violations[i] + "\n";
     }
+    const auto config = workspace::Config::load(env.root, "");
+    const auto declared = indexer::layer_violations(snap, config);
+    out += "\n## declared layer violations (" + std::to_string(declared.size()) + ")\n";
+    if (config.layers().empty()) {
+        out += "- no [layers.<name>] tables in ulsp.toml (docs/engine/config.md)\n";
+    }
+    for (std::size_t i = 0; i < declared.size() && i < shown; ++i) {
+        const auto& v = declared[i];
+        out += "- " + v.from_layer + " → " + v.to_layer + ": " + detail::node_line(snap, v.from) +
+               " → " + detail::node_line(snap, v.to) + "\n";
+    }
+    const auto docs =
+        indexer::load_doc_spans(snap, env.root, [&] { return env.deadline.passed(); });
+    partial = partial || !docs.complete;
+    const auto drift = indexer::doc_drift(docs, snap);
+    out +=
+        "\n## docs drift: code spans naming no definition (" + std::to_string(drift.size()) + ")\n";
+    if (!docs.complete) {
+        out += "- (the deadline stopped the docs scan: retry for the rest)\n";
+    }
+    for (std::size_t i = 0; i < drift.size() && i < shown; ++i) {
+        out += "- " + drift[i].path + ":" + std::to_string(drift[i].line) + " `" + drift[i].span +
+               "`\n";
+    }
     summary = std::to_string(communities.size()) + " communities, " +
               std::to_string(cycles.size()) + " import cycles, " +
-              std::to_string(violations.size()) + " layer violations";
+              std::to_string(violations.size() + declared.size()) + " layer violations, " +
+              std::to_string(drift.size()) + " stale doc references";
+    return out;
+}
+
+std::string unreferenced(const ToolEnv& env, const std::vector<std::string>& focus,
+                         std::size_t budget, std::string& summary) {
+    const auto& snap = *env.snap;
+    const auto rows =
+        indexer::unreferenced(snap, analysis::parse::LanguageRegistry::builtin(), {false, focus});
+    std::string out;
+    std::size_t listed = 0;
+    for (const auto r : rows) {
+        std::string line = "- " + detail::node_line(snap, snap.row_node(r)) + "\n";
+        if (out.size() + line.size() > budget) {
+            break;
+        }
+        out += line;
+        ++listed;
+    }
+    if (listed < rows.size()) {
+        out += "... " + std::to_string(rows.size() - listed) + " more (narrow with focus paths)\n";
+    }
+    summary = std::to_string(rows.size()) +
+              " definitions with no static references (not exported, not entrypoints, not "
+              "tests); verify before deleting: reflection and outside callers are invisible";
     return out;
 }
 
@@ -207,10 +261,21 @@ render::Frame map(const ToolEnv& env, const MapParams& params) {
     if (focus.empty() && env.session != nullptr && params.mode == "repo_map") {
         focus = env.session->focus();
     }
+    if (focus.empty() && params.mode == "repo_map" && !env.cache_dir.empty()) {
+        // An ingested profile: rank around where the time goes (F14).
+        focus = indexer::History::load(env.cache_dir, indexer::History::Part::samples).hottest(20);
+    }
     if (params.mode == "architecture") {
-        f.body = architecture(env, f.summary);
+        bool partial = false;
+        f.body = architecture(env, f.summary, partial);
+        if (partial) {
+            f.status = "partial";
+            f.retry_after_s = 1;
+        }
     } else if (params.mode == "file_tree") {
         f.body = file_tree(env, params.focus, f.summary);
+    } else if (params.mode == "unreferenced") {
+        f.body = unreferenced(env, params.focus, budget > 600 ? budget - 600 : 0, f.summary);
     } else {
         f.body = repo_map(env, focus, budget > 600 ? budget - 600 : 0, f.summary);
         f.next.push_back("symbol " + detail::json_args({{"handle", "\"#<handle from the map>\""}}));
@@ -224,10 +289,12 @@ ToolSpec map_tool(const ToolContext& ctx) {
         .description = "The repository at a glance within a size budget. repo_map: signatures "
                        "of the most central symbols, ranked around `focus` (paths or handles) "
                        "when given; architecture: file communities, hubs, import cycles, layer "
-                       "violations; file_tree: indexed files with language and symbol counts.",
+                       "violations (declared in ulsp.toml [layers.*]); file_tree: indexed files "
+                       "with language and symbol counts; unreferenced: definitions nothing in the "
+                       "workspace references (`focus`: path prefixes).",
         .input_schema =
             R"j({"type":"object","properties":{)j"
-            R"j("mode":{"type":"string","enum":["repo_map","architecture","file_tree"]},)j"
+            R"j("mode":{"type":"string","enum":["repo_map","architecture","file_tree","unreferenced"]},)j"
             R"j("focus":{"type":"array","items":{"type":"string"},"maxItems":50,"description":"Paths or #handles to rank around (file_tree: path prefixes)"},)j"
             R"j("budget_chars":{"type":"integer","minimum":2000,"maximum":24000},)j"
             R"j("projectPath":{"type":"string"}},"additionalProperties":false})j",
@@ -238,8 +305,9 @@ ToolSpec map_tool(const ToolContext& ctx) {
                 return run_tool(ctx, request, [&](const ToolEnv& env) {
                     const ToolArgs args(arguments, "map", {"mode", "focus", "budget_chars"});
                     MapParams p;
-                    p.mode =
-                        args.choice("mode", {"repo_map", "architecture", "file_tree"}, "repo_map");
+                    p.mode = args.choice("mode",
+                                         {"repo_map", "architecture", "file_tree", "unreferenced"},
+                                         "repo_map");
                     p.focus = args.strings("focus", 50, 4096);
                     if (const auto n = args.integer("budget_chars", 1, 1'000'000)) {
                         p.budget_chars = static_cast<std::size_t>(*n);

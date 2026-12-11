@@ -47,6 +47,9 @@ public:
     /// The tree-sitter query the pattern became.
     const std::string& query_source() const noexcept { return source_; }
 
+    /// The single-node metavariables (`$X`) the pattern binds, first use order.
+    const std::vector<std::string>& metavariables() const noexcept { return metavariables_; }
+
     /// The pattern's root node type (`call_expression`, ...).
     const std::string& root_type() const noexcept { return root_type_; }
 

@@ -19,6 +19,8 @@ struct InstallCommand {
     bool uninstall = false;
     std::string client;
     bool dry_run = false;
+    /// Claude Code: also the PreToolUse hook (install); uninstall always removes it.
+    bool hooks = false;
     bool help = false;
 };
 

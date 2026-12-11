@@ -74,3 +74,16 @@ ulsp_add_test(engine_handle_lookup_test
     SOURCES handle_lookup_test.cpp
     LINK    ulsp::index)
 target_compile_definitions(engine_handle_lookup_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# The agent power queries (plan 101 slice 21): trace, layers, unreferenced, symbol diff.
+ulsp_add_test(engine_agent_queries_test
+    SOURCES agent_queries_test.cpp trace_parse_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_agent_queries_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+
+# Exports (JSONL, GraphML, SCIP) and piped-in history (co-change, blame, profiles).
+ulsp_add_test(engine_exports_history_test
+    SOURCES exports_history_test.cpp ingested_history_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_exports_history_test PRIVATE ULSP_POLYGLOT_FIXTURE="${_polyglot}")
+target_include_directories(engine_exports_history_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)

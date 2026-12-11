@@ -1,6 +1,6 @@
 {
   "corpus": "ripgrep 14.1.1@4649aa970061",
-  "box": "GitHub ubuntu-latest, release preset, Nightly QA `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08",
+  "box": "GitHub ubuntu-latest, release preset, Nightly QA `Corpus smoke`. Macro numbers are medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (2026-12-08); unchanged here: this corpus graded 12/0/0 green on both the old image and runner image 20261129.15.1 (run 48861727984). edit_sync_ms added 2026-12-11 from that run so every nightly baseline pins the same metric set; it grades as a trend number, not an absolute ceiling.",
   "metrics": {
     "index_ms": {
       "value": 430,
@@ -15,6 +15,11 @@
     "index_to_source": {
       "value": 1.556,
       "tolerance": 0.05,
+      "better": "lower"
+    },
+    "edit_sync_ms": {
+      "value": 145,
+      "tolerance": 0.5,
       "better": "lower"
     }
   }

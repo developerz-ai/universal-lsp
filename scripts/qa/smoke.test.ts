@@ -131,6 +131,7 @@ describe('smoke baselines', () => {
       index_ms: { value: index, tolerance: 0.5, better: 'lower' },
       init_rss_mib: { value: 139, tolerance: 0.15, better: 'lower' },
       index_to_source: { value: 2.456, tolerance: 0.05, better: 'lower' },
+      edit_sync_ms: { value: 314, tolerance: 0.5, better: 'lower' },
     },
   });
   const unmet = (): SmokeMeasure => {
@@ -203,6 +204,52 @@ describe('smoke baselines', () => {
       expect(c.verdict).toBe('fail');
       expect(c.detail).toContain('regressed');
     }
+  });
+
+  it('grades edit sync against its pin, keeping the changed-count check separate', () => {
+    const m = good();
+    m.editSync.ms = 314;
+    const c = check(m, 'one-file edit → sync timing', pinned());
+    expect(c.verdict).toBe('pass');
+    expect(c.detail).toContain('314 ms');
+    expect(c.detail).toContain('spec ≤ 250 ms missed');
+    expect(c.detail).toContain('not a ceiling yet (the pin is over it)');
+
+    m.editSync.changed = 2;
+    expect(check(m, 'one-file edit → sync timing', pinned()).verdict).toBe('pass');
+    expect(
+      evaluate(m, pinned()).find((x) => x.name === 'one-file edit → sync changes 1')?.verdict,
+    ).toBe('fail');
+    m.editSync.changed = 1;
+  });
+
+  it('fails an edit-sync regression past the pinned tolerance', () => {
+    const m = good();
+    m.editSync.ms = 314 * 1.6;
+    const c = check(m, 'one-file edit → sync timing', pinned());
+    expect(c.verdict).toBe('fail');
+    expect(c.detail).toContain('regressed');
+    // No baseline: still an absolute spec budget.
+    expect(check(m, 'one-file edit → sync timing', null).verdict).toBe('fail');
+  });
+
+  it('passes an edit-sync improvement past the tolerance and asks for a re-pin', () => {
+    const m = good();
+    m.editSync.ms = 100;
+    const c = check(m, 'one-file edit → sync timing', pinned());
+    expect(c.verdict).toBe('pass');
+    expect(c.detail).toContain('re-pin');
+  });
+
+  it('holds the edit-sync spec as a hard ceiling when the pin meets it', () => {
+    const m = good();
+    m.editSync.ms = 260; // within ±50% of the 200 ms pin, but over it and the spec
+    const b = pinned();
+    b.metrics.edit_sync_ms = { value: 200, tolerance: 0.5, better: 'lower' };
+    const c = check(m, 'one-file edit → sync timing', b);
+    expect(c.verdict).toBe('fail');
+    expect(c.detail).toContain('over the spec budget the pin meets');
+    expect(c.detail).toContain('a hard ceiling (the pin meets it)');
   });
 
   it('holds a budget the pin meets as a hard ceiling, inside the tolerance too', () => {

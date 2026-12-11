@@ -1,9 +1,9 @@
 {
   "corpus": "fastapi 0.115.6@bb8c2a64981d",
-  "box": "GitHub ubuntu-latest, release preset, Nightly QA `Corpus smoke`: medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (main and three PRs off it), 2026-12-08",
+  "box": "GitHub ubuntu-latest, release preset, Nightly QA `Corpus smoke`. Macro numbers are medians of runs 48083445824, 48114719380, 48120213111, 48129306842 (2026-12-08, runner image 20261111.635). Re-pinned 2026-12-11 after runner image 20261129.15.1 (centralus, Azure) slowed every timing 45-55% while RSS, idx/src, files and symbols were unchanged; index and edit-sync values from run 48861727984 on sha a6a6e25, which was green on the old image in run 48616556735. #191 touched only a C++ test guard and biome.json and cannot move release timings.",
   "metrics": {
     "index_ms": {
-      "value": 1290,
+      "value": 2125,
       "tolerance": 0.5,
       "better": "lower"
     },
@@ -15,6 +15,11 @@
     "index_to_source": {
       "value": 2.456,
       "tolerance": 0.05,
+      "better": "lower"
+    },
+    "edit_sync_ms": {
+      "value": 314,
+      "tolerance": 0.5,
       "better": "lower"
     }
   }

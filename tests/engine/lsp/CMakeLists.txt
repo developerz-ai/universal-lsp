@@ -27,7 +27,9 @@ target_sources(engine_lsp_navigation_test PRIVATE
 ulsp_add_test(engine_lsp_latency_test
     SOURCES lsp_latency_test.cpp
     LINK    ulsp::index
-    LABELS  integration)
+    LABELS  integration
+    # Wall-clock p99 budget: ctest must run it alone (tests/CMakeLists.txt).
+    SERIAL)
 target_compile_definitions(engine_lsp_latency_test PRIVATE
     ULSP_POLYGLOT_FIXTURE="${_polyglot}"
     ULSP_REPO_ROOT="${PROJECT_SOURCE_DIR}")

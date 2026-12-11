@@ -3,7 +3,7 @@ import { REPO_ROOT } from './lib/git.ts';
 
 interface Job {
   'runs-on'?: string;
-  steps: Array<{ run?: string }>;
+  steps: Array<{ name?: string; run?: string }>;
   strategy?: { matrix?: { include?: Array<{ target?: string }> } };
 }
 
@@ -52,13 +52,25 @@ function runsTsanConcurrency(job: Job | undefined): boolean {
  * failed index refresh, fail loudly if the install itself fails.
  */
 function gatesNinjaInstall(job: Job | undefined): boolean {
-  const lines = commands(job);
-  const check = lines.findIndex((line) => /^if ! command -v ninja >\/dev\/null; then$/.test(line));
-  if (check < 0) return false;
-  const update = lines.findIndex((line) => /^sudo apt-get update(?: -qq)? \|\| /.test(line));
-  const install = lines.findIndex((line) => /^sudo apt-get install -y ninja-build$/.test(line));
-  const done = lines.indexOf('fi', check);
-  return check < update && update < install && install < done;
+  const steps = job?.steps ?? [];
+  const toolchain = steps.filter((step) => step.name === 'Install toolchain');
+  if (toolchain.length !== 1) return false;
+  const lines = commands({ steps: toolchain });
+  const expected = [
+    'set -euo pipefail',
+    'if ! command -v ninja >/dev/null; then',
+    'sudo apt-get update -qq || echo "::warning::apt-get update failed; installing from the lists on disk"',
+    'sudo apt-get install -y ninja-build',
+    'fi',
+  ];
+  return (
+    lines.length === expected.length &&
+    lines.every((line, index) => line === expected[index]) &&
+    steps.every(
+      (step) =>
+        step === toolchain[0] || !/\bapt(?:-get)?\b[\s\S]*\bninja-build\b/.test(step.run ?? ''),
+    )
+  );
 }
 
 function fuzzTargets(job: Job | undefined): Array<string | undefined> {
@@ -102,6 +114,7 @@ describe('nightly QA parity', () => {
       gatesNinjaInstall({
         steps: [
           {
+            name: 'Install toolchain',
             run: [
               'if ! command -v ninja >/dev/null; then',
               'sudo apt-get update -qq',
@@ -112,6 +125,25 @@ describe('nightly QA parity', () => {
         ],
       }),
     ).toBe(false);
+  });
+
+  it('rejects extra Ninja installs and incomplete toolchain steps', () => {
+    const gated = (jobsOf(nightly).tsan?.steps ?? []).find((step) =>
+      step.run?.includes('if ! command -v ninja'),
+    );
+    expect(gated).toBeDefined();
+    const run = gated?.run ?? '';
+    const old = 'sudo apt-get update && sudo apt-get install -y ninja-build';
+    for (const steps of [
+      [{ run: old }, { name: 'Install toolchain', run }],
+      [{ name: 'Install toolchain', run }, { run: old }],
+      [{ name: 'Install toolchain', run: `${old}\n${run}` }],
+      [{ name: 'Install toolchain', run: `${run}\n${old}` }],
+      [{ name: 'Install toolchain', run: run.replace('set -euo pipefail\n', '') }],
+      [{ name: 'Install toolchain', run: `${run}\nsudo apt-get install -y ninja-build` }],
+    ]) {
+      expect(gatesNinjaInstall({ steps })).toBe(false);
+    }
   });
 
   it('pins every action by commit SHA', () => {

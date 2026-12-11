@@ -46,4 +46,29 @@ describe('wall-clock-test-serial', () => {
   it('passes the real tree', async () => {
     expect(await run()).toEqual([]);
   });
+
+  it('rejects SERIAL embedded in another argument or in a later command', async () => {
+    for (const input of [
+      registration('-SERIAL'),
+      `ulsp_add_test(${SUITE} LABELS integration)\nother_command(SERIAL)\n`,
+      `ulsp_add_test(${SUITE} LABELS "SERIAL")\n`,
+      `ulsp_add_test(${SUITE} LABELS integration # SERIAL\n)\n`,
+    ]) {
+      const fx = await fixture({ [PATH]: input });
+      try {
+        expect(await run(fx.root)).toHaveLength(1);
+      } finally {
+        fx.dispose();
+      }
+    }
+  });
+
+  it('accepts SERIAL on an inline registration', async () => {
+    const fx = await fixture({ [PATH]: `ulsp_add_test(${SUITE} SERIAL)\n` });
+    try {
+      expect(await run(fx.root)).toEqual([]);
+    } finally {
+      fx.dispose();
+    }
+  });
 });

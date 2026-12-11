@@ -36,9 +36,14 @@ export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
     ];
   }
 
-  const end = text.findIndex((line, i) => i > start && /^\s*\)\s*(?:#.*)?$/.test(line));
-  const block = text.slice(start, end === -1 ? text.length : end + 1);
-  if (block.some((line) => /\bSERIAL\b/.test(line.replace(/#.*$/, '')))) return [];
+  const block = text.slice(start).join('\n');
+  const tokens = block.match(/#[^\n]*|"(?:\\.|[^"\\])*"|\[\[.*?\]\]|[()]|[^\s()#"]+/gs) ?? [];
+  let depth = 0;
+  for (const token of tokens) {
+    if (token === '(') depth++;
+    else if (token === ')' && --depth === 0) break;
+    else if (depth === 1 && token === 'SERIAL') return [];
+  }
 
   return [
     {

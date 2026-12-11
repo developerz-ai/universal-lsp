@@ -141,16 +141,17 @@ const ROWS: Row[] = [
     },
   },
   {
-    name: 'clang++',
-    probe: async () =>
-      (await has('clang++'))
+    name: 'clang / clang++',
+    probe: async () => {
+      const missing = [];
+      for (const bin of ['clang', 'clang++']) if (!(await has(bin))) missing.push(bin);
+      return missing.length === 0
         ? { good: true, detail: await version('clang++') }
         : {
             good: false,
-            detail:
-              'missing — the asan and fuzz presets pin clang++; bin/setup installs it. ' +
-              'Install: sudo apt install clang',
-          },
+            detail: `${missing.join(', ')} missing; the asan and fuzz presets need both. Install: sudo apt install clang`,
+          };
+    },
   },
   {
     name: 'build tree',

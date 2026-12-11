@@ -15,6 +15,7 @@
 #include <chrono>
 #include <future>
 #include <latch>
+#include <stop_token>
 #include <string>
 #include <thread>
 
@@ -55,38 +56,93 @@ struct Outcome {
     microseconds returned{};
 };
 
+enum class StopBudget { within, slow, uncertain, invalid };
+
+// Publication lies between samples, giving upper and lower bounds on latency.
+StopBudget classify_stop_budget(microseconds before, microseconds after, microseconds returned) {
+    if (before > after || before > returned) {
+        return StopBudget::invalid;
+    }
+    if (returned - before < microseconds{5000}) {
+        return StopBudget::within;
+    }
+    if (returned >= after && returned - after >= microseconds{5000}) {
+        return StopBudget::slow;
+    }
+    return StopBudget::uncertain;
+}
+
+TEST(Cancellation, MeasurementClassifiesPublicationBracket) {
+    EXPECT_EQ(classify_stop_budget(microseconds{100}, microseconds{6100}, microseconds{7100}),
+              StopBudget::uncertain);
+    EXPECT_EQ(classify_stop_budget(microseconds{100}, microseconds{101}, microseconds{5099}),
+              StopBudget::within);
+    EXPECT_EQ(classify_stop_budget(microseconds{100}, microseconds{101}, microseconds{5101}),
+              StopBudget::slow);
+    EXPECT_EQ(classify_stop_budget(microseconds{100}, microseconds{101}, microseconds{5100}),
+              StopBudget::uncertain);
+    EXPECT_EQ(classify_stop_budget(microseconds{100}, microseconds{101}, microseconds{99}),
+              StopBudget::invalid);
+}
+
 template <class Work>
 void expect_prompt_abort(Work work) {
-    std::stop_source stop;
-    std::latch started(1);
-    std::promise<Outcome> done;
-    auto future = done.get_future();
+    constexpr int max_attempts = 10;
+    for (int attempt = 0; attempt < max_attempts; ++attempt) {
+        std::stop_source stop;
+        std::latch started(1);
+        std::latch sampled(1);
+        std::promise<Outcome> done;
+        auto future = done.get_future();
 #if defined(__linux__)
-    const auto now_on_worker = [] { return cpu_now(CLOCK_THREAD_CPUTIME_ID); };
+        const auto now_on_worker = [] { return cpu_now(CLOCK_THREAD_CPUTIME_ID); };
 #else
-    const auto now_on_worker = [] {
-        return std::chrono::duration_cast<microseconds>(
-            std::chrono::steady_clock::now().time_since_epoch());
-    };
+        const auto now_on_worker = [] {
+            return std::chrono::duration_cast<microseconds>(
+                std::chrono::steady_clock::now().time_since_epoch());
+        };
 #endif
-    std::jthread worker([&] {
-        started.count_down();
-        const bool cancelled = work(stop.get_token());
-        done.set_value({cancelled, now_on_worker()});
-    });
-    started.wait();
+        std::jthread worker([&] {
+            started.count_down();
+            const bool cancelled = work(stop.get_token());
+            done.set_value({cancelled, now_on_worker()});
+            sampled.wait();
+        });
+
+        // Release before the jthread joins, including on fatal assertion exits.
+        struct ReleaseWorker {
+            std::latch& sampled;
+
+            ~ReleaseWorker() { sampled.count_down(); }
+        } release_worker{sampled};
+
+        started.wait();
 #if defined(__linux__)
-    clockid_t worker_clock{};
-    ASSERT_EQ(::pthread_getcpuclockid(worker.native_handle(), &worker_clock), 0);
-    const auto requested = cpu_now(worker_clock);
+        clockid_t worker_clock{};
+        ASSERT_EQ(::pthread_getcpuclockid(worker.native_handle(), &worker_clock), 0);
+        const auto now_at_stop = [&] { return cpu_now(worker_clock); };
 #else
-    const auto requested = now_on_worker();
+        const auto now_at_stop = now_on_worker;
 #endif
-    stop.request_stop();
-    const auto outcome = future.get();
-    EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
-    const auto latency = outcome.returned - requested;
-    EXPECT_LT(latency.count(), 5000) << "stop took " << latency.count() << " us to take effect";
+        // Bracket publication. The callback runs after the stop flag is set, so
+        // its sample alone could omit arbitrary post-stop worker CPU time. The
+        // earlier sample conservatively includes any requester scheduling delay.
+        const auto before = now_at_stop();
+        microseconds after{};
+        const std::stop_callback on_stop(stop.get_token(), [&] { after = now_at_stop(); });
+        stop.request_stop();
+        const auto outcome = future.get();
+        EXPECT_TRUE(outcome.cancelled) << "the work finished before it noticed the stop request";
+        const auto verdict = classify_stop_budget(before, after, outcome.returned);
+        if (verdict == StopBudget::uncertain && attempt + 1 < max_attempts) {
+            continue;
+        }
+        EXPECT_EQ(verdict, StopBudget::within)
+            << "cannot establish the 5 ms stop bound after " << attempt + 1
+            << " attempt(s): before=" << before.count() << " us, after=" << after.count()
+            << " us, returned=" << outcome.returned.count() << " us";
+        return;
+    }
 }
 
 TEST(Cancellation, TenMegabyteParseAbortsWithinFiveMilliseconds) {

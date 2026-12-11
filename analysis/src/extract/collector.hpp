@@ -35,6 +35,16 @@ enum class RoleKind : std::uint8_t {
     test_suite,
     literal,
     file_scope,
+    namespace_alias_name,
+    namespace_alias_target,
+    inline_namespace_name,
+    inline_namespace_inline_keyword,
+    using_enum_target,
+    class_using_target,
+    using_directive_namespace,
+    namespace_using_declaration,
+    block_using_namespace,
+    block_using_target,
 };
 
 struct Role {
@@ -89,6 +99,8 @@ private:
         bool reexport = false;
         bool wildcard = false; // `a.b.*`: the spec gets `.*`
         bool namespace_directive = false;
+        TSNode using_namespace_target{}; // for `using namespace foo;`
+        TSNode using_decl_target{};      // for `using foo::bar;`
     };
 
     struct RawTest {
@@ -112,6 +124,44 @@ private:
     std::pmr::vector<RawLiteral> literals_;
     /// `@scope.file` regions: definitions inside them get Visibility::file.
     std::pmr::vector<Span> file_scopes_;
+
+    // C++ namespace constructs
+    struct RawNamespaceAlias {
+        TSNode alias_name;
+        TSNode target_namespace;
+        TSNode statement;
+    };
+
+    struct RawInlineNamespace {
+        TSNode namespace_name;
+        TSNode inline_keyword;
+        TSNode statement;
+    };
+
+    struct RawUsingEnum {
+        TSNode enum_name;
+        TSNode statement;
+        TSNode scope; // class/enum scope
+    };
+
+    struct RawClassScopeUsingDecl {
+        TSNode target_name;
+        TSNode statement;
+        TSNode scope; // class scope
+    };
+
+    struct RawBlockScopeUsing {
+        TSNode scope; // block scope (compound_statement)
+        TSNode name_space;
+        TSNode statement;
+        bool is_declaration; // true = using declaration, false = using directive
+    };
+
+    std::pmr::vector<RawNamespaceAlias> namespace_aliases_;
+    std::pmr::vector<RawInlineNamespace> inline_namespaces_;
+    std::pmr::vector<RawUsingEnum> using_enums_;
+    std::pmr::vector<RawClassScopeUsingDecl> class_scope_using_;
+    std::pmr::vector<RawBlockScopeUsing> block_scope_usings_;
 };
 
 } // namespace ulsp::analysis::extract::detail

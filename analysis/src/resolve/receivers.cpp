@@ -1,5 +1,7 @@
 // Resolve members through proven types, lexical bindings, or qualified paths.
+#include "analysis/resolve/imports.hpp"
 #include "lookup.hpp"
+#include "paths.hpp"
 
 #include <algorithm>
 
@@ -177,10 +179,12 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
     }
     // Use the same source-root search and declaration check as Kotlin imports.
     // A qualified annotation cannot be satisfied by the bound short name.
-    const auto resolution = resolve_import(
-        {.language = self_.language, .importer = ws_.files.path(file_), .spec = type, .bound = {}},
-        ws_);
-    for (auto& stem : import_stems(type)) {
+    ImportRequest req;
+    req.language = self_.language;
+    req.importer = file_;
+    req.spec = type;
+    const auto resolution = detail::resolve_import(req, ws_);
+    for (auto& stem : paths::import_stems(type)) {
         stems_.push_back(std::move(stem));
     }
     const auto leaf = consult(type.substr(type.rfind('.') + 1));
@@ -190,7 +194,7 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
         for (const auto row : target.by_name.find(leaf)) {
             ++ws_.candidates_examined;
             if (class_like(target.surface().defs.kind[row]) && target.declares_import(type, row)) {
-                owners.push_back({file, row});
+                owners.push_back({.file = file, .def = row});
             }
         }
     }
@@ -438,9 +442,11 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         const bool rooted = receiver.starts_with("crate::") || receiver.starts_with("self::") ||
                             receiver.starts_with("super::");
         const auto spec = (rooted ? "" : "self::") + std::string(receiver);
-        const auto mod = resolve_import(
-            {.language = "rust", .importer = ws_.files.path(file_), .spec = spec, .bound = {}},
-            ws_);
+        ImportRequest req;
+        req.language = "rust";
+        req.importer = file_;
+        req.spec = spec;
+        const auto mod = detail::resolve_import(req, ws_);
         if (!mod.targets.empty() && mod.targets.front() != file_) {
             if (auto o = in_exports(mod.targets, name, context); o.found()) {
                 return o;

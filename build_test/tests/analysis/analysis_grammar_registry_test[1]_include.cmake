@@ -1,0 +1,5 @@
+if(EXISTS "/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/analysis/analysis_grammar_registry_test[1]_tests.cmake")
+  include("/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/analysis/analysis_grammar_registry_test[1]_tests.cmake")
+else()
+  add_test(analysis_grammar_registry_test_NOT_BUILT analysis_grammar_registry_test_NOT_BUILT)
+endif()

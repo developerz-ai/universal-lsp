@@ -104,7 +104,8 @@ public:
     Outcome resolve(std::uint32_t ref);
 
     /// The bare-name chain (no receiver) for `name` seen from `enclosing`.
-    Outcome by_name(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
+    Outcome by_name(std::string_view name, extract::RefContext context, std::uint32_t enclosing,
+                    std::uint32_t ref = 0);
 
     /// A type name resolved to exactly one class-like definition, or nullopt.
     std::optional<SymRef> type_named(std::string_view name, std::uint32_t enclosing,

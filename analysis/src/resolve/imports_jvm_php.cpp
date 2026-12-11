@@ -1,9 +1,9 @@
 // Import resolution for the JVM (Java/Kotlin packages over source roots) and
 // PHP (composer PSR-4): languages whose imports name a package or a class,
 // never a file.
+#include "analysis/resolve/imports.hpp"
 #include "analysis/resolve/jvm_source_roots.hpp"
 #include "analysis/resolve/project_config.hpp"
-#include "imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 
@@ -23,24 +23,25 @@ namespace ulsp::analysis::resolve {
 // and Kotlin and Java; nothing above `<p>`, which is another tree
 // (`all` = true: every root counts). Elsewhere: the importer's ancestors,
 // nearest first (`all` = false: the nearest root holding the name wins).
-JvmSourceRoots jvm_source_roots(std::string_view importer) {
-    for (auto at = importer.find("src/"); at != std::string_view::npos;
-         at = importer.find("src/", at + 1)) {
-        if (at != 0 && importer[at - 1] != '/') {
+JvmSourceRoots jvm_source_roots(FileId importer, const FileSet& files) {
+    std::string_view importer_path = files.path(importer);
+    for (auto at = importer_path.find("src/"); at != std::string_view::npos;
+         at = importer_path.find("src/", at + 1)) {
+        if (at != 0 && importer_path[at - 1] != '/') {
             continue;
         }
-        const auto set_end = importer.find('/', at + 4);
+        const auto set_end = importer_path.find('/', at + 4);
         const auto lang_end =
-            set_end == std::string_view::npos ? set_end : importer.find('/', set_end + 1);
+            set_end == std::string_view::npos ? set_end : importer_path.find('/', set_end + 1);
         if (lang_end == std::string_view::npos) {
             break;
         }
-        const auto lang = importer.substr(set_end + 1, lang_end - set_end - 1);
+        const auto lang = importer_path.substr(set_end + 1, lang_end - set_end - 1);
         if (lang != "kotlin" && lang != "java") {
             continue;
         }
-        const std::string project(importer.substr(0, at));
-        const auto set = importer.substr(at + 4, set_end - at - 4);
+        const std::string project(importer_path.substr(0, at));
+        const auto set = importer_path.substr(at + 4, set_end - at - 4);
         JvmSourceRoots out{.dirs = {}, .all = true};
         for (const std::string_view s : {set, std::string_view{"main"}}) {
             for (const std::string_view l : {"kotlin", "java"}) {
@@ -53,12 +54,13 @@ JvmSourceRoots jvm_source_roots(std::string_view importer) {
         return out;
     }
     JvmSourceRoots out;
-    for (std::string_view dir = paths::dirname(importer);; dir = paths::dirname(dir)) {
+    for (std::string_view dir = paths::dirname(importer_path);; dir = paths::dirname(dir)) {
         out.dirs.emplace_back(dir);
         if (dir.empty()) {
             return out;
         }
     }
+    return out;
 }
 
 } // namespace ulsp::analysis::resolve
@@ -144,7 +146,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
     if (static_import) {
         spec.remove_prefix(7);
     }
-    const auto roots = jvm_source_roots(r.importer);
+    const auto roots = jvm_source_roots(r.importer, ws.files);
     out.wildcard = spec.ends_with(".*");
     if (out.wildcard) {
         spec.remove_suffix(2);
@@ -174,7 +176,7 @@ ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws) {
 }
 
 ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
-                              const ProjectConfig& config) {
+                              const ProjectConfig& config, const FileRecord& importer_rec) {
     ImportResolution out;
     std::string_view spec = r.spec;
     if (spec.starts_with('\\')) {
@@ -185,7 +187,7 @@ ImportResolution resolve_psr4(const ImportRequest& r, const FileSet& files,
     out.declaring_only = true;
     // The longest matching prefix decides; an empty prefix is the fallback
     // namespace, as composer has it.
-    for (const auto& rule : config.psr4_for(r.importer)) {
+    for (const auto& rule : config.psr4_for(files.path(importer_rec.id))) {
         if (!spec.starts_with(rule.prefix)) {
             continue;
         }

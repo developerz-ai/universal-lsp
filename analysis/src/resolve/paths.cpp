@@ -1,5 +1,8 @@
 #include "paths.hpp"
 
+#include "analysis/resolve/types.hpp"
+#include "file_set.hpp"
+
 #include <algorithm>
 #include <vector>
 
@@ -77,6 +80,52 @@ bool c_header(std::string_view path) noexcept {
         }
     }
     return false;
+}
+
+std::vector<std::string> file_stems(std::string_view path) {
+    std::vector<std::string> stems;
+    auto slash = path.find('/');
+    while (slash != std::string_view::npos) {
+        stems.emplace_back(path.substr(0, slash));
+        path.remove_prefix(slash + 1);
+        slash = path.find('/');
+    }
+    return stems;
+}
+
+std::vector<std::string> import_stems(std::string_view spec) {
+    std::vector<std::string> stems;
+    std::size_t start = 0;
+    while (start < spec.size()) {
+        auto dot = spec.find('.', start);
+        if (dot == std::string_view::npos) {
+            stems.emplace_back(spec.substr(start));
+            break;
+        }
+        stems.emplace_back(spec.substr(start, dot - start));
+        start = dot + 1;
+    }
+    return stems;
+}
+
+std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files) {
+    std::vector<FileId> out;
+    // Zeitwerk maps `Foo::Bar` to `foo/bar.rb`
+    std::string path;
+    for (char c : constant) {
+        if (c == ':') {
+            path += '/';
+        } else if (c >= 'A' && c <= 'Z') {
+            path += static_cast<char>(c - 'A' + 'a');
+        } else {
+            path += c;
+        }
+    }
+    path += ".rb";
+    if (auto id = files.find(path)) {
+        out.push_back(*id);
+    }
+    return out;
 }
 
 } // namespace ulsp::analysis::resolve::paths

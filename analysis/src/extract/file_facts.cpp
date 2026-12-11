@@ -100,6 +100,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    // Tier 3: populate namespace type sites for C++ using/lookup
     detail::cpp_namespace_type_sites(facts, root, bytes);
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {
@@ -155,9 +156,17 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(imports.spec) + v(imports.range) + v(imports.first_bound) + v(imports.bound_count) +
            v(imports.bound_names) + v(imports.reexport) + v(namespace_directives.name) +
            v(namespace_directives.statement) + v(namespace_directives.scope) +
-           v(namespace_directives.signature_types) + v(literals.label) + v(literals.value) +
-           v(literals.range) + v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) +
-           v(bindings.name) + v(bindings.type) + v(bindings.scope);
+           v(namespace_directives.signature_types) + v(namespace_aliases.alias_name) +
+           v(namespace_aliases.target_namespace) + v(namespace_aliases.range) +
+           v(inline_namespaces.namespace_name) + v(inline_namespaces.inline_keyword) +
+           v(inline_namespaces.range) + v(using_enums.enum_name) + v(using_enums.range) +
+           v(using_enums.scope_def) + v(class_scope_using.target_name) +
+           v(class_scope_using.range) + v(class_scope_using.scope_def) +
+           v(block_scope_usings.scope) + v(block_scope_usings.name_space) +
+           v(block_scope_usings.statement) + v(block_scope_usings.is_declaration) +
+           v(literals.label) + v(literals.value) + v(literals.range) + v(tests.kind) +
+           v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) + v(bindings.type) +
+           v(bindings.scope);
 }
 
 } // namespace ulsp::analysis::extract

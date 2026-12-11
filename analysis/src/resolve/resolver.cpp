@@ -1,5 +1,6 @@
 #include "analysis/resolve/resolver.hpp"
 
+#include "analysis/resolve/imports.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
 #include "records.hpp"
@@ -128,7 +129,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         }
     }
     if (!existed) {
-        for (const auto stem : file_stems(path)) {
+        for (const auto& stem : paths::file_stems(path)) {
             ws.reverse.dependents_of_stem(stem, dirty);
         }
     }
@@ -249,7 +250,7 @@ void Resolver::remove(std::string_view path) {
             ws.reverse.dependents_of_name(name, dirty);
         }
     }
-    for (const auto stem : file_stems(path)) {
+    for (const auto& stem : paths::file_stems(path)) {
         ws.reverse.dependents_of_stem(stem, dirty);
     }
     if (!rec.surface().package.empty()) {
@@ -321,15 +322,16 @@ std::vector<std::string> Resolver::resolve_imports(FileId file) {
                               outer.begin <= inner.begin && inner.end <= outer.end;
         }
         const auto spec = facts.str(im.spec[i]);
+        ImportRequest req;
+        req.language = rec.language;
+        req.importer = FileId{static_cast<std::uint32_t>(path == ws.files.path(file) ? file : 0)};
+        req.spec = spec;
+        req.bound = bound;
+        req.inline_modules = inline_modules;
         auto res = rec.language == "csharp" && !bound.empty()
                        ? detail::resolve_csharp_alias(ws, rec, i)
-                       : resolve_import({.language = rec.language,
-                                         .importer = path,
-                                         .spec = spec,
-                                         .bound = bound,
-                                         .inline_modules = inline_modules},
-                                        ws);
-        for (auto& s : import_stems(spec)) {
+                       : detail::resolve_import(req, ws);
+        for (auto& s : paths::import_stems(spec)) {
             stems.push_back(std::move(s));
         }
         rec.imports.push_back(std::move(res));

@@ -157,6 +157,52 @@ struct NamespaceDirectives {
     std::size_t size() const noexcept { return name.size(); }
 };
 
+/// C++ namespace alias: namespace fs = std::filesystem;
+struct NamespaceAlias {
+    std::vector<StrRef> alias_name;       // The alias name (e.g., "fs")
+    std::vector<StrRef> target_namespace; // The target namespace (e.g., "std::filesystem")
+    std::vector<Span> range;
+
+    std::size_t size() const noexcept { return alias_name.size(); }
+};
+
+/// C++ inline namespace: inline namespace v1 { ... }
+struct InlineNamespace {
+    std::vector<StrRef> namespace_name; // The containing namespace (e.g., "a")
+    std::vector<StrRef> inline_keyword; // The "inline" keyword (always "inline")
+    std::vector<Span> range;
+
+    std::size_t size() const noexcept { return namespace_name.size(); }
+};
+
+/// C++ using-enum declaration: using enum E;
+struct UsingEnum {
+    std::vector<StrRef> enum_name; // The enum name (e.g., "base::E")
+    std::vector<Span> range;
+    std::vector<std::uint32_t> scope_def; // The class/enum scope this appears in
+
+    std::size_t size() const noexcept { return enum_name.size(); }
+};
+
+/// C++ class-scope using declaration: using Base::f;
+struct ClassScopeUsingDecl {
+    std::vector<StrRef> target_name; // The target being brought in (e.g., "Base::f")
+    std::vector<Span> range;
+    std::vector<std::uint32_t> scope_def; // The class scope this appears in
+
+    std::size_t size() const noexcept { return target_name.size(); }
+};
+
+/// C++ block-scope using directive/declaration (in functions, lambdas, etc.)
+struct BlockScopeUsing {
+    std::vector<Span> scope;        // The block scope [begin, end)
+    std::vector<StrRef> name_space; // The namespace being used (e.g., "outer")
+    std::vector<Span> statement;
+    std::vector<std::uint8_t> is_declaration; // 1 = using declaration, 0 = using directive
+
+    std::size_t size() const noexcept { return scope.size(); }
+};
+
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
 struct Literals {
     std::vector<StrRef> label;
@@ -185,6 +231,11 @@ struct FileFacts {
     Refs refs;
     Imports imports;
     NamespaceDirectives namespace_directives;
+    NamespaceAlias namespace_aliases;
+    InlineNamespace inline_namespaces;
+    UsingEnum using_enums;
+    ClassScopeUsingDecl class_scope_using;
+    BlockScopeUsing block_scope_usings;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;

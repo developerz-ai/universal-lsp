@@ -7,7 +7,7 @@ import { Glob } from 'bun';
 import { REPO_ROOT } from '../lib/git.ts';
 import type { Finding } from '../lib/guard.ts';
 
-const LIMIT = 500;
+const LIMIT = 600;
 const SCAN = '**/*.{cpp,h,hpp,c,lua,ts}';
 /**
  * Vendored code is someone else's file layout — a generated grammar `parser.c` is

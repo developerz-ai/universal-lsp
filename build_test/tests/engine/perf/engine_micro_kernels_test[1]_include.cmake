@@ -1,0 +1,5 @@
+if(EXISTS "/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/engine/perf/engine_micro_kernels_test[1]_tests.cmake")
+  include("/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/engine/perf/engine_micro_kernels_test[1]_tests.cmake")
+else()
+  add_test(engine_micro_kernels_test_NOT_BUILT engine_micro_kernels_test_NOT_BUILT)
+endif()

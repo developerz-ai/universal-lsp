@@ -56,6 +56,26 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         } else if (name.starts_with("literal.")) {
             r.kind = RoleKind::literal;
             r.label = name.substr(8);
+        } else if (name == "namespace_alias.name") {
+            r.kind = RoleKind::namespace_alias_name;
+        } else if (name == "namespace_alias.target") {
+            r.kind = RoleKind::namespace_alias_target;
+        } else if (name == "inline_namespace.name") {
+            r.kind = RoleKind::inline_namespace_name;
+        } else if (name == "inline_namespace.inline_keyword") {
+            r.kind = RoleKind::inline_namespace_inline_keyword;
+        } else if (name == "using_enum.target") {
+            r.kind = RoleKind::using_enum_target;
+        } else if (name == "class_scope_using.target") {
+            r.kind = RoleKind::class_using_target;
+        } else if (name == "namespace_using_directive.ns") {
+            r.kind = RoleKind::using_directive_namespace;
+        } else if (name == "namespace_using_declaration.target") {
+            r.kind = RoleKind::namespace_using_declaration;
+        } else if (name == "block_scope_using.namespace") {
+            r.kind = RoleKind::block_using_namespace;
+        } else if (name == "block_scope_using.target") {
+            r.kind = RoleKind::block_using_target;
         }
     }
     return roles;

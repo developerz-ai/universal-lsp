@@ -1,0 +1,5 @@
+if(EXISTS "/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/engine/daemon/engine_runner_process_test[1]_tests.cmake")
+  include("/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/engine/daemon/engine_runner_process_test[1]_tests.cmake")
+else()
+  add_test(engine_runner_process_test_NOT_BUILT engine_runner_process_test_NOT_BUILT)
+endif()

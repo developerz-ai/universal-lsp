@@ -449,4 +449,136 @@ TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
     }
 }
 
+TEST(Resolve, CppIndirectUsing) {
+    // Case 1: header using statements through >1 include level
+    CodeGraph g;
+    test::load(
+        g, {{"use.hpp", "namespace a { int f(); }\nusing namespace a;\n"},
+            {"wrapper.hpp", "#include \"use.hpp\"\n"},
+            {"indirect_using.cpp", "#include \"wrapper.hpp\"\n"
+                                   "void test_indirect() { int result = f(); (void)result; }\n"}});
+    EXPECT_TRUE(has_edge(
+        g, "indirect_using.cpp:test_indirect -references_candidate[heuristic of 1]-> use.hpp:a::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppOutsideDirectives) {
+    // Case 2: transitive directives from files outside the TU do not contribute targets
+    CodeGraph g;
+    test::load(g, {{"test_a.hpp", "namespace a { int f(); }\n"},
+                   {"test_b.hpp", "namespace b { int g(); }\n"},
+                   {"outside.cpp", "#include \"test_a.hpp\"\n"
+                                   "using namespace b;\n"
+                                   "void test_outside() { int x = f(); (void)x; }\n"}});
+    // Only a::f should be reachable (via transitive include)
+    EXPECT_TRUE(has_edge(
+        g, "outside.cpp:test_outside -references_candidate[heuristic of 1]-> test_a.hpp:a::f"))
+        << test::reference_edges(g);
+    // b::g should NOT be reachable because test_b.hpp is not included
+    EXPECT_FALSE(has_edge(
+        g, "outside.cpp:test_outside -references_candidate[heuristic of 1]-> test_b.hpp:b::g"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliases) {
+    // Case 3: namespace aliases in directives and qualified calls
+    CodeGraph g;
+    test::load(g, {{"filesystem.hpp", "namespace fs { int f(); }\n"},
+                   {"aliases.cpp", "#include \"filesystem.hpp\"\n"
+                                   "namespace fs = std::filesystem;\n"
+                                   "using namespace fs;\n"
+                                   "void test_aliases() { int x = fs::f(); (void)x; }\n"}});
+    EXPECT_TRUE(has_edge(
+        g, "aliases.cpp:test_aliases -references_candidate[heuristic of 1]-> filesystem.hpp:fs::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaces) {
+    // Case 4: inline namespaces
+    CodeGraph g;
+    test::load(g, {{"inline_ns.hpp", "namespace a { inline namespace v1 { int f(); } }\n"},
+                   {"inline.cpp", "#include \"inline_ns.hpp\"\n"
+                                  "void test_inline() { int x = a::f(); (void)x; }\n"}});
+    EXPECT_TRUE(has_edge(
+        g, "inline.cpp:test_inline -references_candidate[heuristic of 1]-> inline_ns.hpp:a::v1::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppADL) {
+    // Case 5: argument-dependent lookup
+    CodeGraph g;
+    test::load(g, {{"arg_directive.hpp", "namespace arg { struct T {}; int f(const T&); }\n"},
+                   {"adl.cpp", "#include \"arg_directive.hpp\"\n"
+                               "void call_f() { arg::T t; f(t); }\n"}});
+    // The resolver should treat f(t) as a name-only guess (candidate),
+    // NOT perform full ADL resolution.
+    EXPECT_TRUE(has_edge(
+        g, "adl.cpp:call_f -references_candidate[heuristic of 1]-> arg_directive.hpp:arg::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppClassUsing) {
+    // Case 6: class member using declarations (using Base::f;) and using-enum (using enum E;)
+    CodeGraph g;
+    test::load(
+        g,
+        {{"base.hpp",
+          "namespace base { enum class E { Val1, Val2 }; struct Base { int f(); int val; }; }\n"},
+         {"derived.hpp", "namespace derived { using base::Base::f; using enum base::E; struct "
+                         "Derived : base::Base { int g(); }; }\n"},
+         {"class_using.cpp", "#include \"base.hpp\"\n"
+                             "#include \"derived.hpp\"\n"
+                             "void test_class_using() { derived::Derived d; int x = d.f(); "
+                             "(void)x; derived::E e = derived::E::Val1; (void)e; }\n"}});
+    // using Base::f should make f visible in derived scope
+    EXPECT_TRUE(has_edge(g, "class_using.cpp:test_class_using -references_candidate[heuristic of "
+                            "1]-> base.hpp:base::Base::f"))
+        << test::reference_edges(g);
+    // using enum should bring Val1, Val2 into derived scope
+    EXPECT_TRUE(has_edge(g, "class_using.cpp:test_class_using -references_candidate[heuristic of "
+                            "1]-> base.hpp:base::E::Val1"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppLambdas) {
+    // Case 7: block-scope reach inside lambdas and nested classes
+    CodeGraph g;
+    test::load(g, {{"outer_ns.hpp", "namespace outer { int f(); }\n"},
+                   {"lambdas.cpp",
+                    "#include \"outer_ns.hpp\"\n"
+                    "void test_lambdas() { using namespace outer; auto lambda1 = []() { return "
+                    "f(); }; struct NestedInsideLambda { void method() { return f(); } }; auto "
+                    "lambda2 = []() { struct NestedInLambda { int f(); }; }; }\n"}});
+    // The using directive in the enclosing function applies to lambda body by position
+    EXPECT_TRUE(has_edge(
+        g,
+        "lambdas.cpp:test_lambdas -references_candidate[heuristic of 1]-> outer_ns.hpp:outer::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIllformedClassBody) {
+    // Case 8: using namespace inside class body (ill-formed C++)
+    // The ill-formed using directive should not produce a false certain edge;
+    // ambiguous targets remain candidates.
+    CodeGraph g;
+    test::load(g, {{"illformed_base.hpp", "namespace lib { struct Store {}; }\n"},
+                   {"illformed_class.hpp", "class MyClass { public: };\n"},
+                   {"illformed.cpp", "#include \"illformed_base.hpp\"\n"
+                                     "#include \"illformed_class.hpp\"\n"
+                                     "namespace app { struct Store {}; }\n"
+                                     "void test_illformed() { lib::Store s; (void)s; }\n"}});
+    // Even though using namespace lib in class body is ill-formed,
+    // the resolver should not produce a certain edge - only candidates.
+    EXPECT_TRUE(has_edge(g, "illformed.cpp:test_illformed -references_candidate[heuristic of 1]-> "
+                            "illformed_base.hpp:lib::Store"))
+        << test::reference_edges(g);
+    // Ambiguous target (app::Store) should also remain a candidate
+    EXPECT_TRUE(has_edge(g, "illformed.cpp:test_illformed -references_candidate[heuristic of 1]-> "
+                            "illformed.cpp:app::Store"))
+        << test::reference_edges(g);
+    // No certain edge should be produced
+    EXPECT_FALSE(has_edge(g, "illformed.cpp:test_illformed -references[resolved]->"))
+        << test::reference_edges(g);
+}
+
 } // namespace

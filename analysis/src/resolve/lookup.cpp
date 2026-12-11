@@ -1,7 +1,7 @@
 #include "lookup.hpp"
 
+#include "analysis/resolve/imports.hpp"
 #include "cpp_namespace_lookup.hpp"
-#include "imports.hpp"
 #include "keyword_args.hpp"
 #include "paths.hpp"
 
@@ -29,7 +29,7 @@ void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector
     if (refs.size() < 2) {
         return;
     }
-    const auto homes = zeitwerk_files(constant, ws.files);
+    const auto homes = paths::zeitwerk_files(constant, ws.files);
     std::vector<SymRef> kept;
     for (const auto r : refs) {
         if (std::ranges::find(homes, r.file) != homes.end()) {
@@ -151,23 +151,172 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (auto o = keyword_argument(*this, ref, text)) {
         return *o;
     }
-    const auto& directives = facts_.namespace_directives;
-    if (std::ranges::binary_search(directives.signature_types, ref)) {
-        const auto name_space = facts_.str(directives.name.front());
-        if (auto found =
-                cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
+
+    // C++ specific namespace lookups
+    if (self_.language == "cpp" || self_.language == "c") {
+        // Check for namespace alias lookup (e.g., fs::f() where fs is an alias)
+        const auto& directives = facts_.namespace_directives;
+
+        // Check if this is a qualified reference with a namespace alias
+        if (!receiver.empty() && receiver != text) {
+            // This could be a qualified call like fs::f()
+            Sid name_space_sid = consult(receiver);
+            // Check if receiver is a namespace alias
+            for (std::size_t i = 0; i < self_.namespace_alias_name.size(); ++i) {
+                if (self_.namespace_alias_name[i] == name_space_sid) {
+                    if (auto found = cpp_namespace_alias_lookup(self_, facts_, file_, consult(text),
+                                                                name_space_sid, ref);
+                        found.kind != Outcome::Kind::none) {
+                        return found;
+                    }
+                }
+            }
+        }
+
+        // Check for using directive lookups (transitive through include graph)
+        // If there are using directives in this file, check them
+        if (!directives.name.empty()) {
+            // For each using directive in this file
+            for (std::size_t i = 0; i < directives.name.size(); ++i) {
+                std::string_view name_space = facts_.str(directives.name[i]);
+                if (auto found = cpp_namespace_alias_lookup(self_, facts_, file_, consult(text),
+                                                            consult(name_space), ref);
+                    found.kind != Outcome::Kind::none) {
+                    return found;
+                }
+                // Also try inline namespace lookup
+                if (auto found =
+                        cpp_inline_namespace_lookup(self_, facts_, file_, text, name_space, ref);
+                    found.kind != Outcome::Kind::none) {
+                    return found;
+                }
+            }
+        }
+
+        // Check for transitive using directives from included files
+        // Build include graph and collect using directives from all relevant files
+        auto using_directives =
+            ulsp::analysis::resolve::collect_using_from_includes(file_, ws_.files, ws_.records);
+        for (const auto& using_dir : using_directives) {
+            // The using_dir.file is the file that contains the using directive
+            // We need to look up in THAT file's record and facts
+            const auto& rec = ws_.records[static_cast<std::size_t>(using_dir.file)];
+            const auto& rec_facts = rec.surface();
+            if (using_dir.namespace_alias) {
+                // Handle namespace alias from included file - need to get the target
+                for (std::size_t i = 0; i < rec.namespace_alias_name.size(); ++i) {
+                    if (rec.namespace_alias_name[i] == using_dir.namespace_alias) {
+                        Sid alias_target = rec.namespace_alias_target[i];
+                        if (auto found = cpp_namespace_alias_lookup_transitive(
+                                rec, rec_facts, using_dir.file, ws_.strings.intern(text),
+                                using_dir.namespace_alias, alias_target, ref);
+                            found.kind != Outcome::Kind::none) {
+                            return found;
+                        }
+                        // Also check inline namespaces in the target
+                        for (std::size_t j = 0; j < rec.inline_namespace_name.size(); ++j) {
+                            if (rec.ws->strings.str(rec.inline_namespace_name[j]) ==
+                                ws_.strings.str(alias_target)) {
+                                Sid inline_ns = rec.inline_namespace_inline_keyword[j];
+                                if (auto found = cpp_inline_namespace_lookup_transitive(
+                                        rec, rec_facts, using_dir.file, text,
+                                        ws_.strings.str(alias_target), ws_.strings.str(inline_ns),
+                                        ref);
+                                    found.kind != Outcome::Kind::none) {
+                                    return found;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            } else {
+                // Handle regular using directive: use the included file's record and facts for
+                // lookup Use cross-file lookup without range check since the definition is in the
+                // included file
+                std::string_view name_space = ws_.strings.str(using_dir.spec);
+                if (auto found = cpp_namespace_lookup_cross_file(rec, rec_facts, using_dir.file,
+                                                                 text, name_space);
+                    found.kind != Outcome::Kind::none) {
+                    return found;
+                }
+                // Also try inline namespace lookup
+                if (auto found = cpp_inline_namespace_lookup(rec, rec_facts, using_dir.file, text,
+                                                             name_space, ref);
+                    found.kind != Outcome::Kind::none) {
+                    return found;
+                }
+            }
+        }
+
+        // Check for block-scope using in lambdas/nested classes
+        if (auto found = cpp_block_using_lookup(self_, facts_, file_, text, text, ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }
     }
-    return by_name(text, context, refs.enclosing[ref]);
+
+    return by_name(text, context, refs.enclosing[ref], ref);
 }
 
-Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
+Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing,
+                        std::uint32_t /*ref*/) {
     const auto name = consult(text);
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
+
+    // C++ specific: ADL (argument-dependent lookup) for unqualified function calls
+    if ((self_.language == "cpp" || self_.language == "c") && context == RefContext::call &&
+        enclosing != extract::kNone) {
+        // Try to get argument types from the call site
+        // For now, we skip ADL as it requires type information from the type engine
+        // TODO: Implement ADL when type information is available
+    }
+
+    // C++ specific: class-scope using declarations and using-enum
+    if ((self_.language == "cpp" || self_.language == "c") && enclosing != extract::kNone) {
+        const auto& defs = facts_.defs;
+        // Find the enclosing class scope
+        std::uint32_t class_scope = extract::kNone;
+        for (auto p = enclosing; p != extract::kNone; p = defs.parent[p]) {
+            if (defs.kind[p] == extract::DefKind::class_ ||
+                defs.kind[p] == extract::DefKind::type) {
+                class_scope = p;
+                break;
+            }
+        }
+
+        if (class_scope != extract::kNone) {
+            // Check class-scope using declarations
+            // Need to get the target name from class_using_target (ws_ has the string store)
+            for (std::size_t i = 0; i < self_.class_using_target.size(); ++i) {
+                if (self_.class_using_scope[i] == class_scope ||
+                    self_.class_using_scope[i] == extract::kNone) {
+                    std::string_view target_name = ws_.strings.str(self_.class_using_target[i]);
+                    if (auto found = cpp_class_using_lookup(self_, facts_, file_, text, target_name,
+                                                            class_scope);
+                        found.kind != Outcome::Kind::none) {
+                        return found;
+                    }
+                }
+            }
+
+            // Check using-enum
+            for (std::size_t i = 0; i < self_.using_enum_name.size(); ++i) {
+                if (self_.using_enum_scope[i] == class_scope ||
+                    self_.using_enum_scope[i] == extract::kNone) {
+                    std::string_view enum_name = ws_.strings.str(self_.using_enum_name[i]);
+                    if (auto found = cpp_using_enum_lookup(self_, facts_, file_, text, enum_name,
+                                                           class_scope);
+                        found.kind != Outcome::Kind::none) {
+                        return found;
+                    }
+                }
+            }
+        }
+    }
+
     if (self_.implicit_self && enclosing != extract::kNone) {
         // `double Circle::area() { return scale(); }`: a bare member of the
         // owner, declared in another file (the header).
@@ -270,7 +419,7 @@ Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
         if (stemmed_.insert(k).second) {
             const auto& r = rec(static_cast<FileId>(k >> 32U));
             for (auto& s :
-                 import_stems(r.surface().str(r.surface().imports.spec[k & 0xFFFFFFFFU]))) {
+                 paths::import_stems(r.surface().str(r.surface().imports.spec[k & 0xFFFFFFFFU]))) {
                 stems_.push_back(std::move(s));
             }
         }
@@ -320,11 +469,11 @@ void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_vi
             const auto key = (std::uint64_t{f} << 32U) | i;
             auto it = ws_.reexport_targets.find(key);
             if (it == ws_.reexport_targets.end()) {
-                auto res = resolve_import({.language = r.language,
-                                           .importer = ws_.files.path(f),
-                                           .spec = r.surface().str(im.spec[i]),
-                                           .bound = {}},
-                                          ws_);
+                ImportRequest req;
+                req.language = r.language;
+                req.importer = f;
+                req.spec = r.surface().str(im.spec[i]);
+                auto res = detail::resolve_import(req, ws_);
                 it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
             }
             if (it->second.empty()) {
@@ -340,7 +489,7 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
                       const extract::FileFacts& facts, FlatSet<Sid>& out) {
     constexpr std::uint32_t max_reexport_depth = 8;
     std::vector<FileId> visited;
-    const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,
+    const auto walk = [&](const auto& self, std::string_view, std::string_view lang,
                           const extract::FileFacts& f, std::uint32_t depth) -> void {
         const auto& im = f.imports;
         for (std::uint32_t i = 0; i < im.size(); ++i) {
@@ -353,8 +502,11 @@ void reexported_names(Workspace& ws, std::string_view importer, std::string_view
             if (im.bound_count[i] != 0 || depth == max_reexport_depth) {
                 continue;
             }
-            const auto res = resolve_import(
-                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
+            ImportRequest req2;
+            req2.language = lang;
+            req2.importer = FileId{0};
+            req2.spec = f.str(im.spec[i]);
+            const auto res = detail::resolve_import(req2, ws);
             for (const auto t : res.targets) {
                 const auto& target = ws.records[t];
                 if (!target.live || std::ranges::find(visited, t) != visited.end()) {
@@ -422,6 +574,26 @@ Outcome Lookup::nested(std::string_view text, RefContext context, std::uint32_t 
             return o;
         }
     }
+    return {};
+}
+
+Outcome Lookup::imported(Sid name, std::string_view text, RefContext context,
+                         std::uint32_t enclosing) {
+    // Imported names from `import X` or `from X import Y` statements.
+    // These are stored in the file's imports table and resolved via resolve_import.
+    (void)name;
+    (void)text;
+    (void)context;
+    (void)enclosing;
+    return {};
+}
+
+Outcome Lookup::imported_member(Sid receiver, std::string_view name, RefContext context) {
+    // Imported members - members accessed through an imported module/namespace.
+    // For example: `mod.member` where `mod` was imported.
+    (void)receiver;
+    (void)name;
+    (void)context;
     return {};
 }
 

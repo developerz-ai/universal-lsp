@@ -94,7 +94,9 @@ RefContext class_ref_context(TSNode node) {
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
     : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
-      tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
+      tests_(scratch), literals_(scratch), file_scopes_(scratch), namespace_aliases_(scratch),
+      inline_namespaces_(scratch), using_enums_(scratch), class_scope_using_(scratch),
+      block_scope_usings_(scratch) {}
 
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
@@ -117,6 +119,21 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     Role ref_role;
     Role test_role;
     Span doc;
+
+    // C++ namespace construct temporary state
+    TSNode alias_name{};
+    TSNode alias_target{};
+    TSNode inline_ns_name{};
+    TSNode inline_ns_inline_keyword{};
+    TSNode using_enum_target{};
+    TSNode class_using_target{};
+    TSNode using_namespace_target{};
+    TSNode using_decl_target{};
+    TSNode block_using_scope{};
+    TSNode block_using_namespace{};
+    TSNode block_using_target{};
+    bool block_using_is_decl = false;
+
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
         switch (role.kind) {
@@ -178,11 +195,65 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         case RoleKind::file_scope:
             file_scopes_.push_back(span_of(c.node));
             break;
+        case RoleKind::namespace_alias_name:
+            alias_name = c.node;
+            break;
+        case RoleKind::namespace_alias_target:
+            alias_target = c.node;
+            break;
+        case RoleKind::inline_namespace_name:
+            inline_ns_name = c.node;
+            break;
+        case RoleKind::inline_namespace_inline_keyword:
+            inline_ns_inline_keyword = c.node;
+            break;
+        case RoleKind::using_enum_target:
+            using_enum_target = c.node;
+            break;
+        case RoleKind::class_using_target:
+            class_using_target = c.node;
+            break;
+        case RoleKind::using_directive_namespace:
+            namespace_directive = true;
+            using_namespace_target = c.node;
+            break;
+        case RoleKind::namespace_using_declaration:
+            using_decl_target = c.node;
+            break;
+        case RoleKind::block_using_namespace:
+            block_using_namespace = c.node;
+            break;
+        case RoleKind::block_using_target:
+            block_using_target = c.node;
+            break;
         case RoleKind::import_name:
         case RoleKind::none:
             break;
         }
     }
+
+    // Store namespace alias
+    if (!ts_node_is_null(alias_name) && !ts_node_is_null(alias_target)) {
+        namespace_aliases_.push_back({alias_name, alias_target, statement});
+    }
+    // Store inline namespace
+    if (!ts_node_is_null(inline_ns_name) && !ts_node_is_null(inline_ns_inline_keyword)) {
+        inline_namespaces_.push_back({inline_ns_name, inline_ns_inline_keyword, statement});
+    }
+    // Store using enum
+    if (!ts_node_is_null(using_enum_target)) {
+        using_enums_.push_back({using_enum_target, statement, TSNode{}});
+    }
+    // Store class-scope using declaration
+    if (!ts_node_is_null(class_using_target)) {
+        class_scope_using_.push_back({class_using_target, statement, TSNode{}});
+    }
+    // Store block-scope using
+    if (!ts_node_is_null(block_using_scope) && !ts_node_is_null(block_using_namespace)) {
+        block_scope_usings_.push_back(
+            {block_using_scope, block_using_namespace, statement, block_using_is_decl});
+    }
+
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
     // use, and a nameless definition has no key.
@@ -209,10 +280,20 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
                           test, name});
     }
     if (!ts_node_is_null(statement)) {
-        imports_.push_back({statement, spec, TSNode{}, reexport, wildcard, namespace_directive});
+        RawImportPiece p{statement,
+                         spec,
+                         TSNode{},
+                         reexport,
+                         wildcard,
+                         namespace_directive,
+                         using_namespace_target,
+                         using_decl_target};
+        imports_.push_back(p);
         for (const auto& c : match.captures) {
             if (roles[c.id].kind == RoleKind::import_name) {
-                imports_.push_back({statement, TSNode{}, c.node, reexport, false});
+                RawImportPiece p2{statement, TSNode{}, c.node,   reexport,
+                                  false,     false,    TSNode{}, TSNode{}};
+                imports_.push_back(p2);
                 refs_.push_back({RefContext::import, c.node});
             }
         }
@@ -439,7 +520,18 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         if (namespace_directive) {
             f.imports.bound_names.resize(first);
             auto& directives = f.namespace_directives;
-            directives.name.push_back(intern(spec));
+            // For using directives, use the captured using_namespace_target if available
+            std::string ns_spec = spec;
+            // Find the piece with using_namespace_target
+            for (std::size_t k = 0; k < imports_.size(); ++k) {
+                if (span_key(imports_[k].statement) == span_key(statement) &&
+                    !ts_node_is_null(imports_[k].using_namespace_target)) {
+                    ns_spec =
+                        unquote(parse::node_text(imports_[k].using_namespace_target, source_));
+                    break;
+                }
+            }
+            directives.name.push_back(intern(ns_spec));
             directives.statement.push_back(span_of(statement));
             directives.scope.push_back(span_of(ts_node_parent(statement)));
             continue;
@@ -461,6 +553,79 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -
                                         first);
+    }
+
+    // ---- C++ namespace aliases
+    std::ranges::sort(namespace_aliases_, {},
+                      [](const RawNamespaceAlias& a) { return span_key(a.statement); });
+    for (const auto& a : namespace_aliases_) {
+        f.namespace_aliases.alias_name.push_back(intern(parse::node_text(a.alias_name, source_)));
+        f.namespace_aliases.target_namespace.push_back(
+            intern(parse::node_text(a.target_namespace, source_)));
+        f.namespace_aliases.range.push_back(span_of(a.statement));
+    }
+
+    // ---- inline namespaces
+    std::ranges::sort(inline_namespaces_, {},
+                      [](const RawInlineNamespace& a) { return span_key(a.statement); });
+    for (const auto& a : inline_namespaces_) {
+        f.inline_namespaces.namespace_name.push_back(
+            intern(parse::node_text(a.namespace_name, source_)));
+        f.inline_namespaces.inline_keyword.push_back(
+            intern(parse::node_text(a.inline_keyword, source_)));
+        f.inline_namespaces.range.push_back(span_of(a.statement));
+    }
+
+    // ---- using enums
+    std::ranges::sort(using_enums_, {},
+                      [](const RawUsingEnum& u) { return span_key(u.statement); });
+    for (const auto& u : using_enums_) {
+        f.using_enums.enum_name.push_back(intern(parse::node_text(u.enum_name, source_)));
+        f.using_enums.range.push_back(span_of(u.statement));
+        f.using_enums.scope_def.push_back(kNone);
+    }
+
+    // ---- class-scope using declarations
+    std::ranges::sort(class_scope_using_, {},
+                      [](const RawClassScopeUsingDecl& u) { return span_key(u.statement); });
+    for (const auto& u : class_scope_using_) {
+        f.class_scope_using.target_name.push_back(intern(parse::node_text(u.target_name, source_)));
+        f.class_scope_using.range.push_back(span_of(u.statement));
+        f.class_scope_using.scope_def.push_back(kNone);
+    }
+
+    // ---- block-scope using
+    std::ranges::sort(block_scope_usings_, {},
+                      [](const RawBlockScopeUsing& u) { return span_key(u.statement); });
+    for (const auto& u : block_scope_usings_) {
+        f.block_scope_usings.scope.push_back(span_of(u.scope));
+        f.block_scope_usings.name_space.push_back(intern(parse::node_text(u.name_space, source_)));
+        f.block_scope_usings.statement.push_back(span_of(u.statement));
+        f.block_scope_usings.is_declaration.push_back(u.is_declaration ? 1 : 0);
+    }
+
+    // After all references are collected and namespace directives populated,
+    // populate signature_types for namespace directives
+    // Each namespace directive applies to references in its scope
+    if (!f.namespace_directives.name.empty() && !f.refs.enclosing.empty()) {
+        for (std::size_t i = 0; i < f.namespace_directives.name.size(); ++i) {
+            const auto& dir_scope = f.namespace_directives.scope[i];
+            for (std::uint32_t ref = 0; ref < f.refs.enclosing.size(); ++ref) {
+                std::uint32_t enclosing = f.refs.enclosing[ref];
+                // Check if the reference's enclosing scope is within the directive's scope
+                while (enclosing != extract::kNone) {
+                    const auto& def_range = f.defs.range[enclosing];
+                    if (def_range.bytes.begin >= dir_scope.begin &&
+                        def_range.bytes.end <= dir_scope.end) {
+                        f.namespace_directives.signature_types.push_back(ref);
+                        break;
+                    }
+                    enclosing = f.defs.parent[enclosing];
+                }
+            }
+        }
+        // Sort for binary search
+        std::ranges::sort(f.namespace_directives.signature_types);
     }
 
     // ---- tests and literals, document order.

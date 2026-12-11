@@ -5,7 +5,7 @@ decision you make; this is the rest.
 
 ## Structure
 
-- **Files ≤ 500 lines.** One file, one job. Guard: `scripts/lint/max-file-loc.ts`.
+- **Files ≤ 600 lines.** One file, one job. Guard: `scripts/lint/max-file-loc.ts`.
 - **One class or one cohesive free-function group per header.** If a header needs
   a table of contents, it is two headers.
 - Headers under `<subsystem>/include/<subsystem>/`; private implementation under

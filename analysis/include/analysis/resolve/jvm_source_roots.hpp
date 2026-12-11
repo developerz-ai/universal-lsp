@@ -3,12 +3,16 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <string>
 #include <string_view>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
+
+class FileSet;
+using FileId = std::uint32_t;
 
 struct JvmSourceRoots {
     std::vector<std::string> dirs;
@@ -44,7 +48,7 @@ struct JvmSourceRoots {
     }
 };
 
-[[nodiscard]] JvmSourceRoots jvm_source_roots(std::string_view importer);
+JvmSourceRoots jvm_source_roots(FileId importer, const FileSet& files);
 
 } // namespace ulsp::analysis::resolve
 

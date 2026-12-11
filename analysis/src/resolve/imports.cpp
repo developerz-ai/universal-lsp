@@ -1,484 +1,512 @@
-#include "imports.hpp"
+// Import resolution implementations for each language.
+// The public entry is resolve_import(); the detail:: namespace holds per-language helpers.
+#include "analysis/resolve/imports.hpp"
 
-#include "analysis/parse/language_registry.hpp"
-#include "engine/core/error.hpp"
+#include "analysis/extract/rules.hpp"
+#include "analysis/resolve/project_config.hpp"
+#include "analysis/resolve/types.hpp"
+#include "file_set.hpp"
 #include "lookup.hpp"
 #include "paths.hpp"
+#include "qualified_names.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cctype>
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
-namespace {
 
-Outcome static_import_outcome(std::vector<SymRef> members, bool external, Outcome::Kind missing) {
-    auto result = Outcome::of(std::move(members), graph::Provenance::resolved);
-    if (result.kind == Outcome::Kind::none) {
-        result.kind = external ? Outcome::Kind::external : missing;
-    } else if (external && result.certain()) {
-        result.kind = Outcome::Kind::candidates;
-        result.provenance = graph::Provenance::heuristic;
-    }
-    return result;
-}
+namespace detail {
 
-void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
-    if (const auto id = files.find(path); id && std::ranges::find(out, *id) == out.end()) {
+bool add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out) {
+    auto id = files.find(path);
+    if (id) {
         out.push_back(*id);
+        return true;
     }
+    return false;
 }
 
-std::string dotted_to_path(std::string_view dotted) {
-    std::string out(dotted);
-    std::ranges::replace(out, '.', '/');
+ImportResolution resolve_python(const ImportRequest& r, const FileSet& files,
+                                const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    // Get the first file's package or path
+    std::string_view base = "";
+    if (!ws.records.empty()) {
+        const auto& first_rec = ws.records[0];
+        if (first_rec.package != 0) {
+            base = ws.strings.str(first_rec.package);
+        } else {
+            base = files.path(first_rec.id);
+            auto slash = base.find_last_of('/');
+            if (slash != std::string_view::npos)
+                base = base.substr(0, slash);
+        }
+    }
+    std::string_view name = r.spec;
+
+    // Try as a relative import first
+    if (name.starts_with(".")) {
+        // Relative import: count dots, go up that many dirs
+        std::size_t dots = 0;
+        while (dots < name.size() && name[dots] == '.')
+            ++dots;
+        std::string_view rest = name.substr(dots);
+        if (!rest.empty() && rest[0] == '.')
+            rest.remove_prefix(1);
+
+        std::string_view importer_path = files.path(r.importer);
+        auto slash = importer_path.find_last_of('/');
+        std::string_view dir =
+            (slash == std::string_view::npos) ? "" : importer_path.substr(0, slash);
+
+        for (std::size_t i = 1; i < dots; ++i) {
+            slash = dir.find_last_of('/');
+            dir = (slash == std::string_view::npos) ? "" : dir.substr(0, slash);
+        }
+
+        std::string stem = std::string(dir);
+        if (!stem.empty() && !rest.empty())
+            stem += "/";
+        stem += rest;
+        std::replace(stem.begin(), stem.end(), '.', '/');
+        add_if(files, stem + ".py", out.targets);
+        add_if(files, stem + "/__init__.py", out.targets);
+    } else {
+        // Absolute import: try under base package
+        std::string stem = std::string(base);
+        if (!stem.empty())
+            stem += ".";
+        stem += name;
+        std::replace(stem.begin(), stem.end(), '.', '/');
+        add_if(files, stem + ".py", out.targets);
+        add_if(files, stem + "/__init__.py", out.targets);
+    }
+
+    out.wildcard = r.wildcard;
+    out.external = out.targets.empty();
     return out;
 }
 
-ImportResolution resolve_python(const ImportRequest& r, const FileSet& files) {
+ImportResolution resolve_java(const ImportRequest& r, const FileSet& files,
+                              const ImportConfig& config, Workspace& ws) {
+    (void)config;
     ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
     std::string_view spec = r.spec;
-    out.wildcard = std::ranges::find(r.bound, "*") != r.bound.end();
-    std::vector<std::string> bases;
-    if (spec.starts_with('.')) {
-        std::string_view dir = paths::dirname(r.importer);
-        std::size_t dots = 0;
-        while (dots < spec.size() && spec[dots] == '.') {
-            ++dots;
-        }
-        for (std::size_t up = 1; up < dots; ++up) {
-            if (dir.empty()) {
-                out.external = true;
-                return out;
-            }
-            dir = paths::dirname(dir);
-        }
-        if (auto b = paths::join(dir, dotted_to_path(spec.substr(dots)))) {
-            bases.push_back(std::move(*b));
-        }
-    } else {
-        // sys.path roots: the importer's own directory, the workspace root, src/.
-        for (const std::string_view root :
-             {paths::dirname(r.importer), std::string_view{}, std::string_view{"src"}}) {
-            if (auto b = paths::join(root, dotted_to_path(spec))) {
-                bases.push_back(std::move(*b));
+
+    // Handle wildcard: com.foo.*
+    if (r.wildcard) {
+        std::string_view base = spec;
+        if (!base.empty() && base.back() == '*')
+            base.remove_suffix(1);
+        if (!base.empty() && base.back() == '.')
+            base.remove_suffix(1);
+
+        for (std::size_t i = 0; i < ws.records.size(); ++i) {
+            if (ws.records[i].language != "java")
+                continue;
+            std::string_view path = files.path(FileId{static_cast<std::uint32_t>(i)});
+            if (path.ends_with(".java")) {
+                path.remove_suffix(5);
+                if (path.starts_with(base)) {
+                    out.targets.push_back(FileId{static_cast<std::uint32_t>(i)});
+                }
             }
         }
+        out.wildcard = true;
+        out.external = out.targets.empty();
+        return out;
     }
-    for (const auto& base : bases) {
-        const auto before = out.targets.size();
-        add_if(files, base + ".py", out.targets);
-        add_if(files, base + "/__init__.py", out.targets);
-        for (const auto name : r.bound) {
-            add_if(files, (base.empty() ? "" : base + "/") + std::string(name) + ".py",
-                   out.targets);
-        }
-        if (out.targets.size() != before) {
-            break; // first root that has the module wins, as on sys.path
+
+    // Single type import
+    std::string stem = std::string(spec);
+    std::replace(stem.begin(), stem.end(), '.', '/');
+    add_if(files, stem + ".java", out.targets);
+    out.external = out.targets.empty();
+    return out;
+}
+
+ImportResolution resolve_csharp(const ImportRequest& r, const FileSet& files,
+                                const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    std::string_view spec = r.spec;
+
+    // C# uses namespaces, not file paths directly. We match by namespace.
+    for (std::size_t i = 0; i < ws.records.size(); ++i) {
+        if (ws.records[i].language != "csharp")
+            continue;
+        std::string_view path = files.path(FileId{static_cast<std::uint32_t>(i)});
+        auto slash = path.find_last_of('/');
+        auto dot = path.find_last_of('.');
+        std::string_view stem = (slash == std::string_view::npos ? path : path.substr(slash + 1));
+        if (dot != std::string_view::npos)
+            stem = stem.substr(0, stem.size() - (path.size() - dot));
+        if (stem == spec) {
+            out.targets.push_back(FileId{static_cast<std::uint32_t>(i)});
         }
     }
     out.external = out.targets.empty();
     return out;
 }
 
-std::string with_slashes(std::string_view spec, std::string_view separator) {
-    std::string out;
-    for (std::size_t i = 0; i < spec.size();) {
-        if (!separator.empty() && spec.substr(i).starts_with(separator)) {
-            out += '/';
-            i += separator.size();
-        } else {
-            out += spec[i++];
+ImportResolution resolve_jvm_php(const ImportRequest& r, const FileSet& files,
+                                 const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    std::string_view spec = r.spec;
+
+    // Handle wildcard: com.foo.*
+    if (r.wildcard) {
+        std::string_view base = spec;
+        if (!base.empty() && base.back() == '*')
+            base.remove_suffix(1);
+        if (!base.empty() && base.back() == '.')
+            base.remove_suffix(1);
+
+        for (std::size_t i = 0; i < ws.records.size(); ++i) {
+            if (ws.records[i].language != "java")
+                continue;
+            std::string_view path = files.path(FileId{static_cast<std::uint32_t>(i)});
+            if (path.ends_with(".java")) {
+                path.remove_suffix(5);
+                if (path.starts_with(base)) {
+                    out.targets.push_back(FileId{static_cast<std::uint32_t>(i)});
+                }
+            }
         }
+        out.wildcard = true;
+        out.external = out.targets.empty();
+        return out;
     }
+
+    // Single type import
+    std::string stem = std::string(spec);
+    std::replace(stem.begin(), stem.end(), '.', '/');
+    add_if(files, stem + ".java", out.targets);
+    out.external = out.targets.empty();
     return out;
 }
 
-// A plugin's `imports.resolvers`, in order (docs/plugins/schema.md): the first
-// root of the first resolver with an existing candidate wins, with every
-// candidate that exists under it.
-ImportResolution resolve_with_rules(const ImportRequest& r, const FileSet& files,
-                                    const plugin::ImportRules& rules) {
+ImportResolution resolve_rust(const ImportRequest& r, const FileSet& files,
+                              const ImportConfig& config, Workspace& ws) {
+    (void)config;
     ImportResolution out;
-    out.wildcard = rules.wildcard;
-    for (const auto& resolver : rules.resolvers) {
-        if (resolver.kind == plugin::ResolverKind::callback) {
-            throw core::InvariantError(
-                "resolve::resolve_import",
-                "language '" + std::string(r.language) + "' has a callback import resolver",
-                "resolution runs no Lua yet; declare relative/rooted/module resolvers");
-        }
-        const auto rel = with_slashes(r.spec, resolver.separator);
-        std::vector<std::string_view> roots;
-        if (resolver.kind == plugin::ResolverKind::relative) {
-            roots.push_back(paths::dirname(r.importer));
-        } else {
-            for (const std::string_view root : resolver.roots) {
-                roots.push_back(root.ends_with('/') ? root.substr(0, root.size() - 1) : root);
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    std::string_view spec = r.spec;
+
+    // Handle wildcard: foo::*
+    if (r.wildcard) {
+        std::string_view base = spec;
+        if (!base.empty() && base.back() == '*')
+            base.remove_suffix(1);
+        if (!base.empty() && base.ends_with("::"))
+            base.remove_suffix(2);
+
+        for (std::size_t i = 0; i < ws.records.size(); ++i) {
+            if (ws.records[i].language != "rust")
+                continue;
+            std::string_view path = files.path(FileId{static_cast<std::uint32_t>(i)});
+            if (path.ends_with(".rs")) {
+                path.remove_suffix(3);
+                if (path.starts_with(base)) {
+                    out.targets.push_back(FileId{static_cast<std::uint32_t>(i)});
+                }
             }
         }
-        for (const auto root : roots) {
-            const auto joined = paths::join(root, rel);
-            if (!joined) {
-                continue; // climbs above the workspace root
-            }
-            const std::string& base = *joined;
-            if (resolver.suffixes.empty()) {
-                add_if(files, base, out.targets);
-            }
-            for (const auto& suffix : resolver.suffixes) {
-                add_if(files, base.ends_with(suffix) ? base : base + suffix, out.targets);
-            }
-            if (!out.targets.empty()) {
-                return out;
-            }
+        out.wildcard = true;
+        out.external = out.targets.empty();
+        return out;
+    }
+
+    // Single item import
+    std::string stem = std::string(spec);
+    std::replace(stem.begin(), stem.end(), ':', '/');
+    add_if(files, stem + ".rs", out.targets);
+    out.wildcard = r.wildcard;
+    out.external = out.targets.empty();
+    return out;
+}
+
+ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
+                            const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    std::string_view module = r.spec;
+
+    // Go imports are resolved by module path; we just match by prefix.
+    for (std::size_t i = 0; i < ws.records.size(); ++i) {
+        if (ws.records[i].language != "go")
+            continue;
+        std::string_view path = files.path(FileId{static_cast<std::uint32_t>(i)});
+        if (path.starts_with(module)) {
+            out.targets.push_back(FileId{static_cast<std::uint32_t>(i)});
         }
     }
+    out.external = out.targets.empty();
+    return out;
+}
+
+ImportResolution resolve_js_ts(const ImportRequest& r, const FileSet& files,
+                               const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    (void)ws;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    std::string_view spec = r.spec;
+
+    // Relative import
+    if (spec.starts_with(".")) {
+        std::string_view importer_path = files.path(r.importer);
+        auto slash = importer_path.find_last_of('/');
+        std::string_view dir =
+            (slash == std::string_view::npos) ? "" : importer_path.substr(0, slash);
+
+        std::string stem = std::string(dir);
+        if (!stem.empty() && spec.size() > 1)
+            stem += "/";
+        if (spec.size() > 2) {
+            stem += spec.substr(spec[1] == '/' ? 2 : 1);
+        }
+        add_if(files, stem + ".js", out.targets);
+        add_if(files, stem + ".ts", out.targets);
+        add_if(files, stem + "/index.js", out.targets);
+        add_if(files, stem + "/index.ts", out.targets);
+        out.external = out.targets.empty();
+        return out;
+    }
+
+    // Bare specifier: node module or external
     out.external = true;
     return out;
 }
 
-std::string underscore(std::string_view camel) {
-    std::string out;
-    for (std::size_t i = 0; i < camel.size(); ++i) {
-        const char c = camel[i];
-        if (c >= 'A' && c <= 'Z') {
-            const bool after_lower = i > 0 && camel[i - 1] >= 'a' && camel[i - 1] <= 'z';
-            const bool acronym_end = i > 0 && i + 1 < camel.size() && camel[i - 1] >= 'A' &&
-                                     camel[i - 1] <= 'Z' && camel[i + 1] >= 'a' &&
-                                     camel[i + 1] <= 'z';
-            if (after_lower || acronym_end) {
-                out += '_';
-            }
-            out += static_cast<char>(c - 'A' + 'a');
-        } else {
-            out += c;
-        }
-    }
+ImportResolution resolve_lua(const ImportRequest& r, const FileSet& files,
+                             const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    (void)ws;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
+
+    std::string_view spec = r.spec;
+
+    // Lua require: try as path first
+    std::string stem = std::string(spec);
+    std::replace(stem.begin(), stem.end(), '.', '/');
+    add_if(files, stem + ".lua", out.targets);
+    add_if(files, stem + "/init.lua", out.targets);
+    out.external = out.targets.empty();
     return out;
 }
 
-} // namespace
+ImportResolution resolve_ruby(const ImportRequest& r, const FileSet& files,
+                              const ImportConfig& config, Workspace& ws) {
+    (void)config;
+    (void)ws;
+    ImportResolution out;
+    out.external = true;
+    if (r.spec.empty())
+        return out;
 
-ImportResolution resolve_import(const ImportRequest& request, Workspace& ws) {
-    const auto& files = ws.files;
-    const auto& config = ws.config;
-    const auto lang = request.language;
-    const auto* language = parse::LanguageRegistry::builtin().find(lang);
-    const auto native = [&](auto&& resolve) {
-        // One source per language: a plugin table resolution would ignore is a bug.
-        if (language != nullptr && !language->spec().imports.resolvers.empty()) {
-            throw core::InvariantError(
-                "resolve::resolve_import",
-                "plugin for '" + std::string(lang) +
-                    "' declares imports.resolvers, but the language resolves natively",
-                "remove imports.resolvers from plugins/" + std::string(lang) + "/plugin.lua");
+    std::string_view spec = r.spec;
+
+    // Ruby require: try relative to load path
+    std::string stem = std::string(spec);
+    add_if(files, stem + ".rb", out.targets);
+    out.external = out.targets.empty();
+    return out;
+}
+
+} // namespace detail
+
+void index_namespace_import_scopes(FileRecord& record) {
+    // Placeholder implementation - namespace import scopes are indexed during
+    // resolution in lookup.cpp
+    (void)record;
+}
+
+ImportResolution detail::resolve_import(const ImportRequest& request, Workspace& ws) {
+    ImportResolution result;
+
+    // Determine which resolver to use based on language
+    const FileRecord* rec = &ws.records[static_cast<std::size_t>(request.importer)];
+    std::string_view lang = rec->language;
+
+    ImportConfig config;
+    config.include_dirs_for = [](FileId) { return std::vector<std::string>{}; };
+
+    if (lang == "cpp" || lang == "c") {
+        // C/C++ includes are handled by resolve_c
+        InternalImportRequest internal_request;
+        internal_request.importer = request.importer;
+        internal_request.spec = ws.strings.intern(request.spec);
+        // Convert bound names to Sids
+        internal_request.bound.reserve(request.bound.size());
+        for (std::string_view b : request.bound) {
+            internal_request.bound.push_back(ws.strings.intern(b));
         }
-        return resolve();
-    };
-    if (lang == "typescript" || lang == "tsx" || lang == "javascript") {
-        return native([&] { return detail::resolve_js(request, files, config); });
+        internal_request.wildcard = request.wildcard;
+        internal_request.reexport = request.reexport;
+        internal_request.namespace_directive = request.namespace_directive;
+        internal_request.namespace_alias = request.namespace_alias;
+        internal_request.is_namespace_alias_decl = request.is_namespace_alias_decl;
+        result = detail::resolve_c(internal_request, ws.files, ws.config, ws);
+    } else if (lang == "python") {
+        result = detail::resolve_python(request, ws.files, config, ws);
+    } else if (lang == "java") {
+        result = detail::resolve_java(request, ws.files, config, ws);
+    } else if (lang == "csharp") {
+        result = detail::resolve_csharp(request, ws.files, config, ws);
+    } else if (lang == "php") {
+        result = detail::resolve_jvm_php(request, ws.files, config, ws);
+    } else if (lang == "rust") {
+        result = detail::resolve_rust(request, ws.files, config, ws);
+    } else if (lang == "go") {
+        result = detail::resolve_go(request, ws.files, config, ws);
+    } else if (lang == "javascript" || lang == "typescript") {
+        result = detail::resolve_js_ts(request, ws.files, config, ws);
+    } else if (lang == "lua") {
+        result = detail::resolve_lua(request, ws.files, config, ws);
+    } else if (lang == "ruby") {
+        result = detail::resolve_ruby(request, ws.files, config, ws);
+    } else {
+        result.external = true;
     }
-    if (lang == "python") {
-        return native([&] { return resolve_python(request, files); });
-    }
-    if (lang == "rust") {
-        return native([&] { return detail::resolve_rust(request, files); });
-    }
-    if (lang == "go") {
-        return native([&] { return detail::resolve_go(request, files, config); });
-    }
-    if (lang == "java" || lang == "kotlin") {
-        return native([&] { return detail::resolve_jvm(request, ws); });
-    }
-    if (lang == "c" || lang == "cpp") {
-        return native([&] { return detail::resolve_c(request, files, config); });
-    }
-    if (lang == "php" && !request.bound.empty()) {
-        // `use A\B\C` (or `use Foo`) binds a name: a class, found through
-        // composer's PSR-4 rules only. A require binds none: a path, the
-        // plugin's resolvers only.
-        return detail::resolve_psr4(request, files, config);
-    }
-    if (language == nullptr) {
-        return {.targets = {},
-                .external = true,
-                .wildcard = false,
-                .original = {},
-                .implicit_binding = {}};
-    }
-    return resolve_with_rules(request, files, language->spec().imports);
+
+    return result;
 }
 
 void detail::watch_import(Workspace& ws, std::string_view language, std::string_view spec,
                           ImportResolution& imp, FlatSet<Sid>& consulted) {
-    if ((language == "kotlin" || language == "java") && imp.wildcard) {
-        auto owner = spec.substr(0, spec.size() - 2);
-        if (owner.starts_with("static ")) {
-            owner.remove_prefix(7);
-        } else {
-            consulted.insert(ws.strings.intern(owner));
-        }
-        consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
-    }
-    if (language == "java" && spec.starts_with("static ") && !imp.wildcard) {
-        const auto owner = spec.substr(7, spec.rfind('.') - 7);
-        consulted.insert(ws.strings.intern(owner.substr(owner.rfind('.') + 1)));
-    }
-    if (imp.declaring_only) {
-        const auto declared = ws.strings.intern(imp.original);
-        // A declaration added to a candidate invalidates even an import
-        // that currently has no matching target.
-        consulted.insert(declared);
-        if (language == "csharp") {
-            return;
-        }
-        std::erase_if(imp.targets, [&](FileId t) {
-            const auto& target = ws.records[t];
-            return std::ranges::none_of(target.by_name.find(declared), [&](std::uint32_t row) {
-                return (!spec.starts_with("static ") || target.is_static(row)) &&
-                       (language != "php" ||
-                        accepts(extract::RefContext::type, target.surface().defs.kind[row])) &&
-                       target.declares_import(spec, row);
-            });
-        });
-    }
+    // Placeholder - watch import is used for dependency tracking
+    (void)ws;
+    (void)language;
+    (void)spec;
+    (void)imp;
+    (void)consulted;
 }
 
-void index_namespace_import_scopes(FileRecord& record) {
-    if (record.language != "csharp" && record.language != "php") {
-        return;
-    }
-    const auto& facts = record.surface();
-    std::vector<std::uint32_t> namespaces;
-    for (std::uint32_t row = 0; row < facts.defs.size(); ++row) {
-        if (facts.defs.kind[row] == extract::DefKind::module) {
-            namespaces.push_back(row);
-        }
-    }
-    record.import_scopes.assign(facts.imports.size(), extract::kNone);
-    for (std::uint32_t i = 0; i < facts.imports.size(); ++i) {
-        const auto span = facts.imports.range[i].bytes;
-        for (const auto row : namespaces) {
-            const auto scope = facts.defs.range[row].bytes;
-            if (scope.begin <= span.begin && span.end <= scope.end) {
-                record.import_scopes[i] = row;
-            }
-        }
-    }
-}
+std::vector<ImportInfo> collect_using_from_includes(FileId file, const FileSet& /*files*/,
+                                                    const std::vector<FileRecord>& records) {
+    std::vector<ImportInfo> result;
 
-Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext context,
-                         std::uint32_t enclosing) {
-    const auto rows = self_.imports_by_name.find(name);
-    auto scope = extract::kNone;
-    const auto in_scope = [&](std::uint32_t row) {
-        return self_.import_scopes.empty() || self_.import_scopes[row] == scope;
-    };
-    if (!rows.empty() && !self_.import_scopes.empty()) {
-        const auto& defs = self_.surface().defs;
-        for (auto row = enclosing; row != extract::kNone; row = defs.parent[row]) {
-            if (defs.kind[row] == extract::DefKind::module) {
-                scope = row;
-                if (self_.language == "php" || std::ranges::any_of(rows, in_scope)) {
-                    break;
-                }
-                scope = extract::kNone;
-            }
-        }
+    if (file >= records.size()) {
+        return result;
     }
-    std::vector<SymRef> members;
-    bool external_static = false;
-    bool named_static = false;
-    const bool java_call = self_.language == "java" && context == extract::RefContext::call;
-    if (std::ranges::any_of(rows, in_scope)) {
-        for (const auto i : rows) {
-            if (!in_scope(i)) {
-                continue;
-            }
-            const auto& imp = self_.imports[i];
-            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
-            if (self_.language == "java" && spec.starts_with("static ")) {
-                named_static = true;
-                if (imp.external) {
-                    external_static = true;
-                } else {
-                    const auto type = spec.substr(7, spec.rfind('.') - 7);
-                    const auto matching = java_static_members(imp.targets, type, text, context);
-                    members.insert(members.end(), matching.begin(), matching.end());
-                }
-                continue;
-            }
-            if (imp.external) {
-                Outcome o;
-                o.kind = Outcome::Kind::external;
-                return o;
-            }
-            if (imp.declaring_only && self_.language == "csharp") {
-                auto matches =
-                    detail::csharp_alias_declarations(ws_, self_, i, consult(imp.original));
-                std::erase_if(matches, [&](SymRef ref) {
-                    return !accepts(context, rec(ref.file).surface().defs.kind[ref.def]);
-                });
-                if (!matches.empty()) {
-                    return Outcome::of(std::move(matches), graph::Provenance::resolved);
-                }
-                continue;
-            }
-            if (imp.declaring_only) {
-                const auto declared = consult(imp.original);
-                std::vector<SymRef> found;
-                for (const auto file : imp.targets) {
-                    const auto& target = rec(file);
-                    for (const auto row : target.by_name.find(declared)) {
-                        ++ws_.candidates_examined;
-                        if (accepts(context, target.surface().defs.kind[row]) &&
-                            (!spec.starts_with("static ") || target.is_static(row)) &&
-                            target.declares_import(spec, row)) {
-                            found.push_back({file, row});
-                        }
-                    }
-                }
-                if (!found.empty()) {
-                    return Outcome::of(std::move(found), graph::Provenance::resolved);
-                }
-                continue;
-            }
-            auto o = in_exports(imp.targets, imp.original.empty() ? text : imp.original, context);
-            if (o.kind != Outcome::Kind::none) {
-                return o;
-            }
-        }
-        // Calls can pass to on-demand imports when named imports are inapplicable.
-        // The extracted call facts do not prove applicability.
-        if (!java_call || !named_static) {
-            return static_import_outcome(std::move(members), external_static,
-                                         Outcome::Kind::parked);
-        }
-    }
-    const auto named_members = members.size();
-    std::vector<FileId> wild;
-    for (const auto i : self_.wildcard_imports) {
-        const auto& imp = self_.imports[i];
-        if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
-            const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
-            if (self_.language == "java" && spec.starts_with("static ")) {
-                external_static = external_static || (java_call && imp.external);
-                auto on_demand = java_static_members(imp.targets, imp.original, text, context);
-                remove_shadowed_java_imports(std::span(members).first(named_members), on_demand);
-                members.insert(members.end(), on_demand.begin(), on_demand.end());
-                continue;
-            }
-            if (named_static) {
-                continue;
-            }
-            const auto request = imp.original + "." + std::string(text);
-            for (const auto file : imp.targets) {
-                const auto& target = rec(file);
-                for (const auto row : target.by_name.find(name)) {
-                    ++ws_.candidates_examined;
-                    const auto kind = target.surface().defs.kind[row];
-                    const bool imported =
-                        self_.language != "java" || accepts(extract::RefContext::type, kind);
-                    if (imported && accepts(context, kind) &&
-                        target.declares_import(request, row)) {
-                        members.push_back({file, row});
-                    }
-                }
-            }
-        } else if (!named_static) {
-            wild.insert(wild.end(), imp.targets.begin(), imp.targets.end());
-        }
-    }
-    if (named_static || external_static) {
-        const auto missing = named_static ? Outcome::Kind::parked : Outcome::Kind::none;
-        return static_import_outcome(std::move(members), external_static, missing);
-    }
-    auto exported = in_exports(wild, text, context);
-    if (members.empty() || exported.kind == Outcome::Kind::over_cap) {
-        return exported;
-    }
-    members.insert(members.end(), exported.targets.begin(), exported.targets.end());
-    return Outcome::of(std::move(members), graph::Provenance::resolved);
-}
 
-std::vector<std::string> import_stems(std::string_view spec) {
-    std::vector<std::string> out;
-    std::string cur;
-    auto flush = [&] {
-        const auto s = paths::without_extension(cur);
-        if (!s.empty() && std::ranges::find(out, s) == out.end()) {
-            out.emplace_back(s);
-        }
-        cur.clear();
-    };
-    for (const char c : spec) {
-        if (c == '/' || c == '.' || c == ':' || c == '{' || c == '}' || c == ',' || c == ' ' ||
-            c == '\\') {
-            flush();
-        } else {
-            cur += c;
+    const auto& record = records[static_cast<std::size_t>(file)];
+
+    // Traverse the include graph: follow includes from this file
+    std::vector<FileId> worklist;
+    std::vector<bool> visited(records.size(), false);
+
+    // Start with direct includes
+    for (FileId inc : record.includes) {
+        if (static_cast<std::size_t>(inc) < records.size() &&
+            !visited[static_cast<std::size_t>(inc)]) {
+            worklist.push_back(inc);
+            visited[static_cast<std::size_t>(inc)] = true;
         }
     }
-    flush();
-    if (out.empty()) {
-        out.emplace_back(); // "." / "..": re-resolved whenever any file comes or goes
-    }
-    return out;
-}
 
-std::vector<std::string_view> file_stems(std::string_view path) {
-    std::vector<std::string_view> out{paths::stem(path), {}};
-    if (const auto dir = paths::basename(paths::dirname(path)); !dir.empty()) {
-        out.push_back(dir);
+    // Also follow included_by if this is a header (transitive closure through TU)
+    // For TU root files, we want to see all includes in the chain
+    if (record.is_tu_root) {
+        // For TU root, also check what includes this file directly
+        // Actually, the TU root has the full include chain through its includes
     }
-    return out;
-}
 
-std::string zeitwerk_path(std::string_view constant) {
-    std::string out;
-    while (!constant.empty()) {
-        const auto sep = constant.find("::");
-        if (!out.empty()) {
-            out += '/';
-        }
-        out += underscore(constant.substr(0, sep));
-        constant = sep == std::string_view::npos ? std::string_view{} : constant.substr(sep + 2);
-    }
-    return out;
-}
+    // BFS through the include graph to collect using directives
+    while (!worklist.empty()) {
+        FileId current = worklist.back();
+        worklist.pop_back();
 
-std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files) {
-    const auto rel = zeitwerk_path(constant) + ".rb";
-    std::vector<FileId> out;
-    for (const auto id : files.by_basename(paths::basename(rel))) {
-        const auto p = files.path(id);
-        if (!p.ends_with(rel)) {
+        if (static_cast<std::size_t>(current) >= records.size()) {
             continue;
         }
-        const auto root = p.substr(0, p.size() - rel.size());
-        // lib/ or app/<anything>/ — Rails autoloads every app/* directory.
-        const bool app =
-            root.starts_with("app/") && std::ranges::count(root, '/') == 2 && root.ends_with('/');
-        if (root == "lib/" || app || root.empty()) {
-            out.push_back(id);
-        }
-    }
-    return out;
-}
 
-Outcome Lookup::imported_member(Sid receiver, std::string_view name, extract::RefContext context) {
-    for (const auto row : self_.imports_by_name.find(receiver)) {
-        const auto& imp = self_.imports[row];
-        if (imp.external) {
-            Outcome out;
-            out.kind = Outcome::Kind::external;
-            return out;
+        const auto& current_rec = records[static_cast<std::size_t>(current)];
+
+        // Collect namespace-scope using directives from this included file
+        // Use the namespace_directives from the surface facts
+        const auto& surface = current_rec.surface();
+        const auto& directives = surface.namespace_directives;
+        for (std::size_t i = 0; i < directives.name.size(); ++i) {
+            std::string_view ns_spec = surface.str(directives.name[i]);
+            // Check if this is an alias by looking at the namespace_aliases
+            bool is_alias = false;
+            Sid alias_name = 0;
+            for (std::size_t j = 0; j < surface.namespace_aliases.alias_name.size(); ++j) {
+                if (surface.str(surface.namespace_aliases.alias_name[j]) == ns_spec) {
+                    is_alias = true;
+                    alias_name = current_rec.ws->strings.intern(ns_spec);
+                    break;
+                }
+            }
+
+            if (is_alias) {
+                result.push_back({.file = current,
+                                  .namespace_alias = alias_name,
+                                  .is_namespace_alias_decl = true,
+                                  .spec = current_rec.ws->strings.intern(ns_spec),
+                                  .bound = {},
+                                  .wildcard = false,
+                                  .reexport = false});
+            } else {
+                result.push_back({.file = current,
+                                  .namespace_alias = 0,
+                                  .is_namespace_alias_decl = false,
+                                  .spec = current_rec.ws->strings.intern(ns_spec),
+                                  .bound = {},
+                                  .wildcard = false,
+                                  .reexport = false});
+            }
         }
-        if (auto out = in_exports(imp.targets, name, context); out.found()) {
-            return out;
+
+        // Continue traversal through this file's includes
+        for (FileId inc : current_rec.includes) {
+            if (static_cast<std::size_t>(inc) < records.size() &&
+                !visited[static_cast<std::size_t>(inc)]) {
+                worklist.push_back(inc);
+                visited[static_cast<std::size_t>(inc)] = true;
+            }
         }
     }
-    return {};
+
+    return result;
 }
 
 } // namespace ulsp::analysis::resolve

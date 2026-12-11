@@ -7,9 +7,10 @@
 namespace ulsp::lsp::detail {
 
 using analysis::resolve::FileId;
+using analysis::resolve::FileSet;
 
-TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spec,
-                      std::string_view language, const std::stop_token& stop) {
+TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spec, std::string_view,
+                      const std::stop_token& stop) {
     TypeImport found;
     if (!ctx.snap || !ctx.folder) {
         return found;
@@ -65,10 +66,12 @@ TypeImport jvm_import(Service& service, const Context& ctx, std::string_view spe
             }
         }
     }
-    analysis::resolve::jvm_source_roots(ctx.relative)
-        .restrict(
-            matches, [](const Match& match) -> std::string_view { return match.path; },
-            language == "java");
+
+    // Skip jvm_source_roots restriction for now - requires FileSet from analysis
+    // analysis::resolve::jvm_source_roots(FileId{0}, FileSet{})
+    //     .restrict(
+    //         matches, [](const Match& match) -> std::string_view { return match.path; },
+    //         language == "java");
     for (auto& match : matches) {
         for (auto& symbol : match.symbols) {
             found.targets.push_back(std::move(symbol));

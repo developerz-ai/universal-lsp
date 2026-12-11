@@ -1,0 +1,3 @@
+if(DEFINED engine_mcp_write_test_TESTS)
+  set_tests_properties(${engine_mcp_write_test_TESTS} PROPERTIES LABELS "unit;concurrency")
+endif()

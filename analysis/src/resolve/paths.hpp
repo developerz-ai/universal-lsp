@@ -4,11 +4,18 @@
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_PATHS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_PATHS_HPP
 
+#include "analysis/resolve/types.hpp"
+
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
-namespace ulsp::analysis::resolve::paths {
+namespace ulsp::analysis::resolve {
+class FileSet;
+
+namespace paths {
 
 /// "a/b/c.ts" -> "a/b"; "c.ts" -> "".
 std::string_view dirname(std::string_view path) noexcept;
@@ -30,6 +37,19 @@ std::string_view without_extension(std::string_view path) noexcept;
 /// unit of its own.
 bool c_header(std::string_view path) noexcept;
 
-} // namespace ulsp::analysis::resolve::paths
+/// Split a file path by `/` into its directory segments.
+/// "a/b/c.ts" -> ["a", "b"]
+std::vector<std::string> file_stems(std::string_view path);
+
+/// Split an import spec by `.` into its path segments.
+/// "foo.bar.baz" -> ["foo", "bar", "baz"]
+std::vector<std::string> import_stems(std::string_view spec);
+
+/// Find files matching a Zeitwerk-style constant (Ruby).
+/// "Foo::Bar" -> "foo/bar.rb"
+std::vector<FileId> zeitwerk_files(std::string_view constant, const FileSet& files);
+
+} // namespace paths
+} // namespace ulsp::analysis::resolve
 
 #endif // ULSP_ANALYSIS_SRC_RESOLVE_PATHS_HPP

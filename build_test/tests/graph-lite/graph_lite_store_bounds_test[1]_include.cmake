@@ -1,0 +1,5 @@
+if(EXISTS "/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/graph-lite/graph_lite_store_bounds_test[1]_tests.cmake")
+  include("/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/graph-lite/graph_lite_store_bounds_test[1]_tests.cmake")
+else()
+  add_test(graph_lite_store_bounds_test_NOT_BUILT graph_lite_store_bounds_test_NOT_BUILT)
+endif()

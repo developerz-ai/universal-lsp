@@ -23,6 +23,8 @@
 
 namespace ulsp::analysis::resolve {
 
+using extract::Span;
+
 /// Name -> rows, as two parallel arrays sorted by name (rows ascending within
 /// a name): 8 bytes a row. A hash map of vectors paid a bucket, a vector and
 /// its allocation per name, in every file — the resolver's largest table.
@@ -65,6 +67,8 @@ private:
 struct FileRecord {
     bool live = false;
     std::string language;
+    FileId id;
+    Workspace* ws = nullptr;
     /// Interned family (imports::family): which files' definitions it sees.
     Sid family = 0;
     Sid package = 0;
@@ -148,6 +152,38 @@ struct FileRecord {
     std::uint32_t parked = 0;
     std::uint32_t over_cap = 0;
     std::uint32_t external = 0;
+
+    // C++ namespace constructs
+    /// Namespace aliases: namespace fs = std::filesystem;
+    std::vector<Sid> namespace_alias_name;
+    std::vector<Sid> namespace_alias_target;
+    std::vector<Span> namespace_alias_range;
+
+    /// Inline namespaces: inline namespace v1 { }
+    std::vector<Sid> inline_namespace_name;
+    std::vector<Sid> inline_namespace_inline_keyword;
+    std::vector<Span> inline_namespace_range;
+
+    /// Using enum: using enum E;
+    std::vector<Sid> using_enum_name;
+    std::vector<Span> using_enum_range;
+    std::vector<std::uint32_t> using_enum_scope;
+
+    /// Class-scope using declaration: using Base::f;
+    std::vector<Sid> class_using_target;
+    std::vector<Span> class_using_range;
+    std::vector<std::uint32_t> class_using_scope;
+
+    /// Block-scope using directive/declaration
+    std::vector<Span> block_using_scope;
+    std::vector<Sid> block_using_namespace;
+    std::vector<Span> block_using_statement;
+    std::vector<std::uint8_t> block_using_is_decl;
+
+    // C++ include graph for transitive using directive propagation
+    bool is_tu_root = false;
+    std::vector<FileId> includes;
+    std::vector<FileId> included_by;
 };
 
 } // namespace ulsp::analysis::resolve

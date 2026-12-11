@@ -140,6 +140,25 @@ struct ExtractionRules {
     NameVisibility name_visibility = NameVisibility::none;
     ReceiverRules receivers;
     std::uint32_t match_limit = parse::kDefaultMatchLimit;
+
+    /// C++ namespace alias query capture names
+    std::string namespace_alias_name = "namespace_alias.name";
+    std::string namespace_alias_target = "namespace_alias.target";
+
+    /// C++ inline namespace query capture names
+    std::string inline_namespace_name = "inline_namespace.name";
+    std::string inline_namespace_inline_name = "inline_namespace.inline_name";
+
+    /// C++ using-enum query capture name
+    std::string using_enum_target = "using_enum.target";
+
+    /// C++ class-scope using declaration query capture name
+    std::string class_using_target = "class_using.target";
+
+    /// C++ block-scope using query capture names
+    std::string block_using_scope = "block_using.scope";
+    std::string block_using_namespace = "block_using.namespace";
+    std::string block_using_is_decl = "block_using.is_decl";
 };
 
 } // namespace ulsp::analysis::extract

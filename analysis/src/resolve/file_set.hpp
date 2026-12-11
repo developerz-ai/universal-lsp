@@ -34,6 +34,9 @@ public:
     /// One past the largest id issued.
     FileId end() const noexcept { return static_cast<FileId>(paths_.size()); }
 
+    /// Total number of files (same as end().value).
+    std::size_t size() const noexcept { return paths_.size(); }
+
     std::span<const FileId> in_dir(std::string_view dir) const;
     std::span<const FileId> by_basename(std::string_view base) const;
 

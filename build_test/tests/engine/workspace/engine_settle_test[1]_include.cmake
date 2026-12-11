@@ -1,0 +1,5 @@
+if(EXISTS "/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/engine/workspace/engine_settle_test[1]_tests.cmake")
+  include("/home/dz-agent/workspace-ai/developerz-ai/developerz-ai/universal-lsp/build_test/tests/engine/workspace/engine_settle_test[1]_tests.cmake")
+else()
+  add_test(engine_settle_test_NOT_BUILT engine_settle_test_NOT_BUILT)
+endif()

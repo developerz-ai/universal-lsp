@@ -55,6 +55,31 @@ function scipRepos(steps: Job['steps']): string[] {
 }
 
 describe('nightly QA parity', () => {
+  it('installs Ninja only when absent in every Linux job', () => {
+    const jobs = jobsOf(nightly);
+    for (const id of ['smoke', 'fuzz', 'soak', 'scip', 'tsan']) {
+      const steps = jobs[id]?.steps.filter(({ run }) => run?.includes('ninja-build')) ?? [];
+      expect(steps).toHaveLength(1);
+      const script = steps[0]?.run ?? '';
+      for (const present of [true, false]) {
+        const result = Bun.spawnSync({
+          cmd: [
+            'bash',
+            '-e',
+            '-c',
+            `command() { return ${present ? '0' : '1'}; }\nsudo() { printf '%s\n' "$*"; }\n${script}`,
+          ],
+          stdout: 'pipe',
+          stderr: 'pipe',
+        });
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString()).toBe(
+          present ? '' : 'apt-get update\napt-get install -y ninja-build\n',
+        );
+      }
+    }
+  });
+
   it('runs on the pinned runner, with a timeout on every job', () => {
     const runners = [...nightly.matchAll(/runs-on:\s*(\S+)/g)].map((m) => m[1]);
     expect([...new Set(runners)]).toEqual(['ubuntu-latest', '$' + '{{']);

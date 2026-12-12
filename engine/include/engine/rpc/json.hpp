@@ -49,13 +49,31 @@ private:
     yyjson_alc alc_{};
 };
 
-/// A borrowed, read-only JSON value plus the path that reached it, for errors.
-/// Absent (a missing field) is a state of its own, distinct from `null`.
+class JsonDoc;
+
+namespace detail {
+
+/// The arena and the yyjson document travel together: yyjson nodes are allocated
+/// from the arena, and the allocator holds a pointer back to it.
+struct JsonState {
+    MessageArena arena; // declared first: outlives doc
+    core::YyjsonDoc doc;
+};
+
+} // namespace detail
+
+/// A read-only JSON value plus the path that reached it, for errors.
+/// The value keeps its source document alive, so it stays valid when the
+/// `JsonDoc` it came from is destroyed. Absent (a missing field) is a state of
+/// its own, distinct from `null`.
 class JsonValue {
 public:
     JsonValue() = default;
 
-    JsonValue(yyjson_val* value, std::string path) : value_(value), path_(std::move(path)) {}
+    /// The owner is the document's shared state; only JsonDoc and the value
+    /// methods have one to pass.
+    JsonValue(yyjson_val* value, std::string path, std::shared_ptr<const detail::JsonState> owner)
+        : value_(value), path_(std::move(path)), owner_(std::move(owner)) {}
 
     bool present() const noexcept { return value_ != nullptr; }
 
@@ -93,6 +111,8 @@ private:
 
     yyjson_val* value_ = nullptr;
     std::string path_;
+    /// Keeps the arena and the yyjson document alive while this value is held.
+    std::shared_ptr<const detail::JsonState> owner_;
 };
 
 /// A parsed message: owns its arena and its document. Move-only.
@@ -104,10 +124,11 @@ public:
     JsonValue root() const;
 
 private:
-    JsonDoc() = default;
+    explicit JsonDoc(std::shared_ptr<detail::JsonState> state) : state_(std::move(state)) {}
 
-    std::unique_ptr<MessageArena> arena_; // declared first: outlives doc_
-    core::YyjsonDoc doc_;
+    /// Shared with every JsonValue read from this document; its state lives
+    /// until the last such value is gone.
+    std::shared_ptr<detail::JsonState> state_;
 };
 
 using MutVal = yyjson_mut_val*;

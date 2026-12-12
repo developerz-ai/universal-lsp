@@ -6,6 +6,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -38,6 +39,19 @@ TEST(EngineJson, ReadsTypedFields) {
     // Chaining through absent and null stays absent, so optional paths read cleanly.
     EXPECT_FALSE(root.field("missing").field("deeper").present());
     EXPECT_FALSE(root.require("o").field("x").field("y").present());
+}
+
+TEST(EngineJson, ElementsOutliveTheDocumentTheyCameFrom) {
+    std::vector<JsonValue> elements;
+    {
+        const JsonDoc doc = JsonDoc::parse(R"([{"name":"alpha"},{"name":"beta"}])");
+        elements = doc.root().elements();
+    } // doc's arena is gone, but every value still holds it alive
+    ASSERT_EQ(elements.size(), 2U);
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        EXPECT_EQ(elements[i].require("name").as_string(), i == 0 ? "alpha" : "beta")
+            << elements[i].path();
+    }
 }
 
 TEST(EngineJson, MismatchesNameThePathAndBothTypes) {

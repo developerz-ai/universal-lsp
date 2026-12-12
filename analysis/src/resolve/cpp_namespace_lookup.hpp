@@ -25,7 +25,9 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
 
     std::vector<Candidate> classes;
     std::unordered_set<FileId> visited;
-    std::vector<FileId> pending{id};
+    std::unordered_set<FileId> visited_at_directive;
+    std::vector<std::pair<FileId, bool>> pending{{id, true}};
+    bool namespace_visible = false;
     constexpr std::size_t kWorkBudget = 1024;
     std::size_t work = 0;
     const auto statement = facts.namespace_directives.statement.front().end;
@@ -41,9 +43,12 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
         if (++work > kWorkBudget) {
             return {};
         }
-        const auto current = pending.back();
+        const auto [current, before_directive] = pending.back();
         pending.pop_back();
-        if (!visited.insert(current).second) {
+        const bool first = visited.insert(current).second;
+        const bool first_at_directive =
+            before_directive && visited_at_directive.insert(current).second;
+        if (!first && !first_at_directive) {
             continue;
         }
         const FileRecord& here = ws.records[current];
@@ -57,9 +62,14 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
                 return {};
             }
             const auto qualified = source.str(defs.qualified_name[module]);
-            if (defs.kind[module] != extract::DefKind::module ||
-                (current == id && defs.name_range[module].bytes.end > statement) ||
-                qualified != wanted) {
+            if (defs.kind[module] != extract::DefKind::module || qualified != wanted) {
+                continue;
+            }
+            if (before_directive &&
+                (current != id || defs.name_range[module].bytes.end <= statement)) {
+                namespace_visible = true;
+            }
+            if (!first) {
                 continue;
             }
             for (std::uint32_t def = 0; def < defs.size(); ++def) {
@@ -79,18 +89,20 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
             if (!imp.wildcard) {
                 continue;
             }
-            if (current == id && source.imports.range[i].bytes.end > statement) {
+            if (current == id && source.imports.range[i].bytes.end > reference) {
                 continue;
             }
             for (const FileId target : imp.targets) {
                 if (++work > kWorkBudget) {
                     return {};
                 }
-                pending.push_back(target);
+                pending.emplace_back(
+                    target, before_directive &&
+                                (current != id || source.imports.range[i].bytes.end <= statement));
             }
         }
     }
-    if (classes.size() != 1) {
+    if (!namespace_visible || classes.size() != 1) {
         return {};
     }
     const auto& found = classes.front();

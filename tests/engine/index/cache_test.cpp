@@ -35,11 +35,15 @@ protected:
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";
-    facts.strings = "libStore";
+    facts.strings = "libStorefs";
     facts.namespace_directives.name.push_back({0, 3});
     facts.namespace_directives.statement.push_back({2, 22});
     facts.namespace_directives.scope.push_back({0, 40});
     facts.namespace_directives.signature_types.push_back(0);
+    facts.namespace_aliases.name.push_back({8, 2});
+    facts.namespace_aliases.target.push_back({0, 3});
+    facts.namespace_aliases.statement.push_back({9, 20});
+    facts.namespace_aliases.scope.push_back({0, 40});
     facts.refs.context.push_back(analysis::extract::RefContext::type);
     facts.refs.name.push_back({3, 5});
     facts.refs.range.push_back({.bytes = {28, 33}});
@@ -63,6 +67,11 @@ TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     EXPECT_EQ(restored.namespace_directives.scope, extracted.facts().namespace_directives.scope);
     EXPECT_EQ(restored.namespace_directives.signature_types,
               extracted.facts().namespace_directives.signature_types);
+    ASSERT_EQ(restored.namespace_aliases.size(), 1U);
+    EXPECT_EQ(restored.str(restored.namespace_aliases.name[0]), "fs");
+    EXPECT_EQ(restored.str(restored.namespace_aliases.target[0]), "lib");
+    EXPECT_EQ(restored.namespace_aliases.statement, extracted.facts().namespace_aliases.statement);
+    EXPECT_EQ(restored.namespace_aliases.scope, extracted.facts().namespace_aliases.scope);
 }
 
 TEST_F(CacheTest, ACrashAtEveryCheckpointStepLeavesThePreviousCheckpointLoadable) {

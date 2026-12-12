@@ -171,6 +171,17 @@ struct NamespaceDirectives {
     std::size_t size() const noexcept { return name.size(); }
 };
 
+/// A C++ namespace alias as written (`namespace fs = lib;`). The target is the
+/// spelled path, resolved through other visible aliases before use.
+struct NamespaceAliases {
+    std::vector<StrRef> name;
+    std::vector<StrRef> target;
+    std::vector<Span> statement;
+    std::vector<Span> scope;
+
+    std::size_t size() const noexcept { return name.size(); }
+};
+
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
 struct Literals {
     std::vector<StrRef> label;
@@ -202,6 +213,7 @@ struct FileFacts {
     Params params;
     Imports imports;
     NamespaceDirectives namespace_directives;
+    NamespaceAliases namespace_aliases;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;

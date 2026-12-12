@@ -92,6 +92,13 @@ std::vector<std::string> reexports_of(const extract::FileFacts& facts);
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
                       const extract::FileFacts& facts, FlatSet<Sid>& out);
 
+struct CppAliasIndex {
+    std::map<std::pair<std::string, std::string>, std::vector<std::uint32_t>> aliases;
+    std::map<std::string, std::uint32_t, std::less<>> namespaces;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> scopes;
+    std::vector<std::uint32_t> owners;
+};
+
 class Lookup {
 public:
     /// `consulted` and `stems` collect what the lookups depended on: names
@@ -229,6 +236,7 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
+    CppAliasIndex namespace_aliases_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

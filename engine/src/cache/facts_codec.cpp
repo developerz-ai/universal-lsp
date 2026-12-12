@@ -116,6 +116,12 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, directives.scope);
     columns::put_column(out, directives.signature_types);
 
+    const auto& aliases = f.namespace_aliases;
+    columns::put_column(out, aliases.name);
+    columns::put_column(out, aliases.target);
+    columns::put_column(out, aliases.statement);
+    columns::put_column(out, aliases.scope);
+
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
     columns::put_column(out, f.literals.range);
@@ -227,6 +233,12 @@ void decode_facts(ByteReader& in, FileFacts& f) {
         }
     }
 
+    auto& aliases = f.namespace_aliases;
+    aliases.name = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, aliases.target, aliases.name.size(), "namespace_aliases.target");
+    read_column(in, aliases.statement, aliases.name.size(), "namespace_aliases.statement");
+    read_column(in, aliases.scope, aliases.name.size(), "namespace_aliases.scope");
+
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();
     read_column(in, f.literals.value, literals, "literals.value");
@@ -246,10 +258,10 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
-    for (const auto* column :
-         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &p.name, &r.name, &r.receiver,
-          &r.receiver_type, &i.spec, &i.bound_names, &f.literals.label, &f.literals.value,
-          &f.tests.name, &f.bindings.name, &f.bindings.type}) {
+    for (const auto* column : {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &p.name,
+                               &r.name, &r.receiver, &r.receiver_type, &i.spec, &i.bound_names,
+                               &aliases.name, &aliases.target, &f.literals.label, &f.literals.value,
+                               &f.tests.name, &f.bindings.name, &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

@@ -8,19 +8,11 @@
 
 namespace ulsp::analysis::resolve {
 namespace {
-
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-bool member_kind(DefKind kind) {
-    return kind == DefKind::method || kind == DefKind::field;
-}
-
-bool class_like(DefKind kind) {
-    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
-           kind == DefKind::module;
-}
+using lookup_detail::class_like;
+using lookup_detail::member_kind;
 
 // Several entries for one Ruby constant are a reopened module or class;
 // Zeitwerk's file for the constant is its home.
@@ -94,8 +86,8 @@ bool accepts(RefContext context, DefKind kind) noexcept {
 
 Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
                std::vector<std::string>& stems)
-    : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts), consulted_(consulted),
-      stems_(stems) {}
+    : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts),
+      namespace_aliases_(cpp_alias_index(facts)), consulted_(consulted), stems_(stems) {}
 
 std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
     std::vector<std::string> out;
@@ -138,13 +130,18 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
         return {}; // a keyword label binds through keyword_argument only
     }
-    const auto text = facts_.str(refs.name[ref]);
-    const auto receiver = facts_.str(refs.receiver[ref]);
+    const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     if (!receiver.empty()) {
-        const TypeHint hint{.via = refs.receiver_via[ref],
-                            .text = facts_.str(refs.receiver_type[ref])};
-        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
-                      hint);
+        extract::Span declaration{};
+        const auto alias = cpp_namespace_alias(namespace_aliases_, facts_, receiver,
+                                               refs.range[ref].bytes, &declaration);
+        const auto enclosing =
+            alias.empty()
+                ? refs.enclosing[ref]
+                : cpp_alias_enclosing(namespace_aliases_, refs.enclosing[ref], declaration);
+        return member(alias.empty() ? receiver : std::string_view(alias),
+                      refs.receiver_is_path[ref] != 0, text, context, enclosing,
+                      {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
     }
     if (parameter_bound(text, context, refs.enclosing[ref])) {
         return {};
@@ -155,9 +152,11 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             local(consult(text), context, refs.enclosing[ref], refs.range[ref].bytes.begin);
         if (local_type.kind != Outcome::Kind::none)
             return local_type;
-        const auto name_space = facts_.str(directives.name.front());
+        const auto target =
+            cpp_namespace_resolve(namespace_aliases_, facts_, facts_.str(directives.name.front()),
+                                  directives.statement.front());
         if (auto found =
-                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(target), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }

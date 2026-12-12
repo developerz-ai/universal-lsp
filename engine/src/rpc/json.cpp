@@ -61,6 +61,19 @@ void MessageArena::release(void* /*ctx*/, void* /*ptr*/) noexcept {
 
 // ---- JsonValue ----------------------------------------------------------
 
+JsonValue::JsonValue(JsonValue&& other) noexcept
+    : value_(std::exchange(other.value_, nullptr)), path_(std::move(other.path_)),
+      owner_(std::move(other.owner_)) {}
+
+JsonValue& JsonValue::operator=(JsonValue&& other) noexcept {
+    if (this != &other) {
+        value_ = std::exchange(other.value_, nullptr);
+        path_ = std::move(other.path_);
+        owner_ = std::move(other.owner_);
+    }
+    return *this;
+}
+
 std::string_view JsonValue::type_name() const noexcept {
     switch (yyjson_get_type(value_)) {
     case YYJSON_TYPE_NULL:
@@ -119,7 +132,7 @@ std::vector<JsonValue> JsonValue::elements() const {
     std::size_t count = 0;
     yyjson_val* element = nullptr;
     yyjson_arr_foreach(value_, index, count, element) {
-        out.emplace_back(element, path_ + "[" + std::to_string(index) + "]", owner_);
+        out.push_back(JsonValue(element, path_ + "[" + std::to_string(index) + "]", owner_));
     }
     return out;
 }
@@ -181,7 +194,7 @@ JsonDoc JsonDoc::parse(std::string_view text) {
 }
 
 JsonValue JsonDoc::root() const {
-    return {yyjson_doc_get_root(state_->doc.get()), "$", state_};
+    return {state_ ? yyjson_doc_get_root(state_->doc.get()) : nullptr, "$", state_};
 }
 
 // ---- MutDoc -------------------------------------------------------------

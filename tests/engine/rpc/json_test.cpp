@@ -6,6 +6,8 @@
 
 #include <functional>
 #include <string>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -14,6 +16,9 @@ using ulsp::core::ProtocolError;
 using ulsp::rpc::JsonDoc;
 using ulsp::rpc::JsonValue;
 using ulsp::rpc::MutDoc;
+
+static_assert(!std::is_constructible_v<JsonValue, yyjson_val*, std::string,
+                                       std::shared_ptr<const ulsp::rpc::detail::JsonState>>);
 
 std::string error_of(const std::function<void()>& action) {
     try {
@@ -52,6 +57,34 @@ TEST(EngineJson, ElementsOutliveTheDocumentTheyCameFrom) {
         EXPECT_EQ(elements[i].require("name").as_string(), i == 0 ? "alpha" : "beta")
             << elements[i].path();
     }
+    const JsonValue name = elements[0].require("name");
+    elements.clear();
+    EXPECT_EQ(name.as_string(), "alpha");
+}
+
+TEST(EngineJson, MovedValuesBecomeAbsent) {
+    JsonValue source = JsonDoc::parse("1").root();
+    {
+        JsonValue destination(std::move(source));
+        EXPECT_EQ(destination.as_int(), 1);
+    }
+    EXPECT_FALSE(source.present());
+
+    source = JsonDoc::parse("2").root();
+    {
+        JsonValue destination;
+        destination = std::move(source);
+        EXPECT_EQ(destination.as_int(), 2);
+    }
+    EXPECT_FALSE(source.present());
+}
+
+TEST(EngineJson, MovedDocumentHasAbsentRoot) {
+    JsonDoc source = JsonDoc::parse("1");
+    JsonDoc destination = std::move(source);
+    EXPECT_EQ(destination.root().as_int(), 1);
+    EXPECT_FALSE(source.root().present());
+    EXPECT_EQ(source.root().path(), "$");
 }
 
 TEST(EngineJson, MismatchesNameThePathAndBothTypes) {

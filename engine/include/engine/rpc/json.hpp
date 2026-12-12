@@ -20,6 +20,7 @@
 #include <memory_resource>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp::rpc {
@@ -70,10 +71,10 @@ class JsonValue {
 public:
     JsonValue() = default;
 
-    /// The owner is the document's shared state; only JsonDoc and the value
-    /// methods have one to pass.
-    JsonValue(yyjson_val* value, std::string path, std::shared_ptr<const detail::JsonState> owner)
-        : value_(value), path_(std::move(path)), owner_(std::move(owner)) {}
+    JsonValue(const JsonValue&) = default;
+    JsonValue& operator=(const JsonValue&) = default;
+    JsonValue(JsonValue&& other) noexcept;
+    JsonValue& operator=(JsonValue&& other) noexcept;
 
     bool present() const noexcept { return value_ != nullptr; }
 
@@ -107,6 +108,11 @@ public:
     std::uint32_t as_uint32() const;
 
 private:
+    friend class JsonDoc;
+
+    JsonValue(yyjson_val* value, std::string path, std::shared_ptr<const detail::JsonState> owner)
+        : value_(value), path_(std::move(path)), owner_(std::move(owner)) {}
+
     [[noreturn]] void mismatch(std::string_view expected) const;
 
     yyjson_val* value_ = nullptr;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 
 import {
@@ -23,6 +23,18 @@ const reader =
     files[path] ?? null;
 
 describe('cgroupLimitBytes', () => {
+  it('rejects a cgroup namespace mount rooted above the namespace', () => {
+    expect(() =>
+      cgroupLimitBytes(
+        reader({
+          '/proc/self/cgroup': '0::/\n',
+          '/proc/self/mountinfo': '29 23 0:26 /.. /sys/fs/cgroup rw - cgroup2 cgroup rw\n',
+          '/sys/fs/cgroup/memory.max': 'max',
+        }),
+      ),
+    ).toThrow('cannot determine cgroup memory cap');
+  });
+
   it('finds nested and inherited v2 caps through the process mount', () => {
     const files = {
       '/proc/self/cgroup': '0::/tenant/parent/leaf\n',
@@ -124,14 +136,19 @@ describe('planGateWorkers', () => {
       return Array.from({ length: last - first + 1 }, (_, i) => first + i);
     });
     if (ids.length < 2) return;
-    const result = Bun.spawnSync([
-      'taskset',
-      '-c',
-      ids.slice(0, 2).join(','),
-      'bun',
-      '-e',
-      "import {planGateWorkers, GIB} from './scripts/lib/mem-budget.ts'; console.log(JSON.stringify(planGateWorkers({}, {bytes: 16 * GIB, source: 'cgroup v2'})))",
-    ]);
+    const musl = readdirSync('/lib').find((name) => /^ld-musl-.*\.so\.1$/.test(name));
+    const libc = musl ? `/lib/${musl}` : 'libc.so.6';
+    const script = `
+      import { dlopen, FFIType, ptr } from 'bun:ffi';
+      const lib = dlopen(${JSON.stringify(libc)}, { sched_setaffinity: { args: [FFIType.i32, FFIType.usize, FFIType.ptr], returns: FFIType.i32 } });
+      const mask = new Uint8Array(${Math.ceil((Math.max(...ids) + 1) / 8)});
+      for (const id of ${JSON.stringify(ids.slice(0, 2))}) mask[id >> 3] |= 1 << (id & 7);
+      if (lib.symbols.sched_setaffinity(0, mask.length, ptr(mask)) !== 0) throw new Error('sched_setaffinity failed');
+      const child = Bun.spawnSync([process.execPath, '-e', "import {planGateWorkers, GIB} from './scripts/lib/mem-budget.ts'; console.log(JSON.stringify(planGateWorkers({}, {bytes: 16 * GIB, source: 'cgroup v2'})))"]);
+      if (child.exitCode !== 0) throw new Error(child.stderr.toString());
+      process.stdout.write(child.stdout);
+    `;
+    const result = Bun.spawnSync([process.execPath, '-e', script]);
     expect(result.exitCode).toBe(0);
     const plan = JSON.parse(result.stdout.toString());
     expect(plan.ctestWorkers).toBeLessThanOrEqual(2);

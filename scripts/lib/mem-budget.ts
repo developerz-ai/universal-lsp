@@ -94,7 +94,13 @@ export function cgroupLimitBytes(
         v2 ? parts[0] === '0' && parts[1] === '' : parts[1]?.split(',').includes('memory'),
       );
     if (!membership || !fields[3] || !fields[4]) continue;
-    const root = posix.normalize(decodeMountPath(fields[3]));
+    const mountRoot = decodeMountPath(fields[3]);
+    if (mountRoot.split('/').includes('..')) {
+      throw new Error(
+        `cannot determine cgroup memory cap: mount root ${mountRoot} is outside the cgroup namespace`,
+      );
+    }
+    const root = posix.normalize(mountRoot);
     const group = posix.normalize(membership.slice(2).join(':'));
     if (group !== root && !group.startsWith(root === '/' ? '/' : `${root}/`)) continue;
     const mount = posix.normalize(decodeMountPath(fields[4]));

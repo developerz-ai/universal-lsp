@@ -46,8 +46,7 @@ void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector
 Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     Outcome o;
     std::ranges::sort(targets, {}, [](SymRef r) { return std::pair{r.file, r.def}; });
-    const auto dup = std::ranges::unique(targets);
-    targets.erase(dup.begin(), dup.end());
+    targets.erase(std::ranges::unique(targets).begin(), targets.end());
     o.count = static_cast<std::uint32_t>(targets.size());
     if (targets.empty()) {
         return o;
@@ -130,9 +129,13 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
+        auto local_type =
+            local(consult(text), context, refs.enclosing[ref], refs.range[ref].bytes.begin);
+        if (local_type.kind != Outcome::Kind::none)
+            return local_type;
         const auto name_space = facts_.str(directives.name.front());
         if (auto found =
-                cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }
@@ -190,7 +193,7 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
     return global(name, context, false);
 }
 
-Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
+Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing, std::uint32_t before) {
     const auto rows = self_.by_name.find(name);
     if (rows.empty()) {
         return {};
@@ -201,7 +204,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     for (const auto d : rows) {
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
-        if (!accepts(context, kind)) {
+        if (!accepts(context, kind) || defs.name_range[d].bytes.end > before) {
             continue;
         }
         if (member_kind(kind)) {

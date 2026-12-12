@@ -37,3 +37,6 @@ qualified/store.hpp:graph_handle -references[resolved]-> qualified/store.hpp:lib
 store/rank.cpp -imports[resolved]-> store/store.hpp
 store/rank.cpp:app::internal::rank -calls[heuristic]-> store/store.hpp:app::internal::Store::size
 store/rank.cpp:app::internal::rank -references[resolved]-> store/store.hpp:app::internal::Store
+using_ns/rank.cpp -imports[resolved]-> using_ns/store.hpp
+using_ns/rank.cpp:rank -calls[heuristic]-> using_ns/store.hpp:graph_lite::internal::Store::size
+using_ns/rank.cpp:rank -references[resolved]-> using_ns/store.hpp:graph_lite::internal::Store

@@ -20,7 +20,7 @@ fixed-name file read each other's verdicts.
 
 `bin/check` and `bin/dev` set `CTEST_PARALLEL_LEVEL` and
 `CMAKE_BUILD_PARALLEL_LEVEL` from the effective cgroup memory cap, with a
-bounded fallback on an uncapped box. They print the budget and planned worker
+bounded fallback on an uncapped box. `bin/check` prints the budget and planned worker
 counts at startup. Set either variable yourself to override the plan:
 
 ```bash

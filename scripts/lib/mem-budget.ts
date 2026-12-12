@@ -12,7 +12,8 @@
  * reservation a developer can also afford locally.
  */
 import { readFileSync } from 'node:fs';
-import { cpus, totalmem } from 'node:os';
+import { availableParallelism, totalmem } from 'node:os';
+import { posix } from 'node:path';
 
 export const GIB = 1024 * 1024 * 1024;
 /** Absurd values (cgroup v1's near-2^63 "unlimited") are not a usable budget. */
@@ -67,11 +68,49 @@ function parseLimit(
   return { bytes, source };
 }
 
-/** The effective cap: cgroup v2 first, then v1. */
+/** Resolve the process membership against each visible cgroup mount. */
 export function cgroupLimitBytes(
   reader: CgroupReader = readFile,
 ): { bytes: number; source: LimitSource } | null {
-  return parseLimit(reader(V2), 'cgroup v2') ?? parseLimit(reader(V1), 'cgroup v1');
+  const memberships = reader('/proc/self/cgroup');
+  const mounts = reader('/proc/self/mountinfo');
+  if (memberships === null || mounts === null) {
+    return parseLimit(reader(V2), 'cgroup v2') ?? parseLimit(reader(V1), 'cgroup v1');
+  }
+  let effective: { bytes: number; source: LimitSource } | null = null;
+  const decodeMountPath = (value: string) =>
+    value.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
+  for (const line of mounts.split('\n')) {
+    const [before, after] = line.split(' - ');
+    if (!after) continue;
+    const fields = before.split(' ');
+    const [type, , options] = after.split(' ');
+    const v2 = type === 'cgroup2';
+    if (!v2 && (type !== 'cgroup' || !options?.split(',').includes('memory'))) continue;
+    const membership = memberships
+      .split('\n')
+      .map((entry) => entry.split(':'))
+      .find((parts) =>
+        v2 ? parts[0] === '0' && parts[1] === '' : parts[1]?.split(',').includes('memory'),
+      );
+    if (!membership || !fields[3] || !fields[4]) continue;
+    const root = posix.normalize(decodeMountPath(fields[3]));
+    const group = posix.normalize(membership.slice(2).join(':'));
+    if (group !== root && !group.startsWith(root === '/' ? '/' : `${root}/`)) continue;
+    const mount = posix.normalize(decodeMountPath(fields[4]));
+    let current = posix.join(mount, posix.relative(root, group));
+    const source = v2 ? 'cgroup v2' : 'cgroup v1';
+    while (true) {
+      const limit = parseLimit(
+        reader(posix.join(current, v2 ? 'memory.max' : 'memory.limit_in_bytes')),
+        source,
+      );
+      if (limit && (!effective || limit.bytes < effective.bytes)) effective = limit;
+      if (current === mount) break;
+      current = posix.dirname(current);
+    }
+  }
+  return effective;
 }
 
 const clamp = (value: number, low: number, high: number) => Math.min(Math.max(value, low), high);
@@ -86,7 +125,7 @@ export function planGateWorkers(
     inputs.reader ?? readFile,
   ),
 ): GateBudget {
-  const cpuCount = Math.max(1, inputs.cpus ?? cpus().length);
+  const cpuCount = Math.max(1, inputs.cpus ?? availableParallelism());
   const physical = inputs.totalMemoryBytes ?? totalmem();
   let memoryMiB: number;
   let source: LimitSource;

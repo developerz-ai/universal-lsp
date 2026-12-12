@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 
 import {
@@ -22,6 +23,33 @@ const reader =
     files[path] ?? null;
 
 describe('cgroupLimitBytes', () => {
+  it('finds nested and inherited v2 caps through the process mount', () => {
+    const files = {
+      '/proc/self/cgroup': '0::/tenant/parent/leaf\n',
+      '/proc/self/mountinfo': '29 23 0:26 /tenant /sys/fs/cgroup rw - cgroup2 cgroup rw\n',
+      '/sys/fs/cgroup/memory.max': 'max',
+      '/sys/fs/cgroup/parent/memory.max': String(4 * GIB),
+      '/sys/fs/cgroup/parent/leaf/memory.max': 'max',
+    };
+    expect(cgroupLimitBytes(reader(files))?.bytes).toBe(4 * GIB);
+    files['/sys/fs/cgroup/parent/leaf/memory.max'] = String(2 * GIB);
+    expect(cgroupLimitBytes(reader(files))?.bytes).toBe(2 * GIB);
+  });
+
+  it('finds inherited v1 memory caps on a nonstandard escaped mount', () => {
+    expect(
+      cgroupLimitBytes(
+        reader({
+          '/proc/self/cgroup': '4:cpu:/other\n5:memory:/slice/leaf\n',
+          '/proc/self/mountinfo':
+            '30 23 0:27 / /sys/cgroup\\040memory rw - cgroup cgroup rw,memory\n',
+          '/sys/cgroup memory/memory.limit_in_bytes': '9223372036854771712',
+          '/sys/cgroup memory/slice/memory.limit_in_bytes': String(4 * GIB),
+          '/sys/cgroup memory/slice/leaf/memory.limit_in_bytes': '9223372036854771712',
+        }),
+      ),
+    ).toEqual({ bytes: 4 * GIB, source: 'cgroup v1' });
+  });
   it('reads a cgroup v2 limit before a v1 one', () => {
     expect(cgroupLimitBytes(reader({ [V2]: '2147483648\n', [V1]: '999' }))).toEqual({
       bytes: 2147483648,
@@ -83,6 +111,31 @@ describe('planGateWorkers', () => {
     );
     expect(plan.ctestWorkers).toBe(2);
     expect(plan.cmakeBuildWorkers).toBe(2);
+  });
+
+  it('uses the process affinity for the default CPU ceiling on Linux', () => {
+    if (process.platform !== 'linux') return;
+    const list = readFileSync('/proc/self/status', 'utf8').match(
+      /^Cpus_allowed_list:\s*(.+)$/m,
+    )?.[1];
+    if (!list) throw new Error('missing Linux CPU affinity');
+    const ids = list.split(',').flatMap((range) => {
+      const [first, last = first] = range.split('-').map(Number);
+      return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    });
+    if (ids.length < 2) return;
+    const result = Bun.spawnSync([
+      'taskset',
+      '-c',
+      ids.slice(0, 2).join(','),
+      'bun',
+      '-e',
+      "import {planGateWorkers, GIB} from './scripts/lib/mem-budget.ts'; console.log(JSON.stringify(planGateWorkers({}, {bytes: 16 * GIB, source: 'cgroup v2'})))",
+    ]);
+    expect(result.exitCode).toBe(0);
+    const plan = JSON.parse(result.stdout.toString());
+    expect(plan.ctestWorkers).toBeLessThanOrEqual(2);
+    expect(plan.cmakeBuildWorkers).toBeLessThanOrEqual(2);
   });
 
   it('keeps one worker on a tiny cap and never plans a negative budget', () => {

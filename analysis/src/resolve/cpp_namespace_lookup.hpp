@@ -4,6 +4,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <string>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -37,8 +38,10 @@ inline Outcome cpp_namespace_lookup(const FileRecord& file, const extract::FileF
 /// rejects (too late, another scope, a shadowing alias) must stay rejected.
 /// A file outside the closure contributes nothing, however it spells the
 /// namespace: an unincluded declaration does not exist for this unit.
-inline Outcome cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name,
-                                               std::string_view name_space, std::uint32_t before) {
+inline Outcome
+cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name, std::string_view name_space,
+                                std::uint32_t before,
+                                extract::RefContext context = extract::RefContext::type) {
     std::vector<SymRef> found;
     std::vector<FileId> closure{tu};
     for (std::size_t i = 0; i < closure.size(); ++i) {
@@ -56,6 +59,42 @@ inline Outcome cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid nam
             }
         }
     }
+    std::vector<std::string> namespaces{std::string(name_space)};
+    for (std::size_t n = 0; n < namespaces.size(); ++n) {
+        for (const auto id : closure) {
+            if (!ws.files.live(id)) {
+                continue;
+            }
+            const auto& facts = ws.records[id].surface();
+            const auto& defs = facts.defs;
+            const auto& directives = facts.namespace_directives;
+            for (std::size_t d = 0; d < directives.size(); ++d) {
+                const auto statement = directives.statement[d];
+                if (id == tu && statement.end > before) {
+                    continue;
+                }
+                std::uint32_t owner = extract::kNone;
+                for (std::uint32_t k = 0; k < defs.size(); ++k) {
+                    const auto span = defs.range[k].bytes;
+                    if (defs.kind[k] == extract::DefKind::module && span.begin <= statement.begin &&
+                        span.end >= statement.end &&
+                        (owner == extract::kNone || span.begin >= defs.range[owner].bytes.begin)) {
+                        owner = k;
+                    }
+                }
+                if (owner == extract::kNone ||
+                    facts.str(defs.qualified_name[owner]) != namespaces[n] ||
+                    directives.scope[d].begin < defs.range[owner].bytes.begin ||
+                    directives.scope[d].end > defs.range[owner].bytes.end) {
+                    continue;
+                }
+                const std::string target(facts.str(directives.name[d]));
+                if (std::ranges::find(namespaces, target) == namespaces.end()) {
+                    namespaces.push_back(target);
+                }
+            }
+        }
+    }
     for (const auto id : closure) {
         // The unit's own definitions are the certified lookup's case; a case it
         // rejects (declared after the directive, another scope, a shadowing
@@ -68,14 +107,14 @@ inline Outcome cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid nam
         const auto& defs = facts.defs;
         for (const auto target : record.by_name.find(name)) {
             const auto span = defs.range[target].bytes;
-            if (defs.kind[target] != extract::DefKind::class_ || span.begin == span.end) {
+            if (!accepts(context, defs.kind[target]) || span.begin == span.end) {
                 continue;
             }
             // The directive names a namespace: the type must sit in it.
             const auto owner = defs.parent[target];
             if (owner == extract::kNone || defs.kind[owner] != extract::DefKind::module ||
-                defs.parent[owner] != extract::kNone ||
-                facts.str(defs.qualified_name[owner]) != name_space) {
+                std::ranges::find(namespaces, facts.str(defs.qualified_name[owner])) ==
+                    namespaces.end()) {
                 continue;
             }
             found.push_back({id, target});

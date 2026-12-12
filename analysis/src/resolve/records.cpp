@@ -25,8 +25,7 @@ std::vector<Entry> entries(const FileRecord& r) {
         out.emplace_back(
             r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d], accepts_keyword,
             (r.language == "java" || r.language == "csharp") && r.is_static(d),
-            !r.header && defs.visibility[d] == extract::Visibility::file,
-            r.surface().static_parameters(d),
+            defs.visibility[d] == extract::Visibility::file, r.surface().static_parameters(d),
             r.language == "java" ? defs.visibility[d] : extract::Visibility::unspecified);
         keyword += accepts_keyword;
     }

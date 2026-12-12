@@ -13,6 +13,7 @@ ref type vector @22:32-22:38 in=geo::total recv=std
 ref type Shape @22:39-22:44 in=geo::total
 ref write sum @25:9-25:12 in=geo::total
 ref call area @25:19-25:23 in=geo::total recv=s
+ref read sum @27:12-27:15 in=geo::total
 ref type Circle @33:24-33:30 in=geo_helper recv=geo
 ref call area @34:15-34:19 in=geo_helper recv=c
 ref type Geo @37:6-37:9 in=TEST

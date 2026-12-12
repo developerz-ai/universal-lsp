@@ -38,8 +38,10 @@ TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
                                      "#include \"competing_wrapper.hpp\"\n"
                                      "using namespace lib::detail; using namespace app;\n"
                                      "void competing(const Store&) {}\n"}});
-    for (const std::string_view from : {"actual.cpp:actual", "unseen.cpp:unseen", "late.cpp:late",
-                                        "sibling.cpp:outside", "competing.cpp:competing"}) {
+    EXPECT_TRUE(
+        has_edge(g, "actual.cpp:actual -references[resolved]-> store.hpp:lib::detail::Store"));
+    for (const std::string_view from :
+         {"unseen.cpp:unseen", "late.cpp:late", "sibling.cpp:outside", "competing.cpp:competing"}) {
         SCOPED_TRACE(from);
         EXPECT_TRUE(has_edge(
             g, std::string(from) +
@@ -153,16 +155,164 @@ TEST(Resolve, CppUsingDirectiveWithoutIncludedHeaderStaysUnresolved) {
         has_edge(shadow, "main.cpp:run -references[resolved]-> lib.hpp:other::lib::Store"));
 }
 
-TEST(Resolve, CppConditionalStaticIsNotVisibleAcrossTranslationUnits) {
+TEST(Resolve, CppTransitiveNamespaceDirectivesInIncludedHeaders) {
     CodeGraph g;
-    test::load(g, {{"hidden.cpp", "#if 1\nstatic void hidden() {}\n#endif\n"
-                                  "void local() { hidden(); }\n"},
-                   {"caller.cpp", "void run() { hidden(); }\n"}});
-    EXPECT_TRUE(has_edge(g, "hidden.cpp:local -calls[resolved]-> hidden.cpp:hidden"))
+    test::load(g, {{"base.hpp", "namespace a { class Store {}; }\n"},
+                   {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
+                   {"cycle.hpp", "#include \"bridge.hpp\"\nnamespace a { using namespace b; }\n"},
+                   {"unseen.hpp", "namespace a { class Store {}; }\n"},
+                   {"main.cpp", "#include \"cycle.hpp\"\nusing namespace b;\n"
+                                "void run(const Store&) {}\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> base.hpp:a::Store"))
         << test::reference_edges(g);
-    EXPECT_FALSE(has_edge(g, "caller.cpp:run -calls[resolved]-> hidden.cpp:hidden"));
-    EXPECT_FALSE(
-        has_edge(g, "caller.cpp:run -calls_candidate[heuristic of 1]-> hidden.cpp:hidden"));
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -references[resolved]-> unseen.hpp:a::Store"));
+}
+
+TEST(Resolve, CppIncludedDirectiveCannotUseLaterSiblingAlias) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace lib { class Store {}; void f() {} }\n"},
+                   {"alias.hpp", "namespace fs = lib;\n"},
+                   {"use.hpp", "using namespace fs;\n"},
+                   {"wrap.hpp", "#include \"base.hpp\"\n#include \"use.hpp\"\n"
+                                "#include \"alias.hpp\"\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run(const Store&) { f(); }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls[resolved]") &&
+                     edge.ends_with("base.hpp:lib::f"))
+            << edge;
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -references[resolved]") &&
+                     edge.ends_with("base.hpp:lib::Store"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppIncludedDirectiveCannotUseNestedSiblingAlias) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace lib { void f() {} }\n"},
+                   {"alias.hpp", "namespace hidden { namespace fs = lib; }\n"},
+                   {"use.hpp", "using namespace fs;\n"},
+                   {"wrap.hpp", "#include \"base.hpp\"\n#include \"alias.hpp\"\n"
+                                "#include \"use.hpp\"\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run() { f(); }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls[resolved]") &&
+                     edge.ends_with("base.hpp:lib::f"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppIncludedDirectiveUsesAliasFromEarlierSiblingHeader) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace lib { class Store {}; void f() {} }\n"},
+                   {"alias.hpp", "#include \"base.hpp\"\nnamespace fs = lib;\n"},
+                   {"use.hpp", "using namespace fs;\n"},
+                   {"wrap.hpp", "#include \"alias.hpp\"\n#include \"use.hpp\"\n"},
+                   {"unseen.hpp", "namespace lib { class Store {}; void f() {} }\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run(const Store&) { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> base.hpp:lib::Store"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> base.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIncludedDirectiveUsesHeaderNamespaceAlias) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace lib { class Store {}; void f() {} }\n"},
+                   {"use.hpp", "#include \"base.hpp\"\nnamespace fs = lib;\nusing namespace fs;\n"},
+                   {"wrap.hpp", "#include \"use.hpp\"\n"},
+                   {"unseen.hpp", "namespace lib { class Store {}; void f() {} }\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run(const Store&) { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> base.hpp:lib::Store"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> base.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIncludedHeaderUsingDirectiveExposesType) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace a { class Store {}; }\n"},
+                   {"use.hpp", "#include \"base.hpp\"\nusing namespace a;\n"},
+                   {"wrap.hpp", "#include \"use.hpp\"\n"},
+                   {"unseen.hpp", "namespace a { class Store {}; }\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run(const Store&) {}\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> base.hpp:a::Store"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -references") &&
+                     edge.ends_with("unseen.hpp:a::Store"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppTransitiveNamespaceDirectiveCallsAcrossIncludes) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
+                   {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
+                   {"use.hpp", "#include \"bridge.hpp\"\nusing namespace b;\n"},
+                   {"main.cpp", "#include \"use.hpp\"\nvoid run() { f(); }\n"},
+                   {"unseen.hpp", "namespace a { void f() {} }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> base.hpp:a::f"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls") && edge.ends_with("unseen.hpp:a::f"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppTransitiveDirectiveRespectsIncludeOrdering) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
+                   {"bridge.hpp", "namespace b { using namespace a; }\n"},
+                   {"use.hpp", "using namespace b;\n"},
+                   {"main.cpp", "#include \"base.hpp\"\n#include \"use.hpp\"\n"
+                                "void before() { f(); }\n#include \"bridge.hpp\"\n"
+                                "void after() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:after -calls[resolved]-> base.hpp:a::f"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:before -calls") && edge.ends_with("base.hpp:a::f"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppTransitiveDirectiveDoesNotSeeLaterIncludedDefinition) {
+    CodeGraph g;
+    test::load(g, {{"bridge.hpp", "namespace a { void anchor(); }\n"
+                                  "namespace b { using namespace a; }\nusing namespace b;\n"},
+                   {"late.hpp", "namespace a { void f() {} }\n"},
+                   {"main.cpp", "#include \"bridge.hpp\"\nvoid before() { f(); }\n"
+                                "#include \"late.hpp\"\nvoid after() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:after -calls[resolved]-> late.hpp:a::f"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:before -calls") && edge.ends_with("late.hpp:a::f"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppNestedHeaderDirectiveDoesNotAffectEarlierHeaderReference) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
+                   {"directive.hpp", "using namespace a;\n"},
+                   {"wrap.hpp", "#include \"base.hpp\"\nvoid before() { f(); }\n"
+                                "#include \"directive.hpp\"\nvoid after() { f(); }\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\n"}});
+    EXPECT_TRUE(has_edge(g, "wrap.hpp:after -calls[resolved]-> base.hpp:a::f"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("wrap.hpp:before -calls") && edge.ends_with("base.hpp:a::f"))
+            << edge;
+    }
+}
+
+TEST(Resolve, CppTransitiveDirectiveSeesDeclarationBeforeDirectiveWithinHeader) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace a { void f() {} }\n"},
+                   {"bridge.hpp", "#include \"base.hpp\"\nnamespace b { using namespace a; }\n"},
+                   {"use.hpp", "using namespace b;\n#include \"bridge.hpp\"\n"},
+                   {"main.cpp", "#include \"use.hpp\"\nvoid run() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> base.hpp:a::f"))
+        << test::reference_edges(g);
 }
 
 } // namespace

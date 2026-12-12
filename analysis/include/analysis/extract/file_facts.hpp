@@ -134,6 +134,8 @@ struct Imports {
     /// The module spec as written, quotes removed: "./util", "std::io", "os.path".
     std::vector<StrRef> spec;
     std::vector<Range> range;
+    /// Lexical container of the import statement.
+    std::vector<Span> scope;
     /// Bound names of import i: bound_names[first_bound[i] .. first_bound[i] + bound_count[i]).
     std::vector<std::uint32_t> first_bound;
     std::vector<std::uint32_t> bound_count;

@@ -148,6 +148,7 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 
 Outcome Lookup::resolve(std::uint32_t ref) {
     const auto& refs = facts_.refs;
+    reference_offset_ = refs.range[ref].bytes.begin;
     const auto context = refs.context[ref];
     if (context == RefContext::import) {
         return {};
@@ -165,7 +166,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
-        const auto name_space = facts_.str(directives.name.front());
+        const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
+                                                    directives.statement.front().begin);
         if (auto found =
                 cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
@@ -178,7 +180,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     // include closure: the preprocessor is the only thing that puts another
     // file's declarations in this unit.
     if (directive_covers(ref)) {
-        const auto name_space = facts_.str(directives.name.front());
+        const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
+                                                    directives.statement.front().begin);
         if (auto found = cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
                                                          refs.range[ref].bytes.begin);
             found.kind != Outcome::Kind::none) {
@@ -188,8 +191,51 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     return by_name(text, context, refs.enclosing[ref]);
 }
 
+bool Lookup::reachable(const NameEntry& e) const {
+    bool file_local = e.file_local;
+    if (self_.language == "cpp") {
+        const auto& defs = rec(e.ref.file).surface().defs;
+        for (auto parent = defs.parent[e.ref.def]; parent != extract::kNone;
+             parent = defs.parent[parent]) {
+            file_local |= defs.visibility[parent] == extract::Visibility::file;
+        }
+    }
+    if (!file_local || e.ref.file == file_) {
+        return true;
+    }
+    if (self_.language != "cpp" || !rec(e.ref.file).header || !reference_offset_) {
+        return false;
+    }
+    std::vector<FileId> closure{file_};
+    for (std::size_t i = 0; i < closure.size(); ++i) {
+        const auto id = closure[i];
+        const auto& record = rec(id);
+        const auto& imports = record.surface().imports;
+        for (std::size_t j = 0; j < record.imports.size(); ++j) {
+            if (id == file_ && imports.range[j].bytes.end > *reference_offset_) {
+                continue;
+            }
+            for (const auto target : record.imports[j].targets) {
+                if (target == e.ref.file) {
+                    return true;
+                }
+                if (std::ranges::find(closure, target) == closure.end()) {
+                    closure.push_back(target);
+                }
+            }
+        }
+    }
+    return false;
+}
+
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto name = consult(text);
+    if (auto o = cpp_using(name, text, context); o.kind != Outcome::Kind::none) {
+        return o;
+    }
+    if (auto o = cpp_included_directives(name, context); o.kind != Outcome::Kind::none) {
+        return o;
+    }
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
@@ -329,8 +375,28 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         if (e.family != self_.family || !e.global || !reachable(e) || !accepts(context, e.kind)) {
             continue;
         }
+        if (self_.language == "cpp" && context == RefContext::read && e.kind == DefKind::module) {
+            continue;
+        }
+        if (self_.language == "cpp" && !member && context == RefContext::call) {
+            const auto& target = rec(e.ref.file).surface();
+            const auto parent = target.defs.parent[e.ref.def];
+            if (parent != extract::kNone && target.defs.kind[parent] == DefKind::module) {
+                continue;
+            }
+        }
+        if (self_.language == "cpp" && !member && e.kind == DefKind::constant) {
+            const auto& target = rec(e.ref.file).surface();
+            if (target.defs.parent[e.ref.def] != extract::kNone) {
+                continue;
+            }
+        }
         if (member_kind(e.kind) != member && !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
+        }
+        if (member && self_.language == "cpp" && e.kind == DefKind::method &&
+            cpp_namespace_function(e.ref)) {
+            continue;
         }
         if (member && self_.members_only && e.kind == DefKind::function &&
             !in_class(rec(e.ref.file).surface(), e.ref.def)) {

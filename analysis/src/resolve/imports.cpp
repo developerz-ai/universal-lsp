@@ -359,6 +359,10 @@ Outcome Lookup::imported(Sid name, std::string_view text, extract::RefContext co
     std::vector<FileId> wild;
     for (const auto i : self_.wildcard_imports) {
         const auto& imp = self_.imports[i];
+        if (self_.language == "cpp" && reference_offset_ &&
+            facts_.imports.range[i].bytes.end > *reference_offset_) {
+            continue;
+        }
         if ((self_.language == "java" || self_.language == "kotlin") && !imp.original.empty()) {
             const auto spec = self_.surface().str(self_.surface().imports.spec[i]);
             if (self_.language == "java" && spec.starts_with("static ")) {

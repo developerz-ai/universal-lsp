@@ -405,6 +405,51 @@ TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
     }
 }
 
+// A global-scope using-directive sees the namespace of an included header,
+// even though the header's export table holds no namespaced definitions and
+// the same-file proof rejects any source containing '#'. Competing or absent
+// includes keep every alternative, as above.
+TEST(Resolve, CppGlobalScopeUsingDirectiveResolvesThroughInclude) {
+    CodeGraph g;
+    test::load(g, {{"widget.hpp", "namespace app {\n"
+                                  "class Widget { public: int size() const { return 0; } };\n"
+                                  "}\n"},
+                   {"other.hpp", "namespace other { class Widget {}; }\n"},
+                   {"use.cpp", "#include \"widget.hpp\"\n"
+                               "using namespace app;\n"
+                               "int measure(const Widget& w) { return w.size(); }\n"},
+                   {"no_include.cpp", "using namespace app;\n"
+                                      "int measure(const Widget& w) { return 0; }\n"}});
+    EXPECT_TRUE(has_edge(g, "use.cpp:measure -references[resolved]-> widget.hpp:app::Widget"))
+        << testing::PrintToString(g.dump_edges());
+    EXPECT_FALSE(has_edge(g, "use.cpp:measure -references_candidate[heuristic of 2]-> "
+                             "other.hpp:other::Widget"));
+    EXPECT_FALSE(has_edge(g, "no_include.cpp:measure -references[resolved]-> "
+                             "widget.hpp:app::Widget"));
+}
+
+TEST(Resolve, CppIncludedNamespaceDoesNotOverrideLocalOrLateInclude) {
+    CodeGraph g;
+    test::load(g, {{"widget.hpp", "namespace app { class Widget {}; }\n"},
+                   {"local.cpp", "#include \"widget.hpp\"\nusing namespace app;\n"
+                                 "class Widget {}; void local(Widget&) {}\n"},
+                   {"late_include.cpp", "namespace app {} class Widget {};\n"
+                                        "using namespace app; void early(Widget&) {}\n"
+                                        "#include \"widget.hpp\"\n"},
+                   {"late_only.cpp", "namespace app {}\n"
+                                     "using namespace app; void early(Widget&) {}\n"
+                                     "#include \"widget.hpp\"\n"}});
+    for (const auto* source :
+         {"local.cpp:local", "late_include.cpp:early", "late_only.cpp:early"}) {
+        EXPECT_FALSE(
+            has_edge(g, std::string(source) + " -references[resolved]-> widget.hpp:app::Widget"))
+            << test::reference_edges(g);
+    }
+    EXPECT_TRUE(
+        has_edge(g, "late_include.cpp:early -references[resolved]-> late_include.cpp:Widget"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, CppSameFileUsingDirectiveResolvesAVisibleSignatureType) {
     CodeGraph g;
     test::load(g, {{"main.cpp", "namespace lib { class Store {}; }\n"

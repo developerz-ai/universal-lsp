@@ -110,7 +110,8 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
         const auto& directives = facts_.namespace_directives;
         if (self_.language == "cpp" && directives.size() == 1) {
             for (const auto ref : directives.signature_types) {
-                if (facts_.str(facts_.refs.name[ref]) != name) {
+                if (facts_.str(facts_.refs.name[ref]) != name ||
+                    facts_.refs.enclosing[ref] != enclosing) {
                     continue;
                 }
                 o = cpp_namespace_lookup(ws_, facts_, file_, consult(name),

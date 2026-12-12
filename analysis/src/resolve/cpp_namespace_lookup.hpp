@@ -4,6 +4,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -23,7 +24,10 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
     };
 
     std::vector<Candidate> classes;
-    std::vector<FileId> visited;
+    std::unordered_set<FileId> visited;
+    std::vector<FileId> pending{id};
+    constexpr std::size_t kWorkBudget = 1024;
+    std::size_t work = 0;
     const auto statement = facts.namespace_directives.statement.front().end;
     const auto scope = facts.namespace_directives.scope.front();
     const auto at = facts.refs.range[ref].bytes;
@@ -33,42 +37,59 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
     const auto reference = at.begin;
     const auto wanted = ws.strings.str(name_space);
     const auto type_name = ws.strings.str(name);
-    const auto visit = [&](const auto& self, FileId current) -> void {
-        if (std::ranges::find(visited, current) != visited.end()) {
-            return;
+    while (!pending.empty()) {
+        if (++work > kWorkBudget) {
+            return {};
         }
-        visited.push_back(current);
+        const auto current = pending.back();
+        pending.pop_back();
+        if (!visited.insert(current).second) {
+            continue;
+        }
         const FileRecord& here = ws.records[current];
         if (!here.live) {
-            return;
+            return {};
         }
         const extract::FileFacts& source = here.surface();
         const auto& defs = source.defs;
         for (std::uint32_t module = 0; module < defs.size(); ++module) {
+            if (++work > kWorkBudget) {
+                return {};
+            }
             const auto qualified = source.str(defs.qualified_name[module]);
             if (defs.kind[module] != extract::DefKind::module ||
-                defs.name_range[module].bytes.end > statement || qualified != wanted) {
+                (current == id && defs.name_range[module].bytes.end > statement) ||
+                qualified != wanted) {
                 continue;
             }
             for (std::uint32_t def = 0; def < defs.size(); ++def) {
+                if (++work > kWorkBudget) {
+                    return {};
+                }
                 if (defs.kind[def] != extract::DefKind::class_ || defs.parent[def] != module ||
                     source.str(defs.name[def]) != type_name ||
-                    defs.name_range[def].bytes.end > reference) {
+                    (current == id && defs.name_range[def].bytes.end > reference)) {
                     continue;
                 }
                 classes.push_back({current, def});
             }
         }
-        for (const auto& imp : here.imports) {
+        for (std::size_t i = 0; i < here.imports.size(); ++i) {
+            const auto& imp = here.imports[i];
             if (!imp.wildcard) {
                 continue;
             }
+            if (current == id && source.imports.range[i].bytes.end > statement) {
+                continue;
+            }
             for (const FileId target : imp.targets) {
-                self(self, target);
+                if (++work > kWorkBudget) {
+                    return {};
+                }
+                pending.push_back(target);
             }
         }
-    };
-    visit(visit, id);
+    }
     if (classes.size() != 1) {
         return {};
     }

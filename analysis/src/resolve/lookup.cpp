@@ -153,6 +153,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
+        auto local_type = local(consult(text), context, refs.enclosing[ref]);
+        if (local_type.kind != Outcome::Kind::none)
+            return local_type;
         const auto name_space = facts_.str(directives.name.front());
         if (auto found =
                 cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);

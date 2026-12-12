@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
@@ -99,10 +100,11 @@ inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract
         const auto first_separator = current.find("::");
         if (first_separator != std::string::npos && first_separator != 0) {
             extract::Span qualifier_at{};
-            const auto qualifier = cpp_namespace_alias(
-                index, facts, current.substr(0, first_separator), at, &qualifier_at, depth + 1);
+            auto qualifier = cpp_namespace_alias(index, facts, current.substr(0, first_separator),
+                                                 at, &qualifier_at, depth + 1);
             if (!qualifier.empty()) {
-                current = qualifier + current.substr(first_separator);
+                qualifier.append(current, first_separator, std::string::npos);
+                current = std::move(qualifier);
                 expanded = true;
                 at = qualifier_at;
                 if (target_at) {
@@ -154,7 +156,9 @@ inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract
             }
             if (!qualifier.empty()) {
                 const auto first = qualifier.substr(0, qualifier.find("::"));
-                const auto enclosing_name = owner + "::" + first;
+                auto enclosing_name = owner;
+                enclosing_name += "::";
+                enclosing_name += first;
                 const auto existing = index.namespaces.find(enclosing_name);
                 if (existing != index.namespaces.end() && existing->second < at.begin) {
                     break;

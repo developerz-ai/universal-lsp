@@ -32,7 +32,7 @@ ulsp_add_test(analysis_resolve_golden_test
 
 ulsp_add_test(analysis_resolve_test
     SOURCES resolve_test.cpp resolve_language_test.cpp resolve_cpp_using_test.cpp
-            resolve_cpp_using_extra_test.cpp resolve_java_test.cpp
+            resolve_cpp_using_extra_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_imports_test

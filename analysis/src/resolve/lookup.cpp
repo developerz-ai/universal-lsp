@@ -62,8 +62,7 @@ std::vector<FileId> include_closure(Workspace& ws, FileId tu) {
 Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     Outcome o;
     std::ranges::sort(targets, {}, [](SymRef r) { return std::pair{r.file, r.def}; });
-    const auto dup = std::ranges::unique(targets);
-    targets.erase(dup.begin(), dup.end());
+    targets.erase(std::ranges::unique(targets).begin(), targets.end());
     o.count = static_cast<std::uint32_t>(targets.size());
     if (targets.empty()) {
         return o;
@@ -108,6 +107,19 @@ bool accepts(RefContext context, DefKind kind) noexcept {
         break;
     }
     return false;
+}
+
+Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
+                               std::uint32_t enclosing) {
+    Provenance p = Provenance::resolved;
+    if (const auto cls = type_named(type, enclosing, p)) {
+        return Outcome::of(member_of(*cls, name, context, 0), p);
+    }
+    // A Lua class table or a namespace: `Account.deposit` by qualified name.
+    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
+        return o;
+    }
+    return {};
 }
 
 Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
@@ -166,10 +178,15 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
+        auto local_type =
+            local(consult(text), context, refs.enclosing[ref], refs.range[ref].bytes.begin);
+        if (local_type.kind != Outcome::Kind::none) {
+            return local_type;
+        }
         const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
                                                     directives.statement.front().begin);
         if (auto found =
-                cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }
@@ -182,10 +199,12 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (directive_covers(ref)) {
         const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
                                                     directives.statement.front().begin);
-        if (auto found = cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
-                                                         refs.range[ref].bytes.begin);
-            found.kind != Outcome::Kind::none) {
-            return found;
+        if (cpp_namespace_visible(ws_, file_, name_space, directives.statement.front().begin)) {
+            if (auto found = cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
+                                                             refs.range[ref].bytes.begin);
+                found.kind != Outcome::Kind::none) {
+                return found;
+            }
         }
     }
     return by_name(text, context, refs.enclosing[ref]);
@@ -260,7 +279,7 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
     return global(name, context, false);
 }
 
-Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
+Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing, std::uint32_t before) {
     const auto rows = self_.by_name.find(name);
     if (rows.empty()) {
         return {};
@@ -271,7 +290,7 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing) {
     for (const auto d : rows) {
         const auto kind = defs.kind[d];
         const auto parent = defs.parent[d];
-        if (!accepts(context, kind)) {
+        if (!accepts(context, kind) || defs.name_range[d].bytes.end > before) {
             continue;
         }
         if (member_kind(kind)) {

@@ -127,7 +127,8 @@ private:
     Outcome cpp_using(Sid name, std::string_view text, extract::RefContext context);
     Outcome cpp_included_directives(Sid name, extract::RefContext context);
     // lookup.cpp
-    Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
+    Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing,
+                  std::uint32_t before = extract::kNone);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
     bool java_static_import_visible(SymRef member) const;

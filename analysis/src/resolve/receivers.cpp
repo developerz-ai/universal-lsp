@@ -1,4 +1,5 @@
 // Resolve members through proven types, lexical bindings, or qualified paths.
+#include "cpp_namespace_lookup.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -101,6 +102,26 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
                                          Provenance& provenance) {
     auto o = by_name(name, RefContext::type, enclosing);
+    if (!o.certain()) {
+        // A C++ parameter typed by a using-directive is certified by the
+        // include closure, not by by_name()'s workspace-wide name search.
+        // Without this hop `store.size()` falls through to a global search
+        // and picks up every same-named class's method as a candidate.
+        const auto& directives = facts_.namespace_directives;
+        if (self_.language == "cpp" && directives.size() == 1) {
+            for (const auto ref : directives.signature_types) {
+                if (facts_.str(facts_.refs.name[ref]) != name ||
+                    facts_.refs.enclosing[ref] != enclosing) {
+                    continue;
+                }
+                o = cpp_namespace_lookup(ws_, facts_, file_, consult(name),
+                                         consult(facts_.str(directives.name.front())), ref);
+                if (o.certain()) {
+                    break;
+                }
+            }
+        }
+    }
     if (!o.certain()) {
         return std::nullopt;
     }
@@ -205,19 +226,6 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
         result.kind = Outcome::Kind::parked;
     }
     return result;
-}
-
-Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
-                               std::uint32_t enclosing) {
-    Provenance p = Provenance::resolved;
-    if (const auto cls = type_named(type, enclosing, p)) {
-        return Outcome::of(member_of(*cls, name, context, 0), p);
-    }
-    // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
-        return o;
-    }
-    return {};
 }
 
 std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {

@@ -365,4 +365,42 @@ TEST(Resolve, KotlinQualifiedReceiversFindJavaDeclarations) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CppIncludedNamespaceVisibilityRegression) {
+    CodeGraph g;
+    test::load(g, {{"store.hpp", std::string(1024, '\n') +
+                                     "\nnamespace lib { class Store { public: int size(); }; }\n"},
+                   {"main.cpp", "#include \"store.hpp\"\nusing namespace lib;\n"
+                                "void run(const Store&) {}\n"},
+                   {"other.hpp", "namespace other { class Store {}; }\n"}});
+    const std::string edge = "main.cpp:run -references[resolved]-> store.hpp:lib::Store";
+    EXPECT_TRUE(has_edge(g, edge)) << test::reference_edges(g);
+    test::feed(g, "main.cpp",
+               "namespace lib {}\nusing namespace lib;\n"
+               "void run(const Store&) {}\n#include \"store.hpp\"\n");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, edge)) << test::reference_edges(g);
+}
+
+TEST(Resolve, CppLocalDeclarationShadowsIncludedNamespaceType) {
+    CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
+                   {"local.cpp", "#include \"store.hpp\"\nnamespace { using namespace lib;\n"
+                                 "class Store {}; void run(const Store&) {} }\n"}});
+    EXPECT_FALSE(has_edge(g, "local.cpp:run -references[resolved]-> store.hpp:lib::Store"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppReceiverProofDoesNotEscapeItsSignatureScope) {
+    CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class Store { public: int size(); }; }\n"},
+                   {"other.hpp", "namespace other { class Store { public: int size(); }; }\n"},
+                   {"main.cpp", "#include \"store.hpp\"\nnamespace { using namespace lib;\n"
+                                "int inside(const Store& s) { return s.size(); } }\n"
+                                "int outside(const Store& s) { return s.size(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:inside -calls[heuristic]-> store.hpp:lib::Store::size"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:outside -calls[heuristic]-> store.hpp:lib::Store::size"))
+        << test::reference_edges(g);
+}
+
 } // namespace

@@ -33,6 +33,8 @@
 #ifdef __linux__
 #include <sys/xattr.h>
 #elif defined(__APPLE__)
+#include "private_dir_acl_mac.hpp"
+
 #include <sys/acl.h>
 
 #endif
@@ -155,7 +157,13 @@ void require_stable_parent(const fs::path& path) {
             throw IoError("core::PrivateDir", "unsafe staging parent " + component.string(),
                           "choose a directory under an owner-controlled or sticky directory");
         }
-        if (info.st_uid == ::geteuid() && (info.st_mode & (S_IXGRP | S_IXOTH)) == 0) {
+#if defined(__APPLE__)
+        const bool only_mode_grants = !detail::require_stable_acl(component);
+#else
+        constexpr bool only_mode_grants = true;
+#endif
+        if (only_mode_grants && info.st_uid == ::geteuid() &&
+            (info.st_mode & (S_IXGRP | S_IXOTH)) == 0) {
             return; // no other unprivileged UID can traverse the remaining path
         }
     }
@@ -189,14 +197,6 @@ void clear_dir(int fd) noexcept {
         }
     }
 }
-#if defined(__APPLE__)
-// Darwin inheritance can grant access beyond the 0700 mode.
-bool staging_acl_is_private(int directory) {
-    const Handle<std::remove_pointer_t<acl_t>, ::acl_free> acl(
-        ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED));
-    return !acl && (errno == ENOENT || errno == ENOTSUP);
-}
-#endif
 #endif
 
 #if defined(__linux__) || defined(__APPLE__)
@@ -319,6 +319,9 @@ bool owner_controls_recovery(void* handle, bool directory) {
 PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
     std::error_code ec;
     const auto base = fs::canonical(parent, ec);
+    if (!ec) {
+        requested_parent_ = fs::absolute(parent, ec);
+    }
     if (ec) {
         throw IoError("core::PrivateDir", "cannot inspect staging parent " + parent.string(),
                       "check that the directory exists and is accessible");
@@ -378,7 +381,7 @@ PrivateDir::PrivateDir(const fs::path& parent, std::string_view prefix) {
             break;
         }
 #if defined(__APPLE__)
-        if (!staging_acl_is_private(directory_.get())) {
+        if (!detail::staging_acl_is_private(directory_.get())) {
             ::unlinkat(parent_.get(), name.c_str(), AT_REMOVEDIR);
             throw IoError("core::PrivateDir",
                           "cannot verify an owner-only ACL for " + path_to_utf8(candidate),
@@ -432,13 +435,15 @@ void replace_file(const fs::path& staged, const fs::path& dest) {
         throw IoError("core::replace_file", dest.string() + " is a symbolic link",
                       "write to the file it points at, or remove the link");
     }
-    if (fs::exists(link)) {
-        if (!fs::is_regular_file(link)) {
-            throw IoError("core::replace_file", dest.string() + " is not a regular file",
-                          "choose a new path or an existing regular file");
-        }
-        take_access(staged, dest, link); // a 0600 file never becomes 0644
+    if (!fs::exists(link)) {
+        publish_new(staged, dest); // a file created since the lookup is kept
+        return;
     }
+    if (!fs::is_regular_file(link)) {
+        throw IoError("core::replace_file", dest.string() + " is not a regular file",
+                      "choose a new path or an existing regular file");
+    }
+    take_access(staged, dest, link); // a 0600 file never becomes 0644
     fs::rename(staged, dest, ec);
     if (ec) {
         throw IoError("core::replace_file", dest.string() + ": cannot replace it",

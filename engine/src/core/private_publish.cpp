@@ -151,7 +151,7 @@ void PrivateDir::publish_new(const fs::path& staged_name, const fs::path& dest_n
                           path_to_utf8(dest_name),
                       "pass one basename relative to the staging directory and one for its parent");
     }
-    const auto dest = path_.parent_path() / dest_name;
+    const auto dest = requested_parent_ / dest_name;
 #if defined(_WIN32)
     check_publication(dest, rename_in_parent(directory_, staged_name, parent_, dest));
 #else

@@ -14,6 +14,7 @@
 
 #include <membership.h>
 #include <sys/acl.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include <type_traits>
@@ -87,6 +88,50 @@ TEST(EnginePrivateDir, ReportsWhenPublicationNoLongerMatchesTheRequestedPath) {
     }
 }
 
+TEST(EnginePrivateDir, ReportsWhenTheRequestedDirectoryLinkIsRetargeted) {
+    const TempDir sandbox;
+    const auto first = sandbox.path() / "first";
+    ASSERT_TRUE(fs::create_directory(first));
+    const auto second = sandbox.path() / "second";
+    ASSERT_TRUE(fs::create_directory(second));
+    const auto link = sandbox.path() / "output";
+    fs::create_directory_symlink(first, link);
+    const PrivateDir staging(link, "stage-");
+    std::ofstream(staging.path() / "payload", std::ios::binary) << "export";
+    fs::remove(link);
+    fs::create_directory_symlink(second, link);
+
+    EXPECT_THROW(staging.publish_new("payload", "published"), IoError);
+    EXPECT_EQ(read(first / "published"), "export");
+    EXPECT_FALSE(fs::exists(second / "published"));
+}
+
+TEST(EnginePrivateDir, PublishesThroughAnUnchangedDirectoryLink) {
+    const TempDir sandbox;
+    const auto target = sandbox.path() / "target";
+    ASSERT_TRUE(fs::create_directory(target));
+    const auto link = sandbox.path() / "output";
+    fs::create_directory_symlink(target, link);
+    const PrivateDir staging(link, "stage-");
+    std::ofstream(staging.path() / "payload", std::ios::binary) << "export";
+    staging.publish_new("payload", "published");
+    EXPECT_EQ(read(link / "published"), "export");
+}
+
+TEST(EngineReplaceFile, CreatesAnAbsentDestinationAndReplacesAnExistingOne) {
+    const TempDir parent;
+    const auto dest = parent.write("existing", "original");
+    const PrivateDir staging(dest.parent_path(), "stage-");
+    const auto staged = staging.path() / "payload";
+    const auto created = dest.parent_path() / "created";
+    std::ofstream(staged, std::ios::binary) << "new";
+    ulsp::core::replace_file(staged, created);
+    EXPECT_EQ(read(created), "new");
+    std::ofstream(staged, std::ios::binary) << "replacement";
+    ulsp::core::replace_file(staged, dest);
+    EXPECT_EQ(read(dest), "replacement");
+}
+
 TEST(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {
     const TempDir parent;
     const auto existing = parent.write("existing", "");
@@ -104,9 +149,8 @@ TEST(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {
 #endif
 
 #if defined(__APPLE__)
-TEST(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
-    const TempDir parent;
-    const auto path = parent.write("existing", "").parent_path();
+/// Gives `path` one extended entry for this user.
+void set_acl(const fs::path& path, acl_tag_t tag, acl_perm_t permission, bool inherited) {
     auto acl = ::acl_init(1);
     ASSERT_NE(acl, nullptr);
     acl_entry_t entry = nullptr;
@@ -115,20 +159,53 @@ TEST(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
     ASSERT_EQ(created, 0);
     uuid_t owner{};
     ASSERT_EQ(::mbr_uid_to_uuid(::geteuid(), owner), 0);
-    ASSERT_EQ(::acl_set_tag_type(entry, ACL_EXTENDED_ALLOW), 0);
+    ASSERT_EQ(::acl_set_tag_type(entry, tag), 0);
     ASSERT_EQ(::acl_set_qualifier(entry, owner), 0);
     acl_permset_t permissions = nullptr;
     ASSERT_EQ(::acl_get_permset(entry, &permissions), 0);
-    ASSERT_EQ(::acl_add_perm(permissions, ACL_READ_ATTRIBUTES), 0);
-    acl_flagset_t flags = nullptr;
-    ASSERT_EQ(::acl_get_flagset_np(entry, &flags), 0);
-    ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_DIRECTORY_INHERIT), 0);
+    ASSERT_EQ(::acl_add_perm(permissions, permission), 0);
+    if (inherited) {
+        acl_flagset_t flags = nullptr;
+        ASSERT_EQ(::acl_get_flagset_np(entry, &flags), 0);
+        ASSERT_EQ(::acl_add_flag_np(flags, ACL_ENTRY_DIRECTORY_INHERIT), 0);
+    }
     ASSERT_EQ(::acl_set_file(path.c_str(), ACL_TYPE_EXTENDED, owned.get()), 0);
+}
+
+TEST(EnginePrivateDir, RefusesInheritedEntriesBeforeOpeningAnExportFile) {
+    const TempDir parent;
+    const auto path = parent.write("existing", "").parent_path();
+    ASSERT_NO_FATAL_FAILURE(set_acl(path, ACL_EXTENDED_ALLOW, ACL_READ_ATTRIBUTES, true));
 
     EXPECT_THROW((PrivateDir{path, "stage-"}), IoError);
     for (const auto& child : fs::directory_iterator(path)) {
         EXPECT_EQ(child.path().filename(), "existing");
     }
+}
+
+TEST(EnginePrivateDir, RefusesAnAncestorWhoseAclLetsItsChildrenBeReplaced) {
+    const TempDir sandbox;
+    const auto ancestor = sandbox.path() / "ancestor";
+    ASSERT_TRUE(fs::create_directory(ancestor));
+    const auto parent = ancestor / "parent";
+    ASSERT_TRUE(fs::create_directory(parent));
+    ::chmod(ancestor.c_str(), S_IRWXU);
+    ASSERT_NO_FATAL_FAILURE(set_acl(ancestor, ACL_EXTENDED_ALLOW, ACL_DELETE_CHILD, false));
+
+    EXPECT_THROW((PrivateDir{ancestor, "stage-"}), IoError);
+    EXPECT_THROW((PrivateDir{parent, "stage-"}), IoError);
+}
+
+// macOS puts `everyone deny delete` on home directories.
+TEST(EnginePrivateDir, AcceptsAParentWhoseAclOnlyDenies) {
+    const TempDir sandbox;
+    const auto parent = sandbox.path() / "parent";
+    ASSERT_TRUE(fs::create_directory(parent));
+    ASSERT_NO_FATAL_FAILURE(set_acl(parent, ACL_EXTENDED_DENY, ACL_DELETE, false));
+    EXPECT_NO_THROW((PrivateDir{parent, "stage-"}));
+    // Let TempDir remove it.
+    const ulsp::core::Handle<std::remove_pointer_t<acl_t>, ::acl_free> none(::acl_init(1));
+    ASSERT_EQ(::acl_set_file(parent.c_str(), ACL_TYPE_EXTENDED, none.get()), 0);
 }
 #endif
 

@@ -40,6 +40,9 @@ public:
 
 private:
     std::filesystem::path path_;
+    /// The parent as the caller spelled it, made absolute: publish_new checks
+    /// the published file through it, so a retargeted link is reported.
+    std::filesystem::path requested_parent_;
     bool keep_contents_ = false;
 #if defined(_WIN32)
     void* parent_ = nullptr;
@@ -56,7 +59,8 @@ private:
 bool owner_controls_recovery(void* handle, bool directory);
 #endif
 
-/// Renames `staged` over `dest`, which keeps its mode when it exists. A
+/// Renames `staged` over `dest`, which keeps its mode when it exists. An
+/// absent `dest` is created without replacing a file that appears meanwhile. A
 /// symlinked `dest` or extended POSIX ACL is refused. Throws IoError naming
 /// the file.
 void replace_file(const std::filesystem::path& staged, const std::filesystem::path& dest);

@@ -96,7 +96,13 @@ export function cgroupLimitBytes(
   };
   const groups = safeRead(proc.cgroup)
     .split('\n')
-    .map((line) => line.split(':'));
+    .map((line) => {
+      const first = line.indexOf(':');
+      const second = first < 0 ? -1 : line.indexOf(':', first + 1);
+      return second < 0
+        ? []
+        : [line.slice(0, first), line.slice(first + 1, second), line.slice(second + 1)];
+    });
   const limits: number[] = [];
   let discovered = false;
   for (const line of safeRead(proc.mountinfo).split('\n')) {

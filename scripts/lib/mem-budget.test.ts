@@ -51,6 +51,28 @@ describe('cgroup memory limit', () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+  it('uses the leaf cap when a cgroup path contains colons', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mem-budget-'));
+    try {
+      const mount = join(dir, 'cgroup');
+      mkdirSync(join(mount, 'parent', 'job:build:worker'), { recursive: true });
+      writeFileSync(join(dir, 'cgroup.txt'), '0::/parent/job:build:worker\n');
+      writeFileSync(join(dir, 'mountinfo.txt'), `1 0 0:1 / ${mount} rw - cgroup2 cgroup rw\n`);
+      writeFileSync(join(mount, 'memory.max'), gib(16));
+      writeFileSync(join(mount, 'parent', 'job:build:worker', 'memory.max'), gib(6));
+      const limit = cgroupLimitBytes(undefined, {
+        cgroup: join(dir, 'cgroup.txt'),
+        mountinfo: join(dir, 'mountinfo.txt'),
+      });
+      expect(limit).toBe(6 * 1024 * MIB);
+      expect(planGateWorkers({ cgroupLimitBytes: limit, cpuCount: 8 })).toMatchObject({
+        ctestWorkers: 2,
+        cmakeWorkers: 1,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('prefers v2 memory.max, falling back to v1 when v2 is absent', () => {
     expect(cgroupLimitBytes(reader({ [V2]: gib(8) }))).toBe(8 * 1024 * MIB);
     expect(cgroupLimitBytes(reader({ [V1]: gib(4) }))).toBe(4 * 1024 * MIB);

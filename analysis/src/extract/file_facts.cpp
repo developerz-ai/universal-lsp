@@ -60,7 +60,7 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
 // `_namespace_identifier` is hidden from tree-sitter queries. Read them from
 // the syntax tree instead, with the same scope/statement spans as directives.
 bool cpp_namespace_alias_sites(FileFacts& facts, TSNode root, std::string_view source,
-                               std::stop_token stop) {
+                               const std::stop_token& stop) {
     TSTreeCursor cursor = ts_tree_cursor_new(root);
     bool complete = true;
     for (;;) {

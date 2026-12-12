@@ -32,7 +32,12 @@ import { NarrowError, narrowToFiles, repoPaths } from './lib/narrow.ts';
 const workers = planGateWorkers();
 process.env.CTEST_PARALLEL_LEVEL ??= String(workers.ctestWorkers);
 process.env.CMAKE_BUILD_PARALLEL_LEVEL ??= String(workers.cmakeWorkers);
-console.log(budgetLine(workers));
+const budget = budgetLine({
+  ...workers,
+  ctestWorkers: Number(process.env.CTEST_PARALLEL_LEVEL),
+  cmakeWorkers: Number(process.env.CMAKE_BUILD_PARALLEL_LEVEL),
+});
+console.log(budget);
 
 const argv = process.argv.slice(2);
 const fileIndex = argv.indexOf('--files');
@@ -74,7 +79,7 @@ using log = createCheckLog(
   REPO_ROOT,
   `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`,
 );
-log.write(`${selection}\n${budgetLine(workers)}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
+log.write(`${selection}\n${budget}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 
 const started = Date.now();

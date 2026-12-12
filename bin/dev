@@ -8,8 +8,11 @@ cmd="${1:-build}"; shift || true
 # The presets leave `jobs` unset on purpose: CMake >= 3.29 reads `jobs: 0` as
 # "start every test at once" (scripts/lib/presets.test.ts). Size workers from
 # the effective cgroup memory budget; a caller's levels always win.
-if [ -z "${CTEST_PARALLEL_LEVEL:-}" ] || [ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
-  eval "$(bun run scripts/lib/mem-budget.ts --shell)"
+if [ -z "${CTEST_PARALLEL_LEVEL:-}" ]; then
+  export CTEST_PARALLEL_LEVEL="$(bun run scripts/lib/mem-budget.ts --ctest-workers)"
+fi
+if [ -z "${CMAKE_BUILD_PARALLEL_LEVEL:-}" ]; then
+  export CMAKE_BUILD_PARALLEL_LEVEL="$(bun run scripts/lib/mem-budget.ts --cmake-workers)"
 fi
 cpu_count="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 export CTEST_PARALLEL_LEVEL="${CTEST_PARALLEL_LEVEL:-$cpu_count}"

@@ -22,7 +22,7 @@ When several agents build on one machine, `bin/check` and `bin/dev` derive both
 `CTEST_PARALLEL_LEVEL` and `CMAKE_BUILD_PARALLEL_LEVEL` from the effective cgroup
 memory cap (`scripts/lib/mem-budget.ts`), clamped to the CPU count. The reserve
 for single-process phases is 4 GiB: clang-format alone was measured at ~3.44 GiB,
-so a core-count-only default can over-reserve the box. Both commands print the
+so a core-count-only default can over-reserve the box. `bin/check` prints the
 budget and the chosen worker counts at startup, so an over-reserved run is visible
 before it starts.
 

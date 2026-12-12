@@ -10,7 +10,9 @@
  *   bun run scripts/lib/mem-budget.ts --ctest-workers
  *   bun run scripts/lib/mem-budget.ts --cmake-workers
  */
+import { readFileSync } from 'node:fs';
 import { totalmem } from 'node:os';
+import { posix } from 'node:path';
 
 const GIB = 1024;
 export const MIB = 1024 * 1024;
@@ -74,7 +76,10 @@ function parseLimit(text: string | undefined): number | undefined {
  * Effective cgroup memory limit in bytes, or undefined when uncapped.
  * Reading is best effort: a missing or unreadable control file is not a cap.
  */
-export function cgroupLimitBytes(read: CgroupReader = readCgroup): number | undefined {
+export function cgroupLimitBytes(
+  read: CgroupReader = readCgroup,
+  proc = { cgroup: '/proc/self/cgroup', mountinfo: '/proc/self/mountinfo' },
+): number | undefined {
   const readLimit = (path: string): number | undefined => {
     try {
       return parseLimit(read(path));
@@ -82,6 +87,45 @@ export function cgroupLimitBytes(read: CgroupReader = readCgroup): number | unde
       return undefined;
     }
   };
+  const safeRead = (path: string): string => {
+    try {
+      return read(path) ?? '';
+    } catch {
+      return '';
+    }
+  };
+  const groups = safeRead(proc.cgroup)
+    .split('\n')
+    .map((line) => line.split(':'));
+  const limits: number[] = [];
+  let discovered = false;
+  for (const line of safeRead(proc.mountinfo).split('\n')) {
+    const [before, after] = line.split(' - ');
+    if (!before || !after) continue;
+    const fields = before.split(' ');
+    const fs = after.split(' ');
+    const v2 = fs[0] === 'cgroup2';
+    if (!v2 && !(fs[0] === 'cgroup' && fs[2]?.split(',').includes('memory'))) continue;
+    const group = groups.find((g) => (v2 ? g[1] === '' : g[1]?.split(',').includes('memory')));
+    const decode = (s: string) =>
+      s.replace(/\\([0-7]{3})/g, (_, oct: string) => String.fromCharCode(Number.parseInt(oct, 8)));
+    const root = fields[3] && decode(fields[3]);
+    const mount = fields[4] && decode(fields[4]);
+    const path = group?.[2];
+    if (!root || !mount || !path || (root !== '/' && path !== root && !path.startsWith(`${root}/`)))
+      continue;
+    discovered = true;
+    let current = posix.join(mount, root === '/' ? path : path.slice(root.length));
+    const file = v2 ? 'memory.max' : 'memory.limit_in_bytes';
+    while (current === mount || current.startsWith(`${mount}/`)) {
+      const limit = readLimit(posix.join(current, file));
+      if (limit !== undefined) limits.push(limit);
+      if (current === mount) break;
+      current = posix.dirname(current);
+    }
+  }
+  if (limits.length) return Math.min(...limits);
+  if (discovered) return undefined;
   return readLimit(V2_MEMORY_MAX) ?? readLimit(V1_MEMORY_LIMIT);
 }
 

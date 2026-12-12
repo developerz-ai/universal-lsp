@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   budgetLine,
@@ -25,6 +28,29 @@ const MAX_I64 = '9223372036854775807';
 const gib = (n: number) => String(n * 1024 * MIB);
 
 describe('cgroup memory limit', () => {
+  it('reads the process hierarchy from real files and applies its tightest cap', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mem-budget-'));
+    try {
+      const mount = join(dir, 'cgroup');
+      mkdirSync(join(mount, 'parent', 'child'), { recursive: true });
+      writeFileSync(join(dir, 'cgroup.txt'), '0::/parent/child\n');
+      writeFileSync(join(dir, 'mountinfo.txt'), `1 0 0:1 / ${mount} rw - cgroup2 cgroup rw\n`);
+      writeFileSync(join(mount, 'memory.max'), gib(16));
+      writeFileSync(join(mount, 'parent', 'memory.max'), gib(6));
+      writeFileSync(join(mount, 'parent', 'child', 'memory.max'), 'max');
+      const limit = cgroupLimitBytes(undefined, {
+        cgroup: join(dir, 'cgroup.txt'),
+        mountinfo: join(dir, 'mountinfo.txt'),
+      });
+      expect(limit).toBe(6 * 1024 * MIB);
+      expect(planGateWorkers({ cgroupLimitBytes: limit, cpuCount: 8 })).toMatchObject({
+        ctestWorkers: 2,
+        cmakeWorkers: 1,
+      });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it('prefers v2 memory.max, falling back to v1 when v2 is absent', () => {
     expect(cgroupLimitBytes(reader({ [V2]: gib(8) }))).toBe(8 * 1024 * MIB);
     expect(cgroupLimitBytes(reader({ [V1]: gib(4) }))).toBe(4 * 1024 * MIB);
@@ -72,7 +98,11 @@ describe('gate worker plan', () => {
   });
 
   it('uses a bounded fallback when the cgroup is uncapped and reports its source', () => {
-    const plan = planGateWorkers({ cgroupLimitBytes: undefined, cpuCount: 16 });
+    const plan = planGateWorkers({
+      read: empty,
+      physical: { totalmem: () => 16 * 1024 * MIB },
+      cpuCount: 16,
+    });
     expect(plan).toEqual({
       memoryMib: FALLBACK_MIB,
       source: 'uncapped fallback',
@@ -101,13 +131,15 @@ describe('gate worker plan', () => {
 
   it('reduces the uncapped fallback to physical memory minus 1 GiB on small boxes', () => {
     const physical = { totalmem: () => 6 * 1024 * MIB } as PhysicalMemoryReader;
-    expect(planGateWorkers({ cgroupLimitBytes: undefined, cpuCount: 16, physical })).toMatchObject({
+    expect(planGateWorkers({ read: empty, cpuCount: 16, physical })).toMatchObject({
       memoryMib: 5 * 1024,
       source: 'physical fallback',
       ctestWorkers: 1,
       cmakeWorkers: 1,
     });
-    expect(planGateWorkers({ cgroupLimitBytes: undefined, cpuCount: 16 })).toMatchObject({
+    expect(
+      planGateWorkers({ read: empty, physical: { totalmem: () => 16 * 1024 * MIB }, cpuCount: 16 }),
+    ).toMatchObject({
       memoryMib: FALLBACK_MIB,
     });
   });

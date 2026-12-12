@@ -78,6 +78,15 @@ struct Outcome {
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const extract::FileFacts& facts, std::uint32_t def);
 
+/// A kind that lives on an instance: reachable through a receiver, never as a
+/// bare name.
+bool member_kind(extract::DefKind kind) noexcept;
+
+/// The files `tu`'s preprocessor puts in it: `tu` itself, plus every file
+/// reachable along its `#include` edges, transitively (an included header's own
+/// includes reach the includer too). Empty when the file is not live.
+std::vector<FileId> include_closure(Workspace& ws, FileId tu);
+
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
@@ -121,6 +130,8 @@ private:
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false);
+
+    // reexports.cpp
     /// `name` in the export tables of `files`, following re-exports
     /// (`export * from`, `export { name } from`) where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
@@ -214,6 +225,13 @@ private:
     bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }
 
     Sid consult(std::string_view text);
+
+    /// True when a `using namespace` directive of this file covers `ref`: the
+    /// file writes exactly one directive, `ref` is a type reference, and `ref`
+    /// sits after the directive inside its scope. Anything the extractor's own
+    /// certification could not prove (a second directive, a preprocessor splice
+    /// between them) keeps the conservative path.
+    bool directive_covers(std::uint32_t ref) const;
 
     friend std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref,
                                                    std::string_view text);

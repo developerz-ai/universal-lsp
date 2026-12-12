@@ -50,6 +50,7 @@ add_library(ulsp_analysis STATIC
     src/resolve/receivers.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp
+    src/resolve/reexports.cpp
     src/resolve/resolver.cpp
     src/resolve/reverse_names.cpp
     src/resolve/synthesize.cpp

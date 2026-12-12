@@ -4,6 +4,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 
@@ -26,6 +27,43 @@ inline Outcome cpp_namespace_lookup(const FileRecord& file, const extract::FileF
         return {};
     }
     return Outcome::of({{id, target}}, graph::Provenance::resolved);
+}
+
+/// Resolve a bare type name covered by `using namespace name_space;` in `tu`
+/// from the files `tu` includes, transitively. The unit's own definitions are
+/// excluded: the extractor-certified same-file lookup owns those, and a case it
+/// rejects (too late, another scope, a shadowing alias) must stay rejected.
+/// A file outside the closure contributes nothing, however it spells the
+/// namespace: an unincluded declaration does not exist for this unit.
+inline Outcome cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name,
+                                               std::string_view name_space, std::uint32_t before) {
+    std::vector<SymRef> found;
+    for (const auto id : include_closure(ws, tu)) {
+        // The unit's own definitions are the certified lookup's case; a case it
+        // rejects (declared after the directive, another scope, a shadowing
+        // alias) must stay rejected, never be re-derived from here.
+        if (id == tu || !ws.files.live(id)) {
+            continue;
+        }
+        const auto& record = ws.records[id];
+        const auto& facts = record.surface();
+        const auto& defs = facts.defs;
+        for (const auto target : record.by_name.find(name)) {
+            const auto span = defs.range[target].bytes;
+            if (defs.kind[target] != extract::DefKind::class_ || span.begin == span.end ||
+                span.end > before) {
+                continue;
+            }
+            // The directive names a namespace: the type must sit in it.
+            const auto owner = defs.parent[target];
+            if (owner == extract::kNone || defs.kind[owner] != extract::DefKind::module ||
+                facts.str(defs.name[owner]) != name_space) {
+                continue;
+            }
+            found.push_back({id, target});
+        }
+    }
+    return Outcome::of(std::move(found), graph::Provenance::resolved);
 }
 
 } // namespace ulsp::analysis::resolve

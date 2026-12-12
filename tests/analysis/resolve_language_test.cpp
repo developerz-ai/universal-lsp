@@ -449,4 +449,24 @@ TEST(Resolve, CppSameFileUsingDirectiveRejectsIncompleteVisibility) {
     }
 }
 
+TEST(Resolve, CppUsingDirectiveSeesIncludedHeadersOnly) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { class Store {}; }\n"},
+                   {"unseen.hpp", "namespace lib { class Store {}; }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\n"
+                                "namespace { using namespace lib;\n"
+                                "void run(const Store&) {} }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> lib.hpp:lib::Store"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -references[resolved]-> unseen.hpp:lib::Store"));
+}
+
+TEST(Resolve, CppUsingDirectiveWithoutIncludedHeaderStaysUnresolved) {
+    CodeGraph g;
+    test::load(g, {{"unseen.hpp", "namespace lib { class Store {}; }\n"},
+                   {"main.cpp", "namespace { using namespace lib;\n"
+                                "void run(const Store&) {} }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -references[resolved]-> unseen.hpp:lib::Store"));
+}
+
 } // namespace

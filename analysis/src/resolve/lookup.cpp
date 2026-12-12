@@ -136,9 +136,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         extract::Span declaration{};
         const auto alias = cpp_namespace_alias(namespace_aliases_, facts_, receiver,
                                                refs.range[ref].bytes, &declaration);
-        const auto enclosing = alias.empty()
-                                   ? refs.enclosing[ref]
-                                   : cpp_alias_enclosing(facts_, refs.enclosing[ref], declaration);
+        const auto enclosing =
+            alias.empty()
+                ? refs.enclosing[ref]
+                : cpp_alias_enclosing(namespace_aliases_, refs.enclosing[ref], declaration);
         return member(alias.empty() ? receiver : std::string_view(alias),
                       refs.receiver_is_path[ref] != 0, text, context, enclosing,
                       {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});

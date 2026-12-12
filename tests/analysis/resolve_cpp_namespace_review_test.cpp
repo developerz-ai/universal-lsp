@@ -127,4 +127,49 @@ TEST(Resolve, CppNamespaceAliasThroughDirectiveResolvesType) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CppAliasQualifiedTargetBindsNearestNamespace) {
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace one { void f(); } namespace two { void f(); }\n"
+                                "namespace base { namespace inner = one; }\n"
+                                "namespace app { namespace base { namespace inner = two; }\n"
+                                "namespace fs = base::inner; void run() { fs::f(); } }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:two::f"),
+              edges.end())
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppAliasVisibleInReopenedNamespaceOnlyAfterDeclaration) {
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
+                                "namespace app { void before() { fs::f(); } }\n"
+                                "namespace app { namespace fs = lib; }\n"
+                                "namespace app { void after() { fs::f(); } }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:app::after -calls[resolved]-> main.cpp:lib::f"),
+              edges.end())
+        << test::reference_edges(g);
+    EXPECT_EQ(std::ranges::find(edges, "main.cpp:app::before -calls[resolved]-> main.cpp:lib::f"),
+              edges.end())
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppQualifiedAliasChainBindsAliasQualifierInDeclarationScope) {
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace wrong { namespace inner { void f(); } }\n"
+                                "namespace right { namespace inner { void f(); } }\n"
+                                "namespace base = wrong;\n"
+                                "namespace app { namespace base = right;\n"
+                                "namespace fs = base::inner; void run() { fs::f(); } }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(
+        std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:right::inner::f"),
+        edges.end())
+        << test::reference_edges(g);
+    EXPECT_EQ(
+        std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:wrong::inner::f"),
+        edges.end())
+        << test::reference_edges(g);
+}
+
 } // namespace

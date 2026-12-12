@@ -142,10 +142,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const auto text = facts_.str(refs.name[ref]);
     const auto receiver = facts_.str(refs.receiver[ref]);
     if (!receiver.empty()) {
-        const TypeHint hint{.via = refs.receiver_via[ref],
-                            .text = facts_.str(refs.receiver_type[ref])};
-        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
-                      hint);
+        const auto& looked = cpp_namespace_resolve(facts_, receiver, refs.range[ref].bytes);
+        return member(looked, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
+                      {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
     }
     if (auto o = keyword_argument(*this, ref, text)) {
         return *o;
@@ -156,9 +155,10 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             local(consult(text), context, refs.enclosing[ref], refs.range[ref].bytes.begin);
         if (local_type.kind != Outcome::Kind::none)
             return local_type;
-        const auto name_space = facts_.str(directives.name.front());
+        const auto target = cpp_namespace_resolve(facts_, facts_.str(directives.name.front()),
+                                                  refs.range[ref].bytes);
         if (auto found =
-                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(target), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }

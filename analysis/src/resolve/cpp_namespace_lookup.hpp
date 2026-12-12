@@ -4,10 +4,63 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <string>
+#include <string_view>
 #include <unordered_set>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
+
+/// Resolve a visible namespace alias (`namespace fs = lib;`) to its target.
+/// Only a single alias of that name visible at `where` is accepted: an
+/// ambiguous or invisible alias yields an empty result, never a guess.
+/// Alias chains are followed, with a cycle treated as ambiguity.
+inline std::string cpp_namespace_alias(const extract::FileFacts& facts, std::string_view name,
+                                       extract::Span at) {
+    std::string current(name);
+    for (std::size_t hop = 0; hop < 16; ++hop) {
+        std::string_view next;
+        std::size_t matches = 0;
+        for (std::size_t i = 0; i < facts.namespace_aliases.size(); ++i) {
+            if (facts.str(facts.namespace_aliases.name[i]) != current) {
+                continue;
+            }
+            const auto& stmt = facts.namespace_aliases.statement[i];
+            const auto& scope = facts.namespace_aliases.scope[i];
+            if (at.begin < stmt.end || at.begin < scope.begin || at.end > scope.end) {
+                continue;
+            }
+            next = facts.str(facts.namespace_aliases.target[i]);
+            ++matches;
+        }
+        if (matches != 1 || next.empty()) {
+            return {};
+        }
+        if (next == current) {
+            return {};
+        }
+        current = std::string(next);
+        bool chains = false;
+        for (std::size_t i = 0; i < facts.namespace_aliases.size(); ++i) {
+            if (facts.str(facts.namespace_aliases.name[i]) == current) {
+                chains = true;
+                break;
+            }
+        }
+        if (!chains) {
+            return current;
+        }
+    }
+    return {};
+}
+
+/// Resolve an alias for lookup: returns `name` unchanged when no visible
+/// alias applies, so callers can use the result without an extra branch.
+inline std::string cpp_namespace_resolve(const extract::FileFacts& facts, std::string_view name,
+                                         extract::Span at) {
+    auto resolved = cpp_namespace_alias(facts, name, at);
+    return resolved.empty() ? std::string(name) : resolved;
+}
 
 /// The class a single `using namespace N;` brings into an unqualified
 /// signature type. Look through the ref file's include closure, prove exactly

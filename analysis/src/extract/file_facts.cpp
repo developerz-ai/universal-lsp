@@ -56,6 +56,43 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
     }
 }
 
+// Namespace aliases are not captured by the facts query: the grammar's
+// `_namespace_identifier` is hidden from tree-sitter queries. Read them from
+// the syntax tree instead, with the same scope/statement spans as directives.
+void cpp_namespace_alias_sites(FileFacts& facts, TSNode root, std::string_view source) {
+    const auto visit = [&](const auto& self, TSNode node) -> void {
+        if (ts_node_type(node) == std::string_view("namespace_alias_definition")) {
+            TSNode parts[2]{};
+            int count = 0;
+            for (std::uint32_t c = 0; c < ts_node_child_count(node) && count < 2; ++c) {
+                const TSNode child = ts_node_child(node, c);
+                const auto kind = std::string_view(ts_node_type(child));
+                if (kind == "namespace_identifier" || kind == "nested_namespace_specifier") {
+                    parts[count++] = child;
+                }
+            }
+            if (count == 2) {
+                const auto intern = [&](TSNode n) {
+                    const std::uint32_t offset = static_cast<std::uint32_t>(facts.strings.size());
+                    const auto text = parse::node_text(n, source);
+                    facts.strings.append(text);
+                    return StrRef{offset, static_cast<std::uint32_t>(text.size())};
+                };
+                auto& aliases = facts.namespace_aliases;
+                aliases.name.push_back(intern(parts[0]));
+                aliases.target.push_back(intern(parts[1]));
+                aliases.statement.push_back({ts_node_start_byte(node), ts_node_end_byte(node)});
+                aliases.scope.push_back({ts_node_start_byte(ts_node_parent(node)),
+                                         ts_node_end_byte(ts_node_parent(node))});
+            }
+        }
+        for (std::uint32_t c = 0; c < ts_node_child_count(node); ++c) {
+            self(self, ts_node_child(node, c));
+        }
+    };
+    visit(visit, root);
+}
+
 } // namespace
 
 core::Result<FileFacts> extract_from_tree(const parse::Language& language, const TSTree* tree,
@@ -101,6 +138,8 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
     detail::cpp_namespace_type_sites(facts, root, bytes);
+    if (language.id() == "cpp")
+        cpp_namespace_alias_sites(facts, root, bytes);
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {
         const auto inferred = types::infer(*rules, root, bytes,

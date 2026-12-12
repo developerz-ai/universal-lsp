@@ -1,5 +1,6 @@
 // FileFacts behaviour the goldens do not pin by name: qualification, enclosing
 // definitions, flags, the literal hook, skip and cancellation.
+#include "../../analysis/src/resolve/cpp_namespace_lookup.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "support.hpp"
 
@@ -31,6 +32,24 @@ TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
               "{\nusing namespace graph_lite::internal;\nint rank(const Store& store);\n}");
     EXPECT_EQ(f.str(f.namespace_directives.name[1]), "other");
     EXPECT_LT(scope.end, f.namespace_directives.scope[1].begin);
+}
+
+TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
+    constexpr std::string_view source = "namespace lib { class Store {}; }\n"
+                                        "namespace fs = lib;\n"
+                                        "using namespace fs;\n"
+                                        "void run(const Store&) {}\n";
+    const auto f = extract("cpp", source);
+    EXPECT_EQ(f.imports.size(), 0U);
+    ASSERT_EQ(f.namespace_directives.size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "fs");
+    ASSERT_EQ(f.namespace_aliases.size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_aliases.name[0]), "fs");
+    EXPECT_EQ(f.str(f.namespace_aliases.target[0]), "lib");
+    const auto at = f.namespace_aliases.statement[0];
+    EXPECT_EQ(source.substr(at.begin, at.end - at.begin), "namespace fs = lib;");
+    EXPECT_EQ(resolve::cpp_namespace_alias(f, "fs", extract::Span{at.end, at.end}), "lib");
+    EXPECT_EQ(resolve::cpp_namespace_alias(f, "fs", extract::Span{0, 0}), "");
 }
 
 TEST(FileFacts, QualifiesNestedDefinitionsAndLinksParents) {

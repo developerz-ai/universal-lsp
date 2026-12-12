@@ -45,4 +45,35 @@ TEST(Resolve, CppNamespaceLookupIgnoresLaterLocalDeclaration) {
         edges.end())
         << test::reference_edges(g);
 }
+
+TEST(Resolve, CppNamespaceAliasResolvesDirectiveAndQualifiedCalls) {
+    graph::CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class Store { static void static_size(); }; "
+                                 "void free_fn(); }\n"
+                                 "namespace app { struct Other { void free_fn(); }; }\n"},
+                   {"main.cpp", "namespace lib {}\nnamespace app {}\nnamespace fs = lib;\n"
+                                "#include \"store.hpp\"\n"
+                                "void run() { fs::free_fn(); }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:run -calls[resolved]-> store.hpp:lib::free_fn"),
+              edges.end())
+        << test::reference_edges(g);
+    const auto unrelated = std::ranges::find_if(
+        edges, [](const std::string& e) { return e.find("app::free_fn") != std::string::npos; });
+    EXPECT_EQ(unrelated, edges.end()) << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasThroughDirectiveResolvesType) {
+    graph::CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class AliasOnly {}; }\n"},
+                   {"main.cpp", "namespace lib {}\nnamespace fs = lib;\nusing namespace fs;\n"
+                                "#include \"store.hpp\"\n"
+                                "void run(const AliasOnly&) {}\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:run -references[name_unique]-> "
+                                       "store.hpp:lib::AliasOnly"),
+              edges.end())
+        << test::reference_edges(g);
+}
+
 } // namespace

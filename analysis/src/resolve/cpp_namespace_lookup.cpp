@@ -6,7 +6,8 @@ Outcome cpp_included_namespace_lookup(const Workspace& ws, const FileRecord& rec
                                       const extract::FileFacts& facts, FileId id, Sid name,
                                       std::uint32_t ref, std::span<const FileId> files) {
     const auto& directives = facts.namespace_directives;
-    if (directives.size() != 1 || files.empty() || ref == extract::kNone) {
+    if (directives.size() != 1 || files.empty() || ref == extract::kNone ||
+        !record.by_name.find(name).empty()) {
         return {};
     }
     const auto directive = directives.statement.front();
@@ -47,7 +48,7 @@ Outcome cpp_included_namespace_lookup(const Workspace& ws, const FileRecord& rec
         }
     }
     // A second class of the same namespace elsewhere in the include closure
-    // competes; a competing same-file spelling was already rejected locally.
+    // competes; a same-file spelling was rejected above.
     if (found.size() != 1) {
         return {};
     }

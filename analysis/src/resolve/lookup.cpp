@@ -137,12 +137,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             return found;
         }
     }
-    // `#include` makes an include's namespace visible at global scope even
-    // though the same-file proof above rejects any source containing '#'. The
-    // include's export table holds only top-level defs, so a namespaced class
-    // needs this separate, uniqueness-guarded promotion over the include
-    // closure. A top-level function or type has parent == kNone; a ref inside a
-    // namespace has a def parent and stays on the existing local path.
+    // Included namespaces need a separate uniqueness-guarded promotion because
+    // the include's export table contains only top-level definitions.
     const auto enclosing = refs.enclosing[ref];
     const bool global_ref =
         enclosing == extract::kNone || facts_.defs.parent[enclosing] == extract::kNone;
@@ -150,6 +146,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         !self_.wildcard_imports.empty() && directives.signature_types.empty()) {
         std::vector<FileId> included;
         for (const auto i : self_.wildcard_imports) {
+            if (facts_.imports.range[i].bytes.end > refs.range[ref].bytes.begin) {
+                continue;
+            }
             for (const FileId file : self_.imports[i].targets) {
                 if (std::ranges::find(included, file) == included.end()) {
                     included.push_back(file);

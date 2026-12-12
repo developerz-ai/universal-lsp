@@ -23,11 +23,16 @@ import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
+import { budgetLine, planGateWorkers } from './lib/mem-budget.ts';
 import { NarrowError, narrowToFiles, repoPaths } from './lib/narrow.ts';
 
-// One ctest worker per core, as bin/dev and CI set it: the test presets leave
-// `jobs` unset, and CMake >= 3.29 would read `jobs: 0` as every test at once.
-process.env.CTEST_PARALLEL_LEVEL ??= String(navigator.hardwareConcurrency);
+// The test presets leave `jobs` unset, and CMake >= 3.29 reads `jobs: 0` as
+// every test at once. Caller-set levels win; otherwise size from the cgroup
+// memory budget, clamped to the CPU count.
+const workers = planGateWorkers();
+process.env.CTEST_PARALLEL_LEVEL ??= String(workers.ctestWorkers);
+process.env.CMAKE_BUILD_PARALLEL_LEVEL ??= String(workers.cmakeWorkers);
+console.log(budgetLine(workers));
 
 const argv = process.argv.slice(2);
 const fileIndex = argv.indexOf('--files');
@@ -69,7 +74,7 @@ using log = createCheckLog(
   REPO_ROOT,
   `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`,
 );
-log.write(`${selection}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
+log.write(`${selection}\n${budgetLine(workers)}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 
 const started = Date.now();

@@ -87,17 +87,13 @@ std::vector<TSNode> Generator::named(TSNode n) const {
     if (ts_node_is_null(n)) {
         return out;
     }
-    // A cursor walks the children once; ts_node_named_child(n, i) rescans from
-    // the first child, quadratic over a class or module body.
-    TSTreeCursor cursor = ts_tree_cursor_new(n);
-    for (bool more = ts_tree_cursor_goto_first_child(&cursor); more;
-         more = ts_tree_cursor_goto_next_sibling(&cursor)) {
-        const auto c = ts_tree_cursor_current_node(&cursor);
-        if (ts_node_is_named(c) && !ts_node_is_extra(c)) {
+    const auto count = ts_node_named_child_count(n);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto c = ts_node_named_child(n, i);
+        if (!ts_node_is_extra(c)) {
             out.push_back(c);
         }
     }
-    ts_tree_cursor_delete(&cursor);
     return out;
 }
 

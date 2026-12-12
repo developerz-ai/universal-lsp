@@ -98,31 +98,9 @@ inline TSNode direct_parameter_read(TSNode name, std::string_view source) {
     return {};
 }
 
-/// Whether the next Python token after `end` is `=` and not `==`: the only
-/// reads that can be a keyword label. Skips what the tokenizer skips between
-/// two tokens inside brackets: blanks, newlines, continuations and comments.
-inline bool assigns_after(std::string_view source, std::size_t end) {
-    while (end < source.size()) {
-        const char c = source[end];
-        if (c == '#') {
-            end = source.find('\n', end);
-            if (end == std::string_view::npos) {
-                return false;
-            }
-        } else if (c != ' ' && c != '\t' && c != '\n' && c != '\r' && c != '\\' && c != '\f') {
-            return c == '=' && source.substr(end, 2) != "==";
-        }
-        ++end;
-    }
-    return false;
-}
-
 inline void
-record_keyword_owner(Refs& refs, TSNode name, std::string_view source,
+record_keyword_owner(Refs& refs, TSNode name,
                      const std::pmr::unordered_map<std::uint64_t, std::uint32_t>& calls) {
-    if (!assigns_after(source, ts_node_end_byte(name))) {
-        return; // not `name=`: skip the parent walk, which starts at the root
-    }
     const auto parent = ts_node_parent(name);
     if (ts_node_is_null(parent) || std::string_view(ts_node_type(parent)) != "keyword_argument" ||
         !ts_node_eq(name, ts_node_child_by_field_name(parent, "name", 4))) {

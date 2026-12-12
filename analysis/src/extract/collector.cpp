@@ -412,7 +412,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             if (python && r.context == RefContext::call) {
                 call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
             } else if (python && r.context == RefContext::read) {
-                record_keyword_owner(f.refs, r.name, source_, call_refs);
+                record_keyword_owner(f.refs, r.name, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);

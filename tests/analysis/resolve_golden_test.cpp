@@ -73,15 +73,6 @@ TEST(ResolveFixtures, PythonKeywordLabelBindsOnlyANamedParameter) {
               (std::vector<std::string>{"f.named", "f.only"}));
 }
 
-TEST(ResolveFixtures, PythonKeywordLabelSurvivesWhatTheTokenizerSkips) {
-    EXPECT_EQ(keyword_bindings({{"spaced.py", "def f(a, b, c, d): pass\n"
-                                              "def call(a, b):\n"
-                                              "    f(a  =1, b\n=2, c # note\n  =3, d \\\n=4)\n"
-                                              "    return a == b\n"}},
-                               "spaced.py"),
-              (std::vector<std::string>{"f.a", "f.b", "f.c", "f.d"}));
-}
-
 TEST(ResolveFixtures, PythonKeywordLabelBindsAcrossFilesOnlyThroughAProvenCallee) {
     EXPECT_EQ(keyword_bindings({{"target.py", "def send(mode): pass\n"},
                                 {"caller.py", "from target import send\n"

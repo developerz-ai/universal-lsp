@@ -1,0 +1,159 @@
+/**
+ * Agent-facing docs name only commands, presets and paths that exist.
+ *
+ * The primary developer is an agent: it runs the command the doc prints. A doc
+ * that says `bin/dev fuzz` or `--preset msan` costs a turn per reader and teaches
+ * the agent to distrust every other line. Scanned: `.claude/**`, AGENTS.md and
+ * `docs/**` (not docs/plans — plans are dated snapshots — nor CHANGELOG).
+ *
+ * Checked, inside backticks and fenced blocks:
+ *   `bin/dev <sub>`          <sub> is a case label in bin/dev
+ *   `bin/dev build <preset>` <preset> is a configure preset
+ *   `bin/check --<flag>`     <flag> is read by scripts/check.ts
+ *   `--preset X`             X is a preset in CMakePresets.json
+ * Checked, inside inline backticks only (fences hold arbitrary output):
+ *   repo-relative file paths (a `/`, an extension, a real top-level dir) exist.
+ *   A trailing `:123` / `:12-30` line reference is stripped first. A path also
+ *   resolves as an include path (`engine/cache/x.hpp` → `engine/include/engine/
+ *   cache/x.hpp`) or relative to the doc that names it.
+ */
+import { existsSync, readdirSync } from 'node:fs';
+import { Glob } from 'bun';
+
+import { REPO_ROOT } from '../lib/git.ts';
+import { type Finding, lines } from '../lib/guard.ts';
+
+export const name = 'agent-docs';
+export const describe = 'agent docs name real bin/dev subcommands, bin/check flags, presets, paths';
+
+// .claude/ by its own subdirectories, never `.claude/**`: that would descend into
+// every agent checkout under .claude/worktrees/ (another branch's docs, and one
+// more copy of the repo's Markdown per agent).
+const SCAN = [
+  '.claude/*.md',
+  '.claude/{agents,commands,skills}/**/*.md',
+  'AGENTS.md',
+  'docs/**/*.md',
+];
+const SKIP = /^docs\/plans\/|(^|\/)CHANGELOG\.md$|(^|\/)third_party\//;
+/** Docs whose paths point into another repo (`../developerz.ai`), not this one. */
+const EXTERNAL_PATHS = new Set(['docs/engine/dz-cutover.md']);
+/** Generated or machine-local top-level dirs: a path under one is not a repo claim. */
+const NOT_REPO = new Set(['build', 'tmp', 'node_modules', '.git']);
+
+interface Reality {
+  devSubs: Set<string>;
+  checkFlags: Set<string>;
+  presets: Set<string>;
+  topDirs: Set<string>;
+}
+
+async function readReality(root: string): Promise<Reality> {
+  const devSubs = new Set<string>();
+  for (const l of await lines(`${root}/bin/dev`)) {
+    // Exactly two spaces of indent = the outer `case "$cmd"`; nested cases sit deeper.
+    const m = /^ {2}([a-z|*-][^)]*)\)/.exec(l);
+    for (const label of m?.[1]?.split('|') ?? []) {
+      if (/^[a-z][a-z-]*$/.test(label)) devSubs.add(label);
+    }
+  }
+  const checkSrc = await Bun.file(`${root}/scripts/check.ts`).text();
+  const checkFlags = new Set(
+    [...checkSrc.matchAll(/argv\.(?:includes|indexOf)\('(--[a-z-]+)'\)/g)].map(
+      (m) => m[1] as string,
+    ),
+  );
+  const presetJson = JSON.parse(await Bun.file(`${root}/CMakePresets.json`).text()) as {
+    configurePresets?: { name: string }[];
+  };
+  const presets = new Set((presetJson.configurePresets ?? []).map((p) => p.name));
+  const topDirs = new Set(
+    readdirSync(root, { withFileTypes: true })
+      .filter((e) => e.isDirectory() && !NOT_REPO.has(e.name))
+      .map((e) => e.name),
+  );
+  return { devSubs, checkFlags, presets, topDirs };
+}
+
+const PATH_SHAPE = /^[A-Za-z0-9_.@+-]+(?:\/[A-Za-z0-9_.@+-]+)+\.[A-Za-z0-9]+$/;
+const WORD = /^[a-z][a-z-]*$/;
+function pathExists(root: string, rel: string, path: string): boolean {
+  const top = path.split('/')[0] as string;
+  const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : '.';
+  return [path, `${top}/include/${path}`, `${dir}/${path}`].some((c) => existsSync(`${root}/${c}`));
+}
+const sorted = (s: Set<string>) => [...s].sort().join(', ');
+
+function checkCommands(span: string, r: Reality, report: (msg: string) => void): void {
+  const text = span.replace(/\s#.*$/, '');
+  for (const m of text.matchAll(/\bbin\/dev(?:\s+([^\s`|&;<>[\]]+))?(?:\s+([^\s`|&;<>[\]]+))?/g)) {
+    const sub = m[1];
+    if (sub && WORD.test(sub) && !r.devSubs.has(sub)) {
+      report(
+        `\`bin/dev ${sub}\`: no such subcommand. Real: ${sorted(r.devSubs)} (case labels in bin/dev).`,
+      );
+    }
+    const arg = m[2];
+    if (sub === 'build' && arg && WORD.test(arg) && !r.presets.has(arg)) {
+      report(`\`bin/dev build ${arg}\`: no such preset. Real: ${sorted(r.presets)}.`);
+    }
+  }
+  for (const m of text.matchAll(/\bbin\/check\b((?:\s+[^\s`]+)*)/g)) {
+    for (const flag of (m[1] ?? '').matchAll(/(?<=\s)(--[a-z][a-z-]*)/g)) {
+      const f = flag[1] as string;
+      if (!r.checkFlags.has(f)) {
+        report(
+          `\`bin/check ${f}\`: no such flag. Real: ${sorted(r.checkFlags)} (read in scripts/check.ts).`,
+        );
+      }
+    }
+  }
+  for (const m of text.matchAll(/--preset[ =]([a-z][a-z0-9-]*)/g)) {
+    const p = m[1] as string;
+    if (!r.presets.has(p)) {
+      report(`\`--preset ${p}\`: no such preset. Real: ${sorted(r.presets)} (CMakePresets.json).`);
+    }
+  }
+}
+
+export async function run(root: string = REPO_ROOT): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  const r = await readReality(root);
+
+  for (const pattern of SCAN) {
+    for await (const rel of new Glob(pattern).scan({ cwd: root, dot: true })) {
+      if (SKIP.test(rel)) continue;
+      const external = EXTERNAL_PATHS.has(rel);
+      let inFence = false;
+      (await lines(`${root}/${rel}`)).forEach((text, i) => {
+        const report = (message: string) =>
+          findings.push({
+            file: rel,
+            line: i + 1,
+            message: `${message} Fix the doc or the command. Guard: scripts/lint/agent-docs.ts`,
+          });
+        if (text.trimStart().startsWith('```')) {
+          inFence = !inFence;
+          return;
+        }
+        if (inFence) {
+          checkCommands(text, r, report);
+          return;
+        }
+        const otherRepo = external || text.includes('developerz.ai');
+        for (const span of text.matchAll(/`([^`]+)`/g)) {
+          const body = (span[1] as string).trim();
+          checkCommands(body, r, report);
+          const path = body.replace(/:\d+(?:-\d+)?$/, '');
+          const top = path.split('/')[0] as string;
+          const claimsPath = PATH_SHAPE.test(path) && r.topDirs.has(top);
+          // A line naming developerz.ai is describing that repo's tree, not ours.
+          if (claimsPath && !otherRepo && !pathExists(root, rel, path)) {
+            report(`\`${body}\`: path does not exist (renamed or deleted?).`);
+          }
+        }
+      });
+    }
+  }
+  return findings;
+}

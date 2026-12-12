@@ -1,0 +1,13 @@
+{
+  "name": "universal-lsp",
+  "build": {
+    "dockerfile": "../docker/ci.Dockerfile",
+    "context": "../docker"
+  },
+  "postCreateCommand": "bin/setup",
+  "customizations": {
+    "vscode": {
+      "extensions": ["llvm-vs-code-extensions.vscode-clangd"]
+    }
+  }
+}

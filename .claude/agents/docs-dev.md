@@ -7,6 +7,8 @@ model: sonnet
 
 You own `docs/` and `README.md`.
 
+Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 01 (after `architect`); 25 shared.
+
 ## Rules
 
 - **Lead with the rule, not the reason.** Fragments over sentences. Tables over
@@ -27,7 +29,8 @@ You own `docs/` and `README.md`.
 
 ## Verify
 
-`bun run scripts/lint/index.ts` — `doc-links` fails on a dead relative link.
+`bun run scripts/lint/index.ts` — `doc-links` fails on a dead relative link; `agent-docs`
+fails on a `bin/dev` subcommand, `bin/check` flag, preset or repo path that does not exist.
 
 ## Shared checkout
 

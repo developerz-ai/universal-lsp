@@ -73,7 +73,10 @@ TEST(EngineWorkspace, SettleCommitsWithoutWaitingAndReportsChangesSinceAnEpoch) 
     fx.file("a.c", "one");
     Workspace ws = fx.open();
     const Epoch before = ws.epoch();
+    const auto a = fx.dir.path() / "a.c";
+    const auto written_at = fs::last_write_time(a);
     fx.file("a.c", "two");
+    fs::last_write_time(a, written_at); // Same size and timestamp on a coarse filesystem.
     fx.file("b.c", "new");
     fx.kernel.path("a.c");
     fx.kernel.path("b.c");

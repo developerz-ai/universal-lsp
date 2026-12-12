@@ -2,11 +2,19 @@
 #include "engine/workspace/walker.hpp"
 
 #include <gtest/gtest.h>
+
+#ifdef _WIN32
+#include <aclapi.h>
+#include <windows.h>
+#else
 #include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <filesystem>
+#include <memory>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace {
@@ -53,7 +61,11 @@ TEST(EngineWalker, FindsFilesWithStatsSortedAndSkipsDefaultsAndIgnored) {
     const auto& a = result.files[1];
     EXPECT_EQ(a.stat.size, 5U);
     EXPECT_GT(a.stat.mtime_ns, 0);
+#ifdef _WIN32
+    EXPECT_EQ(a.stat.inode, 0U); // Windows directory entries have no cheap inode.
+#else
     EXPECT_NE(a.stat.inode, 0U);
+#endif
     EXPECT_TRUE(result.problems.empty());
 }
 
@@ -83,19 +95,46 @@ TEST(EngineWalker, SymlinkLoopsTerminateAndLinksAreNotIndexed) {
 }
 
 TEST(EngineWalker, UnreadableDirectoryIsReportedAndSkipped) {
+#ifndef _WIN32
     if (::geteuid() == 0) {
         GTEST_SKIP() << "root reads every directory; permissions cannot be tested";
     }
+#endif
     Fixture fx;
     fx.file("ok/a.c");
     fx.file("locked/b.c");
-    fs::permissions(fx.dir.path() / "locked", fs::perms::none);
+    const auto locked = fx.dir.path() / "locked";
+#ifdef _WIN32
+    auto native = locked.native();
+    PACL original = nullptr;
+    PSECURITY_DESCRIPTOR descriptor = nullptr;
+    ASSERT_EQ(GetNamedSecurityInfoW(native.data(), SE_FILE_OBJECT, DACL_SECURITY_INFORMATION,
+                                    nullptr, nullptr, &original, nullptr, &descriptor),
+              ERROR_SUCCESS);
+    const std::unique_ptr<void, decltype(&LocalFree)> saved(descriptor, LocalFree);
+    ACL empty{};
+    ASSERT_NE(InitializeAcl(&empty, sizeof(empty), ACL_REVISION), FALSE);
+    ASSERT_EQ(SetNamedSecurityInfoW(native.data(), SE_FILE_OBJECT,
+                                    DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                                    nullptr, nullptr, &empty, nullptr),
+              ERROR_SUCCESS);
     const WalkResult result = fx.run();
-    fs::permissions(fx.dir.path() / "locked", fs::perms::owner_all); // let TempDir clean up
+    EXPECT_EQ(
+        SetNamedSecurityInfoW(native.data(), SE_FILE_OBJECT,
+                              DACL_SECURITY_INFORMATION | UNPROTECTED_DACL_SECURITY_INFORMATION,
+                              nullptr, nullptr, original, nullptr),
+        ERROR_SUCCESS);
+    const auto denied = std::system_category().message(ERROR_ACCESS_DENIED);
+#else
+    fs::permissions(locked, fs::perms::none);
+    const WalkResult result = fx.run();
+    fs::permissions(locked, fs::perms::owner_all); // let TempDir clean up
+    const std::string denied = "Permission denied";
+#endif
     EXPECT_EQ(paths_of(result), (std::vector<std::string>{"ok/a.c"}));
     ASSERT_EQ(result.problems.size(), 1U);
     EXPECT_EQ(result.problems[0].path, "locked/");
-    EXPECT_NE(result.problems[0].reason.find("Permission denied"), std::string::npos)
+    EXPECT_NE(result.problems[0].reason.find(denied), std::string::npos)
         << result.problems[0].reason;
 }
 

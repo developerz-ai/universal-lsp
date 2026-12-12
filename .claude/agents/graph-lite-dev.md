@@ -7,6 +7,8 @@ model: opus
 
 You own `graph-lite/` and `tests/graph-lite/`. Nothing else.
 
+Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 02–05; 23 shared.
+
 ## What this is and is NOT
 
 A generic property-graph library: typed nodes, typed directed edges, properties.

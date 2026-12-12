@@ -15,6 +15,7 @@
  *   bun run scripts/release/build-hash.ts docker/release.Dockerfile
  */
 import { createHash } from 'node:crypto';
+import { relative, resolve, sep } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
@@ -45,18 +46,25 @@ export function copySources(dockerfile: string): string[] {
 /**
  * The git blob id of each file as it is on disk. A tracked file the worktree has
  * not touched already has its id in the index; only modified and untracked
- * files are read and hashed (the vendored grammars are tens of MB).
+ * files are read and hashed (the vendored grammars are tens of MB). Every input
+ * in one call per git command: a call per input made a hash ~30 process
+ * spawns, and under a loaded `heavy bin/check` its test crossed bun's 5 s.
  */
-async function blobIds(input: string, files: string[], root: string): Promise<Map<string, string>> {
+async function blobIds(
+  inputs: string[],
+  files: string[],
+  root: string,
+): Promise<Map<string, string>> {
   const ids = new Map<string, string>();
-  const staged = await run(['git', 'ls-files', '-z', '-s', '--', input], root);
+  const input = inputs.join(' ');
+  const staged = await run(['git', 'ls-files', '-z', '-s', '--', ...inputs], root);
   if (staged.code !== 0) throw new Error(`build-hash: listing ${input} failed: ${staged.stderr}`);
   for (const entry of staged.stdout.split('\0').filter(Boolean)) {
     // `<mode> <blob> <stage>\t<path>`
     const tab = entry.indexOf('\t');
     ids.set(entry.slice(tab + 1), entry.slice(0, tab).split(' ')[1] as string);
   }
-  const changed = await run(['git', 'ls-files', '-z', '-m', '--', input], root);
+  const changed = await run(['git', 'ls-files', '-z', '-m', '--', ...inputs], root);
   if (changed.code !== 0) throw new Error(`build-hash: listing ${input} failed: ${changed.stderr}`);
   const stale = new Set(changed.stdout.split('\0').filter(Boolean));
   const toHash = files.filter((path) => stale.has(path) || !ids.has(path));
@@ -74,25 +82,28 @@ async function blobIds(input: string, files: string[], root: string): Promise<Ma
 }
 
 /** 16 hex characters identifying the image's inputs. */
-export async function buildHash(dockerfilePath: string, root: string = REPO_ROOT): Promise<string> {
+export async function buildHash(given: string, root: string = REPO_ROOT): Promise<string> {
+  // Git lists repo-relative paths: `./docker/x` must compare as `docker/x`.
+  const dockerfilePath = relative(root, resolve(root, given)).split(sep).join('/');
   const file = Bun.file(`${root}/${dockerfilePath}`);
   if (!(await file.exists())) throw new Error(`build-hash: no ${dockerfilePath} under ${root}`);
   const sources = copySources(await file.text());
   // .dockerignore decides what a COPY can see, so it is an input wherever one exists.
   const inputs = [dockerfilePath, ...(sources.length > 0 ? ['.dockerignore', ...sources] : [])];
 
+  const listed = await run(
+    ['git', 'ls-files', '-z', '-co', '--exclude-standard', '--', ...inputs],
+    root,
+  );
+  if (listed.code !== 0) throw new Error(`build-hash: listing ${inputs} failed: ${listed.stderr}`);
+  const all = listed.stdout.split('\0').filter(Boolean);
+  const blobs = await blobIds(inputs, all, root);
   const hash = createHash('sha256');
   for (const input of inputs) {
-    const listed = await run(
-      ['git', 'ls-files', '-z', '-co', '--exclude-standard', '--', input],
-      root,
-    );
-    if (listed.code !== 0) throw new Error(`build-hash: listing ${input} failed: ${listed.stderr}`);
-    const files = listed.stdout.split('\0').filter(Boolean).sort();
+    const files = all.filter((p) => p === input || p.startsWith(`${input}/`)).sort();
     if (files.length === 0) {
       throw new Error(`build-hash: '${input}' (an input of ${dockerfilePath}) matches no files`);
     }
-    const blobs = await blobIds(input, files, root);
     for (const path of files) hash.update(`${blobs.get(path)} ${path}\n`);
   }
   return hash.digest('hex').slice(0, 16);

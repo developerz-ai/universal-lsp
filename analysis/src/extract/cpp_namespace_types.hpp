@@ -10,6 +10,42 @@ inline bool cpp_node_is(TSNode node, std::string_view type) {
     return !ts_node_is_null(node) && ts_node_type(node) == type;
 }
 
+// A plain `#include` is followed by the resolver's include closure, so it does
+// not hide a namespace surface. Other directive spellings can. Keep this a
+// whole-source check: a conditional or macro anywhere can change which names
+// the translation unit sees.
+inline bool cpp_only_plain_includes(std::string_view source) {
+    for (std::size_t pos = 0; pos <= source.size();) {
+        const auto newline = source.find('\n', pos);
+        const auto line = source.substr(
+            pos, newline == std::string_view::npos ? std::string_view::npos : newline - pos);
+        std::size_t i = 0;
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) {
+            ++i;
+        }
+        if (i < line.size() && line[i] == '#') {
+            ++i;
+            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
+                ++i;
+            }
+            constexpr std::string_view kInclude = "include";
+            if (line.substr(i, kInclude.size()) != kInclude) {
+                return false;
+            }
+            i += kInclude.size();
+            if (i >= line.size() ||
+                (line[i] != ' ' && line[i] != '\t' && line[i] != '"' && line[i] != '<')) {
+                return false; // `#include_next` and other lookalikes
+            }
+        }
+        if (newline == std::string_view::npos) {
+            break;
+        }
+        pos = newline + 1;
+    }
+    return true;
+}
+
 inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 0) {
     if (ts_node_is_null(scope) || depth == 32) {
         return false;
@@ -30,6 +66,9 @@ inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 
             if (Span{ts_node_start_byte(item), ts_node_end_byte(item)} != directive) {
                 return false;
             }
+        } else if (type == "preproc_include" && cpp_node_is(scope, "translation_unit")) {
+            // File-scope includes are resolved through the include closure.
+            continue;
         } else if (type != "class_specifier" && type != "struct_specifier" &&
                    type != "function_definition" && type != "comment") {
             // Includes aliases, unindexed declarations and preprocessor nodes.
@@ -42,9 +81,9 @@ inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 
 inline void cpp_namespace_type_sites(FileFacts& facts, TSNode root, std::string_view source) {
     auto& directives = facts.namespace_directives;
     if (facts.language != "cpp" || directives.size() != 1 || facts.partial || facts.syntax_errors ||
-        // Even a preprocessor statement inside a function or class may change
-        // the namespace surface. Reject all directive spellings and splices.
-        source.find_first_of("#\\") != std::string_view::npos ||
+        // A preprocessor statement inside a function or class may change the
+        // namespace surface. Only file-scope plain includes are transparent.
+        !cpp_only_plain_includes(source) || source.find('\\') != std::string_view::npos ||
         source.find("%:") != std::string_view::npos ||
         source.find("?"
                     "?=") != std::string_view::npos ||

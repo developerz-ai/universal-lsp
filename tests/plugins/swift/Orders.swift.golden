@@ -45,9 +45,27 @@ def type FlatPricer @40:1-44:2 name@40:8-40:18 sig="struct FlatPricer: Pricer"
 def function total @46:1-48:2 name@46:6-46:11 sig="func total(_ pricer: Pricer, _ order: Order) -> Int"
 def class OrderTests @50:1-56:2 name@50:13-50:23 mods=final sig="final class OrderTests: XCTestCase"
   def method OrderTests.testAddsALine @51:5-55:6 name@51:10-51:23 sig="func testAddsALine()"
+ref type Order @5:25-5:30 in=Pricer.price
+ref type Int @5:35-5:38 in=Pricer.price
+ref type String @14:14-14:20 in=Line.sku
+ref type Int @15:19-15:22 in=Line.quantity
+ref type String @19:19-19:25 in=Order.customer
+ref type Line @20:25-20:29 in=Order.lines
+ref type Status @21:17-21:23 in=Order.status
+ref type String @23:20-23:26 in=Order.init
+ref write customer @24:14-24:22 in=Order.init recv=self
+ref type Line @27:22-27:26 in=Order.add
 ref call append @28:15-28:21 in=Order.add recv=lines
+ref type String @31:29-31:35 in=Order.region
+ref type Order @36:11-36:16
+ref type Bool @37:18-37:22 in=Order.isEmpty
 ref inherit Pricer @40:20-40:26 in=FlatPricer
+ref type Order @41:25-41:30 in=FlatPricer.price
+ref type Int @41:35-41:38 in=FlatPricer.price
 ref call region @42:22-42:28 in=FlatPricer.price recv=Order
+ref type Pricer @46:22-46:28 in=total
+ref type Order @46:39-46:44 in=total
+ref type Int @46:49-46:52 in=total
 ref call price @47:19-47:24 in=total recv=pricer
 ref inherit XCTestCase @50:25-50:35 in=OrderTests
 ref call Order @52:21-52:26 in=OrderTests.testAddsALine
@@ -56,18 +74,39 @@ ref call Line @53:19-53:23 in=OrderTests.testAddsALine
 ref call XCTAssertEqual @54:9-54:23 in=OrderTests.testAddsALine
 ref call total @54:24-54:29 in=OrderTests.testAddsALine
 ref call FlatPricer @54:30-54:40 in=OrderTests.testAddsALine
+bind order: Order in=Pricer.price
+bind sku: String in=Line
+bind quantity: Int in=Line
+bind customer: String in=Order
+bind status: Status in=Order
+bind customer: String in=Order.init
+bind customer: String in=Order
+bind line: Line in=Order.add
+bind isEmpty: Bool
+bind order: Order in=FlatPricer.price
+bind pricer: Pricer in=total
+bind order: Order in=total
+bind order: Order in=OrderTests.testAddsALine
 import "Foundation" @1:1-1:18
 import "XCTest" @2:1-2:14
 test test "testAddsALine" @51:5-55:6 def=OrderTests.testAddsALine
 literal env_var "SHOP_REGION" @32:52-32:65
 
 ## edges
+Orders.swift -references[resolved]-> Orders.swift:Order
 Orders.swift:FlatPricer -extends[resolved]-> Orders.swift:Pricer
 Orders.swift:FlatPricer.price -calls[resolved]-> Orders.swift:Order.region
+Orders.swift:FlatPricer.price -references[resolved]-> Orders.swift:Order
+Orders.swift:Order.add -references[resolved]-> Orders.swift:Line
+Orders.swift:Order.init -writes[resolved]-> Orders.swift:Order.customer
+Orders.swift:Order.lines -references[resolved]-> Orders.swift:Line
+Orders.swift:Order.status -references[resolved]-> Orders.swift:Status
+Orders.swift:OrderTests.testAddsALine -calls[heuristic]-> Orders.swift:Order.add
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:FlatPricer
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Line
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:Order
 Orders.swift:OrderTests.testAddsALine -calls[resolved]-> Orders.swift:total
-Orders.swift:OrderTests.testAddsALine -calls_candidate[heuristic of 1]-> Orders.swift:Order.add
-Orders.swift:total -calls_candidate[heuristic of 2]-> Orders.swift:FlatPricer.price
-Orders.swift:total -calls_candidate[heuristic of 2]-> Orders.swift:Pricer.price
+Orders.swift:Pricer.price -references[resolved]-> Orders.swift:Order
+Orders.swift:total -calls[heuristic]-> Orders.swift:Pricer.price
+Orders.swift:total -references[resolved]-> Orders.swift:Order
+Orders.swift:total -references[resolved]-> Orders.swift:Pricer

@@ -61,6 +61,19 @@ void MessageArena::release(void* /*ctx*/, void* /*ptr*/) noexcept {
 
 // ---- JsonValue ----------------------------------------------------------
 
+JsonValue::JsonValue(JsonValue&& other) noexcept
+    : value_(std::exchange(other.value_, nullptr)), path_(std::move(other.path_)),
+      owner_(std::move(other.owner_)) {}
+
+JsonValue& JsonValue::operator=(JsonValue&& other) noexcept {
+    if (this != &other) {
+        value_ = std::exchange(other.value_, nullptr);
+        path_ = std::move(other.path_);
+        owner_ = std::move(other.owner_);
+    }
+    return *this;
+}
+
 std::string_view JsonValue::type_name() const noexcept {
     switch (yyjson_get_type(value_)) {
     case YYJSON_TYPE_NULL:
@@ -92,12 +105,12 @@ void JsonValue::mismatch(std::string_view expected) const {
 
 JsonValue JsonValue::field(std::string_view key) const {
     if (!present() || is_null()) {
-        return {nullptr, member_path(path_, key)};
+        return {nullptr, member_path(path_, key), owner_};
     }
     if (!is_object()) {
         mismatch("object");
     }
-    return {yyjson_obj_getn(value_, key.data(), key.size()), member_path(path_, key)};
+    return {yyjson_obj_getn(value_, key.data(), key.size()), member_path(path_, key), owner_};
 }
 
 JsonValue JsonValue::require(std::string_view key) const {
@@ -119,7 +132,7 @@ std::vector<JsonValue> JsonValue::elements() const {
     std::size_t count = 0;
     yyjson_val* element = nullptr;
     yyjson_arr_foreach(value_, index, count, element) {
-        out.emplace_back(element, path_ + "[" + std::to_string(index) + "]");
+        out.push_back(JsonValue(element, path_ + "[" + std::to_string(index) + "]", owner_));
     }
     return out;
 }
@@ -164,25 +177,24 @@ std::uint32_t JsonValue::as_uint32() const {
 // ---- JsonDoc ------------------------------------------------------------
 
 JsonDoc JsonDoc::parse(std::string_view text) {
-    JsonDoc parsed;
-    parsed.arena_ = std::make_unique<MessageArena>();
+    auto state = std::make_shared<detail::JsonState>();
     yyjson_read_err err{};
     // Without YYJSON_READ_INSITU yyjson never writes to the input; the
     // parameter is non-const only because the in-situ mode shares it.
     char* input = const_cast<char*>(text.data());
-    parsed.doc_.reset(
-        yyjson_read_opts(input, text.size(), YYJSON_READ_NOFLAG, parsed.arena_->allocator(), &err));
-    if (!parsed.doc_) {
+    state->doc.reset(
+        yyjson_read_opts(input, text.size(), YYJSON_READ_NOFLAG, state->arena.allocator(), &err));
+    if (!state->doc) {
         throw core::ProtocolError("rpc::JsonDoc::parse",
                                   "invalid JSON at byte " + std::to_string(err.pos) + ": " +
                                       (err.msg != nullptr ? err.msg : "unknown error"),
                                   "send one complete RFC 8259 JSON value per message");
     }
-    return parsed;
+    return JsonDoc(std::move(state));
 }
 
 JsonValue JsonDoc::root() const {
-    return {yyjson_doc_get_root(doc_.get()), "$"};
+    return {state_ ? yyjson_doc_get_root(state_->doc.get()) : nullptr, "$", state_};
 }
 
 // ---- MutDoc -------------------------------------------------------------

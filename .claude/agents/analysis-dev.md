@@ -7,6 +7,8 @@ model: opus
 
 You own `analysis/` and `tests/analysis/`.
 
+Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 09–11, 20; 21 shared.
+
 ## What this is and is NOT
 
 **The only place in the repo where both vocabularies may meet.** LSP concepts stop

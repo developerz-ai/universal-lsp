@@ -67,7 +67,7 @@ Vue/Svelte/ERB injections wait for their grammars.
 ## Resolution (slice 10)
 
 `graph::CodeGraph` takes FileFacts per file (`upsert`, `remove`) and build
-files as data (`set_config`: tsconfig.json, package.json, go.mod,
+files as data (`set_config`: tsconfig.json, package.json, go.mod, composer.json,
 compile_commands.json — never a compiler), then `settle()` resolves the dirty
 files and rewrites only their edges.
 
@@ -95,7 +95,12 @@ files and rewrites only their edges.
   package roots (importer dir, root, `src/`) + `__init__.py` + submodules bound
   by `from . import x`; Rust crate root + `mod` files + `self`/`super`/`crate`
   (inline `mod {}` aware); Go `go.mod` module path → package directory (no
-  `_test.go`); Java/Kotlin package path → class file, `.*` → directory; Ruby
+  `_test.go`); Java package path → class file, `.*` → directory, a Kotlin
+  `a.b.X` → a Kotlin or Java file declaring that qualified name. The resolver
+  probes package directories and class owners under the importer's
+  visible roots (its Gradle/Maven source set + `main`, Kotlin and Java; else
+  its nearest ancestor holding the name); PHP
+  `use A\B\C` → composer.json PSR-4 (longest prefix); Ruby
   `require_relative`, `require` over `lib/`, `app/`, root, and Zeitwerk
   constant ↔ path (`lib/`, `app/*/`) to pick a reopened constant's home; C/C++
   includer directory, then compile_commands.json `-I`/`-iquote`/`-isystem`,
@@ -107,6 +112,8 @@ files and rewrites only their edges.
   unique name. More than one target ⇒ candidate edges, capped at 32; past the
   cap (or more than 4 × 32 same-named definitions) the reference is counted
   `over_cap` without inspecting the bucket, so work per reference is bounded.
+  Matching is by name only: no arity or signature, so overloads and Elixir's
+  `f/0` vs `f/1` share one name (several of them ⇒ candidates).
 - **Python parameters**: definition and reference lookups recognize keyword
   labels when their caller and parameter are identified, and bare returns of a
   parameter in its own function body. LSP and MCP refuse
@@ -143,11 +150,10 @@ Goldens: `tests/analysis/fixtures/<language>/resolve/` is a small project;
 `_expected.edges` lists its edges (minus `contains`) with provenance, and
 regenerates with `bin/dev golden`.
 
-Not done yet, by plan: the P2 partial-path resolver (stack-graphs style) and
-the SCIP ground-truth accuracy harness (precision/recall per language against
-scip-typescript / scip-python / rust-analyzer output for pinned repos). Until
-that harness exists, the goldens are the precision evidence and no
-precision/recall number is claimed.
+Precision/recall against real indexers: `bin/qa scip <repo>`
+([qa.md](../engine/qa.md#ground-truth-bin-qa-scip)); the goldens are the unit-level
+evidence. When you build the P2 partial-path resolver (stack-graphs style), land
+it behind the same goldens and the SCIP baseline.
 
 ## Search and ranking (slice 11)
 
@@ -183,8 +189,9 @@ Labelled queries: `tests/analysis/fixtures/search/queries.tsv` over
 questions), top-3 hit rate ≥ 0.9 gated in `analysis_search_quality_test`.
 Latency: `analysis_search_bench` (not a ctest; run from `build/release`).
 
-Not done yet: `text_scan` (literal grep over mapped files, hits → enclosing
-symbols) and prefix-array front-coding, which only pays past ~32 MB of names.
+When you add `text_scan` (literal grep over mapped files, hits → enclosing
+symbols), follow the search bench above. Prefix-array front-coding only pays past
+~32 MB of names.
 
 ## What it owns
 

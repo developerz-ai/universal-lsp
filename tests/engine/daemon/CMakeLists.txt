@@ -1,13 +1,22 @@
 # The serving layer (plan 101 slice 16, ADR 0015): the registry and its hosts
 # in-process, then the `ulsp` binary as processes — daemon, shims, runners.
+ulsp_add_test(engine_daemon_local_stream_test
+    SOURCES local_stream_test.cpp
+    LINK    ulsp::daemon vendor::asio)
+target_include_directories(engine_daemon_local_stream_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
 ulsp_add_test(engine_daemon_units_test
     SOURCES units_test.cpp
     LINK    ulsp::daemon)
 
-ulsp_add_test(engine_daemon_service_test
-    SOURCES service_test.cpp
-    LINK    ulsp::daemon)
-target_compile_definitions(engine_daemon_service_test PRIVATE ULSP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+# Windows does not have systemd/launchd units or the POSIX notify socket.
+if(NOT WIN32)
+    ulsp_add_test(engine_daemon_service_test
+        SOURCES service_test.cpp
+        LINK    ulsp::daemon vendor::asio)
+    target_compile_definitions(engine_daemon_service_test PRIVATE ULSP_SOURCE_DIR="${PROJECT_SOURCE_DIR}")
+    target_include_directories(engine_daemon_service_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+endif()
 
 # PROCESSORS 4: the pathological-workspace test sizes its pool to every core and
 # settles 3000 files against a 60 s deadline. Under ASan, beside three other
@@ -21,9 +30,10 @@ ulsp_add_test(engine_daemon_registry_test
 foreach(suite daemon_process runner_process)
     ulsp_add_test(engine_${suite}_test
         SOURCES ${suite}_test.cpp
-        LINK    ulsp::daemon
+        LINK    ulsp::daemon vendor::asio
         LABELS  integration concurrency)
     target_compile_definitions(engine_${suite}_test PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
+    target_include_directories(engine_${suite}_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
     add_dependencies(engine_${suite}_test ulsp)
 endforeach()
 
@@ -33,19 +43,23 @@ endforeach()
 # listen — past the shim's 10 s spawn wait — and failed all three suites.
 ulsp_add_test(engine_daemon_spawn_race_test
     SOURCES    spawn_race_test.cpp
-    LINK       ulsp::daemon
+    LINK       ulsp::daemon vendor::asio
     LABELS     integration concurrency
     PROCESSORS 4)
 target_compile_definitions(engine_daemon_spawn_race_test PRIVATE ULSP_BINARY="$<TARGET_FILE:ulsp>")
+target_include_directories(engine_daemon_spawn_race_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 add_dependencies(engine_daemon_spawn_race_test ulsp)
 
+# The footprint and activation probes below use /proc, POSIX process signals,
+# and inherited Unix socket descriptors; Windows has no systemd socket activation.
+if(NOT WIN32)
 # The idle budget (docs/engine/daemon.md, "Resource footprint"): reads the
 # daemon's /proc over two real 2.5 s quiet windows, so ~8 s (exempt from the
 # per-test budget by name: scripts/lib/test-budget.ts). Its RSS bound is skipped
 # under a sanitizer, whose shadow memory is anonymous RSS of its own.
 ulsp_add_test(engine_daemon_idle_test
     SOURCES idle_test.cpp
-    LINK    ulsp::daemon
+    LINK    ulsp::daemon vendor::asio
     LABELS  integration concurrency)
 if(ULSP_SANITIZE STREQUAL "OFF")
     set(_idle_sanitized 0)
@@ -54,4 +68,6 @@ else()
 endif()
 target_compile_definitions(engine_daemon_idle_test PRIVATE
     ULSP_BINARY="$<TARGET_FILE:ulsp>" ULSP_TEST_SANITIZED=${_idle_sanitized})
+target_include_directories(engine_daemon_idle_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
 add_dependencies(engine_daemon_idle_test ulsp)
+endif()

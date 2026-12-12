@@ -3,8 +3,10 @@
 #include "engine/index/reference_sites.hpp"
 #include "lsp/features.hpp"
 #include "lsp/navigation.hpp"
+#include "lsp/type_imports.hpp"
 
 #include <algorithm>
+#include <filesystem>
 #include <set>
 
 namespace ulsp::lsp::detail {
@@ -51,25 +53,15 @@ rpc::MutVal definition(Service& service, rpc::RequestContext& context, const Vie
                      service.encoding(), context.stop());
 }
 
-/// `Foo<Bar>`, `*Foo`, `&mut Foo`, `Foo[]`, `pkg.Foo` -> `Foo`.
-std::string_view bare_type(std::string_view type) {
+/// `*pkg.Foo<T>`, `&mut pkg.Foo`, `pkg.Foo[]` -> `pkg.Foo`.
+std::string_view type_path(std::string_view type) {
     while (!type.empty() && (type.front() == '*' || type.front() == '&' || type.front() == ' ')) {
         type.remove_prefix(1);
     }
     if (type.starts_with("mut ")) {
         type.remove_prefix(4);
     }
-    type = type.substr(0, type.find_first_of("<[( "));
-    if (const auto dot = type.find_last_of(".:"); dot != std::string_view::npos) {
-        type.remove_prefix(dot + 1);
-    }
-    return type;
-}
-
-bool type_kind(NodeKind kind) noexcept {
-    return kind == NodeKind::class_ || kind == NodeKind::struct_ || kind == NodeKind::interface ||
-           kind == NodeKind::trait || kind == NodeKind::enum_ || kind == NodeKind::type_alias ||
-           kind == NodeKind::type;
+    return type.substr(0, type.find_first_of("<[( "));
 }
 
 rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, const ViewPtr& view) {
@@ -78,7 +70,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         return context.out().null();
     }
     const FileFacts& facts = view->facts(context.stop());
-    std::string_view type;
+    std::string_view path;
     for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
         if (facts.str(facts.bindings.name[b]) != cursor->name) {
             continue;
@@ -86,7 +78,7 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
         const std::uint32_t scope = facts.bindings.scope[b];
         for (std::uint32_t e = cursor->enclosing;; e = facts.defs.parent[e]) {
             if (e == scope) {
-                type = bare_type(facts.str(facts.bindings.type[b]));
+                path = type_path(facts.str(facts.bindings.type[b]));
                 break;
             }
             if (e == kNone) {
@@ -94,29 +86,86 @@ rpc::MutVal type_definition(Service& service, rpc::RequestContext& context, cons
             }
         }
     }
+    const Context ctx = context_of(service, *view);
+    auto import_result = type_import(service, facts, *view, path, ctx, *cursor, context.stop());
+    auto* imported = import_result ? &*import_result : nullptr;
+    const bool local_alias = imported && !imported->local_alias.empty();
+    if (local_alias) {
+        path = imported->local_alias;
+    }
+    const auto separator = path.find_last_of(".:");
+    const auto type = separator == std::string_view::npos ? path : path.substr(separator + 1);
     if (type.empty()) {
         return context.out().null(); // the type is not known: unknown, never a guess
     }
     std::vector<Symbol> symbols;
+    const bool jvm_short_type = jvm(facts.language) && type == path;
+    std::uint32_t nearest_scope = kNone;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-        const DefKind kind = facts.defs.kind[d];
-        if (facts.str(facts.defs.name[d]) == type &&
-            (kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type)) {
-            symbols.push_back({nullptr, nullptr, kNoRow, view, d, true, std::string(type)});
+        if (imported && !jvm_short_type && !local_alias) {
+            break;
         }
+        const DefKind kind = facts.defs.kind[d];
+        if (facts.str(facts.defs.name[d]) != type ||
+            ((type != path || local_alias) && facts.str(facts.defs.qualified_name[d]) != path) ||
+            (kind != DefKind::class_ && kind != DefKind::interface && kind != DefKind::type)) {
+            continue;
+        }
+        if (jvm_short_type) {
+            // A member type in an enclosing scope can shadow an import. A
+            // member of an unrelated class in the same file cannot.
+            const auto scope = facts.defs.parent[d];
+            auto enclosing = cursor->enclosing;
+            std::uint32_t distance = 0;
+            while (enclosing != scope && enclosing != kNone) {
+                enclosing = facts.defs.parent[enclosing];
+                ++distance;
+            }
+            if (enclosing != scope || (imported && scope == kNone) || distance > nearest_scope) {
+                continue;
+            }
+            if (distance < nearest_scope) {
+                nearest_scope = distance;
+                symbols.clear();
+            }
+        }
+        symbols.push_back({nullptr, nullptr, kNoRow, view, d, true, std::string(type)});
     }
-    const Context ctx = context_of(service, *view);
+    Places places(service);
     if (symbols.empty() && ctx.snap) {
-        for (const Row row : ctx.snap->exact(type)) {
-            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == type &&
-                type_kind(ctx.snap->symbols().kind[row]) &&
-                fallback_language_ok(*ctx.snap, row, *view)) {
-                symbols.push_back(
-                    symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
+        // Filter, resolve and deduplicate first, then cap: the cap counts
+        // locations the answer will hold, never non-types, rows whose
+        // definition is gone from an unsaved buffer, or repeats.
+        std::set<std::pair<std::string, std::uint32_t>> kept;
+        const auto add = [&](Symbol symbol) {
+            const auto at = place(places, symbol, context.stop());
+            if (at && kept.emplace(at->text.uri, at->name.begin).second) {
+                symbols.push_back(std::move(symbol));
+            }
+            return symbols.size() < kMaxGuesses;
+        };
+        const auto keep = [&](Row row) {
+            const auto& table = ctx.snap->symbols();
+            if (!type_kind(table.kind[row]) ||
+                (type != path && table.qualified_name(row) != path)) {
+                return true;
+            }
+            return add(symbol_for_row(service, ctx.folder, ctx.snap, row, true, context.stop()));
+        };
+        if (imported && !local_alias) {
+            for (auto& symbol : imported->targets) {
+                if (!add(std::move(symbol))) {
+                    break;
+                }
+            }
+        } else {
+            for_same_name_rows(*ctx.snap, type, facts.language, keep);
+            if (symbols.size() < kMaxGuesses && jvm(facts.language)) {
+                for_same_name_rows(*ctx.snap, type, facts.language == "java" ? "kotlin" : "java",
+                                   keep);
             }
         }
     }
-    Places places(service);
     return locations(context.out(), places, symbols, service.encoding(), context.stop());
 }
 

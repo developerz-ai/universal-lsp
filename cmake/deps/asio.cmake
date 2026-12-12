@@ -19,4 +19,7 @@ target_include_directories(vendor_asio SYSTEM PUBLIC "${asio_SOURCE_DIR}/include
 target_compile_definitions(vendor_asio PUBLIC ASIO_STANDALONE ASIO_NO_DEPRECATED
                                               ASIO_SEPARATE_COMPILATION)
 target_link_libraries(vendor_asio PUBLIC Threads::Threads PRIVATE ulsp_sanitizers)
+if(WIN32)
+    target_link_libraries(vendor_asio PRIVATE bcrypt mswsock ws2_32)
+endif()
 ulsp_third_party_target(vendor_asio)

@@ -23,11 +23,28 @@ list(TRANSFORM graph_lite_internal_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-li
 add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
 target_include_directories(graph_lite_internal PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
-target_compile_definitions(graph_lite_internal PUBLIC GRAPH_LITE_BUILD PRIVATE
+target_compile_definitions(graph_lite_internal PUBLIC GRAPH_LITE_STATIC PRIVATE
     ${graph_lite_version_definitions})
 target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 if(WIN32)
     target_link_libraries(graph_lite_internal PRIVATE advapi32 ntdll)
+endif()
+set(graph_lite_internal_gtest GTest::gtest_main)
+if(ULSP_ALLOC_PROBE_RELEASE_STL)
+    # The Debug STL allocates iterator proxies inside noexcept container
+    # constructors. The allocation sweeps must exercise the graph's own
+    # failure behavior using the production iterator ABI.
+    set(gtest_src "${googletest_SOURCE_DIR}/googletest")
+    add_library(graph_lite_probe_gtest STATIC
+        "${gtest_src}/src/gtest-all.cc" "${gtest_src}/src/gtest_main.cc")
+    target_include_directories(graph_lite_probe_gtest SYSTEM PUBLIC "${gtest_src}/include")
+    target_include_directories(graph_lite_probe_gtest PRIVATE "${gtest_src}")
+    target_compile_definitions(graph_lite_probe_gtest PUBLIC _ITERATOR_DEBUG_LEVEL=0)
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
+        target_compile_options(graph_lite_probe_gtest PRIVATE /EHsc)
+    endif()
+    target_compile_definitions(graph_lite_internal PUBLIC _ITERATOR_DEBUG_LEVEL=0)
+    set(graph_lite_internal_gtest graph_lite_probe_gtest)
 endif()
 # The same sources as graph-lite, compiled a second time: kept out of
 # compile_commands.json so tooling (clang-tidy in CI, clangd) sees each library
@@ -35,21 +52,24 @@ endif()
 set_target_properties(graph_lite_internal PROPERTIES EXPORT_COMPILE_COMMANDS OFF)
 ulsp_add_test(graph_lite_store_csr_test
     SOURCES store_csr_test.cpp store_csr_builders_test.cpp
-    LINK    graph_lite_internal)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 
 # Complexity bounds asserted as counts (probes, records, allocated bytes):
 # chosen hash keys, overlay records, live degree, delete-only reclamation, walk
 # working sets, and property churn.
 ulsp_add_test(graph_lite_store_bounds_test
     SOURCES store_bounds_test.cpp properties_bounds_test.cpp
-    LINK    graph_lite_internal)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 
 # Allocation-failure suite: a refusal at any allocation point of a mutating
 # entry point surfaces as a status code (OOM from create), never as an
 # exception escaping the C boundary.
 ulsp_add_test(graph_lite_alloc_test
     SOURCES alloc_failure_test.cpp
-    LINK    graph-lite::graph-lite)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 
 # The model and typed-property suites: same public header, store internals
 # invisible.
@@ -59,7 +79,8 @@ ulsp_add_test(graph_lite_model_test
 
 ulsp_add_test(graph_lite_model_properties_test
     SOURCES model_properties_test.cpp
-    LINK    graph-lite::graph-lite)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 
 ulsp_add_test(graph_lite_traversal_test
     SOURCES traversal_test.cpp
@@ -83,7 +104,7 @@ if(WIN32)
         ${graph_lite_version_definitions})
     target_link_libraries(graph_lite_windows_test_library PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers advapi32 ntdll)
     ulsp_add_test(graph_lite_persistence_windows_test
-        SOURCES persistence_windows_test.cpp
+        SOURCES persistence_windows_test.cpp persistence_windows_load_test.cpp
         LINK graph_lite_windows_test_library)
     target_compile_definitions(graph_lite_persistence_windows_test PRIVATE GRAPH_LITE_BUILD)
     # The test reads and rewrites DACLs and reparse points itself.
@@ -142,7 +163,8 @@ if(NOT WIN32)
 # The save path linked statically, so the test binary's own write/mkdirat
 # definitions interpose on the library's calls.
 ulsp_add_test(graph_lite_offset_save_test SOURCES persistence_offset_save_test.cpp
-    LINK graph_lite_internal)
+    LINK graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 endif()
 
 # libFuzzer targets (tests/graph-lite/fuzz/), under the repo's one fuzz switch:
@@ -165,7 +187,8 @@ ulsp_add_test(graph_lite_batch_test
 # Batch apply, compact and install under allocation refusal at every point.
 ulsp_add_test(graph_lite_batch_alloc_test
     SOURCES batch_alloc_test.cpp
-    LINK    graph-lite::graph-lite)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 
 # Snapshots: frozen answers, READ_ONLY writes, reference counting, and
 # compaction handed over by graph_lite_compact.
@@ -189,7 +212,8 @@ ulsp_add_test(graph_lite_algo_test
 # alloc_probe.hpp replaces operator new process-wide.
 ulsp_add_test(graph_lite_algo_alloc_test
     SOURCES algo_alloc_test.cpp
-    LINK    graph-lite::graph-lite)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
 
 # Walk kernels: bidirectional paths, filter handles, visited-set shapes,
 # million-node chains, cross-thread determinism.
@@ -206,4 +230,5 @@ ulsp_add_test(graph_lite_hpp_handles_test
 # threads produce, the snapshot cache, reservations across saves. Internals.
 ulsp_add_test(graph_lite_coordination_test
     SOURCES coordination_test.cpp
-    LINK    graph_lite_internal)
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})

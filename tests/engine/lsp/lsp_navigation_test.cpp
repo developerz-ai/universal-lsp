@@ -2,193 +2,14 @@
 // references, rename (and its refusal), hierarchies, workspace symbols,
 // hover, signature help, completion, links and lenses — with the open
 // buffer winning over the disk.
-#include "lsp_fixture.hpp"
+#include "lsp_navigation_fixture.hpp"
 
 #include <algorithm>
 #include <map>
 #include <set>
-#include <tuple>
 
 namespace ulsp::test {
 namespace {
-
-using Loc = std::tuple<std::string, std::uint32_t, std::uint32_t>; // path suffix, line, character
-
-std::string dump(const Reply& r) {
-    rpc::MutDoc d;
-    return d.write(d.copy(r.doc->root()));
-}
-
-class LspNavigation : public LspFixture {
-protected:
-    void SetUp() override {
-        spit(repo() / "src/shapes.ts", "export interface Shape {\n"
-                                       "  area(): number;\n"
-                                       "}\n"
-                                       "export class Base {}\n"
-                                       "export class Square extends Base implements Shape {\n"
-                                       "  area(): number { return 1; }\n"
-                                       "}\n");
-        start();
-        settle_index();
-        main_ = uri("src/main.ts");
-        open(main_, slurp(repo() / "src/main.ts"), "typescript");
-    }
-
-    /// `file` relative to the repo, for a location's uri.
-    std::string relative(std::string_view location_uri) const {
-        const std::string prefix = lsp::path_to_uri(fs::canonical(repo())) + "/";
-        return location_uri.starts_with(prefix) ? std::string(location_uri.substr(prefix.size()))
-                                                : std::string(location_uri);
-    }
-
-    Loc loc(const rpc::JsonValue& uri_value, const rpc::JsonValue& range) const {
-        const auto start_pos = range.require("start");
-        return {relative(uri_value.as_string()), start_pos.require("line").as_uint32(),
-                start_pos.require("character").as_uint32()};
-    }
-
-    std::vector<Loc> locations(const Reply& r) const {
-        std::vector<Loc> out;
-        for (const auto& l : r.result().elements()) {
-            out.push_back(loc(l.require("uri"), l.require("range")));
-        }
-        std::sort(out.begin(), out.end());
-        return out;
-    }
-
-    std::string main_;
-};
-
-class LspCrossFamilyFallback : public LspNavigation {
-protected:
-    void SetUp() override {
-        spit(repo() / "pkg/cross_family.py", "family_collision = 1\n");
-        spit(repo() / "pkg/cross_family_source.py", "def source():\n    return family_collision\n");
-        copy_tree(fs::path(ULSP_POLYGLOT_FIXTURE).parent_path() / "python-navigation", repo());
-        LspNavigation::SetUp();
-    }
-};
-
-TEST_F(LspCrossFamilyFallback, PythonFindsOnlyTheCrossFilePythonDefinition) {
-    const auto routing = uri("pkg/cross_family_source.py");
-    open(routing, slurp(repo() / "pkg/cross_family_source.py"), "python");
-    const Reply r = request("textDocument/definition", at(routing, 1, 14));
-    ASSERT_EQ(r.error(), 0) << r.message();
-    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/cross_family.py", 0, 0}})) << dump(r);
-}
-
-class LspPythonParameterFallback : public LspNavigation {
-protected:
-    void SetUp() override {
-        spit(repo() / "pkg/parameter_scope.py", "def render(response_field, obj):\n"
-                                                "    print(response_field)\n"
-                                                "    print(obj . response_field)\n"
-                                                "def clone(obj):\n"
-                                                "    return obj.response_field\n"
-                                                "import missing_module\n"
-                                                "def recurse(tags, obj):\n"
-                                                "    recurse(tags=1)\n"
-                                                "    missing_module.tags()\n"
-                                                "    obj.tags()\n"
-                                                "    return tags\n");
-        spit(repo() / "pkg/another_scope.py", "def unrelated(response_field):\n    pass\n");
-        LspNavigation::SetUp();
-    }
-};
-
-TEST_F(LspPythonParameterFallback, AnAttributeDoesNotFindParametersByName) {
-    const auto source = uri("pkg/parameter_scope.py");
-    open(source, slurp(repo() / "pkg/parameter_scope.py"), "python");
-    EXPECT_EQ(locations(request("textDocument/definition", at(source, 1, 12))),
-              (std::vector<Loc>{{"pkg/parameter_scope.py", 0, 11}}));
-    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 2, 19))).empty());
-    EXPECT_TRUE(locations(request("textDocument/definition", at(source, 4, 16))).empty());
-    EXPECT_EQ(locations(request("textDocument/definition", at(source, 8, 20))), std::vector<Loc>{});
-    EXPECT_EQ(locations(request("textDocument/definition", at(source, 9, 9))), std::vector<Loc>{});
-}
-
-class LspKeywordArguments : public LspNavigation {
-protected:
-    void SetUp() override {
-        spit(repo() / "pkg/keyword_calls.py", "def f(tags):\n    return tags\n"
-                                              "def g(tags):\n    pass\n"
-                                              "tags = 0\n"
-                                              "def call(tags):\n"
-                                              "    f(tags=tags)\n"
-                                              "    g(tags=tags)\n"
-                                              "    missing(tags=tags)\n");
-        LspNavigation::SetUp();
-    }
-};
-
-TEST_F(LspKeywordArguments, KeywordNavigationUsesTheOwningCall) {
-    const auto calls = uri("pkg/keyword_calls.py");
-    open(calls, slurp(repo() / "pkg/keyword_calls.py"), "python");
-    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 7))),
-              (std::vector<Loc>{{"pkg/keyword_calls.py", 0, 6}}));
-    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 6, 12))),
-              (std::vector<Loc>{{"pkg/keyword_calls.py", 5, 9}}));
-    EXPECT_EQ(locations(request("textDocument/definition", at(calls, 7, 7))),
-              (std::vector<Loc>{{"pkg/keyword_calls.py", 2, 6}}));
-    EXPECT_TRUE(locations(request("textDocument/definition", at(calls, 8, 13))).empty());
-
-    const auto refs = request("textDocument/references",
-                              R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
-                                  position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
-    ASSERT_EQ(refs.error(), 0) << refs.message();
-    EXPECT_EQ(locations(refs),
-              (std::vector<Loc>{{"pkg/keyword_calls.py", 1, 11}, {"pkg/keyword_calls.py", 6, 6}}));
-
-    const auto rename =
-        request("textDocument/rename", R"({"textDocument":{"uri":")" + calls + R"("},"position":)" +
-                                           position(0, 6) + R"(,"newName":"options"})");
-    EXPECT_NE(rename.error(), 0) << dump(rename);
-    EXPECT_NE(rename.message().find("index can miss reads"), std::string::npos) << dump(rename);
-}
-
-class LspKeywordReceiverCollision : public LspNavigation {
-protected:
-    void SetUp() override {
-        spit(repo() / "keyword_owner.py", "def f(tags):\n    return tags\n");
-        spit(repo() / "keyword_caller.py", "import keyword_owner\nimport missing_module\n"
-                                           "def use():\n"
-                                           "    keyword_owner.f(tags=1)\n"
-                                           "    missing_module.f(tags=2)\n");
-        LspNavigation::SetUp();
-    }
-};
-
-TEST_F(LspKeywordReceiverCollision, AKeywordCannotBorrowAnotherReceiversCallProof) {
-    const auto caller = uri("keyword_caller.py");
-    const auto callee = uri("keyword_owner.py");
-    open(caller, slurp(repo() / "keyword_caller.py"), "python");
-    const auto on_disk = repo() / "keyword_owner.py";
-    const auto original = slurp(on_disk);
-    spit(on_disk, "# inserted before the indexed parameter\n" + original);
-    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
-    spit(on_disk, original);
-    open(callee, original, "python");
-    EXPECT_EQ(locations(request("textDocument/definition", at(caller, 3, 21))),
-              (std::vector<Loc>{{"keyword_owner.py", 0, 6}}));
-    EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 4, 22))).empty());
-    const auto refs = request("textDocument/references",
-                              R"({"textDocument":{"uri":")" + callee + R"("},"position":)" +
-                                  position(0, 6) + R"(,"context":{"includeDeclaration":false}})");
-    EXPECT_EQ(locations(refs),
-              (std::vector<Loc>{{"keyword_caller.py", 3, 20}, {"keyword_owner.py", 1, 11}}));
-    const auto expect_dirty_callee_rejected = [&](const std::string& text, std::int64_t version) {
-        notify("textDocument/didChange", R"({"textDocument":{"uri":")" + callee +
-                                             R"(","version":)" + std::to_string(version) +
-                                             R"(},"contentChanges":[{"text":)" + json_string(text) +
-                                             "}]}");
-        (void)request("textDocument/documentSymbol",
-                      R"({"textDocument":{"uri":")" + callee + R"("}})");
-        EXPECT_TRUE(locations(request("textDocument/definition", at(caller, 3, 21))).empty());
-    };
-    expect_dirty_callee_rejected("def f(tags=0, /, **kw):\n    return tags\n", 2);
-    expect_dirty_callee_rejected("def f(tags):\n    return tags\nf = lambda **kw: 0\n", 3);
-}
 
 TEST_F(LspNavigation, DefinitionCrossesFiles) {
     EXPECT_EQ(locations(request("textDocument/definition", at(main_, 4, 18))),
@@ -454,35 +275,155 @@ TEST_F(LspNavigation, ExtensionsAnswerLikeTheMcpTools) {
     EXPECT_EQ(status.result().require("documents").elements().size(), 1U);
 }
 
-TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameInOtherLanguages) {
-    const auto routing = uri("pkg/routing.py");
-    open(routing, slurp(repo() / "pkg/routing.py"), "python");
-    // `tags` at line 13, column 23. YAML, a Markdown heading and TOML all
-    // define `tags`; only the Python def may answer.
-    const Reply r = request("textDocument/definition", at(routing, 12, 23));
-    ASSERT_EQ(r.error(), 0) << r.message();
-    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 3, 0}})) << dump(r);
+// Issue #137: the same-name fallback bound a Python name to YAML keys, TOML
+// keys and Markdown headings (YAML stands for every config language here).
+// Only a language that can define what the source references may answer:
+// Python here, never config or prose.
+class LspPolyglotNames : public LspNavigation {
+protected:
+    void SetUp() override {
+        spit(repo() / "pkg/views.py", "def render():\n"
+                                      "    return title() + subtitle()\n");
+        spit(repo() / "pkg/titles.py", "def title():\n"
+                                       "    return 't'\n");
+        spit(repo() / "config.yml", "title: a\nsubtitle: b\n");
+        spit(repo() / "docs/guide.md", "# title\n\n# subtitle\n");
+        LspNavigation::SetUp();
+        views_ = uri("pkg/views.py");
+        open(views_, slurp(repo() / "pkg/views.py"), "python");
+    }
+
+    std::string views_;
+};
+
+TEST_F(LspPolyglotNames, DefinitionBindsOnlyToTheSourceLanguage) {
+    // `title`: a Python definition exists — it alone answers.
+    EXPECT_EQ(locations(request("textDocument/definition", at(views_, 1, 12))),
+              (std::vector<Loc>{{"pkg/titles.py", 0, 4}}));
+    // `subtitle`: only config keys and a heading carry the name — no answer.
+    const Reply none = request("textDocument/definition", at(views_, 1, 24));
+    EXPECT_TRUE(none.result().is_null() || none.result().elements().empty()) << dump(none);
 }
 
-TEST_F(LspCrossFamilyFallback, PythonDefinitionIgnoresSameNameFromYamlAndMarkdown) {
-    const auto routing = uri("pkg/routing.py");
-    open(routing, slurp(repo() / "pkg/routing.py"), "python");
-    // `API_TOKEN` is a Python constant, a YAML env key and a Markdown heading.
-    // A Python definition request must not return either non-Python location.
-    const Reply r = request("textDocument/definition", at(routing, 16, 11));
-    ASSERT_EQ(r.error(), 0) << r.message();
-    ASSERT_TRUE(r.result().is_array()) << dump(r);
-    EXPECT_EQ(locations(r), (std::vector<Loc>{{"pkg/routing.py", 4, 0}})) << dump(r);
+TEST_F(LspPolyglotNames, ReferencesAndHoverShareTheLanguageBoundary) {
+    const Reply refs = request("textDocument/references",
+                               R"({"textDocument":{"uri":")" + views_ + R"("},"position":)" +
+                                   position(1, 24) + R"(,"context":{"includeDeclaration":true}})");
+    for (const Loc& l : locations(refs)) {
+        EXPECT_TRUE(std::get<0>(l).ends_with(".py")) << std::get<0>(l);
+    }
+    const Reply hover = request("textDocument/hover", at(views_, 1, 24));
+    EXPECT_TRUE(hover.result().is_null()) << dump(hover);
 }
 
-TEST_F(LspCrossFamilyFallback, UnresolvedPythonReferenceDoesNotFallBackToOtherLanguages) {
-    const auto routing = uri("pkg/routing.py");
-    open(routing, slurp(repo() / "pkg/routing.py"), "python");
-    // `missing_symbol` has no Python definition, but a Markdown heading of
-    // that name is indexed. The exact-name fallback must not guess it.
-    const Reply r = request("textDocument/definition", at(routing, 20, 11));
-    ASSERT_EQ(r.error(), 0) << r.message();
-    EXPECT_TRUE(r.result().elements().empty()) << dump(r);
+class LspTypeTargets : public LspNavigation {
+protected:
+    void SetUp() override {
+        // The desired class sorts after enough same-name classes to fill the cap.
+        for (int i = 0; i < 50; ++i) {
+            const std::string suffix = std::to_string(i);
+            spit(repo() / ("src/decoy" + suffix + ".ts"),
+                 "namespace decoy" + suffix + " { export class Widget {} }\n");
+        }
+        spit(repo() / "src/qualified.ts", "namespace wanted { export class Widget {} }\n");
+        spit(repo() / "src/jump.ts", "function test(value: wanted.Widget) { return value; }\n");
+        spit(repo() / "jvm/PlainType.kt", "class PlainType\n");
+        spit(repo() / "jvm/Source.java",
+             "class Source { void use(PlainType value) { value.toString(); } }\n");
+        spit(repo() / "src/alias.ts",
+             "import Alias = wanted;\nfunction test(value: Alias.Widget) { return value; }\n");
+        spit(repo() / "src/widget.ts", "export class Widget {}\n");
+        spit(repo() / "src/module-type.ts", "import * as pkg from './widget.js';\nfunction "
+                                            "test(value: pkg.Widget) { return value; }\n");
+        spit(repo() / "src/barrel.ts", "export { Widget } from './widget.js';\n");
+        spit(repo() / "src/barrel-type.ts", "import * as pkg from './barrel';\n"
+                                            "function test(value: pkg.Widget) { return value; }\n");
+        spit(repo() / "src/named.ts", "export class Widget {}\n"
+                                      "export namespace Outer { export class Widget {} }\n");
+        spit(repo() / "src/named-type.ts",
+             "import { Outer as Renamed } from './named';\n"
+             "function test(value: Renamed.Widget) { return value; }\n");
+        spit(repo() / "src/scoped-alias.ts",
+             "namespace First { export class Widget {} }\n"
+             "namespace Second { export class Widget {} }\n"
+             "namespace A { import Alias = First; function test(a: Alias.Widget) { return a; } }\n"
+             "namespace B { import Alias = Second; function test(value: Alias.Widget) { return "
+             "value; } }\n");
+        for (int i = 0; i < 50; ++i) {
+            spit(repo() / ("jvm/decoy" + std::to_string(i) + "/Widget.java"), "class Widget {}\n");
+        }
+        spit(repo() / "jvm/sampletypes/Widget.kt", "package sampletypes\nclass Widget\n");
+        spit(repo() / "jvm/Imported.java", "import sampletypes.Widget;\nclass Imported { void "
+                                           "use(Widget value) { value.toString(); } }\n"
+                                           "class Other { static class Widget {} }\n");
+        spit(repo() / "jvm/Member.java", "import sampletypes.Widget;\n"
+                                         "class Member { static class Widget {}\n"
+                                         "void use(Widget value) { value.toString(); } }\n");
+        LspNavigation::SetUp();
+    }
+};
+
+TEST_F(LspTypeTargets, QualifiedTypeMatchesBeforeApplyingTheResultCap) {
+    const auto source = uri("src/jump.ts");
+    open(source, slurp(repo() / "src/jump.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 46))),
+              (std::vector<Loc>{{"src/qualified.ts", 0, 32}}));
+}
+
+TEST_F(LspTypeTargets, JavaBindingsMayNameKotlinTypes) {
+    const auto source = uri("jvm/Source.java");
+    open(source, slurp(repo() / "jvm/Source.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 0, 44))),
+              (std::vector<Loc>{{"jvm/PlainType.kt", 0, 6}}));
+}
+
+TEST_F(LspTypeTargets, ResolvesATypeThroughALocalNamespaceAlias) {
+    const auto source = uri("src/alias.ts");
+    open(source, slurp(repo() / "src/alias.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 47))),
+              (std::vector<Loc>{{"src/qualified.ts", 0, 32}}));
+}
+
+TEST_F(LspTypeTargets, ResolvesATypeThroughAnImportedModuleAlias) {
+    const auto source = uri("src/module-type.ts");
+    open(source, slurp(repo() / "src/module-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
+              (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, ImportedModuleFollowsNamedReexports) {
+    const auto source = uri("src/barrel-type.ts");
+    open(source, slurp(repo() / "src/barrel-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 45))),
+              (std::vector<Loc>{{"src/widget.ts", 0, 13}}));
+}
+
+TEST_F(LspTypeTargets, NamedModuleBindingRetainsItsOriginalQualifiedName) {
+    const auto source = uri("src/named-type.ts");
+    open(source, slurp(repo() / "src/named-type.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 48))),
+              (std::vector<Loc>{{"src/named.ts", 1, 38}}));
+}
+
+TEST_F(LspTypeTargets, NamespaceAliasUsesTheNearestVisibleBinding) {
+    const auto source = uri("src/scoped-alias.ts");
+    open(source, slurp(repo() / "src/scoped-alias.ts"), "typescript");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 3, 83))),
+              (std::vector<Loc>{{"src/scoped-alias.ts", 1, 32}}));
+}
+
+TEST_F(LspTypeTargets, ExplicitJvmImportWinsBeforeTheCap) {
+    const auto source = uri("jvm/Imported.java");
+    open(source, slurp(repo() / "jvm/Imported.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 1, 43))),
+              (std::vector<Loc>{{"jvm/sampletypes/Widget.kt", 1, 6}}));
+}
+
+TEST_F(LspTypeTargets, AVisibleJvmMemberTypeShadowsTheImport) {
+    const auto source = uri("jvm/Member.java");
+    open(source, slurp(repo() / "jvm/Member.java"), "java");
+    EXPECT_EQ(locations(request("textDocument/typeDefinition", at(source, 2, 26))),
+              (std::vector<Loc>{{"jvm/Member.java", 1, 28}}));
 }
 
 TEST_F(LspNavigation, StructureMethodsAnswerNullBelowTheirTier) {

@@ -7,27 +7,30 @@
  * `--dry-run` validates the suites and stops: no model call, no copy.
  *
  * DEV-ONLY and never in the gate (plan 101 slice 22): model calls cost money and
- * are not reproducible. Judging answers against the rubric is a separate step over
+ * are not reproducible. Judging answers against the rubric is `bin/qa judge` over
  * the JSON this writes; the exact checks run here.
  */
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { has } from '../../lib/cmd.ts';
+import { has, run } from '../../lib/cmd.ts';
 import { ok, step, warn } from '../../lib/log.ts';
 import { resolveTarget } from '../corpus.ts';
-import { loadManifest } from '../corpus-manifest.ts';
+import { type CorpusRepo, loadManifest } from '../corpus-manifest.ts';
 import { intFlag, parseArgs } from '../lib/args.ts';
-import { REPO_ROOT, reportDir, Scratch, ulspBin } from '../lib/paths.ts';
+import { REPO_ROOT, reportDir, Scratch, ulspBin, writeReport } from '../lib/paths.ts';
 import { timed } from '../lib/proc.ts';
 import { QaError } from '../lib/stats.ts';
 import { markdownTable, ms } from '../lib/table.ts';
 import { ulsp } from '../lib/ulsp.ts';
-import { snapshotTree } from '../lib/workspace.ts';
+import { copyFiles, snapshotIdentity, snapshotTree } from '../lib/workspace.ts';
 import {
   ARMS,
   type Arm,
+  type EvalCase,
   exactFailures,
+  type GradingInputs,
+  gradingInputs,
   parseTranscript,
   type RunRecord,
   type Suite,
@@ -75,7 +78,11 @@ export function armSetup(arm: Arm, ulspBinPath: string, cacheHome: string): ArmS
   }
 }
 
-export async function loadSuites(): Promise<{ suites: Suite[]; errors: string[] }> {
+export async function loadSuites(): Promise<{
+  suites: Suite[];
+  errors: string[];
+  corpus: CorpusRepo[];
+}> {
   const corpus = (await loadManifest()).repos;
   const suites: Suite[] = [];
   const errors: string[] = [];
@@ -88,11 +95,26 @@ export async function loadSuites(): Promise<{ suites: Suite[]; errors: string[] 
     errors.push(...validateSuite(s, corpus, (p) => existsSync(join(EVALS, p))));
     suites.push(s);
   }
-  return { suites, errors };
+  return { suites, errors, corpus };
 }
 
-interface Row {
+/** Full pinned corpus revision, or this checkout's Git revision for the self suite. */
+export async function suiteRevision(suite: Suite, corpus: CorpusRepo[]): Promise<string> {
+  const name = suite.repo.split('@', 1)[0];
+  const row = corpus.find((r) => r.name === name);
+  if (row?.self) {
+    const head = await run(['git', 'rev-parse', '--verify', 'HEAD'], REPO_ROOT);
+    if (head.code === 0 && /^[0-9a-f]{40,64}$/.test(head.stdout.trim())) return head.stdout.trim();
+  }
+  if (row?.commit) return row.commit;
+  throw new QaError(`${suite.name}: cannot read a corpus revision for ${suite.repo}`);
+}
+
+interface Row extends Partial<GradingInputs> {
   suite: string;
+  repo: string;
+  revision: string;
+  sourceSha256: string;
   case: string;
   arm: Arm;
   record: RunRecord | null;
@@ -100,9 +122,30 @@ interface Row {
   skipped?: string;
 }
 
+/** Grading metadata for each selected case, captured before any arm runs. */
+export async function snapshotGrading(
+  suites: Suite[],
+  limit: number,
+  readRubric = (path: string) => Bun.file(join(EVALS, path)).text(),
+): Promise<Map<EvalCase, GradingInputs>> {
+  const rubrics = new Map<string, string>();
+  const inputs = new Map<EvalCase, GradingInputs>();
+  for (const suite of suites) {
+    for (const c of suite.cases.slice(0, limit)) {
+      let text = rubrics.get(c.rubric);
+      if (text === undefined) {
+        text = await readRubric(c.rubric);
+        rubrics.set(c.rubric, text);
+      }
+      inputs.set(c, gradingInputs(c, text));
+    }
+  }
+  return inputs;
+}
+
 export async function evalsMain(args: string[]): Promise<number> {
   const p = parseArgs(args, ['--suite', '--arm', '--limit', '--model'], ['--dry-run']);
-  const { suites, errors } = await loadSuites();
+  const { suites, errors, corpus } = await loadSuites();
   if (errors.length) throw new QaError(`eval suites are invalid:\n  ${errors.join('\n  ')}`);
   const arm = p.values['--arm'];
   if (arm !== undefined && !ARMS.includes(arm as Arm))
@@ -126,12 +169,17 @@ export async function evalsMain(args: string[]): Promise<number> {
     warn('evals skipped: the `claude` CLI is not installed');
     return 0;
   }
+  const inputs = await snapshotGrading(chosen, limit);
   const rows: Row[] = [];
   for (const suite of chosen) {
     const target = await resolveTarget(suite.repo.split('@')[0] as string);
+    const revision = await suiteRevision(suite, corpus);
     using scratch = new Scratch(`evals-${suite.name}`);
+    const source = await snapshotTree(target.root, join(scratch.dir, 'source'), target.subdir);
+    const sourceSha256 = await snapshotIdentity(source.root, source.files);
     for (const a of arms) {
-      const root = (await snapshotTree(target.root, join(scratch.dir, a), target.subdir)).root;
+      const root = join(scratch.dir, a, target.subdir ?? '');
+      copyFiles(source.root, source.files, root);
       const cacheHome = join(scratch.dir, `cache-${a}`);
       if (a === 'ulsp') {
         const init = await ulsp(
@@ -145,6 +193,9 @@ export async function evalsMain(args: string[]): Promise<number> {
           for (const c of suite.cases.slice(0, limit))
             rows.push({
               suite: suite.name,
+              repo: suite.repo,
+              revision,
+              sourceSha256,
               case: c.id,
               arm: a,
               record: null,
@@ -184,10 +235,17 @@ export async function evalsMain(args: string[]): Promise<number> {
           timeoutMs: CALL_TIMEOUT_MS,
         });
         const record = parseTranscript(t.stdout, t.ms, setup.mcpPrefix);
+        const grading = inputs.get(c);
+        if (grading === undefined)
+          throw new QaError(`missing grading inputs for ${suite.name}/${c.id}`);
         rows.push({
           suite: suite.name,
+          repo: suite.repo,
+          revision,
+          sourceSha256,
           case: c.id,
           arm: a,
+          ...grading,
           record,
           exactFailures: exactFailures(record.answer, c.exact),
         });
@@ -195,7 +253,7 @@ export async function evalsMain(args: string[]): Promise<number> {
     }
   }
   const out = reportDir(new Date());
-  await Bun.write(join(out, 'evals.json'), `${JSON.stringify(rows, null, 2)}\n`);
+  writeReport(join(out, 'evals.json'), rows);
   console.log(
     markdownTable(
       ['suite', 'case', 'arm', 'in tok', 'out tok', 'tool calls', 'MCP share', 'wall', 'exact'],

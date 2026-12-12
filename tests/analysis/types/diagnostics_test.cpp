@@ -193,9 +193,10 @@ TEST(TypesDiagnostics, NoneSurviveAnExhaustedBudget) {
     const auto full = test::infer_text("typescript", text);
     ASSERT_EQ(full.types->diagnostics().size(), 2U);
     for (std::uint64_t budget = full.types->steps() + 2; budget-- > 0;) {
+        SCOPED_TRACE(budget);
         const auto in = test::infer_text("typescript", text, budget);
         const auto n = in.types->diagnostics().size();
-        EXPECT_TRUE(in.types->exhausted() ? n == 0 : n == 2) << budget;
+        EXPECT_TRUE(in.types->exhausted() ? n == 0 : n == 2);
     }
 }
 

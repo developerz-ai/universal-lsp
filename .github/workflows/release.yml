@@ -697,7 +697,13 @@ jobs:
               echo "::notice::${spec} is already on npm; skipping"
               continue
             fi
-            npm publish "./$tgz" --access public --ignore-scripts
+            if ! npm publish "./$tgz" --access public --ignore-scripts 2> publish.err; then
+              cat publish.err >&2
+              if grep -q ENEEDAUTH publish.err; then
+                echo "::error::${spec}: npm refused the OIDC exchange (ENEEDAUTH): the package has no Trusted Publisher, or it does not name developerz-ai / universal-lsp / release.yml / npm-publish. Configure it as docs/engine/releasing.md § npm bootstrap step 3 says, then re-run this job."
+              fi
+              exit 1
+            fi
           done
 
   # Optional channel: without the HOMEBREW_TAP_TOKEN secret it says so and

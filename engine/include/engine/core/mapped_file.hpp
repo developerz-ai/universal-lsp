@@ -15,6 +15,7 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <memory>
 #include <memory_resource>
 #include <string>
 #include <string_view>
@@ -42,11 +43,24 @@ public:
     bool is_mapped() const noexcept { return mapping_ != nullptr; }
 
 private:
-    explicit MappedFile(std::pmr::memory_resource* small_buffer) : buffer_(small_buffer) {}
+    struct BufferRelease {
+        std::pmr::memory_resource* resource;
+        std::size_t capacity = 0;
+
+        void operator()(char* bytes) const noexcept {
+            resource->deallocate(bytes, capacity, alignof(char));
+        }
+    };
+
+    explicit MappedFile(std::pmr::memory_resource* resource)
+        : buffer_(nullptr, BufferRelease{resource}) {}
+
+    char* allocate_buffer(std::size_t size);
 
     void unmap() noexcept;
 
-    std::pmr::string buffer_;
+    std::unique_ptr<char[], BufferRelease> buffer_;
+    std::size_t buffer_size_ = 0;
     char* mapping_ = nullptr;
     std::size_t mapped_size_ = 0;
 };

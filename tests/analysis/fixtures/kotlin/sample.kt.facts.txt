@@ -1,0 +1,42 @@
+language kotlin
+def interface Shape @6:1-8:2 name@6:11-6:16 sig="interface Shape {"
+  def method Shape.area @7:5-7:23 name@7:9-7:13 sig="fun area(): Double"
+def class Base @10:1-10:16 name@10:12-10:16 sig="open class Base"
+def class Circle @12:1-22:2 name@12:7-12:13 sig="class Circle(private val radius: Double) : Base(), Shape {"
+  def field Circle.radius @12:14-12:40 name@12:26-12:32 vis=private sig="private val radius: Double"
+  def method Circle.area @13:5-13:55 name@13:18-13:22 mods=override sig="override fun area(): Double = PI * radius * radius"
+  def method Circle.many @16:9-20:10 name@16:13-16:17 sig="fun many(): List<Shape> {"
+def function largest @24:1-32:2 name@24:5-24:12 sig="fun largest(shapes: List<Shape>): Shape? {"
+def class CircleTest @34:1-40:2 name@34:7-34:17 sig="class CircleTest {"
+  def method CircleTest.areaIsPositive @35:5-39:6 name@36:9-36:23 sig="@Test"
+ref import ArrayList @3:18-3:27 recv=java.util
+ref import PI @4:20-4:22 recv=kotlin.math
+ref type Double @7:17-7:23 in=Shape.area
+ref type Double @12:34-12:40 in=Circle.radius
+ref inherit Base @12:44-12:48 in=Circle
+ref inherit Shape @12:52-12:57 in=Circle
+ref type Double @13:26-13:32 in=Circle.area
+ref type List @16:21-16:25 in=Circle.many
+ref type Shape @16:26-16:31 in=Circle.many
+ref call ArrayList @17:23-17:32 in=Circle.many
+ref type Shape @17:33-17:38 in=Circle.many
+ref call add @18:17-18:20 in=Circle.many recv=out
+ref call Circle @18:21-18:27 in=Circle.many
+ref type List @24:21-24:25 in=largest
+ref type Shape @24:26-24:31 in=largest
+ref type Shape @24:35-24:40 in=largest
+ref type Shape @25:15-25:20 in=largest
+ref call area @27:31-27:35 in=largest recv=s
+ref call area @27:45-27:49 in=largest recv=best
+ref write best @28:13-28:17 in=largest
+ref decorate Test @35:6-35:10 in=CircleTest.areaIsPositive
+ref call Circle @37:17-37:23 in=CircleTest.areaIsPositive
+ref call check @38:9-38:14 in=CircleTest.areaIsPositive
+ref call area @38:17-38:21 in=CircleTest.areaIsPositive recv=c
+bind radius: Double in=Circle
+bind shapes: List in=largest
+bind best: Shape in=largest
+bind c: Circle in=CircleTest.areaIsPositive
+import "java.util.ArrayList" @3:1-3:27 names=ArrayList
+import "kotlin.math.PI" @4:1-4:22 names=PI
+test test "areaIsPositive" @35:5-39:6 def=CircleTest.areaIsPositive

@@ -1,7 +1,6 @@
 #include "lsp/navigation.hpp"
 
-#include "../../analysis/src/resolve/imports.hpp"
-#include "analysis/extract/vocabulary.hpp"
+#include "analysis/resolve/family.hpp"
 #include "engine/core/hash.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/index/reference_sites.hpp"
@@ -50,37 +49,6 @@ bool proven(const indexer::QueryEdge& edge) noexcept {
 }
 
 } // namespace
-
-bool language_compatible(std::string_view source, std::string_view target) noexcept {
-    if (target.empty()) {
-        return false;
-    }
-    if (source == target) {
-        return true;
-    }
-    return analysis::resolve::family(source) == analysis::resolve::family(target);
-}
-
-bool fallback_language_ok(const indexer::IndexSnapshot& snap, Row row, const DocView& view) {
-    const auto& file = snap.files()[snap.row_file(row)];
-    const analysis::parse::Language* source = view.language();
-    const std::string_view target =
-        file->is_config() ? std::string_view{} : file->extracted->summary().language;
-    if (source == nullptr || !language_compatible(source->id(), target)) {
-        return false;
-    }
-    // A Markdown heading is a document section, not a program symbol. Only
-    // Markdown/doc-link navigation may guess one by name.
-    if (!file->is_config() && snap.row_def(row) != kNone) {
-        const auto* facts = snapshot_facts(snap, snap.row_file(row));
-        if (facts != nullptr &&
-            facts->defs.kind[snap.row_def(row)] == analysis::extract::DefKind::section &&
-            analysis::resolve::family(source->id()) != "markdown") {
-            return false;
-        }
-    }
-    return true;
-}
 
 namespace {
 
@@ -283,6 +251,26 @@ Row indexed_row(const indexer::IndexSnapshot& snap, std::uint32_t file, const Fi
     return kNoRow;
 }
 
+void for_same_name_rows(const indexer::IndexSnapshot& snap, std::string_view name,
+                        std::string_view language, const std::function<bool(Row)>& visit) {
+    const std::string_view want = analysis::resolve::family(language);
+    for (const Row row : snap.exact(name)) {
+        if (!snap.symbols().live(row) || snap.symbols().name(row) != name) {
+            continue;
+        }
+        const auto& file = snap.files()[snap.row_file(row)];
+        if (file->is_config() ||
+            analysis::resolve::family(file->extracted->summary().language) != want ||
+            (want != "markdown" &&
+             snap.symbols().kind[row] == analysis::graph::NodeKind::doc_section)) {
+            continue;
+        }
+        if (!visit(row)) {
+            return;
+        }
+    }
+}
+
 Symbol symbol_for_row(Service& service, const FolderPtr& folder, const indexer::SnapshotPtr& snap,
                       Row row, bool certain, const std::stop_token& stop) {
     Symbol symbol{
@@ -371,16 +359,15 @@ std::vector<Symbol> resolve(Service& service, const ViewPtr& view, const Cursor&
         }
     }
     if (out.empty() && ctx.snap && !selector) {
-        for (const Row row : ctx.snap->exact(cursor.name)) {
-            if (out.size() >= 50) {
-                break;
+        // A common name can have thousands of same-family rows: stop at the cap
+        // instead of resolving every one of them.
+        for_same_name_rows(*ctx.snap, cursor.name, facts.language, [&](Row row) {
+            if (indexer::is_python_parameter(*ctx.snap, row)) {
+                return true;
             }
-            if (ctx.snap->symbols().live(row) && ctx.snap->symbols().name(row) == cursor.name &&
-                !indexer::is_python_parameter(*ctx.snap, row) &&
-                fallback_language_ok(*ctx.snap, row, *view)) {
-                out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
-            }
-        }
+            out.push_back(symbol_for_row(service, ctx.folder, ctx.snap, row, false, stop));
+            return out.size() < kMaxGuesses;
+        });
     }
     std::stable_sort(out.begin(), out.end(), [&](const Symbol& a, const Symbol& b) {
         return std::tuple(!a.certain, a.view != view) < std::tuple(!b.certain, b.view != view);
@@ -414,6 +401,11 @@ std::optional<Places::Text> Places::file(const Folder& folder, std::string_view 
 std::optional<DefPlace> place(Places& places, const Symbol& symbol, const std::stop_token& stop) {
     DefPlace out;
     if (symbol.view) {
+        if (symbol.syntax_span) {
+            out.text = places.doc(symbol.view);
+            out.name = out.whole = *symbol.syntax_span;
+            return out;
+        }
         if (symbol.def == kNone) {
             return std::nullopt; // indexed, but gone from the open buffer
         }

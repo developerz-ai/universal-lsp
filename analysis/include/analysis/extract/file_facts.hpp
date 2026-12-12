@@ -85,6 +85,8 @@ struct Defs {
     std::vector<StrRef> type;
     /// Definition rows eligible to receive a named argument, sorted.
     std::vector<std::uint32_t> keyword_parameters;
+    /// Erased Java static method parameters. Absent for other languages.
+    std::vector<StrRef> static_parameters;
 
     std::size_t size() const noexcept { return kind.size(); }
 };
@@ -177,6 +179,7 @@ struct TestMarkers {
 
 struct FileFacts {
     std::string language;
+    std::string package;
     std::string strings;
     Defs defs;
     Refs refs;
@@ -195,6 +198,11 @@ struct FileFacts {
 
     std::string_view str(StrRef ref) const {
         return std::string_view(strings).substr(ref.offset, ref.length);
+    }
+
+    std::string_view static_parameters(std::uint32_t def) const {
+        return defs.static_parameters.empty() ? std::string_view{}
+                                              : str(defs.static_parameters[def]);
     }
 
     /// Heap bytes held (capacity, not size): what a cache charges for this entry.

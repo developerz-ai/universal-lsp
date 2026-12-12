@@ -20,16 +20,21 @@ shim
                    (setsid, double fork, stdio on /dev/null), wait for the socket
 ```
 
-The daemon holds `<uid>.lock` for its whole life, so a second one exits at once; 16
+On Windows the same shim connects to a local named pipe keyed by the user's SID
+and runtime path. The pipe admits the owning user. The shim locks the spawn file
+with `LockFileEx` before launching the same executable detached.
+
+The daemon holds the instance lock until it stops listening, so a second one exits at once; 16
 shims started together start exactly one daemon (`engine_daemon_spawn_race_test`).
 `spawn.cpp` is the product's only spawn site, pinned in
 `scripts/lint/no-subprocess-allowlist.ts`.
 
-The runtime directory holds exactly these three per uid — `<uid>.sock`, `<uid>.lock`,
+On POSIX the runtime directory holds three entries per UID — `<uid>.sock`, `<uid>.lock`,
 `<uid>.spawn` — at fixed names, so nothing accumulates there: a dead daemon's socket
 is unlinked by the next daemon (under the instance lock) before it binds, a live one
 unlinks its own on drain (only if the inode is still its own), and the two lock files
 are reused, never per-process. `$XDG_RUNTIME_DIR` itself is a tmpfs cleared at logout.
+Windows keeps the two lock files in the runtime directory and the pipe in the OS pipe namespace.
 
 Handshake, one line each way, before the protocol bytes:
 
@@ -38,7 +43,7 @@ client: ulsp/1 hello <version> <lsp|mcp|control> <cwd>
 daemon: ulsp/1 ok <version> <pid>   |   ulsp/1 mismatch <version> <pid>
 ```
 
-On a version mismatch the daemon stops listening, unlinks its socket and releases its
+On a version mismatch the daemon withdraws its listening endpoint and releases its
 instance lock **before** replying; the shim spawns a daemon of its own version, and
 the old one serves its own sessions until they end, then exits. The editor sees an
 ordinary server start.

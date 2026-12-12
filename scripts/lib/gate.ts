@@ -25,6 +25,12 @@ export interface GateStep {
 
 export const GATE_STEPS: GateStep[] = [
   {
+    id: 'dependencies',
+    label: 'locked script dependencies',
+    argv: ['bun', 'install', '--frozen-lockfile'],
+    scope: 'always',
+  },
+  {
     id: 'format',
     label: 'clang-format',
     argv: ['bun', 'run', 'scripts/format.ts', '--check'],
@@ -33,7 +39,7 @@ export const GATE_STEPS: GateStep[] = [
   {
     id: 'ts-lint',
     label: 'biome (scripts/)',
-    argv: ['bunx', 'biome', 'check', '.'],
+    argv: ['bunx', '--no-install', 'biome', 'check', '.'],
     scope: 'always',
   },
   {
@@ -58,6 +64,12 @@ export const GATE_STEPS: GateStep[] = [
     id: 'build',
     label: 'cmake build (dev)',
     argv: ['cmake', '--build', '--preset', 'dev'],
+    scope: 'build',
+  },
+  {
+    id: 'cutover-inventory',
+    label: 'cutover CTest inventory (dev)',
+    argv: ['bun', 'run', 'scripts/dz-cutover-inventory.ts'],
     scope: 'build',
   },
   {

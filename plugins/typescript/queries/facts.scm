@@ -106,6 +106,7 @@
     arguments: (arguments . (string (string_fragment) @literal.sql_table))))
 
 ; TypeScript only (plugins/typescript, plugins/tsx).
+(import_alias . (identifier) @import.name . [(identifier) (nested_identifier)] @import.source) @import
 ((comment)* @doc
   .
   (export_statement declaration: (abstract_class_declaration name: (_) @name) @definition.class)
@@ -118,3 +119,5 @@
 (public_field_definition name: (property_identifier) @name) @definition.field
 (property_signature name: (property_identifier) @name) @definition.field
 (type_annotation (type_identifier) @name) @reference.type
+(type_annotation (nested_type_identifier) @name) @reference.type
+(internal_module name: (identifier) @name) @definition.module

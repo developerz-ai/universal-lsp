@@ -9,7 +9,9 @@
 #include <limits>
 #include <system_error>
 
-#if !defined(_WIN32)
+#if defined(_WIN32)
+#include "cache/checkpoint_lock_win.hpp"
+#else
 #include <fcntl.h>
 #include <sys/file.h>
 #include <unistd.h>
@@ -34,6 +36,8 @@ enum Section : std::uint8_t {
     search_section = 10,
     keyword_targets_section = 12,
 };
+
+constexpr std::uint8_t records_format = 1;
 
 std::string encode_meta(const CheckpointMeta& m) {
     ByteWriter w;
@@ -95,10 +99,12 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
 
 std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     ByteWriter w;
+    w.u8(records_format);
     w.u32(static_cast<std::uint32_t>(records.size()));
     for (const auto& rec : records) {
         w.str(rec->path);
         w.pod(rec->content);
+        w.str(rec->language());
         w.u8(rec->is_config() ? 1 : 0);
         if (rec->is_config()) {
             w.str(rec->config);
@@ -129,27 +135,22 @@ std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& record
     return w.take();
 }
 
+#if !defined(_WIN32)
 /// An exclusive advisory lock on `dir/lock`, held for one checkpoint write.
 class WriterLock {
 public:
     explicit WriterLock(const fs::path& dir) {
-#if !defined(_WIN32)
         const fs::path path = dir / "lock";
         fd_ = ::open(path.c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
         if (fd_ < 0 || ::flock(fd_, LOCK_EX) != 0) {
             throw core::IoError("cache::write_checkpoint", "cannot lock '" + path.string() + "'",
                                 "check permissions of the cache directory");
         }
-#else
-        static_cast<void>(dir); // Windows: one writer per cache dir until the daemon (slice 16)
-#endif
     }
 
     ~WriterLock() {
         if (fd_ >= 0) {
-#if !defined(_WIN32)
             ::close(fd_); // releases the flock
-#endif
         }
     }
 
@@ -161,6 +162,7 @@ public:
 private:
     int fd_ = -1;
 };
+#endif
 
 std::uint64_t newest_sequence(const fs::path& dir) {
     std::error_code ec;
@@ -235,7 +237,11 @@ Written write_checkpoint(const fs::path& dir, CheckpointState state,
         throw core::InvariantError("cache::write_checkpoint", "no read model",
                                    "save the model the snapshot was published from");
     }
+#if defined(_WIN32)
+    const detail::CheckpointLock lock(dir, true);
+#else
     const WriterLock lock(dir);
+#endif
     Written out;
     state.meta.sequence = next_sequence(dir, newest_sequence(dir), state.meta.sequence);
     const auto& records = state.model->records;
@@ -353,7 +359,11 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
-        const auto n = r.count(1 + 16 + 1 + 1 + 8 + 1);
+        const std::uint8_t format_version = r.u8();
+        if (format_version != records_format) {
+            r.fail("unknown checkpoint record format version: " + std::to_string(format_version));
+        }
+        const auto n = r.count(1 + 16 + 1 + 1 + 1 + 8 + 1);
         out.state.records.reserve(n);
         ByteReader targets(file.section(keyword_targets_section).value_or(""), "KEYWORD_TARGETS");
         auto next = targets.done() ? n : targets.u32();
@@ -361,8 +371,8 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
             rec->content = r.pod<core::Hash128>();
+            const auto language = r.str();
             const bool config = r.u8() != 0;
-            bool found = true;
             if (config) {
                 rec->config = std::string(r.str());
             } else {
@@ -371,10 +381,8 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                 key.extractor_version = r.u64();
                 if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
                     rec->extracted = it->second;
-                } else if (auto hit = base ? base(key) : nullptr) {
-                    rec->extracted = std::move(hit);
-                } else {
-                    found = false;
+                } else if (base) {
+                    rec->extracted = base(key);
                 }
             }
             rec->file_node = r.u64();
@@ -400,9 +408,12 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                     targets.fail("invalid record ordinal");
                 }
             }
-            if (!found) {
+            if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);
                 continue;
+            }
+            if (language != rec->language()) {
+                r.fail("language mismatch for record '" + rec->path + "'");
             }
             if (!config && rec->def_nodes.size() != rec->extracted->summary().defs) {
                 r.fail("record '" + rec->path + "' has " + std::to_string(rec->def_nodes.size()) +

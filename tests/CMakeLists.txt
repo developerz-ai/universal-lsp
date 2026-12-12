@@ -14,7 +14,7 @@ function(ulsp_add_test name)
     # PROCESSORS n: the suite saturates n cores itself (a pool sized to every
     # core), so ctest counts n of its `-j` slots for it. On a 4-core CI runner
     # at -j4 that runs it alone; on a bigger box it still shares.
-    cmake_parse_arguments(T "SERIAL" "PROCESSORS" "SOURCES;LINK;LABELS" ${ARGN})
+    cmake_parse_arguments(T "SERIAL" "PROCESSORS;GTEST_MAIN" "SOURCES;LINK;LABELS" ${ARGN})
     set(serial)
     if(T_SERIAL)
         set(serial RUN_SERIAL TRUE)
@@ -22,12 +22,17 @@ function(ulsp_add_test name)
     if(T_PROCESSORS)
         list(APPEND serial PROCESSORS ${T_PROCESSORS})
     endif()
+    if(NOT T_GTEST_MAIN)
+        set(T_GTEST_MAIN GTest::gtest_main)
+    endif()
     add_executable(${name} ${T_SOURCES})
-    target_link_libraries(${name} PRIVATE ${T_LINK} GTest::gtest_main ulsp_warnings ulsp_sanitizers)
+    target_link_libraries(${name} PRIVATE ${T_LINK} ${T_GTEST_MAIN} ulsp_warnings ulsp_sanitizers)
     # gtest.h is most of every suite's compile time, so it is parsed once: the
     # first suite precompiles it and the rest reuse that file. Only headers
     # gtest.h already pulls in are listed — a suite still names what it uses.
-    get_property(pch_owner GLOBAL PROPERTY ULSP_TEST_PCH_OWNER)
+    # Do not reuse a PCH when the test framework uses a different STL ABI.
+    set(pch_key "ULSP_TEST_PCH_OWNER_${T_GTEST_MAIN}")
+    get_property(pch_owner GLOBAL PROPERTY "${pch_key}")
     if(pch_owner)
         target_precompile_headers(${name} REUSE_FROM ${pch_owner})
     else()
@@ -42,7 +47,7 @@ function(ulsp_add_test name)
             target_compile_options(${name} PRIVATE
                 "$<$<COMPILE_LANGUAGE:CXX>:SHELL:-Xclang -fno-pch-timestamp>")
         endif()
-        set_property(GLOBAL PROPERTY ULSP_TEST_PCH_OWNER ${name})
+        set_property(GLOBAL PROPERTY "${pch_key}" ${name})
     endif()
     gtest_discover_tests(${name}
         # Prefix ctest names with the suite name (graph_lite_store_test.Store…)

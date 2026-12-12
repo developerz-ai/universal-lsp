@@ -5,7 +5,12 @@
 ; a variable is not the callee's name; enums and constants are added.
 
 (namespace_definition
-  name: (namespace_name) @name) @definition.module
+  name: (namespace_name) @name
+  body: (_)) @definition.module
+
+(namespace_definition
+  !body
+  name: (namespace_name) @name) @definition.module.section
 
 (interface_declaration
   name: (name) @name) @definition.interface
@@ -28,6 +33,9 @@
 (class_interface_clause [(name) (qualified_name)] @name) @reference.implementation
 
 (base_clause [(name) (qualified_name)] @name) @reference.inherit
+
+; `use Loggable;` in a class body mixes the trait's members in.
+(use_declaration [(name) (qualified_name)] @name) @reference.inherit
 
 (property_declaration
   (property_element (variable_name (name) @name))) @definition.field
@@ -55,3 +63,13 @@
 
 (member_call_expression
   name: (name) @name) @reference.call
+
+; Declared types (`UserRepo $repo`), attributes, and variable writes. A write
+; names the variable with its `$`, as a receiver spells it.
+(named_type [(name) (qualified_name (name))] @name) @reference.type
+(attribute [(name) (qualified_name (name))] @name) @reference.decorate
+(assignment_expression left: (variable_name) @name) @reference.write
+(assignment_expression
+  left: (member_access_expression
+    object: (variable_name (name) @_t (#eq? @_t "this"))
+    name: (name) @name)) @reference.write

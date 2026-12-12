@@ -98,6 +98,38 @@ TEST_F(ReadModelTest, EditByEditVersionsEqualACompactedAndAFreshBuild) {
     EXPECT_TRUE(indexer::resolve_symbol(*snap, "extra3").empty());
 }
 
+TEST_F(ReadModelTest, QualifiedJvmTypesFollowPackageEdits) {
+    spit(repo() / "unrelated/Outer.java",
+         "package a.example; class Outer { static class Widget {} }");
+    spit(repo() / "jvm/Outer.kt", "package b.example\nclass Outer { class Widget }\n");
+    auto index = open_live();
+    const auto first = index->settle().snapshot;
+    const auto java = first->exact_jvm_type("a.example.Outer.Widget");
+    ASSERT_EQ(java.size(), 1U);
+    EXPECT_EQ(first->symbols().path(java.front()), "unrelated/Outer.java");
+    const auto kotlin = first->exact_jvm_type("b.example.Outer.Widget");
+    ASSERT_EQ(kotlin.size(), 1U);
+    EXPECT_EQ(first->symbols().path(kotlin.front()), "jvm/Outer.kt");
+    EXPECT_TRUE(first->exact_jvm_type("a.example.outer.Widget").empty());
+
+    edit("unrelated/Outer.java", "package c.example; class Outer { static class Widget {} }");
+    const auto next = index->settle().snapshot;
+    EXPECT_EQ(next->exact_jvm_type("c.example.Outer.Widget").size(), 1U);
+    EXPECT_TRUE(next->exact_jvm_type("a.example.Outer.Widget").empty());
+    EXPECT_EQ(first->exact_jvm_type("a.example.Outer.Widget"), java);
+
+    ASSERT_TRUE(index->checkpoint().has_value());
+    index.reset();
+    auto warm = open();
+    warm->load_answers();
+    const auto restored = warm->snapshot();
+    const auto moved = restored->exact_jvm_type("c.example.Outer.Widget");
+    ASSERT_EQ(moved.size(), 1U);
+    EXPECT_EQ(restored->symbols().path(moved.front()), "unrelated/Outer.java");
+    EXPECT_TRUE(restored->exact_jvm_type("a.example.Outer.Widget").empty());
+    EXPECT_FALSE(restored->files()[restored->row_file(moved.front())]->extracted->decoded());
+}
+
 TEST_F(ReadModelTest, ACheckpointWritesOnlyWhatChanged) {
     auto index = open_live();
     index->settle();
@@ -277,6 +309,14 @@ TEST_F(ReadModelTest, ResolutionsRoundTripThroughTheirSection) {
     const auto resolutions = loaded.resolutions();
     EXPECT_FALSE(resolutions.empty());
     EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(resolutions)), resolutions);
+    // Every import flag survives, `declaring_only` included.
+    auto flagged = resolutions;
+    analysis::resolve::ImportResolution im;
+    im.wildcard = true;
+    im.original = "Gear";
+    im.declaring_only = true;
+    flagged.front().imports.push_back(im);
+    EXPECT_EQ(cache::decode_resolutions(cache::encode_resolutions(flagged)), flagged);
     EXPECT_THROW(cache::decode_resolutions("\x01\x00"), cache::CacheRejected);
 }
 

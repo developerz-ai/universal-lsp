@@ -341,8 +341,12 @@ TEST(StoreBounds, ARemainingReservationHoldsOnlyItsRanges) {
             odd.push_back(id);
     }
     EXPECT_EQ(bytes_of([&] { (void)reserved.without(all); }), 0u);
-    EXPECT_EQ(bytes_of([&] { (void)reserved.without(odd); }),
-              odd.size() * sizeof(std::pair<uint64_t, uint64_t>));
+    // Match one exact-size range buffer, including the STL allocator's
+    // alignment padding for a vector of this size.
+    std::vector<std::pair<uint64_t, uint64_t>> ranges;
+    const auto one_buffer = bytes_of([&] { ranges.reserve(odd.size()); });
+    ASSERT_GE(one_buffer, odd.size() * sizeof(ranges.front()));
+    EXPECT_EQ(bytes_of([&] { (void)reserved.without(odd); }), one_buffer);
 }
 
 } // namespace

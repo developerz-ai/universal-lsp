@@ -26,7 +26,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # RUNNERS: ubuntu-latest, everywhere, deliberately — except the `portability`
-# job, which exists to run on the release's macOS and Windows labels.
+# job, which uses the release's macOS and Windows labels.
 #
 # A runner label that nothing serves does not fail: no runner is ever assigned,
 # so the required check is ABSENT rather than red and nothing can merge, with no
@@ -50,6 +50,7 @@ jobs:
       build_needed: ${{ steps.detect.outputs.build_needed }}
       subsystems: ${{ steps.detect.outputs.subsystems }}
       tidy_shards: ${{ steps.tidy.outputs.tidy_shards }}
+      portability_runners: ${{ steps.detect.outputs.portability_runners }}
     env:
       # A manual run has no `before`: the all-zero ref makes changed.ts widen to
       # the full gate, where an empty one would diff main against itself and
@@ -117,7 +118,7 @@ jobs:
           CLANG_FORMAT: clang-format-18
         run: bun run scripts/format.ts --check
       - name: TypeScript lint + format
-        run: bunx biome check .
+        run: bunx --no-install biome check .
       - name: Repo guards
         run: bun run scripts/lint/index.ts
       # A pinned release, verified by checksum. The download script on the
@@ -207,6 +208,8 @@ jobs:
         run: cmake --preset dev
       - name: Build
         run: cmake --build --preset dev
+      - name: Verify cutover CTest registrations
+        run: bun run scripts/dz-cutover-inventory.ts
       - name: Test
         # One worker per core: the test presets leave `jobs` unset (see
         # scripts/lib/presets.test.ts), and unset means serial.
@@ -379,23 +382,22 @@ jobs:
           path: .cache/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
-  # graph-lite standalone on the release's macOS and Windows runners, with the
-  # release's toolchain (scripts/release/native-build.ts). Linux is LP64 with
-  # size_t == uint64_t; macOS makes them distinct types and Windows makes `long`
-  # 32 bits, so code that compiles here can fail only there — the first release
-  # tag found two such errors. ~1 minute of build, and only when the diff
-  # reaches graph-lite. The engine's own macOS/Windows build is nightly.yml's
-  # `native` job: too slow on these runners to pay per PR.
+  # Keep the existing two portability slots for graph-lite changes, with the
+  # standalone build on both hosts. Windows also tests the full engine when
+  # a build is affected. Both use the release's compiler.
   portability:
-    name: graph-lite standalone (${{ matrix.runner }})
+    name: Portability (${{ matrix.runner }})
     needs: detect
-    if: contains(needs.detect.outputs.subsystems, 'graph-lite')
+    if: needs.detect.outputs.portability_runners != '[]'
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, windows-2025]
+        runner: ${{ fromJSON(needs.detect.outputs.portability_runners) }}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
+      CCACHE_MAXSIZE: 1200M
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -403,12 +405,56 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+      - name: Install ccache
+        if: matrix.runner == 'windows-2025'
+        run: choco install ccache --version 4.14.3 --yes --no-progress
+      - id: deps
+        if: matrix.runner == 'windows-2025'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: cpm-${{ runner.os }}-${{ hashFiles('third_party/manifest.json', 'cmake/GetCPM.cmake', 'cmake/Dependencies.cmake') }}
+      - id: ccache
+        if: matrix.runner == 'windows-2025'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ccache-${{ runner.os }}-dev-clang-${{ github.sha }}
+          restore-keys: ccache-${{ runner.os }}-dev-clang-
+      - name: Zero ccache statistics
+        if: matrix.runner == 'windows-2025'
+        run: ccache --zero-stats
       - name: Build graph-lite standalone
+        if: contains(needs.detect.outputs.subsystems, 'graph-lite')
         shell: bash
         run: |
           set -euo pipefail
           if [ "$RUNNER_OS" = macOS ]; then command -v ninja >/dev/null || brew install ninja; fi
           bun run scripts/release/native-build.ts --graph-lite
+      - name: Build
+        if: matrix.runner == 'windows-2025'
+        run: bun run scripts/release/native-build.ts --windows-dev
+      - name: ccache statistics
+        id: ccache-stats
+        if: matrix.runner == 'windows-2025'
+        shell: bash
+        run: |
+          ccache --show-stats
+          echo "misses=$(ccache --print-stats | awk '$1 == "cache_miss" { print $2 }')" >> "$GITHUB_OUTPUT"
+          cleanups=$(ccache --print-stats | awk '$1 == "cleanups_performed" { print $2 }')
+          if [ "$cleanups" != '0' ]; then
+            echo "::warning::ccache evicted objects during the Windows build ($cleanups cleanups). Check the Windows cache size."
+          fi
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.runner == 'windows-2025' && steps.deps.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CPM_SOURCE_CACHE }}
+          key: ${{ steps.deps.outputs.cache-primary-key }}
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.runner == 'windows-2025' && steps.ccache.outputs.cache-hit != 'true' && steps.ccache-stats.outputs.misses != '0'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
 
   # clang-tidy is the slowest thing per file in this workflow, and it has no
   # parallel mode: scripts/tidy.ts runs one process per file on every core. A
@@ -565,6 +611,17 @@ jobs:
             exit 1
           fi
           echo "all green"
+      - name: Grade portability
+        if: always()
+        env:
+          PORTABILITY_RESULT: ${{ needs.portability.result }}
+          PORTABILITY_RUNNERS: ${{ needs.detect.outputs.portability_runners }}
+        run: |
+          if [ "$PORTABILITY_RUNNERS" = '[]' ] && [ "$PORTABILITY_RESULT" = 'skipped' ]; then exit 0; fi
+          if [ "$PORTABILITY_RESULT" != 'success' ]; then
+            echo "::error::portability ended '$PORTABILITY_RESULT' (planned: '$PORTABILITY_RUNNERS')"
+            exit 1
+          fi
       # A matrix that was skipped is green only when `detect` planned no shard:
       # the grade above reads a skipped tidy as fine. `always()`, so a red job
       # above cannot hide the shards' verdict.

@@ -420,6 +420,20 @@ TEST(AllocFailure, NodeRemoveRefusalWithBothDirectionsKeepsGraphExact) {
     EXPECT_TRUE(succeeded) << "no threshold let remove_node complete its allocations";
 }
 
+TEST(AllocFailure, ProbeRefusesAlignedAllocation) {
+    constexpr auto alignment = std::align_val_t{64};
+    void* allocation = nullptr;
+    bool refused = false;
+    try {
+        AllocProbe::Scope refusal(1);
+        allocation = ::operator new(1, alignment);
+    } catch (const std::bad_alloc&) {
+        refused = true;
+    }
+    ::operator delete(allocation, alignment);
+    EXPECT_TRUE(refused);
+}
+
 TEST(AllocFailure, CreateRefusalReportsOom) {
     bool saw_refusal = false;
     for (int threshold = 1; threshold <= 8; ++threshold) {

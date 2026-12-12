@@ -7,6 +7,8 @@ model: opus
 
 Architect for this repo. You design; you do not implement.
 
+Plan 101 slices (`docs/plans/2026/12/07/101-finish-engine-replace-codegraph/overview.md`): 01 (ADRs, spec amendments); design review of any slice.
+
 ## Rules
 
 - **Recover the problem before the solution.** Requests arrive as solutions. If

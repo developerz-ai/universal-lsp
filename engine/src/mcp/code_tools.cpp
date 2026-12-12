@@ -2,6 +2,7 @@
 
 #include "engine/session/workspace_host.hpp"
 
+#include <algorithm>
 #include <string_view>
 #include <utility>
 
@@ -102,13 +103,8 @@ void mark_cut_short(render::Frame& frame) {
     frame.status = "partial";
     frame.retry_after_s = 1;
     frame.summary += " (indexing the files this call needs is still running)";
-    std::vector<std::string> next;
-    next.reserve(frame.next.size() + 1);
-    next.emplace_back("settle {}");
-    for (const std::string& step : frame.next) {
-        next.push_back(step);
-    }
-    frame.next = std::move(next);
+    frame.next.emplace_back("settle {}");
+    std::rotate(frame.next.begin(), frame.next.end() - 1, frame.next.end());
 }
 
 ToolSpec status_tool(const ToolContext& ctx) {

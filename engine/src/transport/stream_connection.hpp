@@ -1,5 +1,7 @@
 // Private to the engine: one framed byte stream over Asio — stdin/stdout in
-// runner mode, a socketpair in tests, the daemon socket later (slice 16).
+// runner mode, a socketpair in tests, a daemon connection (one duplex stream:
+// a Unix socket, or a Windows named pipe instance, which cannot be duplicated
+// into a second I/O object).
 //
 // Runs on the I/O thread (the one thread calling `io_context::run`): it reads,
 // decodes frames and hands each body to `on_message`; it frames and writes
@@ -8,6 +10,11 @@
 //
 // The connection holds the I/O loop open until `close()`: input EOF alone does
 // not end it, because responses to requests still on workers must go out.
+//
+// End of input is EOF, a read error, or a read that completes with zero bytes
+// and no error — which POSIX never produces and a Windows message-mode pipe
+// produces for the peer's zero-length message: the named pipe's half-close
+// (daemon/socket.hpp).
 #ifndef ULSP_ENGINE_SRC_TRANSPORT_STREAM_CONNECTION_HPP
 #define ULSP_ENGINE_SRC_TRANSPORT_STREAM_CONNECTION_HPP
 
@@ -23,8 +30,10 @@
 #include <asio/posix/stream_descriptor.hpp>
 #endif
 
+#include <cstddef>
 #include <deque>
 #include <functional>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -32,12 +41,15 @@
 namespace ulsp::transport {
 
 #if defined(_WIN32)
-// Untested: needs handles opened for overlapped I/O, which inherited console
-// pipes usually are not. Compiled so the Windows port starts from code.
+// Requires handles opened for overlapped I/O.
 using NativeStream = asio::windows::stream_handle;
 #else
 using NativeStream = asio::posix::stream_descriptor;
 #endif
+
+/// The most one read takes. A peer writing messages of at most this size never
+/// overruns a message-mode pipe read (daemon/socket.hpp's pump).
+inline constexpr std::size_t read_chunk = std::size_t{64} << 10;
 
 class StreamConnection {
 public:
@@ -46,6 +58,9 @@ public:
 
     StreamConnection(asio::io_context& io, NativeStream input, NativeStream output, Framing framing,
                      core::Logger& log);
+    /// One stream read and written at once. End of input does not close it
+    /// (the answers still go out on it); the connection's end does.
+    StreamConnection(asio::io_context& io, NativeStream duplex, Framing framing, core::Logger& log);
     ~StreamConnection() = default;
     StreamConnection(const StreamConnection&) = delete;
     StreamConnection& operator=(const StreamConnection&) = delete;
@@ -72,10 +87,12 @@ private:
     void write_next();
     void finish();
 
+    NativeStream& output() noexcept { return output_ ? *output_ : input_; }
+
     asio::io_context& io_;
     asio::executor_work_guard<asio::io_context::executor_type> guard_;
     NativeStream input_;
-    NativeStream output_;
+    std::optional<NativeStream> output_; // nullopt: `input_` is duplex
     FrameDecoder decoder_;
     core::Logger& log_;
     std::vector<char> buffer_;
@@ -85,6 +102,7 @@ private:
     EventFn on_closed_;
     // I/O-thread state.
     bool input_ended_ = false;
+    bool reading_ = false;
     bool writing_ = false;
     bool closing_ = false;
     bool finished_ = false;

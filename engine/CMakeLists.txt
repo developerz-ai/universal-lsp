@@ -59,7 +59,9 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 
 # One watcher backend and one directory lister per platform (engine/include/engine/watch/watcher.hpp).
 if(WIN32)
-    target_sources(ulsp_engine PRIVATE src/watch/rdcw.cpp src/workspace/dir_reader_win.cpp)
+    target_sources(ulsp_engine PRIVATE src/runner/windows_stdio.cpp src/watch/rdcw.cpp
+        src/workspace/dir_reader_win.cpp)
+    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt)
 elseif(APPLE)
     target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
@@ -220,6 +222,8 @@ add_library(ulsp_index
     src/lsp/links.cpp
     src/lsp/navigation.cpp
     src/lsp/navigation_methods.cpp
+    src/lsp/type_imports.cpp
+    src/lsp/type_imports_jvm.cpp
     src/lsp/references.cpp
     src/lsp/rename.cpp
     src/lsp/semantic_tokens.cpp
@@ -283,6 +287,8 @@ add_library(ulsp_daemon
     src/daemon/shim.cpp
     src/daemon/socket.cpp
     src/daemon/socket_activation.cpp
+    src/daemon/socket_posix.cpp
+    src/daemon/socket_win.cpp
     src/daemon/spawn.cpp
     src/session/front_end.cpp)
 add_library(ulsp::daemon ALIAS ulsp_daemon)
@@ -312,3 +318,6 @@ target_include_directories(ulsp_daemon PRIVATE "${_service_gen}")
 target_link_libraries(ulsp_daemon
     PUBLIC  ulsp::index
     PRIVATE ulsp_warnings ulsp_sanitizers vendor::asio)
+if(WIN32)
+    target_link_libraries(ulsp_daemon PRIVATE advapi32)
+endif()

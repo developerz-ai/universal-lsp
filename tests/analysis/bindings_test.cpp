@@ -33,6 +33,11 @@ bool has(const std::vector<std::string>& v, std::string_view line) {
 
 using Lines = std::vector<std::string>;
 
+TEST(Bindings, KotlinAnnotationsKeepTheirPackageAndNestedOwner) {
+    EXPECT_EQ(binds("kotlin", "fun f(x: acme.Shape, y: acme.Outer.Inner, z: Shape) {}\n"),
+              (Lines{"x: acme.Shape", "y: acme.Outer.Inner", "z: Shape"}));
+}
+
 TEST(Bindings, GoCallsOnPackagesAreNotTypes) {
     EXPECT_EQ(binds("go", "package p\nfunc port() string {\n\tp := os.Getenv(\"PORT\")\n"
                           "\tname := strings.ToUpper(p)\n\tr := gin.Default()\n"
@@ -119,6 +124,27 @@ TEST(Bindings, CFunctionResultsAreNotTypes) {
     EXPECT_FALSE(has(b, "host: getenv")) << ::testing::PrintToString(b);
     EXPECT_FALSE(has(b, "c: load")) << ::testing::PrintToString(b);
     EXPECT_TRUE(has(b, "c: config"));
+}
+
+// `$this->repo = $repo` takes the type of the `$repo` the assignment sees: a
+// sibling method's `Wrong $repo` is another variable.
+TEST(Bindings, AFieldIsNotTypedFromASiblingMethodsParameter) {
+    const auto b = binds("php", "<?php\nclass A {\n"
+                                "  function other(Wrong $repo) {}\n"
+                                "  function __construct($repo) { $this->repo = $repo; }\n"
+                                "  function set(Repo $repo) { $this->repo = $repo; }\n"
+                                "}\n");
+    EXPECT_FALSE(has(b, "repo: Wrong")) << ::testing::PrintToString(b);
+    EXPECT_TRUE(has(b, "repo: Repo")) << ::testing::PrintToString(b);
+}
+
+// A PHP function does not see file-level variables: `$repo` in the
+// constructor is its parameter, not the global `new Wrong()`.
+TEST(Bindings, AFieldIsNotTypedFromAFileLevelVariable) {
+    const auto b = binds("php", "<?php\n$repo = new Wrong();\nclass A {\n"
+                                "  function __construct($repo) { $this->repo = $repo; }\n"
+                                "}\n");
+    EXPECT_FALSE(has(b, "repo: Wrong")) << ::testing::PrintToString(b);
 }
 
 TEST(Bindings, JavaCallsOnClassesAreNotTypes) {

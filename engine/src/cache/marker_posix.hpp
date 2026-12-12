@@ -33,7 +33,7 @@ core::UniqueFd pin_private_staging(int directory, const std::string& folder,
                                    const std::filesystem::path& path);
 
 #if defined(__linux__)
-bool uses_vfs_directory_group(long filesystem_type);
+bool uses_vfs_directory_group(unsigned long filesystem_type);
 std::string descriptor_path(int directory);
 core::UniqueFd prepare_marker_directory(int checkout, const std::filesystem::path& root,
                                         const std::filesystem::path& index_cache,

@@ -6,7 +6,7 @@
  * scripts/release-parity.test.ts holds the two jobs equal.
  *
  *   bun run scripts/release/native-build.ts --target darwin-arm64|darwin-x64|windows-x64
- *   bun run scripts/release/native-build.ts --graph-lite
+ *   bun run scripts/release/native-build.ts --graph-lite | --windows-dev
  *
  * `--target` configures and builds the `release-static` preset, stages the
  * binary and its symbols (macOS: a .dSYM, then strip and ad-hoc re-sign), and
@@ -26,7 +26,7 @@
  */
 import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { appendFile, cp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
@@ -49,17 +49,20 @@ export const VS_COMPONENTS = [
   'Microsoft.VisualStudio.Component.VC.Llvm.Clang',
 ];
 
-export type Mode = { kind: 'target'; target: NativeTarget } | { kind: 'graph-lite' };
+export type Mode =
+  | { kind: 'target'; target: NativeTarget }
+  | { kind: 'graph-lite' | 'windows-dev' };
 
 export function parseArgs(argv: string[]): Mode {
   if (argv.length === 1 && argv[0] === '--graph-lite') return { kind: 'graph-lite' };
+  if (argv.length === 1 && argv[0] === '--windows-dev') return { kind: 'windows-dev' };
   if (argv.length === 2 && argv[0] === '--target') {
     const target = argv[1] as NativeTarget;
     if (NATIVE_TARGETS.includes(target)) return { kind: 'target', target };
     throw new Error(`--target '${argv[1]}': expected one of ${NATIVE_TARGETS.join(', ')}`);
   }
   throw new Error(
-    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite (got: ${argv.join(' ') || 'nothing'})`,
+    `usage: native-build.ts --target <${NATIVE_TARGETS.join('|')}> | --graph-lite | --windows-dev (got: ${argv.join(' ') || 'nothing'})`,
   );
 }
 
@@ -223,10 +226,37 @@ async function buildGraphLite(): Promise<void> {
   ok(`graph-lite standalone builds on ${process.platform}/${process.arch}`);
 }
 
+export function windowsDevEnvironment(
+  env: Record<string, string>,
+  workers: number,
+): Record<string, string> {
+  // CMake places the graph-lite DLL in its target's subdirectory. Both
+  // GoogleTest discovery during the build and CTest need it on the DLL path.
+  return {
+    ...prependPath(env, join(REPO_ROOT, 'build', 'dev', 'graph-lite')),
+    CTEST_PARALLEL_LEVEL: String(workers),
+  };
+}
+
+async function windowsDev(): Promise<void> {
+  const problem = hostProblem('windows-x64', process.platform, process.arch);
+  if (problem) throw new Error(problem);
+  const env = windowsDevEnvironment(await windowsToolchain(), availableParallelism());
+  await stream(['cmake', '--preset', 'dev'], env);
+  await stream(['cmake', '--build', '--preset', 'dev'], env);
+  // Fail if the Windows persistence tests were never registered. Exclude
+  // them from the second pass so every registered test still runs only once.
+  const persistence = '^graph_lite_persistence_windows_test\\.';
+  await stream(['ctest', '--preset', 'dev', '-R', persistence], env);
+  await stream(['ctest', '--preset', 'dev', '-E', persistence], env);
+}
+
 if (import.meta.main) {
   try {
     const mode = parseArgs(process.argv.slice(2));
-    await (mode.kind === 'target' ? buildTarget(mode.target) : buildGraphLite());
+    if (mode.kind === 'target') await buildTarget(mode.target);
+    else if (mode.kind === 'windows-dev') await windowsDev();
+    else await buildGraphLite();
   } catch (err) {
     fail(err instanceof Error ? err.message : String(err));
     process.exit(1);

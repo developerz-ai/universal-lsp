@@ -59,13 +59,14 @@
     {
       "name": "fuzz",
       "inherits": "base",
-      "displayName": "fuzz \u2014 clang, libFuzzer instrumentation + ASan (fuzz targets link -fsanitize=fuzzer)",
+      "displayName": "fuzz \u2014 clang, the libFuzzer targets under ASan + UBSan (bin/dev fuzz <target>)",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo",
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
-        "ULSP_BUILD_TESTS": "OFF",
-        "ULSP_SANITIZE": "fuzzer-no-link,address"
+        "ULSP_BUILD_TESTS": "ON",
+        "ULSP_BUILD_FUZZ": "ON",
+        "ULSP_SANITIZE": "address,undefined"
       }
     },
     {

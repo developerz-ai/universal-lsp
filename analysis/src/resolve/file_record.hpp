@@ -6,6 +6,7 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_FILE_RECORD_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/extract/rules.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
 #include "analysis/support/strings.hpp"
@@ -66,6 +67,7 @@ struct FileRecord {
     std::string language;
     /// Interned family (imports::family): which files' definitions it sees.
     Sid family = 0;
+    Sid package = 0;
     /// The language's qualified-name separator ("." or "::").
     std::string sep = ".";
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
@@ -82,6 +84,39 @@ struct FileRecord {
 
     /// Facts available to other files, including inheritance (FactsSource).
     const extract::FileFacts& surface() const { return source->surface(); }
+
+    bool is_static(std::uint32_t row) const {
+        return (surface().defs.modifiers[row] & extract::modifier::static_) != 0;
+    }
+
+    bool declares_import(std::string_view spec, std::uint32_t row) const {
+        const auto& f = surface();
+        spec = spec.starts_with("static ") ? spec.substr(7) : spec;
+        if (language == "php") {
+            if (spec.starts_with('\\')) {
+                spec.remove_prefix(1);
+            }
+            auto qualified = f.str(f.defs.qualified_name[row]);
+            for (auto separator = qualified.find("::"); separator != std::string_view::npos;
+                 separator = qualified.find("::")) {
+                if (!spec.starts_with(qualified.substr(0, separator)) || spec.size() <= separator ||
+                    spec[separator] != '\\') {
+                    return false;
+                }
+                spec.remove_prefix(separator + 1);
+                qualified.remove_prefix(separator + 2);
+            }
+            return qualified == spec;
+        }
+        if (!f.package.empty()) {
+            if (!spec.starts_with(f.package) || spec.size() <= f.package.size() ||
+                spec[f.package.size()] != '.') {
+                return false;
+            }
+            spec.remove_prefix(f.package.size() + 1);
+        }
+        return f.str(f.defs.qualified_name[row]) == spec;
+    }
 
     std::vector<Sid> def_name;
     std::vector<Sid> def_qname;
@@ -101,6 +136,8 @@ struct FileRecord {
     std::vector<ImportResolution> imports;
     /// Bound name (written or implicit) -> import rows.
     Index imports_by_name;
+    // C# and PHP aliases are scoped by their namespace declaration.
+    std::vector<std::uint32_t> import_scopes;
     std::vector<std::uint32_t> wildcard_imports;
     std::vector<std::string> import_stems;
 

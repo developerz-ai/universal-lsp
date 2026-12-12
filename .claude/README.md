@@ -26,7 +26,7 @@ construction, which is what makes parallel work safe in one checkout.
 | `architect`      | should this be built, and in what shape       |
 | `graph-lite-dev` | `graph-lite/`, `tests/graph-lite/`            |
 | `engine-dev`     | `engine/`, `daemon/`, `cli/`, `tests/engine/` |
-| `analysis-dev`   | `analysis/`                                   |
+| `analysis-dev`   | `analysis/`, `tests/analysis/`                |
 | `plugins-dev`    | `plugins/`, `tests/plugins/`                  |
 | `docs-dev`       | `docs/`, `README.md`                          |
 

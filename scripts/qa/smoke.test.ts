@@ -12,6 +12,7 @@ import {
   answered,
   capList,
   evaluate,
+  impactProbeProblem,
   parseSmokeBaseline,
   type SmokeMeasure,
   smokeCorpus,
@@ -33,6 +34,7 @@ const good = (): SmokeMeasure => ({
     { verb: 'search', args: ['x'], ms: 40, nonEmpty: true, mayBeEmpty: false, problem: null },
   ],
   sampleProblems: [],
+  impactProblem: null,
 });
 
 const verdicts = (m: SmokeMeasure) =>
@@ -77,17 +79,15 @@ describe('smoke checks', () => {
     expect(verdicts(m)['status reports edges + per-language parse errors']).toBe('gap');
   });
 
-  it('accepts an empty path but not an empty search', () => {
+  it('accepts empty sampled graph queries but still requires a proven impact', () => {
     const m = good();
-    m.queries.push({
-      verb: 'path',
-      args: [],
-      ms: 1,
-      nonEmpty: false,
-      mayBeEmpty: true,
-      problem: null,
-    });
+    for (const verb of ['path', 'impact', 'relations']) {
+      m.queries.push({ verb, args: [], ms: 1, nonEmpty: false, mayBeEmpty: true, problem: null });
+    }
     expect(verdicts(m)['query answers non-empty']).toBe('pass');
+    expect(verdicts(m)['default impact follows proven dependents']).toBe('pass');
+    m.impactProblem = 'no proven dependent';
+    expect(verdicts(m)['default impact follows proven dependents']).toBe('fail');
     m.queries.push({
       verb: 'search',
       args: ['y'],
@@ -97,6 +97,21 @@ describe('smoke checks', () => {
       problem: null,
     });
     expect(verdicts(m)['query answers non-empty']).toBe('fail');
+  });
+
+  it('expects the fixture’s proven dependent and an omitted guess on default impact', () => {
+    const proven = { name: 'proven', heuristic: false };
+    expect(impactProbeProblem({ dependents: [proven], uncertain: 1 })).toBeNull();
+    expect(impactProbeProblem({ dependents: [], uncertain: 1 })).toContain('proven');
+    expect(
+      impactProbeProblem({
+        dependents: [proven, { name: 'guessed', heuristic: true }],
+        uncertain: 0,
+      }),
+    ).toContain('proven');
+    expect(impactProbeProblem({ dependents: [proven], uncertain: 0 })).toContain(
+      'one omitted guess',
+    );
   });
 
   it('knows what a non-empty answer is per verb', () => {
@@ -261,6 +276,20 @@ describe('corpus manifest', () => {
     const m = base();
     (m.repos[2] as CorpusRepo).nightly = true;
     expect(validateManifest(m).join()).toContain('nightly');
+  });
+
+  it('a scip indexer pins an exact version', () => {
+    const m = base();
+    const row = m.repos[0] as CorpusRepo;
+    row.scip = { indexer: '@sourcegraph/scip-python@0.6.8', args: ['index'] };
+    expect(validateManifest(m)).toEqual([]);
+    row.scip = { indexer: '@sourcegraph/scip-python@latest', args: ['index'] };
+    expect(validateManifest(m).join()).toContain('exact version');
+  });
+
+  it.each([[null], [[]], ['indexer']])('rejects a non-object SCIP record (%p)', (scip) => {
+    const m: Manifest = JSON.parse(JSON.stringify({ repos: [{ ...base().repos[0], scip }] }));
+    expect(validateManifest(m)).toEqual(['repos[x]: scip must be an object']);
   });
 
   it('builds the tarball URL and peels annotated tags', () => {

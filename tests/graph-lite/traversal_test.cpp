@@ -229,7 +229,8 @@ TEST(Traversal, PathsRespectDirectionFiltersAndShortestHopCount) {
     EXPECT_EQ(graph_lite_shortest_path(graph.get(), a, d, GRAPH_LITE_WALK_FORWARD, 0, 0, 1, 7,
                                        path.data(), path.size(), &count),
               GRAPH_LITE_OK);
-    EXPECT_EQ(std::vector<Id>(path.begin(), path.begin() + count), (std::vector<Id>{a, b, d}));
+    ASSERT_EQ(count, 3U);
+    EXPECT_EQ(std::vector<Id>(path.begin(), path.begin() + 3), (std::vector<Id>{a, b, d}));
     EXPECT_EQ(graph_lite_any_path(graph.get(), d, a, GRAPH_LITE_WALK_REVERSE, 1, 1, 1, 7,
                                   path.data(), path.size(), &count),
               GRAPH_LITE_OK);

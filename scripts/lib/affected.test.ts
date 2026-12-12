@@ -42,6 +42,23 @@ describe('computeAffected', () => {
     expect(a.subsystems).toHaveLength(5 + 1);
   });
 
+  // The build runs no script: a guard, a QA/release/perf script or any script
+  // test changes what the always-steps check, not what compiles. Only the gate
+  // machinery itself (check, lib/, format, tidy, setup, grammar-smoke) widens.
+  it('skips the build for a change to a guard, a QA/release/perf script or a script test', () => {
+    for (const f of [
+      'scripts/lint/agent-docs.ts',
+      'scripts/qa/scip.ts',
+      'scripts/release/npm.ts',
+      'scripts/perf/gate.ts',
+      'scripts/ci-parity.test.ts',
+      'scripts/lib/worktrees.test.ts',
+    ])
+      expect({ f, build: computeAffected([f]).buildNeeded }).toEqual({ f, build: false });
+    for (const f of ['scripts/check.ts', 'scripts/lib/gate.ts', 'scripts/format.ts'])
+      expect({ f, full: computeAffected([f]).fullGate }).toEqual({ f, full: true });
+  });
+
   it('skips the build for a docs-only change but still reports it', () => {
     const a = computeAffected(['docs/spec.md', 'README.md']);
     expect(a.buildNeeded).toBe(false);

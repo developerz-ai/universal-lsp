@@ -13,6 +13,22 @@ an agent pays it on **every edit**.
 `bin/check` configures four build trees (dev, graph-lite standalone, release,
 asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
+Every `bin/check` run writes its full output to its own file,
+`tmp/check/<start>-<pid>.log` in this checkout, and prints the path. Read that,
+not a redirect into a shared directory: several agents redirecting into one
+fixed-name file read each other's verdicts.
+
+When several agents build on one machine, divide the allocated cores among the
+active worktrees. For four worktrees sharing 16 cores, each can run its gate
+with the standard CMake and CTest limits:
+
+```bash
+CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 bin/check
+```
+
+Use the same limits with `bin/dev build` or `bin/dev test`. Each worktree keeps
+its own build tree and logs while reusing the compiler cache.
+
 ## First 5 minutes
 
 ```bash
@@ -24,7 +40,8 @@ bin/check --changed                    # the tier to run after each slice
 ```
 
 clangd needs nothing else: the committed `.clangd` reads the compile database
-`bin/setup` just wrote. `bun run scripts/help.ts` lists every other command.
+`bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer
+(`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bun run scripts/help.ts` lists every other command.
 
 ## Speed budgets
 
@@ -40,8 +57,10 @@ over its budget is a bug to fix, not a cost to absorb.
 | Cold `bin/setup` → green build            | ≤ 10 min on 4 cores / 8 GB | `dev-lite` on a box under 16 GB RAM, picked by hand                             |
 | A pull request's CI                       | p50 ≤ 3 min, p95 ≤ 5 min   | one compiler cell (clang), ccache restored from `main`, gcc cell on main        |
 
-Nothing measures these automatically yet — time the command (`time bin/check
---changed`) when a loop feels slow, and treat a miss as a defect.
+`bin/dev doctor --timings` runs the first three loops and judges each against
+the number in this table (it reads the table, so edit budgets here). The rest are
+timed where they run: `time heavy bin/check`, the CI run page, and the daily
+`CI minutes` job summary. A miss is a defect.
 
 ## What makes a build fast here
 
@@ -110,16 +129,16 @@ has a guard in `scripts/`.
 
 ## Presets
 
-| Preset     | For                                              | Run it with                                             |
-| ---------- | ------------------------------------------------ | ------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests       | `bin/dev test [regex]`                                  |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets  | `bin/dev build dev-lite` then `ctest --preset dev-lite` |
-| `asan`     | ASan + UBSan, part of the full gate              | `bin/dev asan`                                          |
-| `tsan`     | ThreadSanitizer; not in the gate, run it by hand | `bin/dev tsan [regex]`                                  |
-| `fuzz`     | clang, `-fsanitize=fuzzer-no-link,address`       | `bin/dev build fuzz` (no fuzz targets yet)              |
-| `trace`    | clang `-ftime-trace`, one JSON per object        | `bin/dev build-times --trace`                           |
-| `bench`    | Release with frame pointers, `graph_lite_bench`  | `bin/dev bench`                                         |
-| `release`  | what ships                                       | `bin/dev build release`                                 |
+| Preset     | For                                                        | Run it with                                                                                                                       |
+| ---------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                                                                                            |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                           |
+| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                                                                                                    |
+| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                                                                                            |
+| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan            | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
+| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                                                                                                     |
+| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                                                                                                   |
+| `release`  | what ships                                                 | `bin/dev build release`                                                                                                           |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`
@@ -137,7 +156,8 @@ ones (branch merged into `origin/main`, or its upstream deleted); `bin/dev docto
 not deleted: `git worktree remove` deletes ignored files without asking, and an
 ignored `.env` or note may be the only copy. Each stays a worktree at its new
 path; `git worktree remove` it once nothing in it is needed — that is what frees
-the disk. A locked worktree is in use and is never touched.
+the disk. A locked worktree is in use and is never touched. Doctor lists stale
+local branches for manual review.
 
 ## Dependencies: fetched once, at configure
 

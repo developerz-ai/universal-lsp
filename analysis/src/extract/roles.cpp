@@ -16,8 +16,12 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::name_path;
         } else if (name == "doc") {
             r.kind = RoleKind::doc;
-        } else if (name == "qualifier") {
+        } else if (name == "qualifier" || name == "qualifier.absolute" ||
+                   name == "qualifier.prefix" || name == "qualifier.targets") {
             r.kind = RoleKind::qualifier;
+            r.label = name.substr(9); // ".absolute", ".prefix" or empty
+        } else if (name == "definition.module.section") {
+            r = {.kind = RoleKind::def, .def_kind = DefKind::module, .label = ".section"};
         } else if (name.starts_with("definition.")) {
             r.kind = RoleKind::def;
             r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);
@@ -29,6 +33,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         } else if (name.starts_with("reference.")) {
             r.kind = RoleKind::ref;
             r.context = ref_context_from_capture(name.substr(10)).value_or(RefContext::read);
+        } else if (name == "file.package") {
+            r.kind = RoleKind::package;
         } else if (name == "import") {
             r.kind = RoleKind::import;
         } else if (name == "import.reexport") {
@@ -39,6 +45,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
             r.kind = RoleKind::import_source;
         } else if (name == "import.name") {
             r.kind = RoleKind::import_name;
+        } else if (name == "import.wildcard") {
+            r.kind = RoleKind::import_wildcard;
         } else if (name == "test") {
             r.kind = RoleKind::test;
         } else if (name == "test.suite") {

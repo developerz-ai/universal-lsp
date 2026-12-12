@@ -72,7 +72,7 @@ jobs:
           SEARCH_BENCH: ${{ matrix.search_bench }}
         run: |
           mkdir -p tmp/perf
-          root="$(ls -d "$HOME"/.cache/ulsp-corpus/"$CORPUS"@*)"
+          root="$(bun -e 'import { resolveTarget } from "./scripts/qa/corpus.ts"; console.log((await resolveTarget(process.env.CORPUS)).root)')"
           search=()
           if [ -n "$SEARCH_BENCH" ]; then search=(--search-bench "$SEARCH_BENCH"); fi
           bun run bench/index_bench.ts "$root" --name "$CORPUS" --ulsp build/perf/ulsp \

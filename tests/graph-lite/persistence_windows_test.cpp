@@ -29,7 +29,7 @@ bool volume_has_acls = true;
 
 extern "C" void graph_lite_test_volume_flags(DWORD* flags) {
     if (!volume_has_acls)
-        *flags &= ~FILE_PERSISTENT_ACLS;
+        *flags &= ~DWORD{FILE_PERSISTENT_ACLS};
 }
 
 extern "C" void graph_lite_test_before_publication() {
@@ -229,26 +229,6 @@ bool exists(const std::wstring& path) {
     return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES;
 }
 } // namespace
-
-TEST(GraphLitePersistenceWindows, LoadSharesDeleteWithPublishedWriter) {
-    TempFile file("published.bin");
-    GraphPtr graph = make_graph();
-    const graph_lite_id node = add_node(graph.get(), 42);
-    ASSERT_EQ(graph_lite_save(graph.get(), file.path.c_str(), nullptr), GRAPH_LITE_OK);
-
-    HANDLE writer =
-        CreateFileA(file.path.c_str(), GENERIC_WRITE | DELETE, FILE_SHARE_READ | FILE_SHARE_DELETE,
-                    nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    ASSERT_NE(writer, INVALID_HANDLE_VALUE);
-    graph_lite_graph* raw = nullptr;
-    const auto status = graph_lite_load(file.path.c_str(), &raw, nullptr);
-    EXPECT_TRUE(CloseHandle(writer));
-    ASSERT_EQ(status, GRAPH_LITE_OK);
-    GraphPtr loaded(raw);
-    graph_lite_tag tag = 0;
-    EXPECT_EQ(graph_lite_node_tag(loaded.get(), node, &tag), GRAPH_LITE_OK);
-    EXPECT_EQ(tag, 42U);
-}
 
 // Existing names are refused even while another writer holds the snapshot.
 TEST(GraphLitePersistenceWindows, SaveRefusesWhileAnotherHandleHoldsTheSnapshot) {

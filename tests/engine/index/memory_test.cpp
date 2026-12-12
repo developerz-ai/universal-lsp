@@ -129,9 +129,14 @@ TEST_F(MemoryTest, WarmStartPhasesStayWithinTheirAllocationBudgets) {
         static_cast<unsigned long long>(save.calls),
         static_cast<unsigned long long>(checkpoint.bytes),
         static_cast<unsigned long long>(checkpoint.calls));
+#if defined(_MSVC_STL_VERSION)
+    EXPECT_LT(answers.bytes, 355'000U);
+    EXPECT_LT(live.bytes, 145'000U); // measured 128'031 on Windows clang++ dev before compaction
+#else
     EXPECT_LT(answers.bytes, 342'000U); // measured 303'323 (gcc 13, dev): bodies behind pointers
     EXPECT_LT(live.bytes, 94'000U);     // measured 81'372: surfaces only, no references
-    EXPECT_LT(save.bytes, 2'150'000U);  // measured 1'867'018
+#endif
+    EXPECT_LT(save.bytes, 2'150'000U);       // measured 1'867'018
     EXPECT_LT(checkpoint.bytes, 2'150'000U); // measured 1'868'301, most of it the search index
 }
 

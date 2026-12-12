@@ -13,6 +13,12 @@
 #include <string>
 #include <string_view>
 
+extern "C" bool ulsp_astro_tag_name_cases(void);
+
+TEST(GrammarRegistry, AstroTagNamesClassifyAndCompare) {
+    EXPECT_TRUE(ulsp_astro_tag_name_cases());
+}
+
 namespace {
 
 using ulsp::analysis::Grammar;

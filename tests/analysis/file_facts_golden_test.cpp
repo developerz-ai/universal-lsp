@@ -63,7 +63,8 @@ TEST_P(GoldenTest, MatchesFactsDump) {
 
 // The required set; a fixture directory not listed here fails below.
 const std::vector<std::string> kLanguages{
-    "c", "cpp", "go", "java", "javascript", "lua", "python", "ruby", "rust", "typescript", "tsx"};
+    "c",   "cpp", "csharp", "elixir", "go",   "java",  "javascript", "kotlin",
+    "lua", "php", "python", "ruby",   "rust", "swift", "typescript", "tsx"};
 
 INSTANTIATE_TEST_SUITE_P(Languages, GoldenTest, ::testing::ValuesIn(kLanguages),
                          [](const auto& param_info) { return param_info.param; });

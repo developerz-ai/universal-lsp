@@ -25,6 +25,8 @@ export interface CorpusRepo {
   languages: string[];
   /** Run by the nightly workflow. */
   nightly?: boolean;
+  /** The SCIP indexer `bin/qa scip` grounds accuracy on: an npm package@version and its args. */
+  scip?: { indexer: string; args: string[] };
 }
 
 export interface Manifest {
@@ -67,6 +69,16 @@ export function validateManifest(m: Manifest, pinning = false): string[] {
       errors.push(`${at}: subdir must be a relative path inside the repo`);
     }
     if (r.nightly && r.url === undefined) errors.push(`${at}: only fetched rows can run nightly`);
+    if (r.scip !== undefined) {
+      if (r.scip === null || typeof r.scip !== 'object' || Array.isArray(r.scip)) {
+        errors.push(`${at}: scip must be an object`);
+      } else {
+        if (!/^@?[\w./-]+@\d+\.\d+\.\d+$/.test(r.scip.indexer ?? '')) {
+          errors.push(`${at}: scip.indexer must pin an exact version (package@X.Y.Z)`);
+        }
+        if (!Array.isArray(r.scip.args)) errors.push(`${at}: scip.args must be an array`);
+      }
+    }
   }
   return errors;
 }
@@ -89,9 +101,11 @@ export function tarballUrl(r: CorpusRepo): string {
   return `https://codeload.github.com/${owner}/${repo}/tar.gz/${r.commit}`;
 }
 
-/** Extracted tree location under the corpus cache: one directory per pinned commit. */
-export const fetchedDir = (corpus: string, r: CorpusRepo) =>
-  `${corpus}/${r.name}@${(r.commit ?? '').slice(0, 12)}`;
+/** The full commit and archive digest identify one fetched pin across worktrees. */
+export function fetchedDir(corpus: string, r: CorpusRepo): string {
+  if (!r.commit || !r.sha256) throw new QaError(`${r.name}: not a pinned fetched row`);
+  return `${corpus}/${r.name}@${r.commit}-${r.sha256}`;
+}
 
 /** Picks the peeled commit out of `git ls-remote <url> <tag> <tag>^{}` output. */
 export function peeledCommit(lsRemote: string, tag: string): string | null {

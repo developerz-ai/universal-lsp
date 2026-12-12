@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'bun:test';
+
+import { fixture } from '../lib/fixture.ts';
+import { run } from './agent-docs.ts';
+
+const BIN_DEV = [
+  'case "$cmd" in',
+  '  build)',
+  '    x',
+  '    ;;',
+  '  asan|tsan)',
+  '    case "$1" in',
+  '      nested) ;;',
+  '    esac',
+  '    ;;',
+  '  *)',
+  '    ;;',
+  'esac',
+  '',
+].join('\n');
+
+const REALITY = {
+  'bin/dev': BIN_DEV,
+  'scripts/check.ts': "const fast = argv.includes('--fast') || argv.indexOf('--files') !== -1;\n",
+  'CMakePresets.json': JSON.stringify({ configurePresets: [{ name: 'dev' }, { name: 'asan' }] }),
+  'engine/src/real.cpp': '',
+  'engine/include/engine/real.hpp': '',
+};
+
+async function findings(docs: Record<string, string>) {
+  const fx = await fixture({ ...REALITY, ...docs });
+  try {
+    return await run(fx.root);
+  } finally {
+    fx.dispose();
+  }
+}
+
+describe('agent-docs', () => {
+  it('flags a bin/dev subcommand that is not a case label, naming the real ones', async () => {
+    const [f, ...rest] = await findings({ 'AGENTS.md': 'Run `bin/dev fuzz` now.\n' });
+    expect(rest).toEqual([]);
+    expect(f?.file).toBe('AGENTS.md');
+    expect(f?.line).toBe(1);
+    expect(f?.message).toContain('`bin/dev fuzz`');
+    expect(f?.message).toContain('asan, build, tsan');
+  });
+
+  it('accepts real subcommands and placeholders; a nested case label is not a subcommand', async () => {
+    expect(
+      await findings({
+        'AGENTS.md': '`bin/dev build dev` `bin/dev tsan [regex]` `bin/dev <sub>` `bin/dev`\n',
+      }),
+    ).toEqual([]);
+    expect(await findings({ 'AGENTS.md': '`bin/dev nested`\n' })).toHaveLength(1);
+  });
+
+  it('checks fenced blocks for commands, ignoring trailing comments', async () => {
+    const out = await findings({
+      'docs/a.md': '```bash\nbin/dev asan   # bin/dev nope\nbin/dev gone\n```\n',
+    });
+    expect(out.map((f) => f.line)).toEqual([3]);
+  });
+
+  it('flags a bin/dev build preset that does not exist', async () => {
+    const [f] = await findings({ 'docs/a.md': 'Use `bin/dev build msan`.\n' });
+    expect(f?.message).toContain('`bin/dev build msan`');
+    expect(f?.message).toContain('asan, dev');
+  });
+
+  it('flags a bin/check flag scripts/check.ts does not read', async () => {
+    const out = await findings({
+      'docs/a.md': '`bin/check --files a.cpp` ok, `bin/check --everything` not.\n',
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0]?.message).toContain('--everything');
+    expect(out[0]?.message).toContain('--fast, --files');
+  });
+
+  it('flags --preset names missing from CMakePresets.json', async () => {
+    const out = await findings({
+      'docs/a.md':
+        '`cmake --preset dev` fine; `ctest --preset msan` and `--preset=tsan` are not.\n',
+    });
+    expect(out.map((f) => f.message.match(/--preset (\w+)/)?.[1])).toEqual(['msan', 'tsan']);
+  });
+
+  it('flags a backticked repo path that does not exist, stripping :line', async () => {
+    const out = await findings({
+      'docs/a.md': '`engine/src/real.cpp:12` ok. `engine/src/gone.cpp:12-20` gone.\n',
+    });
+    expect(out).toHaveLength(1);
+    expect(out[0]?.message).toContain('`engine/src/gone.cpp:12-20`');
+  });
+
+  it('resolves include paths and doc-relative paths', async () => {
+    expect(
+      await findings({
+        'docs/engine/a.md': '`engine/real.hpp` `engine/real.hpp:3`\n',
+        'docs/engine/perf.md': '',
+        'docs/spec.md': '`engine/perf.md`\n',
+      }),
+    ).toEqual([]);
+  });
+
+  it('ignores globs, unknown top-level dirs, build output, and other repos', async () => {
+    expect(
+      await findings({
+        'docs/a.md':
+          '`engine/src/*.cpp` `foo/bar.cpp` `build/dev/x.json`; dz `engine/gone.cpp` is developerz.ai\n',
+        'docs/engine/dz-cutover.md': '`engine/elsewhere.ts`\n',
+      }),
+    ).toEqual([]);
+  });
+
+  // A checkout under .claude/worktrees/ is another branch: its docs are not this
+  // tree's claims, and scanning every copy made the guard slower per agent.
+  it('never reads agent worktrees or their quarantine', async () => {
+    expect(
+      await findings({
+        '.claude/worktrees/a/.claude/README.md': '`bin/dev nope`\n',
+        '.claude/worktrees/a/docs/x.md': '`bin/dev nope`\n',
+        '.claude/worktrees-quarantine/b/.claude/agents/x.md': '`bin/dev nope`\n',
+      }),
+    ).toEqual([]);
+  });
+
+  it('skips docs/plans and CHANGELOG', async () => {
+    expect(
+      await findings({
+        'docs/plans/p.md': '`bin/dev nope` `engine/gone.cpp`\n',
+        'docs/CHANGELOG.md': '`bin/dev nope`\n',
+      }),
+    ).toEqual([]);
+  });
+
+  it('passes the real tree', async () => {
+    expect(await run()).toEqual([]);
+  });
+});

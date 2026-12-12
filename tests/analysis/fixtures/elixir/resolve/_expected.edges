@@ -1,0 +1,6 @@
+lib/shapes.ex:Shapes.describe -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
+lib/shapes.ex:Shapes.unit_area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
+lib/shapes.ex:Shapes.unit_area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.new
+lib/shapes/circle.ex:Shapes.Circle.area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.scale
+test/shapes/circle_test.exs:Shapes.CircleTest -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
+test/shapes/circle_test.exs:Shapes.CircleTest -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.new

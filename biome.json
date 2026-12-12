@@ -33,7 +33,7 @@
       "!tests/analysis/types/fixtures",
       "!tests/analysis/types/projects",
       "!tests/engine/fixtures",
-      "!tests/plugins/*/**"
+      "!tests/plugins/*"
     ]
   }
 }

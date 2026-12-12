@@ -22,3 +22,65 @@
     left: (alias) @_m (#eq? @_m "System")
     right: (identifier) @_f (#any-of? @_f "get_env" "fetch_env" "fetch_env!"))
   (arguments . (string) @literal.env_var))
+
+; defimpl Proto, for: Type do def f ... end defines f in module Proto.Type,
+; wherever the defimpl sits (absolute, not under an enclosing defmodule).
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments
+    . (alias) @qualifier.absolute
+    (keywords
+      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (alias) @qualifier.absolute)))
+  (do_block
+    (call
+      target: (identifier) @_d (#any-of? @_d "def" "defp")
+      (arguments
+        [
+          (identifier) @name
+          (call target: (identifier) @name)
+          (binary_operator left: (call target: (identifier) @name) operator: "when")
+        ])) @definition.function))
+; `for: [A, B]` defines a separate implementation module for each target.
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments
+    . (alias) @qualifier.absolute
+    (keywords
+      (pair key: (keyword) @_f (#eq? @_f "for: ") value: (list) @qualifier.targets)))
+  (do_block
+    (call
+      target: (identifier) @_d (#any-of? @_d "def" "defp")
+      (arguments
+        [
+          (identifier) @name
+          (call target: (identifier) @name)
+          (binary_operator left: (call target: (identifier) @name) operator: "when")
+        ])) @definition.function))
+; Without `for:` (inside the implementing module) the module is
+; Proto.<Enclosing>: the protocol is a prefix of the enclosing module's full
+; name (Outer.Inner when nested).
+(call
+  target: (identifier) @_k (#eq? @_k "defimpl")
+  (arguments . (alias) @qualifier.prefix .)
+  (do_block
+    (call
+      target: (identifier) @_d (#any-of? @_d "def" "defp")
+      (arguments
+        [
+          (identifier) @name
+          (call target: (identifier) @name)
+          (binary_operator left: (call target: (identifier) @name) operator: "when")
+        ])) @definition.function))
+
+; Routes. Phoenix: get "/users/:id", UserController, :show.
+(call
+  target: (identifier) @_v
+    (#any-of? @_v "get" "post" "put" "patch" "delete" "options" "head" "resources" "live"
+                  "forward")
+  (arguments . (string) @literal.route . (alias)))
+
+; SQL table names: Ecto `schema "users" do`.
+(call
+  target: (identifier) @_s (#eq? @_s "schema")
+  (arguments . (string) @literal.sql_table)
+  (do_block))

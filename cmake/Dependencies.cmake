@@ -10,9 +10,15 @@
 # Prefer a system GoogleTest so a distro package works with no download; fall
 # back to a pinned fetch. Pin, never float: an unpinned test framework makes a
 # red run ambiguous between "my change" and "their release".
-find_package(GTest QUIET)
+# The MSVC ABI includes clang++ targeting Microsoft's STL. The allocation
+# probes build GoogleTest with the production iterator ABI and need its sources.
+if(MSVC OR CMAKE_CXX_SIMULATE_ID STREQUAL "MSVC")
+    set(ULSP_ALLOC_PROBE_RELEASE_STL ON)
+else()
+    find_package(GTest QUIET)
+endif()
 
-if(NOT GTest_FOUND)
+if(ULSP_ALLOC_PROBE_RELEASE_STL OR NOT GTest_FOUND)
     ulsp_fetch(googletest
         https://github.com/google/googletest/archive/refs/tags/v1.17.0.tar.gz
         65fab701d9829d38cb77c14acdc431d2108bfdbf8979e40eb8ae567edf10b27c

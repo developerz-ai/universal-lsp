@@ -2,6 +2,7 @@
 
 #include "daemon/server.hpp"
 #include "daemon/shim.hpp"
+#include "daemon/spawn.hpp"
 #include "engine/cache/location.hpp"
 #include "engine/cache/sweep.hpp"
 #include "engine/cli/cli.hpp"
@@ -15,12 +16,6 @@
 #include <iostream>
 #include <string>
 #include <system_error>
-
-#if defined(_WIN32)
-#include <process.h>
-#else
-#include <unistd.h>
-#endif
 
 namespace ulsp::daemon {
 namespace {
@@ -45,14 +40,6 @@ session::RegistryOptions registry_options(const core::Clock& clock, core::Logger
     return options;
 }
 
-std::int64_t pid() {
-#if defined(_WIN32)
-    return ::_getpid();
-#else
-    return ::getpid();
-#endif
-}
-
 int run_runner(rpc::Protocol protocol) {
     const core::SystemClock clock;
     core::LogConfig quiet;
@@ -60,7 +47,7 @@ int run_runner(rpc::Protocol protocol) {
     core::Logger log(quiet, clock); // stderr: stdout is the protocol
     session::WorkspaceRegistry registry(registry_options(clock, log));
     const session::RegistryJanitor janitor(registry, runner_maintenance);
-    const session::ProcessInfo process{"runner", pid(), clock.now(), &clock};
+    const session::ProcessInfo process{"runner", process_id(), clock.now(), &clock};
     std::error_code ec;
     const session::FrontEndContext context{&registry, &process, fs::current_path(ec)};
     return runner::run_stdio(protocol, [&context](rpc::Dispatcher& dispatcher) {

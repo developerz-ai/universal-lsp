@@ -3,6 +3,8 @@
 // 2 usage, 3 index unusable, 4 internal).
 #include "cli_fixture.hpp"
 
+#include <algorithm>
+
 namespace ulsp::test {
 namespace {
 
@@ -57,9 +59,68 @@ TEST_F(CliVerbs, ImpactFromADiffNamesTheAffectedTests) {
 
     const auto by_file = run({"affected", "pkg/store.py"});
     EXPECT_EQ(by_file.out, "tests/test_service.py\n");
-    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\n");
+    const auto by_stdin = run({"affected", "--stdin"}, "pkg/store.py\r\n");
     EXPECT_EQ(by_stdin.out, "tests/test_service.py\n");
 }
+
+TEST_F(CliVerbs, AffectedKeepsTheChangedPathWhenItNowNamesASymlink) {
+    const auto changed = repo() / "src/config.ts";
+    ASSERT_TRUE(fs::remove(changed));
+    std::error_code error;
+    fs::create_symlink("log.ts", changed, error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    const auto expect_config_test = [&](const auto& path, const auto& cwd) {
+        const auto result = run({"affected", path}, {}, cwd);
+        EXPECT_EQ(result.exit, Exit::ok) << result.err;
+        EXPECT_TRUE(result.out.starts_with("test/config.test.ts\n")) << result.out;
+    };
+    expect_config_test("src/config.ts", repo());
+    expect_config_test(changed.string(), repo());
+
+    const auto alias = scratch_.path() / "alias";
+    fs::create_directory_symlink(repo(), alias, error);
+    ASSERT_FALSE(error) << error.message();
+    expect_config_test("src/config.ts", alias);
+    expect_config_test((alias / "src/config.ts").string(), repo());
+}
+
+TEST_F(CliVerbs, AffectedDoesNotFollowAnOutsideSymlinkIntoTheCheckout) {
+    const auto outside = scratch_.path() / "external-config.ts";
+    std::error_code error;
+    fs::create_symlink(repo() / "src/config.ts", outside, error);
+#ifdef _WIN32
+    if (error == std::errc::permission_denied || error.value() == 1314) {
+        GTEST_SKIP() << "Creating a Windows symlink requires Developer Mode or elevation";
+    }
+#endif
+    ASSERT_FALSE(error) << error.message();
+    const auto result = run({"affected", "--json", outside.string()});
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_EQ(result.out.find("test/config.test.ts"), std::string::npos) << result.out;
+    // The checkout root is canonical, but the supplied outside path may use a
+    // Windows short-name alias for a parent directory.
+    const auto lexical = outside.lexically_normal().lexically_relative(fs::canonical(repo()));
+    ASSERT_FALSE(lexical.empty());
+    EXPECT_NE(result.out.find("\"not_indexed\":[\"" + lexical.generic_string() + "\"]"),
+              std::string::npos)
+        << result.out;
+}
+
+#ifndef _WIN32
+TEST_F(CliVerbs, AffectedStdinPrefersAnIndexedPathEndingInCarriageReturn) {
+    spit(repo() / "ulsp.toml", "[languages]\n\"src/trailing.ts*\" = \"typescript\"\n");
+    spit(repo() / "src/trailing.ts\r", "export const trailing = 1;\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+    const auto result = run({"affected", "--json", "--stdin"}, "src/trailing.ts\r\n");
+    EXPECT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
+}
+#endif
 
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
@@ -227,6 +288,46 @@ TEST_F(CliVerbs, ImpactTakesACppQualifiedName) {
     const auto r = run({"impact", "ulsp::plugin::Plugin"});
     EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
     EXPECT_NE(r.out.find("native/load.cpp"), std::string::npos) << r.out;
+}
+
+// #136: `symbol app::Store` must name the exact symbol a `search Store` hit
+// describes, even when another namespace declares the same class name.
+TEST_F(CliVerbs, SymbolTakesTheCppQualifiedNameOfASearchHit) {
+    spit(repo() / "native/stores.cpp",
+         "namespace app {\nclass Store {};\n} // namespace app\n"
+         "namespace other {\nclass Store {};\n} // namespace other\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok) << "cpp fixture not indexed";
+
+    const auto search = run({"search", "Store", "--limit", "50", "--json"});
+    ASSERT_EQ(search.exit, Exit::ok) << search.out << search.err;
+    const auto search_doc = search.json();
+    const auto hits = search_doc.root().require("data").require("hits").elements();
+    const auto it = std::find_if(hits.begin(), hits.end(), [](const auto& hit) {
+        return hit.require("name").as_string() == "app::Store";
+    });
+    ASSERT_NE(it, hits.end()) << search.out;
+    const std::string handle(it->require("handle").as_string());
+    const std::string path(it->require("path").as_string());
+    ASSERT_FALSE(handle.empty()) << search.out;
+    EXPECT_EQ(path, "native/stores.cpp") << search.out;
+
+    const auto symbol = run({"symbol", "app::Store", "--json"});
+    ASSERT_EQ(symbol.exit, Exit::ok) << symbol.out << symbol.err;
+    EXPECT_EQ(symbol.out.find("no symbol matches"), std::string::npos) << symbol.out;
+    const auto symbol_doc = symbol.json();
+    const auto symbols = symbol_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(symbols.size(), 1U) << symbol.out;
+    EXPECT_EQ(symbols.front().require("handle").as_string(), handle);
+    EXPECT_EQ(symbols.front().require("path").as_string(), path);
+    EXPECT_EQ(symbols.front().require("name").as_string(), "app::Store");
+
+    // A dotted qualified lookup must still select the same symbol.
+    const auto dotted = run({"symbol", "app.Store", "--json"});
+    ASSERT_EQ(dotted.exit, Exit::ok) << dotted.out << dotted.err;
+    const auto dotted_doc = dotted.json();
+    const auto dotted_symbols = dotted_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(dotted_symbols.size(), 1U) << dotted.out;
+    EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
 }
 
 TEST_F(CliVerbs, DoctorReportsOneRowPerCheck) {

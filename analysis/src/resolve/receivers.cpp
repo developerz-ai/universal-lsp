@@ -1,4 +1,5 @@
 // Resolve members through proven types, lexical bindings, or qualified paths.
+#include "cpp_namespace_lookup.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -101,6 +102,25 @@ std::optional<SymRef> Lookup::owner_of(std::uint32_t enclosing) {
 std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t enclosing,
                                          Provenance& provenance) {
     auto o = by_name(name, RefContext::type, enclosing);
+    if (!o.certain()) {
+        // A C++ parameter typed by a using-directive is certified by the
+        // include closure, not by by_name()'s workspace-wide name search.
+        // Without this hop `store.size()` falls through to a global search
+        // and picks up every same-named class's method as a candidate.
+        const auto& directives = facts_.namespace_directives;
+        if (self_.language == "cpp" && directives.size() == 1) {
+            for (const auto ref : directives.signature_types) {
+                if (facts_.str(facts_.refs.name[ref]) != name) {
+                    continue;
+                }
+                o = cpp_namespace_lookup(ws_, facts_, file_, consult(name),
+                                         consult(facts_.str(directives.name.front())), ref);
+                if (o.certain()) {
+                    break;
+                }
+            }
+        }
+    }
     if (!o.certain()) {
         return std::nullopt;
     }

@@ -155,7 +155,7 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (std::ranges::binary_search(directives.signature_types, ref)) {
         const auto name_space = facts_.str(directives.name.front());
         if (auto found =
-                cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
+                cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }

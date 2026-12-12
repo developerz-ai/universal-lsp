@@ -365,8 +365,9 @@ TEST(Resolve, KotlinQualifiedReceiversFindJavaDeclarations) {
         << test::reference_edges(g);
 }
 
-// A using-directive names a namespace, but does not prove a type lookup by
-// itself. Keep the alternatives when translation-unit lookup is incomplete.
+// A using-directive names a namespace; a class of that namespace reached
+// through the include chain is certain. Keep the alternatives when the
+// translation-unit lookup is incomplete or ambiguous.
 TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
     CodeGraph g;
     test::load(g, {{"store.hpp", "namespace lib::detail { class Store {}; }\n"},
@@ -388,8 +389,12 @@ TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
                                      "#include \"competing_wrapper.hpp\"\n"
                                      "using namespace lib::detail; using namespace app;\n"
                                      "void competing(const Store&) {}\n"}});
-    for (const std::string_view from : {"actual.cpp:actual", "unseen.cpp:unseen", "late.cpp:late",
-                                        "sibling.cpp:outside", "competing.cpp:competing"}) {
+    EXPECT_TRUE(
+        has_edge(g, "actual.cpp:actual -references[resolved]-> store.hpp:lib::detail::Store"));
+    EXPECT_FALSE(has_edge(
+        g, "actual.cpp:actual -references_candidate[heuristic of 2]-> unrelated.hpp:app::Store"));
+    for (const std::string_view from :
+         {"unseen.cpp:unseen", "late.cpp:late", "sibling.cpp:outside", "competing.cpp:competing"}) {
         SCOPED_TRACE(from);
         EXPECT_TRUE(has_edge(
             g, std::string(from) +

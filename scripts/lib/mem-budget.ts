@@ -78,6 +78,8 @@ export function cgroupLimitBytes(
     return parseLimit(reader(V2), 'cgroup v2') ?? parseLimit(reader(V1), 'cgroup v1');
   }
   let effective: { bytes: number; source: LimitSource } | null = null;
+  let unresolvableRoot: string | null = null;
+  let resolved = false;
   const decodeMountPath = (value: string) =>
     value.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(parseInt(octal, 8)));
   for (const line of mounts.split('\n')) {
@@ -96,13 +98,13 @@ export function cgroupLimitBytes(
     if (!membership || !fields[3] || !fields[4]) continue;
     const mountRoot = decodeMountPath(fields[3]);
     if (mountRoot.split('/').includes('..')) {
-      throw new Error(
-        `cannot determine cgroup memory cap: mount root ${mountRoot} is outside the cgroup namespace`,
-      );
+      unresolvableRoot = mountRoot;
+      continue;
     }
     const root = posix.normalize(mountRoot);
     const group = posix.normalize(membership.slice(2).join(':'));
     if (group !== root && !group.startsWith(root === '/' ? '/' : `${root}/`)) continue;
+    resolved = true;
     const mount = posix.normalize(decodeMountPath(fields[4]));
     let current = posix.join(mount, posix.relative(root, group));
     const source = v2 ? 'cgroup v2' : 'cgroup v1';
@@ -115,6 +117,11 @@ export function cgroupLimitBytes(
       if (current === mount) break;
       current = posix.dirname(current);
     }
+  }
+  if (!resolved && unresolvableRoot !== null) {
+    throw new Error(
+      `cannot determine cgroup memory cap: mount root ${unresolvableRoot} is outside the cgroup namespace`,
+    );
   }
   return effective;
 }

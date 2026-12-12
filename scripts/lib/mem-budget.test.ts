@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 
 import {
@@ -23,6 +23,31 @@ const reader =
     files[path] ?? null;
 
 describe('cgroupLimitBytes', () => {
+  it('uses a resolvable mount even when another mount is outside the namespace', () => {
+    for (const mounts of [
+      [
+        '29 23 0:26 /.. /outside rw - cgroup2 cgroup rw',
+        '30 23 0:26 / /local rw - cgroup2 cgroup rw',
+      ],
+      [
+        '30 23 0:26 / /local rw - cgroup2 cgroup rw',
+        '29 23 0:26 /.. /outside rw - cgroup2 cgroup rw',
+      ],
+    ]) {
+      const plan = planGateWorkers({
+        reader: reader({
+          '/proc/self/cgroup': '0::/\n',
+          '/proc/self/mountinfo': mounts.join('\n'),
+          '/local/memory.max': String(2 * GIB),
+        }),
+        cpus: 4,
+        totalMemoryBytes: 16 * GIB,
+      });
+      expect(plan.memoryMiB).toBe(2048);
+      expect(plan.source).toBe('cgroup v2');
+    }
+  });
+
   it('rejects a cgroup namespace mount rooted above the namespace', () => {
     expect(() =>
       cgroupLimitBytes(
@@ -33,6 +58,19 @@ describe('cgroupLimitBytes', () => {
         }),
       ),
     ).toThrow('cannot determine cgroup memory cap');
+  });
+
+  it('accepts an uncapped resolvable mount beside an unresolvable mount', () => {
+    expect(
+      cgroupLimitBytes(
+        reader({
+          '/proc/self/cgroup': '0::/\n',
+          '/proc/self/mountinfo':
+            '29 23 0:26 /.. /outside rw - cgroup2 cgroup rw\n30 23 0:26 / /local rw - cgroup2 cgroup rw',
+          '/local/memory.max': 'max',
+        }),
+      ),
+    ).toBeNull();
   });
 
   it('finds nested and inherited v2 caps through the process mount', () => {
@@ -136,11 +174,18 @@ describe('planGateWorkers', () => {
       return Array.from({ length: last - first + 1 }, (_, i) => first + i);
     });
     if (ids.length < 2) return;
-    const musl = readdirSync('/lib').find((name) => /^ld-musl-.*\.so\.1$/.test(name));
-    const libc = musl ? `/lib/${musl}` : 'libc.so.6';
     const script = `
       import { dlopen, FFIType, ptr } from 'bun:ffi';
-      const lib = dlopen(${JSON.stringify(libc)}, { sched_setaffinity: { args: [FFIType.i32, FFIType.usize, FFIType.ptr], returns: FFIType.i32 } });
+      import { existsSync, readdirSync } from 'node:fs';
+      const symbols = { sched_setaffinity: { args: [FFIType.i32, FFIType.usize, FFIType.ptr], returns: FFIType.i32 } };
+      let lib;
+      try {
+        lib = dlopen('libc.so.6', symbols);
+      } catch (error) {
+        const musl = existsSync('/lib') && readdirSync('/lib').find((name) => /^ld-musl-.*\\.so\\.1$/.test(name));
+        if (!musl) throw error;
+        lib = dlopen('/lib/' + musl, symbols);
+      }
       const mask = new Uint8Array(${Math.ceil((Math.max(...ids) + 1) / 8)});
       for (const id of ${JSON.stringify(ids.slice(0, 2))}) mask[id >> 3] |= 1 << (id & 7);
       if (lib.symbols.sched_setaffinity(0, mask.length, ptr(mask)) !== 0) throw new Error('sched_setaffinity failed');

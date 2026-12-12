@@ -28,16 +28,22 @@
 (new_expression type: (type_identifier) @name) @reference.instantiate
 (base_class_clause (type_identifier) @name) @reference.inherit
 (using_declaration (qualified_identifier) @import.source) @import
+(using_declaration "enum" [(identifier) (qualified_identifier)] @import.source) @import
+(enumerator name: (identifier) @name) @definition.constant
+(init_declarator value: (identifier) @name) @reference.read
+(return_statement (identifier) @name) @reference.read
 (using_declaration "namespace" [(identifier) (qualified_identifier)] @import.source)
   @import.namespace
+(namespace_alias_definition name: (namespace_identifier) @import.name
+  (namespace_identifier) @import.source) @import
+(namespace_alias_definition name: (namespace_identifier) @import.name
+  (nested_namespace_specifier) @import.source) @import
 
 ; Internal linkage: an anonymous namespace, a `static` function at namespace
 ; scope. What they define is seen by this file alone.
 (namespace_definition !name body: (declaration_list) @scope.file)
-(translation_unit
-  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
-(declaration_list
-  (function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file)
+; The collector checks lexical scope, ignoring enclosing preprocessor branches.
+(function_definition (storage_class_specifier) @_s (#eq? @_s "static")) @scope.file
 
 ; GoogleTest: TEST(Suite, Name) parses as a function definition named TEST.
 (function_definition

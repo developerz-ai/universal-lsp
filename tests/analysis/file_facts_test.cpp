@@ -14,6 +14,33 @@ using extract::kNone;
 using test::extract;
 using test::find_def;
 
+TEST(FileFacts, ConditionalStaticFunctionsHaveFileLinkageOnlyAtNamespaceScope) {
+    const auto f = extract("cpp", R"cpp(
+#if A
+static void top() {}
+#else
+namespace n {
+#if B
+static void nested() {}
+#endif
+struct C {
+#if B
+static void member() {}
+#endif
+};
+}
+#endif
+)cpp");
+    for (const auto name : {"top", "n::nested"}) {
+        const auto def = find_def(f, name);
+        ASSERT_NE(def, kNone) << name;
+        EXPECT_EQ(f.defs.visibility[def], extract::Visibility::file) << name;
+    }
+    const auto member = find_def(f, "n::C::member");
+    ASSERT_NE(member, kNone);
+    EXPECT_NE(f.defs.visibility[member], extract::Visibility::file);
+}
+
 TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
     constexpr std::string_view source = "#include \"algo_support.hpp\"\n"
                                         "namespace {\nusing namespace graph_lite::internal;\n"

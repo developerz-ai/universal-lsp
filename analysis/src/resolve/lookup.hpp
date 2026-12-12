@@ -78,6 +78,15 @@ struct Outcome {
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const extract::FileFacts& facts, std::uint32_t def);
 
+/// A kind that lives on an instance: reachable through a receiver, never as a
+/// bare name.
+bool member_kind(extract::DefKind kind) noexcept;
+
+/// The files `tu`'s preprocessor puts in it: `tu` itself, plus every file
+/// reachable along its `#include` edges, transitively (an included header's own
+/// includes reach the includer too). Empty when the file is not live.
+std::vector<FileId> include_closure(Workspace& ws, FileId tu);
+
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
 
@@ -111,6 +120,12 @@ public:
                                      graph::Provenance& provenance);
 
 private:
+    bool cpp_namespace_function(SymRef ref) const;
+    bool cpp_member_using(SymRef owner, std::string_view name,
+                          const std::vector<SymRef>& found) const;
+    std::string cpp_namespace_alias(std::string_view name, std::uint32_t at) const;
+    Outcome cpp_using(Sid name, std::string_view text, extract::RefContext context);
+    Outcome cpp_included_directives(Sid name, extract::RefContext context);
     // lookup.cpp
     Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing,
                   std::uint32_t before = extract::kNone);
@@ -122,6 +137,8 @@ private:
     Outcome same_module(Sid name, extract::RefContext context);
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
     Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false);
+
+    // reexports.cpp
     /// `name` in the export tables of `files`, following re-exports
     /// (`export * from`, `export { name } from`) where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
@@ -210,11 +227,17 @@ private:
 
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
 
-    /// A workspace-table entry this file may land on: not another file's
-    /// internal-linkage definition.
-    bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }
+    /// Header-local C++ definitions are visible only through preceding includes.
+    bool reachable(const NameEntry& e) const;
 
     Sid consult(std::string_view text);
+
+    /// True when a `using namespace` directive of this file covers `ref`: the
+    /// file writes exactly one directive, `ref` is a type reference, and `ref`
+    /// sits after the directive inside its scope. Anything the extractor's own
+    /// certification could not prove (a second directive, a preprocessor splice
+    /// between them) keeps the conservative path.
+    bool directive_covers(std::uint32_t ref) const;
 
     friend std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref,
                                                    std::string_view text);
@@ -225,6 +248,7 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
+    std::optional<std::uint32_t> reference_offset_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

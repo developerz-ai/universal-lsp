@@ -104,6 +104,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_count);
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
+    columns::put_column(out, i.scope);
 
     const auto& directives = f.namespace_directives;
     columns::put_column(out, directives.name);
@@ -199,6 +200,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, i.bound_count, imports, "imports.bound_count");
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
     read_column(in, i.reexport, imports, "imports.reexport");
+    read_column(in, i.scope, imports, "imports.scope");
 
     auto& directives = f.namespace_directives;
     directives.name = columns::get_column<analysis::extract::StrRef>(in);

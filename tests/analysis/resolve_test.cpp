@@ -418,14 +418,13 @@ TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
     EXPECT_EQ(edges.find("public.hpp:net::Box::f"), std::string::npos) << edges;
 }
 
-TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
+TEST(Resolve, ABareCallUnderUsingStatementsUsesInnermostDeclaration) {
     CodeGraph g;
     test::load(g, {{"main.cpp", "namespace a { int f(); }\n"
                                 "namespace b { int f(); }\n"
                                 "using a::f;\nint run() { using b::f; return f(); }\n"}});
     EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:a::f"));
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:a::f"));
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:b::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:b::f"));
 }
 
 } // namespace

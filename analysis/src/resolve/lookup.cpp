@@ -6,6 +6,8 @@
 #include "paths.hpp"
 
 #include <algorithm>
+#include <string>
+#include <vector>
 
 namespace ulsp::analysis::resolve {
 namespace {
@@ -13,10 +15,6 @@ namespace {
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
-
-bool member_kind(DefKind kind) {
-    return kind == DefKind::method || kind == DefKind::field;
-}
 
 bool class_like(DefKind kind) {
     return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
@@ -42,6 +40,24 @@ void prefer_zeitwerk(const Workspace& ws, std::string_view constant, std::vector
 }
 
 } // namespace
+
+bool member_kind(DefKind kind) noexcept {
+    return kind == DefKind::method || kind == DefKind::field;
+}
+
+std::vector<FileId> include_closure(Workspace& ws, FileId tu) {
+    std::vector<FileId> closure{tu};
+    for (std::size_t i = 0; i < closure.size(); ++i) {
+        for (const auto& import : ws.records[closure[i]].imports) {
+            for (const auto target : import.targets) {
+                if (std::ranges::find(closure, target) == closure.end()) {
+                    closure.push_back(target);
+                }
+            }
+        }
+    }
+    return closure;
+}
 
 Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     Outcome o;
@@ -93,32 +109,41 @@ bool accepts(RefContext context, DefKind kind) noexcept {
     return false;
 }
 
+Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
+                               std::uint32_t enclosing) {
+    Provenance p = Provenance::resolved;
+    if (const auto cls = type_named(type, enclosing, p)) {
+        return Outcome::of(member_of(*cls, name, context, 0), p);
+    }
+    // A Lua class table or a namespace: `Account.deposit` by qualified name.
+    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
+        return o;
+    }
+    return {};
+}
+
 Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
                std::vector<std::string>& stems)
     : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts), consulted_(consulted),
       stems_(stems) {}
 
-std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
-    std::vector<std::string> out;
-    const auto& im = facts.imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        if (im.reexport[i] == 0) {
-            continue;
-        }
-        std::string line(facts.str(im.spec[i]));
-        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-            line += '\x1f';
-            line += facts.str(im.bound_names[im.first_bound[i] + k]);
-        }
-        out.push_back(std::move(line));
-    }
-    return out;
-}
-
 Sid Lookup::consult(std::string_view text) {
     const auto sid = ws_.strings.intern(text);
     consulted_.insert(sid);
     return sid;
+}
+
+bool Lookup::directive_covers(std::uint32_t ref) const {
+    const auto& directives = facts_.namespace_directives;
+    const auto& refs = facts_.refs;
+    if (directives.size() != 1 || refs.context[ref] != RefContext::type) {
+        return false;
+    }
+    // Only a reference the directive precedes and encloses is covered.
+    const auto at = refs.range[ref].bytes;
+    const auto scope = directives.scope.front();
+    return at.begin >= directives.statement.front().end && at.begin >= scope.begin &&
+           at.end <= scope.end;
 }
 
 bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
@@ -135,6 +160,7 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 
 Outcome Lookup::resolve(std::uint32_t ref) {
     const auto& refs = facts_.refs;
+    reference_offset_ = refs.range[ref].bytes.begin;
     const auto context = refs.context[ref];
     if (context == RefContext::import) {
         return {};
@@ -154,20 +180,81 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (std::ranges::binary_search(directives.signature_types, ref)) {
         auto local_type =
             local(consult(text), context, refs.enclosing[ref], refs.range[ref].bytes.begin);
-        if (local_type.kind != Outcome::Kind::none)
+        if (local_type.kind != Outcome::Kind::none) {
             return local_type;
-        const auto name_space = facts_.str(directives.name.front());
+        }
+        const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
+                                                    directives.statement.front().begin);
         if (auto found =
                 cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
             return found;
         }
     }
+    // A directive the extractor could not certify still covers this reference
+    // when it names one namespace, the reference is a type after it, and the
+    // reference sits in the directive's own scope. The lookup then honours the
+    // include closure: the preprocessor is the only thing that puts another
+    // file's declarations in this unit.
+    if (directive_covers(ref)) {
+        const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
+                                                    directives.statement.front().begin);
+        if (cpp_namespace_visible(ws_, file_, name_space, directives.statement.front().begin)) {
+            if (auto found = cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
+                                                             refs.range[ref].bytes.begin);
+                found.kind != Outcome::Kind::none) {
+                return found;
+            }
+        }
+    }
     return by_name(text, context, refs.enclosing[ref]);
+}
+
+bool Lookup::reachable(const NameEntry& e) const {
+    bool file_local = e.file_local;
+    if (self_.language == "cpp") {
+        const auto& defs = rec(e.ref.file).surface().defs;
+        for (auto parent = defs.parent[e.ref.def]; parent != extract::kNone;
+             parent = defs.parent[parent]) {
+            file_local |= defs.visibility[parent] == extract::Visibility::file;
+        }
+    }
+    if (!file_local || e.ref.file == file_) {
+        return true;
+    }
+    if (self_.language != "cpp" || !rec(e.ref.file).header || !reference_offset_) {
+        return false;
+    }
+    std::vector<FileId> closure{file_};
+    for (std::size_t i = 0; i < closure.size(); ++i) {
+        const auto id = closure[i];
+        const auto& record = rec(id);
+        const auto& imports = record.surface().imports;
+        for (std::size_t j = 0; j < record.imports.size(); ++j) {
+            if (id == file_ && imports.range[j].bytes.end > *reference_offset_) {
+                continue;
+            }
+            for (const auto target : record.imports[j].targets) {
+                if (target == e.ref.file) {
+                    return true;
+                }
+                if (std::ranges::find(closure, target) == closure.end()) {
+                    closure.push_back(target);
+                }
+            }
+        }
+    }
+    return false;
 }
 
 Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t enclosing) {
     const auto name = consult(text);
+    if (auto o = cpp_using(name, text, context); o.kind != Outcome::Kind::none) {
+        return o;
+    }
+    if (auto o = cpp_included_directives(name, context); o.kind != Outcome::Kind::none) {
+        return o;
+    }
     if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
@@ -229,147 +316,6 @@ Outcome Lookup::local(Sid name, RefContext context, std::uint32_t enclosing, std
         }
     }
     return Outcome::of(std::move(best), Provenance::resolved);
-}
-
-Outcome Lookup::in_exports(std::span<const FileId> files, std::string_view name,
-                           RefContext context) {
-    const auto sid = consult(name);
-    auto usable = [&](const FileRecord& r, std::uint32_t d) {
-        ++ws_.candidates_examined;
-        return accepts(context, r.surface().defs.kind[d]) && !member_kind(r.surface().defs.kind[d]);
-    };
-    std::vector<SymRef> found;
-    bool barrel = false;
-    for (const auto f : files) {
-        const auto& r = rec(f);
-        if (!r.live) {
-            continue;
-        }
-        if (const auto rows = r.exports.find(sid); !rows.empty()) {
-            for (const auto d : rows) {
-                if (usable(r, d)) {
-                    found.push_back({f, d});
-                }
-            }
-        } else {
-            barrel = barrel || r.reexports;
-        }
-    }
-    if (!barrel) {
-        return Outcome::of(std::move(found), Provenance::resolved);
-    }
-    // A barrel (`export * from`): the walk is shared by every lookup of this
-    // batch; the stems of what it followed are replayed into this file's.
-    auto key = std::pair{std::vector<FileId>(files.begin(), files.end()), sid};
-    auto it = ws_.export_walks.find(key);
-    if (it == ws_.export_walks.end()) {
-        Workspace::ExportWalk walk;
-        std::vector<FileId> visited;
-        walk_exports(files, sid, name, 0, visited, walk);
-        it = ws_.export_walks.emplace(std::move(key), std::move(walk)).first;
-    }
-    const auto& walk = it->second;
-    for (const auto k : walk.missing) {
-        if (stemmed_.insert(k).second) {
-            const auto& r = rec(static_cast<FileId>(k >> 32U));
-            for (auto& s :
-                 import_stems(r.surface().str(r.surface().imports.spec[k & 0xFFFFFFFFU]))) {
-                stems_.push_back(std::move(s));
-            }
-        }
-    }
-    found.clear();
-    for (const auto ref : walk.defs) {
-        if (usable(rec(ref.file), ref.def)) {
-            found.push_back(ref);
-        }
-    }
-    return Outcome::of(std::move(found), Provenance::resolved);
-}
-
-void Lookup::walk_exports(std::span<const FileId> files, Sid sid, std::string_view name,
-                          std::uint32_t depth, std::vector<FileId>& visited,
-                          Workspace::ExportWalk& out) {
-    // A chain of barrels deeper than this is a cycle the visited set missed
-    // or a pathological tree: past it the name stays unresolved, never guessed.
-    constexpr std::uint32_t max_reexport_depth = 8;
-    for (const auto f : files) {
-        if (std::ranges::find(visited, f) != visited.end()) {
-            continue;
-        }
-        visited.push_back(f);
-        const auto& r = rec(f);
-        if (!r.live) {
-            continue;
-        }
-        if (const auto rows = r.exports.find(sid); !rows.empty()) {
-            for (const auto d : rows) {
-                out.defs.push_back({f, d});
-            }
-            continue; // its own definition shadows anything it re-exports
-        }
-        const auto& im = r.surface().imports;
-        for (std::uint32_t i = 0; i < im.size() && depth < max_reexport_depth; ++i) {
-            if (im.reexport[i] == 0) {
-                continue;
-            }
-            bool named = im.bound_count[i] == 0; // `export * from`: every name
-            for (std::uint32_t k = 0; k < im.bound_count[i] && !named; ++k) {
-                named = r.surface().str(im.bound_names[im.first_bound[i] + k]) == name;
-            }
-            if (!named) {
-                continue;
-            }
-            const auto key = (std::uint64_t{f} << 32U) | i;
-            auto it = ws_.reexport_targets.find(key);
-            if (it == ws_.reexport_targets.end()) {
-                auto res = resolve_import({.language = r.language,
-                                           .importer = ws_.files.path(f),
-                                           .spec = r.surface().str(im.spec[i]),
-                                           .bound = {}},
-                                          ws_);
-                it = ws_.reexport_targets.emplace(key, std::move(res.targets)).first;
-            }
-            if (it->second.empty()) {
-                out.missing.push_back(key);
-            }
-            const std::vector<FileId> targets = it->second; // the recursion may rehash the map
-            walk_exports(targets, sid, name, depth + 1, visited, out);
-        }
-    }
-}
-
-void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
-                      const extract::FileFacts& facts, FlatSet<Sid>& out) {
-    constexpr std::uint32_t max_reexport_depth = 8;
-    std::vector<FileId> visited;
-    const auto walk = [&](const auto& self, std::string_view path, std::string_view lang,
-                          const extract::FileFacts& f, std::uint32_t depth) -> void {
-        const auto& im = f.imports;
-        for (std::uint32_t i = 0; i < im.size(); ++i) {
-            if (im.reexport[i] == 0) {
-                continue;
-            }
-            for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-                out.insert(ws.strings.intern(f.str(im.bound_names[im.first_bound[i] + k])));
-            }
-            if (im.bound_count[i] != 0 || depth == max_reexport_depth) {
-                continue;
-            }
-            const auto res = resolve_import(
-                {.language = lang, .importer = path, .spec = f.str(im.spec[i]), .bound = {}}, ws);
-            for (const auto t : res.targets) {
-                const auto& target = ws.records[t];
-                if (!target.live || std::ranges::find(visited, t) != visited.end()) {
-                    continue;
-                }
-                visited.push_back(t);
-                target.exports.for_each_name([&](Sid name) { out.insert(name); });
-                self(self, ws.files.path(t), target.language, target.surface(), depth + 1);
-            }
-        }
-    };
-    walk(walk, importer, language, facts, 0);
 }
 
 Outcome Lookup::same_module(Sid name, RefContext context) {
@@ -448,8 +394,28 @@ Outcome Lookup::global(Sid name, RefContext context, bool member, bool instance_
         if (e.family != self_.family || !e.global || !reachable(e) || !accepts(context, e.kind)) {
             continue;
         }
+        if (self_.language == "cpp" && context == RefContext::read && e.kind == DefKind::module) {
+            continue;
+        }
+        if (self_.language == "cpp" && !member && context == RefContext::call) {
+            const auto& target = rec(e.ref.file).surface();
+            const auto parent = target.defs.parent[e.ref.def];
+            if (parent != extract::kNone && target.defs.kind[parent] == DefKind::module) {
+                continue;
+            }
+        }
+        if (self_.language == "cpp" && !member && e.kind == DefKind::constant) {
+            const auto& target = rec(e.ref.file).surface();
+            if (target.defs.parent[e.ref.def] != extract::kNone) {
+                continue;
+            }
+        }
         if (member_kind(e.kind) != member && !(member && e.kind == DefKind::function)) {
             continue; // bare names never land on members; `x.m` lands on members or functions
+        }
+        if (member && self_.language == "cpp" && e.kind == DefKind::method &&
+            cpp_namespace_function(e.ref)) {
+            continue;
         }
         if (member && self_.members_only && e.kind == DefKind::function &&
             !in_class(rec(e.ref.file).surface(), e.ref.def)) {

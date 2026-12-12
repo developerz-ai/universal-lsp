@@ -1,6 +1,8 @@
 #include "collector.hpp"
 
 #include "bindings.hpp"
+#include "cpp_file_scope.hpp"
+#include "cpp_owner_classification.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 #include "java_parameters.hpp"
@@ -176,7 +178,10 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             wildcard = true;
             break;
         case RoleKind::file_scope:
-            file_scopes_.push_back(span_of(c.node));
+            if (std::string_view(ts_node_type(c.node)) != "function_definition" ||
+                cpp_file_scope(c.node)) {
+                file_scopes_.push_back(span_of(c.node));
+            }
             break;
         case RoleKind::import_name:
         case RoleKind::none:
@@ -364,6 +369,9 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         emitted.push_back(first == defs.size() ? parent : first);
     }
     mark_file_scopes(file_scopes_, defs);
+    if (f.language == "cpp") {
+        classify_cpp_owners(f, scratch_);
+    }
 
     // ---- references: one per name span and owner, most specific context.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {
@@ -444,20 +452,12 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             directives.scope.push_back(span_of(ts_node_parent(statement)));
             continue;
         }
-        if (std::string_view(ts_node_type(statement)) == "import_declaration") {
-            for (std::uint32_t c = 0; c < ts_node_child_count(statement); ++c) {
-                if (std::string_view(ts_node_type(ts_node_child(statement, c))) == "static") {
-                    spec.insert(0, "static ");
-                    break;
-                }
-            }
-        }
-        if (std::string_view(ts_node_type(statement)) == "import_alias") {
-            spec.insert(0, "namespace ");
-        }
+        qualify_import(statement, spec);
+        mark_cpp_using_enum(f.language, parse::node_text(statement, source_), spec);
         f.imports.spec.push_back(intern(wildcard ? spec + ".*" : spec));
         f.imports.reexport.push_back(reexport ? 1 : 0);
         f.imports.range.push_back(range_of(statement));
+        f.imports.scope.push_back(span_of(ts_node_parent(statement)));
         f.imports.first_bound.push_back(first);
         f.imports.bound_count.push_back(static_cast<std::uint32_t>(f.imports.bound_names.size()) -
                                         first);

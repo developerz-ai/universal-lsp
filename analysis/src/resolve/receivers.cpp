@@ -142,7 +142,9 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefC
         if (!q.empty()) {
             q += self_.sep;
         }
-        q += receiver;
+        q += self_.language == "cpp" && reference_offset_
+                 ? cpp_namespace_alias(receiver, *reference_offset_)
+                 : std::string(receiver);
         q += self_.sep;
         q += name;
         if (const auto qsid = ws_.strings.find(q)) {
@@ -224,19 +226,6 @@ Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view 
         result.kind = Outcome::Kind::parked;
     }
     return result;
-}
-
-Outcome Lookup::member_of_type(std::string_view type, std::string_view name, RefContext context,
-                               std::uint32_t enclosing) {
-    Provenance p = Provenance::resolved;
-    if (const auto cls = type_named(type, enclosing, p)) {
-        return Outcome::of(member_of(*cls, name, context, 0), p);
-    }
-    // A Lua class table or a namespace: `Account.deposit` by qualified name.
-    if (auto o = qualified(type, name, context, enclosing); o.certain()) {
-        return o;
-    }
-    return {};
 }
 
 std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
@@ -335,7 +324,8 @@ Outcome Lookup::members(Outcome o) const {
     // function, whatever the last name spells.
     std::erase_if(o.targets, [&](SymRef r) {
         const auto& f = rec(r.file).surface();
-        return f.defs.kind[r.def] == DefKind::function && !in_class(f, r.def);
+        return (f.defs.kind[r.def] == DefKind::function && !in_class(f, r.def)) ||
+               cpp_namespace_function(r);
     });
     return Outcome::of(std::move(o.targets), o.provenance);
 }
@@ -401,6 +391,17 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         return global(name_sid, context, true);
     }
     const auto receiver_sid = consult(receiver);
+    if (self_.language == "cpp" && path && reference_offset_ &&
+        cpp_namespace_alias(receiver, *reference_offset_) != receiver) {
+        auto result = qualified(receiver, name, context, enclosing);
+        std::erase_if(result.targets, [&](SymRef target) {
+            NameEntry entry{};
+            entry.ref = target;
+            entry.file_local = true;
+            return !reachable(entry);
+        });
+        return Outcome::of(std::move(result.targets), Provenance::resolved);
+    }
     if (self_.language != "csharp") {
         if (auto imported = imported_member(receiver_sid, name, context);
             imported.kind != Outcome::Kind::none) {
@@ -422,6 +423,9 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
         }
         if (const auto cls = type_named(type, enclosing, p)) {
             if (auto found = member_of(*cls, name, context, 0); !found.empty()) {
+                if (self_.language == "cpp" && cpp_member_using(*cls, name, found)) {
+                    return with(std::move(found), Provenance::resolved);
+                }
                 return with(std::move(found), Provenance::heuristic);
             }
             return self_.language == "csharp" ? Outcome{} : global(name_sid, context, true);

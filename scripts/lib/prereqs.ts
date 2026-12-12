@@ -47,7 +47,9 @@ export function prereqs(clangFormat = PINNED_CLANG_FORMAT): Prereq[] {
     // Probed by cmake/BuildSpeed.cmake and used when found, never required.
     { bin: 'ccache', why: 'faster rebuilds', apt: 'ccache', required: false },
     { bin: 'mold', why: 'faster links (lld is the fallback)', apt: 'mold', required: false },
-    { bin: 'clang++', why: 'the fuzz preset', apt: 'clang', required: false },
+    // The asan/fuzz presets pin clang and clang++; apt's `clang` package provides both.
+    { bin: 'clang', why: 'the asan and fuzz presets', apt: 'clang', required: true },
+    { bin: 'clang++', why: 'the asan and fuzz presets', apt: 'clang', required: true },
   ];
 }
 
@@ -73,7 +75,7 @@ export async function missingRequired(prereqs: Prereq[], sh: Shell): Promise<Pre
 export async function installMissing(missing: Prereq[], sh: Shell): Promise<string[]> {
   if (missing.length === 0 || !(await sh.has('apt-get')) || !(await sh.has('sudo'))) return [];
   if ((await sh.run(['sudo', '-n', 'true'])).code !== 0) return [];
-  const pkgs = missing.map((p) => p.apt);
+  const pkgs = [...new Set(missing.map((p) => p.apt))];
   // A refresh that misses one index (a mirror dropping a Packages.xz exits 100) is not
   // the failure: the lists on disk still resolve these packages. The install below is
   // the step that must succeed, and it exits setup loudly when it cannot.

@@ -1,6 +1,5 @@
-#include "lookup.hpp"
-
 #include "imports.hpp"
+#include "lookup.hpp"
 
 #include <algorithm>
 

@@ -71,15 +71,16 @@
         right: (string) @literal.sql_table))))
 
 ; Parameter declarations: FileFacts::params, not definitions (no symbol row,
-; no graph node). Plain, default, typed, typed-default and splat parameters.
-(parameters (identifier) @parameter)
-(parameters (default_parameter name: (identifier) @parameter))
-(parameters (typed_parameter (identifier) @parameter))
-(parameters (typed_parameter (list_splat_pattern (identifier) @parameter)))
-(parameters (typed_parameter (dictionary_splat_pattern (identifier) @parameter)))
-(parameters (typed_default_parameter name: (identifier) @parameter))
-(parameters (list_splat_pattern (identifier) @parameter))
-(parameters (dictionary_splat_pattern (identifier) @parameter))
+; no graph node). Plain, default, typed, typed-default and splat parameters,
+; each with its list; a splat collector cannot be bound by a keyword.
+(parameters (identifier) @parameter) @parameter.list
+(parameters (default_parameter name: (identifier) @parameter)) @parameter.list
+(parameters (typed_parameter (identifier) @parameter)) @parameter.list
+(parameters (typed_parameter (list_splat_pattern (identifier) @parameter.collector))) @parameter.list
+(parameters (typed_parameter (dictionary_splat_pattern (identifier) @parameter.collector))) @parameter.list
+(parameters (typed_default_parameter name: (identifier) @parameter)) @parameter.list
+(parameters (list_splat_pattern (identifier) @parameter.collector)) @parameter.list
+(parameters (dictionary_splat_pattern (identifier) @parameter.collector)) @parameter.list
 
 ; `f(tags=...)` names a parameter of the callee: it is a read ref, not a
 ; definition or a lexical local. This is what lands in FileFacts::refs.

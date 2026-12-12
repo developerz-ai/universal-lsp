@@ -117,6 +117,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     Role ref_role;
     Role test_role;
     Span doc;
+    RawParam param{};
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
         switch (role.kind) {
@@ -152,9 +153,11 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             }
             break;
         case RoleKind::parameter:
-            if (!zero_width(c.node)) {
-                params_.push_back(c.node);
-            }
+            param.name = c.node;
+            param.keyword_shape = role.label.empty();
+            break;
+        case RoleKind::parameter_list:
+            param.list = c.node;
             break;
         case RoleKind::package:
             package_ = c.node;
@@ -187,6 +190,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         case RoleKind::none:
             break;
         }
+    }
+    if (!ts_node_is_null(param.name) && !zero_width(param.name)) {
+        params_.push_back(param);
     }
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
@@ -406,7 +412,7 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             if (python && r.context == RefContext::call) {
                 call_refs.emplace(key, static_cast<std::uint32_t>(f.refs.size() - 1));
             } else if (python && r.context == RefContext::read) {
-                record_keyword_owner(f.refs, r.name, call_refs);
+                record_keyword_owner(f.refs, r.name, source_, call_refs);
             }
             f.refs.receiver.push_back(receiver_name);
             f.refs.receiver_is_path.push_back(receiver.path ? 1 : 0);

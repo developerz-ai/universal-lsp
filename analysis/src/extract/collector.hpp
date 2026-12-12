@@ -25,6 +25,7 @@ enum class RoleKind : std::uint8_t {
     ref_class,
     ref_parameter_read,
     parameter,
+    parameter_list,
     package,
     import,
     import_reexport,
@@ -36,6 +37,14 @@ enum class RoleKind : std::uint8_t {
     test_suite,
     literal,
     file_scope,
+};
+
+/// A declared parameter's name, its parameter list, and whether its shape can
+/// take a keyword (`*args` and `**kwargs` cannot).
+struct RawParam {
+    TSNode name{};
+    TSNode list{};
+    bool keyword_shape = false;
 };
 
 struct Role {
@@ -108,7 +117,7 @@ private:
     std::pmr::memory_resource* scratch_;
     std::pmr::vector<RawDef> defs_;
     std::pmr::vector<RawRef> refs_;
-    std::pmr::vector<TSNode> params_; // @parameter: a declared parameter's name
+    std::pmr::vector<RawParam> params_; // @parameter + @parameter.list
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;

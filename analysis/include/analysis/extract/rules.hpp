@@ -24,8 +24,10 @@
 //                                         per segment (its named leaves), each
 //                                         nested in the one before
 //   @reference.parameter_read             a bare return of a local Python parameter
-//   @parameter                            a declared parameter's name
-//                                         (FileFacts::params, not a definition)
+//   @parameter + @parameter.list          a declared parameter's name and its
+//                                         list (FileFacts::params, not a
+//                                         definition); @parameter.collector: a
+//                                         splat, never bound by a keyword
 //   @reference.<context> + @name          context: see RefContext; tags.scm
 //                                         aliases: class, implementation, send
 //   @file.package                        the declared package path

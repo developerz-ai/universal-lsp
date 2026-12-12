@@ -37,6 +37,8 @@ enum Section : std::uint8_t {
     keyword_targets_section = 12,
 };
 
+constexpr std::uint8_t records_format = 1;
+
 std::string encode_meta(const CheckpointMeta& m) {
     ByteWriter w;
     w.str(m.engine_version);
@@ -97,10 +99,12 @@ std::vector<workspace::StoredFile> decode_files(std::string_view bytes) {
 
 std::string encode_records(const std::vector<indexer::RecordPtr>& records) {
     ByteWriter w;
+    w.u8(records_format);
     w.u32(static_cast<std::uint32_t>(records.size()));
     for (const auto& rec : records) {
         w.str(rec->path);
         w.pod(rec->content);
+        w.str(rec->language());
         w.u8(rec->is_config() ? 1 : 0);
         if (rec->is_config()) {
             w.str(rec->config);
@@ -355,7 +359,11 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
     out.bytes = file.size() + read_facts(dir_, out.state.segments, out.extracted);
     {
         ByteReader r(file.require(records_section, "RECORDS"), "RECORDS");
-        const auto n = r.count(1 + 16 + 1 + 1 + 8 + 1);
+        const std::uint8_t format_version = r.u8();
+        if (format_version != records_format) {
+            r.fail("unknown checkpoint record format version: " + std::to_string(format_version));
+        }
+        const auto n = r.count(1 + 16 + 1 + 1 + 1 + 8 + 1);
         out.state.records.reserve(n);
         ByteReader targets(file.section(keyword_targets_section).value_or(""), "KEYWORD_TARGETS");
         auto next = targets.done() ? n : targets.u32();
@@ -363,8 +371,8 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             auto rec = std::make_shared<indexer::FileRecord>();
             rec->path = std::string(r.str());
             rec->content = r.pod<core::Hash128>();
+            const auto language = r.str();
             const bool config = r.u8() != 0;
-            bool found = true;
             if (config) {
                 rec->config = std::string(r.str());
             } else {
@@ -373,10 +381,8 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                 key.extractor_version = r.u64();
                 if (const auto it = out.extracted.find(key); it != out.extracted.end()) {
                     rec->extracted = it->second;
-                } else if (auto hit = base ? base(key) : nullptr) {
-                    rec->extracted = std::move(hit);
-                } else {
-                    found = false;
+                } else if (base) {
+                    rec->extracted = base(key);
                 }
             }
             rec->file_node = r.u64();
@@ -402,9 +408,12 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                     targets.fail("invalid record ordinal");
                 }
             }
-            if (!found) {
+            if (!config && !rec->extracted) {
                 out.missing_facts.push_back(rec->path);
                 continue;
+            }
+            if (language != rec->language()) {
+                r.fail("language mismatch for record '" + rec->path + "'");
             }
             if (!config && rec->def_nodes.size() != rec->extracted->summary().defs) {
                 r.fail("record '" + rec->path + "' has " + std::to_string(rec->def_nodes.size()) +

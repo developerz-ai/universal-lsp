@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'bun:test';
+import { cpus } from 'node:os';
+
+import {
+  budgetLine,
+  type CgroupReader,
+  cgroupLimitBytes,
+  FALLBACK_MIB,
+  GIB,
+  planGateWorkers,
+  SINGLE_PROCESS_RESERVE_MIB,
+} from './mem-budget.ts';
+
+const CPU_COUNT = Math.max(1, cpus().length);
+const V2 = '/sys/fs/cgroup/memory.max';
+const V1 = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
+
+/** A reader that answers only the named path, as a cgroup filesystem would. */
+const reader =
+  (files: Record<string, string>): CgroupReader =>
+  (path) =>
+    files[path] ?? null;
+
+describe('cgroupLimitBytes', () => {
+  it('reads a cgroup v2 limit before a v1 one', () => {
+    expect(cgroupLimitBytes(reader({ [V2]: '2147483648\n', [V1]: '999' }))).toEqual({
+      bytes: 2147483648,
+      source: 'cgroup v2',
+    });
+  });
+
+  it('falls back to cgroup v1 when v2 is absent', () => {
+    expect(cgroupLimitBytes(reader({ [V1]: '4294967296\n' }))).toEqual({
+      bytes: 4294967296,
+      source: 'cgroup v1',
+    });
+  });
+
+  for (const [label, files] of [
+    ['v2 "max"', { [V2]: 'max\n' }],
+    ['v1 absent', {}],
+    ['empty', { [V2]: '' }],
+    ['nonnumeric', { [V2]: 'limits are hard\n' }],
+    ['negative', { [V2]: '-1\n' }],
+    ['v1 unbounded sentinel', { [V1]: '9223372036854771712\n' }],
+  ] as const) {
+    it(`treats ${label} as uncapped`, () => {
+      expect(cgroupLimitBytes(reader(files))).toBe(null);
+    });
+  }
+});
+
+describe('planGateWorkers', () => {
+  const capped = (mib: number) => ({ bytes: mib * 1024 * 1024, source: 'cgroup v2' });
+
+  it('sizes both worker pools from the cap, leaving room for clang-format', () => {
+    const plan = planGateWorkers(
+      { reader: reader({}), cpus: 64, totalMemoryBytes: 512 * GIB },
+      capped(16 * 1024),
+    );
+    expect(plan.memoryMiB).toBe(16 * 1024);
+    expect(plan.source).toBe('cgroup v2');
+    expect(plan.ctestWorkers).toBe(12); // (16 - 4) GiB / 1 GiB
+    expect(plan.cmakeBuildWorkers).toBe(8); // (16 - 4) GiB / 1.5 GiB
+  });
+
+  it('uses the bounded local fallback when there is no cap', () => {
+    const plan = planGateWorkers({
+      reader: reader({}),
+      cpus: 64,
+      totalMemoryBytes: 256 * GIB,
+    });
+    expect(plan.memoryMiB).toBe(FALLBACK_MIB);
+    expect(plan.source).toBe('uncapped fallback');
+    expect(plan.ctestWorkers).toBe(4);
+    expect(plan.cmakeBuildWorkers).toBe(2);
+  });
+
+  it('never exceeds the CPU count', () => {
+    const plan = planGateWorkers(
+      { reader: reader({}), cpus: 2, totalMemoryBytes: 256 * GIB },
+      capped(16 * 1024),
+    );
+    expect(plan.ctestWorkers).toBe(2);
+    expect(plan.cmakeBuildWorkers).toBe(2);
+  });
+
+  it('keeps one worker on a tiny cap and never plans a negative budget', () => {
+    for (const mib of [1, 512, SINGLE_PROCESS_RESERVE_MIB, SINGLE_PROCESS_RESERVE_MIB + 1]) {
+      const plan = planGateWorkers(
+        { reader: reader({}), cpus: 32, totalMemoryBytes: 256 * GIB },
+        capped(mib),
+      );
+      expect(plan.memoryMiB).toBe(mib);
+      expect(plan.ctestWorkers).toBe(1);
+      expect(plan.cmakeBuildWorkers).toBe(1);
+    }
+  });
+
+  it('caps the uncapped fallback below physical memory on a small box', () => {
+    const plan = planGateWorkers({
+      reader: reader({}),
+      cpus: 32,
+      totalMemoryBytes: 4 * GIB,
+    });
+    expect(plan.memoryMiB).toBe(3 * 1024);
+    expect(plan.source).toBe('uncapped fallback (physical memory)');
+    expect(plan.ctestWorkers).toBe(1);
+  });
+
+  it('reports the budget, source and worker counts on one line', () => {
+    const plan = planGateWorkers({
+      reader: reader({}),
+      cpus: CPU_COUNT,
+      totalMemoryBytes: 256 * GIB,
+    });
+    const line = budgetLine(plan);
+    expect(line).toContain(`${plan.memoryMiB} MiB`);
+    expect(line).toContain(plan.source);
+    expect(line).toContain(`ctest=${plan.ctestWorkers}`);
+    expect(line).toContain(`cmake=${plan.cmakeBuildWorkers}`);
+  });
+});

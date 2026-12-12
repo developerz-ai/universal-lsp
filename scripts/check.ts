@@ -23,11 +23,14 @@ import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
+import { budgetLine, planGateWorkers } from './lib/mem-budget.ts';
 import { NarrowError, narrowToFiles, repoPaths } from './lib/narrow.ts';
 
-// One ctest worker per core, as bin/dev and CI set it: the test presets leave
-// `jobs` unset, and CMake >= 3.29 would read `jobs: 0` as every test at once.
-process.env.CTEST_PARALLEL_LEVEL ??= String(navigator.hardwareConcurrency);
+// The test presets leave `jobs` unset on purpose: CMake >= 3.29 would read
+// `jobs: 0` as every test at once. Size from the memory cap, not the core count.
+const budget = planGateWorkers();
+process.env.CTEST_PARALLEL_LEVEL ??= String(budget.ctestWorkers);
+process.env.CMAKE_BUILD_PARALLEL_LEVEL ??= String(budget.cmakeBuildWorkers);
 
 const argv = process.argv.slice(2);
 const fileIndex = argv.indexOf('--files');
@@ -60,7 +63,9 @@ if (files.length > 0) {
   if (!affected.buildNeeded) steps = steps.filter((s) => s.scope === 'always');
 }
 
+const memoryLine = budgetLine(budget);
 step(`${selection} ${dim(`${steps.length} steps`)}`);
+console.log(dim(memoryLine));
 
 // Every run keeps its full output in its own file under this checkout:
 // tmp/check/<start>-<pid>.log. Agents sharing one scratch directory used to
@@ -69,7 +74,7 @@ using log = createCheckLog(
   REPO_ROOT,
   `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`,
 );
-log.write(`${selection}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
+log.write(`${selection}\n${memoryLine}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 
 const started = Date.now();

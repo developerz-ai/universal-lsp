@@ -25,8 +25,9 @@ describe('CMakePresets.json', () => {
   it('no test preset runs every test at once', async () => {
     // `jobs: 0` started all ~800 ASan tests together on the 4-core CI runner;
     // memory ran out and the runner was shut down mid-suite (exit 143). A preset
-    // with no `jobs` follows CTEST_PARALLEL_LEVEL, which bin/dev, bin/check and
-    // CI set to the core count.
+    // with no `jobs` follows CTEST_PARALLEL_LEVEL. bin/dev and bin/check now
+    // derive it from the effective memory cap (scripts/lib/mem-budget.ts); CI
+    // still sets it to the core count.
     const file = (await Bun.file(`${REPO_ROOT}/CMakePresets.json`).json()) as {
       testPresets: TestPreset[];
     };

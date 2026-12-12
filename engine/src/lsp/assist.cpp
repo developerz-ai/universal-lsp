@@ -385,6 +385,12 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
     for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
         add(facts.str(facts.bindings.name[b]), 6, facts.str(facts.bindings.type[b]), {});
     }
+    for (std::uint32_t p = 0; p < facts.params.size(); ++p) {
+        const auto function = facts.defs.range[facts.params.owner[p]].bytes;
+        if (function.begin <= offset && offset <= function.end) { // in scope at the cursor
+            add(facts.str(facts.params.name[p]), completion_kind(DefKind::variable), {}, {});
+        }
+    }
     for (const auto& name : facts.imports.bound_names) {
         add(facts.str(name), 9, {}, {});
     }

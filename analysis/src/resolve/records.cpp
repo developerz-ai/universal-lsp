@@ -109,14 +109,13 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
     return out;
 }
 
-std::vector<std::pair<std::string, std::string>>
-keyword_parameters(const extract::FileFacts& facts) {
-    std::vector<std::pair<std::string, std::string>> out;
+std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts) {
+    std::vector<KeywordParameter> out;
     const auto& p = facts.params;
     for (std::uint32_t k = 0; k < p.size(); ++k) {
         if (p.keyword[k] != 0) {
-            out.emplace_back(facts.str(facts.defs.qualified_name[p.owner[k]]),
-                             facts.str(p.name[k]));
+            out.emplace_back(facts.str(facts.defs.qualified_name[p.owner[k]]), facts.str(p.name[k]),
+                             k);
         }
     }
     std::ranges::sort(out);

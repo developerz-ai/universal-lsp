@@ -57,7 +57,7 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
     std::vector<std::string> reexports_before;
     std::vector<std::pair<std::string, std::string>> imports_before;
     std::vector<BaseEntry> bases_before;
-    std::vector<std::pair<std::string, std::string>> parameters_before;
+    std::vector<KeywordParameter> parameters_before;
     std::shared_ptr<const FactsSource> facts_before;
     std::string language_before;
     if (ws.records[id].live) {
@@ -121,13 +121,13 @@ FileId Resolver::upsert(std::string_view path, std::shared_ptr<const FactsSource
         dirty_readers(std::get<1>(base));
     }
     // A keyword label consulted its own text: it binds again when the
-    // parameter it names appears, disappears or changes eligibility.
-    std::vector<std::pair<std::string, std::string>> changed_parameters;
+    // parameter it names appears, disappears, moves or changes eligibility.
+    std::vector<KeywordParameter> changed_parameters;
     std::ranges::set_symmetric_difference(parameters_before,
                                           keyword_parameters(ws.records[id].surface()),
                                           std::back_inserter(changed_parameters));
     for (const auto& parameter : changed_parameters) {
-        dirty_readers(parameter.second);
+        dirty_readers(std::get<1>(parameter));
     }
     if (reexports_of(ws.records[id].surface()) != reexports_before) {
         FlatSet<Sid> reexported;

@@ -69,31 +69,44 @@ std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterR
                 if (t.callee_node == callee_id && t.parameter == parameter.parameter) {
                     const auto& range = refs.range[t.reference];
                     out.push_back({caller.file, range.bytes.begin, range.bytes.end, true, e.node,
-                                   range.start_line, false, true});
+                                   range.start_line, false, true, false});
                 }
             }
         }
     }
     // Reads and writes in the body: the innermost function declaring `name`
-    // must be the owner, and the signature (defaults) evaluates outside it.
+    // must be the owner, and the signature (defaults) evaluates outside it. A
+    // nested function that assigns `name` binds its own local (without
+    // `nonlocal`, which the facts do not record): its uses are not the owner's.
     const auto signature = facts.defs.signature[owner];
-    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+    const auto uses = [&](std::uint32_t i) {
         const auto context = facts.refs.context[i];
+        return (context == RefContext::read || context == RefContext::write) &&
+               facts.refs.keyword_owner(i) == nullptr && facts.str(facts.refs.name[i]) == name;
+    };
+    std::set<std::uint32_t> assigning; // scopes with an assignment to `name`
+    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
+        if (uses(i) && facts.refs.context[i] == RefContext::write) {
+            assigning.insert(facts.refs.enclosing[i]);
+        }
+    }
+    for (std::uint32_t i = 0; i < facts.refs.size(); ++i) {
         const auto& range = facts.refs.range[i];
-        if ((context != RefContext::read && context != RefContext::write) ||
-            facts.refs.keyword_owner(i) != nullptr || facts.str(facts.refs.name[i]) != name ||
+        if (!uses(i) ||
             (signature.begin <= range.bytes.begin && range.bytes.end <= signature.end)) {
             continue;
         }
         auto scope = facts.refs.enclosing[i];
-        while (scope != kNone && facts.parameter(scope, name) == kNone) {
+        while (scope != kNone && !assigning.contains(scope) &&
+               facts.parameter(scope, name) == kNone) {
             scope = facts.defs.parent[scope];
         }
         if (scope == owner) {
             const auto source =
                 owner_row == kNoIndex ? snap.file_node(parameter.file) : snap.row_node(owner_row);
             out.push_back({parameter.file, range.bytes.begin, range.bytes.end, true, source,
-                           range.start_line, false, false});
+                           range.start_line, false, false,
+                           facts.refs.context[i] == RefContext::write});
         }
     }
     std::ranges::sort(out, {}, [](const ReferenceSite& s) { return std::tie(s.file, s.begin); });

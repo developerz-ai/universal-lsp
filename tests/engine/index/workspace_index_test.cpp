@@ -43,6 +43,23 @@ TEST_F(IndexFixture, PythonKeywordEligibilitySurvivesWarmSync) {
     EXPECT_TRUE(binds_mode(*index->settle().snapshot));
 }
 
+TEST_F(IndexFixture, PythonParameterSitesSkipANestedFunctionsOwnBinding) {
+    spit(repo() / "nested.py", "def f(x):\n    def inner():\n        x = 1\n        return x\n"
+                               "    return x\ncall = f(x=0)\n");
+    auto index = open();
+    const auto snap = index->settle().snapshot;
+    const auto file = snap->file_index("nested.py").value();
+    const auto& refs = snap->files()[file]->extracted->facts().refs;
+    ASSERT_EQ(refs.keyword_labels.size(), 1U);
+    const auto parameter = indexer::keyword_parameter(*snap, file, refs.keyword_labels[0]);
+    ASSERT_TRUE(parameter.has_value());
+    std::vector<std::uint32_t> lines;
+    for (const auto& site : indexer::parameter_sites(*snap, *parameter)) {
+        lines.push_back(site.line);
+    }
+    EXPECT_EQ(lines, (std::vector<std::uint32_t>{4, 5})); // f's return and the label
+}
+
 TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {
     auto index = open();
     const auto report = index->settle();

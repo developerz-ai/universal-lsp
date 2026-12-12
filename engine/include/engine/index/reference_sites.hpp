@@ -27,6 +27,8 @@ struct ReferenceSite {
     bool import = false;
     /// A keyword label (parameter_sites only).
     bool keyword = false;
+    /// An assignment to the name (parameter_sites only).
+    bool write = false;
 };
 
 /// Edges a change propagates along (not structure, not history).

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <map>
+#include <optional>
 #include <set>
 #include <tuple>
 
@@ -84,23 +85,24 @@ bool live_parameter_sites(Places& places, const Symbol& symbol, const std::stop_
 void indexed_parameter_sites(Places& places, const Symbol& symbol, bool live,
                              std::vector<Site>& out) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
+    // Sites come grouped by file: read and compare each file's text once.
+    std::optional<std::uint32_t> checked;
+    std::optional<Places::Text> current;
     for (const auto& site : indexer::parameter_sites(snap, {symbol.param_file, symbol.param})) {
         if (live && !site.keyword) {
             continue;
         }
-        const auto& indexed = snap.files()[site.file];
-        const auto text = places.file(*symbol.folder, indexed->path);
-        if (!text || core::hash128(text->locator->text()) != indexed->content) {
-            continue; // changed buffers cannot recover call bindings from a stale graph
+        if (checked != site.file) {
+            checked = site.file;
+            const auto& indexed = snap.files()[site.file];
+            current = places.file(*symbol.folder, indexed->path);
+            if (current && core::hash128(current->locator->text()) != indexed->content) {
+                current.reset(); // changed buffers cannot recover call bindings from a stale graph
+            }
         }
-        const auto& facts = indexed->extracted->facts();
-        const auto ref = std::ranges::find(facts.refs.range, site.begin,
-                                           [](const auto& r) { return r.bytes.begin; });
-        const bool write =
-            ref != facts.refs.range.end() &&
-            facts.refs.context[static_cast<std::size_t>(ref - facts.refs.range.begin())] ==
-                RefContext::write;
-        out.push_back({*text, {site.begin, site.end}, true, write, false});
+        if (current) {
+            out.push_back({*current, {site.begin, site.end}, true, site.write, false});
+        }
     }
 }
 

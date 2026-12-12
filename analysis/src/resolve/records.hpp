@@ -34,10 +34,13 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
 using BaseEntry = std::tuple<std::string, std::string, std::string, std::string, std::uint32_t>;
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts);
 
-/// (owner's qualified name, parameter name) for each parameter a keyword
-/// label can bind, sorted: a change re-resolves the labels that named it.
-std::vector<std::pair<std::string, std::string>>
-keyword_parameters(const extract::FileFacts& facts);
+/// Owner's qualified name, parameter name and its FileFacts::params row: a
+/// keyword label stores the row, so a moved row re-resolves it too.
+using KeywordParameter = std::tuple<std::string, std::string, std::uint32_t>;
+
+/// Each parameter a keyword label can bind, sorted: a change re-resolves the
+/// labels that named it.
+std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts);
 
 /// (bound name, spec) for each name a file's imports bind, sorted.
 std::vector<std::pair<std::string, std::string>> import_bindings(const extract::FileFacts& facts);

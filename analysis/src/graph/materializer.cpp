@@ -76,7 +76,8 @@ void Materializer::remove_node(GraphId node, FileId current) {
     ++stats_.nodes_removed;
 }
 
-void Materializer::sync_nodes(FileId file, std::string_view path, const extract::FileFacts& facts) {
+void Materializer::sync_nodes(FileId file, std::string_view path, const extract::FileFacts& facts,
+                              std::span<const std::uint32_t> function_defs) {
     if (files_.size() <= file) {
         files_.resize(file + 1);
     }
@@ -98,7 +99,10 @@ void Materializer::sync_nodes(FileId file, std::string_view path, const extract:
             fn.by_key.erase(old);
             ++stats_.nodes_kept;
         } else {
-            id = sink_.add_node(node_kind(facts.defs.kind[d]), Provenance::resolved);
+            const bool is_function =
+                std::find(function_defs.begin(), function_defs.end(), d) != function_defs.end();
+            const auto kind = is_function ? NodeKind::function : node_kind(facts.defs.kind[d]);
+            id = sink_.add_node(kind, Provenance::resolved);
             ++stats_.nodes_added;
         }
         if (!next.emplace(h, id).second) {

@@ -6,7 +6,46 @@ namespace ulsp::analysis::graph {
 
 void CodeGraph::upsert(std::string_view path, std::shared_ptr<const resolve::FactsSource> facts) {
     const auto id = resolver_.upsert(path, std::move(facts));
-    materializer_.sync_nodes(id, path, resolver_.surface(id));
+    const auto& surface = resolver_.surface(id);
+
+    // tags.scm treats every qualified C++ definition as a method: tree-sitter
+    // uses `namespace_identifier` for both class and namespace qualifiers.
+    // `void client::notify() {}` is a free function when `client` is a namespace
+    // declared in another file. Only the graph's node kind changes: the def
+    // kind stays, so the symbol key the node is found by stays stable.
+    std::vector<std::uint32_t> function_defs;
+    if (surface.language == "cpp") {
+        for (std::uint32_t d = 0; d < surface.defs.size(); ++d) {
+            if (surface.defs.kind[d] != extract::DefKind::method) {
+                continue;
+            }
+            const auto qualified = surface.str(surface.defs.qualified_name[d]);
+            const auto sep = qualified.rfind("::");
+            if (sep == std::string_view::npos) {
+                continue;
+            }
+            for (resolve::FileId f = 0; f < resolver_.file_end(); ++f) {
+                if (!resolver_.live(f)) {
+                    continue;
+                }
+                const auto& other = resolver_.surface(f);
+                bool namespace_owner = false;
+                for (std::uint32_t o = 0; o < other.defs.size(); ++o) {
+                    if (other.defs.kind[o] == extract::DefKind::module &&
+                        other.defs.parent[o] == extract::kNone &&
+                        other.str(other.defs.qualified_name[o]) == qualified.substr(0, sep)) {
+                        namespace_owner = true;
+                        break;
+                    }
+                }
+                if (namespace_owner) {
+                    function_defs.push_back(d);
+                    break;
+                }
+            }
+        }
+    }
+    materializer_.sync_nodes(id, path, surface, function_defs);
 }
 
 resolve::FileId CodeGraph::restore(std::string_view path,

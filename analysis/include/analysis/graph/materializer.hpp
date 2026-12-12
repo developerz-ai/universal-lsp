@@ -42,7 +42,8 @@ public:
     explicit Materializer(GraphSink& sink) : sink_(sink) {}
 
     /// Diffs `facts` against the file's previous facts by symbol key.
-    void sync_nodes(resolve::FileId file, std::string_view path, const extract::FileFacts& facts);
+    void sync_nodes(resolve::FileId file, std::string_view path, const extract::FileFacts& facts,
+                    std::span<const std::uint32_t> function_defs = {});
     void remove_file(resolve::FileId file);
     /// Replaces the file's out-edges; every target must have its nodes synced.
     void sync_edges(resolve::FileId file, std::span<const resolve::ResolvedEdge> edges);

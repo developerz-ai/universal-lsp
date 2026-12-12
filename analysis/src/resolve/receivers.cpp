@@ -115,8 +115,8 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
                     continue;
                 }
                 const auto spelled = facts_.str(directives.name.front());
-                const auto alias =
-                    cpp_namespace_alias(facts_, spelled, facts_.refs.range[ref].bytes);
+                const auto alias = cpp_namespace_alias(namespace_aliases_, facts_, spelled,
+                                                       facts_.refs.range[ref].bytes);
                 const std::string_view target = alias.empty() ? spelled : std::string_view(alias);
                 o = cpp_namespace_lookup(ws_, facts_, file_, consult(name), consult(target), ref);
                 if (o.certain()) {

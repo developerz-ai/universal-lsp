@@ -36,9 +36,11 @@ TEST(FileFacts, CppNamespaceDirectivesAreNotFileIncludes) {
 
 TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
     constexpr std::string_view source = "namespace lib { class Store {}; }\n"
+                                        "namespace outer {\n"
                                         "namespace fs = lib;\n"
                                         "using namespace fs;\n"
-                                        "void run(const Store&) {}\n";
+                                        "void run(const Store&) {}\n"
+                                        "}\nvoid after() {}\n";
     const auto f = extract("cpp", source);
     EXPECT_EQ(f.imports.size(), 0U);
     ASSERT_EQ(f.namespace_directives.size(), 1U);
@@ -48,8 +50,29 @@ TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
     EXPECT_EQ(f.str(f.namespace_aliases.target[0]), "lib");
     const auto at = f.namespace_aliases.statement[0];
     EXPECT_EQ(source.substr(at.begin, at.end - at.begin), "namespace fs = lib;");
-    EXPECT_EQ(resolve::cpp_namespace_alias(f, "fs", extract::Span{at.end, at.end}), "lib");
-    EXPECT_EQ(resolve::cpp_namespace_alias(f, "fs", extract::Span{0, 0}), "");
+    const auto scope = f.namespace_aliases.scope[0];
+    EXPECT_EQ(source.substr(scope.begin, scope.end - scope.begin),
+              "{\nnamespace fs = lib;\nusing namespace fs;\nvoid run(const Store&) {}\n}");
+    const auto aliases = resolve::cpp_alias_index(f);
+    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{at.end, at.end}), "lib");
+    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{0, 0}), "");
+    const auto after = static_cast<std::uint32_t>(source.find("void after"));
+    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{after, after}), "");
+}
+
+TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {
+    std::string source = "void run() {\n";
+    for (int i = 0; i < 6000; ++i) {
+        source += "{\n";
+    }
+    source += "namespace fs = lib;\n";
+    for (int i = 0; i < 6000; ++i) {
+        source += "}\n";
+    }
+    source += "}\n";
+    const auto f = extract("cpp", source);
+    ASSERT_EQ(f.namespace_aliases.size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_aliases.name[0]), "fs");
 }
 
 TEST(FileFacts, QualifiesNestedDefinitionsAndLinksParents) {

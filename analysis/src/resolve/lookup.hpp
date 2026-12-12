@@ -225,6 +225,7 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
+    std::map<std::string_view, std::vector<std::uint32_t>, std::less<>> namespace_aliases_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

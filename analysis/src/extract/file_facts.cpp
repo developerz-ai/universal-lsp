@@ -59,8 +59,16 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
 // Namespace aliases are not captured by the facts query: the grammar's
 // `_namespace_identifier` is hidden from tree-sitter queries. Read them from
 // the syntax tree instead, with the same scope/statement spans as directives.
-void cpp_namespace_alias_sites(FileFacts& facts, TSNode root, std::string_view source) {
-    const auto visit = [&](const auto& self, TSNode node) -> void {
+bool cpp_namespace_alias_sites(FileFacts& facts, TSNode root, std::string_view source,
+                               std::stop_token stop) {
+    TSTreeCursor cursor = ts_tree_cursor_new(root);
+    bool complete = true;
+    for (;;) {
+        if (stop.stop_requested()) {
+            complete = false;
+            break;
+        }
+        const TSNode node = ts_tree_cursor_current_node(&cursor);
         if (ts_node_type(node) == std::string_view("namespace_alias_definition")) {
             TSNode parts[2]{};
             int count = 0;
@@ -86,11 +94,25 @@ void cpp_namespace_alias_sites(FileFacts& facts, TSNode root, std::string_view s
                                          ts_node_end_byte(ts_node_parent(node))});
             }
         }
-        for (std::uint32_t c = 0; c < ts_node_child_count(node); ++c) {
-            self(self, ts_node_child(node, c));
+        if (ts_tree_cursor_goto_first_child(&cursor)) {
+            continue;
         }
-    };
-    visit(visit, root);
+        while (!ts_tree_cursor_goto_next_sibling(&cursor)) {
+            if (stop.stop_requested()) {
+                complete = false;
+                break;
+            }
+            if (!ts_tree_cursor_goto_parent(&cursor)) {
+                ts_tree_cursor_delete(&cursor);
+                return true;
+            }
+        }
+        if (!complete) {
+            break;
+        }
+    }
+    ts_tree_cursor_delete(&cursor);
+    return complete;
 }
 
 } // namespace
@@ -138,8 +160,9 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
     detail::cpp_namespace_type_sites(facts, root, bytes);
-    if (language.id() == "cpp")
-        cpp_namespace_alias_sites(facts, root, bytes);
+    if (language.id() == "cpp" && !cpp_namespace_alias_sites(facts, root, bytes, context.stop)) {
+        return core::fail(cancelled());
+    }
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {
         const auto inferred = types::infer(*rules, root, bytes,

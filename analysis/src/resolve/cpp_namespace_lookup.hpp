@@ -11,27 +11,80 @@
 
 namespace ulsp::analysis::resolve {
 
+namespace lookup_detail {
+inline bool member_kind(extract::DefKind kind) {
+    return kind == extract::DefKind::method || kind == extract::DefKind::field;
+}
+
+inline bool class_like(extract::DefKind kind) {
+    return kind == extract::DefKind::class_ || kind == extract::DefKind::interface ||
+           kind == extract::DefKind::type || kind == extract::DefKind::module;
+}
+} // namespace lookup_detail
+
 /// Resolve a visible namespace alias (`namespace fs = lib;`) to its target.
 /// Only a single alias of that name visible at `where` is accepted: an
 /// ambiguous or invisible alias yields an empty result, never a guess.
 /// Alias chains are followed, with a cycle treated as ambiguity.
-inline std::string cpp_namespace_alias(const extract::FileFacts& facts, std::string_view name,
-                                       extract::Span at) {
+using CppAliasIndex = std::map<std::string_view, std::vector<std::uint32_t>, std::less<>>;
+
+inline std::uint32_t cpp_scope_at(const extract::FileFacts& facts, extract::Span at) {
+    auto best = extract::kNone;
+    for (std::uint32_t i = 0; i < facts.defs.size(); ++i) {
+        const auto range = facts.defs.range[i].bytes;
+        if (facts.defs.kind[i] == extract::DefKind::module && range.begin <= at.begin &&
+            at.begin < range.end &&
+            (best == extract::kNone || range.begin > facts.defs.range[best].bytes.begin)) {
+            best = i;
+        }
+    }
+    return best;
+}
+
+inline CppAliasIndex cpp_alias_index(const extract::FileFacts& facts) {
+    CppAliasIndex index;
+    for (std::uint32_t i = 0; i < facts.namespace_aliases.size(); ++i) {
+        index[facts.str(facts.namespace_aliases.name[i])].push_back(i);
+    }
+    return index;
+}
+
+inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract::FileFacts& facts,
+                                       std::string_view name, extract::Span at,
+                                       extract::Span* target_at = nullptr) {
     std::string current(name);
     for (std::size_t hop = 0; hop < 16; ++hop) {
         std::string_view next;
         std::size_t matches = 0;
-        for (std::size_t i = 0; i < facts.namespace_aliases.size(); ++i) {
-            if (facts.str(facts.namespace_aliases.name[i]) != current) {
-                continue;
-            }
+        extract::Span declaration{};
+        const auto split = current.rfind("::");
+        const auto bucket =
+            index.find(split == std::string::npos ? std::string_view(current)
+                                                  : std::string_view(current).substr(split + 2));
+        if (bucket == index.end()) {
+            return hop == 0 ? std::string{} : current;
+        }
+        for (const auto i : bucket->second) {
             const auto& stmt = facts.namespace_aliases.statement[i];
             const auto& scope = facts.namespace_aliases.scope[i];
-            if (at.begin < stmt.end || at.begin < scope.begin || at.end > scope.end) {
+            if (at.begin < stmt.end) {
+                continue;
+            }
+            if (split != std::string::npos) {
+                const auto owner = cpp_scope_at(facts, stmt);
+                if (owner == extract::kNone ||
+                    facts.str(facts.defs.qualified_name[owner]) != current.substr(0, split)) {
+                    continue;
+                }
+            } else if (at.begin < scope.begin || at.end > scope.end) {
                 continue;
             }
             next = facts.str(facts.namespace_aliases.target[i]);
+            declaration = stmt;
             ++matches;
+        }
+        if (matches == 0) {
+            return hop == 0 ? std::string{} : current;
         }
         if (matches != 1 || next.empty()) {
             return {};
@@ -40,15 +93,9 @@ inline std::string cpp_namespace_alias(const extract::FileFacts& facts, std::str
             return {};
         }
         current = std::string(next);
-        bool chains = false;
-        for (std::size_t i = 0; i < facts.namespace_aliases.size(); ++i) {
-            if (facts.str(facts.namespace_aliases.name[i]) == current) {
-                chains = true;
-                break;
-            }
-        }
-        if (!chains) {
-            return current;
+        at = {declaration.begin, declaration.begin};
+        if (target_at) {
+            *target_at = at;
         }
     }
     return {};
@@ -56,10 +103,17 @@ inline std::string cpp_namespace_alias(const extract::FileFacts& facts, std::str
 
 /// Resolve an alias for lookup: returns `name` unchanged when no visible
 /// alias applies, so callers can use the result without an extra branch.
-inline std::string cpp_namespace_resolve(const extract::FileFacts& facts, std::string_view name,
+inline std::string cpp_namespace_resolve(const CppAliasIndex& index,
+                                         const extract::FileFacts& facts, std::string_view name,
                                          extract::Span at) {
-    auto resolved = cpp_namespace_alias(facts, name, at);
+    auto resolved = cpp_namespace_alias(index, facts, name, at);
     return resolved.empty() ? std::string(name) : resolved;
+}
+
+inline std::uint32_t cpp_alias_enclosing(const extract::FileFacts& facts, std::uint32_t enclosing,
+                                         extract::Span declaration) {
+    (void)enclosing;
+    return cpp_scope_at(facts, declaration);
 }
 
 /// The class a single `using namespace N;` brings into an unqualified

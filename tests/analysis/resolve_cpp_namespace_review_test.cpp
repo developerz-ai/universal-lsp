@@ -50,7 +50,7 @@ TEST(Resolve, CppNamespaceAliasResolvesDirectiveAndQualifiedCalls) {
     graph::CodeGraph g;
     test::load(g, {{"store.hpp", "namespace lib { class Store { static void static_size(); }; "
                                  "void free_fn(); }\n"
-                                 "namespace app { struct Other { void free_fn(); }; }\n"},
+                                 "namespace app { void free_fn(); }\n"},
                    {"main.cpp", "namespace lib {}\nnamespace app {}\nnamespace fs = lib;\n"
                                 "#include \"store.hpp\"\n"
                                 "void run() { fs::free_fn(); }\n"}});
@@ -58,9 +58,60 @@ TEST(Resolve, CppNamespaceAliasResolvesDirectiveAndQualifiedCalls) {
     EXPECT_NE(std::ranges::find(edges, "main.cpp:run -calls[resolved]-> store.hpp:lib::free_fn"),
               edges.end())
         << test::reference_edges(g);
-    const auto unrelated = std::ranges::find_if(
-        edges, [](const std::string& e) { return e.find("app::free_fn") != std::string::npos; });
+    const auto unrelated = std::ranges::find_if(edges, [](const std::string& e) {
+        return e.starts_with("main.cpp:run -calls[") && e.ends_with("-> store.hpp:app::free_fn");
+    });
     EXPECT_EQ(unrelated, edges.end()) << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasTargetUsesDeclarationScope) {
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
+                                "namespace other { void f(); }\n"
+                                "namespace fs = lib;\n"
+                                "namespace app { namespace lib = other;\n"
+                                "void run() { fs::f(); } }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:lib::f"),
+              edges.end())
+        << test::reference_edges(g);
+    const auto wrong = std::ranges::find_if(edges, [](const std::string& e) {
+        return e.starts_with("main.cpp:app::run -calls[") && e.ends_with("-> main.cpp:other::f");
+    });
+    EXPECT_EQ(wrong, edges.end()) << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasIgnoresNamespaceShadowAtUse) {
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f(); }\n"
+                                "namespace fs = lib;\n"
+                                "namespace app { namespace lib { void f(); }\n"
+                                "void run() { fs::f(); } }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:lib::f"),
+              edges.end())
+        << test::reference_edges(g);
+    EXPECT_EQ(std::ranges::find_if(edges,
+                                   [](const std::string& edge) {
+                                       return edge.starts_with("main.cpp:app::run -calls[") &&
+                                              edge.ends_with("-> main.cpp:app::lib::f");
+                                   }),
+              edges.end())
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasChainAcrossNamespacesUsesTargetScope) {
+    graph::CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace base { namespace lib { void f(); }\n"
+                                "namespace inner = lib; }\n"
+                                "namespace app { namespace fs = base::inner;\n"
+                                "namespace lib { void f(); }\n"
+                                "void run() { fs::f(); } }\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(
+        std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:base::lib::f"),
+        edges.end())
+        << test::reference_edges(g);
 }
 
 TEST(Resolve, CppNamespaceAliasThroughDirectiveResolvesType) {

@@ -68,7 +68,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     out.str(f.package);
     out.str(f.strings);
     out.u8(static_cast<std::uint8_t>((f.partial ? 1U : 0U) | (f.syntax_errors ? 2U : 0U) |
-                                     (f.unparsed ? 4U : 0U)));
+                                     (f.unparsed ? 4U : 0U) | (f.cpp_preproc_sensitive ? 8U : 0U)));
     out.u8(static_cast<std::uint8_t>(f.skip));
 
     const auto& d = f.defs;
@@ -141,6 +141,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     f.partial = (bits & 1U) != 0;
     f.syntax_errors = (bits & 2U) != 0;
     f.unparsed = (bits & 4U) != 0;
+    f.cpp_preproc_sensitive = (bits & 8U) != 0;
     f.skip = static_cast<analysis::extract::SkipReason>(in.u8());
 
     auto& d = f.defs;

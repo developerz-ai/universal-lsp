@@ -56,6 +56,13 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
             return {};
         }
         const extract::FileFacts& source = here.surface();
+        // A header whose preprocessor surface is not transparent can change a
+        // class signature for this translation unit. Without a full preprocessing
+        // pass we cannot certify the type it appears to declare: leave the
+        // reference unresolved. Unparsed facts carry the same uncertainty.
+        if (source.cpp_preproc_sensitive || source.unparsed) {
+            return {};
+        }
         const auto& defs = source.defs;
         for (std::uint32_t module = 0; module < defs.size(); ++module) {
             if (++work > kWorkBudget) {

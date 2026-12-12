@@ -100,6 +100,8 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
         std::move(collector).finalize(std::string(language.id()), language.rules().receivers);
     facts.partial = status.partial;
     facts.syntax_errors = ts_node_has_error(root);
+    // Also stamps cpp_preproc_sensitive for every C++ file, so included headers
+    // carry the flag through the include closure during lookup.
     detail::cpp_namespace_type_sites(facts, root, bytes);
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {

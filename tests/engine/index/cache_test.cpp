@@ -31,6 +31,20 @@ protected:
     }
 };
 
+TEST(FactsCodec, PreservesPreprocessorSensitivity) {
+    analysis::extract::FileFacts facts;
+    facts.language = "cpp";
+    facts.cpp_preproc_sensitive = true;
+    const indexer::Extracted extracted({}, std::move(facts), {});
+
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, extracted);
+    const auto bytes = writer.take();
+    cache::ByteReader reader(bytes, "preprocessor sensitivity fixture");
+    const auto decoded = cache::decode_extracted(reader);
+    EXPECT_TRUE(decoded->facts().cpp_preproc_sensitive);
+}
+
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";

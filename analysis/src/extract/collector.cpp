@@ -93,8 +93,8 @@ RefContext class_ref_context(TSNode node) {
 } // namespace
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
-    : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
-      tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
+    : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
+      imports_(scratch), tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
 
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
@@ -149,6 +149,11 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             ref_role = role;
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);
+            }
+            break;
+        case RoleKind::parameter:
+            if (!zero_width(c.node)) {
+                params_.push_back(c.node);
             }
             break;
         case RoleKind::package:
@@ -276,7 +281,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     auto& defs = f.defs;
     const bool python = f.language == "python";
-    std::pmr::unordered_map<std::uint32_t, std::uint32_t> positional_cutoffs(scratch_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     // A declaration may emit several symbols sharing one body. Keep their
     // contiguous rows for reference ownership and use the first for lexical nesting.
@@ -325,10 +329,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
             const auto key =
                 (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
-            if (python && d.kind == DefKind::variable && parent != kNone &&
-                is_keyword_parameter(d.name, positional_cutoffs)) {
-                defs.keyword_parameters.push_back(static_cast<std::uint32_t>(defs.size()));
-            }
             defs.kind.push_back(d.kind);
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
@@ -364,6 +364,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
         emitted.push_back(first == defs.size() ? parent : first);
     }
     mark_file_scopes(file_scopes_, defs);
+
+    add_parameters(f, params_, intern, source_, scratch_);
 
     // ---- references: one per name span and owner, most specific context.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {

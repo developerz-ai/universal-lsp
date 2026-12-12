@@ -1,5 +1,6 @@
-// Keyword-argument resolution: `f(name=value)` reads a parameter of the
-// callee, not a local binding of the caller. Kept separate from the bare-name
+// Python parameters in resolution: a keyword label `f(name=value)` names a
+// parameter of the callee, not a local binding of the caller; a read of a
+// parameter is local (Lookup::parameter_bound). Kept apart from the bare-name
 // lookup chain in lookup.cpp so each file has one job.
 #ifndef ULSP_ANALYSIS_SRC_RESOLVE_KEYWORD_ARGS_HPP
 #define ULSP_ANALYSIS_SRC_RESOLVE_KEYWORD_ARGS_HPP
@@ -9,10 +10,10 @@
 
 namespace ulsp::analysis::resolve {
 
-/// The parameter `text` of the syntactically owning call of reference `ref`,
-/// or an empty outcome when `ref` is not a keyword argument (or cannot be
-/// tied to a callee with that parameter).
-std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref, std::string_view text);
+/// The parameter keyword label `ref` binds: its owning call resolves, with
+/// proof, to exactly one callee that declares a keyword-eligible parameter of
+/// that name. nullopt otherwise, or when `ref` is no keyword label.
+std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
 } // namespace ulsp::analysis::resolve
 

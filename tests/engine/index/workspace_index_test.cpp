@@ -2,6 +2,7 @@
 // cold index, incremental edits, warm start from the cache, and the
 // supersession rule for files that change mid-flight.
 #include "../workspace/fake_watcher.hpp"
+#include "engine/index/reference_sites.hpp"
 #include "index_fixture.hpp"
 
 namespace ulsp::test {
@@ -9,30 +10,37 @@ namespace {
 
 using indexer::LoadReport;
 
+/// Whether `send(mode=1)` in keyword_use.py binds a parameter of `send`.
+bool binds_mode(const indexer::IndexSnapshot& snap) {
+    const auto file = snap.file_index("keyword_use.py").value();
+    const auto& refs = snap.files()[file]->extracted->facts().refs;
+    return refs.keyword_labels.size() == 1 &&
+           indexer::keyword_parameter(snap, file, refs.keyword_labels[0]).has_value();
+}
+
 TEST_F(IndexFixture, PythonKeywordEligibilitySurvivesWarmSync) {
-    constexpr std::string_view edge = "keyword_use.py:use -reads-> keyword_target.py:send.mode";
     const auto target = repo() / "keyword_target.py";
     spit(target, "def send(mode=1, **kwargs):\n    return mode\n");
     spit(repo() / "keyword_use.py",
          "from keyword_target import send\ndef use():\n    return send(mode=1)\n");
     {
         auto index = open();
-        ASSERT_NE(edges(*index->settle().snapshot).find(edge), std::string::npos);
+        ASSERT_TRUE(binds_mode(*index->settle().snapshot));
         ASSERT_TRUE(index->checkpoint().has_value());
     }
     {
         auto index = open();
         index->load_answers();
-        ASSERT_NE(edges(*index->snapshot()).find(edge), std::string::npos);
+        ASSERT_TRUE(binds_mode(*index->snapshot()));
         spit(target, "def send(mode=1, /, **kwargs):\n    return mode\n");
-        EXPECT_EQ(edges(*index->settle().snapshot).find(edge), std::string::npos);
+        EXPECT_FALSE(binds_mode(*index->settle().snapshot));
         ASSERT_TRUE(index->checkpoint().has_value());
     }
     auto index = open();
     index->load_answers();
-    EXPECT_EQ(edges(*index->snapshot()).find(edge), std::string::npos);
+    EXPECT_FALSE(binds_mode(*index->snapshot()));
     spit(target, "def send(mode=1, **kwargs):\n    return mode\n");
-    EXPECT_NE(edges(*index->settle().snapshot).find(edge), std::string::npos);
+    EXPECT_TRUE(binds_mode(*index->settle().snapshot));
 }
 
 TEST_F(IndexFixture, ColdIndexResolvesAcrossFilesAndLanguages) {

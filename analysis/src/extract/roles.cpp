@@ -25,6 +25,8 @@ std::pmr::vector<Role> roles_for(const parse::CompiledQuery& query,
         } else if (name.starts_with("definition.")) {
             r.kind = RoleKind::def;
             r.def_kind = def_kind_from_capture(name.substr(11)).value_or(DefKind::function);
+        } else if (name == "parameter") {
+            r.kind = RoleKind::parameter;
         } else if (name == "reference.class") {
             r.kind = RoleKind::ref_class;
         } else if (name == "reference.parameter_read") {

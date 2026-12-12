@@ -47,17 +47,19 @@ void scan(const FileFacts& facts, std::string_view name,
     }
 }
 
+/// A parameter's uses in its open document, read from the current buffer's
+/// lexical scopes: false when `symbol` is no parameter of an open document.
 bool live_parameter_sites(Places& places, const Symbol& symbol, const std::stop_token& stop,
                           std::vector<Site>& out) {
-    if (!symbol.view || symbol.def == kNone) {
+    if (!symbol.view || symbol.param == kNone) {
         return false;
     }
     const auto& facts = symbol.view->facts(stop);
-    if (!indexer::is_python_parameter(facts, symbol.def)) {
+    if (symbol.param >= facts.params.size()) {
         return false;
     }
-    const auto binding = facts.defs.name_range[symbol.def].bytes;
-    const auto function = facts.defs.range[facts.defs.parent[symbol.def]].bytes;
+    const auto binding = facts.params.span[symbol.param];
+    const auto function = facts.defs.range[facts.params.owner[symbol.param]].bytes;
     const auto text = places.doc(symbol.view);
     for (std::uint32_t ref = 0; ref < facts.refs.size(); ++ref) {
         const auto range = facts.refs.range[ref].bytes;
@@ -76,24 +78,41 @@ bool live_parameter_sites(Places& places, const Symbol& symbol, const std::stop_
     return true;
 }
 
-void indexed_sites(Service& service, Places& places, const Symbol& symbol,
-                   const std::stop_token& stop, bool live_parameter, std::vector<Site>& out) {
+/// A parameter's uses from the index: the keyword labels bound to it and,
+/// unless the open buffer answered them (`live`), the body's reads. A site
+/// counts only where its file's text is still the indexed one.
+void indexed_parameter_sites(Places& places, const Symbol& symbol, bool live,
+                             std::vector<Site>& out) {
     const indexer::IndexSnapshot& snap = *symbol.snap;
-    auto sites = indexer::reference_sites(snap, snap.row_node(symbol.row));
-    if (live_parameter) {
-        const auto& indexed = snap.files()[snap.row_file(symbol.row)];
-        const bool same_callee = core::hash128(symbol.view->text()) == indexed->content;
-        std::erase_if(sites, [&](const auto& site) { return !site.keyword || !same_callee; });
+    for (const auto& site : indexer::parameter_sites(snap, {symbol.param_file, symbol.param})) {
+        if (live && !site.keyword) {
+            continue;
+        }
+        const auto& indexed = snap.files()[site.file];
+        const auto text = places.file(*symbol.folder, indexed->path);
+        if (!text || core::hash128(text->locator->text()) != indexed->content) {
+            continue; // changed buffers cannot recover call bindings from a stale graph
+        }
+        const auto& facts = indexed->extracted->facts();
+        const auto ref = std::ranges::find(facts.refs.range, site.begin,
+                                           [](const auto& r) { return r.bytes.begin; });
+        const bool write =
+            ref != facts.refs.range.end() &&
+            facts.refs.context[static_cast<std::size_t>(ref - facts.refs.range.begin())] ==
+                RefContext::write;
+        out.push_back({*text, {site.begin, site.end}, true, write, false});
     }
+}
+
+void indexed_sites(Service& service, Places& places, const Symbol& symbol,
+                   const std::stop_token& stop, std::vector<Site>& out) {
+    const indexer::IndexSnapshot& snap = *symbol.snap;
+    const auto sites = indexer::reference_sites(snap, snap.row_node(symbol.row));
     // Per file: the sources (scopes) that reference the symbol, with certainty.
     std::map<std::uint32_t, std::map<std::uint32_t, bool>>
         by_file; // file -> source node -> certain
     for (const auto& site : sites) {
-        auto& sources = by_file[site.file];
-        if (site.keyword) {
-            continue; // changed buffers cannot recover call bindings from a stale graph
-        }
-        auto [it, inserted] = sources.try_emplace(site.source, site.certain);
+        auto [it, inserted] = by_file[site.file].try_emplace(site.source, site.certain);
         it->second = it->second && site.certain;
     }
     for (const auto& [file, sources] : by_file) {
@@ -101,9 +120,6 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
         const ViewPtr open = open_view(service, *symbol.folder, path);
         if (open && open->language() != nullptr &&
             core::hash128(open->text()) != snap.files()[file]->content) {
-            if (sources.empty()) {
-                continue;
-            }
             const FileFacts& live = open->facts(stop);
             std::map<std::uint32_t, bool> scopes;
             for (const auto& [source, certain] : sources) {
@@ -123,19 +139,9 @@ void indexed_sites(Service& service, Places& places, const Symbol& symbol,
             continue;
         }
         const FileFacts& facts = snap.files()[file]->extracted->facts();
-        std::optional<bool> same_keyword_source;
         for (const auto& site : sites) {
             if (site.file != file) {
                 continue;
-            }
-            if (site.keyword) {
-                if (!same_keyword_source) {
-                    same_keyword_source =
-                        core::hash128(text->locator->text()) == snap.files()[file]->content;
-                }
-                if (!*same_keyword_source) {
-                    continue;
-                }
             }
             const auto ref = std::find_if(
                 facts.refs.range.begin(), facts.refs.range.end(),
@@ -163,10 +169,14 @@ std::vector<Site> references(Service& service, Places& places, const Symbol& sym
             out.push_back({defined->text, defined->name, true, false, true});
         }
     }
-    const bool live_parameter = live_parameter_sites(places, symbol, stop, out);
-    if (symbol.snap && symbol.row != kNoRow) {
-        indexed_sites(service, places, symbol, stop, live_parameter, out);
-    } else if (!live_parameter && symbol.view && symbol.def != kNone) {
+    if (symbol.param != kNone) {
+        const bool live = live_parameter_sites(places, symbol, stop, out);
+        if (symbol.snap && symbol.param_file != kNone) {
+            indexed_parameter_sites(places, symbol, live, out);
+        }
+    } else if (symbol.snap && symbol.row != kNoRow) {
+        indexed_sites(service, places, symbol, stop, out);
+    } else if (symbol.view && symbol.def != kNone) {
         // Only in an open document: its same-name uses within the
         // definition's scope — lexical, so uncertain.
         const FileFacts& facts = symbol.view->facts(stop);

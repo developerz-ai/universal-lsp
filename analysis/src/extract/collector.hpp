@@ -24,6 +24,7 @@ enum class RoleKind : std::uint8_t {
     ref,
     ref_class,
     ref_parameter_read,
+    parameter,
     package,
     import,
     import_reexport,
@@ -107,6 +108,7 @@ private:
     std::pmr::memory_resource* scratch_;
     std::pmr::vector<RawDef> defs_;
     std::pmr::vector<RawRef> refs_;
+    std::pmr::vector<TSNode> params_; // @parameter: a declared parameter's name
     std::pmr::vector<RawImportPiece> imports_;
     std::pmr::vector<RawTest> tests_;
     std::pmr::vector<RawLiteral> literals_;

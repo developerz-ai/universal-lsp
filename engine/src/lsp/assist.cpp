@@ -130,8 +130,8 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
         Places places(service);
         for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
             const auto at = place(places, symbol, context.stop());
-            if (!at) {
-                continue;
+            if (!at || at->facts == nullptr) {
+                continue; // a parameter or syntax-only declaration: no definition to show
             }
             const std::string language = at->facts->language;
             const std::string doc = doc_text(span_text(*at, at->facts->defs.doc[at->def]));
@@ -240,7 +240,7 @@ rpc::MutVal signature_help(Service& service, rpc::RequestContext& context, const
     std::set<std::string> seen;
     for (const Symbol& symbol : resolve(service, view, *callee, context.stop())) {
         const auto at = place(places, symbol, context.stop());
-        if (!at || seen.size() >= 5) {
+        if (!at || at->facts == nullptr || seen.size() >= 5) {
             continue;
         }
         const std::string label = signature_of(*at);

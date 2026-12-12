@@ -3,12 +3,15 @@
 
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/parse/query_runner.hpp"
+#include "interner.hpp"
 
 #include <tree_sitter/api.h>
 
+#include <algorithm>
 #include <memory_resource>
 #include <string_view>
 #include <unordered_map>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -41,6 +44,36 @@ inline bool is_keyword_parameter(TSNode name,
         }
     }
     return ts_node_start_byte(name) >= cutoff->second;
+}
+
+/// Appends each parameter name to `f.params`, owned by the innermost function
+/// definition containing it; `f.defs` is final and in document order.
+inline void add_parameters(FileFacts& f, std::pmr::vector<TSNode>& names, Interner& intern,
+                           std::string_view source, std::pmr::memory_resource* scratch) {
+    std::ranges::sort(names, {}, [](TSNode n) { return ts_node_start_byte(n); });
+    std::pmr::unordered_map<std::uint32_t, std::uint32_t> cutoffs(scratch);
+    std::pmr::vector<std::uint32_t> open(scratch);
+    std::uint32_t next = 0;
+    const auto& defs = f.defs;
+    for (const TSNode name : names) {
+        const Span span{ts_node_start_byte(name), ts_node_end_byte(name)};
+        while (next < defs.size() && defs.range[next].bytes.begin <= span.begin) {
+            open.push_back(next++);
+        }
+        while (!open.empty() && defs.range[open.back()].bytes.end < span.end) {
+            open.pop_back();
+        }
+        const auto owner = open.empty() ? kNone : open.back();
+        if (owner == kNone ||
+            (defs.kind[owner] != DefKind::function && defs.kind[owner] != DefKind::method) ||
+            (!f.params.span.empty() && f.params.span.back() == span)) {
+            continue; // a parameter list outside any function definition: no owner to bind
+        }
+        f.params.owner.push_back(owner);
+        f.params.name.push_back(intern(parse::node_text(name, source)));
+        f.params.span.push_back(span);
+        f.params.keyword.push_back(is_keyword_parameter(name, cutoffs) ? 1 : 0);
+    }
 }
 
 /// An identifier directly returned from a function is a parameter read only

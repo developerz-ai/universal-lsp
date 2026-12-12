@@ -9,6 +9,7 @@
 #include "index_fixture.hpp"
 
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 
 namespace ulsp::test {
@@ -43,6 +44,14 @@ TEST(FactsCodec, PreservesPreprocessorSensitivity) {
     cache::ByteReader reader(bytes, "preprocessor sensitivity fixture");
     const auto decoded = cache::decode_extracted(reader);
     EXPECT_TRUE(decoded->facts().cpp_preproc_sensitive);
+
+    const auto backing = std::make_shared<const std::string>(bytes);
+    cache::ByteReader lazy_reader(*backing, "lazy preprocessor sensitivity fixture");
+    const auto lazy = cache::decode_extracted(lazy_reader, backing);
+    EXPECT_FALSE(lazy->decoded());
+    EXPECT_TRUE(lazy->surface().cpp_preproc_sensitive);
+    EXPECT_FALSE(lazy->decoded());
+    EXPECT_TRUE(lazy->facts().cpp_preproc_sensitive);
 }
 
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {

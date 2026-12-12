@@ -34,13 +34,12 @@ TEST(Resolve, CppNamespaceVisibilityAtDirectiveAndReference) {
               late_include.end());
 }
 
-// A directive in an included header changes the class signature the caller
-// sees. The header's facts still look like `class Store {}`, so lookup must
-// refuse certification using the extracted preprocessor-safety property.
+// A directive in an included header changes the type the caller sees.
+// Lookup must not certify the edge to the distinct unexpanded declaration.
 TEST(Resolve, CppNamespaceLookupRejectsUnsafeIncludeClosure) {
     graph::CodeGraph g;
-    test::load(g, {{"store.hpp", "#define Store Store_renamed\n"
-                                 "namespace lib { class Store {}; }\n"},
+    test::load(g, {{"store.hpp", "namespace lib { class Store {}; class Store_renamed {}; }\n"
+                                 "#define Store Store_renamed\n"},
                    {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
                                 "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});
     const auto edges = g.dump_edges();

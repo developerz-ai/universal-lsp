@@ -400,6 +400,29 @@ TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {
     }
 }
 
+// A global-scope using-directive sees the namespace of an included header,
+// even though the header's export table holds no namespaced definitions and
+// the same-file proof rejects any source containing '#'. Competing or absent
+// includes keep every alternative, as above.
+TEST(Resolve, CppGlobalScopeUsingDirectiveResolvesThroughInclude) {
+    CodeGraph g;
+    test::load(g, {{"widget.hpp", "namespace app {\n"
+                                  "class Widget { public: int size() const { return 0; } };\n"
+                                  "}\n"},
+                   {"other.hpp", "namespace other { class Widget {}; }\n"},
+                   {"use.cpp", "#include \"widget.hpp\"\n"
+                               "using namespace app;\n"
+                               "int measure(const Widget& w) { return w.size(); }\n"},
+                   {"no_include.cpp", "using namespace app;\n"
+                                      "int measure(const Widget& w) { return 0; }\n"}});
+    EXPECT_TRUE(has_edge(g, "use.cpp:measure -references[resolved]-> widget.hpp:app::Widget"))
+        << testing::PrintToString(g.dump_edges());
+    EXPECT_FALSE(has_edge(g, "use.cpp:measure -references_candidate[heuristic of 2]-> "
+                             "other.hpp:other::Widget"));
+    EXPECT_FALSE(has_edge(g, "no_include.cpp:measure -references[resolved]-> "
+                             "widget.hpp:app::Widget"));
+}
+
 TEST(Resolve, CppSameFileUsingDirectiveResolvesAVisibleSignatureType) {
     CodeGraph g;
     test::load(g, {{"main.cpp", "namespace lib { class Store {}; }\n"

@@ -4,6 +4,7 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <span>
 
 namespace ulsp::analysis::resolve {
 
@@ -27,6 +28,20 @@ inline Outcome cpp_namespace_lookup(const FileRecord& file, const extract::FileF
     }
     return Outcome::of({{id, target}}, graph::Provenance::resolved);
 }
+
+/// A translation-unit-scope `using namespace X;` makes the names of X visible
+/// to the refs that follow it. An include carries X's definitions into the
+/// translation unit, but the include's export table holds only top-level defs,
+/// so a namespaced class is not findable through it. Promote only when the
+/// directive precedes the ref and exactly one class of X exists across the
+/// included headers. Anything less (no class, a competing spelling) stays
+/// conservative.
+///
+/// `files` is the referencing file's wildcard-import closure. `facts` and
+/// `record` describe the referencing file, `id` is its FileId.
+Outcome cpp_included_namespace_lookup(const Workspace& ws, const FileRecord& record,
+                                      const extract::FileFacts& facts, FileId id, Sid name,
+                                      std::uint32_t ref, std::span<const FileId> files);
 
 } // namespace ulsp::analysis::resolve
 

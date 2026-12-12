@@ -66,12 +66,6 @@ Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     return o;
 }
 
-bool in_class(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto parent = facts.defs.parent[def];
-    return parent != extract::kNone && class_like(facts.defs.kind[parent]) &&
-           facts.defs.kind[parent] != DefKind::module;
-}
-
 bool accepts(RefContext context, DefKind kind) noexcept {
     switch (context) {
     case RefContext::call:
@@ -98,23 +92,6 @@ Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, Flat
                std::vector<std::string>& stems)
     : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts), consulted_(consulted),
       stems_(stems) {}
-
-std::vector<std::string> reexports_of(const extract::FileFacts& facts) {
-    std::vector<std::string> out;
-    const auto& im = facts.imports;
-    for (std::uint32_t i = 0; i < im.size(); ++i) {
-        if (im.reexport[i] == 0) {
-            continue;
-        }
-        std::string line(facts.str(im.spec[i]));
-        for (std::uint32_t k = 0; k < im.bound_count[i]; ++k) {
-            line += '\x1f';
-            line += facts.str(im.bound_names[im.first_bound[i] + k]);
-        }
-        out.push_back(std::move(line));
-    }
-    return out;
-}
 
 Sid Lookup::consult(std::string_view text) {
     const auto sid = ws_.strings.intern(text);
@@ -156,6 +133,31 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         const auto name_space = facts_.str(directives.name.front());
         if (auto found =
                 cpp_namespace_lookup(self_, facts_, file_, consult(text), consult(name_space), ref);
+            found.kind != Outcome::Kind::none) {
+            return found;
+        }
+    }
+    // `#include` makes an include's namespace visible at global scope even
+    // though the same-file proof above rejects any source containing '#'. The
+    // include's export table holds only top-level defs, so a namespaced class
+    // needs this separate, uniqueness-guarded promotion over the include
+    // closure. A top-level function or type has parent == kNone; a ref inside a
+    // namespace has a def parent and stays on the existing local path.
+    const auto enclosing = refs.enclosing[ref];
+    const bool global_ref =
+        enclosing == extract::kNone || facts_.defs.parent[enclosing] == extract::kNone;
+    if (self_.language == "cpp" && global_ref && directives.size() == 1 &&
+        !self_.wildcard_imports.empty() && directives.signature_types.empty()) {
+        std::vector<FileId> included;
+        for (const auto i : self_.wildcard_imports) {
+            for (const FileId file : self_.imports[i].targets) {
+                if (std::ranges::find(included, file) == included.end()) {
+                    included.push_back(file);
+                }
+            }
+        }
+        if (auto found = cpp_included_namespace_lookup(ws_, self_, facts_, file_, consult(text),
+                                                       ref, included);
             found.kind != Outcome::Kind::none) {
             return found;
         }

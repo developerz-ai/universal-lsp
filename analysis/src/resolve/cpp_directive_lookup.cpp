@@ -55,16 +55,20 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
             while (std::ranges::find(seen, namespace_name) == seen.end()) {
                 seen.push_back(namespace_name);
                 bool changed = false;
+                const auto split = namespace_name.find("::");
+                const auto prefix = namespace_name.substr(0, split);
+                const auto suffix =
+                    split == std::string::npos ? std::string{} : namespace_name.substr(split);
                 for (std::size_t i = 0; i < facts.imports.size(); ++i) {
                     const auto& imports = facts.imports;
                     if (imports.range[i].bytes.end > directives.statement[d].begin ||
                         imports.scope[i].begin > directives.statement[d].begin ||
                         imports.scope[i].end <= directives.statement[d].begin ||
                         imports.bound_count[i] != 1 ||
-                        facts.str(imports.bound_names[imports.first_bound[i]]) != namespace_name) {
+                        facts.str(imports.bound_names[imports.first_bound[i]]) != prefix) {
                         continue;
                     }
-                    namespace_name = facts.str(imports.spec[i]);
+                    namespace_name = std::string(facts.str(imports.spec[i])) + suffix;
                     changed = true;
                     break;
                 }
@@ -114,8 +118,9 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
                                         if (!nested && sf.imports.bound_count[a] == 1 &&
                                             sf.str(sf.imports
                                                        .bound_names[sf.imports.first_bound[a]]) ==
-                                                namespace_name) {
-                                            namespace_name = sf.str(sf.imports.spec[a]);
+                                                prefix) {
+                                            namespace_name =
+                                                std::string(sf.str(sf.imports.spec[a])) + suffix;
                                             changed = true;
                                             break;
                                         }

@@ -294,6 +294,26 @@ TEST(Resolve, CppNamespaceAliasQualifiedPrefixAndScope) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CppUsingDirectiveExpandsNamespaceAliasPrefix) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { namespace inner { class Store {}; } }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nnamespace fs = lib;\n"
+                                "using namespace fs::inner;\nvoid run(const Store&) {}\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -references[resolved]-> lib.hpp:lib::inner::Store"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIncludedScopedNamespaceAliasDoesNotEscape) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { void f() {} }\n"
+                               "namespace hidden { namespace fs = lib; }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nvoid run() { fs::f(); }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls") && edge.ends_with("lib.hpp:lib::f"))
+            << edge;
+    }
+}
+
 TEST(Resolve, CppNamespaceDefinitionIsNotAnInstanceMember) {
     CodeGraph g;
     test::load(g, {{"main.cpp", "namespace client { void notify(); }\n"

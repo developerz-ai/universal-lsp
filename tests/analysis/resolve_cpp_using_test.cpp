@@ -315,4 +315,33 @@ TEST(Resolve, CppTransitiveDirectiveSeesDeclarationBeforeDirectiveWithinHeader) 
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CppUsingStopsAtCyclicHeaderDeclaration) {
+    CodeGraph g;
+    test::load(g, {{"first.hpp", "#pragma once\nnamespace a { void f(); }\n"
+                                 "#include \"wrap.hpp\"\nnamespace a { void f(int); }\n"},
+                   {"use.hpp", "using a::f;\n"},
+                   {"wrap.hpp", "#pragma once\n#include \"first.hpp\"\n#include \"use.hpp\"\n"},
+                   {"main.cpp", "#include \"first.hpp\"\nvoid run() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> first.hpp:a::f"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls_candidate")) << edge;
+    }
+}
+
+TEST(Resolve, CppUsingSeesCyclicEarlierSiblingDeclaration) {
+    CodeGraph g;
+    test::load(g,
+               {{"before.hpp", "#pragma once\n#include \"wrap.hpp\"\nnamespace a { void f(); }\n"},
+                {"use.hpp", "using a::f;\n"},
+                {"wrap.hpp", "#pragma once\n#include \"before.hpp\"\n#include \"use.hpp\"\n"
+                             "namespace a { void f(int); }\n"},
+                {"main.cpp", "#include \"wrap.hpp\"\nvoid run() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> before.hpp:a::f"))
+        << test::reference_edges(g);
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls_candidate")) << edge;
+    }
+}
+
 } // namespace

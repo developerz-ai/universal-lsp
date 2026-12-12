@@ -98,8 +98,16 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at)
                 if (id == file_ && imports.range[i].bytes.end > at) {
                     continue;
                 }
+                bool nested = false;
+                for (const auto span : facts.defs.range) {
+                    if (id != file_ && span.bytes.begin <= imports.range[i].bytes.begin &&
+                        span.bytes.end >= imports.range[i].bytes.end) {
+                        nested = true;
+                        break;
+                    }
+                }
                 if (imports.bound_count[i] == 1 &&
-                    facts.str(imports.bound_names[imports.first_bound[i]]) == prefix &&
+                    facts.str(imports.bound_names[imports.first_bound[i]]) == prefix && !nested &&
                     (id != file_ || (imports.scope[i].begin <= at && imports.scope[i].end > at))) {
                     if (!changed ||
                         (id == file_ && (!local || imports.scope[i].begin >= best_scope))) {
@@ -125,257 +133,95 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at)
 }
 
 Outcome Lookup::cpp_using(Sid name, std::string_view text, extract::RefContext context) {
-    if (self_.language == "cpp" && reference_offset_) {
-        std::vector<FileId> visible{file_};
-        for (std::size_t i = 0; i < visible.size(); ++i) {
-            const auto id = visible[i];
-            const auto& record = rec(id);
-            const auto& facts = record.surface();
-            for (std::size_t j = 0; j < record.imports.size(); ++j) {
-                if (id == file_ && facts.imports.range[j].bytes.end > *reference_offset_) {
-                    continue;
-                }
-                for (const auto target : record.imports[j].targets) {
-                    if (std::ranges::find(visible, target) == visible.end()) {
-                        visible.push_back(target);
-                    }
-                }
-            }
-        }
-        std::vector<SymRef> bound;
-        std::uint32_t best_scope = 0;
-        bool have_scope = false;
-        for (const auto id : visible) {
-            const auto& record = rec(id);
-            const auto& facts = record.surface();
-            for (std::size_t j = 0; j < facts.imports.size(); ++j) {
-                const auto spec = facts.str(facts.imports.spec[j]);
-                const auto pos = spec.rfind("::");
-                const bool using_enum = spec.starts_with("enum ");
-                if ((!using_enum &&
-                     (pos == std::string_view::npos || spec.substr(pos + 2) != text)) ||
-                    (id == file_ && facts.imports.range[j].bytes.end > *reference_offset_)) {
-                    continue;
-                }
-                const auto scope = facts.imports.scope[j];
-                if (id == file_ &&
-                    (scope.begin > *reference_offset_ || scope.end <= *reference_offset_)) {
-                    continue;
-                }
-                // Only global using-declarations are visible across an include.
-                bool nested = false;
-                for (std::uint32_t d = 0; id != file_ && d < facts.defs.size(); ++d) {
-                    const auto span = facts.defs.range[d].bytes;
-                    if (span.begin <= facts.imports.range[j].bytes.begin &&
-                        span.end >= facts.imports.range[j].bytes.end) {
-                        nested = true;
-                        break;
-                    }
-                }
-                if (nested) {
-                    continue;
-                }
-                const auto rank = id == file_ ? scope.begin + 1 : 0;
-                if (have_scope && rank < best_scope) {
-                    continue;
-                }
-                if (!have_scope || rank > best_scope) {
-                    bound.clear();
-                    best_scope = rank;
-                    have_scope = true;
-                }
-                std::vector<FileId> prior{id};
-                for (std::size_t k = 0; k < prior.size(); ++k) {
-                    const auto source = prior[k];
-                    const auto& r = rec(source);
-                    for (std::size_t x = 0; x < r.imports.size(); ++x) {
-                        if (source == id && r.surface().imports.range[x].bytes.end >
-                                                facts.imports.range[j].bytes.begin) {
-                            continue;
-                        }
-                        for (const auto target : r.imports[x].targets) {
-                            std::vector<FileId> descendants{target};
-                            for (std::size_t n = 0; n < descendants.size(); ++n) {
-                                for (const auto& imp : rec(descendants[n]).imports) {
-                                    for (const auto child : imp.targets) {
-                                        if (std::ranges::find(descendants, child) ==
-                                            descendants.end()) {
-                                            descendants.push_back(child);
-                                        }
-                                    }
-                                }
-                            }
-                            if (std::ranges::find(descendants, id) != descendants.end()) {
-                                continue;
-                            }
-                            if (std::ranges::find(prior, target) == prior.end()) {
-                                prior.push_back(target);
-                            }
-                        }
-                    }
-                }
-                for (const auto source : prior) {
-                    const auto& r = rec(source);
-                    const auto& defs = r.surface().defs;
-                    for (const auto d : r.by_name.find(name)) {
-                        const auto qualified = r.surface().str(defs.qualified_name[d]);
-                        const std::string enum_name =
-                            using_enum ? std::string(spec.substr(5)) + "::" + std::string(text)
-                                       : "";
-                        if (qualified == (using_enum ? std::string_view(enum_name) : spec) &&
-                            accepts(context, defs.kind[d]) &&
-                            (source != id ||
-                             defs.name_range[d].bytes.end <= facts.imports.range[j].bytes.begin)) {
-                            bound.push_back({source, d});
-                        }
-                    }
-                }
-                if (id != file_) {
-                    for (const auto ancestor : visible) {
-                        if (ancestor == id || ancestor == file_) {
-                            continue;
-                        }
-                        const auto& parent = rec(ancestor);
-                        const auto& parent_facts = parent.surface();
-                        for (std::size_t include = 0; include < parent.imports.size(); ++include) {
-                            std::vector<FileId> descendants = parent.imports[include].targets;
-                            for (std::size_t k = 0; k < descendants.size(); ++k) {
-                                for (const auto& imp : rec(descendants[k]).imports) {
-                                    for (const auto target : imp.targets) {
-                                        if (std::ranges::find(descendants, target) ==
-                                            descendants.end()) {
-                                            descendants.push_back(target);
-                                        }
-                                    }
-                                }
-                            }
-                            if (std::ranges::find(descendants, id) == descendants.end()) {
-                                continue;
-                            }
-                            for (std::size_t earlier = 0; earlier < parent.imports.size();
-                                 ++earlier) {
-                                if (parent_facts.imports.range[earlier].bytes.end >
-                                    parent_facts.imports.range[include].bytes.begin) {
-                                    continue;
-                                }
-                                std::vector<FileId> siblings = parent.imports[earlier].targets;
-                                for (std::size_t k = 0; k < siblings.size(); ++k) {
-                                    for (const auto& imp : rec(siblings[k]).imports) {
-                                        for (const auto target : imp.targets) {
-                                            if (std::ranges::find(siblings, target) ==
-                                                siblings.end()) {
-                                                siblings.push_back(target);
-                                            }
-                                        }
-                                    }
-                                }
-                                for (const auto sibling : siblings) {
-                                    const auto& sibling_record = rec(sibling);
-                                    const auto& sibling_facts = sibling_record.surface();
-                                    for (const auto d : sibling_record.by_name.find(name)) {
-                                        const auto qualified =
-                                            sibling_facts.str(sibling_facts.defs.qualified_name[d]);
-                                        const std::string enum_name =
-                                            using_enum ? std::string(spec.substr(5)) +
-                                                             "::" + std::string(text)
-                                                       : "";
-                                        if (qualified ==
-                                                (using_enum ? std::string_view(enum_name) : spec) &&
-                                            accepts(context, sibling_facts.defs.kind[d])) {
-                                            bound.push_back({sibling, d});
-                                        }
-                                    }
-                                }
-                            }
-                            for (const auto d : parent.by_name.find(name)) {
-                                const auto qualified =
-                                    parent_facts.str(parent_facts.defs.qualified_name[d]);
-                                const std::string enum_name =
-                                    using_enum
-                                        ? std::string(spec.substr(5)) + "::" + std::string(text)
-                                        : "";
-                                if (qualified ==
-                                        (using_enum ? std::string_view(enum_name) : spec) &&
-                                    accepts(context, parent_facts.defs.kind[d]) &&
-                                    parent_facts.defs.name_range[d].bytes.end <=
-                                        parent_facts.imports.range[include].bytes.begin) {
-                                    bound.push_back({ancestor, d});
-                                }
-                            }
-                        }
-                    }
-                    for (std::size_t include = 0; include < self_.imports.size(); ++include) {
-                        if (facts_.imports.range[include].bytes.end > *reference_offset_) {
-                            continue;
-                        }
-                        std::vector<FileId> included = self_.imports[include].targets;
-                        for (std::size_t k = 0; k < included.size(); ++k) {
-                            const auto& parent = rec(included[k]);
-                            for (const auto& imp : parent.imports) {
-                                for (const auto target : imp.targets) {
-                                    if (std::ranges::find(included, target) == included.end()) {
-                                        included.push_back(target);
-                                    }
-                                }
-                            }
-                        }
-                        if (std::ranges::find(included, id) == included.end()) {
-                            continue;
-                        }
-                        for (std::size_t earlier = 0; earlier < self_.imports.size(); ++earlier) {
-                            if (facts_.imports.range[earlier].bytes.end >
-                                facts_.imports.range[include].bytes.begin) {
-                                continue;
-                            }
-                            std::vector<FileId> siblings = self_.imports[earlier].targets;
-                            for (std::size_t k = 0; k < siblings.size(); ++k) {
-                                for (const auto& imp : rec(siblings[k]).imports) {
-                                    for (const auto target : imp.targets) {
-                                        if (std::ranges::find(siblings, target) == siblings.end()) {
-                                            siblings.push_back(target);
-                                        }
-                                    }
-                                }
-                            }
-                            for (const auto sibling : siblings) {
-                                const auto& sibling_record = rec(sibling);
-                                const auto& sibling_facts = sibling_record.surface();
-                                for (const auto d : sibling_record.by_name.find(name)) {
-                                    const auto qualified =
-                                        sibling_facts.str(sibling_facts.defs.qualified_name[d]);
-                                    const std::string enum_name =
-                                        using_enum
-                                            ? std::string(spec.substr(5)) + "::" + std::string(text)
-                                            : "";
-                                    if (qualified ==
-                                            (using_enum ? std::string_view(enum_name) : spec) &&
-                                        accepts(context, sibling_facts.defs.kind[d])) {
-                                        bound.push_back({sibling, d});
-                                    }
-                                }
-                            }
-                        }
-                        for (const auto d : self_.by_name.find(name)) {
-                            const auto qualified = facts_.str(facts_.defs.qualified_name[d]);
-                            const std::string enum_name =
-                                using_enum ? std::string(spec.substr(5)) + "::" + std::string(text)
-                                           : "";
-                            if (qualified == (using_enum ? std::string_view(enum_name) : spec) &&
-                                accepts(context, facts_.defs.kind[d]) &&
-                                facts_.defs.name_range[d].bytes.end <=
-                                    facts_.imports.range[include].bytes.begin) {
-                                bound.push_back({file_, d});
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        if (!bound.empty()) {
-            return Outcome::of(std::move(bound), graph::Provenance::resolved);
-        }
+    if (self_.language != "cpp" || !reference_offset_) {
+        return {};
     }
-    return {};
+
+    struct Event {
+        std::uint32_t offset;
+        std::uint32_t row;
+        bool definition;
+    };
+
+    std::vector<SymRef> declared;
+    std::vector<SymRef> bound;
+    std::vector<FileId> active;
+    std::uint32_t best_scope = 0;
+    bool have_scope = false;
+    auto walk = [&](auto&& visit, FileId id, std::uint32_t limit) -> void {
+        if (std::ranges::find(active, id) != active.end()) {
+            return;
+        }
+        active.push_back(id);
+        const auto& record = rec(id);
+        const auto& facts = record.surface();
+        std::vector<Event> events;
+        for (const auto d : record.by_name.find(name)) {
+            if (facts.defs.name_range[d].bytes.end <= limit) {
+                events.push_back({facts.defs.name_range[d].bytes.end, d, true});
+            }
+        }
+        for (std::uint32_t i = 0; i < record.imports.size(); ++i) {
+            if (facts.imports.range[i].bytes.end <= limit) {
+                events.push_back({facts.imports.range[i].bytes.end, i, false});
+            }
+        }
+        std::ranges::stable_sort(events, {}, &Event::offset);
+        for (const auto event : events) {
+            if (event.definition) {
+                declared.push_back({id, event.row});
+                continue;
+            }
+            const auto j = event.row;
+            for (const auto target : record.imports[j].targets) {
+                visit(visit, target, UINT32_MAX);
+            }
+            const auto spec = facts.str(facts.imports.spec[j]);
+            const auto pos = spec.rfind("::");
+            const bool using_enum = spec.starts_with("enum ");
+            if (!using_enum && (pos == std::string_view::npos || spec.substr(pos + 2) != text)) {
+                continue;
+            }
+            const auto scope = facts.imports.scope[j];
+            if (id == file_ &&
+                (scope.begin > *reference_offset_ || scope.end <= *reference_offset_)) {
+                continue;
+            }
+            bool nested = false;
+            for (const auto span : facts.defs.range) {
+                if (id != file_ && span.bytes.begin <= facts.imports.range[j].bytes.begin &&
+                    span.bytes.end >= facts.imports.range[j].bytes.end) {
+                    nested = true;
+                    break;
+                }
+            }
+            if (nested) {
+                continue;
+            }
+            const auto rank = id == file_ ? scope.begin + 1 : 0;
+            if (have_scope && rank < best_scope) {
+                continue;
+            }
+            if (!have_scope || rank > best_scope) {
+                bound.clear();
+                best_scope = rank;
+                have_scope = true;
+            }
+            const std::string enum_name =
+                using_enum ? std::string(spec.substr(5)) + "::" + std::string(text) : "";
+            for (const auto target : declared) {
+                const auto& target_facts = rec(target.file).surface();
+                if (target_facts.str(target_facts.defs.qualified_name[target.def]) ==
+                        (using_enum ? std::string_view(enum_name) : spec) &&
+                    accepts(context, target_facts.defs.kind[target.def])) {
+                    bound.push_back(target);
+                }
+            }
+        }
+        active.pop_back();
+    };
+    walk(walk, file_, *reference_offset_);
+    return bound.empty() ? Outcome{} : Outcome::of(std::move(bound), graph::Provenance::resolved);
 }
 
 } // namespace ulsp::analysis::resolve

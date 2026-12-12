@@ -1,6 +1,7 @@
 #include "collector.hpp"
 
 #include "bindings.hpp"
+#include "cpp_file_scope.hpp"
 #include "def_attributes.hpp"
 #include "interner.hpp"
 #include "java_parameters.hpp"
@@ -176,7 +177,10 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             wildcard = true;
             break;
         case RoleKind::file_scope:
-            file_scopes_.push_back(span_of(c.node));
+            if (std::string_view(ts_node_type(c.node)) != "function_definition" ||
+                cpp_file_scope(c.node)) {
+                file_scopes_.push_back(span_of(c.node));
+            }
             break;
         case RoleKind::import_name:
         case RoleKind::none:

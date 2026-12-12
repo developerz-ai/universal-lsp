@@ -22,6 +22,8 @@ inline Outcome cpp_namespace_lookup(const FileRecord& file, const extract::FileF
     const auto owner = namespaces.front();
     if (defs.kind[target] != extract::DefKind::class_ || defs.parent[target] != owner ||
         defs.kind[owner] != extract::DefKind::module || defs.parent[owner] != extract::kNone ||
+        facts.str(defs.qualified_name[owner]) !=
+            facts.str(facts.namespace_directives.name.front()) ||
         defs.name_range[owner].bytes.end > facts.namespace_directives.statement.front().begin ||
         defs.name_range[target].bytes.end > facts.refs.range[ref].bytes.begin) {
         return {};
@@ -38,7 +40,23 @@ inline Outcome cpp_namespace_lookup(const FileRecord& file, const extract::FileF
 inline Outcome cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name,
                                                std::string_view name_space, std::uint32_t before) {
     std::vector<SymRef> found;
-    for (const auto id : include_closure(ws, tu)) {
+    std::vector<FileId> closure{tu};
+    for (std::size_t i = 0; i < closure.size(); ++i) {
+        const auto id = closure[i];
+        const auto& record = ws.records[id];
+        const auto& imports = record.surface().imports;
+        for (std::size_t j = 0; j < record.imports.size(); ++j) {
+            if (id == tu && imports.range[j].bytes.end > before) {
+                continue;
+            }
+            for (const auto target : record.imports[j].targets) {
+                if (std::ranges::find(closure, target) == closure.end()) {
+                    closure.push_back(target);
+                }
+            }
+        }
+    }
+    for (const auto id : closure) {
         // The unit's own definitions are the certified lookup's case; a case it
         // rejects (declared after the directive, another scope, a shadowing
         // alias) must stay rejected, never be re-derived from here.
@@ -50,14 +68,14 @@ inline Outcome cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid nam
         const auto& defs = facts.defs;
         for (const auto target : record.by_name.find(name)) {
             const auto span = defs.range[target].bytes;
-            if (defs.kind[target] != extract::DefKind::class_ || span.begin == span.end ||
-                span.end > before) {
+            if (defs.kind[target] != extract::DefKind::class_ || span.begin == span.end) {
                 continue;
             }
             // The directive names a namespace: the type must sit in it.
             const auto owner = defs.parent[target];
             if (owner == extract::kNone || defs.kind[owner] != extract::DefKind::module ||
-                facts.str(defs.name[owner]) != name_space) {
+                defs.parent[owner] != extract::kNone ||
+                facts.str(defs.qualified_name[owner]) != name_space) {
                 continue;
             }
             found.push_back({id, target});

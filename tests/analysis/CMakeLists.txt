@@ -31,7 +31,7 @@ ulsp_add_test(analysis_resolve_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_test
-    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp
+    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_cpp_using_test.cpp resolve_java_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_resolve_imports_test

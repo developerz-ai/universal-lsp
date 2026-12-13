@@ -53,12 +53,17 @@ export async function sizes(paths: string[]): Promise<number[]> {
 /** The trees CMake configured in every worktree of this repo, with their size. */
 export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
-  const presets = await presetNames(repoRoot); // `bin/dev clean` knows no other name.
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
     const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
-    for (const name of buildTrees(checkout).trees) {
+    const { trees } = buildTrees(checkout);
+    // Its own list: `bin/dev clean` there knows no other name. An old commit may have none.
+    const presets =
+      trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)
+        ? await presetNames(checkout)
+        : [];
+    for (const name of trees) {
       const path = `${checkout}/build/${name}`;
-      const free = presets.includes(name) ? `${here}bin/dev clean ${name}` : BY_HAND;
+      const free = presets.includes(name) ? `${here}bin/dev clean ${shellWord(name)}` : BY_HAND;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }
   }

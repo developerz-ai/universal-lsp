@@ -22,7 +22,7 @@
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import { dirname } from 'node:path';
 
-import { run } from './cmd.ts';
+import { run, shellWord } from './cmd.ts';
 
 /** The only ref merge proof may come from: a local branch or tag named `origin/main` is not it. */
 export const MAIN_REF = 'refs/remotes/origin/main';
@@ -120,7 +120,7 @@ export function judge(wt: Worktree, facts: WorktreeFacts): Verdict {
       removable: false,
       blocker:
         'its commits are not in origin/main (a squash merge looks like this) — ' +
-        `check, then: git worktree remove ${wt.path}`,
+        `check, then: git worktree remove ${shellWord(wt.path)}`,
     };
   }
   return { stale: true, why, removable: true };
@@ -326,7 +326,7 @@ export async function removeStale(
       removed: true,
       note:
         `${verdict.why}; moved to ${quarantine} — once nothing in it is needed: ` +
-        `git worktree remove ${quarantine}`,
+        `git worktree remove ${shellWord(quarantine)}`,
       failed: false,
     });
   }

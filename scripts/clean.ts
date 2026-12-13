@@ -28,12 +28,15 @@ if (target !== '--all') {
   rel = `build/${target}`;
 }
 
-// Not while somebody builds in it. Held until this process ends.
-for (const tree of target === '--all' ? list(`${REPO_ROOT}/build`) : [target])
-  await lockTree(tree, 'bin/dev clean');
-
 try {
-  if (removeBuildTree(REPO_ROOT, rel)) {
+  // Not while somebody builds in it: each lock is held until this process ends. A tree
+  // first configured after this listing stays, and keeps build/ with it.
+  const names = target === '--all' ? list(`${REPO_ROOT}/build`) : [target];
+  for (const name of names) await lockTree(name, 'bin/dev clean');
+  if (names.length > 0 && target === '--all') {
+    for (const name of names) removeBuildTree(REPO_ROOT, `build/${name}`);
+    ok(`removed ${names.map((name) => `build/${name}`).join(', ')}`);
+  } else if (removeBuildTree(REPO_ROOT, rel)) {
     ok(`removed ${rel}/ — ccache still holds the objects, so the rebuild is mostly hits`);
   } else {
     ok(`${rel}/ is already absent`);

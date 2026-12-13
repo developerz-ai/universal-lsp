@@ -12,7 +12,13 @@ export function isBuildTree(path: string): boolean {
   const cache = `${path}/CMakeCache.txt`;
   if (!stat(path)?.isDirectory() || !stat(cache)?.isFile()) return false;
   const head = Buffer.alloc(CACHE_HEADER.length);
-  const fd = openSync(cache, 'r');
+  let fd: number;
+  try {
+    fd = openSync(cache, 'r');
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return false; // Cleaned meanwhile.
+    throw error;
+  }
   try {
     readSync(fd, head);
   } finally {

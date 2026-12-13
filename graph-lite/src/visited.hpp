@@ -6,11 +6,12 @@
 //   - Small. Open addressing over (node, value), load at most 1/2, grown by
 //     doubling. Every walk starts here, sized from its bound when it has one,
 //     up to a small cap: the bound limits the walk, it does not predict it.
-//   - Paged. Once the walk has touched 1/64 of the node slots, entries move
-//     to pages of 4096 slots — a presence bitmap per page, plus a value array
-//     the first time a value is stored there — allocated as the walk first
-//     reaches each page, under a directory of one pointer per page. Probing
-//     is gone; a lookup is two array reads.
+//   - Flat. Once the walk has touched 1/64 of the node slots, presence moves
+//     to one bitmap over every slot: at most 8 bytes per node already touched,
+//     and small enough to stay in cache (a million slots are 125 KB), so a
+//     membership test on a random neighbour does not miss. Values, for the
+//     walks that store them, go to pages of 4096 slots allocated the first
+//     time a value lands in each, under a directory of one pointer per page.
 //
 // A walk that touches every node ends with about 4 bytes per node slot in
 // values and 1 bit in presence, the cost of a flat array; a walk that touches
@@ -34,21 +35,15 @@ public:
     Visited(uint32_t slots, uint64_t expected) noexcept : slots_(slots), expected_(expected) {}
 
     [[nodiscard]] bool contains(uint32_t node) const noexcept {
-        if (paged_) {
-            const Page* page = page_of(node);
-            return page != nullptr && page->has(node % kPageSlots);
-        }
-        return find_small(node) != nullptr;
+        return flat_ ? present(node) : find_small(node) != nullptr;
     }
 
     // The value stored for node, or kNoIndex when absent or stored by the
     // set-only insert.
     [[nodiscard]] uint32_t find(uint32_t node) const noexcept {
-        if (paged_) {
-            const Page* page = page_of(node);
-            if (page == nullptr || !page->has(node % kPageSlots) || !page->values)
-                return kNoIndex;
-            return page->values[node % kPageSlots];
+        if (flat_) {
+            const uint32_t* page = present(node) ? page_of(node) : nullptr;
+            return page != nullptr ? page[node % kPageSlots] : kNoIndex;
         }
         const Entry* entry = find_small(node);
         return entry != nullptr ? entry->value : kNoIndex;
@@ -58,8 +53,17 @@ public:
     // when storage grows; on a throw the map is unchanged.
     bool insert(uint32_t node, uint32_t value) { return add(node, value, true); }
 
-    // Set use: adds node with no value.
-    bool insert(uint32_t node) { return add(node, kNoIndex, false); }
+    // Set use: adds node with no value. Inline once flat: a walk calls this
+    // for every edge it scans.
+    bool insert(uint32_t node) {
+        if (!flat_)
+            return add(node, kNoIndex, false);
+        uint64_t& word = bits_[node / 64];
+        const uint64_t bit = uint64_t{1} << (node % 64);
+        const bool fresh = (word & bit) == 0;
+        word |= bit;
+        return fresh;
+    }
 
     // Bytes held, for tests and accounting.
     [[nodiscard]] uint64_t memory_bytes() const noexcept;
@@ -73,16 +77,12 @@ private:
         uint32_t value;
     };
 
-    struct Page {
-        uint64_t bits[kPageSlots / 64] = {};
-        std::unique_ptr<uint32_t[]> values; // allocated by the first valued insert
+    [[nodiscard]] bool present(uint32_t node) const noexcept {
+        return ((bits_[node / 64] >> (node % 64)) & 1U) != 0;
+    }
 
-        [[nodiscard]] bool has(uint32_t at) const noexcept {
-            return ((bits[at / 64] >> (at % 64)) & 1U) != 0;
-        }
-    };
-
-    [[nodiscard]] const Page* page_of(uint32_t node) const noexcept {
+    // Null when no value was ever stored on the node's page.
+    [[nodiscard]] const uint32_t* page_of(uint32_t node) const noexcept {
         const size_t page = node / kPageSlots;
         return page < pages_.size() ? pages_[page].get() : nullptr;
     }
@@ -101,17 +101,17 @@ private:
 
     static std::unique_ptr<uint32_t[]> valueless_page();
     bool add(uint32_t node, uint32_t value, bool valued);
-    void add_paged(uint32_t node, uint32_t value, bool valued);
+    void store_value(uint32_t node, uint32_t value);
     void grow_small();
-    void page_out();
+    void flatten();
 
     uint32_t slots_;
     uint64_t expected_;
-    bool paged_ = false;
-    bool valued_ = false; // some insert stored a value
+    bool flat_ = false;
     std::vector<Entry> table_;
-    size_t used_ = 0;
-    std::vector<std::unique_ptr<Page>> pages_;
+    size_t used_ = 0;                                // entries in table_
+    std::vector<uint64_t> bits_;                     // flat: presence, one bit per slot
+    std::vector<std::unique_ptr<uint32_t[]>> pages_; // flat: values; empty until one is stored
 };
 
 } // namespace graph_lite::internal

@@ -9,13 +9,16 @@
 #endif
 #endif
 
+#include "owned.hpp"
 #include "persistence.hpp"
 
 #include <algorithm>
 #include <cerrno>
 #include <cstdio>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #ifdef _WIN32
 #include "persistence_replace_windows.hpp"
@@ -28,9 +31,6 @@
 
 #include <cstring>
 #include <vector>
-#ifdef __APPLE__
-#include <sys/acl.h>
-#endif
 #ifdef __linux__
 #include <linux/fs.h>
 #include <sys/syscall.h>
@@ -99,6 +99,219 @@ int group_of_one(gid_t gid) {
             return EPERM;
     return 0;
 }
+
+// 0 when the open file or directory carries no extended ACL, which on macOS
+// can grant what the mode bits do not show; EPERM when it does, an errno when
+// that cannot be told. Other systems have none.
+int no_extended_acl(int fd) {
+#ifdef __APPLE__
+    const Acl acl(::acl_get_fd_np(fd, ACL_TYPE_EXTENDED));
+    if (acl)
+        return EPERM;
+    return errno == ENOENT ? 0 : errno;
+#else
+    (void)fd;
+    return 0;
+#endif
+}
+
+// The private directory a save writes in, and the file inside it. Dying takes
+// both away, whatever step the save stopped at; every error is read before the
+// cleanup runs, so it is the one the caller sees.
+class Staging {
+public:
+    // `name` was just created under `parent`.
+    Staging(int parent, std::string name) noexcept : parent_(parent), name_(std::move(name)) {}
+
+    ~Staging() { remove(); }
+
+    Staging(const Staging&) = delete;
+    Staging& operator=(const Staging&) = delete;
+    Staging(Staging&&) = delete;
+    Staging& operator=(Staging&&) = delete;
+
+    [[nodiscard]] int directory() const noexcept { return directory_.get(); }
+
+    [[nodiscard]] int file() const noexcept { return file_.get(); }
+
+    // Both: 0, or the errno of the refusal.
+    [[nodiscard]] int open_directory() noexcept {
+        directory_.reset(
+            ::openat(parent_, name_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW));
+        return directory_ ? 0 : errno;
+    }
+
+    [[nodiscard]] int create_file() noexcept {
+        file_.reset(
+            ::openat(directory_.get(), kFile, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600));
+        if (!file_)
+            return errno;
+        file_exists_ = true;
+        return 0;
+    }
+
+    // Closes the written file and reports it: a write may fail as late as here.
+    [[nodiscard]] int close_file() noexcept { return ::close(file_.release()) == 0 ? 0 : errno; }
+
+    // The file left for its published name; only the directory is left to remove.
+    void file_published() noexcept { file_exists_ = false; }
+
+    void remove() noexcept {
+        if (name_.empty())
+            return;
+        file_.reset();
+        if (file_exists_)
+            ::unlinkat(directory_.get(), kFile, 0);
+        directory_.reset();
+        ::unlinkat(parent_, name_.c_str(), AT_REMOVEDIR);
+        name_.clear();
+    }
+
+    static constexpr const char* kFile = "snapshot";
+
+private:
+    int parent_; // not owned: the pinned destination directory, which outlives this
+    std::string name_;
+    Fd directory_;
+    Fd file_;
+    bool file_exists_ = false;
+};
+
+// 0 when only the caller can create or rename entries in the directory:
+// cleanup by name is safe only then. Group write is tolerated for the caller's
+// own primary group only, and only while that group lists no member but the
+// caller: that is the user-private-group scheme a umask of 0002 assumes, where
+// every directory the caller creates is group-writable by a group of one. A
+// shared primary group (staff, users) is refused. With a POSIX ACL the group
+// bits are the ACL mask, which also grants named users and groups, so group
+// write plus an ACL is refused.
+int private_to_caller(int directory) {
+    struct stat info {};
+
+    if (::fstat(directory, &info) != 0)
+        return errno;
+    if (info.st_uid != ::geteuid() || (info.st_mode & 0002) != 0)
+        return EPERM;
+    if ((info.st_mode & 0020) != 0) {
+        if (info.st_gid != ::getegid())
+            return EPERM;
+        if (const int error = group_of_one(info.st_gid); error != 0)
+            return error;
+#ifdef __linux__
+        if (::fgetxattr(directory, "system.posix_acl_access", nullptr, 0) >= 0)
+            return EPERM;
+        if (errno != ENODATA && errno != ENOTSUP)
+            return errno;
+#endif
+    }
+    return no_extended_acl(directory);
+}
+
+// A fresh staging directory under `parent`, owner-only and not the entry the
+// save will publish as `target`. 0, or an errno with nothing left behind once
+// `out` dies.
+int open_staging(int parent, const std::string& target, std::optional<Staging>& out) {
+    static std::atomic<unsigned long long> sequence{0};
+    for (unsigned attempt = 0; attempt < 128; ++attempt) {
+        char short_name[9];
+        std::snprintf(short_name, sizeof(short_name), "G%07X",
+                      static_cast<unsigned>((static_cast<unsigned long long>(::getpid()) * 131 +
+                                             sequence.fetch_add(1)) &
+                                            0x0fffffff));
+        std::string name(short_name); // before the entry exists: it may allocate
+        if (::mkdirat(parent, name.c_str(), 0700) != 0) {
+            if (errno == EEXIST)
+                continue;
+            return errno;
+        }
+        Staging& staging = out.emplace(parent, std::move(name));
+        if (const int error = staging.open_directory(); error != 0)
+            return error;
+
+        struct stat staged {
+        }, destination{};
+
+        if (::fstat(staging.directory(), &staged) != 0)
+            return errno;
+        if (staged.st_uid != ::geteuid() || (staged.st_mode & 0077) != 0)
+            return EPERM;
+        // Mode bits do not restrict a macOS extended ACL. Refuse inherited
+        // entries rather than clearing them after another user could enter.
+        if (const int error = no_extended_acl(staging.directory()); error != 0)
+            return error;
+        if (::fstatat(parent, target.c_str(), &destination, AT_SYMLINK_NOFOLLOW) != 0 ||
+            destination.st_dev != staged.st_dev || destination.st_ino != staged.st_ino)
+            return 0;
+        out.reset(); // a case-folding filesystem made them one entry: next name
+    }
+    return EEXIST;
+}
+
+// Whether `name` exists, and that replacing it with the staged file keeps its
+// permissions: the caller's own regular file, open to nobody else.
+int match_destination(int directory, const char* name, int file, bool* existing) {
+    struct stat destination {};
+
+    *existing = ::fstatat(directory, name, &destination, AT_SYMLINK_NOFOLLOW) == 0;
+    if (!*existing)
+        return errno == ENOENT ? 0 : errno;
+    if (!S_ISREG(destination.st_mode) || destination.st_uid != ::geteuid() ||
+        (destination.st_mode & 0077) != 0)
+        return EPERM;
+#ifdef __APPLE__
+    {
+        const Fd old(::openat(directory, name, O_RDONLY | O_NOFOLLOW | O_CLOEXEC));
+        if (!old)
+            return errno;
+        if (const int error = no_extended_acl(old.get()); error != 0)
+            return error;
+    }
+#endif
+    return ::fchmod(file, destination.st_mode & 0600) == 0 ? 0 : errno;
+}
+
+// Bytes and metadata to the device, not only to its cache where the system
+// tells the two apart.
+int flush(int fd) noexcept {
+#ifdef __APPLE__
+    return ::fcntl(fd, F_FULLFSYNC) == 0 ? 0 : errno;
+#else
+    return ::fsync(fd) == 0 ? 0 : errno;
+#endif
+}
+
+int write_all(int fd, const std::vector<unsigned char>& bytes) noexcept {
+    size_t written = 0;
+    while (written < bytes.size()) {
+        const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
+        if (n <= 0)
+            return n == 0 ? EIO : errno;
+        written += static_cast<size_t>(n);
+    }
+    return 0;
+}
+
+// One rename over a destination that exists; a publication that refuses to
+// overwrite when there was none, so a competing creator's file survives.
+int publish(Staging& staging, int directory, const char* name, bool existing) noexcept {
+    if (existing) {
+        if (::renameat(staging.directory(), Staging::kFile, directory, name) != 0)
+            return errno;
+    } else {
+#ifdef __linux__
+        if (::syscall(SYS_renameat2, staging.directory(), Staging::kFile, directory, name,
+                      RENAME_NOREPLACE) != 0)
+            return errno;
+#else
+        if (::linkat(staging.directory(), Staging::kFile, directory, name, 0) != 0)
+            return errno;
+        if (::unlinkat(staging.directory(), Staging::kFile, 0) != 0)
+            return errno;
+#endif
+    }
+    staging.file_published();
+    return 0;
+}
 #endif
 
 } // namespace
@@ -131,17 +344,17 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     // Pin the destination directory. A handle names one directory object, so from
     // here on a junction retargeted inside `parent` can neither move the staged file
     // nor redirect the publication into another directory.
-    HandleOwner directory;
-    directory.handle = CreateFileW(parent.c_str(),
-                                   FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE |
-                                       FILE_DELETE_CHILD | FILE_READ_ATTRIBUTES | READ_CONTROL,
-                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
-    if (directory.handle == INVALID_HANDLE_VALUE)
+    const FileHandle directory(
+        CreateFileW(parent.c_str(),
+                    FILE_LIST_DIRECTORY | FILE_TRAVERSE | FILE_ADD_FILE | FILE_DELETE_CHILD |
+                        FILE_READ_ATTRIBUTES | READ_CONTROL,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                    FILE_FLAG_BACKUP_SEMANTICS, nullptr));
+    if (!directory)
         return EIO;
     DWORD volume_flags = 0;
-    if (!GetVolumeInformationByHandleW(directory.handle, nullptr, 0, nullptr, nullptr,
-                                       &volume_flags, nullptr, 0))
+    if (!GetVolumeInformationByHandleW(directory.get(), nullptr, 0, nullptr, nullptr, &volume_flags,
+                                       nullptr, 0))
         return EIO;
 #ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
     graph_lite_test_volume_flags(&volume_flags);
@@ -164,7 +377,7 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
         return EPERM;
 
     static std::atomic<unsigned long long> sequence{0};
-    HandleOwner staged;
+    StagedFile staged;
     for (unsigned attempt = 0; attempt < 128; ++attempt) {
         char suffix[16];
         std::snprintf(suffix, sizeof(suffix), "G%07X",
@@ -172,48 +385,40 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
                           (GetCurrentProcessId() * 131ULL + sequence.fetch_add(1)) & 0x0fffffff));
         std::wstring temporary;
         temporary.append(suffix, suffix + 8);
-        staged.handle = INVALID_HANDLE_VALUE;
+        HANDLE raw = INVALID_HANDLE_VALUE;
         // A load or another save can open the published name before our CloseHandle.
-        const NTSTATUS created =
-            open_beneath(directory.handle, temporary,
-                         GENERIC_WRITE | DELETE | READ_CONTROL | WRITE_DAC | SYNCHRONIZE,
-                         FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_CREATE,
-                         FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, &staged.handle,
-                         &staging_security);
-        if (NT_SUCCESS(created))
+        const NTSTATUS created = open_beneath(
+            directory.get(), temporary,
+            GENERIC_WRITE | DELETE | READ_CONTROL | WRITE_DAC | SYNCHRONIZE,
+            FILE_SHARE_READ | FILE_SHARE_DELETE, FILE_CREATE,
+            FILE_SYNCHRONOUS_IO_NONALERT | FILE_NON_DIRECTORY_FILE, &raw, &staging_security);
+        if (NT_SUCCESS(created)) {
+            staged.adopt(raw);
             break;
+        }
         const DWORD collision = RtlNtStatusToDosError(created);
         if (collision != ERROR_FILE_EXISTS && collision != ERROR_ALREADY_EXISTS)
             return EIO;
     }
-    if (staged.handle == INVALID_HANDLE_VALUE)
+    if (!staged.created())
         return EEXIST;
-    const auto abort = [&] {
-        FILE_DISPOSITION_INFO disposition{TRUE};
-        SetFileInformationByHandle(staged.handle, FileDispositionInfo, &disposition,
-                                   sizeof(disposition));
-        CloseHandle(staged.handle);
-        staged.handle = INVALID_HANDLE_VALUE;
-        return EIO;
-    };
     size_t written = 0;
     while (written < bytes.size()) {
         const size_t remaining = bytes.size() - written;
         const DWORD chunk = static_cast<DWORD>(std::min<size_t>(remaining, MAXDWORD));
         DWORD count = 0;
-        if (!WriteFile(staged.handle, bytes.data() + written, chunk, &count, nullptr) || count == 0)
-            return abort();
+        if (!WriteFile(staged.get(), bytes.data() + written, chunk, &count, nullptr) || count == 0)
+            return EIO;
         written += count;
     }
-    if (!FlushFileBuffers(staged.handle))
-        return abort();
+    if (!FlushFileBuffers(staged.get()))
+        return EIO;
 #ifdef GRAPH_LITE_TEST_PUBLICATION_HOOK
     graph_lite_test_before_publication();
 #endif
-    if (!publish_beneath(staged.handle, directory.handle, name))
-        return abort();
-    CloseHandle(staged.handle);
-    staged.handle = INVALID_HANDLE_VALUE;
+    if (!publish_beneath(staged.get(), directory.get(), name))
+        return EIO;
+    staged.published();
     return 0;
 #else
     const std::string target(path);
@@ -224,219 +429,46 @@ int replace_file_atomically(const char* path, const std::vector<unsigned char>& 
     const std::string name = slash == std::string::npos ? target : target.substr(slash + 1);
     if (!valid_basename(std::string_view(name)))
         return EINVAL;
-    const int directory = ::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
-    if (directory < 0)
+    const Fd directory(::open(parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    if (!directory)
         return errno;
-
-    struct DirectoryOwner {
-        int fd;
-
-        ~DirectoryOwner() {
-            if (fd >= 0)
-                ::close(fd);
-        }
-    } owner{directory};
-
-    // Cleanup by name is safe only when untrusted users cannot rename entries.
-    // Group write is tolerated for the caller's own primary group only, and
-    // only while that group lists no member but the caller: that is the
-    // user-private-group scheme a umask of 0002 assumes, where every directory
-    // the caller creates is group-writable by a group of one. A shared primary
-    // group (staff, users) is refused. With a POSIX ACL the group bits are the
-    // ACL mask, which also grants named users and groups, so group write plus
-    // an ACL is refused.
-    struct stat parent_info {};
-
-    if (::fstat(directory, &parent_info) != 0)
-        return errno;
-    if (parent_info.st_uid != ::geteuid() || (parent_info.st_mode & 0002) != 0)
-        return EPERM;
-    if ((parent_info.st_mode & 0020) != 0) {
-        if (parent_info.st_gid != ::getegid())
-            return EPERM;
-        if (const int error = group_of_one(parent_info.st_gid); error != 0)
-            return error;
-#ifdef __linux__
-        if (::fgetxattr(directory, "system.posix_acl_access", nullptr, 0) >= 0)
-            return EPERM;
-        if (errno != ENODATA && errno != ENOTSUP)
-            return errno;
-#endif
-    }
-#ifdef __APPLE__
-    acl_t parent_acl = ::acl_get_fd_np(directory, ACL_TYPE_EXTENDED);
-    if (parent_acl != nullptr) {
-        ::acl_free(parent_acl);
-        return EPERM;
-    }
-    if (errno != ENOENT)
-        return errno;
-#endif
-
-    static std::atomic<unsigned long long> sequence{0};
-    std::string temporary;
-    int staging = -1;
-    for (unsigned attempt = 0; attempt < 128; ++attempt) {
-        char short_name[9];
-        std::snprintf(short_name, sizeof(short_name), "G%07X",
-                      static_cast<unsigned>((static_cast<unsigned long long>(::getpid()) * 131 +
-                                             sequence.fetch_add(1)) &
-                                            0x0fffffff));
-        temporary = short_name;
-        if (::mkdirat(directory, temporary.c_str(), 0700) != 0) {
-            if (errno == EEXIST)
-                continue;
-            break;
-        }
-        staging =
-            ::openat(directory, temporary.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW);
-        if (staging < 0) {
-            const int error = errno;
-            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            return error;
-        }
-
-        struct stat staged_dir {
-        }, destination{};
-
-        if (::fstat(staging, &staged_dir) != 0) {
-            const int error = errno;
-            ::close(staging);
-            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            return error;
-        }
-        if (staged_dir.st_uid != ::geteuid() || (staged_dir.st_mode & 0077) != 0) {
-            ::close(staging);
-            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            return EPERM;
-        }
-#ifdef __APPLE__
-        // Mode bits do not restrict a macOS extended ACL. Refuse inherited
-        // entries rather than clearing them after another user could enter.
-        acl_t acl = ::acl_get_fd_np(staging, ACL_TYPE_EXTENDED);
-        if (acl != nullptr) {
-            ::acl_free(acl);
-            ::close(staging);
-            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            return EPERM;
-        }
-        if (errno != ENOENT) {
-            const int error = errno;
-            ::close(staging);
-            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            return error;
-        }
-#endif
-        if (::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0 &&
-            destination.st_dev == staged_dir.st_dev && destination.st_ino == staged_dir.st_ino) {
-            ::close(staging);
-            staging = -1;
-            ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-            continue;
-        }
-        break;
-    }
-    if (staging < 0) {
-        const int error = errno == 0 ? EEXIST : errno;
+    if (const int error = private_to_caller(directory.get()); error != 0)
         return error;
-    }
-    int fd = ::openat(staging, "snapshot", O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0600);
-    const bool created = fd >= 0;
-    auto abort = [&](int error) {
-        if (fd >= 0)
-            ::close(fd);
-        if (created)
-            ::unlinkat(staging, "snapshot", 0);
-        ::close(staging);
-        ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-        return error;
-    };
-    if (fd < 0)
-        return abort(errno);
 
+    std::optional<Staging> staging;
+    if (const int error = open_staging(directory.get(), name, staging); error != 0)
+        return error;
+    if (!staging)
+        return EIO;
+    if (const int error = staging->create_file(); error != 0)
+        return error;
 #ifdef __APPLE__
     // macOS has no acl_delete_fd_np (that is FreeBSD): clearing the extended ACL
     // is setting an empty one.
     {
-        acl_t empty = ::acl_init(0);
-        if (empty == nullptr)
-            return abort(errno);
-        const int cleared = ::acl_set_fd_np(fd, empty, ACL_TYPE_EXTENDED);
-        const int acl_error = errno;
-        ::acl_free(empty);
-        if (cleared != 0 && acl_error != ENOENT)
-            return abort(acl_error);
+        const Acl empty(::acl_init(0));
+        if (!empty)
+            return errno;
+        if (::acl_set_fd_np(staging->file(), empty.get(), ACL_TYPE_EXTENDED) != 0 &&
+            errno != ENOENT)
+            return errno;
     }
 #endif
-
-    struct stat destination {};
-
-    const bool existing =
-        ::fstatat(directory, name.c_str(), &destination, AT_SYMLINK_NOFOLLOW) == 0;
-    if (existing) {
-        if (!S_ISREG(destination.st_mode) || destination.st_uid != ::geteuid() ||
-            (destination.st_mode & 0077) != 0)
-            return abort(EPERM);
-#ifdef __APPLE__
-        const int old = ::openat(directory, name.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
-        if (old < 0)
-            return abort(errno);
-        acl_t acl = ::acl_get_fd_np(old, ACL_TYPE_EXTENDED);
-        const int acl_error = errno;
-        ::close(old);
-        if (acl != nullptr) {
-            ::acl_free(acl);
-            return abort(EPERM);
-        }
-        if (acl_error != ENOENT)
-            return abort(acl_error);
-#endif
-        if (::fchmod(fd, destination.st_mode & 0600) != 0)
-            return abort(errno);
-    } else if (errno != ENOENT) {
-        return abort(errno);
-    }
-    size_t written = 0;
-    while (written < bytes.size()) {
-        const ssize_t n = ::write(fd, bytes.data() + written, bytes.size() - written);
-        if (n <= 0)
-            return abort(n == 0 ? EIO : errno);
-        written += static_cast<size_t>(n);
-    }
-#ifdef __APPLE__
-    if (::fcntl(fd, F_FULLFSYNC) != 0)
-#else
-    if (::fsync(fd) != 0)
-#endif
-        return abort(errno);
-    if (::close(fd) != 0) {
-        fd = -1;
-        return abort(errno);
-    }
-    fd = -1;
-    if (existing) {
-        if (::renameat(staging, "snapshot", directory, name.c_str()) != 0)
-            return abort(errno);
-    } else {
-#ifdef __linux__
-        if (::syscall(SYS_renameat2, staging, "snapshot", directory, name.c_str(),
-                      RENAME_NOREPLACE) != 0)
-            return abort(errno);
-#else
-        if (::linkat(staging, "snapshot", directory, name.c_str(), 0) != 0)
-            return abort(errno);
-        if (::unlinkat(staging, "snapshot", 0) != 0)
-            return abort(errno);
-#endif
-    }
-    ::close(staging);
-    ::unlinkat(directory, temporary.c_str(), AT_REMOVEDIR);
-#ifdef __APPLE__
-    const int result = ::fcntl(directory, F_FULLFSYNC) == 0 ? 0 : errno;
-#else
-    const int result = ::fsync(directory) == 0 ? 0 : errno;
-#endif
-    return result;
+    bool existing = false;
+    if (const int error =
+            match_destination(directory.get(), name.c_str(), staging->file(), &existing);
+        error != 0)
+        return error;
+    if (const int error = write_all(staging->file(), bytes); error != 0)
+        return error;
+    if (const int error = flush(staging->file()); error != 0)
+        return error;
+    if (const int error = staging->close_file(); error != 0)
+        return error;
+    if (const int error = publish(*staging, directory.get(), name.c_str(), existing); error != 0)
+        return error;
+    staging->remove();
+    return flush(directory.get()); // after the removal: one sync covers both
 #endif
 }
 } // namespace graph_lite::internal

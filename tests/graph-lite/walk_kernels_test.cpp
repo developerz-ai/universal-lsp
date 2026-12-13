@@ -181,6 +181,93 @@ TEST(GraphLiteKernels, FilterHandlesMatchSingleTagWalks) {
     EXPECT_EQ(graph_lite_filter_create(nullptr), GRAPH_LITE_ERR_INVALID_ARGUMENT);
 }
 
+struct Walked {
+    Ids ids;
+    bool partial = false;
+
+    bool operator==(const Walked&) const = default;
+};
+
+// The textbook breadth-first walk over the public edge listings: adjacency is
+// ascending edge id, a node joins at discovery, and the walk is partial when a
+// limit kept out a node nothing else let in.
+Walked reference_walk(const graph_lite_graph* g, graph_lite_id start, bool reverse,
+                      const std::set<graph_lite_tag>& nodes, const std::set<graph_lite_tag>& edges,
+                      uint64_t max_depth, uint64_t max_results) {
+    std::vector<std::pair<graph_lite_id, uint64_t>> queue{{start, 0}};
+    std::set<graph_lite_id> seen{start};
+    std::set<graph_lite_id> refused;
+    for (size_t head = 0; head < queue.size(); ++head) {
+        const auto [id, depth] = queue[head];
+        for (const graph_lite_id e : reverse ? in_of(g, id) : out_of(g, id)) {
+            graph_lite_id from = 0, to = 0;
+            graph_lite_tag edge_tag = 0, node_tag = 0;
+            EXPECT_EQ(graph_lite_edge_info(g, e, &from, &to, &edge_tag), GRAPH_LITE_OK);
+            const graph_lite_id next = reverse ? from : to;
+            EXPECT_EQ(graph_lite_node_tag(g, next, &node_tag), GRAPH_LITE_OK);
+            if ((!edges.empty() && !edges.count(edge_tag)) ||
+                (!nodes.empty() && !nodes.count(node_tag)) || seen.count(next))
+                continue;
+            if (depth >= max_depth || queue.size() >= max_results) {
+                refused.insert(next);
+                continue;
+            }
+            seen.insert(next);
+            queue.emplace_back(next, depth + 1);
+        }
+    }
+    Walked out;
+    for (const auto& [id, depth] : queue)
+        out.ids.push_back(id);
+    for (const graph_lite_id id : refused)
+        out.partial = out.partial || !seen.count(id);
+    return out;
+}
+
+// Order and the partial flag, node for node, in every combination of storage
+// state, direction, filter and limit. 6000 slots: large enough that the walk
+// leaves its small visited set.
+TEST(GraphLiteKernels, BreadthFirstWalkMatchesReference) {
+    GraphPtr overlay = random_graph(91, 6000, 14000); // a base, then an overlay
+    for (graph_lite_id id = 50; id < 6000; id += 13)
+        ASSERT_EQ(graph_lite_remove_node(overlay.get(), id), GRAPH_LITE_OK);
+    GraphPtr compacted = random_graph(92, 6000, 14000);
+    ASSERT_EQ(graph_lite_compact(compacted.get()), GRAPH_LITE_OK);
+    ASSERT_EQ(graph_lite_set_int(compacted.get(), GRAPH_LITE_NODE, 1, "installed", 1),
+              GRAPH_LITE_OK);
+
+    struct Limits {
+        uint64_t depth, results;
+    };
+
+    for (const graph_lite_graph* g : {overlay.get(), compacted.get()})
+        for (const bool reverse : {false, true})
+            for (const auto& [nodes, edges] :
+                 std::vector<std::pair<std::set<graph_lite_tag>, std::set<graph_lite_tag>>>{
+                     {{}, {}}, {{}, {1}}, {{0, 2}, {}}})
+                for (const Limits limits :
+                     {Limits{UINT64_MAX, UINT64_MAX}, Limits{4, UINT64_MAX}, Limits{0, UINT64_MAX},
+                      Limits{UINT64_MAX, 700}, Limits{6, 700}, Limits{UINT64_MAX, 1}}) {
+                    const FilterPtr f = make_filter(nodes, edges);
+                    graph_lite_traversal* t = nullptr;
+                    ASSERT_EQ(graph_lite_traversal_open_filtered(
+                                  g, 5, GRAPH_LITE_WALK_BREADTH_FIRST,
+                                  reverse ? GRAPH_LITE_WALK_REVERSE : GRAPH_LITE_WALK_FORWARD,
+                                  f.get(), limits.depth, limits.results, &t),
+                              GRAPH_LITE_OK);
+                    Walked got;
+                    int partial = 0;
+                    ASSERT_EQ(graph_lite_traversal_partial(t, &partial), GRAPH_LITE_OK);
+                    got.partial = partial != 0;
+                    got.ids = walk(t);
+                    const Walked want =
+                        reference_walk(g, 5, reverse, nodes, edges, limits.depth, limits.results);
+                    EXPECT_TRUE(got == want)
+                        << (g == overlay.get() ? "overlay" : "compacted") << " reverse " << reverse
+                        << " depth " << limits.depth << " results " << limits.results;
+                }
+}
+
 // A result-limited walk on a large graph takes the small visited set; its
 // output is the prefix of the unlimited walk's.
 TEST(GraphLiteKernels, SmallVisitedSetAgreesWithPagedSet) {

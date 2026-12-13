@@ -42,6 +42,7 @@
 #include "delta.hpp"
 #include "id_rank.hpp"
 #include "intern.hpp"
+#include "visit.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -61,8 +62,13 @@ public:
     using std::length_error::length_error;
 };
 
-// Dense indices are u32 with kNoIndex reserved.
+// Dense indices are u32 with kNoIndex reserved. The internal test build may
+// lower the limit: reaching the real one takes billions of entities.
+#ifdef GRAPH_LITE_TEST_SLOT_LIMIT
+inline uint32_t kMaxSlots = kNoIndex - 1;
+#else
 inline constexpr uint32_t kMaxSlots = kNoIndex - 1;
+#endif
 
 // An id counter that reaches this value is spent: the value itself is never
 // issued, so the counter saturates instead of wrapping to the invalid id 0, and
@@ -90,7 +96,7 @@ struct Compaction {
 struct BulkBuild {
     Compaction next;                  // remaps cover the current slots
     std::vector<uint32_t> fresh_node; // fresh node k -> new dense, kNoIndex if dead
-    std::vector<uint32_t> fresh_edge;
+    std::vector<uint32_t> fresh_edge; // likewise; empty when fresh edge k is new dense k
 };
 
 class Store {
@@ -98,8 +104,8 @@ public:
     // Fallible mutations keep the strong guarantee: on a throw, nothing a
     // reader can observe has changed.
     graph_lite_status node_add(uint64_t tag, graph_lite_id* out_id);
-    graph_lite_status edge_add(graph_lite_id from, graph_lite_id to, uint64_t tag,
-                               graph_lite_id* out_id);
+    // Endpoints are dense indices of live nodes.
+    graph_lite_status edge_add(uint32_t from, uint32_t to, uint64_t tag, graph_lite_id* out_id);
 
     // Removal of a LIVE entity by dense index, in two halves: prepare
     // allocates the degree records the removal adjusts (invisible on a throw),
@@ -286,8 +292,8 @@ public:
     }
 
     // fn(neighbor dense, edge dense) for every live edge of a live node, in
-    // ascending edge-id order. Out = edges the node sources. Throws only what
-    // fn throws.
+    // ascending edge-id order, until it returns false (visit.hpp). Out = edges
+    // the node sources. Throws only what fn throws.
     template <bool Out, typename Fn>
     void for_each_adjacent(uint32_t node, Fn&& fn) const
         noexcept(noexcept(fn(uint32_t{}, uint32_t{}))) {
@@ -315,8 +321,8 @@ public:
 
     // A new base holding the survivors of this store and of `rows`, in id
     // order — the batch path for large inputs (store_bulk.cpp). Read-only and
-    // fallible; adopt_bulk() commits without allocating.
-    [[nodiscard]] BulkBuild build_bulk(const BulkRows& rows) const;
+    // fallible; consumes `rows`. adopt_bulk() commits without allocating.
+    [[nodiscard]] BulkBuild build_bulk(BulkRows&& rows) const;
     void adopt_bulk(Compaction&& next) noexcept;
 
     // Introspection for tests and accounting.
@@ -366,21 +372,23 @@ private:
             if (lists == nullptr) {
                 // No record: no incident edge died since compaction, so the
                 // slice is all live.
-                for (uint64_t p = begin; p < end; ++p)
-                    fn(nbr[p], edge[p]);
+                for (uint64_t p = begin; p < end && visit(fn, nbr[p], edge[p]);)
+                    ++p;
                 return;
             }
             for (uint64_t p = begin; p < end; ++p)
-                if (edge_live_.test(edge[p]))
-                    fn(nbr[p], edge[p]);
+                if (edge_live_.test(edge[p]) && !visit(fn, nbr[p], edge[p]))
+                    return;
         }
         if (lists == nullptr)
             return;
         const uint32_t base_edges = base_->edge_count();
         for (uint32_t local = Out ? lists->out_head : lists->in_head; local != kNoIndex;
              local = Out ? delta_.edge(local).next_out : delta_.edge(local).next_in)
-            if (edge_live_.test(base_edges + local))
-                fn(Out ? delta_.edge(local).to : delta_.edge(local).from, base_edges + local);
+            if (edge_live_.test(base_edges + local) &&
+                !visit(fn, Out ? delta_.edge(local).to : delta_.edge(local).from,
+                       base_edges + local))
+                return;
     }
 
     template <bool Out>
@@ -481,8 +489,9 @@ struct graph_lite_graph {
     // compact() when the store asks for it, else rebuild the property layout
     // when its churn asks for it. Every mutating entry point calls this first,
     // so neither topology nor property history outgrows the live graph by more
-    // than a constant factor. Strong guarantee.
-    void maintain();
+    // than a constant factor. Strong guarantee. True when dense indices moved:
+    // one resolved before the call must be resolved again.
+    bool maintain();
 };
 
 #endif // GRAPH_LITE_STORE_HPP

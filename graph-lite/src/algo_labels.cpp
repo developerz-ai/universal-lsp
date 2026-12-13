@@ -75,7 +75,8 @@ graph_lite_status graph_lite_label_propagation(const graph_lite_graph* graph,
             return answer;
         }
         Subgraph sub = admitted_nodes(store, compiled);
-        with_edges(store, compiled, sub);
+        with_out_edges(store, compiled, sub);
+        with_in_edges(store, compiled, sub);
         std::vector<uint32_t> label;
         propagate(sub, max_iterations, label);
         std::vector<uint8_t> used(sub.size(), 0);

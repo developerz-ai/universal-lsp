@@ -23,7 +23,9 @@ list(TRANSFORM graph_lite_internal_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-li
 add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
 target_include_directories(graph_lite_internal PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
-target_compile_definitions(graph_lite_internal PUBLIC GRAPH_LITE_STATIC PRIVATE
+# GRAPH_LITE_TEST_SLOT_LIMIT: kMaxSlots is a variable here, never in the library.
+target_compile_definitions(graph_lite_internal PUBLIC
+    GRAPH_LITE_STATIC GRAPH_LITE_TEST_SLOT_LIMIT PRIVATE
     ${graph_lite_version_definitions})
 target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 if(WIN32)
@@ -122,6 +124,13 @@ ulsp_add_test(graph_lite_persistence_mapping_test
 target_compile_definitions(graph_lite_persistence_load_test PRIVATE
     GRAPH_LITE_FIXTURE_DIR="${CMAKE_SOURCE_DIR}/tests/graph-lite/fixtures")
 
+# Saves and loads under allocation refusal: nothing staged, opened or mapped
+# outlives a refused call.
+ulsp_add_test(graph_lite_persistence_alloc_test
+    SOURCES persistence_alloc_test.cpp
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
+
 if(NOT WIN32)
     # POSIX destination-directory policy under the distribution-default umask.
     ulsp_add_test(graph_lite_persistence_permissions_test
@@ -184,6 +193,14 @@ ulsp_add_test(graph_lite_batch_test
     SOURCES batch_test.cpp
     LINK    graph-lite::graph-lite)
 
+if(UNIX)
+    # The benchmark comparison says what it could not compare, over fake benches.
+    add_test(NAME graph_lite_compare_script_test
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compare_script_test.sh
+            ${CMAKE_SOURCE_DIR}/graph-lite/bench/compare.sh)
+    set_tests_properties(graph_lite_compare_script_test PROPERTIES LABELS "unit")
+endif()
+
 # Batch apply, compact and install under allocation refusal at every point.
 ulsp_add_test(graph_lite_batch_alloc_test
     SOURCES batch_alloc_test.cpp
@@ -217,6 +234,12 @@ ulsp_add_test(graph_lite_algo_alloc_test
 
 # Walk kernels: bidirectional paths, filter handles, visited-set shapes,
 # million-node chains, cross-thread determinism.
+# What the algorithms' filtered copy asks of the allocator; own binary as above.
+ulsp_add_test(graph_lite_subgraph_alloc_test
+    SOURCES subgraph_alloc_test.cpp
+    LINK    graph_lite_internal
+    GTEST_MAIN ${graph_lite_internal_gtest})
+
 ulsp_add_test(graph_lite_walk_kernels_test
     SOURCES walk_kernels_test.cpp
     LINK    graph-lite::graph-lite)

@@ -162,11 +162,12 @@ void graph_lite_graph::compact() {
     properties.adopt(std::move(layout));
 }
 
-void graph_lite_graph::maintain() {
+bool graph_lite_graph::maintain() {
     if (store.wants_compaction()) {
         compact(); // rebuilds the property layout too
-        return;
+        return true;
     }
     if (properties.wants_rebuild())
         properties.adopt(properties.remapped({}, store.node_slots(), {}, store.edge_slots()));
+    return false;
 }

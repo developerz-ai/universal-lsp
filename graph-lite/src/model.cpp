@@ -64,8 +64,10 @@ template <typename Fn>
 graph_lite_status write(graph_lite_graph* g, Fn&& fn) {
     if (g->read_only)
         return GRAPH_LITE_ERR_READ_ONLY;
-    const WriteScope scope(*g);
-    return guarded(fn);
+    return guarded([&] {
+        const WriteScope scope(*g);
+        return fn();
+    });
 }
 
 // The C seam counts buffer entries in size_t, the store in uint64_t. Those are
@@ -202,10 +204,15 @@ graph_lite_status graph_lite_add_edge(graph_lite_graph* g, graph_lite_id from, g
     if (!g || !out_id)
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     return write(g, [&] {
-        if (!g->store.has_node(from) || !g->store.has_node(to))
+        uint32_t source = g->store.node_dense(from);
+        uint32_t target = g->store.node_dense(to);
+        if (source == kNoIndex || target == kNoIndex)
             return GRAPH_LITE_ERR_NOT_FOUND;
-        g->maintain();
-        return g->store.edge_add(from, to, tag, out_id);
+        if (g->maintain()) {
+            source = g->store.node_dense(from);
+            target = g->store.node_dense(to);
+        }
+        return g->store.edge_add(source, target, tag, out_id);
     });
 }
 

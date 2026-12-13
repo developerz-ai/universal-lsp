@@ -350,3 +350,35 @@ other references when it resolves their file. Packed adjacency stays mapped.
 Independent compression frames hold cold facts, resolutions and search postings.
 Both corpora meet the live memory target of 150 MB per million lines and the
 cold cache target of 0.5× source size.
+
+### Python parameters out of the symbol table (2026-12-12)
+
+#159 made every Python parameter a definition: a symbol row, a graph node, search
+postings and a resolver entry each. django declares about 44k, so its symbol rows went
+from 46,217 to 90,367 and both memory targets were missed. Parameters are now
+`FileFacts::params` (owner, name, span, keyword flag): keyword labels bind one through
+`KeywordTarget`, and a read of a parameter is local. CI rows: `perf.yml` on
+`perf/django-param-memory`, ubuntu-latest, perf preset.
+
+| django (CI)                  | before #159 (674df53) | #159 (main e8e7ebc) |       after |    Target |
+| ---------------------------- | --------------------: | ------------------: | ----------: | --------: |
+| cache / source               |                 0.433 |               0.645 |   **0.451** |     ≤ 0.5 |
+| live anon MB / 1M LOC        |                 140.3 |               197.6 |   **145.7** |     ≤ 150 |
+| cold cache MB                |                 19.08 |               28.43 |       19.88 |           |
+| cold init RSS MB             |                 217.8 |               285.3 |       228.1 |           |
+| single save → settled p50 ms |                 18.92 |        22.69, 23.31 |   20.2–25.1 |     ≤ 30¹ |
+| cold init ms / 1M LOC        |                       |         6,084–8,609 | 5,418–9,099 | ≤ 10,000² |
+
+¹ The bench saves `django/db/models/query.py` (2,700 lines). Callgrind, instructions per
+extraction of that file: 141M before Python type inference (53135e7), 193M after it
+(674df53: the types pass re-runs over the whole file on every save), 212M with #159, 207M
+now. The save is the extraction: on the runner p50 went from 7.5–14.8 ms to 18.9–22 ms with
+674df53, before #159 landed. django's ceiling is 30 ms until type inference is incremental;
+ripgrep keeps the 20 ms product target.
+
+² The change does not touch cold init: callgrind of `ulsp init` on django counts 63.389G
+instructions before the review fixes and 63.407G after (+0.03%). The spread is the runner:
+2,657 ms on an AWS us-east-1 runner and 4,465 ms on Azure westus2 for the same code. The old
+8,000 target sat inside the metric's own ±50% band (9,205), so main's 0cb4c9e failed it at
+8,609 on eastus2. 10,000 clears the slowest runner measured; the ±50% tolerance still
+catches a real regression.

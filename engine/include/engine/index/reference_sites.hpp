@@ -8,6 +8,7 @@
 #include "engine/index/index_snapshot.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -24,24 +25,32 @@ struct ReferenceSite {
     std::uint32_t line = 0;   // 0-based, of `begin`
     /// The name in an import statement, not a use.
     bool import = false;
+    /// A keyword label (parameter_sites only).
     bool keyword = false;
+    /// An assignment to the name (parameter_sites only).
+    bool write = false;
 };
 
 /// Edges a change propagates along (not structure, not history).
 bool is_dependency(analysis::graph::EdgeKind kind) noexcept;
 
-/// The parameter resolved from this keyword label occurrence.
-analysis::index::Row keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
-                                       std::uint32_t reference);
+/// A parameter: row `parameter` of FileFacts::params of snapshot file `file`.
+struct ParameterRef {
+    std::uint32_t file = 0;
+    std::uint32_t parameter = 0;
+};
 
-/// Python's indexed function-local variables currently represent parameters.
-bool is_python_parameter(const analysis::extract::FileFacts& facts, std::uint32_t def);
-bool is_python_parameter(const IndexSnapshot& snap, analysis::index::Row row);
+/// The parameter keyword label `reference` of `file` binds, as indexed.
+std::optional<ParameterRef> keyword_parameter(const IndexSnapshot& snap, std::uint32_t file,
+                                              std::uint32_t reference);
+
+/// Where an indexed parameter is used: the keyword labels bound to it, then
+/// the reads and writes in its function body it binds, sorted by file then offset.
+std::vector<ReferenceSite> parameter_sites(const IndexSnapshot& snap, ParameterRef parameter);
 
 /// References named `name` inside `source` (a definition, or a file's top level).
 void sites_in_source(const IndexSnapshot& snap, std::uint32_t source, std::string_view name,
-                     bool certain, std::vector<ReferenceSite>& out,
-                     analysis::index::Row target = kNoIndex);
+                     bool certain, std::vector<ReferenceSite>& out);
 
 /// Every reference site of dense node `node` (its definition excluded),
 /// sorted by file then offset, one per offset.

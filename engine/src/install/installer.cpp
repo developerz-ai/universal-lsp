@@ -455,9 +455,8 @@ core::Result<std::string> uninstall_client(const ClientPlan& plan, const fs::pat
     }
     for (const RecordEntry& entry : entries) {
         for (const CreatedDir& created : entry.created_dirs) {
-            if (same_file(created.identity, directory_identity(created.path)) &&
-                fs::is_empty(created.path, error)) {
-                fs::remove(created.path, error);
+            if (same_file(created.identity, directory_identity(created.path))) {
+                remove_empty_directory(created.path);
             }
         }
     }

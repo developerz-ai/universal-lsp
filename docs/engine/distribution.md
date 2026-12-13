@@ -101,7 +101,8 @@ editor changes.
   names the directory, its mode and the `chmod` to run.
   `ulsp` learns who is in a group from `/etc/passwd` and `/etc/group` alone. It
   refuses a group-writable directory when `/etc/nsswitch.conf` names another source
-  of accounts (`ldap`, `winbind`, `sss` where sssd serves), and always on macOS.
+  of accounts (`ldap`, `winbind`, `sss` where sssd serves, `systemd` where a userdb
+  directory or systemd-homed holds records), and always on macOS.
   It cannot see a login session that still has a group its account has since lost.
 - **Modes.** `ulsp` creates the directories of its own state (records, locks,
   recoveries, and a missing `~/.local/state` above them) with mode 700. It creates

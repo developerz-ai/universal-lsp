@@ -96,6 +96,20 @@ TEST_P(InstallOwnershipTest, ABareInodeNumberProvesNoFile) {
     EXPECT_FALSE(ulsp::install::same_file("", ""));
 }
 
+TEST_P(InstallOwnershipTest, OnlyAnEmptyDirectoryIsEverRemovedByName) {
+    const auto file = root_.write("file", "mine");
+    const auto full = root_.path() / "full";
+    spit(full / "file", "mine");
+    const auto empty = root_.path() / "empty";
+    fs::create_directory(empty);
+    for (const auto& path : {file, full, empty}) {
+        ulsp::install::remove_empty_directory(path);
+    }
+    EXPECT_EQ(slurp(file), "mine");
+    EXPECT_EQ(slurp(full / "file"), "mine");
+    EXPECT_FALSE(fs::exists(empty));
+}
+
 TEST_P(InstallOwnershipTest, ADirectoryMadeByTheUserAfterThePlanIsNotRemoved) {
     const auto directory = env_.home / ".cursor";
     ASSERT_TRUE(

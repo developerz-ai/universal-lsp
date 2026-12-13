@@ -115,6 +115,16 @@ inline std::string directory_identity(const std::filesystem::path& path) {
 #endif
 }
 
+/// Removes `path` only while it is an empty directory: never a file that took its
+/// name. Another empty directory put there meanwhile holds nothing to lose.
+inline void remove_empty_directory(const std::filesystem::path& path) noexcept {
+#if defined(_WIN32)
+    static_cast<void>(::RemoveDirectoryW(path.c_str()));
+#else
+    static_cast<void>(::rmdir(path.c_str()));
+#endif
+}
+
 /// nullopt only when `path` does not exist. One that exists but is a link, is
 /// not a regular file or cannot be read fails: treating it as absent would
 /// overwrite it unsaved. `opened` runs between opening and reading (tests).

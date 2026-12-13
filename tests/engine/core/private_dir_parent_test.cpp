@@ -54,10 +54,13 @@ protected:
         return path;
     }
 
-    /// Nothing of the machine's own: no nsswitch.conf and no sssd.
+    /// Nothing of the machine's own: no nsswitch.conf, sssd or userdb.
     AccountFiles accounts(const std::string& passwd, const std::string& group) const {
-        return {root_.write("passwd", passwd), root_.write("group", group),
-                root_.path() / "nsswitch.conf", root_.path() / "sss"};
+        return {root_.write("passwd", passwd),
+                root_.write("group", group),
+                root_.path() / "nsswitch.conf",
+                root_.path() / "sss",
+                {root_.path() / "userdb"}};
     }
 
     /// What refuses `path` given these account files, or "" when it is accepted.
@@ -167,6 +170,28 @@ TEST_P(EnginePrivateDirParent, AGroupIsNotPrivateWhenAccountsMayLiveElsewhere) {
     }
     files.nsswitch = root_.path(); // exists, and cannot be read
     EXPECT_NE(refusal(config, files).find("chmod g-w "), std::string::npos);
+}
+
+TEST_P(EnginePrivateDirParent, SystemdCountsOnlyWhereItHasRecords) {
+    const auto config = directory("config", 0775);
+    auto files = accounts(me_, mine_);
+    files.nsswitch = root_.write("nsswitch.conf", "passwd: files systemd\ngroup: files systemd\n");
+    EXPECT_EQ(refusal(config, files), "");
+    const auto userdb = directory("userdb", 0755);
+    files.userdb = {root_.path() / "absent", userdb};
+    root_.write("userdb/local.public", ""); // homed's key, not an account
+    EXPECT_EQ(refusal(config, files), "");
+    for (const char* record :
+         {"friend.user", "mine.group", "friend:mine.membership", "friend.identity"}) {
+        const auto file = root_.write(std::string("userdb/") + record, "{}");
+        EXPECT_NE(refusal(config, files).find("chmod g-w "), std::string::npos) << record;
+        fs::remove(file);
+    }
+    EXPECT_EQ(refusal(config, files), "");
+    files.userdb = {root_.write("not-a-directory", "")}; // cannot be listed
+    EXPECT_NE(refusal(config, files), "");
+    files.nsswitch = root_.write("nsswitch.conf", "passwd: files\ngroup: files\n");
+    EXPECT_EQ(refusal(config, files), "") << "userdb is not asked";
 }
 
 TEST_P(EnginePrivateDirParent, TheRefusalNamesTheDirectoryItsModeAndTheCommand) {

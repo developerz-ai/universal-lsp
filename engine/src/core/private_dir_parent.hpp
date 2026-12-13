@@ -43,11 +43,16 @@ struct AccountFiles {
     std::filesystem::path nsswitch = "/etc/nsswitch.conf";
     /// Where the `sss` source asks; absent when sssd has never served accounts.
     std::filesystem::path sss_socket = "/var/lib/sss/pipes/nss";
+    /// Where the `systemd` source finds accounts an administrator added.
+    std::vector<std::filesystem::path> userdb = {"/etc/userdb",      "/run/userdb",
+                                                 "/run/host/userdb", "/usr/local/lib/userdb",
+                                                 "/usr/lib/userdb",  "/var/lib/systemd/home"};
 #else
     std::filesystem::path passwd;
     std::filesystem::path group;
     std::filesystem::path nsswitch;
     std::filesystem::path sss_socket;
+    std::vector<std::filesystem::path> userdb;
 #endif
 };
 
@@ -85,10 +90,31 @@ read_accounts(const std::filesystem::path& file) {
     return in.bad() ? std::nullopt : std::optional(std::move(entries));
 }
 
+/// Whether systemd has an account, group or membership record of its own, or may
+/// have: a directory that exists and cannot be read counts.
+inline bool has_userdb_records(const std::vector<std::filesystem::path>& directories) {
+    for (const auto& directory : directories) {
+        std::error_code error;
+        std::filesystem::directory_iterator entry(directory, error);
+        for (; !error && entry != std::filesystem::directory_iterator{}; entry.increment(error)) {
+            const auto kind = entry->path().extension();
+            if (kind == ".user" || kind == ".group" || kind == ".membership" ||
+                kind == ".identity") { // of systemd-homed
+                return true;
+            }
+        }
+        if (error && error != std::errc::no_such_file_or_directory) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /// Whether passwd and group hold every account: no line of nsswitch.conf names a
-/// source kept elsewhere (ldap, winbind, …). `systemd` is let through: its
-/// accounts have id ranges of their own. Fedora lists `sss` by default, so it
-/// counts only when sssd serves. Without the file, the C library reads the files.
+/// source kept elsewhere (ldap, winbind, …). Distributions list `systemd` and
+/// `sss` by default, so these count only when they have accounts to give: the
+/// ones systemd makes up itself have id ranges of their own. Without the file,
+/// the C library reads passwd and group.
 inline bool accounts_are_local(const AccountFiles& files) {
     std::error_code error;
     if (std::filesystem::status(files.nsswitch, error).type() ==
@@ -115,8 +141,8 @@ inline bool accounts_are_local(const AccountFiles& files) {
             const bool unused_sss =
                 word == "sss" && std::filesystem::status(files.sss_socket, error).type() ==
                                      std::filesystem::file_type::not_found;
-            if (!action && !unused_sss && word != "files" && word != "compat" &&
-                word != "systemd") {
+            const bool unused_systemd = word == "systemd" && !has_userdb_records(files.userdb);
+            if (!action && !unused_sss && !unused_systemd && word != "files" && word != "compat") {
                 return false;
             }
         }

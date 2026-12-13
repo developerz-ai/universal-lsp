@@ -92,6 +92,13 @@ std::vector<std::string> reexports_of(const extract::FileFacts& facts);
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
                       const extract::FileFacts& facts, FlatSet<Sid>& out);
 
+struct CppAliasIndex {
+    std::map<std::pair<std::string, std::string>, std::vector<std::uint32_t>> aliases;
+    std::map<std::string, std::uint32_t, std::less<>> namespaces;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> scopes;
+    std::vector<std::uint32_t> owners;
+};
+
 class Lookup {
 public:
     /// `consulted` and `stems` collect what the lookups depended on: names
@@ -112,7 +119,8 @@ public:
 
 private:
     // lookup.cpp
-    Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
+    Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing,
+                  std::uint32_t before = extract::kNone);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
     bool java_static_import_visible(SymRef member) const;
@@ -215,8 +223,12 @@ private:
 
     Sid consult(std::string_view text);
 
-    friend std::optional<Outcome> keyword_argument(Lookup& lookup, std::uint32_t ref,
-                                                   std::string_view text);
+    /// A read or write of `text` inside a function declaring a parameter of
+    /// that name: a local binding, never a reference to anything indexed.
+    bool parameter_bound(std::string_view text, extract::RefContext context,
+                         std::uint32_t enclosing) const;
+
+    friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
 
@@ -224,13 +236,11 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
+    CppAliasIndex namespace_aliases_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.
     FlatSet<std::uint64_t> stemmed_;
-    /// Parameter definitions indexed once per target file during this lookup batch.
-    std::map<FileId, std::map<std::pair<std::uint32_t, std::string>, std::vector<SymRef>>>
-        keyword_params_;
 };
 
 } // namespace ulsp::analysis::resolve

@@ -130,8 +130,8 @@ rpc::MutVal hover(Service& service, rpc::RequestContext& context, const ViewPtr&
         Places places(service);
         for (const Symbol& symbol : resolve(service, view, *cursor, context.stop())) {
             const auto at = place(places, symbol, context.stop());
-            if (!at) {
-                continue;
+            if (!at || at->facts == nullptr) {
+                continue; // a parameter or syntax-only declaration: no definition to show
             }
             const std::string language = at->facts->language;
             const std::string doc = doc_text(span_text(*at, at->facts->defs.doc[at->def]));
@@ -240,7 +240,7 @@ rpc::MutVal signature_help(Service& service, rpc::RequestContext& context, const
     std::set<std::string> seen;
     for (const Symbol& symbol : resolve(service, view, *callee, context.stop())) {
         const auto at = place(places, symbol, context.stop());
-        if (!at || seen.size() >= 5) {
+        if (!at || at->facts == nullptr || seen.size() >= 5) {
             continue;
         }
         const std::string label = signature_of(*at);
@@ -384,6 +384,12 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
     }
     for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
         add(facts.str(facts.bindings.name[b]), 6, facts.str(facts.bindings.type[b]), {});
+    }
+    for (std::uint32_t p = 0; p < facts.params.size(); ++p) {
+        const auto function = facts.defs.range[facts.params.owner[p]].bytes;
+        if (function.begin <= offset && offset <= function.end) { // in scope at the cursor
+            add(facts.str(facts.params.name[p]), completion_kind(DefKind::variable), {}, {});
+        }
     }
     for (const auto& name : facts.imports.bound_names) {
         add(facts.str(name), 9, {}, {});

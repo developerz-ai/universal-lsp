@@ -1,6 +1,7 @@
 #include "engine/workspace/workspace.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 #include "workspace/dir_reader.hpp"
 #include "workspace/read_text.hpp"
@@ -193,7 +194,7 @@ void Workspace::commit(const watch::Batch& batch) {
     for (std::size_t i = 0; i < paths.size(); ++i) {
         const std::string& path = paths[i];
         if (!reads[i].content) {
-            const auto info = detail::stat_path(root_ / path);
+            const auto info = detail::stat_path(root_ / core::path_from_utf8(path));
             if (info && !info.value()) {
                 scan.gone.insert(path); // vanished between stat and read
             } else {
@@ -238,7 +239,7 @@ void Workspace::commit(const watch::Batch& batch) {
 }
 
 void Workspace::check_path(const std::string& path, Scan& scan) {
-    const auto info = detail::stat_path(root_ / path);
+    const auto info = detail::stat_path(root_ / core::path_from_utf8(path));
     if (!info) {
         report({{path, info.error().problem()}});
         return;

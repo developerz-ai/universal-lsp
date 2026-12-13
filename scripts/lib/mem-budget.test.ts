@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { cpus } from 'node:os';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import {
   budgetLine,
@@ -12,7 +13,6 @@ import {
   SINGLE_PROCESS_RESERVE_MIB,
 } from './mem-budget.ts';
 
-const CPU_COUNT = Math.max(1, cpus().length);
 const V2 = '/sys/fs/cgroup/memory.max';
 const V1 = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
 
@@ -23,6 +23,41 @@ const reader =
     files[path] ?? null;
 
 describe('cgroupLimitBytes', () => {
+  it('reads inherited limits from real control files without truncating colons in the path', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mem-budget-'));
+    try {
+      const mount = join(dir, 'cg');
+      const parent = join(mount, 'parent');
+      const child = join(parent, 'job:build:worker');
+      mkdirSync(child, { recursive: true });
+      const proc = { cgroup: join(dir, 'cgroup'), mountinfo: join(dir, 'mountinfo') };
+      writeFileSync(proc.cgroup, '0::/parent/job:build:worker\n');
+      writeFileSync(proc.mountinfo, `1 0 0:1 / ${mount} rw - cgroup2 cgroup rw\n`);
+      writeFileSync(join(mount, 'memory.max'), String(16 * GIB));
+      writeFileSync(join(parent, 'memory.max'), String(6 * GIB));
+      writeFileSync(join(child, 'memory.max'), 'max');
+      expect(planGateWorkers({ cpus: 8 }, cgroupLimitBytes(undefined, proc))).toMatchObject({
+        memoryMiB: 6 * 1024,
+        source: 'cgroup v2',
+        ctestWorkers: 2,
+        cmakeBuildWorkers: 1,
+      });
+      writeFileSync(join(child, 'memory.max'), String(5 * GIB));
+      expect(cgroupLimitBytes(undefined, proc)?.bytes).toBe(5 * GIB);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('treats missing or unreadable cgroup files as uncapped', () => {
+    expect(cgroupLimitBytes(reader({}))).toBeNull();
+    expect(
+      cgroupLimitBytes(() => {
+        throw new Error('EIO');
+      }),
+    ).toBeNull();
+  });
+
   it('uses a resolvable mount even when another mount is outside the namespace', () => {
     for (const mounts of [
       [
@@ -68,6 +103,7 @@ describe('cgroupLimitBytes', () => {
           '/proc/self/mountinfo':
             '29 23 0:26 /.. /outside rw - cgroup2 cgroup rw\n30 23 0:26 / /local rw - cgroup2 cgroup rw',
           '/local/memory.max': 'max',
+          [V2]: String(16 * GIB),
         }),
       ),
     ).toBeNull();
@@ -226,7 +262,7 @@ describe('planGateWorkers', () => {
   it('reports the budget, source and worker counts on one line', () => {
     const plan = planGateWorkers({
       reader: reader({}),
-      cpus: CPU_COUNT,
+      cpus: 16,
       totalMemoryBytes: 256 * GIB,
     });
     const line = budgetLine(plan);
@@ -234,5 +270,8 @@ describe('planGateWorkers', () => {
     expect(line).toContain(plan.source);
     expect(line).toContain(`ctest=${plan.ctestWorkers}`);
     expect(line).toContain(`cmake=${plan.cmakeBuildWorkers}`);
+    expect(budgetLine(plan, '731', '739')).toBe(
+      `memory budget ${FALLBACK_MIB} MiB (uncapped fallback), workers ctest=731 cmake=739`,
+    );
   });
 });

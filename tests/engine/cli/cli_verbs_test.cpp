@@ -2,6 +2,9 @@
 // --json envelope's shape, and the exit-code table (0 ok, 1 verdict false,
 // 2 usage, 3 index unusable, 4 internal).
 #include "cli_fixture.hpp"
+#include "engine/core/path_encoding.hpp"
+
+#include <algorithm>
 
 namespace ulsp::test {
 namespace {
@@ -119,6 +122,91 @@ TEST_F(CliVerbs, AffectedStdinPrefersAnIndexedPathEndingInCarriageReturn) {
     EXPECT_NE(result.out.find("\"not_indexed\":[]"), std::string::npos) << result.out;
 }
 #endif
+
+#ifndef _WIN32
+TEST_F(CliVerbs, BlameUsesTheFilesystemParentOfTheSuppliedPath) {
+    constexpr auto source = "def probe():\n    return 1\n";
+    spit(repo() / "leaf.py", source);
+    spit(repo() / "other/leaf.py", source);
+    fs::create_directory(repo() / "other/nested");
+    fs::create_directory_symlink("other/nested", repo() / "link");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
+
+    const auto blame = run({"ingest-blame", "link/../leaf.py"},
+                           "3333333333333333333333333333333333333333 1 1 1\nauthor Ann\n"
+                           "author-time 1765152000\n\tdef probe():\n");
+    ASSERT_EQ(blame.exit, Exit::ok) << blame.err;
+    const auto nested = run({"symbol", "other/leaf.py:probe"});
+    EXPECT_EQ(nested.exit, Exit::ok) << nested.err;
+    EXPECT_NE(nested.out.find("by Ann"), std::string::npos) << nested.out;
+    const auto root = run({"symbol", "leaf.py:probe"});
+    EXPECT_EQ(root.exit, Exit::ok) << root.err;
+    EXPECT_EQ(root.out.find("by Ann"), std::string::npos) << root.out;
+}
+#endif
+
+TEST_F(CliVerbs, CochangeAcceptsAUnicodeGitWorkspacePrefix) {
+    fs::create_directory(repo() / ".git");
+    const auto workspace = repo() / fs::path(u8"caf\u00e9");
+    spit(workspace / "first.ts", "export const first = 1;\n");
+    spit(workspace / "second.ts", "export const second = 2;\n");
+    const auto initialized = run({"init"}, {}, workspace);
+    ASSERT_EQ(initialized.exit, Exit::ok) << initialized.err;
+
+    constexpr char log[] = "\0aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n\n"
+                           "\"caf\\303\\251/first.ts\"\n"
+                           "\"caf\\303\\251/second.ts\"\n";
+    const auto result = run({"ingest-cochange"}, std::string(log, sizeof(log) - 1), workspace);
+    ASSERT_EQ(result.exit, Exit::ok) << result.err;
+    EXPECT_NE(result.out.find("1 file pairs"), std::string::npos) << result.out;
+}
+
+TEST_F(CliVerbs, ExportsReportUnicodePathsFromTheWorkingDirectory) {
+    const auto cwd = scratch_.path() / fs::path(u8"output-\u4e00");
+    fs::create_directory(cwd);
+    const auto root = repo().string();
+    const auto graph = run({"export", "--jsonl", "--json", "--root", root, "graph.jsonl"}, {}, cwd);
+    ASSERT_EQ(graph.exit, Exit::ok) << graph.err;
+    const auto graph_path = cwd / "graph.jsonl";
+    const auto graph_json = graph.json();
+    EXPECT_EQ(graph_json.root().require("data").require("path").as_string(),
+              core::path_to_utf8(graph_path));
+    EXPECT_TRUE(
+        graph_json.root().require("summary").as_string().ends_with(core::path_to_utf8(graph_path)));
+    EXPECT_TRUE(fs::is_regular_file(graph_path));
+
+    const auto sqlite = run({"export", "--sqlite", "--json", "--root", root, "graph.db"}, {}, cwd);
+    ASSERT_EQ(sqlite.exit, Exit::ok) << sqlite.err;
+    const auto database = cwd / "graph.db";
+    const auto sqlite_json = sqlite.json();
+    EXPECT_TRUE(
+        sqlite_json.root().require("summary").as_string().ends_with(core::path_to_utf8(database)));
+    EXPECT_TRUE(fs::is_regular_file(database));
+}
+
+TEST_F(CliVerbs, ExportWithJsonRequiresANamedDestination) {
+    for (const std::string_view format : {"--jsonl", "--graphml", "--scip"}) {
+        const auto rejected = run({"export", format, "--json", "-"});
+        ASSERT_EQ(rejected.exit, Exit::usage) << format << rejected.err;
+        ASSERT_TRUE(rejected.out.starts_with('{') && rejected.out.ends_with('\n'));
+        EXPECT_EQ(rejected.out.find('\n'), rejected.out.size() - 1);
+        const auto error = rejected.json();
+        EXPECT_EQ(error.root().require("status").as_string(), "usage");
+
+        const auto raw = run({"export", format, "-"});
+        ASSERT_EQ(raw.exit, Exit::ok) << format << raw.err;
+        ASSERT_FALSE(raw.out.empty());
+        const auto file = scratch_.path() / ("graph." + std::string(format.substr(2)));
+        const auto path = file.string();
+        const auto named = run({"export", format, "--json", path});
+        ASSERT_EQ(named.exit, Exit::ok) << format << named.err;
+        const auto envelope = named.json();
+        EXPECT_EQ(envelope.root().require("status").as_string(), "ok");
+        EXPECT_EQ(raw.out, slurp(file)) << format;
+    }
+    const auto unindexed = scratch_.path().string();
+    EXPECT_EQ(run({"export", "--jsonl", "--json", "--root", unindexed, "-"}).exit, Exit::usage);
+}
 
 TEST_F(CliVerbs, SyncAfterAnEditPrintsTheChangedCountAndUpdatesAnswers) {
     EXPECT_EQ(run({"sync"}).out, "changed 0 files\n");
@@ -286,6 +374,46 @@ TEST_F(CliVerbs, ImpactTakesACppQualifiedName) {
     const auto r = run({"impact", "ulsp::plugin::Plugin"});
     EXPECT_EQ(r.exit, Exit::ok) << r.out << r.err;
     EXPECT_NE(r.out.find("native/load.cpp"), std::string::npos) << r.out;
+}
+
+// #136: `symbol app::Store` must name the exact symbol a `search Store` hit
+// describes, even when another namespace declares the same class name.
+TEST_F(CliVerbs, SymbolTakesTheCppQualifiedNameOfASearchHit) {
+    spit(repo() / "native/stores.cpp",
+         "namespace app {\nclass Store {};\n} // namespace app\n"
+         "namespace other {\nclass Store {};\n} // namespace other\n");
+    ASSERT_EQ(run({"sync"}).exit, Exit::ok) << "cpp fixture not indexed";
+
+    const auto search = run({"search", "Store", "--limit", "50", "--json"});
+    ASSERT_EQ(search.exit, Exit::ok) << search.out << search.err;
+    const auto search_doc = search.json();
+    const auto hits = search_doc.root().require("data").require("hits").elements();
+    const auto it = std::find_if(hits.begin(), hits.end(), [](const auto& hit) {
+        return hit.require("name").as_string() == "app::Store";
+    });
+    ASSERT_NE(it, hits.end()) << search.out;
+    const std::string handle(it->require("handle").as_string());
+    const std::string path(it->require("path").as_string());
+    ASSERT_FALSE(handle.empty()) << search.out;
+    EXPECT_EQ(path, "native/stores.cpp") << search.out;
+
+    const auto symbol = run({"symbol", "app::Store", "--json"});
+    ASSERT_EQ(symbol.exit, Exit::ok) << symbol.out << symbol.err;
+    EXPECT_EQ(symbol.out.find("no symbol matches"), std::string::npos) << symbol.out;
+    const auto symbol_doc = symbol.json();
+    const auto symbols = symbol_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(symbols.size(), 1U) << symbol.out;
+    EXPECT_EQ(symbols.front().require("handle").as_string(), handle);
+    EXPECT_EQ(symbols.front().require("path").as_string(), path);
+    EXPECT_EQ(symbols.front().require("name").as_string(), "app::Store");
+
+    // A dotted qualified lookup must still select the same symbol.
+    const auto dotted = run({"symbol", "app.Store", "--json"});
+    ASSERT_EQ(dotted.exit, Exit::ok) << dotted.out << dotted.err;
+    const auto dotted_doc = dotted.json();
+    const auto dotted_symbols = dotted_doc.root().require("data").require("symbols").elements();
+    ASSERT_EQ(dotted_symbols.size(), 1U) << dotted.out;
+    EXPECT_EQ(dotted_symbols.front().require("handle").as_string(), handle);
 }
 
 TEST_F(CliVerbs, DoctorReportsOneRowPerCheck) {

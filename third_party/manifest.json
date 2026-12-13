@@ -1298,6 +1298,19 @@
       "license": "LICENSE"
     },
     {
+      "name": "sqlite",
+      "url": "https://www.sqlite.org",
+      "version": "3.50.4",
+      "archive": "https://www.sqlite.org/2025/sqlite-amalgamation-3500400.zip",
+      "sha256": "1d3049dd0f830a025a53105fc79fd2ab9431aea99e137809d064d8ee8356b032",
+      "spdx": "blessing",
+      "license": {
+        "extract": "sqlite3.c",
+        "from": "** The author disclaims copyright",
+        "to": "never taking more than you give."
+      }
+    },
+    {
       "name": "zstd",
       "url": "https://github.com/meta/zstd",
       "tag": "v1.5.7",

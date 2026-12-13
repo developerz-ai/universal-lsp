@@ -19,18 +19,26 @@ not a redirect into a shared directory: several agents redirecting into one
 fixed-name file read each other's verdicts.
 
 `bin/check` and `bin/dev` set `CTEST_PARALLEL_LEVEL` and
-`CMAKE_BUILD_PARALLEL_LEVEL` from the effective cgroup memory cap, with a
-bounded fallback on an uncapped box. `bin/check` prints the budget and planned worker
-counts at startup. Set either variable yourself to override the plan:
+`CMAKE_BUILD_PARALLEL_LEVEL` from the effective cgroup memory cap, clamped to
+the CPUs available to the process. Without a cap, the budget is at most 8 GiB
+and leaves 1 GiB of physical memory free where possible. `bin/check` prints the
+budget, its source, and the worker counts it passes to its commands at startup.
+Set either variable yourself to override the plan:
 
 ```bash
-CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 bin/check
+CTEST_PARALLEL_LEVEL=4 CMAKE_BUILD_PARALLEL_LEVEL=4 bin/check
 ```
 
 The plan reserves 4 GiB for the single-process phases: clang-format alone reached
-~3.44 GiB in a measured run. An explicit limit is useful when several agents
-share one machine; otherwise each worktree gets its own plan. Each worktree
-keeps its own build tree and logs while reusing the compiler cache.
+~3.44 GiB in a measured run. It budgets 1 GiB per CTest worker and 1.5 GiB per
+build worker, with a minimum of one. At a 10,240 MiB budget and at least six CPUs,
+the old baseline reserved 10,367 MiB; the new plan projects 10,240 MiB for either
+phase (4 GiB plus six CTest workers or four build workers). This is a projection,
+not a measured peak.
+
+An explicit limit is useful when several agents share one machine; otherwise
+each worktree gets its own plan. Each worktree keeps its own build tree and logs
+while reusing the compiler cache.
 
 ## First 5 minutes
 

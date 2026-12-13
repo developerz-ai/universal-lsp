@@ -60,3 +60,22 @@ target_compile_definitions(engine_agent_packs_test PRIVATE
     ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden"
     ULSP_AGENT_PACKS="${PROJECT_SOURCE_DIR}/packaging/agents")
 target_include_directories(engine_agent_packs_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+
+# The agent power verbs (plan 101 slices 14 and 21): check-layers, trace,
+# changes, sg --rewrite / --rules, map --mode unreferenced.
+ulsp_add_test(engine_cli_agent_test
+    SOURCES cli_agent_test.cpp
+    LINK    ulsp::index)
+target_include_directories(engine_cli_agent_test PRIVATE ${PROJECT_SOURCE_DIR}/engine/src)
+target_compile_definitions(engine_cli_agent_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden")
+
+# docs/engine/cli.md's `## Examples` replayed against the polyglot fixture.
+ulsp_add_test(engine_cli_doc_examples_test
+    SOURCES doc_examples_test.cpp
+    LINK    ulsp::index)
+target_compile_definitions(engine_cli_doc_examples_test PRIVATE
+    ULSP_POLYGLOT_FIXTURE="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot"
+    ULSP_CLI_GOLDEN="${CMAKE_CURRENT_SOURCE_DIR}/golden"
+    ULSP_CLI_DOC="${PROJECT_SOURCE_DIR}/docs/engine/cli.md")

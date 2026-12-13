@@ -336,6 +336,7 @@ void WorkspaceHost::unload() {
     {
         const std::scoped_lock lock(status_mutex_);
         latest_.reset();
+        changes_.drop_baseline(); // an evicted workspace holds no snapshot
         status_.role = CacheRole::none;
     }
     log(core::LogLevel::info, "evicted: heap state dropped, the cache stays");
@@ -466,6 +467,7 @@ void WorkspaceHost::publish_status(std::string problem) {
         next.reloads = loaded_->reloads;
         memory_.store(estimate_bytes(*snap));
         state_.store(next.complete ? HostState::warm : HostState::indexing);
+        changes_.record(snap);
     }
     const std::scoped_lock lock(status_mutex_);
     next.root = status_.root;

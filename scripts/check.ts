@@ -63,7 +63,11 @@ if (files.length > 0) {
   if (!affected.buildNeeded) steps = steps.filter((s) => s.scope === 'always');
 }
 
-const memoryLine = budgetLine(budget);
+const memoryLine = budgetLine(
+  budget,
+  process.env.CTEST_PARALLEL_LEVEL,
+  process.env.CMAKE_BUILD_PARALLEL_LEVEL,
+);
 step(`${selection} ${dim(`${steps.length} steps`)}`);
 console.log(dim(memoryLine));
 

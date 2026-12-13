@@ -15,9 +15,8 @@ import { readFileSync } from 'node:fs';
 import { availableParallelism, totalmem } from 'node:os';
 import { posix } from 'node:path';
 
-export const GIB = 1024 * 1024 * 1024;
-/** Absurd values (cgroup v1's near-2^63 "unlimited") are not a usable budget. */
-const MAX_CGROUP_BYTES = 2 ** 62;
+export const MIB = 1024 * 1024;
+export const GIB = 1024 * MIB;
 export const FALLBACK_MIB = 8 * 1024;
 /** One clang-format process alone reached 3.44 GiB in a measured gate run. */
 export const SINGLE_PROCESS_RESERVE_MIB = 4 * 1024;
@@ -27,11 +26,16 @@ const MIB_PER_BUILD_WORKER = 1536;
 const PHYSICAL_HEADROOM_MIB = 1024;
 
 export type CgroupReader = (path: string) => string | null;
+type CgroupSource = 'cgroup v2' | 'cgroup v1';
 export type LimitSource =
-  | 'cgroup v2'
-  | 'cgroup v1'
+  | CgroupSource
   | 'uncapped fallback'
   | 'uncapped fallback (physical memory)';
+
+interface CgroupLimit {
+  bytes: number;
+  source: CgroupSource;
+}
 
 export interface GateBudget {
   memoryMiB: number;
@@ -58,26 +62,30 @@ const readFile: CgroupReader = (path) => {
 };
 
 /** Parse one cgroup limit file. `null` means no usable cap was found there. */
-function parseLimit(
-  text: string | null,
-  source: LimitSource,
-): { bytes: number; source: LimitSource } | null {
-  if (text === null) return null;
-  const bytes = Number(text.trim());
-  if (!Number.isSafeInteger(bytes) || bytes <= 0 || bytes > MAX_CGROUP_BYTES) return null;
+function parseLimit(text: string | null, source: CgroupSource): CgroupLimit | null {
+  const value = text?.trim();
+  if (!value || !/^\d+$/.test(value)) return null;
+  const bytes = Number(value);
+  // This also rejects cgroup v1's page-rounded 64-bit unlimited sentinel.
+  if (!Number.isSafeInteger(bytes) || bytes <= 0) return null;
   return { bytes, source };
 }
 
 /** Resolve the process membership against each visible cgroup mount. */
 export function cgroupLimitBytes(
   reader: CgroupReader = readFile,
-): { bytes: number; source: LimitSource } | null {
-  const memberships = reader('/proc/self/cgroup');
-  const mounts = reader('/proc/self/mountinfo');
-  if (memberships === null || mounts === null) {
-    return parseLimit(reader(V2), 'cgroup v2') ?? parseLimit(reader(V1), 'cgroup v1');
-  }
-  let effective: { bytes: number; source: LimitSource } | null = null;
+  proc = { cgroup: '/proc/self/cgroup', mountinfo: '/proc/self/mountinfo' },
+): CgroupLimit | null {
+  const read: CgroupReader = (path) => {
+    try {
+      return reader(path);
+    } catch {
+      return null;
+    }
+  };
+  const memberships = (read(proc.cgroup) ?? '').split('\n').map((entry) => entry.split(':'));
+  const mounts = read(proc.mountinfo) ?? '';
+  let effective: CgroupLimit | null = null;
   let unresolvableRoot: string | null = null;
   let resolved = false;
   const decodeMountPath = (value: string) =>
@@ -89,12 +97,9 @@ export function cgroupLimitBytes(
     const [type, , options] = after.split(' ');
     const v2 = type === 'cgroup2';
     if (!v2 && (type !== 'cgroup' || !options?.split(',').includes('memory'))) continue;
-    const membership = memberships
-      .split('\n')
-      .map((entry) => entry.split(':'))
-      .find((parts) =>
-        v2 ? parts[0] === '0' && parts[1] === '' : parts[1]?.split(',').includes('memory'),
-      );
+    const membership = memberships.find((parts) =>
+      v2 ? parts[0] === '0' && parts[1] === '' : parts[1]?.split(',').includes('memory'),
+    );
     if (!membership || !fields[3] || !fields[4]) continue;
     const mountRoot = decodeMountPath(fields[3]);
     if (mountRoot.split('/').includes('..')) {
@@ -110,7 +115,7 @@ export function cgroupLimitBytes(
     const source = v2 ? 'cgroup v2' : 'cgroup v1';
     while (true) {
       const limit = parseLimit(
-        reader(posix.join(current, v2 ? 'memory.max' : 'memory.limit_in_bytes')),
+        read(posix.join(current, v2 ? 'memory.max' : 'memory.limit_in_bytes')),
         source,
       );
       if (limit && (!effective || limit.bytes < effective.bytes)) effective = limit;
@@ -123,6 +128,7 @@ export function cgroupLimitBytes(
       `cannot determine cgroup memory cap: mount root ${unresolvableRoot} is outside the cgroup namespace`,
     );
   }
+  if (!resolved) return parseLimit(read(V2), 'cgroup v2') ?? parseLimit(read(V1), 'cgroup v1');
   return effective;
 }
 
@@ -134,9 +140,7 @@ const clamp = (value: number, low: number, high: number) => Math.min(Math.max(va
  */
 export function planGateWorkers(
   inputs: BudgetInputs = {},
-  limit: { bytes: number; source: LimitSource } | null = cgroupLimitBytes(
-    inputs.reader ?? readFile,
-  ),
+  limit: CgroupLimit | null = cgroupLimitBytes(inputs.reader ?? readFile),
 ): GateBudget {
   const cpuCount = Math.max(1, inputs.cpus ?? availableParallelism());
   const physical = inputs.totalMemoryBytes ?? totalmem();
@@ -144,10 +148,10 @@ export function planGateWorkers(
   let source: LimitSource;
 
   if (limit) {
-    memoryMiB = Math.floor(limit.bytes / (1024 * 1024));
+    memoryMiB = Math.floor(limit.bytes / MIB);
     source = limit.source;
   } else {
-    const physicalMiB = Math.floor(physical / (1024 * 1024)) - PHYSICAL_HEADROOM_MIB;
+    const physicalMiB = Math.floor(physical / MIB) - PHYSICAL_HEADROOM_MIB;
     memoryMiB = Math.min(FALLBACK_MIB, Math.max(1, physicalMiB));
     source =
       physicalMiB < FALLBACK_MIB ? 'uncapped fallback (physical memory)' : 'uncapped fallback';
@@ -162,8 +166,12 @@ export function planGateWorkers(
   };
 }
 
-export const budgetLine = (plan: GateBudget): string =>
-  `memory budget ${plan.memoryMiB} MiB (${plan.source}), workers ctest=${plan.ctestWorkers} cmake=${plan.cmakeBuildWorkers}`;
+export const budgetLine = (
+  plan: GateBudget,
+  ctest: string | number = plan.ctestWorkers,
+  cmake: string | number = plan.cmakeBuildWorkers,
+): string =>
+  `memory budget ${plan.memoryMiB} MiB (${plan.source}), workers ctest=${ctest} cmake=${cmake}`;
 
 if (import.meta.main) {
   const plan = planGateWorkers();
@@ -179,8 +187,11 @@ if (import.meta.main) {
       console.log(`CTEST_PARALLEL_LEVEL=${plan.ctestWorkers}`);
       console.log(`CMAKE_BUILD_PARALLEL_LEVEL=${plan.cmakeBuildWorkers}`);
       break;
-    default:
+    case undefined:
       console.log(budgetLine(plan));
       break;
+    default:
+      console.error('usage: mem-budget.ts [--shell | --ctest-workers | --cmake-workers]');
+      process.exitCode = 2;
   }
 }

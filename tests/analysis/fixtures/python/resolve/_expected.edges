@@ -9,10 +9,6 @@ pkg/service.py:Service.run -calls[resolved]-> pkg/models.py:Base.validate
 pkg/service.py:Service.run -calls[resolved]-> pkg/util.py:helper
 pkg/service.py:build -calls[resolved]-> pkg/service.py:build.inner
 pkg/service.py:build -calls[resolved]-> pkg/service.py:build.read_tags
-pkg/service.py:build -reads[resolved]-> pkg/service.py:build.read_tags.tags
-pkg/service.py:build -reads[resolved]-> pkg/service.py:build.tags
-pkg/service.py:build.inner -reads[resolved]-> pkg/service.py:build.inner.tags
-pkg/service.py:build.read_tags -reads[resolved]-> pkg/service.py:build.read_tags.tags
 tests/test_util.py -imports[resolved]-> pkg/util.py
 tests/test_util.py -tests[synthesized]-> pkg/util.py
 tests/test_util.py:test_helper -calls[resolved]-> pkg/util.py:helper

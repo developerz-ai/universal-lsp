@@ -71,6 +71,9 @@ struct ToolEnv {
     /// The workspace `snap` came from: `settle` and the write tools' audit
     /// line go through it. Null outside MCP (the CLI).
     session::WorkspaceHost* host = nullptr;
+    /// The workspace's cache directory: piped-in history lives under it
+    /// (index/history.hpp). Empty: no history.
+    std::filesystem::path cache_dir;
 
     render::BudgetTier tier() const noexcept { return render::tier_for(snap->files().size()); }
 };

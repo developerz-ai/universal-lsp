@@ -5,6 +5,7 @@
 #include "analysis/resolve/resolver.hpp"
 #include "engine/core/arena.hpp"
 #include "engine/core/mapped_file.hpp"
+#include "engine/core/path_encoding.hpp"
 #include "engine/workspace/defaults.hpp"
 
 #include <algorithm>
@@ -59,7 +60,7 @@ std::vector<DefDigest> digest(const std::string& path, const FileFacts& facts,
 }
 
 ExtractOutcome read_config(const fs::path& root, const ExtractRequest& req) {
-    auto mapped = core::MappedFile::open(root / req.path);
+    auto mapped = core::MappedFile::open(root / core::path_from_utf8(req.path));
     if (!mapped) {
         return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
     }
@@ -141,7 +142,8 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
             req.size > workspace::max_parse_bytes ? SkipReason::too_large : SkipReason::minified;
     } else {
         const core::ArenaScope scope;
-        auto mapped = core::MappedFile::open(root / req.path, scope.resource());
+        auto mapped =
+            core::MappedFile::open(root / core::path_from_utf8(req.path), scope.resource());
         if (!mapped) {
             return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
         }
@@ -202,7 +204,7 @@ const analysis::parse::Language* detect_language(const analysis::parse::Language
     if (const auto* language = registry.detect(path, {})) {
         return language;
     }
-    return registry.detect(path, read_head(root / path));
+    return registry.detect(path, read_head(root / core::path_from_utf8(path)));
 }
 
 std::vector<ExtractOutcome> run_extract_jobs(const fs::path& root,

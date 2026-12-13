@@ -2,6 +2,8 @@
 
 #include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
+#include "engine/core/hash.hpp"
+#include "engine/index/architecture.hpp"
 #include "lsp/features.hpp"
 
 #include <algorithm>
@@ -69,7 +71,8 @@ std::vector<SyntaxError> syntax_errors(const DocView& view, std::size_t limit) {
 }
 
 rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
-                               text::PositionEncoding encoding) {
+                               text::PositionEncoding encoding,
+                               const std::vector<IndexDiagnostic>& extra) {
     rpc::MutVal list = out.array();
     for (const SyntaxError& error : syntax_errors(view)) {
         rpc::MutVal diagnostic = out.object();
@@ -79,6 +82,15 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
         out.set(diagnostic, "source", out.string("ulsp"));
         out.set(diagnostic, "code", out.string("syntax"));
         out.set(diagnostic, "message", out.string(error.message));
+        out.push(list, diagnostic);
+    }
+    for (const IndexDiagnostic& d : extra) {
+        rpc::MutVal diagnostic = out.object();
+        out.set(diagnostic, "range", range_json(out, view.locator(), d.begin, d.end, encoding));
+        out.set(diagnostic, "severity", out.integer(d.severity));
+        out.set(diagnostic, "source", out.string("ulsp"));
+        out.set(diagnostic, "code", out.string(d.code));
+        out.set(diagnostic, "message", out.string(d.message));
         out.push(list, diagnostic);
     }
     // Tier 3: only what the type engine is certain of (none beside a syntax
@@ -100,6 +112,108 @@ rpc::MutVal diagnostics_params(rpc::MutDoc& out, const DocView& view,
     out.set(params, "version", out.integer(view.version()));
     out.set(params, "diagnostics", list);
     return params;
+}
+
+namespace {
+
+/// `spec`, imported from `from`, names `target` (workspace-relative): a
+/// relative spec resolved against `from`'s directory, or a module path
+/// (`pkg.store`, `crate::store`) ending in the target's extensionless path.
+bool names_file(std::string_view from, std::string_view spec, std::string_view target) {
+    namespace fs = std::filesystem;
+    fs::path stem(target);
+    stem.replace_extension();
+    const std::string want = stem.generic_string();
+    if (spec.starts_with('.')) {
+        const std::string got =
+            (fs::path(from).parent_path() / fs::path(spec)).lexically_normal().generic_string();
+        const fs::path written(got);
+        if (!written.has_extension()) {
+            return got == want || got + "/index" == want;
+        }
+        // An extension names that file — except a JS one, which TypeScript's
+        // ESM imports write for the .ts source (`./main.js` is main.ts).
+        const std::string ext = written.extension().string();
+        const bool js = ext == ".js" || ext == ".jsx" || ext == ".mjs" || ext == ".cjs";
+        fs::path got_stem(got);
+        got_stem.replace_extension();
+        return got == target || (js && got_stem.generic_string() == want);
+    }
+    std::string path(spec);
+    for (const std::string_view sep : {"::", "."}) {
+        for (auto at = path.find(sep); at != std::string::npos; at = path.find(sep, at + 1)) {
+            path.replace(at, sep.size(), "/");
+        }
+    }
+    return want == path || want.ends_with("/" + path);
+}
+
+} // namespace
+
+std::vector<IndexDiagnostic> layer_diagnostics(const DocView& view,
+                                               const indexer::IndexSnapshot& snap,
+                                               const std::filesystem::path& root,
+                                               std::string_view relative) {
+    std::vector<IndexDiagnostic> out;
+    const auto file = snap.file_index(relative);
+    const std::string& text = view.text();
+    // The violations are the index's: on a buffer that differs from what was
+    // indexed they would point at the wrong lines, or at code already gone.
+    if (!file || core::hash128(text) != snap.files()[*file]->content) {
+        return out;
+    }
+    std::optional<workspace::Config> config;
+    try {
+        config = workspace::Config::load(root, "");
+    } catch (const core::ConfigError& e) {
+        // A broken ulsp.toml is the config's problem: say so once, and never
+        // hold back this document's syntax diagnostics for it.
+        out.push_back(
+            {0, 0, 3, "layer-config", std::string("layer rules not checked: ") + e.what()});
+        return out;
+    }
+    const auto& facts = snap.files()[*file]->extracted;
+    for (const auto& v : indexer::layer_violations(snap, *config, file)) {
+        const auto from = indexer::view(snap, v.from);
+        const auto to = indexer::view(snap, v.to);
+        std::size_t begin = 0;
+        std::size_t end = 0;
+        if (!from.row && facts) {
+            // A file-level import: the statement whose spec resolves to the
+            // target file — `./app/main` for src/app/main.ts, never the
+            // allowed `./util/main` that shares its stem.
+            const auto& imports = facts->facts().imports;
+            for (std::size_t i = 0; i < imports.size(); ++i) {
+                const auto spec = std::string_view(facts->facts().strings)
+                                      .substr(imports.spec[i].offset, imports.spec[i].length);
+                if (names_file(relative, spec, to.path)) {
+                    begin = imports.range[i].bytes.begin;
+                    end = imports.range[i].bytes.end;
+                    break;
+                }
+            }
+        }
+        if (end == 0) {
+            // A definition: its first line.
+            for (std::uint32_t line = 1; line < std::max<std::uint32_t>(from.line, 1U); ++line) {
+                const auto nl = text.find('\n', begin);
+                if (nl == std::string::npos) {
+                    break;
+                }
+                begin = nl + 1;
+            }
+            end = std::min(text.find('\n', begin), text.size());
+        }
+        out.push_back({static_cast<std::uint32_t>(begin), static_cast<std::uint32_t>(end), 2,
+                       "layer",
+                       "layer `" + v.from_layer + "` may not use `" + v.to_layer +
+                           "`: " + (from.name.empty() ? from.path : from.name) + " " +
+                           std::string(analysis::graph::to_string(v.edge.kind)) + " " +
+                           (to.name.empty() ? to.path : to.name) + " (" + to.path +
+                           (to.line == 0 ? "" : ":" + std::to_string(to.line)) +
+                           "); see ulsp.toml [layers]"});
+    }
+    return out;
 }
 
 DiagnosticsPublisher::DiagnosticsPublisher(const core::Clock& clock,

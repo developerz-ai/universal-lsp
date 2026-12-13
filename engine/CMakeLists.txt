@@ -11,6 +11,9 @@ add_library(ulsp_engine
     src/core/handles.cpp
     src/core/log.cpp
     src/core/mapped_file.cpp
+    src/core/private_dir.cpp
+    src/core/private_publish.cpp
+    src/core/shell_word.cpp
     src/core/metrics.cpp
     src/core/stdio.cpp
     src/core/strand.cpp
@@ -61,7 +64,7 @@ add_library(ulsp::engine ALIAS ulsp_engine)
 if(WIN32)
     target_sources(ulsp_engine PRIVATE src/runner/windows_stdio.cpp src/watch/rdcw.cpp
         src/workspace/dir_reader_win.cpp)
-    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt)
+    target_link_libraries(ulsp_engine PRIVATE advapi32 bcrypt ntdll)
 elseif(APPLE)
     target_sources(ulsp_engine PRIVATE src/watch/fsevents.cpp src/workspace/dir_reader_posix.cpp)
     target_link_libraries(ulsp_engine PRIVATE "-framework CoreServices")
@@ -148,9 +151,11 @@ target_include_directories(ulsp_update PRIVATE "${_plugin_gen}")
 add_library(ulsp_install
     src/install/clients.cpp
     src/install/command.cpp
+    src/install/config_publication.cpp
     src/install/diff.cpp
     src/install/installer.cpp
     src/install/json_edit.cpp
+    src/install/json_scan.cpp
     src/install/text_block.cpp)
 add_library(ulsp::install ALIAS ulsp_install)
 target_include_directories(ulsp_install
@@ -188,16 +193,26 @@ add_library(ulsp_index
     src/cli/cli.cpp
     src/cli/hook_hint.cpp
     src/cli/session.cpp
+    src/cli/verbs_bench.cpp
     src/cli/verbs_cache.cpp
     src/cli/verbs_doctor.cpp
+    src/cli/verbs_export.cpp
     src/cli/verbs_hook.cpp
     src/cli/verbs_index.cpp
     src/cli/verbs_mcp.cpp
     src/cli/verbs_query.cpp
+    src/cli/verbs_sg.cpp
+    src/edit/structural_rewrite.cpp
+    src/export/sqlite_export.cpp
     src/edit/text_edit.cpp
+    src/index/architecture.cpp
+    src/index/doc_mentions.cpp
     src/index/explore_rank.cpp
+    src/index/export.cpp
     src/index/extract_job.cpp
     src/index/file_record.cpp
+    src/index/history.cpp
+    src/index/history_parse.cpp
     src/index/impact.cpp
     src/index/index_snapshot.cpp
     src/index/index_stats.cpp
@@ -206,10 +221,16 @@ add_library(ulsp_index
     src/index/read_model.cpp
     src/index/recent_trees.cpp
     src/index/reference_sites.cpp
+    src/index/protobuf.cpp
     src/index/query_edge.cpp
     src/index/query_graph.cpp
     src/index/repo_map.cpp
+    src/index/scip_import.cpp
     src/index/structural.cpp
+    src/index/symbol_diff.cpp
+    src/index/trace.cpp
+    src/index/trace_parse.cpp
+    src/index/trace_location.cpp
     src/index/workspace_checkpoint.cpp
     src/index/workspace_index.cpp
     src/lsp/assist.cpp
@@ -234,6 +255,7 @@ add_library(ulsp_index
     src/mcp/code_tools.cpp
     src/mcp/tool_args.cpp
     src/mcp/tool_env.cpp
+    src/mcp/tools/changes.cpp
     src/mcp/tools/common.cpp
     src/mcp/tools/edit_symbol.cpp
     src/mcp/tools/explore.cpp
@@ -247,12 +269,14 @@ add_library(ulsp_index
     src/mcp/tools/settle.cpp
     src/mcp/tools/structural_search.cpp
     src/mcp/tools/symbol.cpp
+    src/mcp/tools/trace.cpp
     src/mcp/tools/write_plan.cpp
     src/render/answers.cpp
     src/render/budget.cpp
     src/render/source_block.cpp
     src/render/text_frame.cpp
     src/session/cache_writer.cpp
+    src/session/change_log.cpp
     src/session/demand.cpp
     src/session/federation.cpp
     src/session/host_state.cpp
@@ -264,7 +288,7 @@ add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd vendor::sqlite ts_grammar_markdown_inline)
 if(WIN32)
     target_sources(ulsp_index PRIVATE src/cache/marker_win.cpp)
     target_link_libraries(ulsp_index PRIVATE ntdll)

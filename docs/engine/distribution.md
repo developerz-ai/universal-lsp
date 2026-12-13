@@ -62,6 +62,11 @@ ulsp uninstall --client claude
 block. The command is this binary's absolute path, or `npx -y @developerz.ai/ulsp`
 when npm manages the binary (its path changes with every npm update).
 
+When install or uninstall replaces an existing configuration, it prints the path of
+the retained previous file. An editor that already had the file open can still
+save to this retained copy. Keep the copy until you have reconciled any pending
+editor changes.
+
 | Client     | Config written                                                           | Instructions            |
 | ---------- | ------------------------------------------------------------------------ | ----------------------- |
 | `claude`   | `~/.claude.json` → `mcpServers.ulsp`                                     | `~/.claude/CLAUDE.md`   |

@@ -1,6 +1,8 @@
 // Code pattern → tree-sitter query: exact shape, $X captures (equal names
 // must bind equal text), $$$ runs, statement wrappers for languages whose top
 // level holds no expressions, and a named error for a pattern that is not code.
+#include "engine/edit/structural_rewrite.hpp"
+#include "engine/edit/text_edit.hpp"
 #include "engine/index/structural.hpp"
 
 #include <gtest/gtest.h>
@@ -70,6 +72,36 @@ TEST(EngineStructural, TheQueryIsShownForDebugging) {
 TEST(EngineStructural, APatternThatIsNotCodeIsANamedError) {
     EXPECT_THROW(StructuralPattern(lang("python"), "def ((("), PatternError);
     EXPECT_THROW(StructuralPattern(lang("python"), "   "), PatternError);
+}
+
+std::string rewrite(std::string_view id, std::string_view pattern, std::string_view replacement,
+                    const std::string& text) {
+    const StructuralPattern p(lang(id), pattern);
+    return ulsp::edit::apply_edits(
+        text, ulsp::edit::structural_rewrite(p, replacement, text, std::stop_token{}));
+}
+
+TEST(EngineStructuralRewrite, SubstitutesTheBindingsIntoEveryMatch) {
+    EXPECT_EQ(rewrite("typescript", "foo($X)", "bar($X, true)", "foo(1);\nfoo(a.b);\nbaz(2);\n"),
+              "bar(1, true);\nbar(a.b, true);\nbaz(2);\n");
+    EXPECT_EQ(rewrite("python", "$A == None", "$A is None", "if x == None:\n    pass\n"),
+              "if x is None:\n    pass\n");
+    EXPECT_EQ(rewrite("python", "$A == $A", "True", "y = f(1) == f(1)\n"), "y = True\n");
+    EXPECT_EQ(rewrite("typescript", "foo($X)", "$X", "bar();\n"), "bar();\n") << "no match";
+}
+
+TEST(EngineStructuralRewrite, NestedMatchesRewriteTheOutermostOnce) {
+    EXPECT_EQ(rewrite("typescript", "foo($X)", "bar($X)", "foo(foo(1));\n"), "bar(foo(1));\n");
+}
+
+TEST(EngineStructuralRewrite, TheTemplateMayUseOnlyWhatThePatternBinds) {
+    const StructuralPattern p(lang("typescript"), "foo($X)");
+    EXPECT_THROW(ulsp::edit::structural_rewrite(p, "bar($Y)", "foo(1);", std::stop_token{}),
+                 PatternError);
+    const StructuralPattern runs(lang("typescript"), "foo($$$ARGS)");
+    EXPECT_THROW(ulsp::edit::structural_rewrite(runs, "bar($$$ARGS)", "foo(1);", std::stop_token{}),
+                 PatternError);
+    EXPECT_EQ(p.metavariables(), std::vector<std::string>{"X"});
 }
 
 } // namespace

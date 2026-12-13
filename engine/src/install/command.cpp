@@ -22,7 +22,7 @@ std::string usage() {
         clients += (clients.empty() ? "" : "|") + std::string(name);
     }
     return "usage: ulsp install --client " + clients +
-           " [--dry-run]\n"
+           " [--dry-run] [--hooks]\n"
            "       ulsp uninstall --client " +
            clients +
            " [--dry-run]\n"
@@ -30,7 +30,9 @@ std::string usage() {
            "Registers ulsp's MCP server (`ulsp serve --mcp --no-daemon`) in the client's\n"
            "user configuration, plus a short instructions block where the client reads one.\n"
            "--dry-run prints the diff and writes nothing. uninstall restores each file\n"
-           "byte for byte if it is unchanged since install, else removes only ulsp's entry.\n";
+           "byte for byte if it is unchanged since install, else removes only ulsp's entry.\n"
+           "--hooks (claude only) also adds the fail-open PreToolUse hook on Grep/Glob to\n"
+           "~/.claude/settings.json; uninstall takes it out again.\n";
 }
 
 std::optional<fs::path> env_path(const char* name) {
@@ -79,6 +81,8 @@ core::Result<InstallCommand> parse_install_command(std::span<const std::string_v
             command.help = true;
         } else if (args[i] == "--dry-run") {
             command.dry_run = true;
+        } else if (args[i] == "--hooks") {
+            command.hooks = true;
         } else if (args[i] == "--client" && i + 1 < args.size()) {
             command.client = std::string(args[++i]);
         } else {
@@ -125,8 +129,10 @@ std::optional<int> run_install_command(std::span<const std::string_view> args) {
         if (!self) {
             return report(self.error());
         }
+        // Uninstall always plans the hook: it removes it only if install wrote it.
         core::Result<ClientPlan> plan =
-            plan_client(command.client, env.value(), launch_command(self.value()));
+            plan_client(command.client, env.value(), launch_command(self.value()),
+                        command.hooks || (command.uninstall && command.client == "claude"));
         if (!plan) {
             return report(plan.error());
         }

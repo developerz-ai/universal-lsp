@@ -1,5 +1,7 @@
 #include "engine/core/mapped_file.hpp"
 
+#include "engine/core/handles.hpp"
+
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -12,8 +14,6 @@
 #endif
 #include <windows.h>
 #else
-#include "engine/core/handles.hpp"
-
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -47,16 +47,6 @@ constexpr std::uint64_t max_size = std::numeric_limits<std::uint32_t>::max();
 
 namespace {
 
-struct WinHandle {
-    HANDLE handle;
-
-    ~WinHandle() {
-        if (handle != nullptr && handle != INVALID_HANDLE_VALUE) {
-            CloseHandle(handle);
-        }
-    }
-};
-
 std::string last_error() {
     return std::system_category().message(static_cast<int>(GetLastError()));
 }
@@ -65,14 +55,14 @@ std::string last_error() {
 
 Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
                                     std::pmr::memory_resource* small_buffer) {
-    const WinHandle file{CreateFileW(path.c_str(), GENERIC_READ,
-                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                     nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)};
-    if (file.handle == INVALID_HANDLE_VALUE) {
+    const WinHandle file = own_handle(CreateFileW(
+        path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+        OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+    if (!file) {
         return io_failure(path, "open", last_error());
     }
     LARGE_INTEGER size{};
-    if (GetFileType(file.handle) != FILE_TYPE_DISK || !GetFileSizeEx(file.handle, &size)) {
+    if (GetFileType(file.get()) != FILE_TYPE_DISK || !GetFileSizeEx(file.get(), &size)) {
         return io_failure(path, "stat", "not a regular file");
     }
     const auto bytes = static_cast<std::uint64_t>(size.QuadPart);
@@ -86,20 +76,21 @@ Result<MappedFile> MappedFile::open(const std::filesystem::path& path,
         }
         auto* data = result.allocate_buffer(static_cast<std::size_t>(bytes));
         DWORD got = 0;
-        if (!ReadFile(file.handle, data, static_cast<DWORD>(bytes), &got, nullptr)) {
+        if (!ReadFile(file.get(), data, static_cast<DWORD>(bytes), &got, nullptr)) {
             return io_failure(path, "read", last_error());
         }
         result.buffer_size_ = got;
         return result;
     }
-    const WinHandle mapping{CreateFileMappingW(file.handle, nullptr, PAGE_READONLY, 0, 0, nullptr)};
-    if (mapping.handle == nullptr) {
+    const WinHandle mapping =
+        own_handle(CreateFileMappingW(file.get(), nullptr, PAGE_READONLY, 0, 0, nullptr));
+    if (!mapping) {
         return io_failure(path, "map", last_error());
     }
     // Exactly the validated length: the mapping is sized from the file as it is
     // now, and a file that shrank since GetFileSizeEx fails here instead of
     // yielding a view shorter than `mapped_size_`.
-    void* view = MapViewOfFile(mapping.handle, FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(bytes));
+    void* view = MapViewOfFile(mapping.get(), FILE_MAP_READ, 0, 0, static_cast<SIZE_T>(bytes));
     if (view == nullptr) {
         return io_failure(path, "map", last_error());
     }

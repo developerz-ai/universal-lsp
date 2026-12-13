@@ -6,19 +6,19 @@
 #ifndef ULSP_ENGINE_CORE_PRIVATE_DIR_HPP
 #define ULSP_ENGINE_CORE_PRIVATE_DIR_HPP
 
-#if !defined(_WIN32)
 #include "engine/core/handles.hpp"
-#endif
 
 #include <filesystem>
 #include <string_view>
+#include <system_error>
 
 namespace ulsp::core {
 
 class PrivateDir {
 public:
     /// Creates `<parent>/<prefix><random>`, owner-only from creation, retrying
-    /// on a name that exists. Throws IoError when none can be created.
+    /// on a name that exists. Throws IoError when none can be created, or when
+    /// another unprivileged account could replace a directory on the way to it.
     PrivateDir(const std::filesystem::path& parent, std::string_view prefix);
     ~PrivateDir();
     PrivateDir(const PrivateDir&) = delete;
@@ -36,8 +36,8 @@ public:
                      const std::filesystem::path& dest_name) const;
 
     /// Publish a staged basename over a regular file of the originally opened
-    /// parent, which keeps its mode, or create it when absent without replacing
-    /// one that appears meanwhile. Refuses a symlink, an extended POSIX ACL, and
+    /// parent, which keeps its access as `copy_file_access` does, or create it when
+    /// absent without replacing one that appears meanwhile. Refuses a symlink, and
     /// a requested path that no longer names that parent: a retargeted link
     /// never redirects the replacement.
     void replace(const std::filesystem::path& staged_name,
@@ -56,8 +56,8 @@ private:
     std::filesystem::path requested_parent_;
     bool keep_contents_ = false;
 #if defined(_WIN32)
-    void* parent_ = nullptr;
-    void* directory_ = nullptr;
+    WinHandle parent_;
+    WinHandle directory_;
 #else
     UniqueFd parent_;
     UniqueFd directory_;
@@ -70,7 +70,13 @@ private:
 bool owner_controls_recovery(void* handle, bool directory);
 #endif
 
-/// Preserve a regular file's ownership and access rules on its replacement.
+/// Creates `dir` and its missing parents for ulsp's own state: owner-only from
+/// creation on POSIX, whatever the umask. One that exists keeps its mode.
+std::error_code create_private_directories(const std::filesystem::path& dir);
+
+/// Gives `staged` the owner, mode and access control list of the regular file it
+/// replaces; a list `staged` inherited from its directory goes. Throws IoError
+/// naming `source` when any of it cannot be kept.
 void copy_file_access(const std::filesystem::path& staged, const std::filesystem::path& source);
 
 /// Publishes `staged` as `dest`, which must not exist: an atomic no-clobber

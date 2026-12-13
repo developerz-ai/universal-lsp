@@ -2,6 +2,7 @@
 #define ULSP_TESTS_INSTALLER_FIXTURE_HPP
 
 #include "../core/temp_dir.hpp"
+#include "../core/umask.hpp"
 #include "engine/install/clients.hpp"
 #include "engine/install/installer.hpp"
 
@@ -43,9 +44,16 @@ inline std::map<std::string, std::string> snapshot(const fs::path& root) {
     return tree;
 }
 
-class InstallTest : public ::testing::Test {
+/// Each file derives its own suite and instantiates it there: `bin/dev test`
+/// reads the test names per file.
+class InstallFixture : public ulsp::test::StagingUmaskTest {
 protected:
     void SetUp() override {
+        StagingUmaskTest::SetUp();
+        prepare();
+    }
+
+    void prepare() {
         env_.platform = Platform::linux_like;
         env_.home = root_.path() / "home";
         env_.config = env_.home / ".config";

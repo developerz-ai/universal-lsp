@@ -1,6 +1,7 @@
 #include "engine/daemon/socket_activation.hpp"
 
 #include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
 
 #include <cerrno>
 #include <charconv>
@@ -178,17 +179,16 @@ bool notify_service(std::string_view state) {
     to.sun_family = AF_UNIX;
     address->copy(static_cast<char*>(to.sun_path), address->size());
 #if defined(SOCK_CLOEXEC)
-    const int fd = ::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+    const core::UniqueFd fd(::socket(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0));
 #else // macOS has no SOCK_CLOEXEC; the descriptor lives for this one send
-    const int fd = ::socket(AF_UNIX, SOCK_DGRAM, 0);
+    const core::UniqueFd fd(::socket(AF_UNIX, SOCK_DGRAM, 0));
 #endif
-    if (fd < 0) {
+    if (!fd.valid()) {
         return false;
     }
     const auto length = static_cast<socklen_t>(offsetof(sockaddr_un, sun_path) + address->size());
-    const ssize_t sent =
-        ::sendto(fd, state.data(), state.size(), 0, reinterpret_cast<const sockaddr*>(&to), length);
-    ::close(fd);
+    const ssize_t sent = ::sendto(fd.get(), state.data(), state.size(), 0,
+                                  reinterpret_cast<const sockaddr*>(&to), length);
     return sent == static_cast<ssize_t>(state.size());
 #endif
 }

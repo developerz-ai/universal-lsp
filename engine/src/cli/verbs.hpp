@@ -6,6 +6,7 @@
 #define ULSP_ENGINE_CLI_VERBS_HPP
 
 #include "cli/session.hpp"
+#include "engine/edit/text_edit.hpp"
 #include "engine/mcp/code_tools.hpp"
 
 #include <chrono>
@@ -44,7 +45,9 @@ Answer verb_ingest_profile(Session& s);
 Answer verb_changes(Session& s);
 
 /// `sg --rewrite` and `sg --rules` (verbs_sg.cpp).
-Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement);
+/// `fault` is a test seam (edit::ReplaceFault).
+Answer sg_rewrite(Session& s, const mcp::StructuralParams& params, const std::string& replacement,
+                  const edit::ReplaceFault& fault = {});
 Answer sg_rules(Session& s, const std::string& file);
 
 /// `ulsp cache ls|prune` (verbs_cache.cpp): `args` start at the subcommand;

@@ -13,9 +13,10 @@ namespace {
 // (QA round 1: this repo's top-PageRank symbols were third_party/asio).
 // `[index] exclude = ["!third_party/"]` brings one back, ranked low
 // (analysis::index::path_flags marks it vendored).
-constexpr std::array<std::string_view, 24> excludes = {
+constexpr std::array<std::string_view, 25> excludes = {
     ".git",              // a directory, or a worktree's `.git` file
     ".ulsp/",            // our own marker (ADR 0014)
+    ".ulsp-tmp-*/",      // an edit being staged, or left by a crash (edit/staged_file_*.hpp)
     ".codegraph/",       // codegraph's index, during shadow rollout
     "node_modules/",     //
     "vendor/",           //

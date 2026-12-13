@@ -3,6 +3,7 @@
 
 #if defined(_WIN32)
 #include "engine/core/error.hpp"
+#include "engine/core/handles.hpp"
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -21,10 +22,10 @@ public:
     CheckpointLock(const std::filesystem::path& directory, bool exclusive) {
         const auto path = directory / "lock";
         const DWORD access = exclusive ? GENERIC_READ | GENERIC_WRITE : GENERIC_READ;
-        handle_ =
+        handle_ = core::own_handle(
             ::CreateFileW(path.c_str(), access, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                          exclusive ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (handle_ == INVALID_HANDLE_VALUE) {
+                          exclusive ? OPEN_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
+        if (!handle_) {
             const DWORD error = ::GetLastError();
             // Published snapshots are immutable and have no writer lock file.
             if (!exclusive && error == ERROR_FILE_NOT_FOUND) {
@@ -33,23 +34,11 @@ public:
             fail(path, error);
         }
         OVERLAPPED offset{};
-        if (!::LockFileEx(handle_, exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, 1, 0, &offset)) {
-            const DWORD error = ::GetLastError();
-            ::CloseHandle(handle_);
-            fail(path, error);
+        if (!::LockFileEx(handle_.get(), exclusive ? LOCKFILE_EXCLUSIVE_LOCK : 0, 0, 1, 0,
+                          &offset)) {
+            fail(path, ::GetLastError());
         }
     }
-
-    ~CheckpointLock() {
-        if (handle_ != INVALID_HANDLE_VALUE) {
-            ::CloseHandle(handle_);
-        }
-    }
-
-    CheckpointLock(const CheckpointLock&) = delete;
-    CheckpointLock& operator=(const CheckpointLock&) = delete;
-    CheckpointLock(CheckpointLock&&) = delete;
-    CheckpointLock& operator=(CheckpointLock&&) = delete;
 
 private:
     [[noreturn]] static void fail(const std::filesystem::path& path, DWORD error) {
@@ -59,7 +48,7 @@ private:
                             "check permissions on the checkpoint lock");
     }
 
-    HANDLE handle_ = INVALID_HANDLE_VALUE;
+    core::WinHandle handle_; // closing it releases the lock
 };
 
 } // namespace ulsp::cache::detail

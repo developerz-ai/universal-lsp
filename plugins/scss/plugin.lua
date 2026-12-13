@@ -25,6 +25,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- @use "theme/colors" names theme/colors.scss or theme/colors/_index.scss,
   -- from the importing file's directory. The partial spelling,
   -- theme/_colors.scss, puts `_` before the last path segment: no `suffixes`

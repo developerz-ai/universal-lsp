@@ -29,6 +29,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- `. ./lib/common.ps1` and `Import-Module ./x.psm1` with a literal
   -- relative path, written with either slash.
   imports = {

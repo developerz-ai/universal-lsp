@@ -1,7 +1,7 @@
 // The agent power verbs (plan 101 slices 14 and 21), in-process: check-layers
-// (exit 1 on a violation), trace, changes --since a snapshot, sg --rewrite
-// (dry run and write, refusing a rewrite that breaks the syntax), sg --rules,
+// (exit 1 on a violation), trace, changes --since a snapshot, sg --rules,
 // map --mode unreferenced, and the --git-range refusal.
+#include "../core/umask.hpp"
 #include "cli_fixture.hpp"
 #include "index/protobuf.hpp"
 
@@ -85,52 +85,12 @@ TEST_F(CliAgent, ChangesSinceASnapshot) {
         << r.out;
     EXPECT_NE(r.out.find("added  function close_store (pkg/store.py:10)"), std::string::npos)
         << r.out;
-    // A parameter is not a definition: the method's signature changed.
+    // A Python parameter is not a symbol; the method's signature says it changed.
     EXPECT_EQ(r.out.find("Store.get.default"), std::string::npos) << r.out;
     EXPECT_NE(r.out.find("summary: 3 definitions changed since"), std::string::npos) << r.out;
     EXPECT_EQ(run({"changes"}).exit, Exit::usage);
     EXPECT_EQ(run({"changes", "--since", (scratch_.path() / "nope").string()}).exit,
               Exit::unusable);
-}
-
-TEST_F(CliAgent, SgRewriteDryRunThenWrite) {
-    const std::string before = slurp(repo() / "src/main.ts");
-    const auto dry = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",
-                          "parseConfig($X, true)", "--dry-run"});
-    EXPECT_EQ(dry.exit, Exit::ok) << dry.err;
-    expect_golden("sg_rewrite_dry_run.txt", dry.out);
-    EXPECT_EQ(slurp(repo() / "src/main.ts"), before) << "a dry run writes nothing";
-
-    const std::string test_before = slurp(repo() / "test/config.test.ts");
-    EXPECT_EQ(test_before.find(", true)"), std::string::npos) << "a dry run writes nothing";
-    EXPECT_EQ(
-        run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite", "x", "--limit", "1"})
-            .exit,
-        Exit::usage)
-        << "a rewrite is never silently partial";
-    EXPECT_EQ(
-        run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite", "x", ".", "/"}).exit,
-        Exit::usage);
-    EXPECT_EQ(slurp(repo() / "src/main.ts"), before);
-    spit(repo() / "src-old/a.ts", "parseConfig(\"q\");\n");
-    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-    const auto wrote = run({"sg", "parseConfig($X)", "--lang", "typescript", "--rewrite",
-                            "parseConfig($X, true)", "src"});
-    EXPECT_EQ(wrote.exit, Exit::ok) << wrote.err;
-    EXPECT_NE(slurp(repo() / "src/main.ts").find("parseConfig(\"ulsp.toml\", true)"),
-              std::string::npos);
-    EXPECT_EQ(slurp(repo() / "test/config.test.ts"), test_before) << "outside the path prefix";
-    EXPECT_EQ(slurp(repo() / "src-old/a.ts"), "parseConfig(\"q\");\n") << "`src` is not `src-old`";
-    ASSERT_EQ(run({"sync"}).exit, Exit::ok);
-
-    const std::string main_before = slurp(repo() / "src/main.ts");
-    const auto broken = run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($X"});
-    EXPECT_EQ(broken.exit, Exit::verdict_false);
-    EXPECT_NE(broken.out.find("refused: src/main.ts"), std::string::npos) << broken.out;
-    EXPECT_EQ(slurp(repo() / "src/main.ts"), main_before) << "a refused rewrite writes nothing";
-    EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--rewrite", "log($Y)"}).exit,
-              Exit::usage);
-    EXPECT_EQ(run({"sg", "log($X)", "--lang", "typescript", "--dry-run"}).exit, Exit::usage);
 }
 
 TEST_F(CliAgent, SgRulesIsALintGate) {
@@ -189,6 +149,9 @@ TEST_F(CliAgent, MapUnreferencedAndGitRangeRefusal) {
 }
 
 TEST_F(CliAgent, ExportEveryFormatAndMeasureAgainstOurOwnScip) {
+    // An export refuses a directory that a shared group may write, which the
+    // umask of the machine would make of `out`.
+    const UmaskScope not_shared(0022);
     const auto out = scratch_.path() / "out";
     // Files beside the output that look like staging names are the user's: never touched.
     spit(out / "sqlite.out.ulsp-new", "sentinel");
@@ -348,11 +311,14 @@ TEST_F(CliAgent, ExportSqliteRefusesExistingSidecars) {
 }
 
 #ifdef __linux__
-TEST_F(CliAgent, ExportRefusesAGroupWritableNonStickyDirectory) {
-    const auto dir = scratch_.path() / "shared";
-    fs::permissions(scratch_.path(), fs::perms::others_exec, fs::perm_options::add);
+// Which group-writable ones it refuses depends on the group: private_dir_parent_test.
+TEST_F(CliAgent, ExportRefusesADirectoryEveryAccountMayWrite) {
+    // Every account must be able to reach it, wherever TMPDIR is.
+    const ulsp::test::TempDir open("/tmp");
+    fs::permissions(open.path(), fs::perms::others_exec, fs::perm_options::add);
+    const auto dir = open.path() / "shared";
     fs::create_directory(dir);
-    fs::permissions(dir, fs::perms::group_write, fs::perm_options::add);
+    fs::permissions(dir, fs::perms::others_write, fs::perm_options::add);
     const auto out = dir / "graph.jsonl";
     const auto result = run({"export", "--jsonl", out.string()});
     EXPECT_NE(result.exit, Exit::ok);

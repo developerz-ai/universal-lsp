@@ -59,7 +59,7 @@ return {
 
   imports = { nodes = { "use_declaration", "mod_item", "extern_crate_declaration" } },
 
-  receivers = { constructions = { "literal", "new_method" } },
+  receivers = { constructions = { "literal", "new_method" }, unseen_names = "module" },
 
   test_markers = {
     files = { "tests/**/*.rs", "benches/**/*.rs" },

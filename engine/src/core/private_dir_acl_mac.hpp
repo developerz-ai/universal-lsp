@@ -62,6 +62,24 @@ inline bool staging_acl_is_private(int directory) {
     return !acl && (errno == ENOENT || errno == ENOTSUP);
 }
 
+/// Removes the entries a new file inherits from its directory. False, with
+/// errno set, when it cannot.
+inline bool clear_acl(const std::filesystem::path& file) {
+    const Acl none(::acl_init(1));
+    return none && (::acl_set_link_np(file.c_str(), ACL_TYPE_EXTENDED, none.get()) == 0 ||
+                    errno == ENOTSUP);
+}
+
+/// Gives `to` exactly the extended ACL of `from`, or none when that has none.
+/// False, with errno set, when it cannot.
+inline bool copy_acl(const std::filesystem::path& from, const std::filesystem::path& to) {
+    const Acl acl(::acl_get_link_np(from.c_str(), ACL_TYPE_EXTENDED));
+    if (!acl) {
+        return (errno == ENOENT || errno == ENOTSUP) && clear_acl(to);
+    }
+    return ::acl_set_link_np(to.c_str(), ACL_TYPE_EXTENDED, acl.get()) == 0;
+}
+
 } // namespace ulsp::core::detail
 
 #endif // defined(__APPLE__)

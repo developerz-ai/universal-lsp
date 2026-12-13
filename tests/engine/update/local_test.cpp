@@ -158,6 +158,9 @@ TEST(EngineUpdateNotice, StateRoundTripsAndDefaultsWhenAbsent) {
     ASSERT_TRUE(loaded);
     EXPECT_TRUE(loaded.value().notice);
     EXPECT_EQ(loaded.value().last_check, state.last_check);
+#if !defined(_WIN32)
+    EXPECT_EQ(fs::status(dir.path() / "nested").permissions(), fs::perms::owner_all);
+#endif
     spit(dir.path() / "update.json", "[corrupt");
     EXPECT_FALSE(ulsp::update::load_state(dir.path()));
 }

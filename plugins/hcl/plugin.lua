@@ -28,6 +28,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   -- module "x" { source = "./modules/x" } names a directory: its
   -- conventional files stand for it. A registry or git source matches no file
   -- and stays unresolved. The form is an attribute of a `module` block,

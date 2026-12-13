@@ -28,6 +28,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "candidates" },
+
   imports = {
     nodes = { "import" },
     resolvers = {

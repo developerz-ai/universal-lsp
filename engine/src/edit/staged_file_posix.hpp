@@ -1,0 +1,357 @@
+// The staged file on Linux and macOS (staged_write.hpp), in a directory of its
+// own that no other account can enter.
+#ifndef ULSP_ENGINE_SRC_EDIT_STAGED_FILE_POSIX_HPP
+#define ULSP_ENGINE_SRC_EDIT_STAGED_FILE_POSIX_HPP
+
+#if !defined(_WIN32)
+#include "engine/core/handles.hpp"
+#include "file_access_posix.hpp"
+#include "staged_swap.hpp"
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <filesystem>
+#include <functional>
+#include <optional>
+#include <random>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#if defined(__linux__)
+#include <linux/fs.h>
+#include <sys/syscall.h>
+#endif
+
+namespace ulsp::edit::detail {
+
+/// Starts every staging directory's name, so that one a crash left behind is
+/// recognised; engine/src/workspace/defaults.cpp keeps them out of the index.
+inline constexpr const char* staging_prefix = ".ulsp-tmp-";
+
+inline std::string random_staging_name() {
+    std::random_device random;
+    return staging_prefix + std::to_string(random());
+}
+
+/// A fresh 0700 directory in `parent`, gone with everything the staging wrote
+/// (RAII). Not a core::PrivateDir, which refuses a parent that a shared group
+/// may write: one a team edits. Someone who may write there can rename or
+/// replace this directory's entry, so every use opens it again and goes on only
+/// when device and inode are those of the one made here. Those cannot come to
+/// mean another directory: no other account can enter this one to remove the
+/// staged file, a directory that is not empty cannot be removed, and an inode in
+/// use is not given out again. It keeps no descriptor between uses, because one
+/// edit may stage more files than a process may have open (macOS allows 256).
+class StagingDir {
+public:
+    struct Open {
+        core::UniqueFd parent;
+        core::UniqueFd dir;
+    };
+
+    StagingDir(fs::path parent, const std::function<std::string()>& next_name)
+        : parent_(std::move(parent)) {
+        const core::UniqueFd in = open_parent();
+        constexpr int attempts = 16;
+        for (int i = 1; in.valid(); ++i) {
+            name_ = next_name();
+            if (::mkdirat(in.get(), name_.c_str(), S_IRWXU) == 0) {
+                break;
+            }
+            if (errno != EEXIST || i == attempts) {
+                cannot("create", path(), errno, space_fix);
+            }
+        }
+        const core::UniqueFd made = in.valid() ? adopt(in.get()) : core::UniqueFd();
+        if (!made.valid()) {
+            cannot("stage in", parent_, errno, space_fix); // what was made stays, empty
+        }
+    }
+
+    ~StagingDir() {
+        if (kept_) {
+            return;
+        }
+        const Open here = open();
+        if (here.dir.valid()) {
+            ::unlinkat(here.dir.get(), file_.c_str(), 0);
+            ::unlinkat(here.parent.get(), name_.c_str(), AT_REMOVEDIR); // only an empty one goes
+        }
+    }
+
+    StagingDir(const StagingDir&) = delete;
+    StagingDir& operator=(const StagingDir&) = delete;
+    StagingDir(StagingDir&&) = delete;
+    StagingDir& operator=(StagingDir&&) = delete;
+
+    fs::path path() const { return parent_ / name_; }
+
+    /// Both empty, with errno set, when the name no longer is the directory made here.
+    Open open() const {
+        Open here{open_parent(), {}};
+        if (here.parent.valid()) {
+            here.dir = open_private(here.parent.get());
+        }
+
+        struct stat found {};
+
+        if (!here.dir.valid() || ::fstat(here.dir.get(), &found) != 0 || found.st_dev != device_ ||
+            found.st_ino != inode_) {
+            errno = here.dir.valid() ? ESTALE : errno;
+            return {};
+        }
+        return here;
+    }
+
+    /// The one file in it, to be removed with it.
+    void holds(std::string file) { file_ = std::move(file); }
+
+    void keep() noexcept { kept_ = true; }
+
+private:
+    core::UniqueFd open_parent() const {
+        return core::UniqueFd(::open(parent_.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    }
+
+    core::UniqueFd open_private(int parent) const {
+        return core::UniqueFd(
+            ::openat(parent, name_.c_str(), O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC));
+    }
+
+    /// Opens the new directory and remembers it, once no other account can enter it.
+    core::UniqueFd adopt(int parent) {
+        struct stat made {};
+
+        // A umask can take the owner's own bits, and then it cannot be opened.
+        if (::fstatat(parent, name_.c_str(), &made, AT_SYMLINK_NOFOLLOW) != 0 ||
+            ((made.st_mode & S_IRWXU) != S_IRWXU &&
+             ::fchmodat(parent, name_.c_str(), S_IRWXU, AT_SYMLINK_NOFOLLOW) != 0)) {
+            return {};
+        }
+        core::UniqueFd dir = open_private(parent);
+        if (!dir.valid() || ::fstat(dir.get(), &made) != 0) {
+            return {};
+        }
+#if defined(__APPLE__)
+        // Inherited entries grant access beyond the mode.
+        if (!FileAccess::clear_acl(dir.get()) || !core::detail::staging_acl_is_private(dir.get())) {
+            return {};
+        }
+#endif
+        if (made.st_uid != ::geteuid() || (made.st_mode & 0777U) != S_IRWXU) {
+            errno = EPERM; // somebody put another one in its place
+            return {};
+        }
+        device_ = made.st_dev;
+        inode_ = made.st_ino;
+        return dir;
+    }
+
+    fs::path parent_;
+    std::string name_;
+    std::string file_;
+    dev_t device_ = 0;
+    ino_t inode_ = 0;
+    bool kept_ = false;
+};
+
+/// The target's new text, in its staging directory under the target's own name.
+/// `original` is the file whose access rules it takes, none for a new one.
+class StagedFile {
+public:
+    StagedFile(const fs::path& target, std::string_view text,
+               const std::optional<fs::path>& original)
+        : target_(target), name_(target.filename().string()),
+          dir_(target.has_parent_path() ? target.parent_path() : fs::path("."),
+               random_staging_name) {
+        dir_.holds(name_);
+        const auto here = open();
+        link_ = link_text(here.parent.get());
+        if (original) {
+            require_movable();
+            const core::UniqueFd source(
+                ::open(original->c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC));
+
+            struct stat info {};
+
+            if (!source.valid() || ::fstat(source.get(), &info) != 0) {
+                cannot("read", target_, errno, "check the file is readable");
+            }
+            if (!S_ISREG(info.st_mode)) {
+                throw core::IoError("edit::atomic_write",
+                                    target_.string() + " is not a regular file",
+                                    "edit regular files only");
+            }
+            access_ = FileAccess::read(source.get());
+            if (!access_) {
+                cannot("read the access rules of", target_, errno, "edit it by hand");
+            }
+        }
+        // Owner-only until the text is complete and the original's rules are on it.
+        core::UniqueFd file(::openat(here.dir.get(), name_.c_str(),
+                                     O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC,
+                                     original ? 0600 : 0666));
+        if (!file.valid() || (original && !FileAccess::clear_acl(file.get()))) {
+            cannot("create", path(), errno, space_fix);
+        }
+        while (!text.empty()) {
+            const auto n = ::write(file.get(), text.data(), text.size());
+            if (n < 0 && errno != EINTR) {
+                cannot("write", path(), errno, space_fix);
+            }
+            text.remove_prefix(n < 0 ? 0 : static_cast<std::size_t>(n));
+        }
+        if (access_ && !access_->give(file.get())) {
+            cannot("preserve the owner and access rules of", target_, errno,
+                   "edit it by hand, or run as its owner");
+        }
+        // A network filesystem may report a lost write only here.
+        if (!file.close()) {
+            cannot("write", path(), errno, space_fix);
+        }
+    }
+
+    fs::path path() const { return dir_.path() / name_; }
+
+    /// Whether the target still is the kind of file it was, with the access
+    /// rules the staged one took.
+    bool target_unchanged() const {
+        const auto here = open();
+        return as_staged_for(open_entry(here.parent.get(), here.parent.get()));
+    }
+
+    Swap exchange() {
+        const auto here = open();
+#if defined(__linux__)
+        if (::syscall(SYS_renameat2, here.dir.get(), name_.c_str(), here.parent.get(),
+                      name_.c_str(), RENAME_EXCHANGE) == 0) {
+            return Swap::done;
+        }
+#elif defined(__APPLE__)
+        if (::renameatx_np(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str(),
+                           RENAME_SWAP) == 0) {
+            return Swap::done;
+        }
+#else
+        errno = ENOSYS;
+#endif
+        if (errno == ENOSYS || errno == EINVAL || errno == ENOTSUP) {
+            return Swap::unsupported;
+        }
+        cannot("replace", target_, errno, replace_fix);
+    }
+
+    void rename_over() {
+        const auto here = open();
+        if (::renameat(here.dir.get(), name_.c_str(), here.parent.get(), name_.c_str()) != 0) {
+            cannot("replace", target_, errno, replace_fix);
+        }
+    }
+
+    /// nullopt when it is no file that can be read.
+    std::optional<Displaced> displaced() const {
+        const auto here = open();
+        const auto entry = open_entry(here.dir.get(), here.parent.get());
+        const int file = entry.file.get();
+
+        struct stat info {};
+
+        if (!entry.file.valid() || ::fstat(file, &info) != 0 || !S_ISREG(info.st_mode)) {
+            return std::nullopt;
+        }
+        Displaced out{{}, as_staged_for(entry)};
+        std::array<char, std::size_t{64} * 1024> chunk{};
+        for (;;) {
+            const auto n = ::read(file, chunk.data(), chunk.size());
+            if (n == 0) {
+                return out;
+            }
+            if (n < 0 && errno != EINTR) {
+                return std::nullopt;
+            }
+            out.text.append(chunk.data(), n < 0 ? 0 : static_cast<std::size_t>(n));
+        }
+    }
+
+    void keep() noexcept { dir_.keep(); }
+
+private:
+    StagingDir::Open open() const {
+        auto here = dir_.open();
+        if (!here.dir.valid()) {
+            throw core::IoError("edit::atomic_write",
+                                dir_.path().string() + " was replaced while " + target_.string() +
+                                    " was being written",
+                                "check who else writes to this directory, then try again");
+        }
+        return here;
+    }
+
+    /// Where the entry points when it is a symlink.
+    std::optional<std::string> link_text(int directory) const {
+        std::array<char, PATH_MAX> text{};
+        const auto size = ::readlinkat(directory, name_.c_str(), text.data(), text.size());
+        return size < 0 ? std::nullopt
+                        : std::optional(std::string(text.data(), static_cast<std::size_t>(size)));
+    }
+
+    /// The entry in `directory`, open, with its link text.
+    struct Entry {
+        std::optional<std::string> link;
+        core::UniqueFd file;
+    };
+
+    /// A symlink is followed from the target's directory, where it was made,
+    /// also once a swap moved it into the staging one.
+    Entry open_entry(int directory, int parent) const {
+        constexpr int flags = O_RDONLY | O_NONBLOCK | O_CLOEXEC;
+        Entry entry{link_text(directory), {}};
+        entry.file =
+            core::UniqueFd(entry.link ? ::openat(parent, entry.link->c_str(), flags)
+                                      : ::openat(directory, name_.c_str(), flags | O_NOFOLLOW));
+        return entry;
+    }
+
+    /// Whether it is the kind of file the target was when its access rules were
+    /// taken, and still has those.
+    bool as_staged_for(const Entry& entry) const {
+        return entry.file.valid() && entry.link == link_ &&
+               FileAccess::read(entry.file.get()) == access_;
+    }
+
+    /// A mount point cannot be renamed over: a container mounts single files.
+    void require_movable() const {
+#if defined(__linux__)
+        constexpr std::uint64_t mount_root =
+            0x2000; // STATX_ATTR_MOUNT_ROOT: newer than some headers
+
+        struct statx info {};
+
+        if (::statx(AT_FDCWD, target_.c_str(), AT_SYMLINK_NOFOLLOW, 0, &info) == 0 &&
+            (info.stx_attributes & info.stx_attributes_mask & mount_root) != 0) {
+            cannot("replace", target_, EBUSY, "it is a mount point: edit the file it mounts");
+        }
+#endif
+    }
+
+    fs::path target_;
+    std::string name_;
+    StagingDir dir_;
+    std::optional<std::string> link_;
+    std::optional<FileAccess> access_;
+};
+
+} // namespace ulsp::edit::detail
+
+#endif // !defined(_WIN32)
+
+#endif // ULSP_ENGINE_SRC_EDIT_STAGED_FILE_POSIX_HPP

@@ -35,8 +35,13 @@ struct ScipComparison {
     /// defines in an indexed document, from another definition (or a file's
     /// top level). A target our index has no definition for counts as missing.
     std::size_t references = 0;
-    /// Reference or definition document has no source revision evidence.
+    /// Reference or definition document has no source revision evidence. Split by
+    /// what the positions alone say into the three counts below: matches of position,
+    /// never proof, because the SCIP index may be of another revision.
     std::size_t unverified = 0;
+    std::size_t positional_confirmed = 0;
+    std::size_t positional_settled = 0;
+    std::size_t positional_missing = 0;
     /// Our graph has a certain edge from the enclosing source to the target.
     std::size_t confirmed = 0;
     /// Only an uncertain edge (candidate, heuristic): SCIP settles it.

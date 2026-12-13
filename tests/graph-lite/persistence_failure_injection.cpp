@@ -103,13 +103,13 @@ extern "C" ssize_t write(int fd, const void* data, size_t size) {
 }
 
 extern "C" int fsync(int fd) {
-    if (step("fsync"))
-        return -1;
-
     struct stat info {};
 
-    if (::fstat(fd, &info) == 0 && ((S_ISDIR(info.st_mode) && fail("directory_sync")) ||
-                                    (S_ISREG(info.st_mode) && fail("file_sync")))) {
+    const bool known = ::fstat(fd, &info) == 0;
+    if (step(known && S_ISDIR(info.st_mode) ? "fsync_directory" : "fsync_file"))
+        return -1;
+    if (known && ((S_ISDIR(info.st_mode) && fail("directory_sync")) ||
+                  (S_ISREG(info.st_mode) && fail("file_sync")))) {
         errno = EIO;
         return -1;
     }
@@ -157,6 +157,8 @@ extern "C" int renameat(int from_dir, const char* from, int to_dir, const char* 
 }
 
 extern "C" int fstatat(int dir, const char* path, struct stat* info, int flags) {
+    if (step("fstatat"))
+        return -1;
     using Function = int (*)(int, const char*, struct stat*, int);
     static auto real = reinterpret_cast<Function>(dlsym(RTLD_NEXT, "fstatat"));
     const int result = real(dir, path, info, flags);

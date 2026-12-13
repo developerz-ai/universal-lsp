@@ -33,6 +33,9 @@ struct Subgraph {
     std::vector<uint32_t> in_off;
     std::vector<uint32_t> in_nbr;
     std::vector<uint32_t> out_degree; // filled by with_out_degrees(), for a reader of nothing more
+    // The admitted edges, once any of the with_*() below has read them all: what
+    // sizes the next copy. SIZE_MAX until then.
+    size_t admitted_edges = SIZE_MAX;
 
     [[nodiscard]] uint32_t size() const noexcept { return static_cast<uint32_t>(ids.size()); }
 

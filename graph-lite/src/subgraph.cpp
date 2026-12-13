@@ -38,12 +38,37 @@ Subgraph admitted_nodes(const Store& store, const CompiledFilter& filter) {
 
 namespace {
 
+// No fewer than the admitted edges, from what is already counted: the live
+// edges, the members of the admitted tags (exact once compacted), the degrees of
+// the admitted nodes. Reading the edges to count them exactly doubles the time of
+// a filter that leaves few; growing the list as it fills holds two of it at once.
+template <bool Out>
+size_t most_edges(const Store& store, const CompiledFilter& filter,
+                  const Subgraph& graph) noexcept {
+    uint64_t most = std::min(store.edge_count(), uint64_t{graph.admitted_edges});
+    if (graph.admitted_edges != SIZE_MAX || filter.admits_everything())
+        return static_cast<size_t>(most);
+    const Postings& tags = store.base().edge_postings;
+    uint64_t tagged = store.delta().edge_count();
+    for (uint32_t code = 0; uint64_t{code} + 1 < tags.offsets.size(); ++code)
+        if (filter.admits_edge_code(code))
+            tagged += tags.of(code).size();
+    most = std::min(most, tagged);
+    if (!filter.admits_every_node()) {
+        uint64_t incident = 0;
+        for (const uint32_t node : graph.dense)
+            incident += store.degree<Out>(node);
+        most = std::min(most, incident);
+    }
+    return static_cast<size_t>(most);
+}
+
 // One direction's lists, in one pass over the adjacency the store holds in
 // that direction: transposing the other one would scatter a write per edge
 // instead. Every list ascends by edge id, whatever state the store is in: that
 // order is part of an algorithm's answer when it sums along a list.
 template <bool Out>
-void lists(const Store& store, const CompiledFilter& filter, const Subgraph& graph,
+void lists(const Store& store, const CompiledFilter& filter, Subgraph& graph,
            std::vector<uint32_t>& off, std::vector<uint32_t>& nbr) {
     const uint32_t n = graph.size();
     if (filter.admits_everything() && store.pending_work() == 0) {
@@ -61,8 +86,7 @@ void lists(const Store& store, const CompiledFilter& filter, const Subgraph& gra
     }
     off.assign(static_cast<size_t>(n) + 1, 0);
     nbr.clear();
-    if (filter.admits_everything())
-        nbr.reserve(static_cast<size_t>(store.edge_count()));
+    nbr.reserve(most_edges<Out>(store, filter, graph));
     // Every live node admitted: every live edge's endpoints are too. And when
     // every slot is admitted in id order, local == dense.
     const bool all_nodes = filter.admits_every_node();
@@ -87,6 +111,7 @@ void lists(const Store& store, const CompiledFilter& filter, const Subgraph& gra
         }
         off[v + 1] = static_cast<uint32_t>(nbr.size());
     }
+    graph.admitted_edges = nbr.size();
 }
 
 } // namespace
@@ -102,6 +127,7 @@ void with_in_edges(const Store& store, const CompiledFilter& filter, Subgraph& g
 void with_out_degrees(const Store& store, const CompiledFilter& filter, Subgraph& graph) {
     const bool all_nodes = filter.admits_every_node();
     graph.out_degree.assign(graph.size(), 0);
+    size_t edges = 0;
     for (uint32_t v = 0; v < graph.size(); ++v) {
         uint32_t& degree = graph.out_degree[v];
         if (filter.admits_everything())
@@ -111,7 +137,9 @@ void with_out_degrees(const Store& store, const CompiledFilter& filter, Subgraph
                 if ((all_nodes || graph.local[to] != kNoIndex) && filter.admits_edge(store, edge))
                     ++degree;
             });
+        edges += degree;
     }
+    graph.admitted_edges = edges;
 }
 
 } // namespace graph_lite::internal

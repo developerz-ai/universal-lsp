@@ -134,8 +134,8 @@ graph_lite_status graph_lite_pagerank(const graph_lite_graph* graph,
         const graph_lite_status seeded = teleport(store, sub, seeds, seed_count, tele);
         if (seeded != GRAPH_LITE_OK)
             return seeded;
+        with_out_degrees(store, compiled, sub); // first: it counts what the copy holds
         with_in_edges(store, compiled, sub);
-        with_out_degrees(store, compiled, sub);
         std::vector<double> rank;
         iterate(sub, tele, damping, max_iterations, tolerance, rank);
         // Nothing below allocates: outputs are written all or not at all.

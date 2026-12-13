@@ -20,15 +20,16 @@ namespace {
 // is the identity, which needs no array at all: position k is fresh entity k.
 class FreshOrder {
 public:
-    FreshOrder(const std::vector<graph_lite_id>& ids, const std::vector<uint8_t>& alive) {
+    FreshOrder(const std::vector<graph_lite_id>& ids, const std::vector<uint8_t>& state) {
         if (ids.size() > kMaxSlots) // before the u32 index below could wrap
             throw CapacityError("graph-lite: bulk build stages more than the slot limit");
         size_ = ids.size();
-        if (std::all_of(alive.begin(), alive.end(), [](uint8_t a) { return a != 0; }) &&
+        const auto dead = [](uint8_t bits) { return (bits & kAlive) == 0; };
+        if (std::none_of(state.begin(), state.end(), dead) &&
             std::is_sorted(ids.begin(), ids.end()))
             return;
         materialize();
-        std::erase_if(order_, [&alive](uint32_t k) { return alive[k] == 0; });
+        std::erase_if(order_, [&](uint32_t k) { return dead(state[k]); });
         const auto by_id = [&ids](uint32_t a, uint32_t b) { return ids[a] < ids[b]; };
         if (!std::is_sorted(order_.begin(), order_.end(), by_id))
             std::sort(order_.begin(), order_.end(), by_id);
@@ -112,7 +113,7 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
     // Nodes: store survivors and fresh survivors, merged by id.
     std::vector<uint32_t> kept = live_in_id_order<true>();
     std::erase_if(kept, [&](uint32_t node) { return bit_set(rows.removed_nodes, node); });
-    const FreshOrder fresh(rows.node_ids, rows.node_alive);
+    const FreshOrder fresh(rows.node_ids, rows.node_state);
     next.node_remap.assign(node_slots(), kNoIndex);
     out.fresh_node.assign(rows.node_ids.size(), kNoIndex);
     seg.node_ids.reserve(kept.size() + fresh.size());
@@ -137,10 +138,13 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
         throw CapacityError("graph-lite: bulk build exceeds the node slot limit");
 
     // Edges: an edge survives when it and both endpoints do.
-    const uint32_t old_nodes = node_slots();
-    const auto ref = [&](uint32_t endpoint) {
-        return endpoint < old_nodes ? next.node_remap[endpoint]
-                                    : out.fresh_node[endpoint - old_nodes];
+    const auto from_of = [&](uint32_t k) {
+        return ((rows.edge_state[k] & kFromFresh) ? out.fresh_node
+                                                  : next.node_remap)[rows.edge_from[k]];
+    };
+    const auto to_of = [&](uint32_t k) {
+        return ((rows.edge_state[k] & kToFresh) ? out.fresh_node
+                                                : next.node_remap)[rows.edge_to[k]];
     };
     std::vector<uint32_t> kept_edges = live_in_id_order<false>();
     std::erase_if(kept_edges, [&](uint32_t edge) {
@@ -149,12 +153,11 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
     });
     // Every node fresh, alive and in order on an empty store: no endpoint can
     // be dead, and each already holds its new dense index.
-    const bool endpoints_final = old_nodes == 0 && fresh.identity();
-    FreshOrder fresh_edges(rows.edge_ids, rows.edge_alive);
+    const bool endpoints_final = node_slots() == 0 && fresh.identity();
+    FreshOrder fresh_edges(rows.edge_ids, rows.edge_state);
     if (!endpoints_final)
-        fresh_edges.erase_if([&](uint32_t k) {
-            return ref(rows.edge_from[k]) == kNoIndex || ref(rows.edge_to[k]) == kNoIndex;
-        });
+        fresh_edges.erase_if(
+            [&](uint32_t k) { return from_of(k) == kNoIndex || to_of(k) == kNoIndex; });
     next.edge_remap.assign(edge_slots(), kNoIndex);
     const size_t edges = kept_edges.size() + fresh_edges.size();
     if (edges > kMaxSlots)
@@ -189,8 +192,8 @@ BulkBuild Store::build_bulk(BulkRows&& rows) const {
                 const uint32_t k = fresh_edges[b++];
                 out.fresh_edge[k] = dense;
                 seg.edge_ids.push_back(rows.edge_ids[k]);
-                seg.edge_from.push_back(ref(rows.edge_from[k]));
-                seg.edge_to.push_back(ref(rows.edge_to[k]));
+                seg.edge_from.push_back(from_of(k));
+                seg.edge_to.push_back(to_of(k));
                 seg.edge_tags.push_back(edge_codes.tag(rows.edge_tags[k]));
             }
         }

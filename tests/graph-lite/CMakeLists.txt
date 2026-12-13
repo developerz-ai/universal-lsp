@@ -23,7 +23,9 @@ list(TRANSFORM graph_lite_internal_sources PREPEND "${CMAKE_SOURCE_DIR}/graph-li
 add_library(graph_lite_internal STATIC ${graph_lite_internal_sources})
 target_include_directories(graph_lite_internal PUBLIC
     ${CMAKE_SOURCE_DIR}/graph-lite/include ${CMAKE_SOURCE_DIR}/graph-lite/src)
-target_compile_definitions(graph_lite_internal PUBLIC GRAPH_LITE_STATIC PRIVATE
+# GRAPH_LITE_TEST_SLOT_LIMIT: kMaxSlots is a variable here, never in the library.
+target_compile_definitions(graph_lite_internal PUBLIC
+    GRAPH_LITE_STATIC GRAPH_LITE_TEST_SLOT_LIMIT PRIVATE
     ${graph_lite_version_definitions})
 target_link_libraries(graph_lite_internal PRIVATE graph_lite_xxhash ulsp_warnings ulsp_sanitizers)
 if(WIN32)
@@ -190,6 +192,14 @@ endif()
 ulsp_add_test(graph_lite_batch_test
     SOURCES batch_test.cpp
     LINK    graph-lite::graph-lite)
+
+if(UNIX)
+    # The benchmark comparison says what it could not compare, over fake benches.
+    add_test(NAME graph_lite_compare_script_test
+        COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/compare_script_test.sh
+            ${CMAKE_SOURCE_DIR}/graph-lite/bench/compare.sh)
+    set_tests_properties(graph_lite_compare_script_test PROPERTIES LABELS "unit")
+endif()
 
 # Batch apply, compact and install under allocation refusal at every point.
 ulsp_add_test(graph_lite_batch_alloc_test

@@ -42,22 +42,18 @@ public:
             edges += op.type == OpType::add_edge;
             sets += op.type == OpType::set;
         }
-        // A fresh entity takes the dense index after the store's slots, so a
-        // reference to any entity is one u32 (see node_ref).
-        if (nodes > kMaxSlots - store_.node_slots())
-            throw CapacityError("graph-lite: batch exceeds the node slot limit");
-        if (edges > kMaxSlots - store_.edge_slots())
-            throw CapacityError("graph-lite: batch exceeds the edge slot limit");
+        if (nodes > kMaxSlots || edges > kMaxSlots) // a fresh entity is numbered by a u32
+            throw CapacityError("graph-lite: batch adds more than the slot limit");
         fresh_nodes_ = FreshIndex(nodes);
         fresh_edges_ = FreshIndex(edges);
         rows_.node_ids.reserve(nodes);
         rows_.node_tags.reserve(nodes);
-        rows_.node_alive.reserve(nodes);
+        rows_.node_state.reserve(nodes);
         rows_.edge_ids.reserve(edges);
         rows_.edge_from.reserve(edges);
         rows_.edge_to.reserve(edges);
         rows_.edge_tags.reserve(edges);
-        rows_.edge_alive.reserve(edges);
+        rows_.edge_state.reserve(edges);
         owners_.reserve(sets);
         for (size_t i = 0; i < batch_.ops.size(); ++i) {
             const graph_lite_status status = step(batch_.ops[i]);
@@ -70,10 +66,14 @@ public:
         return GRAPH_LITE_OK;
     }
 
-    // Large against the base, or onto an empty graph: build a new base.
+    // Large against the base, or onto an empty graph: build a new base. So is a
+    // batch the overlay has no slots for: a new base counts only survivors.
     [[nodiscard]] bool bulk() const noexcept {
-        const uint64_t fresh = rows_.node_ids.size() + rows_.edge_ids.size();
-        return (store_.node_count() == 0 && store_.edge_count() == 0) || fresh > store_.base_size();
+        const uint64_t nodes = rows_.node_ids.size();
+        const uint64_t edges = rows_.edge_ids.size();
+        return (store_.node_count() == 0 && store_.edge_count() == 0) ||
+               nodes + edges > store_.base_size() || store_.node_slots() + nodes > kMaxSlots ||
+               store_.edge_slots() + edges > kMaxSlots;
     }
 
     void apply_bulk() {
@@ -96,17 +96,14 @@ public:
             const BatchOp& op = batch_.ops[i];
             if (op.type != OpType::set)
                 continue;
-            const uint32_t ref = owners_[set++];
+            const Ref ref = owners_[set++];
             const bool node = op.owner_kind == GRAPH_LITE_NODE;
             const std::vector<uint32_t>& remap =
                 node ? built.next.node_remap : built.next.edge_remap;
             const std::vector<uint32_t>& fresh = node ? built.fresh_node : built.fresh_edge;
-            const auto slots = static_cast<uint32_t>(remap.size());
-            uint32_t owner = kNoIndex;
-            if (ref < slots)
-                owner = remap[ref];
-            else
-                owner = fresh.empty() ? ref - slots : fresh[ref - slots];
+            uint32_t owner = ref.index; // a fresh entity no array moved
+            if (!ref.fresh || !fresh.empty())
+                owner = (ref.fresh ? fresh : remap)[ref.index];
             if (owner == kNoIndex)
                 continue; // the owner died later in the batch
             properties.set(op.owner_kind, owner,
@@ -120,6 +117,7 @@ public:
     }
 
     void apply_incremental() {
+        first_fresh_node_ = store_.node_slots(); // before any fresh one is slotted
         std::vector<uint32_t> node_codes(rows_.node_ids.size());
         std::vector<uint32_t> edge_codes(rows_.edge_ids.size());
         for (size_t k = 0; k < node_codes.size(); ++k)
@@ -166,7 +164,7 @@ public:
                 break;
             case OpType::add_edge: {
                 const size_t k = next_edge++;
-                store_.slot_edge(op.id, rows_.edge_from[k], rows_.edge_to[k], edge_codes[k]);
+                store_.slot_edge(op.id, from_at_commit(k), to_at_commit(k), edge_codes[k]);
                 break;
             }
             case OpType::remove_node:
@@ -234,10 +232,11 @@ private:
     // a column must make room for. Rewrites of one owner need one cell, and
     // counting them as many would tip a sparse column dense for nothing.
     [[nodiscard]] std::array<std::vector<uint64_t>, 2> distinct_owners() const {
-        std::array<std::vector<std::pair<uint32_t, uint32_t>>, 2> pairs; // (key, owner ref)
+        std::array<std::vector<std::pair<uint32_t, uint64_t>>, 2> pairs; // (key, owner)
         for (size_t i = 0, set = 0; i < batch_.ops.size(); ++i)
             if (batch_.ops[i].type == OpType::set)
-                pairs[batch_.ops[i].owner_kind].emplace_back(batch_.ops[i].key, owners_[set++]);
+                pairs[batch_.ops[i].owner_kind].emplace_back(batch_.ops[i].key,
+                                                             owners_[set++].packed());
         std::array<std::vector<uint64_t>, 2> owners{std::vector<uint64_t>(batch_.keys.size(), 0),
                                                     std::vector<uint64_t>(batch_.keys.size(), 0)};
         for (unsigned kind = 0; kind < 2; ++kind) {
@@ -257,8 +256,8 @@ private:
         if (store_.delta().dense())
             return nodes;
         for (size_t k = 0; k < rows_.edge_ids.size(); ++k) {
-            nodes.push_back(rows_.edge_from[k]);
-            nodes.push_back(rows_.edge_to[k]);
+            nodes.push_back(from_at_commit(k));
+            nodes.push_back(to_at_commit(k));
         }
         const auto gather = [&nodes](uint32_t neighbor, uint32_t) { nodes.push_back(neighbor); };
         for (const BatchOp& op : batch_.ops) {
@@ -305,40 +304,41 @@ private:
             fresh_nodes_.add(op.id, rows_.node_ids);
             rows_.node_ids.push_back(op.id);
             rows_.node_tags.push_back(op.value);
-            rows_.node_alive.push_back(1);
+            rows_.node_state.push_back(kAlive);
             return GRAPH_LITE_OK;
         case OpType::add_edge: {
             if (!coord_.reserved_edges.contains(op.id) || fresh_edges_.find(op.id) != kNone)
                 return GRAPH_LITE_ERR_INVALID_ARGUMENT;
-            const uint32_t from = node_ref(op.from);
-            const uint32_t to = node_ref(op.to);
+            const Ref from = node_ref(op.from);
+            const Ref to = node_ref(op.to);
             if (!node_alive(from) || !node_alive(to))
                 return GRAPH_LITE_ERR_NOT_FOUND;
             fresh_edges_.add(op.id, rows_.edge_ids);
             rows_.edge_ids.push_back(op.id);
-            rows_.edge_from.push_back(from);
-            rows_.edge_to.push_back(to);
+            rows_.edge_from.push_back(from.index);
+            rows_.edge_to.push_back(to.index);
             rows_.edge_tags.push_back(op.value);
-            rows_.edge_alive.push_back(1);
+            rows_.edge_state.push_back(static_cast<uint8_t>(kAlive | (from.fresh ? kFromFresh : 0) |
+                                                            (to.fresh ? kToFresh : 0)));
             return GRAPH_LITE_OK;
         }
         case OpType::remove_node: {
-            const uint32_t ref = node_ref(op.id);
+            const Ref ref = node_ref(op.id);
             if (!node_alive(ref))
                 return GRAPH_LITE_ERR_NOT_FOUND;
-            kill(ref, rows_.node_alive, rows_.removed_nodes, store_.node_slots());
+            kill(ref, rows_.node_state, rows_.removed_nodes, store_.node_slots());
             return GRAPH_LITE_OK;
         }
         case OpType::remove_edge: {
-            const uint32_t ref = edge_ref(op.id);
+            const Ref ref = edge_ref(op.id);
             if (!edge_alive(ref))
                 return GRAPH_LITE_ERR_NOT_FOUND;
-            kill(ref, rows_.edge_alive, rows_.removed_edges, store_.edge_slots());
+            kill(ref, rows_.edge_state, rows_.removed_edges, store_.edge_slots());
             return GRAPH_LITE_OK;
         }
         case OpType::set: {
             const bool node = op.owner_kind == GRAPH_LITE_NODE;
-            const uint32_t ref = node ? node_ref(op.id) : edge_ref(op.id);
+            const Ref ref = node ? node_ref(op.id) : edge_ref(op.id);
             if (!(node ? node_alive(ref) : edge_alive(ref)))
                 return GRAPH_LITE_ERR_NOT_FOUND;
             owners_.push_back(ref); // reserved: cannot throw
@@ -348,52 +348,74 @@ private:
         return GRAPH_LITE_ERR_INVALID_ARGUMENT;
     }
 
-    // A ref is the dense index the entity has, or takes when the batch is
-    // replayed: a live slot of the graph, or node_slots() + k for fresh node k
-    // (edges alike). Fresh entities are slotted in recorded order, so k-th
-    // added is k-th slotted. kNoIndex: no such entity.
-    [[nodiscard]] uint32_t node_ref(graph_lite_id id) const noexcept {
+    // An entity an operation names: a live slot of the graph, or the batch's
+    // index-th fresh one. Kept apart rather than numbered on from the graph's
+    // slots, so the two together may pass what a u32 counts.
+    struct Ref {
+        uint32_t index;
+        bool fresh;
+
+        [[nodiscard]] uint64_t packed() const noexcept { return uint64_t{index} * 2 + fresh; }
+    };
+
+    // index kNoIndex, not fresh: no such entity.
+    [[nodiscard]] Ref node_ref(graph_lite_id id) const noexcept {
         if (const uint64_t fresh = fresh_nodes_.find(id); fresh != kNone)
-            return store_.node_slots() + static_cast<uint32_t>(fresh);
-        return store_.node_dense(id);
+            return {static_cast<uint32_t>(fresh), true};
+        return {store_.node_dense(id), false};
     }
 
-    [[nodiscard]] uint32_t edge_ref(graph_lite_id id) const noexcept {
+    [[nodiscard]] Ref edge_ref(graph_lite_id id) const noexcept {
         if (const uint64_t fresh = fresh_edges_.find(id); fresh != kNone)
-            return store_.edge_slots() + static_cast<uint32_t>(fresh);
-        return store_.edge_dense(id);
+            return {static_cast<uint32_t>(fresh), true};
+        return {store_.edge_dense(id), false};
     }
 
-    [[nodiscard]] bool node_alive(uint32_t ref) const noexcept {
-        if (ref == kNoIndex)
-            return false;
-        if (ref >= store_.node_slots())
-            return rows_.node_alive[ref - store_.node_slots()] != 0;
-        return !bit_set(rows_.removed_nodes, ref);
+    [[nodiscard]] Ref from_of(uint32_t k) const noexcept {
+        return {rows_.edge_from[k], (rows_.edge_state[k] & kFromFresh) != 0};
+    }
+
+    [[nodiscard]] Ref to_of(uint32_t k) const noexcept {
+        return {rows_.edge_to[k], (rows_.edge_state[k] & kToFresh) != 0};
+    }
+
+    // Endpoints of fresh edge k as the replay slots them: fresh nodes follow the
+    // graph's slots in recorded order, so k-th added is k-th slotted.
+    [[nodiscard]] uint32_t from_at_commit(size_t k) const noexcept {
+        const Ref ref = from_of(static_cast<uint32_t>(k));
+        return ref.fresh ? first_fresh_node_ + ref.index : ref.index;
+    }
+
+    [[nodiscard]] uint32_t to_at_commit(size_t k) const noexcept {
+        const Ref ref = to_of(static_cast<uint32_t>(k));
+        return ref.fresh ? first_fresh_node_ + ref.index : ref.index;
+    }
+
+    [[nodiscard]] bool node_alive(Ref ref) const noexcept {
+        if (ref.fresh)
+            return (rows_.node_state[ref.index] & kAlive) != 0;
+        return ref.index != kNoIndex && !bit_set(rows_.removed_nodes, ref.index);
     }
 
     // An edge dies with either endpoint (the cascade of a node removal).
-    [[nodiscard]] bool edge_alive(uint32_t ref) const noexcept {
-        if (ref == kNoIndex)
-            return false;
-        if (ref >= store_.edge_slots()) {
-            const uint32_t k = ref - store_.edge_slots();
-            return rows_.edge_alive[k] != 0 && node_alive(rows_.edge_from[k]) &&
-                   node_alive(rows_.edge_to[k]);
-        }
-        return !bit_set(rows_.removed_edges, ref) && node_alive(store_.edge_from(ref)) &&
-               node_alive(store_.edge_to(ref));
+    [[nodiscard]] bool edge_alive(Ref ref) const noexcept {
+        if (ref.fresh)
+            return (rows_.edge_state[ref.index] & kAlive) != 0 && node_alive(from_of(ref.index)) &&
+                   node_alive(to_of(ref.index));
+        return ref.index != kNoIndex && !bit_set(rows_.removed_edges, ref.index) &&
+               node_alive({store_.edge_from(ref.index), false}) &&
+               node_alive({store_.edge_to(ref.index), false});
     }
 
-    static void kill(uint32_t ref, std::vector<uint8_t>& alive, std::vector<uint64_t>& removed,
+    static void kill(Ref ref, std::vector<uint8_t>& state, std::vector<uint64_t>& removed,
                      uint32_t slots) {
-        if (ref >= slots) {
-            alive[ref - slots] = 0;
+        if (ref.fresh) {
+            state[ref.index] = static_cast<uint8_t>(state[ref.index] & ~kAlive);
             return;
         }
         if (removed.empty())
             removed.assign((static_cast<size_t>(slots) + 63) / 64, 0);
-        removed[ref / 64] |= uint64_t{1} << (ref % 64);
+        removed[ref.index / 64] |= uint64_t{1} << (ref.index % 64);
     }
 
     [[nodiscard]] const char* text(const BatchOp& op) const noexcept {
@@ -429,7 +451,8 @@ private:
     BulkRows rows_;
     FreshIndex fresh_nodes_{0};
     FreshIndex fresh_edges_{0};
-    std::vector<uint32_t> owners_; // per set op, in op order: its owner's ref
+    std::vector<Ref> owners_; // per set op, in op order
+    uint32_t first_fresh_node_ = 0;
 };
 
 } // namespace

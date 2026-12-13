@@ -70,6 +70,10 @@ public:
         return edges_.admits_all() || edges_.admits(store.edge_tag_code(edge));
     }
 
+    [[nodiscard]] bool admits_edge_code(uint32_t code) const noexcept {
+        return edges_.admits(code);
+    }
+
     [[nodiscard]] bool admits_every_node() const noexcept { return nodes_.admits_all(); }
 
     [[nodiscard]] bool admits_everything() const noexcept {

@@ -61,8 +61,13 @@ public:
     using std::length_error::length_error;
 };
 
-// Dense indices are u32 with kNoIndex reserved.
+// Dense indices are u32 with kNoIndex reserved. The internal test build may
+// lower the limit: reaching the real one takes billions of entities.
+#ifdef GRAPH_LITE_TEST_SLOT_LIMIT
+inline uint32_t kMaxSlots = kNoIndex - 1;
+#else
 inline constexpr uint32_t kMaxSlots = kNoIndex - 1;
+#endif
 
 // An id counter that reaches this value is spent: the value itself is never
 // issued, so the counter saturates instead of wrapping to the invalid id 0, and

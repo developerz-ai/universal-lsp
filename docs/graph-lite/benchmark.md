@@ -20,7 +20,7 @@ benchmarks here, swapping the order every round, and prints each side's fastest
 time and the median of the per-round ratios:
 
 ```
-taskset -c 2 graph-lite/bench/compare.sh 9 <baseline>/graph_lite_algo_bench <changed>/graph_lite_algo_bench
+taskset -c 2 graph-lite/bench/compare.sh 9 baseline/graph_lite_algo_bench changed/graph_lite_algo_bench
 ```
 
 ## v2 finish: A/B against 0.2.0 (2026-12-08)

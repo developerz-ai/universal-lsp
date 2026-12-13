@@ -35,7 +35,8 @@ paths (Yen).
 ## Kernels shared with the walks
 
 - **Visited sets** (`src/visited.hpp`): a small open-addressing map until the
-  walk has touched 1/64 of the node slots, then one presence bit per slot, plus
+  walk has touched 1/64 of the node slots — on a graph of fewer than 4096 slots,
+  throughout — then one presence bit per slot, plus
   4096-slot pages of `u32` values allocated when a value first lands in each. Bytes
   follow the walk, never the graph's size.
 - **Lookahead.** A breadth-first walk knows the nodes it will expand next, so it

@@ -19,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -178,8 +179,12 @@ std::vector<std::string> names_in(const std::string& directory) {
 } // namespace
 
 // The other way a step can go: it fails and the process lives on. Whatever the
-// step, the save reports it or finishes, the destination is whole, and nothing
-// the save opened or created outlives it.
+// step, nothing the save opened outlives it, and exactly three kinds of failure
+// do not leave the destination as it was with the error reported:
+//   - the directory sync, the last step: reported, but the new file is there;
+//   - a refused cleanup, or closing a directory: the save stands;
+//   - the first destination lookup, which only guards against a name collision
+//     the second one, made with the staged file in hand, would refuse.
 TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
     TempDirectory expected_directory;
     const std::string expected = expected_directory.path + "/expected.bin";
@@ -189,7 +194,7 @@ TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
     const GraphPtr old = old_graph();
     for (const bool replace : {false, true}) {
         bool finished = false;
-        bool saw_close = false;
+        std::map<std::string, int> hits;
         for (long step = 1; step < 1000 && !finished; ++step) {
             TempDirectory directory;
             const std::string path = directory.path + "/snapshot.bin";
@@ -204,31 +209,35 @@ TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
             const char* hit = graph_lite_test_faulted_call();
             graph_lite_test_fail_at_step(0);
             const std::string call = hit == nullptr ? "" : hit;
+            const int nth = ++hits[call];
             SCOPED_TRACE((replace ? "replace, step " : "create, step ") + std::to_string(step) +
                          " " + call);
             finished = hit == nullptr;
             ASSERT_FALSE(finished && step == 1) << "the shim saw no filesystem call";
 
+            const bool stands = finished || call == "unlinkat" || call == "close" ||
+                                (call == "fstatat" && nth == 1);
+            const bool published = stands || call == "fsync_directory";
+            EXPECT_EQ(status, stands ? GRAPH_LITE_OK : GRAPH_LITE_ERR_IO);
+            EXPECT_EQ(read_file(path), published ? new_bytes : old_bytes);
             EXPECT_EQ(names_in("/proc/self/fd").size(), descriptors) << "a leaked descriptor";
-            const auto bytes = read_file(path);
-            if (status == GRAPH_LITE_OK) {
-                EXPECT_EQ(bytes, new_bytes);
-            } else {
-                EXPECT_EQ(status, GRAPH_LITE_ERR_IO);
-                EXPECT_TRUE(bytes == old_bytes || (call == "fsync" && bytes == new_bytes));
+
+            std::vector<std::string> left = names_in(directory.path);
+            if (call == "unlinkat") { // the staging directory, emptied, beside the new file
+                ASSERT_EQ(left.size(), 2U);
+                EXPECT_EQ(left[0].size(), 8U);
+                EXPECT_EQ(left[0][0], 'G');
+                EXPECT_TRUE(std::filesystem::is_empty(directory.path + "/" + left[0]));
+                left.erase(left.begin());
             }
-            if (finished || call == "close_file") {
-                EXPECT_EQ(status, finished ? GRAPH_LITE_OK : GRAPH_LITE_ERR_IO)
-                    << "an error closing the written file is the save's error";
-            }
-            saw_close = saw_close || call == "close_file";
-            if (call != "unlinkat") { // the cleanup itself was refused
-                const std::vector<std::string> left = names_in(directory.path);
-                EXPECT_EQ(left, bytes.empty() ? std::vector<std::string>{}
-                                              : std::vector<std::string>{"snapshot.bin"});
-            }
+            EXPECT_EQ(left, published || replace ? std::vector<std::string>{"snapshot.bin"}
+                                                 : std::vector<std::string>{});
         }
         EXPECT_TRUE(finished);
-        EXPECT_TRUE(saw_close);
+        // One of each, or the sweep above never tested what it claims to.
+        for (const char* call : {"mkdirat", "openat", "write", "fsync_file", "close_file",
+                                 "fsync_directory", "unlinkat", "close"})
+            EXPECT_GE(hits[call], 1) << call;
+        EXPECT_EQ(hits["fstatat"], 2);
     }
 }

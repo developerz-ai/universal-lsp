@@ -65,6 +65,12 @@ struct Held {
     bool operator==(const Held&) const = default;
 };
 
+// Where there is no /proc to ask, a handle still open shows as a refused open
+// for writing: a loaded file denies writers for as long as it is held (Windows).
+bool writable_again(const std::string& path) {
+    return std::fstream(path, std::ios::binary | std::ios::in | std::ios::out).is_open();
+}
+
 TEST(GraphLitePersistenceAlloc, RefusedSaveLeavesTheDirectoryAsItWas) {
     const GraphPtr graph = sample(20);
     const TempFile file("graph.bin");
@@ -117,6 +123,7 @@ TEST(GraphLitePersistenceAlloc, RefusedLoadReleasesTheFile) {
         ASSERT_EQ(status, GRAPH_LITE_ERR_OUT_OF_MEMORY) << "threshold " << threshold;
         ASSERT_EQ(raw, nullptr) << "threshold " << threshold;
         ASSERT_EQ(Held(file.path), held) << "threshold " << threshold;
+        ASSERT_TRUE(writable_again(file.path)) << "threshold " << threshold;
     }
     FAIL() << "the load never succeeded";
 }
@@ -140,6 +147,7 @@ TEST(GraphLitePersistenceAlloc, CorruptLoadReleasesTheFile) {
             << "byte " << damaged;
         EXPECT_EQ(raw, nullptr);
         EXPECT_EQ(Held(file.path), held) << "byte " << damaged;
+        EXPECT_TRUE(writable_again(file.path)) << "byte " << damaged;
     }
 }
 

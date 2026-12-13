@@ -14,9 +14,11 @@ const ts = new Map([
   ['a.ts', 'export class C {\n  constructor() {}\n}\nexport function f() {}\n'],
   ['b.ts', 'export function use(f) {\n  new C()\n  f()\n  g()\n}\nexport function h() { f() }\n'],
 ]);
-const occ = (line: number, character: number, symbol: string, roles = 0) => ({
+/** `end` as decoded; by default the empty range, which spells nothing beyond the source. */
+const occ = (line: number, character: number, symbol: string, roles = 0, end = character) => ({
   line,
   character,
+  end,
   symbol,
   roles,
 });
@@ -160,6 +162,90 @@ describe('scoreEdges', () => {
     const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
     expect(scores.certain.adjustments.module_function).toBe(1);
     expect(wrong).toHaveLength(1); // the instance method for the module's own: ours to fix
+  });
+
+  it('keeps a same-named method of another module in the file wrong', () => {
+    const source = new Map([
+      ['m.rb', 'module A\n  def f; end\n  module_function :f\nend\nmodule B\n  def f; end\nend\n'],
+      ['u.rb', 'def a\n  A.f\nend\n'],
+    ]);
+    const idx: ScipIndex = {
+      documents: [
+        doc('m.rb', [
+          occ(1, 6, 'rb p A#f().', 1, 7),
+          occ(2, 19, 'rb p `<Class:A>`#f().', 1, 20),
+          occ(5, 6, 'rb p B#f().', 1, 7),
+        ]),
+        doc('u.rb', [occ(1, 4, 'rb p `<Class:A>`#f().', 0, 5)]),
+      ],
+    };
+    const g = {
+      nodes: new Map(
+        [
+          node(0, 'method', 'A::f', 'm.rb', 2),
+          node(1, 'method', 'B::f', 'm.rb', 6),
+          node(2, 'method', 'a', 'u.rb', 1, 3),
+        ].map((n) => [n.id, n]),
+      ),
+      edges: [edge(2, 0), edge(2, 1)],
+    };
+    const { scores, wrong } = scoreEdges(g, new ScipText(idx, 'utf-8', source));
+    expect(scores.certain.adjusted).toEqual({ judged: 2, right: 1, precision: 0.5 });
+    expect(wrong.map((w) => w.example).join()).toContain('-> B::f m.rb:6');
+  });
+
+  it('confirms an edge only to the name the occurrence spells in full', () => {
+    const source = new Map([
+      ['r.rb', 'def ready; end; def ready?; end\ndef a; ready?; end\n'],
+      ['r.ts', 'f(ready?: T)\n'],
+    ]);
+    const idx: ScipIndex = {
+      documents: [
+        doc('r.rb', [
+          occ(0, 4, 'rb p R#ready().', 1, 9),
+          occ(0, 20, 'rb p R#`ready?`().', 1, 26),
+          occ(1, 7, 'rb p R#`ready?`().', 0, 13),
+        ]),
+        // TypeScript's optional `?` is no part of the name, and not in the range.
+        doc('r.ts', [occ(0, 2, 'ts p ready.', 1, 7)]),
+      ],
+    };
+    const plain = node(0, 'method', 'R::ready', 'r.rb', 1);
+    const asked = node(1, 'method', 'R::ready?', 'r.rb', 1);
+    const g = {
+      nodes: new Map([plain, asked, node(2, 'method', 'a', 'r.rb', 2)].map((n) => [n.id, n])),
+      edges: [edge(2, 0), edge(2, 1)],
+    };
+    const scip = new ScipText(idx, 'utf-8', source);
+    expect([...scip.symbolsOf(plain)]).toEqual(['rb p R#ready().']);
+    expect([...scip.symbolsOf(asked)]).toEqual(['rb p R#`ready?`().']);
+    expect([...scip.symbolsOf(node(3, 'parameter', 'ready', 'r.ts', 1))]).toEqual(['ts p ready.']);
+    expect(scoreEdges(g, scip).scores.certain.raw).toEqual({ judged: 2, right: 1, precision: 0.5 });
+  });
+
+  it('finds the occurrences of a span however the index orders them', () => {
+    const lines = [7, 2, 4, 2, 0, 5, 3];
+    const idx = {
+      documents: [
+        doc(
+          'a.ts',
+          lines.map((l, i) => occ(l, 0, `s${i}`)),
+        ),
+      ],
+    };
+    const scip = new ScipText(idx, 'utf-16', new Map([['a.ts', '\n'.repeat(8)]]));
+    const at = (from: number, to: number) =>
+      scip.inside(node(0, 'function', 'f', 'a.ts', from, to)).map((o) => o.line);
+    expect(at(3, 5)).toEqual([2, 2, 3, 4]);
+    expect(at(1, 1)).toEqual([0]);
+    expect(at(2, 2)).toEqual([]);
+    expect(at(8, 99)).toEqual([7]);
+    expect(scip.inside(node(0, 'file', '', 'a.ts', 0, 0))).toHaveLength(lines.length);
+  });
+
+  it('splits each source once, however often its lines are read', () => {
+    const scip = new ScipText(index, 'utf-16', ts);
+    expect(scip.lines('a.ts')).toBe(scip.lines('a.ts'));
   });
 });
 

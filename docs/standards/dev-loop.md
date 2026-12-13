@@ -28,10 +28,11 @@ they build or test in it (`scripts/lib/tree-lock.ts`). A second one waits and sa
 for whom:
 
 ```
-!  build/dev is in use by pid 4121 (bin/dev test Store), for 2 min. Waiting; Ctrl-C to stop
+!  build/dev is in use by pid 4121 (bin/dev test), for 2 min. Waiting; Ctrl-C to stop
 ```
 
 The kernel drops the lock when its holder dies, so nothing is ever left to delete.
+Windows has no such lock: there both commands warn, and one build at a time is up to you.
 A bare `cmake --build` or `ninja` takes no lock: two of them in one tree overwrite
 each other's objects, and the failed link that follows is not a defect in your change.
 
@@ -131,8 +132,13 @@ bin/dev build-times 20          # the 20 slowest compiles in build/dev
 bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
 bin/dev disk                    # what holds the space, in every worktree, and what frees it
-bin/dev clean --stale           # trees and gate logs unused for 7 days, dirs of killed tests
+bin/dev clean --stale           # trees and gate logs unused for 7 days
 ```
+
+`clean` keeps a tree that holds a file no build made, and names the file. What ninja and
+CMake write is known from `build.ninja` and the list in `scripts/lib/clean.ts`; a new
+generated file that no build rule names goes into that list. Nothing deletes directories
+in `/tmp` for you: `bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
 the instructions each function runs, under callgrind.
@@ -200,10 +206,13 @@ bin/dev worktree rm fix-utf16-surrogate --dry-run
 
 `rm` first prints what it will delete and why nothing is lost, and `--dry-run` stops
 there. It refuses when the worktree is locked, holds a modified, untracked or ignored
-file no build made (an `.env`, a note in `tmp/`, a fuzz crash), has a git operation
-half done, or has a commit that is on no remote and in no merged PR: every commit must
-be contained in the head of one PR merged into `main`, which `rm` fetches when it is
-missing. There is no `--force`. The branch stays.
+file no build made (an `.env`, a note in `tmp/` or in a build tree, a fuzz crash), has a
+build running in it, a git operation half done, or a commit that is on no remote and in no
+merged PR: every commit must be contained in the head of one PR merged into `main`, which
+`rm` fetches when it is missing. The commits of a detached HEAD must be on a local branch or
+`main`. It then moves the worktree into `.claude/worktrees-quarantine/` and looks again
+before it deletes; a file saved meanwhile stays there. There is no `--force`. The branch
+stays. Only `node_modules/` and `.cache/clangd/` go without a look inside, and it says so.
 
 `bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
 `bin/dev doctor --fix` moves those that are clean **and** merged into

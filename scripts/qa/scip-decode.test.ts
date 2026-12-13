@@ -58,8 +58,8 @@ describe('decodeScip', () => {
     expect(d?.path).toBe('fastapi/app.py');
     expect(d?.encoding).toBe('utf-16');
     expect(d?.occurrences).toEqual([
-      { line: 4, character: 6, symbol: DEF, roles: 1 },
-      { line: 10, character: 2, symbol: DEF, roles: 0 },
+      { line: 4, character: 6, end: 9, symbol: DEF, roles: 1 },
+      { line: 10, character: 2, end: null, symbol: DEF, roles: 0 },
     ]);
   });
 
@@ -106,11 +106,11 @@ describe('decodeScip', () => {
         ]),
       ]),
     );
-    expect(idx.documents[0]?.occurrences.map((o) => [o.line, o.character])).toEqual([
-      [4, 6],
-      [0, 0],
-      [10, 2],
-      [7, 5],
+    expect(idx.documents[0]?.occurrences.map((o) => [o.line, o.character, o.end])).toEqual([
+      [4, 6, 9],
+      [0, 0, 3],
+      [10, 2, null],
+      [7, 5, 6],
     ]);
   });
 

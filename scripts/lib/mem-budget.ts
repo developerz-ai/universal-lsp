@@ -45,6 +45,13 @@ function limitAt(read: Reader, path: string): number {
   return bytes > 0 && bytes <= Number.MAX_SAFE_INTEGER ? bytes : Number.POSITIVE_INFINITY;
 }
 
+/** The cap where v2 and v1 usually keep it, for a process whose own group cannot be found. */
+const usual = (read: Reader) =>
+  Math.min(
+    limitAt(read, '/sys/fs/cgroup/memory.max'),
+    limitAt(read, '/sys/fs/cgroup/memory/memory.limit_in_bytes'),
+  );
+
 const unescapeMount = (path: string) =>
   path.replace(/\\([0-7]{3})/g, (_, octal) => String.fromCharCode(Number.parseInt(octal, 8)));
 
@@ -64,7 +71,7 @@ export function cgroupLimitBytes(read: Reader = readFile): number {
   // files: reading that one would pass for "uncapped".
   const v1 = groups.find((g) => g.controllers.includes('memory'));
   const group = (v1 ?? groups.find((g) => g.id === '0'))?.path;
-  if (group === undefined) return Number.POSITIVE_INFINITY;
+  if (group === undefined) return usual(read);
   const file = v1 ? 'memory.limit_in_bytes' : 'memory.max';
 
   let tightest = Number.POSITIVE_INFINITY;
@@ -86,7 +93,7 @@ export function cgroupLimitBytes(read: Reader = readFile): number {
       continue;
     }
     const below = posix.relative(root, group);
-    if (root.includes('/..') || below.startsWith('..')) continue;
+    if ([root, below].some((path) => path.split('/').includes('..'))) continue;
     located = true;
     let current = posix.join(mount, below);
     for (;;) {
@@ -100,7 +107,7 @@ export function cgroupLimitBytes(read: Reader = readFile): number {
       `cannot read this process's memory cap: ${outside} is mounted from outside its cgroup namespace`,
     );
   }
-  return tightest;
+  return located ? tightest : Math.min(tightest, usual(read));
 }
 
 export interface Box {

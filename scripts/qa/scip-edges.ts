@@ -66,13 +66,17 @@ interface Occ {
   def: boolean;
   /** The source from the occurrence's start to the end of its line. */
   rest: string;
+  /** The source SCIP's range covers, as far as the end of its first line. */
+  text: string;
 }
 
 /** The SCIP index as occurrences with their text. Locals are scoped to their file. */
 export class ScipText {
+  /** Each document's occurrences by line. */
   readonly byPath = new Map<string, Occ[]>();
   readonly defs = new Map<string, Occ[]>();
   private readonly defsAt = new Map<string, Occ[]>();
+  private readonly split = new Map<string, string[]>();
 
   constructor(
     idx: ScipIndex,
@@ -81,13 +85,19 @@ export class ScipText {
   ) {
     for (const d of idx.documents) {
       const lines = this.lines(d.path);
-      const occs = d.occurrences.map((o) => ({
-        path: d.path,
-        line: o.line,
-        symbol: o.symbol.startsWith('local ') ? `${d.path} ${o.symbol}` : o.symbol,
-        def: (o.roles & DEFINITION) !== 0,
-        rest: after(lines[o.line] ?? '', o.character, encoding),
-      }));
+      const occs = d.occurrences
+        .map((o) => {
+          const line = lines[o.line] ?? '';
+          return {
+            path: d.path,
+            line: o.line,
+            symbol: o.symbol.startsWith('local ') ? `${d.path} ${o.symbol}` : o.symbol,
+            def: (o.roles & DEFINITION) !== 0,
+            rest: slice(line, encoding, o.character),
+            text: slice(line, encoding, o.character, o.end ?? undefined),
+          };
+        })
+        .sort((a, b) => a.line - b.line);
       this.byPath.set(d.path, occs);
       for (const o of occs) {
         if (!o.def) continue;
@@ -98,7 +108,12 @@ export class ScipText {
   }
 
   lines(path: string): string[] {
-    return (this.source.get(path) ?? '').split('\n');
+    let lines = this.split.get(path);
+    if (!lines) {
+      lines = (this.source.get(path) ?? '').split('\n');
+      this.split.set(path, lines);
+    }
+    return lines;
   }
 
   /** The symbols SCIP defines at `node`'s name. */
@@ -111,8 +126,19 @@ export class ScipText {
   inside(node: GraphNode): Occ[] {
     const all = this.byPath.get(node.path) ?? [];
     if (node.kind === 'file') return all;
-    return all.filter((o) => node.line - 1 <= o.line && o.line < node.end_line);
+    return all.slice(firstAt(all, node.line - 1), firstAt(all, node.end_line));
   }
+}
+
+/** The index of the first of `occs` (sorted) on `line` or later. */
+function firstAt(occs: readonly Occ[], line: number): number {
+  let [low, high] = [0, occs.length];
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if ((occs[mid] as Occ).line < line) low = mid + 1;
+    else high = mid;
+  }
+  return low;
 }
 
 /** Where `name` is written in `node` on a line SCIP recorded something else on. */
@@ -135,23 +161,36 @@ function push<V>(map: Map<string, V[]>, key: string, value: V): void {
   else map.set(key, [value]);
 }
 
-function after(line: string, character: number, encoding: Encoding): string {
-  if (encoding === 'utf-8') return Buffer.from(line).subarray(character).toString();
-  return encoding === 'utf-16' ? line.slice(character) : [...line].slice(character).join('');
+function slice(line: string, encoding: Encoding, start: number, end?: number): string {
+  if (encoding === 'utf-8') return Buffer.from(line).subarray(start, end).toString();
+  return encoding === 'utf-16' ? line.slice(start, end) : [...line].slice(start, end).join('');
 }
 
 /** `A::b`, `A.b` and `A#b` are all `b`. */
 export const shortName = (name: string) => name.split(/::|[.#]/).findLast((p) => p) ?? name;
 
-/** Whether the occurrence spells `name`, sigils (`@x`, `:x`, `#x`, quotes) aside. */
+/**
+ * Whether the occurrence spells `name`, sigils (`@x`, `:x`, `#x`, quotes) aside, and all
+ * of it: Ruby's `ready?` is not `ready`, while TypeScript's optional `ready?` is, and only
+ * the range tells them apart. A range may also cover less than the name (the `~` of a C++
+ * destructor) or more (`@env = env`), so it is not compared whole.
+ */
 function names(o: Occ, name: string): boolean {
-  const text = o.rest.replace(/^[@:#$'"`]+/, '');
+  const sigils = /^[@:#$'"`]+/;
   const want = name.replace(/^[@:#$]+/, '');
-  return text.startsWith(want) && !/^[\p{L}\p{N}_$]/u.test(text.slice(want.length));
+  const rest = o.rest.replace(sigils, '');
+  if (!rest.startsWith(want) || /^[\p{L}\p{N}_$]/u.test(rest.slice(want.length))) return false;
+  return !/^[?!=]/.test(o.text.replace(sigils, '').slice(want.length));
 }
 
 /** The symbol a constructor belongs to (`…/C#`), or null. */
 const constructed = (symbol: string) => /^(.*#)`<constructor>`\(\+?\d*\)\.$/.exec(symbol)?.[1];
+
+/** The instance method a module's own `f` copies: `…<Class:M>#f().` to `…M#f().`, or null. */
+function instanceMethod(symbol: string): string | null {
+  const own = /^(.*)`<Class:([^`>]+)>`#([^#]+)$/.exec(symbol);
+  return own && `${own[1]}${own[2]}#${own[3]}`;
+}
 
 /**
  * The differences in naming that `adjusted` accepts. Each takes the target's SCIP
@@ -166,17 +205,13 @@ export const ADJUSTMENTS = {
   },
   module_function: {
     rule: 'Ruby `module_function :f` is a second definition in SCIP, the `def f` in ulsp',
-    accepts: (_: ReadonlySet<string>, refs: Occ[], scip: ScipText, node: GraphNode) =>
+    accepts: (target: ReadonlySet<string>, refs: Occ[], scip: ScipText) =>
       refs.some(
         (r) =>
-          names(r, shortName(node.name)) &&
+          target.has(instanceMethod(r.symbol) ?? '') &&
           scip.defs
             .get(r.symbol)
-            ?.some(
-              (d) =>
-                d.path === node.path &&
-                /^\s*module_function\s+:/.test(scip.lines(d.path)[d.line] ?? ''),
-            ),
+            ?.some((d) => /^\s*module_function\s+:/.test(scip.lines(d.path)[d.line] ?? '')),
       ),
   },
 } as const;
@@ -269,7 +304,7 @@ export function scoreEdges(
       continue;
     }
     const rule = (Object.keys(ADJUSTMENTS) as Adjustment[]).find((k) =>
-      ADJUSTMENTS[k].accepts(target, refs, scip, to),
+      ADJUSTMENTS[k].accepts(target, refs, scip),
     );
     if (rule) {
       adjustments[rule]++;

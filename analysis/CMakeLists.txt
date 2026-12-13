@@ -42,11 +42,14 @@ add_library(ulsp_analysis STATIC
     src/resolve/imports_csharp.cpp
     src/resolve/imports_jvm_php.cpp
     src/resolve/imports_native.cpp
+    src/resolve/cpp_namespace_lookup.cpp
+    src/resolve/in_class.cpp
     src/resolve/keyword_args.cpp
     src/resolve/lookup.cpp
     src/resolve/paths.cpp
     src/resolve/project_config.cpp
     src/resolve/qualified_names.cpp
+    src/resolve/reexports.cpp
     src/resolve/receivers.cpp
     src/resolve/receiver_members.cpp
     src/resolve/records.cpp

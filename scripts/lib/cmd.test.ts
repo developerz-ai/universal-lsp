@@ -1,5 +1,5 @@
 import { expect, it, setDefaultTimeout } from 'bun:test';
-import { run } from './cmd.ts';
+import { run, shellWord } from './cmd.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -29,10 +29,9 @@ it('passes environment changes through runOrThrow', async () => {
   expect((await run([process.execPath, '-e', wrapper])).code).toBe(0);
 });
 
-it('takes everything it started down with it on SIGTERM, grandchildren included', async () => {
+/** A wrapper that attaches `tree`, which prints a grandchild's pid; what is left after SIGTERM. */
+async function terminated(tree: string) {
   const modulePath = new URL('./cmd.ts', import.meta.url).href;
-  // As `cmake --build` does: a parent that dies of SIGTERM without telling its child.
-  const tree = 'sleep 300 & echo $!; wait';
   const proc = Bun.spawn(
     [
       process.execPath,
@@ -52,5 +51,25 @@ it('takes everything it started down with it on SIGTERM, grandchildren included'
   proc.kill('SIGTERM');
   expect(await proc.exited).toBe(143);
   for (let i = 0; i < 50 && alive(); i++) await Bun.sleep(20);
-  expect(alive()).toBe(false);
+  const left = alive();
+  if (left) process.kill(grandchild, 'SIGKILL');
+  return left;
+}
+
+// As `cmake --build` does: a parent that dies of SIGTERM without telling its child.
+it('takes everything it started down with it on SIGTERM, grandchildren included', async () => {
+  expect(await terminated('sleep 300 & echo $!; wait')).toBe(false);
+});
+
+it('kills a grandchild that ignores SIGTERM, though its parent is gone at once', async () => {
+  // It says its pid itself, once the signal is ignored.
+  const stubborn = `sh -c 'trap "" TERM; echo $$; while :; do sleep 0.1; done'`;
+  expect(await terminated(`${stubborn} & wait`)).toBe(false);
+});
+
+it('quotes a word for the shell only when it needs it', async () => {
+  for (const word of ['a b', "it's", '$(x)', 'a;b', '*', '']) {
+    expect((await run(['sh', '-c', `printf %s ${shellWord(word)}`])).stdout).toBe(word);
+  }
+  expect(shellWord('-DA=b/c.ts')).toBe('-DA=b/c.ts');
 });

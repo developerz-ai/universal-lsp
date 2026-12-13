@@ -178,7 +178,8 @@ graph_lite_status graph_lite_k_hop_count(const graph_lite_graph* graph,
         std::vector<uint64_t> result(start_count);
         if (max_hops == kUnbounded && store.node_slots() >= kDirectionOptimizingFrom) {
             Subgraph sub = admitted_nodes(store, compiled);
-            with_edges(store, compiled, sub);
+            with_out_edges(store, compiled, sub);
+            with_in_edges(store, compiled, sub);
             Reach reach(sub, reverse);
             for (uint64_t i = 0; i < start_count; ++i)
                 result[i] = reach.count(store, compiled, origins[i]);

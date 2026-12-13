@@ -18,7 +18,7 @@ import { Glob } from 'bun';
 import { computeAffected } from './lib/affected.ts';
 import { createCheckLog } from './lib/check-log.ts';
 import { cli, usageExit } from './lib/cli.ts';
-import { run } from './lib/cmd.ts';
+import { run, shellWord } from './lib/cmd.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
@@ -116,11 +116,19 @@ using log = createCheckLog(
 log.write(`${selection}\n${budget}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 
-const scope = [
-  'bin/check',
-  ...process.argv.slice(2).filter((arg) => arg !== '--from' && arg !== from),
-];
-const typed = ['bin/check', ...process.argv.slice(2)].join(' ');
+const typed = process.argv.slice(2);
+const command = (argv: string[]) => argv.map(shellWord).join(' ');
+/** This same run again, from step `id` on; from its start when `id` is not a gate step. */
+const goOn = (id: string) => {
+  if (!STEP_IDS.includes(id)) return command(['bin/check', ...typed]);
+  const at = typed.indexOf('--from');
+  return command([
+    'bin/check',
+    ...typed.filter((_, i) => at < 0 || (i !== at && i !== at + 1)),
+    '--from',
+    id,
+  ]);
+};
 const started = Date.now();
 const spent: Array<[seconds: number, label: string]> = [];
 let held: TreeLock | undefined;
@@ -130,7 +138,7 @@ for (const s of steps) {
   // binaries under ctest.
   if (s.tree !== holding) {
     held?.[Symbol.dispose]();
-    held = s.tree === undefined ? undefined : await lockTree(s.tree, typed);
+    held = s.tree === undefined ? undefined : await lockTree(s.tree, 'bin/check');
     holding = s.tree;
   }
   const at = Date.now();
@@ -153,8 +161,8 @@ for (const s of steps) {
     console.error(result.stdout.trimEnd());
     console.error(result.stderr.trimEnd());
     console.error(
-      `\nRe-run just this step: ${stepCommand(s)}\n` +
-        `Once it passes, go on from it: ${scope.join(' ')} --from ${s.id}\nFull output: ${log.path}`,
+      `\nRe-run just this step: ${command(s.argv)}\n` +
+        `Once it passes, go on from it: ${goOn(s.id)}\nFull output: ${log.path}`,
     );
     process.exit(result.code);
   }
@@ -170,7 +178,7 @@ if (from === undefined) {
   log.write('gate green');
 } else {
   // The steps before it ran on another tree, before the fix: nothing here proves they pass.
-  const verdict = `green from '${from}' on; NOT a gate: run ${scope.join(' ')} before you push`;
+  const verdict = `green from '${from}' on; NOT a gate: run bin/check before you push`;
   ok(`${verdict} ${total} ${dim(log.path)}`);
   log.write(verdict);
 }

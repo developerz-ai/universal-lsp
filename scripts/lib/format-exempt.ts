@@ -1,14 +1,13 @@
-/** Directories whose own `.clang-format` turns formatting off, so no run over them can find anything. */
+/** Sources whose `.clang-format` turns formatting off, so no run over them can find anything. */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 /**
- * The exempt directories above `files` (repo-relative), each with a trailing
- * slash. clang-format reads the nearest `.clang-format` going up, so that one
+ * `files` (repo-relative) without the exempt ones. clang-format reads the nearest `.clang-format` going up, so that one
  * decides, and only a plain top-level `DisableFormat: true` counts: one scoped to
  * a language section, or inheriting, is left for clang-format to judge.
  */
-export function exemptDirs(root: string, files: string[]): string[] {
+export function formattable(root: string, files: string[]): string[] {
   const verdicts = new Map<string, boolean>();
   const exempt = (dir: string): boolean => {
     const known = verdicts.get(dir);
@@ -23,5 +22,5 @@ export function exemptDirs(root: string, files: string[]): string[] {
     verdicts.set(dir, verdict);
     return verdict;
   };
-  return [...new Set(files.map((file) => dirname(file)))].filter(exempt).map((dir) => `${dir}/`);
+  return files.filter((file) => !exempt(dirname(file)));
 }

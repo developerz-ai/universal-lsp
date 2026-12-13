@@ -19,13 +19,19 @@ const kernels = Object.keys(KERNEL_SOURCES);
 
 /** How micro.yml could pass, or stay silent, without the bench agreeing. */
 function gateEscapes(yml: string): string[] {
+  interface Defaults {
+    defaults?: { run?: { shell?: string } };
+  }
   interface Step {
     name?: string;
     run?: string;
     if?: string;
+    shell?: string;
     'continue-on-error'?: unknown;
   }
-  const job = (Bun.YAML.parse(yml) as { jobs: { micro: Step & { steps: Step[] } } }).jobs.micro;
+  type Job = Step & Defaults & { retries?: unknown; 'runs-on'?: string; steps: Step[] };
+  const workflow = Bun.YAML.parse(yml) as Defaults & { jobs: { micro: Job } };
+  const job = workflow.jobs.micro;
   const gates = job.steps.filter((s) => s.run?.includes('scripts/perf/micro.ts'));
   if (gates.length !== 1) return [`${gates.length} steps run the gate`];
   const found: string[] = [];
@@ -36,11 +42,18 @@ function gateEscapes(yml: string): string[] {
     if (part.if !== undefined) found.push(`${where}: if`);
     if (part['continue-on-error'] !== undefined) found.push(`${where}: continue-on-error`);
   }
-  // One plain invocation, the script's last line: its exit code is the step's.
-  const script = (gates[0]?.run ?? '').trim().split('\n');
-  const plain = /^bun run scripts\/perf\/micro\.ts --bench \S+ "\$\{scope\[@\]\}"$/;
-  const runs = script.filter((line) => line.includes('micro.ts')).length;
-  if (runs !== 1 || !plain.test(script.at(-1) ?? '')) found.push('Gate: command');
+  if (job.retries !== undefined) found.push('job: retries');
+  // `true {0}` and `bash -n {0}` run nothing. Unset, the shell is bash on a Linux runner.
+  const shell = gates[0]?.shell ?? job.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
+  if (shell === undefined ? !job['runs-on']?.startsWith('ubuntu-') : shell !== 'bash')
+    found.push('Gate: shell');
+  // To the letter: one plain invocation, last, so that its exit code is the step's.
+  const script = [
+    'scope=()',
+    'if [ -n "$CHANGED_FROM" ]; then scope=(--changed-from "$CHANGED_FROM"); fi',
+    `bun run scripts/perf/micro.ts --bench build/perf/tests/engine/perf/engine_micro_bench "$${'{scope[@]}'}"`,
+  ].join('\n');
+  if (gates[0]?.run?.trim() !== script) found.push('Gate: command');
   return found;
 }
 
@@ -102,8 +115,30 @@ describe('micro gate: which kernels a change reaches', () => {
       `for i in 1 2 3; do ${command} && break; done`,
       `retry 3 ${command}`,
       `${command} || true`,
+      `trap 'exit 0' EXIT\n          ${command}`,
     ])
       expect(gateEscapes(yml.replace(command, retried))).toEqual(['Gate: command']);
+
+    expect(gateEscapes(at('  micro:', '    retries: 2'))).toEqual(['job: retries']);
+    expect(gateEscapes(yml.replace('runs-on: ubuntu-latest', 'runs-on: windows-latest'))).toEqual([
+      'Gate: shell',
+    ]);
+    // The shell of the step, of its job, of the workflow: the nearest one decides.
+    const step = (shell: string) => at('      - name: Gate', `        shell: ${shell}`);
+    const ofJob = (shell: string) =>
+      at('  micro:', `    defaults:\n      run:\n        shell: ${shell}`);
+    const ofAll = (text: string, shell: string) =>
+      text.replace('jobs:\n', `defaults:\n  run:\n    shell: ${shell}\njobs:\n`);
+    for (const idle of ['true {0}', 'bash -n {0}'])
+      for (const changed of [step(idle), ofJob(idle), ofAll(yml, idle), ofAll(ofJob(idle), 'bash')])
+        expect(gateEscapes(changed)).toEqual(['Gate: shell']);
+    for (const same of [
+      step('bash'),
+      ofJob('bash'),
+      ofAll(yml, 'bash'),
+      ofAll(step('bash'), 'true {0}'),
+    ])
+      expect(gateEscapes(same)).toEqual([]);
   });
 
   it('refuses a kernel nobody mapped to its sources', () => {

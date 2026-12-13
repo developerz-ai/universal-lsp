@@ -18,6 +18,8 @@ export type DocEncoding = Encoding | 'unspecified';
 export interface Occurrence {
   line: number;
   character: number;
+  /** Where the range ends on `line`; null when it ends on a later one. */
+  end: number | null;
   symbol: string;
   roles: number;
 }
@@ -116,15 +118,18 @@ class Reader {
   }
 }
 
-/** SingleLineRange or MultiLineRange: the start is fields 1 and 2 of both. */
-function typedStart(r: Reader): number[] {
-  const start = [0, 0];
+/**
+ * SingleLineRange {line, start, end} (3 fields) or MultiLineRange {line, start, end line,
+ * end} (4), in `range`'s order. proto3 omits a zero, so an absent field reads as 0.
+ */
+function typedRange(r: Reader, size: 3 | 4): number[] {
+  const range = new Array<number>(size).fill(0);
   r.fields((field, wire) => {
-    if (wire !== 0 || field > 2) return false;
-    start[field - 1] = r.varint();
+    if (wire !== 0 || field > size) return false;
+    range[field - 1] = r.varint();
     return true;
   });
-  return start;
+  return range;
 }
 
 function occurrence(r: Reader): Occurrence {
@@ -137,7 +142,8 @@ function occurrence(r: Reader): Occurrence {
       const p = r.sub();
       while (!p.done) range.push(p.varint());
     } else if (field === 1 && wire === 0) range.push(r.varint());
-    else if ((field === 8 || field === 9) && wire === 2) typed = typedStart(r.sub());
+    else if ((field === 8 || field === 9) && wire === 2)
+      typed = typedRange(r.sub(), field === 8 ? 3 : 4);
     else if (field === 2 && wire === 2) symbol = r.string();
     else if (field === 3 && wire === 0) roles = r.varint();
     else return false;
@@ -145,8 +151,9 @@ function occurrence(r: Reader): Occurrence {
   });
   if (!typed && range.length !== 3 && range.length !== 4)
     throw new QaError(`SCIP occurrence of ${symbol} has a ${range.length}-element range`);
-  const [line, character] = typed ?? range;
-  return { line: line as number, character: character as number, symbol, roles };
+  const [line, character, third, fourth] = (typed ?? range) as [number, number, number, number?];
+  const end = fourth === undefined ? third : third === line ? fourth : null;
+  return { line, character, end, symbol, roles };
 }
 
 function document(r: Reader): ScipDocument {

@@ -333,6 +333,65 @@ describe('corpus manifest', () => {
     expect(validateManifest(m)).toEqual(['repos[x]: scip must be an object']);
   });
 
+  // JSON the types cannot vouch for: each is an error naming the field, never a TypeError.
+  it.each([
+    ['indexer', null],
+    ['indexer', ['tool@1.2.3']],
+    ['commands', null],
+    ['commands', {}],
+    ['commands', [['tool', 1]]],
+    ['commands', [['tool', null]]],
+    ['scope', null],
+    ['scope', 3],
+    ['encoding', null],
+    ['downloads', null],
+    ['downloads', {}],
+    ['downloads', [null]],
+    ['downloads', ['tool']],
+    ['downloads[].as', [{ as: 1 }]],
+    ['downloads[].url', [{ url: {} }]],
+    ['downloads[].sha256', [{ sha256: null }]],
+    ['downloads[].unpack', [{ unpack: null }]],
+    ['compileFlags', '-O2'],
+    ['compileFlags', [null]],
+    ['runsProjectBuild', 'yes'],
+  ])('names scip.%s when it is %j', (field, value) => {
+    const key = field.split('[')[0] as string;
+    const scip = { indexer: 'tool@1.2.3', commands: [['tool']], [key]: value };
+    const m: Manifest = JSON.parse(JSON.stringify({ repos: [{ ...base().repos[0], scip }] }));
+    expect(validateManifest(m).join('\n')).toContain(`repos[x]: scip.${field} `);
+  });
+
+  it.each([
+    ['name', null],
+    ['name', ['x']],
+    ['url', null],
+    ['tag', 1],
+    ['commit', null],
+    ['sha256', 7],
+    ['subdir', null],
+    ['subdir', 1],
+    ['languages', [null]],
+    ['nightly', 'yes'],
+    ['self', 'yes'],
+    ['local', null],
+  ])('names %s when it is %j', (field, value) => {
+    const row = { ...base().repos[0], [field]: value };
+    const m: Manifest = JSON.parse(JSON.stringify({ repos: [row] }));
+    expect(validateManifest(m).join('\n')).toMatch(
+      new RegExp(`^repos\\[.*\\]: .*\\b${field}\\b`, 'm'),
+    );
+  });
+
+  it('rejects a manifest or a row that is no object', () => {
+    for (const bad of ['null', '[]', '{"repos":{}}'])
+      expect(validateManifest(JSON.parse(bad))).toEqual(['manifest has no `repos`']);
+    expect(validateManifest(JSON.parse('{"repos":[null,"x"]}'))).toEqual([
+      'repos[0] must be an object',
+      'repos[1] must be an object',
+    ]);
+  });
+
   it('builds the tarball URL and peels annotated tags', () => {
     expect(tarballUrl(base().repos[0] as CorpusRepo)).toBe(
       `https://codeload.github.com/o/x/tar.gz/${sha}`,
@@ -351,6 +410,17 @@ describe('the pinned manifest', () => {
     ).json()) as Manifest;
     expect(validateManifest(m)).toEqual([]);
     expect(m.repos.filter((r) => r.nightly).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('gives a shell script its paths as arguments, so one with spaces stays whole', async () => {
+    const m = (await Bun.file(
+      `${import.meta.dir}/../../tests/corpus/manifest.json`,
+    ).json()) as Manifest;
+    const scripts = m.repos.flatMap((r) =>
+      (r.scip?.commands ?? []).filter((c) => c[0] === 'sh').map((c) => c[2]),
+    );
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const script of scripts) expect(script).not.toMatch(/[{}]/);
   });
 
   it('pins a smoke baseline for every nightly repo at its current pin', async () => {

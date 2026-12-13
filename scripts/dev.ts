@@ -25,8 +25,9 @@ interface Command extends Usage {
   run(parsed: Parsed, argv: string[]): Promise<unknown>;
 }
 
-const typed = () => ['bin/dev', ...process.argv.slice(2)].join(' ');
-const lock = (tree: string) => lockTree(tree, typed());
+// Held until the program that reads the tree is done: its caller awaits that inside the
+// `using` scope. The name of the command only: an argument can be a credential.
+const lock = (tree: string) => lockTree(tree, `bin/dev ${process.argv[2]}`);
 
 /** A script of its own, on this terminal, its exit code ours. */
 async function script(name: string, argv: string[]) {
@@ -93,7 +94,7 @@ async function test(preset: string, regex: string | undefined, golden = false): 
     } else step(`building every target: ${selected.reason}`);
   }
   await compile(preset, held, ...targets);
-  return attach(
+  return await attach(
     ['ctest', '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
     REPO_ROOT,
   );
@@ -127,14 +128,11 @@ async function golden(regex: string | undefined) {
 async function fuzz([target = '', secs = '60']: string[]) {
   if (!/^[1-9]\d*$/.test(secs))
     usageExit(`'${secs}' is not a number of seconds`, 'bin/dev fuzz <target> [seconds]');
-  let binary: string | undefined;
-  {
-    using held = await lock('fuzz');
-    await configure('fuzz', held);
-    await compile('fuzz', held, '--target', target);
-    const built = new Glob(`build/fuzz/tests/**/${target}`).scanSync({ cwd: REPO_ROOT });
-    binary = [...built].find((path) => (statSync(`${REPO_ROOT}/${path}`).mode & 0o100) !== 0);
-  }
+  using held = await lock('fuzz');
+  await configure('fuzz', held);
+  await compile('fuzz', held, '--target', target);
+  const built = new Glob(`build/fuzz/tests/**/${target}`).scanSync({ cwd: REPO_ROOT });
+  const binary = [...built].find((path) => (statSync(`${REPO_ROOT}/${path}`).mode & 0o100) !== 0);
   if (binary === undefined) {
     fail(`built no executable named ${target} under build/fuzz/tests`);
     process.exit(1);
@@ -158,11 +156,9 @@ async function fuzz([target = '', secs = '60']: string[]) {
  * kernel permission (Ubuntu denies perf to a user by default) and two runs agree.
  */
 async function profile(argv: string[]) {
-  {
-    using held = await lock('bench');
-    await configure('bench', held);
-    await compile('bench', held, '--target', 'ulsp');
-  }
+  using held = await lock('bench');
+  await configure('bench', held);
+  await compile('bench', held, '--target', 'ulsp');
   if (Bun.which('valgrind') === null) {
     fail('bin/dev profile runs valgrind, which is not installed. Fix: sudo apt install valgrind');
     process.exit(1);
@@ -266,11 +262,9 @@ export const COMMANDS: Command[] = [
     builds: true,
     async run(_, [target, ...argv]) {
       if (target === undefined) usageExit('a target is missing', this.usage);
-      {
-        using held = await lock('dev');
-        await ensureConfigured('dev', held);
-        await compile('dev', held, '--target', target);
-      }
+      using held = await lock('dev');
+      await ensureConfigured('dev', held);
+      await compile('dev', held, '--target', target);
       process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT));
     },
   },
@@ -303,11 +297,9 @@ export const COMMANDS: Command[] = [
     raw: true,
     builds: true,
     async run(_, argv) {
-      {
-        using held = await lock('dev');
-        await configure('dev', held);
-        await compile('dev', held, '--target', 'ulsp_generated', '--', '--quiet');
-      }
+      using held = await lock('dev');
+      await configure('dev', held);
+      await compile('dev', held, '--target', 'ulsp_generated', '--', '--quiet');
       await script('tidy', argv);
     },
   },

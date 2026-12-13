@@ -9,6 +9,10 @@ export interface RunResult {
   stderr: string;
 }
 
+/** `text` as one word of a command somebody may paste into a shell. */
+export const shellWord = (text: string) =>
+  /^[\w./@%+:,=-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
+
 type Child = Pick<Bun.Subprocess, 'pid' | 'exited'>;
 
 /** Everything this process started and has not seen end. */
@@ -30,6 +34,15 @@ function descendants(roots: number[]): number[] {
   return all;
 }
 
+function alive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+  }
+}
+
 function signal(pids: number[], name: NodeJS.Signals) {
   for (const pid of pids) {
     try {
@@ -49,8 +62,14 @@ async function stop(code: number) {
   stopping = true;
   const pids = descendants([...live].map((child) => child.pid));
   signal(pids, 'SIGTERM');
-  const gone = Promise.all([...live].map((child) => child.exited));
-  if ((await Promise.race([gone, delay(GRACE_MS, 'late')])) === 'late') signal(pids, 'SIGKILL');
+  // Not only the children: a launcher that dies at once may leave a worker that ignores this.
+  const deadline = Date.now() + GRACE_MS;
+  let left = pids.filter(alive);
+  while (left.length > 0 && Date.now() < deadline) {
+    await delay(50);
+    left = left.filter(alive);
+  }
+  signal(descendants(left), 'SIGKILL');
   process.exit(128 + code);
 }
 

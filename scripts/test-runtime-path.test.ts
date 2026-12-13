@@ -24,6 +24,14 @@ describe('cmake/TestRuntimePath.cmake (#221)', () => {
     expect((await configure('GRAPH_LITE_LIBRARY_TYPE=STATIC', 'CMAKE_SKIP_RPATH=ON')).code).toBe(0);
   });
 
+  it('accepts an install RPATH that reaches the library in the build tree', async () => {
+    const set = ['GRAPH_LITE_LIBRARY_TYPE=SHARED', 'CMAKE_BUILD_WITH_INSTALL_RPATH=ON'];
+    // `cmake -P` takes the directory it runs in for the build tree.
+    const lib = `${process.cwd()}/graph-lite`;
+    expect((await configure(...set, `CMAKE_INSTALL_RPATH=/x;${lib}`)).code).toBe(0);
+    expect((await configure(...set, 'CMAKE_INSTALL_RPATH=/x')).code).not.toBe(0);
+  });
+
   it('is included before any test is registered', async () => {
     const root = await Bun.file(`${REPO_ROOT}/CMakeLists.txt`).text();
     const at = root.indexOf('include(TestRuntimePath)');

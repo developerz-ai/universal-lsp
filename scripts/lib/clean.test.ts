@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
 import {
-  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -12,7 +11,14 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { buildTrees, CleanError, findStale, isBuildTree, removeBuildTree } from './clean.ts';
+import {
+  buildTrees,
+  CleanError,
+  findStale,
+  isBuildTree,
+  removeBuildTree,
+  strangers,
+} from './clean.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -81,18 +87,58 @@ describe('removeBuildTree', () => {
   });
 });
 
+describe('strangers', () => {
+  it('knows what ninja, CMake, CTest, CPM and this project write, and names the rest', () => {
+    const dev = `${mine}/build/dev`;
+    write(
+      `${dev}/build.ninja`,
+      'rule CXX\n  command = c++ $in\nbuild a/one.o | a/one$ two.d: CXX ../a/one.cpp\n' +
+        'build lib/libx.so.1 lib/libx.so: LINK a/one.o\nbuild all: phony a/one.o\nbuild ../notes.md: phony\n',
+    );
+    const made = [
+      ...['a/one.o', 'a/one two.d', 'lib/libx.so.1', '.ninja_log', '.ninja_deps'],
+      ...['compile_commands.json', 'DartConfiguration.tcl', 'cpm-package-lock.cmake'],
+      ...['cmake_install.cmake', 'a/cmake_install.cmake', 'tests/CTestTestfile.cmake'],
+      ...['tests/x_test[1]_tests.cmake', 'tests/x_test[1]_include.cmake'],
+      ...['tests/engine/x_test_labels.cmake', 'tests/engine/mcp/e2e/repo/README.md'],
+      ...['a/CMakeFiles/a.dir/x.txt', 'Testing/Temporary/LastTest.log', '_deps/lua-src/lua.c'],
+      ...['generated/scanner_prototypes/go.h', 'engine/generated/release_key.inc'],
+      ...[
+        'ulsp_relr_probe.cpp',
+        'tests/.mold-ZfjtDq',
+        'licenses/lua.txt',
+        'vendor/asio_src.cpp',
+        `tidy-cache/${'a1'.repeat(16)}.json`,
+      ],
+    ];
+    for (const path of made) write(`${dev}/${path}`);
+    symlinkSync('libx.so.1', `${dev}/lib/libx.so`);
+    write(`${dev}/empty.md`, '');
+    expect(strangers(dev)).toEqual([]);
+
+    // `all` is an alias in build.ninja: a file of that name was not made by its rule.
+    const kept = ['a/one.cpp', 'all', 'licenses/mine.md', 'plan.md', 'tidy-cache/why.json'];
+    for (const path of kept) write(`${dev}/${path}`);
+    symlinkSync(`${other}/build`, `${dev}/elsewhere`);
+    expect(strangers(dev)).toEqual([...kept, 'elsewhere'].sort());
+  });
+
+  it('keep the tree they are in, dry run or not', () => {
+    write(`${mine}/build/dev/plan.md`, 'the only copy');
+    for (const dry of [true, false])
+      expect(() => removeBuildTree(mine, 'dev', dry)).toThrow(/no build made: plan\.md/);
+    expect(existsSync(`${mine}/build/dev/plan.md`)).toBe(true);
+  });
+});
+
 describe('findStale', () => {
   const DAY = 24 * 3600;
   const age = (path: string, days: number) => {
     const at = Date.now() / 1000 - days * DAY - 60;
     utimesSync(path, at, at);
   };
-  const temp = () => {
-    mkdirSync(`${base}/tmp`, { recursive: true });
-    return `${base}/tmp`;
-  };
   const stale = () =>
-    findStale(mine, temp()).map(({ path, days }) => `${path.slice(base.length + 1)} ${days}`);
+    findStale(mine).map(({ path, days }) => `${path.slice(base.length + 1)} ${days}`);
 
   it('finds a tree by its last build, not by its first configure', () => {
     age(`${mine}/build/dev/CMakeCache.txt`, 30);
@@ -114,37 +160,18 @@ describe('findStale', () => {
   it('finds old gate logs, and no other file beside them', () => {
     const log = '2026-12-01T10-11-12-345Z-4711.log';
     for (const name of [log, 'my-run.log', '2026-12-01T10-11-12-345Z-4711.log.keep']) {
-      write(`${mine}/tmp/check/${name}`);
+      write(`${mine}/tmp/check/${name}`, 'full gate\n');
       age(`${mine}/tmp/check/${name}`, 9);
     }
-    write(`${mine}/tmp/check/2026-12-12T10-11-12-345Z-4711.log`);
+    write(`${mine}/tmp/check/2026-12-12T10-11-12-345Z-4711.log`, 'full gate\n');
+    // Its name, but not what bin/check writes.
+    write(`${mine}/tmp/check/2026-12-01T10-11-12-345Z-4712.log`, 'my notes\n');
+    age(`${mine}/tmp/check/2026-12-01T10-11-12-345Z-4712.log`, 9);
     expect(stale()).toEqual([`mine/tmp/check/${log} 9`]);
     rmSync(`${mine}/tmp/check`, { recursive: true });
-    write(`${other}/logs/${log}`);
+    write(`${other}/logs/${log}`, 'full gate\n');
     age(`${other}/logs/${log}`, 9);
     symlinkSync(`${other}/logs`, `${mine}/tmp/check`);
     expect(stale()).toEqual([]);
-  });
-
-  it('finds the private directories of killed tests a day later, nothing else in /tmp', () => {
-    const dir = (name: string, days: number, mode = 0o700) => {
-      mkdirSync(`${temp()}/${name}`);
-      write(`${temp()}/${name}/f`);
-      age(`${temp()}/${name}/f`, days);
-      chmodSync(`${temp()}/${name}`, mode);
-      age(`${temp()}/${name}`, days);
-    };
-    dir('ulsp_test_Store_Adds_1234567', 2);
-    dir('ulsp_test_StillRunning_1234567', 0);
-    dir('ulsp_test_notes', 2); // No random suffix: no test made it.
-    dir('ulsp_test_Shared_1234567', 2, 0o755);
-    dir('another_test_1234567', 2);
-    write(`${temp()}/ulsp_test_AFile_1234567`);
-    age(`${temp()}/ulsp_test_AFile_1234567`, 2);
-    symlinkSync(other, `${temp()}/ulsp_test_ALink_1234567`);
-    // Old itself, but a test still writes into it.
-    dir('ulsp_test_Busy_1234567', 2);
-    write(`${temp()}/ulsp_test_Busy_1234567/f`, 'new');
-    expect(stale()).toEqual(['tmp/ulsp_test_Store_Adds_1234567 2']);
   });
 });

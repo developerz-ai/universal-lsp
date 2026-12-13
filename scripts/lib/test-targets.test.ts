@@ -95,9 +95,10 @@ describe('selectTargets', () => {
 it('reads the names of every parameterised suite in this repository', async () => {
   // Null means "always built": correct, but it would quietly undo the narrowing.
   const opaque: string[] = [];
+  const params = languageParams();
   for (const file of new Glob('tests/**/*_test.cpp').scanSync({ cwd: REPO_ROOT })) {
     const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
-    if (testNames(suite('t', text), languageParams()) === null) opaque.push(file);
+    if (testNames(suite('t', text), params) === null) opaque.push(file);
   }
   expect(opaque).toEqual([]);
 });

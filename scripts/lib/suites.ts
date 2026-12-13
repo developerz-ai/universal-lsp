@@ -12,10 +12,13 @@ export function suitesOf(database: string): Suite[] {
     directory: string;
     file: string;
     output?: string;
+    command?: string;
   }>;
   const suites = new Map<string, Suite>();
-  for (const { directory, file, output } of commands) {
-    const target = /^tests\/.*CMakeFiles\/([^/]+)\.dir\//.exec(output ?? '')?.[1];
+  for (const { directory, file, output, command = '' } of commands) {
+    // Older CMakes leave `output` out; the compile command names the same object.
+    const object = output ?? / -o (\S+)/.exec(command)?.[1] ?? '';
+    const target = /^tests\/.*CMakeFiles\/([^/]+)\.dir\//.exec(object)?.[1];
     const path = resolve(directory, file);
     // A generated source (the precompiled header's stub) is written by the build.
     if (target === undefined || !existsSync(path)) continue;

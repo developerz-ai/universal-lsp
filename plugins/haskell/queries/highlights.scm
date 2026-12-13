@@ -3,7 +3,8 @@
 ; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Changed: only a type's variables are types, and a signature is a function on
-; its name (the last pattern and the inner node win).
+; its name, when the function after it has that name (the last pattern and the
+; inner node win).
 
 ; ----------------------------------------------------------------------------
 ; Parameters and variables
@@ -180,10 +181,11 @@
   (#eq? @_name @function))
 
 ((decl/signature
-  name: (variable) @function)
+  name: (variable) @_signature @function)
   .
   (decl/function
-    name: (variable) @function))
+    name: (variable) @_definition @function)
+  (#eq? @_signature @_definition))
 
 (decl/bind
   name: (variable) @function

@@ -1,14 +1,15 @@
 /**
- * What `bin/dev clean` may delete: build trees of this checkout, its own gate logs,
- * and what killed C++ tests left in the temp directory. Each is recognised by what
- * its maker wrote, never by its place alone: a note somebody saved under build/ or
- * tmp/ is not ours.
+ * What `bin/dev clean` may delete: build trees of this checkout and its own gate logs.
+ * Each is recognised by what its maker wrote, never by its place alone: a note
+ * somebody saved under build/ or tmp/ is not ours, and one file nothing here can have
+ * made keeps the whole tree.
  */
 import {
   closeSync,
   lstatSync,
   openSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   readSync,
   rmSync,
@@ -22,7 +23,8 @@ export const DAY_MS = 24 * 60 * 60 * 1000;
 export const STALE_DAYS = 7;
 
 const stat = (path: string): Stats | undefined => lstatSync(path, { throwIfNoEntry: false });
-const list = (dir: string): string[] => (stat(dir)?.isDirectory() ? readdirSync(dir).sort() : []);
+export const list = (dir: string): string[] =>
+  stat(dir)?.isDirectory() ? readdirSync(dir).sort() : [];
 
 /** CMake starts every cache with this line: the directory is a tree it configured. */
 const CACHE_HEADER = '# This is the CMakeCache file.';
@@ -38,6 +40,58 @@ export function isBuildTree(path: string): boolean {
   }
   return head.toString() === CACHE_HEADER;
 }
+
+/** Directories CMake, CTest and CPM keep for themselves, at any depth. */
+const TOOL_DIRS = new Set(['CMakeFiles', 'Testing', '_deps']);
+/** What a configure or a test run of this project writes that no build.ninja rule names. */
+const WRITTEN = [
+  /^(?:CMakeCache\.txt|build\.ninja|\.ninja_(?:log|deps|lock)|compile_commands\.json)$/,
+  /^(?:DartConfiguration\.tcl|cpm-package-lock\.cmake|vendor\/asio_src\.cpp)$/,
+  /(?:^|\/)(?:cmake_install|CTestTestfile|\w+\[\d+\]_(?:include|tests)|\w+_test_labels)\.cmake$/,
+  /^licenses\/[\w-]+\.txt$/,
+  /^(?:(?:analysis|engine)\/)?generated\//,
+  /^tidy-cache\/[a-f0-9]{32}\.json$/,
+  /^tests\/engine\/mcp\/e2e\/(?:repo\/|xdg\/|stdin\.txt$)/,
+  /^ulsp_relr_probe\.cpp$/,
+  /(?:^|\/)\.mold-\w{6}$/, // Left by a linker that was killed.
+];
+
+/** Every file a rule of `build.ninja` makes, relative to the tree. */
+function ninjaOutputs(tree: string): Set<string> {
+  const file = `${tree}/build.ninja`;
+  const made = new Set<string>();
+  if (!stat(file)?.isFile()) return made; // The configure failed, or is not done.
+  for (const line of readFileSync(file, 'utf8').split('\n')) {
+    const [, outputs, rule] = /^build ((?:\$.|[^:$])+): (\S+)/.exec(line) ?? [];
+    // `phony` names a thing without making it: a source, or an alias such as `all`.
+    if (outputs === undefined || rule === 'phony') continue;
+    for (const output of outputs.split(/(?<!\$) +/)) made.add(output.replace(/\$([ :$])/g, '$1'));
+  }
+  return made;
+}
+
+/** The files of a build tree that nothing here can have made, relative to it. An empty one holds nothing. */
+export function strangers(tree: string): string[] {
+  const made = ninjaOutputs(tree);
+  const found: string[] = [];
+  const walk = (dir: string) => {
+    for (const entry of readdirSync(`${tree}/${dir}`, { withFileTypes: true })) {
+      const path = `${dir}${entry.name}`;
+      if (entry.isDirectory()) {
+        if (!TOOL_DIRS.has(entry.name)) walk(`${path}/`);
+      } else if (!made.has(path) && !WRITTEN.some((name) => name.test(path))) {
+        const at = stat(`${tree}/${path}`);
+        if (at !== undefined && !(at.isFile() && at.size === 0)) found.push(path);
+      }
+    }
+  };
+  walk('');
+  return found.sort();
+}
+
+/** The first few of `files`, for a message. */
+export const some = (files: string[]) =>
+  `${files.slice(0, 5).join(', ')}${files.length > 5 ? ` and ${files.length - 5} more` : ''}`;
 
 /** The entries of build/: the trees CMake configured, and the rest. */
 export function buildTrees(repoRoot: string): { trees: string[]; others: string[] } {
@@ -77,22 +131,36 @@ export function removeBuildTree(repoRoot: string, name: string, dry = false): bo
         `Look at it, and delete it yourself if nothing in it is needed: ${path}`,
     );
   }
+  const unknown = strangers(path);
+  if (unknown.length > 0) {
+    throw new CleanError(
+      `build/${name} holds files no build made: ${some(unknown)}. Move or delete them first. ` +
+        '(A file the build does make belongs in WRITTEN, scripts/lib/clean.ts.)',
+    );
+  }
   if (!dry) rmSync(path, { recursive: true, force: true });
   return true;
 }
 
 export interface Stale {
-  kind: 'tree' | 'log' | 'test directory';
+  kind: 'tree' | 'log';
   path: string;
   days: number;
 }
 
 /** check-log.ts's names: `<ISO time, dashed>-<pid>.log`. */
-export const CHECK_LOG = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-\d+\.log$/;
-/** tests/engine/core/temp_dir.hpp: `ulsp_test_<test>_<random>`, owner-only. */
-export const TEST_DIR = /^ulsp_test_\w+_\d+$/;
+const CHECK_LOG = /(?:^|\/)\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z-\d+\.log$/;
+/** A log bin/check wrote: its name, and the selection it begins with (scripts/check.ts). */
+export function isGateLog(path: string): boolean {
+  return (
+    CHECK_LOG.test(path) &&
+    stat(path)?.isFile() === true &&
+    /^(?:$|full gate|files: |changed: )/.test(readFileSync(path, 'utf8'))
+  );
+}
 
-const touched = (...paths: string[]) => Math.max(...paths.map((path) => stat(path)?.mtimeMs ?? 0));
+export const touched = (...paths: string[]) =>
+  Math.max(...paths.map((path) => stat(path)?.mtimeMs ?? 0));
 
 /** When a build tree was last built or tested: ninja appends to its log on every build, ctest rewrites its own on every run. */
 export const treeUsed = (path: string): number =>
@@ -102,12 +170,8 @@ export const treeUsed = (path: string): number =>
     ),
   );
 
-/** The newest change to a directory or an entry of it. */
-export const lastTouched = (path: string): number =>
-  touched(path, ...list(path).map((entry) => `${path}/${entry}`));
-
-/** The build trees and gate logs unused for a week, and the test directories left for a day. */
-export function findStale(repoRoot: string, temp: string, now: number = Date.now()): Stale[] {
+/** The build trees and gate logs unused for a week. */
+export function findStale(repoRoot: string, now: number = Date.now()): Stale[] {
   const days = (used: number) => Math.floor((now - used) / DAY_MS);
   const found: Stale[] = [];
   if (!stat(`${repoRoot}/build`)?.isSymbolicLink()) {
@@ -119,16 +183,7 @@ export function findStale(repoRoot: string, temp: string, now: number = Date.now
   const logs = `${repoRoot}/tmp/check`;
   for (const name of stat(`${repoRoot}/tmp`)?.isDirectory() ? list(logs) : []) {
     const path = `${logs}/${name}`;
-    if (CHECK_LOG.test(name) && stat(path)?.isFile())
-      found.push({ kind: 'log', path, days: days(touched(path)) });
+    if (isGateLog(path)) found.push({ kind: 'log', path, days: days(touched(path)) });
   }
-  const mine = process.getuid?.();
-  for (const name of list(temp)) {
-    if (!TEST_DIR.test(name)) continue;
-    const path = `${temp}/${name}`;
-    const at = stat(path);
-    if (!at?.isDirectory() || at.uid !== mine || (at.mode & 0o077) !== 0) continue;
-    found.push({ kind: 'test directory', path, days: days(lastTouched(path)) });
-  }
-  return found.filter(({ kind, days }) => days >= (kind === 'test directory' ? 1 : STALE_DAYS));
+  return found.filter(({ days }) => days >= STALE_DAYS);
 }

@@ -7,8 +7,8 @@ import { existsSync, lstatSync, readdirSync, statfsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
-import { buildTrees, DAY_MS, lastTouched, TEST_DIR, treeUsed } from './clean.ts';
-import { run } from './cmd.ts';
+import { buildTrees, DAY_MS, list, touched, treeUsed } from './clean.ts';
+import { run, shellWord } from './cmd.ts';
 import { listWorktrees } from './worktrees.ts';
 
 export interface Holding {
@@ -23,9 +23,14 @@ export interface Holding {
 
 export class DiskError extends Error {}
 
-/** `path` as one shell word. */
-const word = (path: string) =>
-  /^[\w./@%+:,-]+$/.test(path) ? path : `'${path.replaceAll("'", `'\\''`)}'`;
+/** tests/engine/core/temp_dir.hpp: `ulsp_test_<test>_<random>`. */
+const TEST_DIR = /^ulsp_test_\w+_\d+$/;
+/** For what nothing proves this repo's: a name and an age are no reason to print `rm -rf`. */
+const BY_HAND = 'look inside, then delete it yourself';
+
+/** The newest change to a directory or an entry of it. */
+const lastTouched = (path: string): number =>
+  touched(path, ...list(path).map((entry) => `${path}/${entry}`));
 
 /** Bytes on disk of each path, by `du`: what deleting it gives back, hard links counted once. */
 export async function sizes(paths: string[]): Promise<number[]> {
@@ -46,10 +51,10 @@ export async function sizes(paths: string[]): Promise<number[]> {
 export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
-    const here = checkout === repoRoot ? '' : `cd ${word(checkout)} && `;
+    const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
     for (const name of buildTrees(checkout).trees) {
       const path = `${checkout}/build/${name}`;
-      const free = `${here}bin/dev clean ${word(name)}`;
+      const free = `${here}bin/dev clean ${shellWord(name)}`;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }
   }
@@ -78,8 +83,8 @@ export async function cacheHoldings(env = process.env, home = homedir()): Promis
   const cpm = env.CPM_SOURCE_CACHE || join(home, '.cache/CPM');
   if (existsSync(cpm)) {
     const [bytes = 0] = await sizes([cpm]);
-    // Configured trees compile from it, so it is filled again at once.
-    const free = `rm -rf ${word(cpm)} && bin/dev deps`;
+    // Maybe shared with other projects, and configured trees compile from it.
+    const free = `${BY_HAND}; bin/dev deps fills it again`;
     rows.push({ kind: 'cache', path: cpm, bytes, used: lastTouched(cpm), free });
   }
   return rows;
@@ -117,15 +122,11 @@ export async function leftovers(temp: string, now = Date.now()): Promise<Holding
   group('ulsp directories used today', 'tomorrow: a running test may own one', (_, used) =>
     recent(used),
   );
-  group(
-    'directories of killed tests',
-    'bin/dev clean --stale',
-    (path, used) => !recent(used) && ofTest(path),
-  );
+  group('directories of killed tests', BY_HAND, (path, used) => !recent(used) && ofTest(path));
   paths.forEach((path, i) => {
     const used = lastTouched(path);
     if (recent(used) || ofTest(path)) return;
-    rows.push({ kind: 'leftover', path, bytes: bytes[i] ?? 0, used, free: `rm -rf ${word(path)}` });
+    rows.push({ kind: 'leftover', path, bytes: bytes[i] ?? 0, used, free: BY_HAND });
   });
   return rows;
 }
@@ -163,22 +164,14 @@ const ago = (used: number, now: number) => {
 
 /** The table, largest first. */
 export function table(rows: Holding[], now = Date.now(), home = homedir()): string {
-  // `~/` at the start of a word is the same path to the shell, and leaves room for the command.
-  const short = (text: string) =>
-    text.replaceAll(/(?<=^| )(\S+)/g, (w) =>
-      w.startsWith(`${home}/`) ? `~${w.slice(home.length)}` : w,
-    );
+  // Only where it is read: inside quotes a command's `~` would be another path.
+  const short = (path: string) =>
+    path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
   const cells = [
     ['SIZE', 'LAST USE', 'WHAT', 'WHERE', 'TO FREE IT'],
     ...[...rows]
       .sort((a, b) => b.bytes - a.bytes)
-      .map((row) => [
-        gib(row.bytes),
-        ago(row.used, now),
-        row.kind,
-        short(row.path),
-        short(row.free),
-      ]),
+      .map((row) => [gib(row.bytes), ago(row.used, now), row.kind, short(row.path), row.free]),
   ];
   const widths = [0, 1, 2, 3].map((i) => Math.max(...cells.map((line) => line[i]?.length ?? 0)));
   return cells

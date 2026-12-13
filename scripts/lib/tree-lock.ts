@@ -8,18 +8,36 @@
  * there is never a stale file to delete. A build is handed the descriptor
  * (cmd.ts `fds`): a ninja that outlives a killed bin/dev keeps its tree locked
  * until it is done. Tests are not: a daemon one of them leaks would hold it forever.
+ *
+ * Every holder also shares `.checkout.lock`. `bin/dev worktree rm` takes that one
+ * alone, so no build starts in a worktree on its way out, not even a first one whose
+ * tree does not exist yet.
  */
 import { dlopen, read } from 'bun:ffi';
-import { closeSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  writeSync,
+} from 'node:fs';
+import { basename, join } from 'node:path';
 
 import { REPO_ROOT } from './git.ts';
 import { warn } from './log.ts';
 
-/** The lock files the process that started this one holds, one a line: bin/check runs `bin/dev deps`. */
+/** The lock files the process that started this one holds, as a JSON array: bin/check runs `bin/dev deps`. */
 export const HELD_ENV = 'ULSP_TREE_LOCKS_HELD';
 const POLL_MS = 200;
 const REMIND_MS = 60_000;
+const CHECKOUT = '.checkout';
+/** What a holder writes: `<pid> <since> <command>`. */
+const RECORD = /^\d+ \d+ [^\n]*\n?$/;
 
 export class TreeLockError extends Error {
   constructor(message: string) {
@@ -49,17 +67,20 @@ function libc() {
 }
 let loaded: ReturnType<typeof libc> | undefined;
 
-/** flock(LOCK_EX | LOCK_NB): true when taken, false when another process holds it. */
-function tryLock(fd: number): boolean {
+/** flock without waiting: true when taken, false when another process holds it. */
+function tryLock(fd: number, shared = false): boolean {
   loaded ??= libc();
-  if (loaded.flock(fd, 2 | 4) === 0) return true;
+  if (loaded.flock(fd, (shared ? 1 : 2) | 4) === 0) return true;
   const at = loaded.errno();
   const errno = at === null ? 0 : read.i32(at, 0);
   if (errno === (mac ? 35 : 11)) return false; // EWOULDBLOCK
   throw new TreeLockError(`flock failed with errno ${errno}: is tmp/ on a network filesystem?`);
 }
 
-const held = () => (process.env[HELD_ENV] ?? '').split('\n').filter(Boolean);
+const held = (): string[] => JSON.parse(process.env[HELD_ENV] || '[]');
+const setHeld = (paths: string[]) => {
+  process.env[HELD_ENV] = JSON.stringify(paths);
+};
 
 const clock = (ms: number) =>
   ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)} min`;
@@ -77,7 +98,53 @@ function holder(path: string): string {
   }
 }
 
-/** Wait for `build/<tree>` and hold it. `what` is the command, as its user typed it. */
+/** A lock file nobody but a lock holder wrote: empty, or one record. */
+export function isLockFile(path: string): boolean {
+  const at = lstatSync(path);
+  return (
+    at.isFile() && (at.size === 0 || (at.size < 4096 && RECORD.test(readFileSync(path, 'utf8'))))
+  );
+}
+
+/** Open `tmp/locks/<name>.lock`. It is about to be overwritten, so a link or anybody else's file is refused. */
+function open(root: string, name: string): { path: string; fd: number } {
+  const dir = join(root, 'tmp', 'locks');
+  mkdirSync(dir, { recursive: true });
+  for (const part of [join(root, 'tmp'), dir])
+    if (!lstatSync(part).isDirectory())
+      throw new TreeLockError(`${part} is a link. Fix: replace it with a directory`);
+  const path = join(dir, `${name}.lock`);
+  let fd: number;
+  try {
+    fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o644);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ELOOP') throw error;
+    throw new TreeLockError(`${path} is a link. Fix: remove it`);
+  }
+  if (!isLockFile(path)) {
+    closeSync(fd);
+    throw new TreeLockError(`${path} is no lock file. Fix: move it out of tmp/locks`);
+  }
+  return { path, fd };
+}
+
+async function wait(taken: () => boolean, what: () => string) {
+  const started = Date.now();
+  let told = Number.NEGATIVE_INFINITY;
+  while (!taken()) {
+    if (Date.now() - told >= REMIND_MS) {
+      const waited = Number.isFinite(told) ? `, ${clock(Date.now() - started)} so far` : '';
+      warn(`${what()}. Waiting${waited}; Ctrl-C to stop`);
+      told = Date.now();
+    }
+    await Bun.sleep(POLL_MS);
+  }
+}
+
+/**
+ * Wait for `build/<tree>` and hold it. `what` is the command without its arguments:
+ * others read it, and an argument can be a credential.
+ */
 export async function lockTree(
   tree: string,
   what: string,
@@ -87,31 +154,57 @@ export async function lockTree(
     warn(`build/${tree} is not locked on Windows: run one build in it at a time`);
     return { fds: [], [Symbol.dispose]() {} };
   }
-  const dir = join(root, 'tmp', 'locks');
-  mkdirSync(dir, { recursive: true });
-  const path = join(dir, `${tree}.lock`);
-  if (held().includes(path)) return { fds: [], [Symbol.dispose]() {} };
-  const fd = openSync(path, 'a+');
-  const started = Date.now();
-  let told = Number.NEGATIVE_INFINITY;
-  while (!tryLock(fd)) {
-    if (Date.now() - told >= REMIND_MS) {
-      const waited = Number.isFinite(told) ? `, ${clock(Date.now() - started)} so far` : '';
-      warn(`build/${tree} is in use by ${holder(path)}. Waiting${waited}; Ctrl-C to stop`);
-      told = Date.now();
-    }
-    await Bun.sleep(POLL_MS);
-  }
+  if (held().includes(join(root, 'tmp', 'locks', `${tree}.lock`)))
+    return { fds: [], [Symbol.dispose]() {} };
+  const checkout = open(root, CHECKOUT);
+  await wait(
+    () => tryLock(checkout.fd, true),
+    () => `${root} is being removed by bin/dev worktree rm`,
+  );
+  if (lstatSync(checkout.path, { throwIfNoEntry: false })?.ino !== fstatSync(checkout.fd).ino)
+    throw new TreeLockError(`${root} was removed while this waited for it`);
+  const { path, fd } = open(root, tree);
+  await wait(
+    () => tryLock(fd),
+    () => `build/${tree} is in use by ${holder(path)}`,
+  );
   ftruncateSync(fd);
   writeSync(fd, `${process.pid} ${Date.now()} ${what}\n`);
-  process.env[HELD_ENV] = [...held(), path].join('\n');
+  setHeld([...held(), path]);
   return {
-    fds: [fd],
+    fds: [fd, checkout.fd],
     [Symbol.dispose]() {
-      process.env[HELD_ENV] = held()
-        .filter((other) => other !== path)
-        .join('\n');
+      setHeld(held().filter((other) => other !== path));
       closeSync(fd);
+      closeSync(checkout.fd);
     },
   };
+}
+
+/**
+ * Hold a whole checkout that is about to be removed, or say what is running in it.
+ * The lock of every tree is taken too: a checkout of an older commit shares no
+ * `.checkout.lock`.
+ */
+export function lockCheckout(root: string): TreeLock | string {
+  if (process.platform === 'win32') {
+    warn(`${root} is not locked on Windows: make sure nothing builds in it`);
+    return { fds: [], [Symbol.dispose]() {} };
+  }
+  const locks = [open(root, CHECKOUT)];
+  const trees = readdirSync(join(root, 'tmp', 'locks'))
+    .filter((name) => name.endsWith('.lock') && name !== `${CHECKOUT}.lock`)
+    .sort();
+  for (const name of trees) locks.push(open(root, basename(name, '.lock')));
+  const fds = locks.map(({ fd }) => fd);
+  const release = () => fds.forEach(closeSync);
+  // The trees first: their files name who is in there.
+  const busy = [...locks.slice(1), ...locks.slice(0, 1)].find(({ fd }) => !tryLock(fd));
+  if (busy === undefined) return { fds, [Symbol.dispose]: release };
+  const who =
+    busy === locks[0]
+      ? 'a build is starting in it'
+      : `build/${basename(busy.path, '.lock')} is in use by ${holder(busy.path)}`;
+  release();
+  return who;
 }

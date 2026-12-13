@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
 
 import { budgetLine, cgroupLimitBytes, planEnv, planWorkers, type Reader } from './mem-budget.ts';
 
@@ -35,6 +36,12 @@ describe('cgroupLimitBytes', () => {
     expect(v2([LOCAL], { '/local/a/job:1/memory.max': String(GIB) }, '/a/job:1')).toBe(GIB);
     const bind = '30 23 0:26 /a /bind rw - cgroup2 cgroup rw';
     expect(v2([bind], { '/bind/leaf/memory.max': String(GIB) }, '/a/leaf')).toBe(GIB);
+  });
+
+  it('takes a name that only begins with two dots for a name', () => {
+    expect(v2([LOCAL], { '/local/..workers/memory.max': String(GIB) }, '/..workers')).toBe(GIB);
+    const bind = '30 23 0:26 /..workers /bind rw - cgroup2 cgroup rw';
+    expect(v2([bind], { '/bind/a/memory.max': String(GIB) }, '/..workers/a')).toBe(GIB);
   });
 
   it('applies the cap of a mount rooted above the namespace, whatever the mount order', () => {
@@ -78,6 +85,18 @@ describe('cgroupLimitBytes', () => {
     expect(cgroupLimitBytes(() => null)).toBe(UNLIMITED);
   });
 
+  it('reads the usual places when the group cannot be found in any mount', () => {
+    const v2File = '/sys/fs/cgroup/memory.max';
+    const v1File = '/sys/fs/cgroup/memory/memory.limit_in_bytes';
+    for (const file of [v2File, v1File])
+      expect(cgroupLimitBytes(reader({ [file]: `${2 * GIB}\n` }))).toBe(2 * GIB);
+    // Its group is above the only mount.
+    const elsewhere = '30 23 0:26 /a /bind rw - cgroup2 cgroup rw';
+    expect(v2([elsewhere], { [v2File]: String(GIB) }, '/b')).toBe(GIB);
+    // A group that was found answers alone.
+    expect(v2([LOCAL], { [v2File]: String(GIB), '/local/memory.max': 'max' })).toBe(UNLIMITED);
+  });
+
   it('treats every spelling of "no limit" as none', () => {
     for (const text of ['max', '', '-1', '0', 'lots', '1.5', '9223372036854771712'])
       expect({ text, limit: v2([LOCAL], { '/local/memory.max': text }) }).toEqual({
@@ -114,8 +133,19 @@ describe('planWorkers', () => {
 
   it('never exceeds the cores, and never plans zero workers', () => {
     expect(planWorkers({ ...box, cpus: 2 })).toMatchObject({ build: 2, ctest: 2 });
+    expect(planWorkers({ ...box, read: capped(0.5) })).toMatchObject({ memoryMiB: 512, build: 1 });
     for (const ramBytes of [1, GIB / 2, GIB])
       expect(planWorkers({ ...box, ramBytes })).toMatchObject({ build: 1, ctest: 1 });
+  });
+
+  it('counts the cores this process may use, not those of the machine', () => {
+    if (process.platform !== 'linux') return;
+    const list = /^Cpus_allowed_list:\s*(\d+)/m.exec(readFileSync('/proc/self/status', 'utf8'));
+    const plan = `import { planWorkers } from ${JSON.stringify(`${import.meta.dir}/mem-budget.ts`)};
+      const { build, ctest } = planWorkers({ read: () => null, ramBytes: 2 ** 40, env: {} });
+      console.log(build, ctest);`;
+    const pinned = ['taskset', '-c', list?.[1] ?? '0', process.execPath, '-e', plan];
+    expect(Bun.spawnSync(pinned).stdout.toString()).toBe('1 1\n');
   });
 
   it('takes ULSP_MEMORY_BUDGET_MIB over detection, and refuses nonsense in it', () => {

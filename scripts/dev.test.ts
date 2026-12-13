@@ -16,6 +16,7 @@ import { join } from 'node:path';
 
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
+import { suitesOf } from './lib/suites.ts';
 import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
 
 setDefaultTimeout(60_000);
@@ -161,12 +162,71 @@ describe('a fresh checkout', () => {
     expect(existsSync(join(root, 'build/dev'))).toBe(false);
   });
 
+  it('nothing cleans a tree while a command still reads it, the last program included', async () => {
+    const go = join(root, 'go');
+    const slow =
+      `: > "${root}/reading"; while [ ! -e "${go}" ]; do sleep 0.05; done; ` +
+      `test -e "${root}/build/dev/build.ninja"`;
+    stub('ctest', slow);
+    for (const argv of [['test'], ['run', 'tool', 'secret-token']]) {
+      write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+      write('build/dev/build.ninja', 'build tool: LINK a.o\n');
+      write('build/dev/tool', `#!/bin/sh\n${slow}\n`);
+      chmodSync(join(root, 'build/dev/tool'), 0o755);
+      const reader = command(['bin/dev', ...argv]);
+      while (!existsSync(join(root, 'reading'))) await Bun.sleep(20);
+      const record = readFileSync(join(root, 'tmp/locks/dev.lock'), 'utf8');
+      expect(record).toEndWith(` bin/dev ${argv[0]}\n`);
+      const cleaned = command(['bin/dev', 'clean']);
+      expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
+      writeFileSync(go, '');
+      expect({ argv, code: (await reader).code }).toEqual({ argv, code: 0 });
+      expect(await cleaned).toMatchObject({ code: 0 });
+      expect(existsSync(join(root, 'build/dev'))).toBe(false);
+      rmSync(go);
+      rmSync(join(root, 'reading'));
+    }
+  });
+
+  it('clean --stale keeps a tree that was built while it waited', async () => {
+    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    write('build/dev/.ninja_log', 'x');
+    const old = new Date(Date.now() - 9 * 24 * 3600 * 1000);
+    for (const file of ['CMakeCache.txt', '.ninja_log'])
+      utimesSync(join(root, 'build/dev', file), old, old);
+    const inherited = process.env[HELD_ENV];
+    const held = await lockTree('dev', 'bin/dev build', root);
+    write('waiting', '');
+    const cleaned = command(['sh', '-c', `bin/dev clean --stale 2> "${root}/waiting"`]);
+    while (!readFileSync(join(root, 'waiting'), 'utf8').includes('is in use by'))
+      await Bun.sleep(20);
+    write('build/dev/.ninja_log', 'built again');
+    held[Symbol.dispose]();
+    process.env[HELD_ENV] = inherited ?? '';
+    const result = await cleaned;
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.stdout).toContain('kept build/dev: it was used');
+    expect(existsSync(join(root, 'build/dev/.ninja_log'))).toBe(true);
+  });
+
+  it('finds the suites of a compile database that names no output', async () => {
+    const database = [
+      {
+        directory: `${root}/build/dev`,
+        file: `${root}/tests/a_test.cpp`,
+        command: 'c++ -o tests/CMakeFiles/a_test.dir/a_test.cpp.o -c a_test.cpp',
+      },
+    ];
+    write('database.json', JSON.stringify(database));
+    expect(suitesOf(join(root, 'database.json')).map(({ target }) => target)).toEqual(['a_test']);
+  });
+
   it('bin/check --from goes on after a fixed step, and never calls that a gate', async () => {
     const rest = await command(['bin/check', '--fast', '--from', 'standalone']);
     expect(rest).toMatchObject({ code: 0 });
     expect(rest.calls).toHaveLength(2);
     expect(rest.stdout).toContain("from 'standalone' on: 10 earlier step(s) NOT run");
-    expect(rest.stdout).toContain('NOT a gate: run bin/check --fast before you push');
+    expect(rest.stdout).toContain('NOT a gate: run bin/check before you push');
     expect(rest.stdout).not.toContain('gate green');
 
     stub('cmake', 'exit 4');
@@ -192,5 +252,17 @@ describe('a fresh checkout', () => {
     expect(offline.stdout).toMatch(/fetch \d+ pinned grammar\(s\) missing from the CPM cache/);
     expect(offline.stderr).toContain('Re-run just this step: bin/dev deps');
     expect(offline.calls).toHaveLength(1); // The deps configure, and nothing after it.
+    // `deps` is no gate step: `--from deps` would be refused.
+    expect(offline.stderr).toContain('go on from it: bin/check --files README.md\n');
+  });
+
+  it('prints a command that is safe to paste, whatever the file is called', async () => {
+    const name = "engine/a b;$(x)'.cpp";
+    write(name, 'int   x;\n');
+    const failed = await command(['bin/check', '--files', name], { CLANG_FORMAT: 'absent' });
+    expect(failed.code).not.toBe(0);
+    const hint = /go on from it: (.*)\n/.exec(failed.stderr)?.[1] ?? '';
+    const read = await run(['sh', '-c', `printf '%s\\n' ${hint}`]);
+    expect(read.stdout.split('\n').slice(0, 3)).toEqual(['bin/check', '--files', name]);
   });
 });

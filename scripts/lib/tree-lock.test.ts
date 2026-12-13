@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { HELD_ENV, lockTree } from './tree-lock.ts';
+import { HELD_ENV, lockCheckout, lockTree } from './tree-lock.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
 setDefaultTimeout(60_000);
@@ -67,7 +75,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     await first.proc.exited;
     const killed = Date.now();
     using lock = await lockTree('dev', 'x', root);
-    expect(lock.fds).toHaveLength(1);
+    expect(lock.fds).toHaveLength(2);
     expect(Date.now() - killed).toBeGreaterThan(1000);
   });
 
@@ -76,7 +84,7 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     try {
       using mine = await lockTree('dev', 'x', root);
       using theirs = await lockTree('dev', 'x', other);
-      expect([mine, theirs].map((lock) => lock.fds.length)).toEqual([1, 1]);
+      expect([mine, theirs].map((lock) => lock.fds.length)).toEqual([2, 2]);
     } finally {
       rmSync(other, { recursive: true, force: true });
     }
@@ -87,11 +95,60 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
       using outer = await lockTree('dev', 'bin/check', root);
       using inner = await lockTree('dev', 'bin/dev build', root);
       using other = await lockTree('asan', 'bin/dev asan', root);
-      expect([outer, inner, other].map((lock) => lock.fds.length)).toEqual([1, 0, 1]);
-      expect(process.env[HELD_ENV]).toBe(`${root}/tmp/locks/dev.lock\n${root}/tmp/locks/asan.lock`);
+      expect([outer, inner, other].map((lock) => lock.fds.length)).toEqual([2, 0, 2]);
+      expect(JSON.parse(process.env[HELD_ENV] ?? '')).toEqual([
+        `${root}/tmp/locks/dev.lock`,
+        `${root}/tmp/locks/asan.lock`,
+      ]);
     }
-    expect(process.env[HELD_ENV]).toBe('');
+    expect(process.env[HELD_ENV]).toBe('[]');
     using again = await lockTree('dev', 'x', root);
-    expect(again.fds).toHaveLength(1);
+    expect(again.fds).toHaveLength(2);
+  });
+
+  it('does not wait for itself in a checkout whose path holds a line break', async () => {
+    const odd = join(root, 'a\nb');
+    mkdirSync(odd);
+    using _outer = await lockTree('dev', 'x', odd);
+    using inner = await lockTree('dev', 'x', odd);
+    expect(inner.fds).toEqual([]);
+  });
+
+  it("never writes through a link, or over a file that is not a lock's", async () => {
+    const outside = join(root, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'dev.lock'), 'only copy');
+    symlinkSync(outside, join(root, 'tmp'));
+    expect(lockTree('dev', 'x', root)).rejects.toThrow(/tmp is a link/);
+    rmSync(join(root, 'tmp'));
+    mkdirSync(join(root, 'tmp'));
+    symlinkSync(outside, join(root, 'tmp/locks'));
+    expect(lockTree('dev', 'x', root)).rejects.toThrow(/tmp\/locks is a link/);
+    rmSync(join(root, 'tmp/locks'));
+    mkdirSync(join(root, 'tmp/locks'));
+    symlinkSync(join(outside, 'dev.lock'), join(root, 'tmp/locks/dev.lock'));
+    expect(lockTree('dev', 'x', root)).rejects.toThrow(/dev\.lock is a link/);
+    writeFileSync(join(root, 'tmp/locks/asan.lock'), 'my notes\non asan\n');
+    expect(lockTree('asan', 'x', root)).rejects.toThrow(/asan\.lock is no lock file/);
+    expect(readFileSync(join(outside, 'dev.lock'), 'utf8')).toBe('only copy');
+    expect(readFileSync(join(root, 'tmp/locks/asan.lock'), 'utf8')).toContain('my notes');
+  });
+
+  it('lockCheckout refuses while anything builds, and lets nothing start after', async () => {
+    {
+      using _build = await lockTree('dev', 'bin/dev build', root);
+      expect(lockCheckout(root)).toMatch(
+        /^build\/dev is in use by pid \d+ \(bin\/dev build\), for /,
+      );
+    }
+    const removal = lockCheckout(root);
+    if (typeof removal === 'string') throw new Error(removal);
+    const first = holder(root, 'bin/dev build', '');
+    expect(await text(first.err)).toContain('is being removed by bin/dev worktree rm');
+    renameSync(root, `${root}-gone`);
+    removal[Symbol.dispose]();
+    expect(await text(first.err)).toContain('was removed while this waited');
+    expect(await first.proc.exited).not.toBe(0);
+    renameSync(`${root}-gone`, root);
   });
 });

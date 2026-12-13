@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { exemptDirs } from './format-exempt.ts';
+import { formattable } from './format-exempt.ts';
 import { REPO_ROOT } from './git.ts';
 
 it('exempts what the nearest .clang-format disables, and nothing else', async () => {
@@ -17,12 +17,18 @@ it('exempts what the nearest .clang-format disables, and nothing else', async ()
     }))
       await Bun.write(join(root, file), text);
     const files = [
+      'lib/third_party/own.h',
       'lib/third_party/x/x.h',
       'lib/third_party/ours/y.h',
       'lib/a.cpp',
       'lib/partial/z.h',
     ];
-    expect(exemptDirs(root, files)).toEqual(['lib/third_party/x/']);
+    // Re-enabled below a directory whose own source is exempt.
+    expect(formattable(root, files)).toEqual([
+      'lib/third_party/ours/y.h',
+      'lib/a.cpp',
+      'lib/partial/z.h',
+    ]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -30,5 +36,5 @@ it('exempts what the nearest .clang-format disables, and nothing else', async ()
 
 it('exempts the vendored xxhash here, whose one header cost 44 s and 3.4 GiB', () => {
   const files = ['graph-lite/third_party/xxhash/xxhash.h', 'graph-lite/src/store.cpp'];
-  expect(exemptDirs(REPO_ROOT, files)).toEqual(['graph-lite/third_party/xxhash/']);
+  expect(formattable(REPO_ROOT, files)).toEqual(['graph-lite/src/store.cpp']);
 });

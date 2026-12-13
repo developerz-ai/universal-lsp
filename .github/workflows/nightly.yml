@@ -56,7 +56,8 @@ jobs:
           name: ulsp-release-${{ github.sha }}
           path: ulsp-release.tar.zst
           compression-level: 0
-          retention-days: 1
+          # As long as GitHub lets a failed job be re-run: `binary` is not run again for it.
+          retention-days: 30
           if-no-files-found: error
 
   # Corpus smoke on the manifest rows flagged `nightly` (tests/corpus/manifest.json),

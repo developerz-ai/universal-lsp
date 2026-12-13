@@ -39,7 +39,7 @@ export function repoPaths(given: string[], root: string, cwd: string): string[] 
 }
 
 const CXX = /\.(?:c|cc|cpp|h|hpp)$/;
-const BIOME = /\.(?:[cm]?[jt]sx?|jsonc?|css|graphql|html)$/;
+const BIOME = /\.(?:[cm]?[jt]sx?|jsonc?|css|graphql|html|ya?ml)$/;
 const FORMATTED_DIRS = /^(?:graph-lite|engine|analysis|daemon|cli|tests|plugins)\//;
 
 /** Script tests that cover `files`, sorted. `tests`: test path → its source text. */
@@ -93,7 +93,8 @@ export function narrowToFiles(
         out.push({ ...s, argv: [...s.argv.slice(0, -1), '--no-errors-on-unmatched', ...sources] });
     } else if (s.id === 'script-tests') {
       const picked = scriptTestsFor(files, tests, cutoverDoc);
-      if (picked.length > 0) out.push({ ...s, argv: ['bun', 'test', ...picked] });
+      if (picked.length > 0)
+        out.push({ ...s, argv: s.argv.flatMap((arg) => (arg === 'scripts/' ? picked : [arg])) });
     } else out.push(s);
   }
   return out;

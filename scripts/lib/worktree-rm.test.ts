@@ -16,7 +16,8 @@ import { join } from 'node:path';
 
 import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
-import { findWorktree, judgeRemoval, ownWorktrees } from './worktree-rm.ts';
+import { HELD_ENV, lockTree } from './tree-lock.ts';
+import { findWorktree, judgeRemoval, keepsakes, ownWorktrees } from './worktree-rm.ts';
 import type { MergedPr } from './worktrees.ts';
 
 setDefaultTimeout(60_000);
@@ -66,7 +67,7 @@ describe('reasonToKeep', () => {
     write(`${tree}/build/dev/CMakeCache.txt`, '# This is the CMakeCache file.\n');
     write(`${tree}/build/dev.lock`, '');
     write(`${tree}/tmp/locks/dev.lock`, '1 2 x');
-    write(`${tree}/tmp/check/2026-12-01T10-11-12-345Z-4711.log`);
+    write(`${tree}/tmp/check/2026-12-01T10-11-12-345Z-4711.log`, 'full gate\n');
     write(`${tree}/node_modules/x/index.js`);
     expect(await reason()).toBeNull();
   });
@@ -77,12 +78,7 @@ describe('reasonToKeep', () => {
       ['CMakePresets.json', 'uncommitted or untracked files: CMakePresets.json'],
       ['.env', 'ignored files no build made: .env'],
       ['build/notes.md', 'ignored files no build made: build/notes.md'],
-      ['build/mine/CMakeCache.txt', 'ignored files no build made: build/mine'],
-      ['tmp/plan.md', 'ignored files no build made: tmp/plan.md'],
-      ['tmp/check/mine.log', 'ignored files no build made: tmp/check'],
-      ['tmp/fuzz/crashes/crash-1', 'ignored files no build made: tmp/fuzz'],
       ['.claude/settings.local.json', 'ignored files no build made: .claude/'],
-      ['.cache/mine', 'ignored files no build made: .cache/'],
     ] as const) {
       const was = existsSync(`${tree}/${path}`) ? readFileSync(`${tree}/${path}`, 'utf8') : null;
       write(`${tree}/${path}`, 'only here');
@@ -94,6 +90,31 @@ describe('reasonToKeep', () => {
       else write(`${tree}/${path}`, was);
     }
     expect(await reason()).toBeNull();
+  });
+
+  it('goes by what a file holds, not by its name and place', () => {
+    const log = '2026-12-01T10-11-12-345Z-4711.log';
+    const generated = {
+      'build/dev/CMakeCache.txt': '# This is the CMakeCache file.\n',
+      'build/dev.lock': '',
+      'tmp/locks/dev.lock': '1 2 bin/dev build\n',
+      [`tmp/check/${log}`]: 'full gate\n',
+      '.cache/clangd/index': 'x',
+    };
+    for (const [path, text] of Object.entries(generated)) write(`${tree}/${path}`, text);
+    const ignored = ['.cache/', 'build/', 'tmp/'];
+    expect(keepsakes(tree, ignored)).toEqual([]);
+    const mine = [
+      ...['.cache/mine', 'build/dev/plan.md', 'build/mine/CMakeCache.txt', 'tmp/plan.md'],
+      ...['tmp/check/mine.log', `tmp/check/1${log}`, 'tmp/check/2026-12-02T10-11-12-345Z-1.log'],
+      ...['tmp/fuzz/crashes/crash-1', 'tmp/locks/dir.lock/plan.md', 'tmp/locks/notes.lock'],
+    ];
+    for (const path of mine) write(`${tree}/${path}`, 'only here');
+    // A directory nobody knows is named once.
+    const named = mine.map((path) =>
+      path.replace(/(build\/mine|tmp\/fuzz|tmp\/locks\/dir\.lock)\/.*/, '$1/'),
+    );
+    expect(keepsakes(tree, ignored).sort()).toEqual(named.sort());
   });
 
   it('keeps an edit git status was told not to show', async () => {
@@ -109,7 +130,7 @@ describe('reasonToKeep', () => {
     write(`${tree}/a.txt`);
     await git(tree, 'add', 'a.txt');
     await git(tree, 'commit', '-qm', 'a');
-    expect(await reason()).toMatch(/1 commit\(s\) of feat\/a \(\w{7}\) are on no remote/);
+    expect(await reason()).toMatch(/1 commit\(s\) of feat\/a \(\w{7}\) are not on a remote/);
 
     // The PR landed as one new commit on main and its branch is gone.
     const head = await git(tree, 'rev-parse', 'HEAD');
@@ -119,12 +140,12 @@ describe('reasonToKeep', () => {
       keep: null,
       proof: [expect.stringContaining('clean'), expect.stringContaining('as PR #1')],
     });
-    expect(await reason([{ ...pr, headRefOid: merge }])).toContain('on no remote');
+    expect(await reason([{ ...pr, headRefOid: merge }])).toContain('not on a remote');
     // The commits are the proof, not what the branch was called.
     expect(await reason([{ ...pr, headRefName: 'feat/b' }])).toBeNull();
 
     // The merge commit has to be on the main this checkout knows.
-    expect(await reason([{ ...pr, mergeCommit: { oid: head } }])).toContain('on no remote');
+    expect(await reason([{ ...pr, mergeCommit: { oid: head } }])).toContain('not on a remote');
     // One commit after the merge is work the PR never had.
     await git(tree, 'commit', '-q', '--allow-empty', '-m', 'later');
     expect(await reason([pr])).toContain('2 commit(s)');
@@ -170,7 +191,18 @@ describe('reasonToKeep', () => {
   it('keeps a detached commit, a half-done merge, and a locked worktree', async () => {
     await git(tree, 'checkout', '-q', '--detach');
     await git(tree, 'commit', '-q', '--allow-empty', '-m', 'x');
-    expect(await reason()).toMatch(/1 commit\(s\) of its detached HEAD .* are on no remote/);
+    expect(await reason()).toMatch(
+      /1 commit\(s\) of its detached HEAD .* not on a local branch or main/,
+    );
+    // A tracking ref may outlive its branch: no proof for a commit that goes with the worktree.
+    await git(tree, 'push', '-q', 'origin', 'HEAD:refs/heads/gone');
+    await git(root, 'fetch', '-q');
+    await git(`${base}/origin.git`, 'update-ref', '-d', 'refs/heads/gone');
+    expect(await reason()).toContain('Give them a branch first');
+    await git(root, 'branch', 'kept', await git(tree, 'rev-parse', 'HEAD'));
+    expect(await judge()).toMatchObject({
+      proof: [expect.any(String), expect.stringContaining('is on a local branch or main')],
+    });
     await git(tree, 'checkout', '-q', 'feat/a');
     const gitDir = await git(tree, 'rev-parse', '--absolute-git-dir');
     write(`${gitDir}/MERGE_HEAD`, await git(tree, 'rev-parse', 'HEAD'));
@@ -200,7 +232,10 @@ describe('reasonToKeep', () => {
 describe('bin/dev worktree', () => {
   /** `prs`: what `gh pr list` answers. */
   const worktree = (cwd: string, args: string[], prs: MergedPr[] = []) => {
-    write(`${base}/bin/gh`, `#!/bin/sh\necho '${JSON.stringify(prs)}'\n`);
+    write(
+      `${base}/bin/gh`,
+      `#!/bin/sh\necho x >> '${base}/asked'\necho '${JSON.stringify(prs)}'\n`,
+    );
     chmodSync(`${base}/bin/gh`, 0o755);
     return run([process.execPath, 'run', `${cwd}/scripts/worktree.ts`, ...args], cwd, {
       ...process.env,
@@ -268,6 +303,51 @@ describe('bin/dev worktree', () => {
     expect(existsSync(tree)).toBe(true);
     expect(await worktree(root, ['rm', 'feat-a'], [pr])).toMatchObject({ code: 0 });
     expect(existsSync(tree)).toBe(false);
+  });
+
+  it('asks for the merged pull requests once, however many worktrees need them', async () => {
+    for (const name of ['b', 'c']) {
+      const dir = `${root}/.claude/worktrees/feat-${name}`;
+      await git(root, 'worktree', 'add', '-q', '-b', `feat/${name}`, dir, 'origin/main');
+      await git(dir, 'commit', '-q', '--allow-empty', '-m', name);
+    }
+    await git(root, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
+    const listed = await worktree(root, ['list'], []);
+    expect(listed.stdout.match(/not on a remote/g)).toHaveLength(2);
+    expect(readFileSync(`${base}/asked`, 'utf8').trim().split('\n')).toHaveLength(1);
+  });
+
+  it('refuses while a first build runs there, before there is any tree', async () => {
+    const inherited = process.env[HELD_ENV];
+    const build = await lockTree('dev', 'bin/dev build', tree);
+    try {
+      const refused = await worktree(root, ['rm', 'feat-a']);
+      expect(refused.code).toBe(1);
+      expect(refused.stderr).toContain('build/dev is in use by pid');
+      expect(existsSync(tree)).toBe(true);
+    } finally {
+      build[Symbol.dispose]();
+      process.env[HELD_ENV] = inherited ?? '';
+    }
+  });
+
+  it('saves a file written after the first look', async () => {
+    // A git that is slow to move: somebody saves a secret meanwhile.
+    const real = Bun.which('git');
+    write(
+      `${base}/bin/git`,
+      `#!/bin/sh\n[ "$1 $2" = "worktree move" ] && echo SECRET=1 > "$3/.env"\nexec ${real} "$@"\n`,
+    );
+    chmodSync(`${base}/bin/git`, 0o755);
+    const result = await worktree(root, ['rm', 'feat-a']);
+    expect(result.code).toBe(1);
+    const moved = `${root}/.claude/worktrees-quarantine/removing-feat-a`;
+    expect(result.stderr).toContain(`Nothing was deleted: it is in ${moved}`);
+    expect(readFileSync(`${moved}/.env`, 'utf8')).toBe('SECRET=1\n');
+    rmSync(`${base}/bin/git`);
+    rmSync(`${moved}/.env`);
+    expect(await worktree(root, ['rm', 'removing-feat-a'])).toMatchObject({ code: 0 });
+    expect(existsSync(moved)).toBe(false);
   });
 
   it("checks out the branch origin already has, not a new one from main's tip", async () => {

@@ -4,7 +4,13 @@
 # is a loader error in the middle of the build ("cannot open shared object file:
 # libgraph-lite.so", #221). Refuse them here, by name.
 if(NOT WIN32 AND GRAPH_LITE_LIBRARY_TYPE STREQUAL "SHARED")
-    foreach(setting CMAKE_SKIP_RPATH CMAKE_SKIP_BUILD_RPATH CMAKE_BUILD_WITH_INSTALL_RPATH)
+    set(fatal CMAKE_SKIP_RPATH CMAKE_SKIP_BUILD_RPATH)
+    # An install RPATH that names the build's own library is a path all the same.
+    list(FIND CMAKE_INSTALL_RPATH "${CMAKE_BINARY_DIR}/graph-lite" reaches_build)
+    if(reaches_build EQUAL -1)
+        list(APPEND fatal CMAKE_BUILD_WITH_INSTALL_RPATH)
+    endif()
+    foreach(setting IN LISTS fatal)
         if(${setting})
             message(FATAL_ERROR
                 "${setting}=${${setting}} leaves the test binaries no path to the shared graph-lite "

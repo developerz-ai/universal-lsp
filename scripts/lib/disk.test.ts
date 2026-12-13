@@ -58,7 +58,7 @@ describe('bin/dev disk', () => {
     expect(Math.round((Date.now() - (rows[0]?.used ?? 0)) / 86_400_000)).toBe(3);
   });
 
-  it('names no command for a temp directory a running test may own, and none of another name', async () => {
+  it('names no command that deletes a temp directory: its name and age prove nothing', async () => {
     const now = Date.now();
     await write(`${base}/ulsp_test_Now_1/f`, 'x');
     await write(`${base}/ulsp_test_Old_2/f`, 'x', 2);
@@ -69,8 +69,8 @@ describe('bin/dev disk', () => {
     const rows = await leftovers(base, now);
     expect(rows.map(({ path, free }) => [path, free])).toEqual([
       [`${base}: 1 ulsp directories used today`, 'tomorrow: a running test may own one'],
-      [`${base}: 2 directories of killed tests`, 'bin/dev clean --stale'],
-      [`${base}/ulsp-dev-x`, `rm -rf ${base}/ulsp-dev-x`],
+      [`${base}: 2 directories of killed tests`, 'look inside, then delete it yourself'],
+      [`${base}/ulsp-dev-x`, 'look inside, then delete it yourself'],
     ]);
   });
 
@@ -85,7 +85,7 @@ describe('bin/dev disk', () => {
     const rows = await cacheHoldings(env, base);
     expect(rows).toMatchObject([
       { path: base, bytes: 2048 * 1024, used: 1_700_000_000_000 },
-      { path: `${base}/cpm`, free: `rm -rf ${base}/cpm && bin/dev deps` },
+      { path: `${base}/cpm`, free: expect.not.stringContaining('rm ') },
     ]);
     expect(await cacheHoldings({ PATH: '' }, base)).toEqual([]);
   });
@@ -114,7 +114,11 @@ describe('bin/dev disk', () => {
     const lines = table([row(GIB, '/h/me/small'), row(9 * GIB, '/h/me/big')], 0, '/h/me').split(
       '\n',
     );
-    expect(lines[1]).toMatch(/^9\.0 GiB {2}unknown {3}build tree {2}~\/big {4}cd ~\/big && /);
+    expect(lines[1]).toMatch(/^9\.0 GiB {2}unknown {3}build tree {2}~\/big {4}cd \/h\/me\/big && /);
     expect(lines[2]).toContain('~/small');
+    // The home directory inside a quoted path is part of that path.
+    const quoted = "cd '/srv/x /h/me/y' && bin/dev clean dev";
+    const odd = { ...row(GIB, '/srv/x /h/me/y'), free: quoted };
+    expect(table([odd], 0, '/h/me')).toContain(`/srv/x /h/me/y  ${quoted}`);
   });
 });

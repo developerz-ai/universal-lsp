@@ -24,7 +24,7 @@ import { Glob } from 'bun';
 
 import { cli } from './lib/cli.ts';
 import { has, run, runOrThrow } from './lib/cmd.ts';
-import { exemptDirs } from './lib/format-exempt.ts';
+import { formattable } from './lib/format-exempt.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
@@ -68,8 +68,7 @@ if (given.length > 0) {
 files.sort();
 // clang-format parses a file even where DisableFormat leaves it nothing to say:
 // the vendored xxhash.h alone took 44 s and 3.4 GiB to report nothing.
-const exempt = exemptDirs(REPO_ROOT, files);
-const formatted = files.filter((f) => !exempt.some((dir) => f.startsWith(dir)));
+const formatted = formattable(REPO_ROOT, files);
 
 if (files.length === 0 && given.length > 0) {
   ok('no given C/C++ source exists any more (deleted): nothing to check');

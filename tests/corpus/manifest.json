@@ -201,7 +201,14 @@
           }
         ],
         "commands": [
-          ["sh", "-c", "unzip -q {tools}/scip-java scip-plugin.jar -d {scratch} || [ $? -eq 1 ]"],
+          [
+            "sh",
+            "-c",
+            "unzip -q \"$1\" scip-plugin.jar -d \"$2\" || [ $? -eq 1 ]",
+            "scip-java-unpack",
+            "{tools}/scip-java",
+            "{scratch}"
+          ],
           [
             "javac",
             "-J--add-exports=jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",

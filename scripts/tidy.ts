@@ -149,7 +149,8 @@ if (files.length === 0) {
 
 let gcc: string[];
 try {
-  gcc = await gccArgs();
+  // Told to read libc++, it reads no GCC's library.
+  gcc = extra.some((arg) => arg.endsWith('-stdlib=libc++')) ? [] : await gccArgs();
 } catch (error) {
   if (!(error instanceof TidyGccError)) throw error;
   fail(error.message);

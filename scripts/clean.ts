@@ -4,7 +4,6 @@
  * it can tell the build made (scripts/lib/clean.ts) and names what it leaves.
  */
 import { existsSync, lstatSync, readlinkSync, rmSync, unlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { basename } from 'node:path';
 
 import { buildTrees, CleanError, findStale, removeBuildTree, STALE_DAYS } from './lib/clean.ts';
@@ -19,8 +18,8 @@ const { args, switches } = cli({
   usage: USAGE,
   about:
     'Delete build/<preset> (default dev), or every build tree (--all). ccache keeps the objects.\n' +
-    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days, and the\n` +
-    'directories killed tests left in the temp directory a day ago or more.\n' +
+    'A tree that holds a file no build made is kept, and the file named.\n' +
+    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days.\n` +
     '--dry-run says what would go, and deletes nothing.',
   switches: ['--all', '--stale', '--dry-run'],
   args: [0, 1],
@@ -30,29 +29,38 @@ const modes = [args[0], ...['--all', '--stale'].filter((flag) => switches.has(fl
   Boolean,
 );
 if (modes.length > 1) usageExit(`${modes.join(' and ')} together`, USAGE);
-const typed = ['bin/dev', 'clean', ...process.argv.slice(2)].join(' ');
 
-/** Delete one tree once nobody builds in it. */
-async function removeTree(name: string) {
+/** Delete one tree once nobody builds in it; with `onlyStale`, if it is still stale by then. */
+async function removeTree(name: string, onlyStale = false) {
   // Refused or absent: say so now, not after waiting for the tree.
   if (!removeBuildTree(REPO_ROOT, name, true)) return ok(`build/${name} is already absent`);
   if (dry) return ok(`would remove build/${name}`);
-  using _lock = await lockTree(name, typed);
+  using _lock = await lockTree(name, 'bin/dev clean');
+  if (onlyStale && !findStale(REPO_ROOT).some(({ path }) => path === `${REPO_ROOT}/build/${name}`))
+    return ok(`kept build/${name}: it was used while this waited for it`);
   removeBuildTree(REPO_ROOT, name);
   ok(`removed build/${name}`);
 }
 
 async function stale() {
-  const found = findStale(REPO_ROOT, tmpdir());
+  const found = findStale(REPO_ROOT);
+  let refused = 0;
   for (const { kind, path, days } of found) {
     const what = `${path.replace(`${REPO_ROOT}/`, '')} ${dim(`${kind}, unused for ${days} days`)}`;
-    if (dry) ok(`would remove ${what}`);
-    else if (kind === 'tree') await removeTree(basename(path));
-    else {
-      rmSync(path, { recursive: true, force: true });
-      ok(`removed ${what}`);
+    if (kind === 'log') {
+      if (!dry) rmSync(path, { force: true });
+      ok(`${dry ? 'would remove' : 'removed'} ${what}`);
+      continue;
+    }
+    try {
+      await removeTree(basename(path), true);
+    } catch (error) {
+      if (!(error instanceof CleanError)) throw error;
+      warn(error.message); // The other trees are no less stale.
+      refused += 1;
     }
   }
+  if (refused > 0) process.exitCode = 1;
   if (found.length === 0) ok('nothing is stale. Where the space goes: bin/dev disk');
 }
 

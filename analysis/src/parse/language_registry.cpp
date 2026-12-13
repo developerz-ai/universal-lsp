@@ -20,7 +20,7 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-25";
+constexpr std::string_view kExtractorRevision = "filefacts-26";
 
 std::string_view tags_source(const LanguageSpec& spec) {
     return spec.rules.tags_query.empty() ? spec.grammar->tags_query
@@ -147,7 +147,8 @@ std::vector<LanguageSpec> builtin_specs() {
                              .file_names = lang.filenames,
                              .interpreters = lang.shebangs,
                              .aliases = lang.aliases,
-                             .imports = s->second.plugin->rules.imports});
+                             .imports = s->second.plugin->rules.imports,
+                             .entrypoints = s->second.plugin->rules.entrypoints});
             continue;
         }
         throw core::InvariantError("parse::LanguageRegistry::builtin",

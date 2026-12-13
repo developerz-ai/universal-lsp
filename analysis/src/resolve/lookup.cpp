@@ -2,7 +2,6 @@
 
 #include "cpp_namespace_lookup.hpp"
 #include "imports.hpp"
-#include "keyword_args.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -11,7 +10,6 @@
 
 namespace ulsp::analysis::resolve {
 namespace {
-
 using extract::DefKind;
 using extract::RefContext;
 using graph::Provenance;
@@ -81,12 +79,6 @@ Outcome Outcome::of(std::vector<SymRef> targets, Provenance certain) {
     return o;
 }
 
-bool in_class(const extract::FileFacts& facts, std::uint32_t def) {
-    const auto parent = facts.defs.parent[def];
-    return parent != extract::kNone && class_like(facts.defs.kind[parent]) &&
-           facts.defs.kind[parent] != DefKind::module;
-}
-
 bool accepts(RefContext context, DefKind kind) noexcept {
     switch (context) {
     case RefContext::call:
@@ -124,8 +116,8 @@ Outcome Lookup::member_of_type(std::string_view type, std::string_view name, Ref
 
 Lookup::Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
                std::vector<std::string>& stems)
-    : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts), consulted_(consulted),
-      stems_(stems) {}
+    : ws_(ws), file_(file), self_(ws.records[file]), facts_(facts),
+      namespace_aliases_(cpp_alias_index(facts)), consulted_(consulted), stems_(stems) {}
 
 Sid Lookup::consult(std::string_view text) {
     const auto sid = ws_.strings.intern(text);
@@ -162,19 +154,24 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const auto& refs = facts_.refs;
     reference_offset_ = refs.range[ref].bytes.begin;
     const auto context = refs.context[ref];
-    if (context == RefContext::import) {
-        return {};
+    if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
+        return {}; // a keyword label binds through keyword_argument only
     }
-    const auto text = facts_.str(refs.name[ref]);
-    const auto receiver = facts_.str(refs.receiver[ref]);
+    const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     if (!receiver.empty()) {
-        const TypeHint hint{.via = refs.receiver_via[ref],
-                            .text = facts_.str(refs.receiver_type[ref])};
-        return member(receiver, refs.receiver_is_path[ref] != 0, text, context, refs.enclosing[ref],
-                      hint);
+        extract::Span declaration{};
+        const auto alias = cpp_namespace_alias(namespace_aliases_, facts_, receiver,
+                                               refs.range[ref].bytes, &declaration);
+        const auto enclosing =
+            alias.empty()
+                ? refs.enclosing[ref]
+                : cpp_alias_enclosing(namespace_aliases_, refs.enclosing[ref], declaration);
+        return member(alias.empty() ? receiver : std::string_view(alias),
+                      refs.receiver_is_path[ref] != 0, text, context, enclosing,
+                      {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
     }
-    if (auto o = keyword_argument(*this, ref, text)) {
-        return *o;
+    if (parameter_bound(text, context, refs.enclosing[ref])) {
+        return {};
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {
@@ -190,6 +187,30 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         }
         if (auto found =
                 cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
+            found.kind != Outcome::Kind::none) {
+            return found;
+        }
+    }
+    // Included namespaces need a separate uniqueness-guarded promotion because
+    // the include's export table contains only top-level definitions.
+    const auto enclosing = refs.enclosing[ref];
+    const bool global_ref =
+        enclosing == extract::kNone || facts_.defs.parent[enclosing] == extract::kNone;
+    if (self_.language == "cpp" && global_ref && directives.size() == 1 &&
+        !self_.wildcard_imports.empty() && directives.signature_types.empty()) {
+        std::vector<FileId> included;
+        for (const auto i : self_.wildcard_imports) {
+            if (facts_.imports.range[i].bytes.end > refs.range[ref].bytes.begin) {
+                continue;
+            }
+            for (const FileId file : self_.imports[i].targets) {
+                if (std::ranges::find(included, file) == included.end()) {
+                    included.push_back(file);
+                }
+            }
+        }
+        if (auto found = cpp_included_namespace_lookup(ws_, self_, facts_, file_, consult(text),
+                                                       ref, included);
             found.kind != Outcome::Kind::none) {
             return found;
         }

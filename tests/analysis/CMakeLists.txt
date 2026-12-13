@@ -35,6 +35,10 @@ ulsp_add_test(analysis_resolve_test
             resolve_cpp_using_extra_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
     LINK    ulsp::analysis)
 
+ulsp_add_test(analysis_resolve_cpp_include_test
+    SOURCES resolve_cpp_include_test.cpp
+    LINK    ulsp::analysis)
+
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp
     LINK    ulsp::analysis)

@@ -119,6 +119,11 @@ foreach(_i RANGE ${_deps_last})
     endforeach()
 endforeach()
 
+# Markdown parses prose with a separate inline grammar from the same pinned
+# archive. It is an implementation detail, with no file type or registry entry.
+_ulsp_add_grammar(markdown_inline tree_sitter_markdown_inline
+    "${grammar-markdown_SOURCE_DIR}/tree-sitter-markdown-inline/src")
+
 # Generates the registry table (language id -> entry point + embedded queries) into
 # `target`'s sources. Queries are compiled in as byte arrays — the shipped binary
 # reads no query file at runtime. Called from the consuming directory because a

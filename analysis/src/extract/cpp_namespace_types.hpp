@@ -46,6 +46,20 @@ inline bool cpp_only_plain_includes(std::string_view source) {
     return true;
 }
 
+/// A file whose preprocessor surface is not transparent to its includer.
+/// Includes are resolved through the include closure; anything else (a macro
+/// definition, an #undef, a conditional, a splice, a digraph) can change which
+/// names or signatures the includer sees. This is the same conservative rule
+/// the same-file lookup already uses to decide whether it can certify a type.
+inline bool cpp_preproc_sensitive(std::string_view source) {
+    // Line splices, digraphs and trigraphs can hide a directive from the
+    // line-based scan, so treat them as unsafe as well.
+    return !cpp_only_plain_includes(source) || source.find('\\') != std::string_view::npos ||
+           source.find("%:") != std::string_view::npos ||
+           source.find("?"
+                       "?=") != std::string_view::npos;
+}
+
 inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 0) {
     if (ts_node_is_null(scope) || depth == 32) {
         return false;
@@ -80,14 +94,16 @@ inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 
 
 inline void cpp_namespace_type_sites(FileFacts& facts, TSNode root, std::string_view source) {
     auto& directives = facts.namespace_directives;
+    // Recorded for every C++ file, not just files with a using-directive: the
+    // resolver walks the include closure and must know whether any header in
+    // it can change a signature via the preprocessor.
+    if (facts.language == "cpp") {
+        facts.cpp_preproc_sensitive = cpp_preproc_sensitive(source);
+    }
     if (facts.language != "cpp" || directives.size() != 1 || facts.partial || facts.syntax_errors ||
         // A preprocessor statement inside a function or class may change the
         // namespace surface. Only file-scope plain includes are transparent.
-        !cpp_only_plain_includes(source) || source.find('\\') != std::string_view::npos ||
-        source.find("%:") != std::string_view::npos ||
-        source.find("?"
-                    "?=") != std::string_view::npos ||
-        !cpp_closed_namespace(root, directives.statement.front())) {
+        facts.cpp_preproc_sensitive || !cpp_closed_namespace(root, directives.statement.front())) {
         return;
     }
     const auto scope = directives.scope.front();

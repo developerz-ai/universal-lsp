@@ -10,19 +10,24 @@
 namespace graph_lite::internal {
 
 // A bulk build's input (store_bulk.cpp): fresh entities from a batch, plus
-// which of the store's current slots the batch removes. A fresh edge endpoint
-// below kFreshRef is a dense node of the store; kFreshRef + k is fresh node k.
-inline constexpr uint64_t kFreshRef = uint64_t{1} << 32;
+// which of the store's current slots the batch removes. An endpoint is a dense
+// node of the store or the k-th fresh node; which, is a bit of the edge's state
+// byte, so the two index spaces may overlap: a batch that removes as much as it
+// adds is limited by what survives. On an empty store fresh node k already is
+// node k of the new base, so the arrays move there without being rewritten.
+inline constexpr uint8_t kAlive = 1; // clear: added, then removed by the batch
+inline constexpr uint8_t kFromFresh = 2;
+inline constexpr uint8_t kToFresh = 4;
 
 struct BulkRows {
     std::vector<graph_lite_id> node_ids; // fresh, any order
     std::vector<uint64_t> node_tags;
-    std::vector<uint8_t> node_alive; // 0: added, then removed by the batch
+    std::vector<uint8_t> node_state; // kAlive
     std::vector<graph_lite_id> edge_ids;
-    std::vector<uint64_t> edge_from; // endpoint refs, see kFreshRef
-    std::vector<uint64_t> edge_to;
+    std::vector<uint32_t> edge_from; // see above
+    std::vector<uint32_t> edge_to;
     std::vector<uint64_t> edge_tags;
-    std::vector<uint8_t> edge_alive;
+    std::vector<uint8_t> edge_state;     // kAlive, kFromFresh, kToFresh
     std::vector<uint64_t> removed_nodes; // bitset over current node slots, may be empty
     std::vector<uint64_t> removed_edges; // likewise; an edge also dies with an endpoint
 };

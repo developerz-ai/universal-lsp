@@ -134,7 +134,7 @@ std::vector<KeywordTarget> LiveIndex::keyword_targets(FileId file) const {
     const auto& materializer = code_graph_->materializer();
     std::vector<KeywordTarget> out;
     for (const auto& target : code_graph_->resolver().keyword_targets(file)) {
-        out.push_back({target.reference, materializer.node(target.parameter)});
+        out.push_back({target.reference, materializer.node(target.callee), target.parameter});
     }
     return out;
 }

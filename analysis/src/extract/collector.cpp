@@ -49,28 +49,6 @@ Span span_of(TSNode node) {
     return {ts_node_start_byte(node), ts_node_end_byte(node)};
 }
 
-Range section_range(TSNode node) {
-    auto range = range_of(node);
-    const std::string_view type = ts_node_type(node);
-    auto sibling = ts_node_next_named_sibling(node);
-    while (!ts_node_is_null(sibling) && ts_node_type(sibling) != type) {
-        sibling = ts_node_next_named_sibling(sibling);
-    }
-    if (ts_node_is_null(sibling)) {
-        const auto parent = ts_node_parent(node);
-        range.bytes.end = ts_node_end_byte(parent);
-        const auto point = ts_node_end_point(parent);
-        range.end_line = point.row;
-        range.end_col = point.column;
-    } else {
-        range.bytes.end = ts_node_start_byte(sibling);
-        const auto point = ts_node_start_point(sibling);
-        range.end_line = point.row;
-        range.end_col = point.column;
-    }
-    return range;
-}
-
 bool contains(Span outer, TSNode inner) {
     return outer.begin <= ts_node_start_byte(inner) && ts_node_end_byte(inner) <= outer.end;
 }
@@ -95,8 +73,8 @@ RefContext class_ref_context(TSNode node) {
 } // namespace
 
 Collector::Collector(std::string_view source, std::pmr::memory_resource* scratch)
-    : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), imports_(scratch),
-      tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
+    : source_(source), scratch_(scratch), defs_(scratch), refs_(scratch), params_(scratch),
+      imports_(scratch), tests_(scratch), literals_(scratch), file_scopes_(scratch) {}
 
 void Collector::add(const parse::Match& match, std::span<const Role> roles,
                     const ExtractionRules& rules, bool from_rules) {
@@ -119,6 +97,7 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
     Role ref_role;
     Role test_role;
     Span doc;
+    RawParam param{};
     for (const auto& c : match.captures) {
         const Role& role = roles[c.id];
         switch (role.kind) {
@@ -152,6 +131,13 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
             if (role.kind == RoleKind::ref_class) {
                 ref_role.context = class_ref_context(c.node);
             }
+            break;
+        case RoleKind::parameter:
+            param.name = c.node;
+            param.keyword_shape = role.label.empty();
+            break;
+        case RoleKind::parameter_list:
+            param.list = c.node;
             break;
         case RoleKind::package:
             package_ = c.node;
@@ -187,6 +173,9 @@ void Collector::add(const parse::Match& match, std::span<const Role> roles,
         case RoleKind::none:
             break;
         }
+    }
+    if (!ts_node_is_null(param.name) && !zero_width(param.name)) {
+        params_.push_back(param);
     }
     // Error recovery inserts zero-width MISSING nodes (`= None` gets a MISSING
     // identifier as its target): an empty name is neither a definition nor a
@@ -281,7 +270,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
 
     auto& defs = f.defs;
     const bool python = f.language == "python";
-    std::pmr::unordered_map<std::uint32_t, std::uint32_t> positional_cutoffs(scratch_);
     std::pmr::vector<std::uint32_t> stack(scratch_);
     // A declaration may emit several symbols sharing one body. Keep their
     // contiguous rows for reference ownership and use the first for lexical nesting.
@@ -330,10 +318,6 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
             }
             const auto key =
                 (std::uint64_t{qualified.offset} << 8U) | static_cast<std::uint8_t>(d.kind);
-            if (python && d.kind == DefKind::variable && parent != kNone &&
-                is_keyword_parameter(d.name, positional_cutoffs)) {
-                defs.keyword_parameters.push_back(static_cast<std::uint32_t>(defs.size()));
-            }
             defs.kind.push_back(d.kind);
             defs.name.push_back(name);
             defs.qualified_name.push_back(qualified);
@@ -377,6 +361,8 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
     if (f.language == "cpp") {
         classify_cpp_owners(f, scratch_);
     }
+
+    add_parameters(f, params_, intern, source_, scratch_);
 
     // ---- references: one per name span and owner, most specific context.
     std::ranges::sort(refs_, [](const RawRef& a, const RawRef& b) {

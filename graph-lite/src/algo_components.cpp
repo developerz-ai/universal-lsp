@@ -144,7 +144,7 @@ graph_lite_status components(const graph_lite_graph* graph, const graph_lite_fil
             return answer;
         }
         Subgraph sub = admitted_nodes(store, compiled);
-        with_edges(store, compiled, sub);
+        with_out_edges(store, compiled, sub);
         std::vector<uint32_t> of;
         const uint64_t count = run(sub, of);
         // Nothing below allocates: outputs are written all or not at all.

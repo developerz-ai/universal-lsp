@@ -7,7 +7,7 @@ ulsp_add_test(engine_mcp_server_test
 # McpServer. Goldens live in fixtures/ (ULSP_UPDATE_GOLDEN=1 rewrites them).
 set(_polyglot "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/polyglot")
 set(_goldens "${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
-foreach(suite tools conformance budget write memory)
+foreach(suite tools conformance budget write memory agent)
     ulsp_add_test(engine_mcp_${suite}_test
         SOURCES mcp_${suite}_test.cpp
         LINK    ulsp::index

@@ -33,6 +33,9 @@ public:
         for (int attempt = 0; attempt < 100; ++attempt) {
             auto candidate = parent / ("ulsp_test_" + name + "_" + std::to_string(random()));
             if (std::filesystem::create_directory(candidate)) {
+#if !defined(_WIN32)
+                std::filesystem::permissions(candidate, std::filesystem::perms::owner_all);
+#endif
                 path_ = std::move(candidate);
                 return;
             }

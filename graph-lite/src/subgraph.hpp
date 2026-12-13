@@ -23,13 +23,19 @@ struct Subgraph {
     std::vector<graph_lite_id> ids; // local -> id, ascending
     std::vector<uint32_t> dense;    // local -> dense slot
     std::vector<uint32_t> local;    // dense slot -> local, kNoIndex if not admitted
-    // CSR per direction, filled by with_edges(); parallel edges repeat.
+    // CSR per direction, filled on request by with_out_edges() and
+    // with_in_edges(): an algorithm copies only what it reads. Parallel edges
+    // repeat.
     // Offsets are u32: a subgraph holds at most the store's kMaxSlots edges,
     // and half-width offsets keep more of every pass in cache.
     std::vector<uint32_t> out_off;
     std::vector<uint32_t> out_nbr;
     std::vector<uint32_t> in_off;
     std::vector<uint32_t> in_nbr;
+    std::vector<uint32_t> out_degree; // filled by with_out_degrees(), for a reader of nothing more
+    // The admitted edges, once any of the with_*() below has read them all: what
+    // sizes the next copy. SIZE_MAX until then.
+    size_t admitted_edges = SIZE_MAX;
 
     [[nodiscard]] uint32_t size() const noexcept { return static_cast<uint32_t>(ids.size()); }
 
@@ -53,8 +59,10 @@ struct Subgraph {
 // The admitted nodes and their local mapping, no edges yet.
 [[nodiscard]] Subgraph admitted_nodes(const Store& store, const CompiledFilter& filter);
 
-// Fills both CSR directions with the admitted edges between admitted nodes.
-void with_edges(const Store& store, const CompiledFilter& filter, Subgraph& graph);
+// Each fills its part of `graph` from the admitted edges between admitted nodes.
+void with_out_edges(const Store& store, const CompiledFilter& filter, Subgraph& graph);
+void with_in_edges(const Store& store, const CompiledFilter& filter, Subgraph& graph);
+void with_out_degrees(const Store& store, const CompiledFilter& filter, Subgraph& graph);
 
 } // namespace graph_lite::internal
 

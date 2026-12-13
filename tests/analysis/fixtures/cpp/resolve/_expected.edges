@@ -8,6 +8,9 @@ geo/circle.cpp -imports[resolved]-> geo/circle.hpp
 geo/circle.cpp:geo::Circle::area -calls[resolved]-> geo/circle.hpp:geo::Circle::scale
 geo/circle.hpp -imports[resolved]-> geo/shape.hpp
 geo/circle.hpp:geo::Circle -extends[resolved]-> geo/shape.hpp:geo::Shape
+global_include/use.cpp -imports[resolved]-> global_include/widget.hpp
+global_include/use.cpp:measure -calls[heuristic]-> global_include/widget.hpp:app::Widget::size
+global_include/use.cpp:measure -references[resolved]-> global_include/widget.hpp:app::Widget
 link/box.hpp:net::Box -extends[resolved]-> link/box.hpp:net::Base
 link/use.cpp -imports[resolved]-> link/wrap.hpp
 link/use.cpp:boxed -calls[heuristic]-> link/box.hpp:net::Base::f

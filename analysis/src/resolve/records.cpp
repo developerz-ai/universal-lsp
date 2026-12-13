@@ -19,9 +19,7 @@ std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     out.reserve(r.def_name.size());
     const auto& defs = r.surface().defs;
-    auto keyword = defs.keyword_parameters.begin();
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
-        const bool accepts_keyword = keyword != defs.keyword_parameters.end() && *keyword == d;
         bool inline_ancestor = false;
         if (r.language == "cpp") {
             auto parent = defs.parent[d];
@@ -34,11 +32,11 @@ std::vector<Entry> entries(const FileRecord& r) {
             }
         }
         out.emplace_back(
-            r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d], accepts_keyword,
+            r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
             ((r.language == "java" || r.language == "csharp") && r.is_static(d)) || inline_ancestor,
-            defs.visibility[d] == extract::Visibility::file, r.surface().static_parameters(d),
+            !r.header && defs.visibility[d] == extract::Visibility::file,
+            r.surface().static_parameters(d),
             r.language == "java" ? defs.visibility[d] : extract::Visibility::unspecified);
-        keyword += accepts_keyword;
     }
     std::ranges::sort(out);
     return out;
@@ -116,6 +114,19 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
                              facts.str(facts.defs.qualified_name[owner]),
                              facts.str(refs.receiver[r]), positions[owner]++);
+        }
+    }
+    std::ranges::sort(out);
+    return out;
+}
+
+std::vector<KeywordParameter> keyword_parameters(const extract::FileFacts& facts) {
+    std::vector<KeywordParameter> out;
+    const auto& p = facts.params;
+    for (std::uint32_t k = 0; k < p.size(); ++k) {
+        if (p.keyword[k] != 0) {
+            out.emplace_back(facts.str(facts.defs.qualified_name[p.owner[k]]), facts.str(p.name[k]),
+                             k);
         }
     }
     std::ranges::sort(out);

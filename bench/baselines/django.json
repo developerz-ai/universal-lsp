@@ -1,6 +1,6 @@
 {
   "corpus": "django",
-  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12",
+  "box": "GitHub ubuntu-latest, perf preset (perf.yml run 48201349782, PR 145), 2026-12-08; footprint and settle p50 re-pinned from perf.yml runs 49022837405, 49023561605, 49028739890 and 49029612565 on perf/django-param-memory, 2026-12-12; cold_init_ms_per_mloc target raised to 10000 from runner spread (5418-9099 across perf.yml runs 49019987899, 49033824198, 49039033368, 49043307619)",
   "metrics": {
     "cache_mb": {
       "value": 19.88,
@@ -111,7 +111,7 @@
       "value": 6137,
       "tolerance": 0.5,
       "better": "lower",
-      "target": 8000
+      "target": 10000
     }
   }
 }

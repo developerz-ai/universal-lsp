@@ -32,3 +32,19 @@ class CircleTest < Minitest::Test
     assert Shapes::Circle.unit.area
   end
 end
+
+class Gauge
+  MAX = 10
+  Reading = Struct.new(:value) do
+    def rounded
+      value.round
+    end
+  end
+
+  def level=(v)
+    @level = v
+    raise RangeError, "over" if v > MAX
+  rescue ArgumentError => e
+    warn e
+  end
+end

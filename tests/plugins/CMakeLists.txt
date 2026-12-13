@@ -11,7 +11,7 @@ ulsp_add_test(plugins_official_test
 
 ulsp_add_test(plugins_golden_test
     SOURCES golden_test.cpp
-    LINK    ulsp::engine ulsp::analysis)
+    LINK    ulsp::index ulsp::analysis)
 target_compile_definitions(plugins_golden_test PRIVATE
     ULSP_PLUGINS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}")
 

@@ -1,0 +1,135 @@
+#include "cpp_arity.hpp"
+
+#include "cpp_declarators.hpp"
+
+#include <algorithm>
+#include <utility>
+
+namespace ulsp::analysis::extract::detail {
+namespace {
+
+/// The identifier a callee or a declarator ends in: `f` of `a::b<int>::f<T>`.
+TSNode last_name(TSNode node) {
+    for (;;) {
+        const auto kind = type_of(node);
+        if (kind == "field_expression") {
+            node = field_of(node, "field");
+        } else if (kind == "qualified_identifier" || kind == "template_function" ||
+                   kind == "template_method") {
+            node = field_of(node, "name");
+        } else {
+            return node;
+        }
+    }
+}
+
+bool conditional(TSNode node) {
+    return type_of(node).starts_with("preproc_");
+}
+
+/// A syntax error where the count is read. One in a default value is none: the
+/// grammar reads `= {}` as a literal that misses its type.
+bool misread(TSNode list) {
+    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
+        const auto parameter = ts_node_child(list, i);
+        if (type_of(parameter) != "optional_parameter_declaration") {
+            if (ts_node_has_error(parameter)) {
+                return true;
+            }
+            continue;
+        }
+        const auto value = field_of(parameter, "default_value");
+        for (std::uint32_t c = 0; c < ts_node_child_count(parameter); ++c) {
+            const auto part = ts_node_child(parameter, c);
+            if (!ts_node_eq(part, value) && ts_node_has_error(part)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+void CppArities::call(TSNode node) {
+    const auto name = last_name(field_of(node, "function"));
+    const auto list = field_of(node, "arguments");
+    if (ts_node_is_null(name) || type_of(list) != "argument_list" || ts_node_has_error(list)) {
+        return;
+    }
+    std::uint32_t passed = 0;
+    for (std::uint32_t i = 0; i < ts_node_named_child_count(list); ++i) {
+        const auto argument = ts_node_named_child(list, i);
+        if (type_of(argument) == "parameter_pack_expansion" || conditional(argument)) {
+            return;
+        }
+        passed += type_of(argument) == "comment" ? 0U : 1U;
+    }
+    if (passed < kAnyArity) {
+        calls_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(passed)});
+    }
+}
+
+void CppArities::function(TSNode node, std::string_view source) {
+    const auto name = last_name(field_of(node, "declarator"));
+    const auto list = field_of(node, "parameters");
+    if (ts_node_is_null(name) || ts_node_is_null(list) || misread(list)) {
+        return;
+    }
+    std::uint32_t least = 0;
+    std::uint32_t most = 0;
+    bool variadic = false;
+    for (std::uint32_t i = 0; i < ts_node_child_count(list); ++i) {
+        const auto parameter = ts_node_child(list, i);
+        const auto kind = type_of(parameter);
+        if (conditional(parameter)) {
+            return;
+        }
+        if (kind == "..." || kind == "variadic_parameter_declaration") {
+            variadic = true;
+        } else if (kind == "optional_parameter_declaration") {
+            ++most;
+        } else if (kind == "parameter_declaration" &&
+                   parse::node_text(parameter, source) != "void") {
+            ++least;
+            ++most;
+        }
+    }
+    if (most < kAnyArity) {
+        functions_.push_back({ts_node_start_byte(name), static_cast<std::uint8_t>(least),
+                              variadic ? kAnyArity : static_cast<std::uint8_t>(most)});
+    }
+}
+
+void CppArities::finish(FileFacts& facts) {
+    auto& out = facts.cpp.arity;
+    std::ranges::stable_sort(calls_, {}, &Call::name);
+    const auto& refs = facts.refs;
+    for (std::uint32_t r = 0; r < refs.size(); ++r) {
+        if (refs.context[r] != RefContext::call) {
+            continue;
+        }
+        const auto at =
+            std::ranges::lower_bound(calls_, refs.range[r].bytes.begin, {}, &Call::name);
+        if (at != calls_.end() && at->name == refs.range[r].bytes.begin) {
+            out.call.push_back(r);
+            out.passed.push_back(at->passed);
+        }
+    }
+    std::ranges::stable_sort(functions_, {}, &Function::name);
+    const auto& defs = facts.defs;
+    for (std::uint32_t d = 0; d < defs.size(); ++d) {
+        if (defs.kind[d] != DefKind::function && defs.kind[d] != DefKind::method) {
+            continue;
+        }
+        const auto at = std::ranges::lower_bound(functions_, defs.name_range[d].bytes.begin, {},
+                                                 &Function::name);
+        if (at != functions_.end() && at->name == defs.name_range[d].bytes.begin) {
+            out.function.push_back(d);
+            out.least.push_back(at->least);
+            out.most.push_back(at->most);
+        }
+    }
+}
+
+} // namespace ulsp::analysis::extract::detail

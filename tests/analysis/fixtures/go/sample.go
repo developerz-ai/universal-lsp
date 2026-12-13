@@ -33,3 +33,15 @@ func TestDescribe(t *testing.T) {
 	registry["c"] = &Circle{Radius: 1}
 	describe(registry["c"])
 }
+
+var (
+	first  = describe(nil)
+	second string
+)
+
+const (
+	low = iota
+	high
+)
+
+var _ Shape = (*Circle)(nil)

@@ -1,0 +1,21 @@
+program 1:1-92:1
+  declaration_list 17:1-36:2
+    method_declaration 22:5-25:6
+    method_declaration 27:5-30:6
+    method_declaration 32:5-35:6
+      bind $other @32:32 <- 34:16
+  declaration_list 41:1-51:2
+    method_declaration 42:5-45:6
+      bind $item @42:33 <- 44:16
+    method_declaration 47:5-50:6
+  declaration_list 54:1-59:2
+    method_declaration 55:5-58:6
+  declaration_list 62:1-74:2
+    method_declaration 63:5-68:6
+      bind $item @66:9 <- 67:9
+    method_declaration 70:5-73:6
+  anonymous_function 76:25-78:2
+    bind $table @76:45 <- 77:5
+  anonymous_function 85:21-91:2
+    anonymous_function 86:23-88:6
+    arrow_function 90:25-90:45

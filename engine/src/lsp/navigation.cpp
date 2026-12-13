@@ -145,13 +145,19 @@ Span identifier_in(std::string_view text, Span span, std::string_view name) {
     return {begin, begin + static_cast<std::uint32_t>(name.size())};
 }
 
-std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std::uint32_t offset) {
-    Cursor cursor;
+std::uint32_t enclosing_def(const FileFacts& facts, std::uint32_t offset) noexcept {
+    std::uint32_t innermost = kNone;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         if (contains(facts.defs.range[d].bytes, offset)) {
-            cursor.enclosing = d; // document order: the last container is the innermost
+            innermost = d; // document order: the last container is the innermost
         }
     }
+    return innermost;
+}
+
+std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std::uint32_t offset) {
+    Cursor cursor;
+    cursor.enclosing = enclosing_def(facts, offset);
     std::uint32_t best = UINT32_MAX;
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         const Span name = facts.defs.name_range[d].bytes;

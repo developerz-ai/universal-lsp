@@ -9,7 +9,10 @@ language vue
 def interface Order @6:1-9:2 name@6:11-6:16 sig="interface Order"
   def field Order.id @7:3-7:13 name@7:3-7:5 sig="id: number"
   def field Order.cents @8:3-8:16 name@8:3-8:8 sig="cents: number"
-def field orders @11:29-11:44 name@11:29-11:35 sig="orders: Order[]"
+def constant props @11:7-11:49 name@11:7-11:12 mods=const sig="props = defineProps<{ orders: Order[] }>()"
+  def field props.orders @11:29-11:44 name@11:29-11:35 sig="orders: Order[]"
+def constant filter @12:7-12:23 name@12:7-12:13 mods=const sig="filter = ref(\"\")"
+def constant total @14:7-14:80 name@14:7-14:12 mods=const sig="total = computed(() => props.orders.reduce((sum, o) => sum +..."
 def function clearFilter @16:1-18:2 name@16:10-16:21 sig="function clearFilter(): void"
 def section orders @22:3-22:43 name@22:16-22:22 sig="<section id=\"orders\" class=\"order-list\">"
 def variable $gap @31:1-31:11 name@31:1-31:5 sig="$gap: 8px;"
@@ -19,13 +22,20 @@ ref import computed @2:10-2:18
 ref import ref @2:20-2:23
 ref import OrderRow @3:8-3:16
 ref import formatTotal @4:10-4:21
-ref call defineProps @11:15-11:26
-ref call ref @12:16-12:19
-ref call computed @14:15-14:23
-ref call reduce @14:43-14:49 recv=props.orders
+ref call defineProps @11:15-11:26 in=props
+ref type Order @11:37-11:42 in=props.orders
+ref call ref @12:16-12:19 in=filter
+ref call computed @14:15-14:23 in=total
+ref read props @14:30-14:35 in=total
+ref call reduce @14:43-14:49 in=total recv=props.orders
+ref read filter @17:3-17:9 in=clearFilter
+ref read filter @23:21-23:27
 ref call clearFilter @24:21-24:32
 ref call OrderRow @25:6-25:14
+ref read order @25:45-25:50
+ref read order @25:63-25:68
 ref call formatTotal @26:25-26:36
+ref read total @26:37-26:42
 ref read $gap @34:12-34:16
 import "vue" @2:1-2:37 names=computed,ref
 import "./OrderRow.vue" @3:1-3:39 names=OrderRow
@@ -34,3 +44,9 @@ import "./money" @4:1-4:39 names=formatTotal
 ## edges
 OrderList.vue -calls[resolved]-> OrderList.vue:clearFilter
 OrderList.vue -reads[resolved]-> OrderList.vue:$gap
+OrderList.vue -reads[resolved]-> OrderList.vue:filter
+OrderList.vue -reads_candidate[heuristic of 2]-> OrderList.vue:total
+OrderList.vue -reads_candidate[heuristic of 2]-> OrderList.vue:total
+OrderList.vue:clearFilter -reads[resolved]-> OrderList.vue:filter
+OrderList.vue:props.orders -references[resolved]-> OrderList.vue:Order
+OrderList.vue:total -reads[resolved]-> OrderList.vue:props

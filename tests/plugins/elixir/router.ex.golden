@@ -58,15 +58,20 @@ def module Helpers @48:1-76:4 name@48:11-48:18 sig="defmodule Helpers do"
   def function Helpers.describe @75:3-75:32 name@75:8-75:16 vis=private sig="defp describe(kind), do: kind"
 def module Shop.ReportTest @78:1-90:4 name@78:11-78:26 sig="defmodule Shop.ReportTest do"
 ref call scope @4:3-4:8 in=ShopWeb.Router
+ref type ShopWeb @4:17-4:24 in=ShopWeb.Router
 ref call get @5:5-5:8 in=ShopWeb.Router
+ref type UserController @5:23-5:37 in=ShopWeb.Router
 ref call post @6:5-6:9 in=ShopWeb.Router
+ref type UserController @6:20-6:34 in=ShopWeb.Router
 ref call resources @7:5-7:14 in=ShopWeb.Router
+ref type OrderController @7:26-7:41 in=ShopWeb.Router
 ref call schema @14:3-14:9 in=Shop.User
 ref call field @15:5-15:10 in=Shop.User
 ref call load @23:12-23:16 in=ShopWeb.UserController.show
 ref call json @24:5-24:9 in=ShopWeb.UserController.show
 ref call describe @24:16-24:24 in=ShopWeb.UserController.show
 ref call get @27:32-27:35 in=ShopWeb.UserController.load recv=Shop.Repo
+ref type Shop.User @27:36-27:45 in=ShopWeb.UserController.load
 ref inherit String.Chars @32:9-32:21
 ref inherit String.Chars @36:9-36:21
 ref call node @41:30-41:34 in=Shop.Report.node_name recv=erlang
@@ -96,5 +101,6 @@ router.ex:Helpers.empty -calls[resolved]-> router.ex:Helpers.setup
 router.ex:Helpers.label -calls[resolved]-> router.ex:Helpers.describe
 router.ex:Helpers.quoted -calls[resolved]-> router.ex:Helpers.describe
 router.ex:Shop.Report.run -calls[resolved]-> router.ex:Shop.Report.describe
+router.ex:ShopWeb.UserController.load -references[resolved]-> router.ex:Shop.User
 router.ex:ShopWeb.UserController.show -calls[resolved]-> router.ex:ShopWeb.UserController.describe
 router.ex:ShopWeb.UserController.show -calls[resolved]-> router.ex:ShopWeb.UserController.load

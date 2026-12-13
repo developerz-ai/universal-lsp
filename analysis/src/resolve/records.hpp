@@ -18,9 +18,10 @@ namespace ulsp::analysis::resolve {
 const extract::ExtractionRules& rules_of(std::string_view lang);
 
 // What a file's definitions look like to every other file's resolution:
-// their Tier 3 type too, which a typed receiver elsewhere may have read.
-using Entry =
-    std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool, std::string_view, extract::Visibility>;
+// their Tier 3 type too, which a typed receiver elsewhere may have read,
+// whether their file is a script, and how many arguments a C++ function takes.
+using Entry = std::tuple<Sid, Sid, extract::DefKind, Sid, bool, bool, std::string_view,
+                         extract::Visibility, bool, std::uint16_t>;
 
 std::vector<Entry> entries(const FileRecord& r);
 

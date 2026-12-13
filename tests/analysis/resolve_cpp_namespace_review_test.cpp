@@ -34,31 +34,21 @@ TEST(Resolve, CppNamespaceVisibilityAtDirectiveAndReference) {
               late_include.end());
 }
 
-// A directive in an included header changes the type the caller sees.
-// Lookup must not certify the edge to the distinct unexpanded declaration.
-TEST(Resolve, CppNamespaceLookupRejectsUnsafeIncludeClosure) {
-    graph::CodeGraph g;
-    test::load(g, {{"store.hpp", "namespace lib { class Store {}; class Store_renamed {}; }\n"
-                                 "#define Store Store_renamed\n"},
-                   {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
-                                "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});
-    const auto edges = g.dump_edges();
-    EXPECT_EQ(std::ranges::find(edges, "main.cpp:run -references[resolved]-> store.hpp:lib::Store"),
-              edges.end())
-        << test::reference_edges(g);
-}
-
-// The equivalent transparent include stays certifiable: no directive other
-// than the plain #include the resolver already walks.
-TEST(Resolve, CppNamespaceLookupCertifiesSafeIncludeClosure) {
-    graph::CodeGraph g;
-    test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
-                   {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
-                                "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});
-    const auto edges = g.dump_edges();
-    EXPECT_NE(std::ranges::find(edges, "main.cpp:run -references[resolved]-> store.hpp:lib::Store"),
-              edges.end())
-        << test::reference_edges(g);
+// Reading a header once is not a directive that can change what it declares.
+TEST(Resolve, CppNamespaceLookupCertifiesGuardedIncludeClosure) {
+    const std::string store = "namespace lib { class Store {}; }\n";
+    for (const auto& header : {"#pragma once\n" + store,
+                               "#ifndef STORE_HPP\n#define STORE_HPP\n" + store + "#endif\n"}) {
+        graph::CodeGraph g;
+        test::load(g, {{"store.hpp", header},
+                       {"main.cpp", "#include \"store.hpp\"\n#include \"store.hpp\"\n"
+                                    "using namespace lib;\nvoid run(const Store&) {}\n"}});
+        const auto edges = g.dump_edges();
+        EXPECT_NE(
+            std::ranges::find(edges, "main.cpp:run -references[resolved]-> store.hpp:lib::Store"),
+            edges.end())
+            << header << test::reference_edges(g);
+    }
 }
 
 TEST(Resolve, CppNamespaceLookupIgnoresLaterLocalDeclaration) {
@@ -148,7 +138,7 @@ TEST(Resolve, CppNamespaceAliasThroughDirectiveResolvesType) {
                                 "#include \"store.hpp\"\n"
                                 "void run(const AliasOnly&) {}\n"}});
     const auto edges = g.dump_edges();
-    EXPECT_NE(std::ranges::find(edges, "main.cpp:run -references[name_unique]-> "
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:run -references[resolved]-> "
                                        "store.hpp:lib::AliasOnly"),
               edges.end())
         << test::reference_edges(g);
@@ -196,6 +186,33 @@ TEST(Resolve, CppQualifiedAliasChainBindsAliasQualifierInDeclarationScope) {
     EXPECT_EQ(
         std::ranges::find(edges, "main.cpp:app::run -calls[resolved]-> main.cpp:wrong::inner::f"),
         edges.end())
+        << test::reference_edges(g);
+}
+
+// A directive in an included header changes the type the caller sees.
+// Lookup must not certify the edge to the distinct unexpanded declaration.
+TEST(Resolve, CppNamespaceLookupRejectsUnsafeIncludeClosure) {
+    graph::CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class Store {}; class Store_renamed {}; }\n"
+                                 "#define Store Store_renamed\n"},
+                   {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
+                                "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_EQ(std::ranges::find(edges, "main.cpp:run -references[resolved]-> store.hpp:lib::Store"),
+              edges.end())
+        << test::reference_edges(g);
+}
+
+// The equivalent transparent include stays certifiable: no directive other
+// than the plain #include the resolver already walks.
+TEST(Resolve, CppNamespaceLookupCertifiesSafeIncludeClosure) {
+    graph::CodeGraph g;
+    test::load(g, {{"store.hpp", "namespace lib { class Store {}; }\n"},
+                   {"main.cpp", "namespace lib {}\nusing namespace lib;\n"
+                                "#include \"store.hpp\"\nvoid run(const Store&) {}\n"}});
+    const auto edges = g.dump_edges();
+    EXPECT_NE(std::ranges::find(edges, "main.cpp:run -references[resolved]-> store.hpp:lib::Store"),
+              edges.end())
         << test::reference_edges(g);
 }
 

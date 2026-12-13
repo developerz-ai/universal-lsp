@@ -26,7 +26,7 @@ std::vector<fs::path> fixtures() {
     std::vector<fs::path> out;
     for (const auto& e : fs::recursive_directory_iterator(ULSP_TYPES_FIXTURES)) {
         const auto ext = e.path().extension();
-        if (e.is_regular_file() && (ext == ".ts" || ext == ".lua")) {
+        if (e.is_regular_file() && (ext == ".ts" || ext == ".lua" || ext == ".py")) {
             out.push_back(e.path());
         }
     }

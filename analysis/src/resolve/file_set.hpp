@@ -36,6 +36,8 @@ public:
 
     std::span<const FileId> in_dir(std::string_view dir) const;
     std::span<const FileId> by_basename(std::string_view base) const;
+    /// The files of every Swift target called `module` (swift_module_root).
+    std::span<const FileId> in_module(std::string_view module) const;
 
 private:
     std::vector<std::string> paths_;
@@ -43,6 +45,7 @@ private:
     StringMap<FileId> ids_;
     StringMap<std::vector<FileId>> dirs_;
     StringMap<std::vector<FileId>> bases_;
+    StringMap<std::vector<FileId>> modules_;
 };
 
 } // namespace ulsp::analysis::resolve

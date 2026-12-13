@@ -125,14 +125,14 @@ describe('the clang prerequisite', () => {
   it('makes setup install clang when clang++ is absent', async () => {
     // The asan preset pins CMAKE_CXX_COMPILER=clang++; setup must not leave a box
     // without it, or cmake configure fails with 'compiler not found in the PATH'.
-    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT, 'clang'];
+    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT, 'valgrind', 'clang'];
     const missing = await missingRequired(prereqs(), box(present));
     expect(missing.map((p) => p.bin)).toEqual(['clang++']);
     expect(await installMissing(missing, box(['apt-get', 'sudo']))).toEqual(['clang']);
   });
 
   it('requires clang when only clang++ is present', async () => {
-    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT, 'clang++'];
+    const present = ['cmake', 'ninja', 'g++', 'git', PINNED_CLANG_FORMAT, 'valgrind', 'clang++'];
     const missing = await missingRequired(prereqs(), box(present));
     expect(missing.map((p) => p.bin)).toEqual(['clang']);
     expect(await installMissing(missing, box(['apt-get', 'sudo']))).toEqual(['clang']);

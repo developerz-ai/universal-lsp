@@ -145,10 +145,10 @@ TEST(RulesFromPlugin, BuiltinRegistryServesEachLanguageFromItsPlugin) {
 
 TEST(RulesFromPlugin, LocalsRunOnlyWhenAPredicateReadsThem) {
     const auto& registry = parse::LanguageRegistry::builtin();
-    // Ruby's tags.scm says `#is-not? local`; Lua's tags never ask.
+    // Ruby's tags.scm says `#is-not? local`; Python's queries never ask.
     EXPECT_NE(registry.find("ruby")->queries().locals(), nullptr);
-    EXPECT_FALSE(registry.find("lua")->rules().locals_query.empty());
-    EXPECT_EQ(registry.find("lua")->queries().locals(), nullptr);
+    EXPECT_FALSE(registry.find("python")->rules().locals_query.empty());
+    EXPECT_EQ(registry.find("python")->queries().locals(), nullptr);
 }
 
 } // namespace

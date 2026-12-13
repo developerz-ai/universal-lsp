@@ -5,11 +5,14 @@ L10 class Status
 L10 OPEN
 L10 PAID
 L12 class Line
+L12 val sku
+L12 val quantity
 L14 typealias Lines
 L16 val DEFAULT_REGION
 L18 object Regions
 L19 fun current
 L22 class Order
+L22 val customer
 L23 val lines
 L24 var status
 L26 fun add

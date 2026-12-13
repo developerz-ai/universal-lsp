@@ -42,9 +42,10 @@ return {
   -- field) cannot be stated; queries/locals.scm states the bindings instead.
   scopes = {
     scopes = {
-      "source_file", "class_body", "function_declaration", "anonymous_function", "lambda_literal",
+      "source_file", "class_declaration", "class_body", "enum_class_body",
+      "secondary_constructor", "function_declaration", "anonymous_function", "lambda_literal",
       "anonymous_initializer", "getter", "setter", "for_statement", "catch_block",
-      "control_structure_body",
+      "when_expression", "control_structure_body",
     },
     references = { "simple_identifier", "type_identifier" },
   },
@@ -52,7 +53,9 @@ return {
   imports = { nodes = { "import_header" } },
 
   -- `val c = Circle(2.0)` constructs: Kotlin has no `new`.
-  receivers = { constructions = { "type_call" }, implicit_self = true, directory_package = true },
+  receivers = {
+    constructions = { "type_call" }, implicit_self = true, directory_package = true, unseen_names = "package",
+  },
 
   -- JUnit / kotlin.test.
   test_markers = {
@@ -91,7 +94,27 @@ return {
     },
   },
 
+  completion = {
+    keywords = {
+      "abstract", "actual", "annotation", "as", "break", "by", "catch", "class", "companion",
+      "const", "constructor", "continue", "crossinline", "data", "do", "else", "enum", "expect",
+      "external", "false", "final", "finally", "for", "fun", "get", "if", "import", "in",
+      "infix", "init", "inline", "inner", "interface", "internal", "is", "lateinit", "noinline",
+      "null", "object", "open", "operator", "out", "override", "package", "private",
+      "protected", "public", "reified", "return", "sealed", "set", "super", "suspend",
+      "tailrec", "this", "throw", "true", "try", "typealias", "val", "value", "var", "vararg",
+      "when", "where", "while",
+    },
+    snippets = {
+      { label = "fun", body = "fun ${1:name}(${2}) {\n\t$0\n}" },
+      { label = "data class", body = "data class ${1:Name}(val ${2:field}: ${3:String})" },
+      { label = "main", body = "fun main() {\n\t$0\n}" },
+      { label = "test", body = "@Test\nfun ${1:name}() {\n\t$0\n}" },
+    },
+  },
+
   string_literals = {
     { kind = "env_var", calls = { "System.getenv" } },
+    -- @Table(name = "users") and Exposed's Table("users"): matched in facts.scm.
   },
 }

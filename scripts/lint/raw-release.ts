@@ -1,0 +1,90 @@
+/**
+ * Nothing is released by hand: a file descriptor, a HANDLE, a C library's object,
+ * heap memory or a mutex is owned by a type whose destructor releases it.
+ *
+ * WHY THIS IS MECHANICAL: a `close(fd)` at the end of a function is correct until
+ * somebody adds an early return or a call that throws above it. The review sees the
+ * new line, not the one it skips, and the leak shows up as "too many open files" in
+ * a daemon that has been up for a week.
+ *
+ * SCANNED: the product's C++ (graph-lite/, engine/, analysis/, daemon/, cli/), not
+ * tests or benchmarks. Comments are stripped. A lock is flagged when its result is
+ * thrown away: `weak_ptr::lock()` returns the object, and a std::unique_lock
+ * or std::shared_lock the file declares may be unlocked and locked again.
+ *
+ * Fix: hold it in engine/core/handles.hpp's wrappers, graph-lite/src/owned.hpp's
+ * Owned, a unique_ptr with a deleter, or std::scoped_lock. The line inside a new
+ * wrapper goes into raw-release-allowlist.ts, with its reason.
+ */
+import { Glob } from 'bun';
+
+import { REPO_ROOT } from '../lib/git.ts';
+import type { Finding } from '../lib/guard.ts';
+import { stripComments } from './no-subprocess.ts';
+import { ALLOWLIST, type Allowed } from './raw-release-allowlist.ts';
+
+export const name = 'raw-release';
+export const describe = 'handles, C objects, heap memory and mutexes are released by an owner';
+
+const SCAN = '{graph-lite,engine,analysis,daemon,cli}/**/*.{c,cc,cpp,h,hpp}';
+const NOT_PRODUCT = /^graph-lite\/(?:bench|tests|third_party)\//;
+
+/** Not a member (`x.close(`), another scope's name (`Foo::close(`) or a declaration (`void close(`). */
+const FREE_CALL = String.raw`(?<![\w.>])(?<!\w::)(?<!\bvoid\s)(?:::|std::)?`;
+const RELEASES: RegExp[] = [
+  // With an argument: `close()` alone is a class closing itself.
+  new RegExp(
+    `${FREE_CALL}(close|closesocket|fclose|closedir|free|munmap|dlclose)\\s*\\(\\s*[^)\\s]`,
+  ),
+  /\b(CloseHandle|LocalFree|GlobalFree|HeapFree|FreeSid|FindClose|UnmapViewOfFile|RegCloseKey|FreeLibrary)\s*\(/,
+  /\b(freeaddrinfo|acl_free|lua_close|sqlite3_close(?:_v2)?|sqlite3_finalize|ts_\w+_delete|pthread_mutex_(?:un)?lock)\s*\(/,
+  /(?<!=\s*|operator\s*)\b(delete)\b(?:\s*\[\s*\])?\s+[\w*(:]/,
+];
+const LOCK = /^\s*(?:\(void\)\s*)?([\w.>-]+?)(?:\.|->)((?:un)?lock(?:_shared)?)\s*\(\s*\)\s*;/;
+const LOCK_OWNER = /\bstd::(?:unique|shared)_lock(?:<[^;]*>)?\s*[&(]?\s*(\w+)/g;
+
+/** The release on each line of `text` that no owner makes: its line number and its call. */
+export function rawReleases(text: string): Array<{ line: number; call: string; code: string }> {
+  const lines = stripComments(text);
+  const owners = new Set([...lines.join('\n').matchAll(LOCK_OWNER)].map((m) => m[1]));
+  return lines.flatMap((raw, at) => {
+    const code = raw.replace(/"(?:[^"\\]|\\.)*"/g, '""');
+    const lock = LOCK.exec(code);
+    const call =
+      RELEASES.map((pattern) => pattern.exec(code)?.[1]).find(Boolean) ??
+      (lock && !owners.has(lock[1]) ? lock[2] : undefined);
+    return call ? [{ line: at + 1, call, code: raw.trim() }] : [];
+  });
+}
+
+export async function run(
+  root: string = REPO_ROOT,
+  allowlist: Allowed[] = ALLOWLIST,
+): Promise<Finding[]> {
+  const findings: Finding[] = [];
+  const unused = new Set(allowlist);
+  for (const file of [...new Glob(SCAN).scanSync({ cwd: root })].sort()) {
+    if (NOT_PRODUCT.test(file)) continue;
+    for (const { line, call, code } of rawReleases(await Bun.file(`${root}/${file}`).text())) {
+      const allowed = allowlist.find((entry) => entry.file === file && entry.code === code);
+      if (allowed) unused.delete(allowed);
+      else
+        findings.push({
+          file,
+          line,
+          message:
+            `\`${call}\` by hand: an early return or an exception above it leaks. Give the ` +
+            'resource an owner (engine/core/handles.hpp, graph-lite/src/owned.hpp, a unique_ptr ' +
+            'deleter, std::scoped_lock). Inside a wrapper, add the line to ' +
+            'scripts/lint/raw-release-allowlist.ts with its reason.',
+        });
+    }
+  }
+  for (const { file, code } of unused)
+    findings.push({
+      file: 'scripts/lint/raw-release-allowlist.ts',
+      line: 1,
+      message: `allows \`${code}\` in ${file}, which has no such line any more. Delete the entry.`,
+    });
+  return findings;
+}

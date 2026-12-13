@@ -67,6 +67,11 @@ What runs today:
   when the diff reaches a kernel's sources, and then only the kernels it reaches
   (`KERNEL_SOURCES`); on main and nightly, all of them.
   A kernel without a pin reads `no baseline` and fails, with the JSON block to commit.
+- **Query cost (PR gate)**: `scripts/perf/query-growth.ts`, in `bin/check` and CI's release
+  job. It runs `symbol`, `search`, `relations`, `impact` and `explore` on generated
+  projects of 100 and 800 files under callgrind and bounds the instructions each further
+  file adds at 45k. Measured 22k to 32k; the `symbol` of #150, 30 times slower on a large
+  repository, 72k to 80k. The macro bench saw that one only on main.
 - **Trend (nightly dashboard)**: after the macro bench, `scripts/perf/trend.ts` lays the
   run beside the last 14 successful runs on main (their `perf-<corpus>` artifacts, kept 30
   days): a table in the run summary, `⚠` and a workflow warning for a metric more than 10%

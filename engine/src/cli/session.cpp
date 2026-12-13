@@ -238,7 +238,7 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
         doc_.set(obj, "symbols", doc_.integer(static_cast<std::int64_t>(snap.symbol_count())));
     }
     if (stats) {
-        const auto st = indexer::index_stats(snap);
+        const auto st = indexer::index_stats(snap, analysis::parse::LanguageRegistry::builtin());
         doc_.set(obj, "edges", doc_.integer(to_int(st.edges)));
         doc_.set(obj, "parse_errors", doc_.integer(to_int(st.parse_errors)));
         doc_.set(obj, "unparsed", doc_.integer(to_int(st.unparsed)));
@@ -246,6 +246,9 @@ void Session::attach_index(const indexer::IndexSnapshot& snap, bool counts, bool
         const auto languages = doc_.object();
         for (const auto& [id, l] : st.languages) {
             const auto lang = doc_.object();
+            if (!l.level.empty()) {
+                doc_.set(lang, "level", doc_.string(l.level));
+            }
             doc_.set(lang, "files", doc_.integer(to_int(l.files)));
             doc_.set(lang, "symbols", doc_.integer(to_int(l.symbols)));
             doc_.set(lang, "parse_errors", doc_.integer(to_int(l.parse_errors)));

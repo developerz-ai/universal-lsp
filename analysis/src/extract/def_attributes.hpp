@@ -34,12 +34,13 @@ HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,
 /// `"x"`, `'x'`, `` `x` ``, `<x>`, `"""x"""` -> `x`; anything else unchanged.
 std::string_view unquote(std::string_view text);
 
-Range range_of(TSNode node);
+/// `skip`: bytes left out at the front, all on its first line.
+Range range_of(TSNode node, std::uint32_t skip = 0);
 
-/// Visibility::file for every definition inside a `@scope.file` region.
+/// `visibility` for every definition inside one of the `@scope.*` regions.
 /// `defs` is in document order; `scopes` is sorted and merged in place, so
 /// the match is one walk over both, not a scan of the regions per definition.
-void mark_file_scopes(std::pmr::vector<Span>& scopes, Defs& defs);
+void mark_scopes(std::pmr::vector<Span>& scopes, Visibility visibility, Defs& defs);
 
 } // namespace ulsp::analysis::extract::detail
 

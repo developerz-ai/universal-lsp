@@ -1,0 +1,16 @@
+1:1 keyword using
+1:7 namespace System
+3:1 function Print
+3:7 variable Environment
+3:19 function GetEnvironmentVariable
+3:42 string "GREETING"
+5:1 keyword static
+5:8 type.defaultLibrary void
+5:13 function Print
+5:19 type.defaultLibrary string
+5:25 operator ?
+5:27 parameter text
+5:33 operator =>
+5:36 variable Console
+5:44 function WriteLine
+5:54 variable text

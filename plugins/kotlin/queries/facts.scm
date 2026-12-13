@@ -3,10 +3,11 @@
 
 (package_header (identifier) @file.package)
 
-; import kotlin.test.Test binds Test. `import a.b.*` binds nothing by name, and
-; `import a.b.C as D` binds D to what C is (left unbound: unknown, not wrong).
+; import kotlin.test.Test binds Test, `import a.b.C as D` binds D, and
+; `import a.b.*` binds nothing by name.
 (import_header (identifier) @import.source) @import
 (import_header (identifier (simple_identifier) @import.name .) .) @import
+(import_header (identifier) (import_alias (type_identifier) @import.name)) @import
 (import_header (identifier) (wildcard_import) @import.wildcard) @import
 
 ; JUnit / kotlin.test: an annotated function is a test.
@@ -23,17 +24,47 @@
   (call_suffix
     (value_arguments . (value_argument (string_literal) @literal.env_var))))
 
-; Routes. Spring: @GetMapping("/users/{id}"), @RequestMapping("/users").
+; Routes. Spring: @GetMapping("/users/{id}"), @RequestMapping(path = ["/a", "/b"]);
+; JAX-RS: @Path("/users").
+(annotation
+  (constructor_invocation
+    (user_type
+      (type_identifier) @_a
+        (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping"
+                      "RequestMapping" "Path"))
+    (value_arguments (value_argument . (string_literal) @literal.route))))
 (annotation
   (constructor_invocation
     (user_type
       (type_identifier) @_a
         (#any-of? @_a "GetMapping" "PostMapping" "PutMapping" "PatchMapping" "DeleteMapping"
                       "RequestMapping"))
-    (value_arguments . (value_argument (string_literal) @literal.route))))
+    (value_arguments
+      (value_argument
+        . (simple_identifier) @_k (#any-of? @_k "value" "path")
+        . [
+          (string_literal) @literal.route
+          (collection_literal (string_literal) @literal.route)
+        ]))))
 ; Ktor: get("/users/{id}") { ... } with a trailing lambda handler.
 (call_expression
   (simple_identifier) @_v (#any-of? @_v "get" "post" "put" "patch" "delete" "route")
   (call_suffix
     (value_arguments . (value_argument (string_literal) @literal.route))
     (annotated_lambda)))
+
+; SQL table names: JPA @Table(name = "users"); Exposed object Users : Table("users").
+(annotation
+  (constructor_invocation
+    (user_type (type_identifier) @_t (#eq? @_t "Table"))
+    (value_arguments
+      (value_argument
+        . (simple_identifier) @_k (#eq? @_k "name")
+        . (string_literal) @literal.sql_table))))
+(object_declaration
+  (delegation_specifier
+    (constructor_invocation
+      (user_type
+        (type_identifier) @_b
+          (#any-of? @_b "Table" "IdTable" "IntIdTable" "LongIdTable" "UUIDTable"))
+      (value_arguments . (value_argument . (string_literal) @literal.sql_table)))))

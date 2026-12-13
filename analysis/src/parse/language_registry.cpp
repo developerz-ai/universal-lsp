@@ -20,7 +20,10 @@ namespace {
 
 /// Bump when extraction logic changes what FileFacts it produces for the same
 /// input: every cached FileFacts keyed by the old value becomes unreachable.
-constexpr std::string_view kExtractorRevision = "filefacts-24";
+constexpr std::string_view kExtractorRevision = "filefacts-25";
+
+/// Where a shebang or a modeline can sit.
+constexpr std::size_t head_bytes = 4096;
 
 std::string_view tags_source(const LanguageSpec& spec) {
     return spec.rules.tags_query.empty() ? spec.grammar->tags_query
@@ -57,6 +60,7 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
     hash_into(acc, r.locals_query);
     hash_into(acc, r.injections_query);
     hash_into(acc, r.qualifier);
+    hash_into(acc, r.setter_suffix);
     for (const auto& k : r.keywords) {
         hash_into(acc, k.token + "/" + std::to_string(static_cast<int>(k.visibility)) + "/" +
                            std::to_string(k.modifiers));
@@ -72,7 +76,8 @@ std::uint64_t compute_extractor_version(const LanguageSpec& spec) {
                        (rc.any_case_literal ? "L" : "") + (rc.new_method ? "n" : "") + "/" +
                        std::to_string(static_cast<int>(rc.declarations)) +
                        (rc.implicit_self ? "/s" : "/") + (rc.directory_package ? "d" : "") +
-                       (rc.members_only ? "m" : ""));
+                       (rc.members_only ? "m" : "") + "/" +
+                       std::to_string(static_cast<int>(rc.unseen_names)));
     if (const auto* type_rules = types::builtin_type_rules(spec.grammar->id)) {
         hash_into(acc, types::fingerprint(*type_rules));
     }
@@ -88,7 +93,8 @@ void validate_vocabulary(const CompiledQuery& q) {
         if (name.starts_with("definition.")) {
             ok = extract::def_kind_from_capture(name.substr(11)).has_value();
         } else if (name.starts_with("reference.")) {
-            ok = extract::ref_context_from_capture(name.substr(10)).has_value();
+            ok = name == "reference.skip" || name == "reference.local" ||
+                 extract::ref_context_from_capture(name.substr(10)).has_value();
         } else if (name.starts_with("literal.")) {
             ok = std::ranges::find(plugin::literal_kind_names, name.substr(8)) !=
                  plugin::literal_kind_names.end();
@@ -108,6 +114,14 @@ std::vector<plugin::Plugin> official_plugins() {
         options.official_grammars.emplace_back(g.id);
     }
     return plugin::load_official_plugins(options);
+}
+
+core::ConfigError conflict(std::string_view what, const std::string& key, const Language* first,
+                           const Language* second) {
+    return {"parse::LanguageRegistry",
+            std::string(what) + " '" + key + "' claimed by both '" + std::string(first->id()) +
+                "' and '" + std::string(second->id()) + "'",
+            "remove it from one of the two language specs"};
 }
 
 struct Served {
@@ -141,14 +155,19 @@ std::vector<LanguageSpec> builtin_specs() {
     for (const auto& grammar : grammars()) {
         if (const auto s = by_grammar.find(grammar.id); s != by_grammar.end()) {
             const auto& lang = *s->second.language;
-            specs.push_back({.grammar = &grammar,
-                             .rules = extract::rules_from_plugin(*s->second.plugin),
-                             .extensions = lang.extensions,
-                             .file_names = lang.filenames,
-                             .interpreters = lang.shebangs,
-                             .aliases = lang.aliases,
-                             .imports = s->second.plugin->rules.imports,
-                             .entrypoints = s->second.plugin->rules.entrypoints});
+            specs.push_back(
+                {.grammar = &grammar,
+                 .rules = extract::rules_from_plugin(*s->second.plugin),
+                 .highlights = s->second.plugin->manifest.query(plugin::QueryKind::highlights),
+                 .origin = s->second.plugin->origin,
+                 .extensions = lang.extensions,
+                 .shared_extensions = lang.shared_extensions,
+                 .content_markers = lang.content_markers,
+                 .file_names = lang.filenames,
+                 .interpreters = lang.shebangs,
+                 .aliases = lang.aliases,
+                 .imports = s->second.plugin->rules.imports,
+                 .entrypoints = s->second.plugin->rules.entrypoints});
             continue;
         }
         throw core::InvariantError("parse::LanguageRegistry::builtin",
@@ -236,6 +255,20 @@ std::string modeline_name(std::string_view head) {
     return {};
 }
 
+CompiledQuery compile_extraction(const TSLanguage* lang, const std::string& tags,
+                                 const std::string& facts, const std::string& id) {
+    try {
+        CompiledQuery both(lang, tags + '\n' + facts, id + " extraction query");
+        validate_vocabulary(both);
+        return both;
+    } catch (const core::ConfigError&) {
+        // Name the file and the offset in it: one of the two fails alone.
+        validate_vocabulary(CompiledQuery(lang, tags, id + " tags.scm"));
+        validate_vocabulary(CompiledQuery(lang, facts, id + " facts query"));
+        throw;
+    }
+}
+
 } // namespace
 
 Language::Language(LanguageSpec spec) : spec_(std::move(spec)) {
@@ -251,15 +284,16 @@ Queries Language::queries() const {
     if (compiled_ == nullptr) {
         const auto id = std::string(this->id());
         const auto* lang = ts_language();
+        const std::string tags(tags_source(spec_));
         auto c = std::make_shared<Queries::Compiled>(
-            CompiledQuery(lang, tags_source(spec_), id + " tags.scm"));
-        validate_vocabulary(c->tags);
-        c->locals_used = c->tags.uses_locals();
-        if (!spec_.rules.facts_query.empty()) {
-            const auto& facts =
-                c->facts.emplace(lang, spec_.rules.facts_query, id + " facts query");
-            validate_vocabulary(facts);
-            c->locals_used = c->locals_used || facts.uses_locals();
+            compile_extraction(lang, tags, spec_.rules.facts_query, id));
+        c->first_fact = c->extraction.first_pattern_from(tags.size());
+        c->locals_used = c->extraction.uses_locals();
+        if (spec_.rules.locals_query.empty() &&
+            c->extraction.capture_id("reference.local") != kNoCapture) {
+            throw core::ConfigError("parse::Language",
+                                    id + " facts query: @reference.local without a locals query",
+                                    "set queries.locals: it says what a local is");
         }
         if (!spec_.rules.locals_query.empty()) {
             c->locals.emplace(lang, spec_.rules.locals_query, id + " locals query");
@@ -272,10 +306,24 @@ Queries Language::queries() const {
     return Queries(compiled_);
 }
 
+std::shared_ptr<const CompiledQuery> Language::highlights() const {
+    if (spec_.highlights.empty()) {
+        return nullptr;
+    }
+    const std::lock_guard lock(mutex_);
+    if (highlights_ == nullptr) {
+        highlights_ = std::make_shared<const CompiledQuery>(ts_language(), spec_.highlights,
+                                                            spec_.origin + " highlights.scm");
+    }
+    return highlights_;
+}
+
 void Language::drop_queries() const noexcept {
     std::shared_ptr<const Queries::Compiled> dropped;
+    std::shared_ptr<const CompiledQuery> dropped_highlights;
     const std::lock_guard lock(mutex_);
     dropped.swap(compiled_); // freed after the lock, unless a handle still holds it
+    dropped_highlights.swap(highlights_);
 }
 
 bool Language::queries_compiled() const noexcept {
@@ -293,11 +341,7 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
     auto claim = [](auto& map, std::string key, const Language* lang, std::string_view what) {
         const auto [it, inserted] = map.try_emplace(key, lang);
         if (!inserted && it->second != lang) {
-            throw core::ConfigError("parse::LanguageRegistry",
-                                    std::string(what) + " '" + key + "' claimed by both '" +
-                                        std::string(it->second->id()) + "' and '" +
-                                        std::string(lang->id()) + "'",
-                                    "remove it from one of the two language specs");
+            throw conflict(what, key, it->second, lang);
         }
     };
     for (auto& spec : specs) {
@@ -312,6 +356,13 @@ LanguageRegistry::LanguageRegistry(std::vector<LanguageSpec> specs) {
         claim(by_name_, lower(l->id()), l, "name");
         for (const auto& e : l->spec().extensions) {
             claim(by_extension_, lower(e), l, "extension");
+        }
+        for (const auto& e : l->spec().shared_extensions) {
+            const auto [it, inserted] = by_marker_.try_emplace(
+                lower(e), Claimant{l, plugin::ContentMarkers(l->spec().content_markers)});
+            if (!inserted) {
+                throw conflict("shared_extensions", it->first, it->second.language, l);
+            }
         }
         for (const auto& f : l->spec().file_names) {
             claim(by_file_name_, f, l, "file name");
@@ -340,7 +391,14 @@ const Language* LanguageRegistry::find_by_name(std::string_view name) const {
     return it == by_name_.end() ? nullptr : it->second;
 }
 
-const Language* LanguageRegistry::detect(std::string_view path, std::string_view head,
+bool LanguageRegistry::reads_text(std::string_view path) const {
+    const std::filesystem::path p{path};
+    const auto ext = lower(p.extension().string());
+    return !by_file_name_.contains(p.filename().string()) &&
+           (!by_extension_.contains(ext) || by_marker_.contains(ext));
+}
+
+const Language* LanguageRegistry::detect(std::string_view path, std::string_view text,
                                          const DetectOverrides& overrides) const {
     const std::filesystem::path p{path};
     const auto base = p.filename().string();
@@ -364,9 +422,14 @@ const Language* LanguageRegistry::detect(std::string_view path, std::string_view
     if (const auto it = by_file_name_.find(base); it != by_file_name_.end()) {
         return it->second;
     }
+    if (const auto it = by_marker_.find(ext);
+        it != by_marker_.end() && it->second.markers.found_in(text)) {
+        return it->second.language;
+    }
     if (const auto it = by_extension_.find(ext); !ext.empty() && it != by_extension_.end()) {
         return it->second;
     }
+    const auto head = text.substr(0, head_bytes);
     if (const auto program = shebang_program(head); !program.empty()) {
         if (const auto it = by_interpreter_.find(program); it != by_interpreter_.end()) {
             return it->second;

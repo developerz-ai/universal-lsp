@@ -52,6 +52,8 @@ export const BUILD_LANE_SCRIPTS = [
   'scripts/lib/sanitizer-commands.ts',
   'scripts/lib/scratch.ts',
   'scripts/lib/test-budget.ts',
+  'scripts/lib/pool.ts',
+  'scripts/perf/query-growth.ts',
   'scripts/release/native-build.ts',
   'scripts/sanitizer-commands.ts',
   'scripts/test-budget.ts',

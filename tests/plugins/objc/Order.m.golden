@@ -26,7 +26,7 @@ def class Order#1 @19:1-40:5 name@19:17-19:22 sig="@implementation Order"
   def method Order.initWithCustomer @21:1-28:2 name@21:17-21:33 sig="- (instancetype)initWithCustomer:(NSString *)customer {"
   def method Order.addLine @30:1-33:2 name@30:9-30:16 sig="- (void)addLine:(NSString *)sku quantity:(NSInteger)quantity..."
   def method Order.region @35:1-38:2 name@35:15-35:21 sig="+ (NSString *)region {"
-def function RateForRegion @42:1-44:2 name@42:18-42:31 mods=static sig="static NSInteger RateForRegion(NSString *region)"
+def function RateForRegion @42:1-44:2 name@42:18-42:31 vis=file mods=static sig="static NSInteger RateForRegion(NSString *region)"
 def function main @46:1-50:2 name@46:5-46:9 sig="int main(int argc, const char *argv[])"
 ref call init @22:19-22:23 in=Order.initWithCustomer
 ref call copy @24:31-24:35 in=Order.initWithCustomer

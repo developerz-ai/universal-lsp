@@ -19,6 +19,7 @@ def function render @26:7-29:8 name@26:16-26:22 sig="function render(orders)"
 def field orders @34:9-34:21 name@34:10-34:16 sig="\"orders\": []"
 ref call toFixed @23:30-23:37 in=formatTotal recv=?
 ref call reduce @27:30-27:36 in=render recv=orders
+ref read document @28:9-28:17 in=render
 ref call getElementById @28:18-28:32 in=render recv=document
 ref call formatTotal @28:56-28:67 in=render
 ref call render @31:7-31:13

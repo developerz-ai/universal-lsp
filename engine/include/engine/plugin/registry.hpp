@@ -84,6 +84,7 @@ private:
     std::map<std::string, Location, std::less<>> by_id_;
     std::map<std::string, Location, std::less<>> by_filename_;
     std::map<std::string, Location, std::less<>> by_extension_;
+    std::map<std::string, Location, std::less<>> by_shared_extension_;
     std::vector<std::pair<std::string, Location>> by_shebang_;
     mutable core::Metrics metrics_;
     std::vector<std::array<core::CounterId, 3>> counters_; // calls, budget_exceeded, errors

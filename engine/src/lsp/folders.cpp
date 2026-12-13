@@ -24,6 +24,7 @@ void Folders::add(const WorkspaceFolder& folder) {
     } else {
         entry->root = fs::canonical(*path);
         try {
+            entry->config = workspace::Config::load(entry->root, "");
             entry->host = &workspaces_.workspace(entry->root.string());
             entry->host->load();
         } catch (const core::ConfigError& e) {

@@ -45,10 +45,13 @@ return {
 
   scopes = {
     scopes = {
-      "compilation_unit", "namespace_declaration", "declaration_list", "method_declaration",
-      "constructor_declaration", "local_function_statement", "accessor_declaration",
-      "lambda_expression", "block", "for_statement", "foreach_statement", "catch_clause",
-      "using_statement", "switch_section",
+      "compilation_unit", "namespace_declaration", "declaration_list", "class_declaration",
+      "struct_declaration", "record_declaration", "delegate_declaration", "operator_declaration",
+      "indexer_declaration", "method_declaration", "constructor_declaration",
+      "local_function_statement", "accessor_declaration", "lambda_expression",
+      "anonymous_method_expression", "block", "for_statement", "foreach_statement",
+      "catch_clause", "using_statement", "switch_section", "switch_expression_arm",
+      "query_expression",
     },
     definitions = {
       { node = "class_declaration", kind = "class" },
@@ -73,12 +76,12 @@ return {
   imports = { nodes = { "using_directive" } },
 
   -- `UserRepo repo`, `var r = new UserRepo()`; a bare `Show()` in a class is `this.Show()`.
-  receivers = { declarations = "type_name", implicit_self = true },
+  receivers = { declarations = "type_name", implicit_self = true, unseen_names = "namespace" },
 
   -- xUnit, NUnit, MSTest.
   test_markers = {
     files = { "**/*Tests.cs", "**/*Test.cs", "tests/**/*.cs", "test/**/*.cs" },
-    annotations = { "Fact", "Theory", "Test", "TestCase", "TestMethod" },
+    annotations = { "Fact", "Theory", "Test", "TestCase", "TestMethod", "DataTestMethod" },
   },
 
   entrypoints = { files = { "Program.cs" }, functions = { "Main" } },
@@ -90,17 +93,39 @@ return {
       name = "aspnetcore",
       detect = { "Program.cs", "Startup.cs" },
       routes = {
-        { calls = { "HttpGet", "app.MapGet" }, method = "GET" },
-        { calls = { "HttpPost", "app.MapPost" }, method = "POST" },
-        { calls = { "HttpPut", "app.MapPut" }, method = "PUT" },
-        { calls = { "HttpPatch", "app.MapPatch" }, method = "PATCH" },
-        { calls = { "HttpDelete", "app.MapDelete" }, method = "DELETE" },
+        { calls = { "HttpGet", "app.MapGet", "group.MapGet" }, method = "GET" },
+        { calls = { "HttpPost", "app.MapPost", "group.MapPost" }, method = "POST" },
+        { calls = { "HttpPut", "app.MapPut", "group.MapPut" }, method = "PUT" },
+        { calls = { "HttpPatch", "app.MapPatch", "group.MapPatch" }, method = "PATCH" },
+        { calls = { "HttpDelete", "app.MapDelete", "group.MapDelete" }, method = "DELETE" },
         { calls = { "Route", "app.Map" } },
       },
     },
   },
 
+  completion = {
+    keywords = {
+      "abstract", "as", "async", "await", "base", "bool", "break", "byte", "case", "catch",
+      "char", "class", "const", "continue", "decimal", "default", "delegate", "do", "double",
+      "else", "enum", "event", "explicit", "extern", "false", "finally", "float", "for",
+      "foreach", "get", "global", "goto", "if", "implicit", "in", "init", "int", "interface",
+      "internal", "is", "lock", "long", "nameof", "namespace", "new", "null", "object",
+      "operator", "out", "override", "params", "partial", "private", "protected", "public",
+      "readonly", "record", "ref", "required", "return", "sealed", "set", "short", "static",
+      "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "using", "var",
+      "virtual", "void", "when", "where", "while", "with", "yield",
+    },
+    snippets = {
+      { label = "class", body = "public class ${1:Name}\n{\n\t$0\n}" },
+      { label = "prop", body = "public ${1:string} ${2:Name} { get; set; }" },
+      { label = "foreach", body = "foreach (var ${1:item} in ${2:items})\n{\n\t$0\n}" },
+      { label = "fact", body = "[Fact]\npublic void ${1:Name}()\n{\n\t$0\n}" },
+    },
+  },
+
   string_literals = {
     { kind = "env_var", calls = { "Environment.GetEnvironmentVariable" } },
+    -- EF Core: modelBuilder.Entity<User>().ToTable("users"), [Table("users")].
+    { kind = "sql_table", calls = { "ToTable", "Table" } },
   },
 }

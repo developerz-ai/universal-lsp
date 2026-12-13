@@ -36,6 +36,9 @@ enum class RefContext : std::uint8_t {
     inherit,
     instantiate,
     decorate,
+    /// A name that is a constant by its spelling (Ruby `GET`, `Rack::GET`): a
+    /// class, a module or a constant value, never the method of that name.
+    constant,
 };
 
 enum class TestKind : std::uint8_t { test, suite };

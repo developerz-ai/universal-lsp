@@ -43,9 +43,10 @@ return {
   scopes = {
     scopes = {
       "source_file", "class_body", "enum_class_body", "protocol_body", "function_declaration",
-      "init_declaration", "function_body",
+      "init_declaration", "deinit_declaration", "subscript_declaration", "function_body",
       "lambda_literal", "computed_property", "for_statement", "if_statement",
       "while_statement", "repeat_while_statement", "do_statement", "catch_block",
+      "switch_entry",
     },
     definitions = {
       { node = "class_declaration", kind = "class" },
@@ -65,7 +66,7 @@ return {
   imports = { nodes = { "import_declaration" } },
 
   -- `let c = Circle(radius: 2)` constructs: Swift has no `new`.
-  receivers = { constructions = { "type_call" }, implicit_self = true },
+  receivers = { constructions = { "type_call" }, implicit_self = true, unseen_names = "candidates" },
 
   -- XCTest (test* methods), Swift Testing (@Test).
   test_markers = {
@@ -74,7 +75,11 @@ return {
     annotations = { "Test" },
   },
 
-  entrypoints = { files = { "main.swift", "Sources/*/main.swift" } },
+  -- `@main` types run their static `main`.
+  entrypoints = {
+    files = { "main.swift", "Sources/*/main.swift" },
+    functions = { "main" },
+  },
 
   frameworks = {
     -- app.get("health") { req in ... }: the handler is the trailing closure.
@@ -93,7 +98,29 @@ return {
     },
   },
 
+  completion = {
+    keywords = {
+      "actor", "any", "as", "associatedtype", "async", "await", "break", "case", "catch",
+      "class", "continue", "default", "defer", "deinit", "do", "else", "enum", "extension",
+      "fallthrough", "false", "fileprivate", "final", "for", "func", "guard", "if", "import",
+      "in", "indirect", "init", "inout", "internal", "is", "lazy", "let", "mutating", "nil",
+      "nonisolated", "open", "operator", "override", "private", "protocol", "public",
+      "repeat", "required", "rethrows", "return", "self", "some", "static", "struct",
+      "subscript", "super", "switch", "throw", "throws", "true", "try", "typealias",
+      "unowned", "var", "weak", "where", "while",
+    },
+    snippets = {
+      { label = "func", body = "func ${1:name}(${2}) {\n\t$0\n}" },
+      { label = "guard", body = "guard let ${1:value} else {\n\treturn$0\n}" },
+      { label = "struct", body = "struct ${1:Name} {\n\t$0\n}" },
+      { label = "test", body = "func test${1:Name}() {\n\t$0\n}" },
+    },
+  },
+
   string_literals = {
-    { kind = "env_var", calls = { "ProcessInfo.processInfo.environment", "getenv" } },
+    {
+      kind = "env_var",
+      calls = { "ProcessInfo.processInfo.environment", "getenv", "Environment.get" },
+    },
   },
 }

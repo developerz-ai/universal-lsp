@@ -146,6 +146,9 @@ Registry::Registry(std::vector<Plugin> plugins, const Budget& budget)
             for (const std::string& ext : lang.extensions) {
                 claim(by_extension_, ext, where, "extension");
             }
+            for (const std::string& ext : lang.shared_extensions) {
+                claim(by_shared_extension_, ext, where, "shared_extensions");
+            }
             for (const std::string& interp : lang.shebangs) {
                 by_shebang_.emplace_back(interp, where);
             }

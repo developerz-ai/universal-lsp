@@ -1,5 +1,7 @@
 ; From tree-sitter/tree-sitter-ruby (MIT, grammar-ruby in third_party/manifest.json): ruby/queries/tags.scm.
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: the name inside a setter is no call, and a constant is never a method
+; (Ruby keeps the two apart: `GET` and `def GET` are different names).
 
 ; Method definitions
 
@@ -16,11 +18,9 @@
   (#select-adjacent! @doc @definition.method)
 )
 
-(alias
+((alias
   name: (_) @name) @definition.method
-
-(setter
-  (identifier) @ignore)
+  (#strip! @name "^:"))
 
 ; Class definitions
 
@@ -58,10 +58,13 @@
 
 ; Calls
 
-(call method: (identifier) @name) @reference.call
+; `Integer("3")` is a call by a constant's name.
+(call method: [(identifier) (constant)] @name) @reference.call
 
 (
-  [(identifier) (constant)] @name @reference.call
+  (identifier) @name @reference.call
   (#is-not? local)
-  (#not-match? @name "^(lambda|load|require|require_relative|__FILE__|__LINE__)$")
+  (#not-any-of? @name "lambda" "load" "require" "require_relative")
 )
+
+(constant) @name @reference.constant

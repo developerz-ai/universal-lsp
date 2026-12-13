@@ -1,0 +1,246 @@
+// A bare name its file neither declares nor imports: what one definition of it
+// elsewhere in the workspace is worth, language by language
+// (plugins' `receivers.unseen_names`).
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <memory>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using graph::CodeGraph;
+
+using Files = std::map<std::string, std::string>;
+
+/// How the edge from `from` (a path, or the start of one definition's id) to
+/// `to` reads: "certain", "candidate" or "none".
+std::string edge(const CodeGraph& g, const std::string& from, const std::string& to) {
+    std::string found = "none";
+    for (const auto& e : g.dump_edges()) {
+        if (e.starts_with(from) && e.ends_with("-> " + to) &&
+            e.find(" -contains[") == std::string::npos) {
+            found = e.find("_candidate[") == std::string::npos ? "certain" : "candidate";
+        }
+    }
+    return found;
+}
+
+std::string edge(const Files& files, const std::string& from, const std::string& to) {
+    CodeGraph g;
+    test::load(g, files);
+    return edge(g, from, to);
+}
+
+TEST(UnseenNames, AModulesNameNeedsAnImport) {
+    EXPECT_EQ(edge({{"a.py", "def helper(): pass\n"}, {"b.py", "def run(): helper()\n"}}, "b.py",
+                   "a.py:helper"),
+              "none");
+    EXPECT_EQ(edge({{"a.py", "def helper(): pass\n"},
+                    {"b.py", "from a import helper\ndef run(): helper()\n"}},
+                   "b.py:run", "a.py:helper"),
+              "certain");
+    EXPECT_EQ(
+        edge({{"a.py", "def helper(): pass\n"}, {"b.py", "from a import *\ndef run(): helper()\n"}},
+             "b.py:run", "a.py:helper"),
+        "certain");
+    EXPECT_EQ(edge({{"a.py", "def print(x): pass\n"}, {"b.py", "def run(): print(1)\n"}}, "b.py",
+                   "a.py:print"),
+              "none")
+        << "the builtin";
+    EXPECT_EQ(edge({{"a/a.go", "package a\n\nvar prefix = 1\n\nfunc Help() {}\n"},
+                    {"b/b.go", "package b\n\nfunc run() { Help() }\n"}},
+                   "b/b.go", "a/a.go:Help"),
+              "none");
+    EXPECT_EQ(edge({{"a/a.go", "package a\n\nfunc Help() {}\n"},
+                    {"a/b.go", "package a\n\nfunc run() { Help() }\n"}},
+                   "a/b.go:run", "a/a.go:Help"),
+              "certain");
+    EXPECT_EQ(edge({{"src/a.rs", "pub fn helper() {}\n"}, {"src/b.rs", "fn run() { helper(); }\n"}},
+                   "src/b.rs", "src/a.rs:helper"),
+              "none");
+}
+
+// hono: `Event` is the DOM's, not the one another module exports.
+TEST(UnseenNames, AnEcmaScriptModulesNameNeedsAnImportAScriptsDoesNot) {
+    const std::string use = "export function on(e: Event) { return boot(e) }\n";
+    const Files modules{{"types.ts", "export interface Event { a: string }\n"
+                                     "export function boot(e: unknown) {}\n"},
+                        {"socket.ts", use}};
+    EXPECT_EQ(edge(modules, "socket.ts", "types.ts:Event"), "none");
+    EXPECT_EQ(edge(modules, "socket.ts", "types.ts:boot"), "none");
+
+    const Files script{
+        {"globals.ts", "interface Event { a: string }\nfunction boot(e: unknown) {}\n"},
+        {"socket.ts", use}};
+    EXPECT_EQ(edge(script, "socket.ts", "globals.ts:Event"), "candidate");
+    EXPECT_EQ(edge(script, "socket.ts", "globals.ts:boot"), "candidate");
+}
+
+TEST(UnseenNames, AFileTurningIntoAModuleTakesItsNamesBack) {
+    CodeGraph g;
+    const std::string body = "function boot(e: unknown) {}\n";
+    test::load(g, {{"globals.ts", body}, {"use.ts", "export function on() { boot(1) }\n"}});
+    ASSERT_EQ(edge(g, "use.ts", "globals.ts:boot"), "candidate");
+    test::feed(g, "globals.ts", "import \"./other\"\n" + body);
+    g.settle();
+    EXPECT_EQ(edge(g, "use.ts", "globals.ts:boot"), "none");
+    test::feed(g, "globals.ts", body);
+    g.settle();
+    EXPECT_EQ(edge(g, "use.ts", "globals.ts:boot"), "candidate");
+}
+
+TEST(UnseenNames, ADeclaredGlobalIsSeenEverywhere) {
+    CodeGraph g;
+    auto facts = test::extract("typescript", "export {}\nimport \"./x\"\ninterface Env { a: 1 }\n");
+    facts.defs.visibility[test::find_def(facts, "Env")] = extract::Visibility::global;
+    g.upsert("env.ts",
+             resolve::in_memory(std::make_shared<const extract::FileFacts>(std::move(facts))));
+    test::feed(g, "use.ts", "export function on(e: Env) {}\n");
+    g.settle();
+    EXPECT_EQ(edge(g, "use.ts:on", "env.ts:Env"), "certain");
+}
+
+TEST(UnseenNames, APackageIsSharedAcrossDirectories) {
+    const std::string use = "package shop;\nclass B { A a; }\n";
+    EXPECT_EQ(edge({{"main/shop/A.java", "package shop;\nclass A {}\n"}, {"test/shop/B.java", use}},
+                   "test/shop/B.java", "main/shop/A.java:A"),
+              "certain");
+    EXPECT_EQ(
+        edge({{"main/other/A.java", "package other;\nclass A {}\n"}, {"test/shop/B.java", use}},
+             "test/shop/B.java", "main/other/A.java:A"),
+        "none");
+}
+
+TEST(UnseenNames, CLinksFunctionsNotTypesAndNeverStatics) {
+    const std::string use = "int run(void) { return help(1); }\n";
+    EXPECT_EQ(
+        edge({{"a.c", "int help(int n) { return n; }\n"}, {"b.c", use}}, "b.c:run", "a.c:help"),
+        "certain");
+    EXPECT_EQ(
+        edge({{"a.c", "static int help(int n) { return n; }\n"}, {"b.c", use}}, "b.c", "a.c:help"),
+        "none");
+    EXPECT_EQ(edge({{"a.h", "static int help(int n) { return n; }\n"},
+                    {"b.c", "#include \"a.h\"\n" + use}},
+                   "b.c:run", "a.h:help"),
+              "certain")
+        << "a header's static function is its includer's";
+    EXPECT_EQ(edge({{"a.c", "struct Point { int x; };\n"},
+                    {"b.c", "int run(struct Point* p) { return 0; }\n"}},
+                   "b.c:run", "a.c:Point"),
+              "candidate");
+    EXPECT_EQ(
+        edge({{"a.cpp", "int help(int n) { return n; }\n"}, {"b.c", use}}, "b.c:run", "a.cpp:help"),
+        "candidate")
+        << "another language's symbol: only `extern \"C\"` would link";
+}
+
+TEST(UnseenNames, RubySharesTopLevelConstants) {
+    const std::string shape = "class Shape\nend\n";
+    EXPECT_EQ(edge({{"shape.rb", shape}, {"use.rb", "def run\n  Shape.new\nend\n"}}, "use.rb:run",
+                   "shape.rb:Shape"),
+              "certain");
+    EXPECT_EQ(edge({{"geo.rb", "module Geo\n  class Shape\n  end\nend\n"},
+                    {"use.rb", "def run\n  Shape.new\nend\n"}},
+                   "use.rb:run", "geo.rb:Geo::Shape"),
+              "candidate");
+}
+
+TEST(UnseenNames, PhpSeesOnlyWhatIsOutsideEveryNamespace) {
+    const std::string help = "function help() {}\nclass Tool {}\n";
+    const std::string use = "function run(Tool $t) { help(); }\n";
+    const Files global{{"a.php", "<?php\n" + help}, {"b.php", "<?php\n" + use}};
+    EXPECT_EQ(edge(global, "b.php:run", "a.php:help"), "certain");
+    EXPECT_EQ(edge(global, "b.php:run", "a.php:Tool"), "certain");
+    const Files from_namespace{{"a.php", "<?php\n" + help},
+                               {"b.php", "<?php\nnamespace App;\n" + use}};
+    const std::string run = "b.php:App";
+    EXPECT_EQ(edge(from_namespace, run, "a.php:help"), "certain") << "functions fall back";
+    EXPECT_EQ(edge(from_namespace, run, "a.php:Tool"), "none") << "classes do not";
+    EXPECT_EQ(
+        edge({{"a.php", "<?php\nnamespace Lib;\nfunction help() {}\n"}, {"b.php", "<?php\n" + use}},
+             "b.php:run", "a.php:Lib\\help"),
+        "none");
+}
+
+TEST(UnseenNames, APhpNamePathIsReadWhole) {
+    const std::string lib = "<?php\nnamespace Acme\\Shapes;\nfunction area() {}\nclass Circle {}\n";
+    const std::string decoy = "<?php\nnamespace Other;\nfunction area() {}\nclass Circle {}\n";
+    const auto use = [&](const std::string& source, const std::string& name) {
+        const Files files{{"a.php", lib}, {"d.php", decoy}, {"use.php", "<?php\n" + source}};
+        EXPECT_EQ(edge(files, "use.php", "d.php:Other::" + name), "none") << source;
+        return edge(files, "use.php", "a.php:Acme\\Shapes::" + name);
+    };
+    EXPECT_EQ(use("function f() { Acme\\Shapes\\area(); }\n", "area"), "certain");
+    EXPECT_EQ(use("namespace App;\nfunction f() { \\Acme\\Shapes\\area(); }\n", "area"), "certain");
+    EXPECT_EQ(use("namespace Acme;\nfunction f() { Shapes\\area(); }\n", "area"), "certain");
+    EXPECT_EQ(use("function f() { new \\Acme\\Shapes\\Circle(); }\n", "Circle"), "certain");
+    EXPECT_EQ(use("function f() { Missing\\area(); }\n", "area"), "none");
+}
+
+TEST(UnseenNames, AnAnnotationThroughAModulesNameIsThatModulesType) {
+    const Files files{
+        {"api.ts", "export interface Store { a: 1 }\n"},
+        {"decoy.ts", "export interface Store { a: 1 }\n"},
+        {"use.ts", "import * as api from './api';\nexport function f(s: api.Store) {}\n"}};
+    EXPECT_EQ(edge(files, "use.ts:f", "api.ts:Store"), "certain");
+    EXPECT_EQ(edge(files, "use.ts:f", "decoy.ts:Store"), "none");
+}
+
+TEST(UnseenNames, CFindsWhatCppDefinesWithCLinkage) {
+    const std::string lib = "extern \"C\" {\nint opened() { return 1; }\n"
+                            "static int hidden() { return 1; }\n}\n"
+                            "namespace lib { extern \"C\" int spaced() { return 1; } }\n"
+                            "int mangled() { return 1; }\n";
+    const auto call = [&](const std::string& name, const std::string& target) {
+        return edge({{"lib.cpp", lib}, {"use.c", "int use(void) { return " + name + "(); }\n"}},
+                    "use.c", "lib.cpp:" + target);
+    };
+    EXPECT_EQ(call("opened", "opened"), "certain");
+    EXPECT_EQ(call("spaced", "lib::spaced"), "certain");
+    EXPECT_EQ(call("mangled", "mangled"), "candidate");
+    EXPECT_EQ(call("hidden", "hidden"), "none");
+}
+
+TEST(UnseenNames, ALuaLocalIsItsFilesOwn) {
+    const std::string use = "function run() help() end\n";
+    EXPECT_EQ(edge({{"a.lua", "function help() end\n"}, {"b.lua", use}}, "b.lua:run", "a.lua:help"),
+              "candidate");
+    EXPECT_EQ(
+        edge({{"a.lua", "local function help() end\n"}, {"b.lua", use}}, "b.lua", "a.lua:help"),
+        "none");
+}
+
+// `handler()` calls the argument, whatever else is named handler.
+TEST(UnseenNames, APythonParameterShadowsAFunctionInACall) {
+    const Files files{{"a.py", "def handler(): pass\n"
+                               "def run(handler): handler()\n"
+                               "def outer(handler):\n    def inner(): handler()\n"
+                               "def plain(): handler()\n"}};
+    EXPECT_EQ(edge(files, "a.py:run", "a.py:handler"), "none");
+    EXPECT_EQ(edge(files, "a.py:outer.inner", "a.py:handler"), "none");
+    EXPECT_EQ(edge(files, "a.py:plain", "a.py:handler"), "certain");
+}
+
+TEST(UnseenNames, ARubyConstructionKeepsThePathOfItsType) {
+    const std::string body = "  class Circle\n    def area\n    end\n  end\nend\n";
+    const Files files{{"a.rb", "module Shapes\n" + body},
+                      {"b.rb", "module Maps\n" + body},
+                      {"use.rb", "def run\n  c = Shapes::Circle.new\n  c.area\nend\n"}};
+    EXPECT_EQ(edge(files, "use.rb:run -calls", "a.rb:Shapes::Circle::area"), "certain");
+    EXPECT_EQ(edge(files, "use.rb:run -calls", "b.rb:Maps::Circle::area"), "none");
+}
+
+TEST(UnseenNames, AJavaAnonymousClassInstantiatesItsInterface) {
+    EXPECT_EQ(edge({{"main/p/I.java", "package p;\ninterface I { void f(); }\n"},
+                    {"test/p/B.java", "package p;\nclass B { Object run() {\n"
+                                      "return new I() { public void f() {} }; } }\n"}},
+                   "test/p/B.java", "main/p/I.java:I"),
+              "certain");
+}
+
+} // namespace

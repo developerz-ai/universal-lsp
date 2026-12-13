@@ -29,6 +29,22 @@ TEST(TypesInfer, TheTreeWalkSpendsTheBudgetToo) {
     EXPECT_LE(in.types->steps(), 1001U);
 }
 
+TEST(TypesInfer, AFunctionWithoutYieldIsWalkedOnce) {
+    // Only a body that spells `yield` is searched for one: the search is a
+    // second walk, and every node it visits spends a step of the budget.
+    constexpr std::uint64_t kStatements = 500;
+    auto function_starting = [](const std::string& first) {
+        std::string text = "def f(a, c):\n    " + first + "\n";
+        for (std::uint64_t i = 0; i < kStatements; ++i) {
+            text += "    a.b(c)\n";
+        }
+        return test::infer_text("python", text).types->steps();
+    };
+    // `yield` first: the search visits the last statement first, so it walks
+    // the whole body. At least the statements themselves are extra steps.
+    EXPECT_LT(function_starting("pass") + kStatements, function_starting("yield"));
+}
+
 TEST(TypesInfer, ALoopVariableNeverReadsAnOuterOne) {
     const std::string text = "const x = 1;\n"
                              "for (const x of items) {\n"

@@ -1,0 +1,28 @@
+source_file 1:1-57:1
+  protocol_body 4:17-6:2
+    bind order @5:18
+  enum_class_body 8:13-11:2
+  class_body 13:13-16:2
+  class_body 18:13-34:2
+    init_declaration 23:5-25:6
+      bind customer @23:10 <- 24:14 24:25
+      function_body 23:28-25:6
+    function_declaration 27:5-29:6
+      bind line @27:16 <- 28:22
+      function_body 27:28-29:6
+    function_declaration 31:5-33:6
+      function_body 31:36-33:6
+  class_body 36:17-38:2
+    computed_property 37:23-37:40
+  class_body 40:27-44:2
+    function_declaration 41:5-43:6
+      bind order @41:18
+      function_body 41:39-43:6
+  function_declaration 46:1-48:2
+    bind pricer @46:14 <- 47:12
+    bind order @46:32 <- 47:25
+    function_body 46:53-48:2
+  class_body 50:36-56:2
+    function_declaration 51:5-55:6
+      function_body 51:26-55:6
+        bind order @52:13 <- 53:9 54:44

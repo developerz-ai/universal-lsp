@@ -1,5 +1,10 @@
+lib/counter.js -imports[resolved]-> lib/index.js
+lib/counter.js -reads[resolved]-> lib/counter.js:LIMIT
+lib/counter.js:Counter.#bump -calls[resolved]-> lib/index.js:greet
+lib/counter.js:Counter.add -calls[resolved]-> lib/counter.js:Counter.#bump
 lib/index.js:Greeter.hello -calls[resolved]-> lib/index.js:greet
 main.js -calls[heuristic]-> lib/index.js:Greeter.hello
 main.js -calls[resolved]-> lib/index.js:greet
 main.js -imports[resolved]-> lib/index.js
-main.js -instantiates[resolved]-> lib/index.js:Greeter
+main.js -reads[resolved]-> main.js:g
+main.js:g -instantiates[resolved]-> lib/index.js:Greeter

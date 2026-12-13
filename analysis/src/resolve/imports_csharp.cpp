@@ -1,38 +1,77 @@
+// C# `using`: an alias names one declaration, a plain directive a namespace
+// whose types are then visible by their short names.
 #include "imports.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
 
 namespace ulsp::analysis::resolve::detail {
+namespace {
+
+using extract::DefKind;
+using extract::RefContext;
+
+std::string_view parent_namespace(std::string_view name) {
+    const auto cut = name.rfind('.');
+    return cut == std::string_view::npos ? std::string_view{} : name.substr(0, cut);
+}
+
+std::string qualify(std::string_view space, std::string_view name) {
+    return space.empty() ? std::string(name) : std::string(space) + "." + std::string(name);
+}
+
+// The namespace a using-directive is written in (empty: the compilation unit),
+// where its name is looked up first. `global::` starts at the root.
+std::string_view written_in(const FileRecord& importer, std::uint32_t row, std::string_view& spec) {
+    if (spec.starts_with("global::")) {
+        spec.remove_prefix(8);
+        return {};
+    }
+    const auto& facts = importer.surface();
+    const auto scope = importer.import_scopes[row];
+    return scope == extract::kNone ? std::string_view{}
+                                   : facts.str(facts.defs.qualified_name[scope]);
+}
+
+bool encloses(const extract::FileFacts& facts, std::uint32_t outer, std::uint32_t inner) {
+    for (auto row = inner; row != extract::kNone; row = facts.defs.parent[row]) {
+        if (row == outer) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<SymRef> types_named(Workspace& ws, const FileRecord& importer,
+                                const std::string& qualified, RefContext context) {
+    std::vector<SymRef> out;
+    const auto sid = ws.strings.find(qualified);
+    if (!sid) {
+        return out;
+    }
+    for (const auto& entry : ws.names.by_qname(*sid)) {
+        ++ws.candidates_examined;
+        if (entry.family == importer.family && entry.global && entry.kind != DefKind::module &&
+            accepts(RefContext::type, entry.kind) && accepts(context, entry.kind)) {
+            out.push_back(entry.ref);
+        }
+    }
+    return out;
+}
+
+} // namespace
 
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
                                               std::uint32_t row, Sid name) {
     const auto& facts = importer.surface();
-    const auto scope = importer.import_scopes[row];
     auto spec = facts.str(facts.imports.spec[row]);
-    std::string_view qualifier;
-    if (spec.starts_with("global::")) {
-        spec.remove_prefix(8);
-    } else if (scope != extract::kNone) {
-        qualifier = facts.str(facts.defs.qualified_name[scope]);
-    } else if (!facts.package.empty()) {
-        const auto begin = facts.imports.range[row].bytes.begin;
-        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
-            if (facts.defs.kind[d] == extract::DefKind::module &&
-                facts.str(facts.defs.qualified_name[d]) == facts.package &&
-                facts.defs.range[d].bytes.end <= begin) {
-                qualifier = facts.package;
-                break;
-            }
-        }
-    }
+    auto qualifier = written_in(importer, row, spec);
     for (;;) {
-        const auto candidate = qualifier.empty() ? std::string(spec)
-                                                 : std::string(qualifier) + "." + std::string(spec);
+        const auto candidate = qualify(qualifier, spec);
         std::vector<SymRef> found;
         for (const auto& entry : ws.names.by_name(name)) {
             if (entry.family == importer.family && entry.global &&
-                accepts(extract::RefContext::type, entry.kind) &&
+                accepts(RefContext::type, entry.kind) &&
                 ws.records[entry.ref.file].declares_import(candidate, entry.ref.def)) {
                 found.push_back(entry.ref);
             }
@@ -40,9 +79,7 @@ std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& i
         if (!found.empty() || qualifier.empty()) {
             return found;
         }
-        const auto parent = qualifier.rfind('.');
-        qualifier =
-            parent == std::string_view::npos ? std::string_view{} : qualifier.substr(0, parent);
+        qualifier = parent_namespace(qualifier);
     }
 }
 
@@ -61,6 +98,67 @@ ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer,
     }
     out.external = out.targets.empty();
     return out;
+}
+
+ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
+                                          std::uint32_t row) {
+    ImportResolution out;
+    out.wildcard = true;
+    auto spec = importer.surface().str(importer.surface().imports.spec[row]);
+    auto qualifier = written_in(importer, row, spec);
+    for (;;) {
+        out.original = qualify(qualifier, spec);
+        if (const auto sid = ws.strings.find(out.original)) {
+            for (const auto& entry : ws.names.by_qname(*sid)) {
+                if (entry.family == importer.family && entry.kind == DefKind::module &&
+                    std::ranges::find(out.targets, entry.ref.file) == out.targets.end()) {
+                    out.targets.push_back(entry.ref.file);
+                }
+            }
+        }
+        if (!out.targets.empty() || qualifier.empty()) {
+            out.external = out.targets.empty();
+            return out;
+        }
+        qualifier = parent_namespace(qualifier);
+    }
+}
+
+Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,
+                            RefContext context, std::uint32_t enclosing) {
+    if (context == RefContext::call) {
+        return {}; // `Foo()` calls a method; only `new Foo()` names a type
+    }
+    const auto& facts = importer.surface();
+    auto scope = enclosing;
+    while (scope != extract::kNone && facts.defs.kind[scope] != DefKind::module) {
+        scope = facts.defs.parent[scope];
+    }
+    auto space =
+        scope == extract::kNone ? std::string_view{} : facts.str(facts.defs.qualified_name[scope]);
+    // Each enclosing namespace outward: its own types hide those of the
+    // namespaces its using-directives name.
+    for (;;) {
+        auto found = types_named(ws, importer, qualify(space, name), context);
+        if (found.empty()) {
+            for (const auto row : importer.wildcard_imports) {
+                const auto in = importer.import_scopes[row];
+                const bool here = in == extract::kNone
+                                      ? space.empty()
+                                      : facts.str(facts.defs.qualified_name[in]) == space &&
+                                            encloses(facts, in, enclosing);
+                if (here && !importer.imports[row].external) {
+                    const auto types = types_named(
+                        ws, importer, qualify(importer.imports[row].original, name), context);
+                    found.insert(found.end(), types.begin(), types.end());
+                }
+            }
+        }
+        if (!found.empty() || space.empty()) {
+            return Outcome::of(std::move(found), graph::Provenance::resolved);
+        }
+        space = parent_namespace(space);
+    }
 }
 
 } // namespace ulsp::analysis::resolve::detail

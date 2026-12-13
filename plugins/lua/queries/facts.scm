@@ -43,3 +43,19 @@
     table: (identifier) @_app (#eq? @_app "app")
     method: (identifier) @_m (#any-of? @_m "get" "post" "put" "delete" "match"))
   arguments: (arguments (string) @literal.route (#match? @literal.route "^.\/")))
+
+; `{ start = function() end }` and `M.x = function() end` are fields: no bare
+; name reaches them.
+(table_constructor (field
+  name: (identifier) @name
+  value: (function_definition))) @definition.method
+(assignment_statement
+  (variable_list . name: (dot_index_expression table: (_) @qualifier field: (identifier) @name))
+  (expression_list . value: (function_definition))) @definition.function
+; `local f = function() end`, or `f = function() end` after `local f`.
+((assignment_statement
+  (variable_list . name: (identifier) @name)
+  (expression_list . value: (function_definition))) @scope.file (#is? local))
+
+; A local of the name is what is called, not a function elsewhere.
+(function_call name: (identifier) @reference.local)

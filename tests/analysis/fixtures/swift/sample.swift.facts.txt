@@ -37,7 +37,7 @@ ref call area @42:25-42:29 in=CircleTests.testAreaIsPositive recv=c
 bind radius: Double in=Circle
 bind radius: Double in=Circle.init
 bind radius: Double in=Circle
-bind diameter: Double
+bind diameter: Double in=Circle
 bind best: Shape in=largest
 bind c: Circle in=CircleTests.testAreaIsPositive
 import "Foundation" @1:1-1:18

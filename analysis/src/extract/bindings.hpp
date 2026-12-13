@@ -9,14 +9,28 @@
 #include "analysis/extract/rules.hpp"
 #include "interner.hpp"
 
+#include <tree_sitter/api.h>
+
+#include <cstdint>
+#include <span>
 #include <string_view>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
 /// Appends the bindings of `f`'s references to `f.bindings`; `source` is the
 /// file's text, `rules` its language's receiver rules.
-void bindings_into(FileFacts& f, std::string_view source, const ReceiverRules& rules,
-                   Interner& intern);
+/// `members`: definition rows written in a function and owned by its class
+/// (`@definition.<kind>.member`), ascending: what they bind is the class's.
+/// Returns the reference row each binding was read from.
+std::vector<std::uint32_t> bindings_into(FileFacts& f, std::string_view source,
+                                         const ReceiverRules& rules,
+                                         std::span<const std::uint32_t> members, Interner& intern);
+
+/// Fills Bindings::region. `defs` and `refs`: the node of each definition and
+/// the name of each reference; `made_by`: what bindings_into returned.
+void limit_bindings(FileFacts& f, std::span<const TSNode> defs, std::span<const TSNode> refs,
+                    std::span<const std::uint32_t> made_by);
 
 } // namespace ulsp::analysis::extract::detail
 

@@ -21,6 +21,7 @@
 
 namespace ulsp::analysis::resolve {
 
+struct Outcome;
 struct Workspace;
 
 struct ImportRequest {
@@ -41,6 +42,11 @@ ImportResolution resolve_import(const ImportRequest& request, Workspace& ws);
 /// of them may change what the spec resolves to when it appears or vanishes.
 std::vector<std::string> import_stems(std::string_view spec);
 
+/// Stems of files a spec depends on without spelling them: a crate's root, a Go
+/// module's own directory, the entry points a workspace package declares.
+std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
+                                     std::string_view spec, const ProjectConfig& config);
+
 /// The names `path` can satisfy in import_stems(): its stem, its directory.
 std::vector<std::string_view> file_stems(std::string_view path);
 
@@ -58,7 +64,12 @@ void index_namespace_import_scopes(FileRecord& record);
 
 class FactsSource;
 
+/// The directory of the SwiftPM target `path` is in (`lib/Sources/Geometry`);
+/// empty outside that layout.
+std::string_view swift_module_root(std::string_view path);
+
 namespace detail {
+ImportResolution resolve_swift(const ImportRequest& r, const FileSet& files);
 void watch_java_bases(Workspace& ws, const FileRecord& record, const FactsSource* previous,
                       FlatSet<FileId>& dirty);
 ImportResolution resolve_js(const ImportRequest& r, const FileSet& files,
@@ -70,8 +81,17 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
 void add_if(const FileSet& files, std::string_view path, std::vector<FileId>& out);
 std::vector<SymRef> csharp_alias_declarations(Workspace& ws, const FileRecord& importer,
                                               std::uint32_t row, Sid name);
+/// `using Acme.Shapes;`: the files declaring in that namespace.
+ImportResolution resolve_csharp_namespace(Workspace& ws, const FileRecord& importer,
+                                          std::uint32_t row);
+/// A type by its short name: each enclosing namespace outward, its own types
+/// first, then those of the namespaces its using-directives name.
+Outcome csharp_visible_type(Workspace& ws, const FileRecord& importer, std::string_view name,
+                            extract::RefContext context, std::uint32_t enclosing);
 ImportResolution resolve_csharp_alias(Workspace& ws, const FileRecord& importer, std::uint32_t row);
 ImportResolution resolve_jvm(const ImportRequest& r, Workspace& ws);
+/// `alias Shop.Repo`: the files defining the module.
+ImportResolution resolve_elixir(const ImportRequest& r, const Workspace& ws);
 void watch_import(Workspace& ws, std::string_view language, std::string_view spec,
                   ImportResolution& imp, FlatSet<Sid>& consulted);
 /// PHP `use A\\B\\C`: composer.json PSR-4 rules. A `require` path is the

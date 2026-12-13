@@ -178,10 +178,9 @@ std::string architecture(const ToolEnv& env, std::string& summary, bool& partial
         out += "- " + v.from_layer + " → " + v.to_layer + ": " + detail::node_line(snap, v.from) +
                " → " + detail::node_line(snap, v.to) + "\n";
     }
-    const auto docs =
-        indexer::load_doc_spans(snap, env.root, [&] { return env.deadline.passed(); });
+    const auto docs = indexer::doc_drift(snap, [&] { return env.deadline.passed(); });
     partial = partial || !docs.complete;
-    const auto drift = indexer::doc_drift(docs, snap);
+    const auto& drift = docs.found;
     out +=
         "\n## docs drift: code spans naming no definition (" + std::to_string(drift.size()) + ")\n";
     if (!docs.complete) {

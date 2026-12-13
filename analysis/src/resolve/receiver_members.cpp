@@ -1,3 +1,4 @@
+#include "cpp_paths.hpp"
 #include "lookup.hpp"
 
 #include <algorithm>
@@ -252,15 +253,67 @@ std::vector<SymRef> Lookup::direct_members(SymRef owner, std::string_view name, 
 }
 
 std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
+    // The one place a cycle of classes and bases has to come back to, in
+    // every language. The bound is for a chain too long to be a hierarchy.
+    constexpr std::size_t max_open = 64;
+
+    class Open {
+    public:
+        Open(std::vector<std::uint64_t>& open, std::uint64_t key)
+            : open_(open),
+              entered_(open.size() < max_open && std::ranges::find(open, key) == open.end()) {
+            if (entered_) {
+                open_.push_back(key);
+            }
+        }
+
+        Open(const Open&) = delete;
+        Open& operator=(const Open&) = delete;
+        Open(Open&&) = delete;
+        Open& operator=(Open&&) = delete;
+
+        ~Open() {
+            if (entered_) {
+                open_.pop_back(); // scopes nest, so the last one is this one's
+            }
+        }
+
+        bool entered() const { return entered_; }
+
+    private:
+        std::vector<std::uint64_t>& open_;
+        bool entered_;
+    };
+
+    const Open open(ws_.bases_open, (std::uint64_t{file_} << 32U) | ref);
+    return open.entered() ? named_base(ref) : std::nullopt;
+}
+
+std::optional<SymRef> Lookup::named_base(std::uint32_t ref) {
     const auto& facts = self_.surface();
     const auto& refs = facts.refs;
     const auto name = facts.str(refs.name[ref]);
     const auto enclosing = refs.enclosing[ref];
     const auto qualifier = facts.str(refs.receiver[ref]);
+    const bool ruby = self_.language == "ruby";
     if (qualifier.empty()) {
         auto provenance = graph::Provenance::resolved;
-        const auto base = type_named(name, enclosing, provenance);
-        return provenance == graph::Provenance::resolved ? base : std::nullopt;
+        at_ = refs.range[ref].bytes.begin;
+        // A C++ base is named from the scope around the class: looked up
+        // inside it, finding the base would need the base.
+        const bool outside = self_.language == "cpp" && enclosing != extract::kNone;
+        const auto base =
+            type_named(name, outside ? facts.defs.parent[enclosing] : enclosing, provenance);
+        // A Ruby constant is one name in the whole program: the only class
+        // called that is proof enough.
+        return provenance == graph::Provenance::resolved || ruby ? base : std::nullopt;
+    }
+    if (self_.language == "cpp" || ruby) {
+        at_ = refs.range[ref].bytes.begin;
+        auto provenance = graph::Provenance::resolved;
+        return type_named(cpp_join(qualifier, name),
+                          enclosing == extract::kNone ? enclosing : facts.defs.parent[enclosing],
+                          provenance);
     }
     if (self_.language != "python") {
         return std::nullopt;
@@ -280,7 +333,10 @@ std::optional<SymRef> Lookup::proven_base(std::uint32_t ref) {
 
 std::vector<SymRef> Lookup::member_of(SymRef owner, std::string_view name, RefContext context,
                                       int depth, bool static_only) {
-    return find_member(owner, name, context, depth, static_only).value_or(std::vector<SymRef>{});
+    auto found =
+        find_member(owner, name, context, depth, static_only).value_or(std::vector<SymRef>{});
+    keep_viable(found);
+    return found;
 }
 
 std::optional<std::vector<SymRef>> Lookup::find_member(SymRef owner, std::string_view name,

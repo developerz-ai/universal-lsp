@@ -14,7 +14,13 @@
 ] @local.scope
 
 ; Definitions
-(assignment_statement
+; `local x = x()` calls the outer `x`.
+(variable_declaration
+  (assignment_statement
+    (variable_list
+      (identifier) @local.definition))) @local.after
+
+(variable_declaration
   (variable_list
     (identifier) @local.definition))
 

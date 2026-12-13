@@ -27,9 +27,10 @@ Pinned by `engine_cli_verbs_test.CliVerbs.ExitCodeTable`.
 carries `epoch`, `pending_files` (changed on disk, not integrated yet), `pending` (up to
 20 paths), `reconciled`, `cache_dir` and `load` timings. Positions are 1-based lines.
 `status`, `init` and `index --rebuild` add `edges`, `parse_errors`, `unparsed`, `failed`,
-`languages` (per language: `files`, `symbols`, `parse_errors`, `unparsed`, `failed`) and
+`languages` (per language: `level`, `files`, `symbols`, `parse_errors`, `unparsed`, `failed`) and
 `failures` (`path` and `reason` of every file whose extraction failed — indexed as a file
-without symbols; one bad file never fails the index).
+without symbols; one bad file never fails the index). `level` is `T2`, `T1+tags` or `T1`
+([languages.md](../plugins/languages.md)); `config` files have none.
 
 ## Index lifecycle
 
@@ -63,7 +64,7 @@ that positional `[path]`.
 | `ulsp affected [files...] [--stdin] [--diff f]` | Test files affected, one per line (CI test selection). Nothing else on stdout.                                                               |
 | `ulsp cycles [path]`                            | Import cycles; exit 1 when there are any.                                                                                                    |
 | `ulsp check-layers [path]`                      | Certain dependencies that break `ulsp.toml` `[layers.*]` ([config.md](config.md#layers)); exit 1 when any, exit 2 when no layer is declared. |
-| `ulsp check-docs [path]`                        | Markdown code spans shaped like `Store.fetch` (a defined head, an unknown member) that name no definition; exit 1 when any.                  |
+| `ulsp check-docs [path]`                        | Code spans in Markdown prose and tables, shaped like `Store.fetch`, that name no definition or indexed file; exit 1 when any.                |
 | `ulsp trace [file\|-]`                          | `trace_to_symbols`: each frame of a stack trace (stdin by default) in this workspace, its enclosing definition and callers.                  |
 | `ulsp changes --since <dir>`                    | Definitions added, removed, or changed in signature or body since a `ulsp index snapshot <dir>`; a moved definition is no change.            |
 
@@ -90,11 +91,11 @@ reflection is invisible.
 
 `ulsp sg` also edits and gates:
 
-| Command                                                         | Does                                                                                                                                                                              |
-| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ulsp sg <pattern> --lang <id> [paths...] --rewrite <template>` | Replaces every match; `$X` in the template is the match's binding. Writes atomically; prints the diff. A file whose rewrite adds parse errors is refused and left alone (exit 1). |
-| `... --rewrite <template> --dry-run`                            | The same diff, nothing written.                                                                                                                                                   |
-| `ulsp sg --rules <file>`                                        | Each `[rule.<id>]` (`lang`, `pattern`, optional `message`, `paths`) of a TOML file runs as a lint rule; `path:line: id: message` per match; exit 1 on any.                        |
+| Command                                                         | Does                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ulsp sg <pattern> --lang <id> [paths...] --rewrite <template>` | Replaces every match; `$X` in the template is the match's binding. Writes atomically; prints the diff. A file whose rewrite adds parse errors is refused and left alone (exit 1). When any other file cannot be replaced (access rules, a read-only directory) nothing is written and it is named in `refused` (exit 4; exit 1 when it only changed meanwhile). A write that still fails midway lists `written:` / `not written:` files; JSON `files` then holds the written ones and `not_written` the rest (exit 4). |
+| `... --rewrite <template> --dry-run`                            | The same diff, nothing written.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `ulsp sg --rules <file>`                                        | Each `[rule.<id>]` (`lang`, `pattern`, optional `message`, `paths`) of a TOML file runs as a lint rule; `path:line: id: message` per match; exit 1 on any.                                                                                                                                                                                                                                                                                                                                                             |
 
 A `$$$` run is not captured, so a template may not use one; a match nested in an earlier
 match is left for the next run.

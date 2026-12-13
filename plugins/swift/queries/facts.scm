@@ -33,7 +33,14 @@
         .)
     ]))
 
-; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X").
+; Environment variables: ProcessInfo.processInfo.environment["X"], getenv("X"),
+; Vapor's Environment.get("X").
+(call_expression
+  (navigation_expression
+    target: (simple_identifier) @_v (#eq? @_v "Environment")
+    suffix: (navigation_suffix suffix: (simple_identifier) @_g (#eq? @_g "get")))
+  (call_suffix
+    (value_arguments . (value_argument value: (line_string_literal) @literal.env_var))))
 (call_expression
   (navigation_expression
     target: (navigation_expression

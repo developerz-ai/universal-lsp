@@ -1,0 +1,123 @@
+// C# namespaces (resolve/imports_csharp.cpp): which type a short name is.
+#include "project.hpp"
+
+#include <gtest/gtest.h>
+
+#include <map>
+#include <string>
+
+namespace {
+
+using namespace ulsp::analysis;
+using Files = std::map<std::string, std::string>;
+
+std::string edges(const Files& files) {
+    graph::CodeGraph g;
+    test::load(g, files);
+    return test::reference_edges(g);
+}
+
+void expect(const std::string& found, const std::string& line) {
+    EXPECT_NE(found.find(line + "\n"), std::string::npos) << line << "\n in\n" << found;
+}
+
+const std::string kShapes = "namespace Acme.Shapes { public class Circle { } }\n";
+const std::string kDrafts = "namespace Acme.Drafts { public class Circle { } }\n";
+
+std::string use(const std::string& head, const std::string& space) {
+    return head + "namespace " + space + " { class User { void Go() { new Circle(); } } }\n";
+}
+
+TEST(CSharpNamespaces, AUsingBringsItsTypes) {
+    const auto found =
+        edges({{"s.cs", kShapes}, {"d.cs", kDrafts}, {"u.cs", use("using Acme.Shapes;\n", "App")}});
+    expect(found, "u.cs:App.User.Go -instantiates[resolved]-> s.cs:Acme.Shapes.Circle");
+    expect(found, "u.cs -imports[resolved]-> s.cs");
+    EXPECT_EQ(found.find("d.cs"), std::string::npos) << found;
+}
+
+TEST(CSharpNamespaces, AnEnclosingNamespacesTypesNeedNoUsing) {
+    expect(edges({{"s.cs", kShapes}, {"d.cs", kDrafts}, {"u.cs", use("", "Acme.Shapes.Inner")}}),
+           "u.cs:Acme.Shapes.Inner.User.Go -instantiates[resolved]-> s.cs:Acme.Shapes.Circle");
+}
+
+TEST(CSharpNamespaces, TheEnclosingNamespaceHidesAUsing) {
+    const auto found = edges({{"s.cs", kShapes},
+                              {"d.cs", kDrafts},
+                              {"u.cs", use("using Acme.Shapes;\n", "Acme.Drafts")}});
+    expect(found, "u.cs:Acme.Drafts.User.Go -instantiates[resolved]-> d.cs:Acme.Drafts.Circle");
+    EXPECT_EQ(found.find("-> s.cs:"), std::string::npos) << found;
+}
+
+TEST(CSharpNamespaces, TwoUsingsWithTheNameAreCandidates) {
+    const auto found = edges({{"s.cs", kShapes},
+                              {"d.cs", kDrafts},
+                              {"u.cs", use("using Acme.Shapes;\nusing Acme.Drafts;\n", "App")}});
+    expect(found, "u.cs:App.User.Go -instantiates_candidate[heuristic of 2]-> "
+                  "s.cs:Acme.Shapes.Circle");
+    expect(found, "u.cs:App.User.Go -instantiates_candidate[heuristic of 2]-> "
+                  "d.cs:Acme.Drafts.Circle");
+}
+
+TEST(CSharpNamespaces, AUsingIsReadFromTheNamespaceItIsWrittenIn) {
+    // `using Shapes;` inside Acme is Acme.Shapes.
+    const std::string root = "namespace Shapes { public class Circle { } }\n";
+    const auto inner = [](const std::string& head) {
+        return "namespace Acme { " + head + " class User { void Go() { new Circle(); } } }\n";
+    };
+    expect(edges({{"s.cs", kShapes}, {"r.cs", root}, {"u.cs", inner("using Shapes;")}}),
+           "u.cs:Acme.User.Go -instantiates[resolved]-> s.cs:Acme.Shapes.Circle");
+}
+
+TEST(CSharpNamespaces, AGlobalUsingPathIsReadFromTheRoot) {
+    // Inside Acme, `Shapes` is Acme.Shapes and `global::Shapes` is not.
+    const std::string root = "namespace Shapes { public class Circle { } }\n";
+    const auto user = [](const std::string& head, const std::string& type) {
+        return "namespace Acme { " + head + " class User { void Go() { new " + type + "(); } } }\n";
+    };
+    const auto space = edges(
+        {{"s.cs", kShapes}, {"r.cs", root}, {"u.cs", user("using global::Shapes;", "Circle")}});
+    expect(space, "u.cs -imports[resolved]-> r.cs");
+    expect(space, "u.cs:Acme.User.Go -instantiates[resolved]-> r.cs:Shapes.Circle");
+    EXPECT_EQ(space.find("-> s.cs"), std::string::npos) << space;
+
+    // An alias of a type at the root: `global::` and one name.
+    const auto alias = edges({{"r.cs", "public class Circle { }\n"},
+                              {"s.cs", kShapes},
+                              {"u.cs", user("using Round = global::Circle;", "Round")}});
+    expect(alias, "u.cs:Acme.User.Go -instantiates[resolved]-> r.cs:Circle");
+    EXPECT_EQ(alias.find("-> s.cs"), std::string::npos) << alias;
+}
+
+TEST(CSharpNamespaces, ANewObjectsMethodIsItsTypes) {
+    const std::string lib = "namespace Shop { public class Store { public void Find() {} "
+                            "public static void Open() {} } }\n";
+    const std::string user = "using Shop;\nnamespace App { class User { void Go() { "
+                             "new Store().Find(); Store.Open(); } } }\n";
+    const auto found = edges({{"s.cs", lib}, {"u.cs", user}});
+    expect(found, "u.cs:App.User.Go -calls[resolved]-> s.cs:Shop.Store.Find");
+    expect(found, "u.cs:App.User.Go -calls[resolved]-> s.cs:Shop.Store.Open");
+}
+
+TEST(CSharpNamespaces, ATypeNothingShowsIsNotGuessed) {
+    const auto found = edges({{"s.cs", kShapes}, {"u.cs", use("", "App")}});
+    EXPECT_EQ(found.find("-> s.cs:"), std::string::npos) << found;
+}
+
+TEST(CSharpNamespaces, ANamespaceComingAndGoingLeavesNothingStale) {
+    const auto user = use("using Acme.Shapes;\n", "App");
+    graph::CodeGraph g;
+    test::load(g, {{"u.cs", user}});
+    EXPECT_EQ(test::reference_edges(g), "");
+    test::feed(g, "s.cs", kShapes);
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), edges({{"u.cs", user}, {"s.cs", kShapes}}));
+    test::feed(g, "s.cs", kDrafts);
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), edges({{"u.cs", user}, {"s.cs", kDrafts}}));
+    g.remove("s.cs");
+    g.settle();
+    EXPECT_EQ(test::reference_edges(g), "");
+}
+
+} // namespace

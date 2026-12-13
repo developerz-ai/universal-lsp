@@ -6,8 +6,21 @@ src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme
 src/main/kotlin/com/acme/App.kt:main -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle -extends[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
+src/main/kotlin/com/acme/store/ShapeStore.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt
+src/main/kotlin/com/acme/store/ShapeStore.kt -imports[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -extends[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -extends[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.inner -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[heuristic]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.scale
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
+src/main/kotlin/com/acme/store/ShapeStore.kt:ShapeStore.save -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
+src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[heuristic]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
+src/main/kotlin/com/acme/store/ShapeStore.kt:fill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
+src/main/kotlin/com/acme/store/ShapeStore.kt:fill -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
+src/main/kotlin/com/acme/store/ShapeStore.kt:refill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore
+src/main/kotlin/com/acme/store/ShapeStore.kt:refill -calls[resolved]-> src/main/kotlin/com/acme/store/BaseStore.kt:BaseStore.audit
+src/main/kotlin/com/acme/store/ShapeStore.kt:refill -references[resolved]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape
 src/test/kotlin/com/acme/shapes/CircleTest.kt -tests[synthesized]-> src/main/kotlin/com/acme/shapes/Circle.kt
 src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area -calls[name_unique]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle
-src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area -calls_candidate[heuristic of 3]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area
-src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area -calls_candidate[heuristic of 3]-> src/main/kotlin/com/acme/shapes/Shape.kt:Shape.area
-src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area -calls_candidate[heuristic of 3]-> src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area
+src/test/kotlin/com/acme/shapes/CircleTest.kt:CircleTest.area -calls[resolved]-> src/main/kotlin/com/acme/shapes/Circle.kt:Circle.area

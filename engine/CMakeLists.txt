@@ -26,6 +26,7 @@ add_library(ulsp_engine
     src/mcp/tools/status.cpp
     src/plugin/budget.cpp
     src/plugin/compile_rules.cpp
+    src/plugin/content_markers.cpp
     src/plugin/lockfile.cpp
     src/plugin/lua_state.cpp
     src/plugin/manifest.cpp
@@ -239,6 +240,7 @@ add_library(ulsp_index
     src/lsp/extensions.cpp
     src/lsp/folders.cpp
     src/lsp/hierarchy.cpp
+    src/lsp/highlight.cpp
     src/lsp/index_backend.cpp
     src/lsp/links.cpp
     src/lsp/navigation.cpp
@@ -288,7 +290,7 @@ add_library(ulsp::index ALIAS ulsp_index)
 target_include_directories(ulsp_index PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(ulsp_index
     PUBLIC  ulsp::engine ulsp::analysis
-    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd vendor::sqlite ts_grammar_markdown_inline)
+    PRIVATE ulsp_warnings ulsp_sanitizers vendor::zstd vendor::sqlite)
 if(WIN32)
     target_sources(ulsp_index PRIVATE src/cache/marker_win.cpp)
     target_link_libraries(ulsp_index PRIVATE ntdll)

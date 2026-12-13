@@ -7,6 +7,7 @@
 #ifndef ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 #define ULSP_ANALYSIS_SRC_TYPES_GENERATOR_HPP
 
+#include "analysis/parse/ts_handles.hpp"
 #include "analysis/types/infer.hpp"
 
 #include <optional>
@@ -103,6 +104,12 @@ private:
         bool ignore_returns = false;
     };
 
+    /// What one node type's rows say, by where the node sits.
+    struct Rows {
+        const NodeRule* outside = nullptr;
+        const NodeRule* annotation = nullptr;
+    };
+
     // generator.cpp: statements, declarations, functions, classes.
     void visit(TSNode n, int depth);
     void children(TSNode n, int depth);
@@ -152,15 +159,23 @@ private:
     TermId operation(TSNode n, int depth);
 
     // Helpers.
+    /// Resolves the grammar's node types and field names once per file: the
+    /// walk asks for a node's rows and fields several times per node.
+    void index_language(const TSLanguage* language);
+    Rows rows_named(std::string_view type) const;
+    Rows rows(TSNode n) const;
+
     /// The node's row outside annotations, or null.
-    const NodeRule* rule(TSNode n) const;
+    const NodeRule* rule(TSNode n) const { return rows(n).outside; }
+
     /// The node's `annotation` row, or null.
-    const NodeRule* annotation_rule(TSNode n) const;
+    const NodeRule* annotation_rule(TSNode n) const { return rows(n).annotation; }
+
     /// Every argument is one a row describes (no spread, no keyword).
     bool plain(std::span<const TSNode> args) const;
     std::string_view text(TSNode n) const;
     TSNode field(TSNode n, const std::string& name) const;
-    std::vector<TSNode> named(TSNode n) const;
+    std::vector<TSNode> named(TSNode n);
     Provenance why(TSNode n, std::string_view rule) const;
     void equal(TermId a, TermId b, TSNode at, std::string_view rule);
     void flows(TermId a, TermId b, TSNode at, std::string_view rule);
@@ -197,6 +212,11 @@ private:
     std::uint32_t visited_ = 0;
 
     StringMap<std::vector<const NodeRule*>> by_node_;
+    /// Indexed by TSSymbol.
+    std::vector<Rows> by_symbol_;
+    StringMap<TSFieldId> fields_;
+    /// named()'s, reset per call: one allocation per file.
+    std::optional<parse::TreeCursor> cursor_;
     StringMap<bool> metatable_classes_;
     std::vector<Scope> scopes_;
     std::size_t annotation_cutoffs_ = 0;

@@ -83,7 +83,7 @@ describe('scoreEdges', () => {
     const { scores } = score([edge(2, 0, 'instantiates')]);
     expect(scores.certain.raw.right).toBe(0);
     expect(scores.certain.adjusted.right).toBe(1);
-    expect(scores.certain.adjustments).toEqual({ constructor: 1, module_function: 0 });
+    expect(scores.certain.adjustments).toMatchObject({ constructor: 1, module_function: 0 });
   });
 
   it('keeps a silent edge wrong in both numbers: no rule excuses it', () => {

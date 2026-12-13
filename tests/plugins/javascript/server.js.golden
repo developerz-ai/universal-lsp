@@ -11,23 +11,33 @@ L23 it finds a user
 
 ## facts
 language javascript
+def constant app @4:7-4:22 name@4:7-4:10 mods=const sig="app = express()"
+def constant port @5:7-5:38 name@5:7-5:11 mods=const sig="port = process.env.PORT || 3000"
+def constant secret @6:7-6:45 name@6:7-6:13 mods=const sig="secret = process.env[\"SESSION_SECRET\"]"
 def function loadUser @9:8-11:2 name@9:23-9:31 mods=async,export sig="async function loadUser(id)" doc="/** Loads one user. */"
 def class UserRoutes @13:8-17:2 name@13:14-13:24 mods=export sig="class UserRoutes extends Router"
   def method UserRoutes.mount @14:3-16:4 name@14:10-14:15 mods=static sig="static mount(router)"
 ref import express @1:7-1:14
+ref read require @1:17-1:24
 ref import query @2:10-2:15
-ref call express @4:13-4:20
+ref call express @4:13-4:20 in=app
+ref read process @5:14-5:21 in=port
+ref read process @6:16-6:23 in=secret
 ref call knex @10:10-10:14 in=loadUser
 ref call where @10:24-10:29 in=loadUser recv=?
 ref inherit Router @13:33-13:39 in=UserRoutes
 ref call post @15:12-15:16 in=UserRoutes.mount recv=router
+ref read loadUser @15:27-15:35 in=UserRoutes.mount
+ref read app @19:1-19:4
 ref call get @19:5-19:8 recv=app
 ref call json @19:47-19:51 recv=res
 ref call loadUser @19:58-19:66
+ref read cache @20:1-20:6
 ref call get @20:7-20:10 recv=cache
 ref call describe @22:1-22:9
 ref call it @23:3-23:5
 ref call loadUser @23:28-23:36
+ref read it @24:3-24:5
 ref call skip @24:6-24:10 recv=it
 import "express" @1:1-1:36 names=express
 import "./db.js" @2:1-2:33 names=query
@@ -42,3 +52,5 @@ literal route "/users/:id" @19:10-19:20
 
 ## edges
 server.js -calls[resolved]-> server.js:loadUser
+server.js -reads[resolved]-> server.js:app
+server.js:UserRoutes.mount -reads[resolved]-> server.js:loadUser

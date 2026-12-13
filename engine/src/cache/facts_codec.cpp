@@ -3,6 +3,8 @@
 #include "engine/cache/cold_block.hpp"
 #include "engine/cache/column_codec.hpp"
 
+#include <algorithm>
+#include <type_traits>
 #include <utility>
 
 namespace ulsp::cache {
@@ -24,10 +26,11 @@ void read_column(ByteReader& in, std::vector<T>& column, std::size_t rows, const
 }
 
 // A reference's context, receiver typing and path flag share one byte:
-// bits 0-2 the RefContext, 3-4 the TypeVia, 5 receiver_is_path.
-constexpr unsigned via_shift = 3;
-constexpr unsigned path_bit = 5;
-static_assert(static_cast<unsigned>(analysis::extract::RefContext::decorate) < (1U << via_shift),
+// bits 0-3 the RefContext, 4-5 the TypeVia, 6 receiver_is_path.
+constexpr unsigned via_shift = 4;
+constexpr unsigned path_bit = 6;
+constexpr auto last_context = static_cast<unsigned>(analysis::extract::RefContext::constant);
+static_assert(last_context < (1U << via_shift),
               "a new RefContext needs a wider field in the reference flags");
 static_assert(static_cast<unsigned>(analysis::extract::TypeVia::member_path) < 4U,
               "a new TypeVia needs a wider field in the reference flags");
@@ -49,14 +52,90 @@ void split_ref_flags(ByteReader& in, analysis::extract::Refs& r) {
     r.receiver_is_path.resize(flags.size());
     for (std::size_t i = 0; i < flags.size(); ++i) {
         const unsigned f = flags[i];
+        const unsigned context = f & ((1U << via_shift) - 1U);
         const unsigned via = (f >> via_shift) & 3U;
-        if (via > static_cast<unsigned>(analysis::extract::TypeVia::member_path) ||
+        if (context > last_context ||
+            via > static_cast<unsigned>(analysis::extract::TypeVia::member_path) ||
             (f >> (path_bit + 1)) != 0) {
-            in.fail("reference flags " + std::to_string(f) + " hold no TypeVia or stray bits");
+            in.fail("reference flags " + std::to_string(f) +
+                    " hold no RefContext, no TypeVia or stray bits");
         }
-        r.context[i] = static_cast<analysis::extract::RefContext>(f & 7U);
+        r.context[i] = static_cast<analysis::extract::RefContext>(context);
         r.receiver_via[i] = static_cast<analysis::extract::TypeVia>(via);
         r.receiver_is_path[i] = static_cast<std::uint8_t>((f >> path_bit) & 1U);
+    }
+}
+
+/// Calls `fn(column, name)` for every row-parallel C++ column, one table at a
+/// time: `fn(table size column)` first. The one place their order is written.
+template <class Facts, class Table, class Column>
+void cpp_columns(Facts& f, Table&& table, Column&& column) {
+    auto& directives = f.namespace_directives;
+    table(directives.name);
+    column(directives.statement, "namespace_directives.statement");
+    column(directives.scope, "namespace_directives.scope");
+    column(directives.scope_kind, "namespace_directives.scope_kind");
+    auto& aliases = f.namespace_aliases;
+    table(aliases.name);
+    column(aliases.target, "namespace_aliases.target");
+    column(aliases.statement, "namespace_aliases.statement");
+    column(aliases.scope, "namespace_aliases.scope");
+    column(aliases.scope_kind, "namespace_aliases.scope_kind");
+    auto& usings = f.cpp.usings;
+    table(usings.path);
+    column(usings.statement, "cpp.usings.statement");
+    column(usings.scope, "cpp.usings.scope");
+    column(usings.scope_kind, "cpp.usings.scope_kind");
+    column(usings.enumerators, "cpp.usings.enumerators");
+    auto& hidden = f.cpp.hidden;
+    table(hidden.name);
+    column(hidden.at, "cpp.hidden.at");
+    column(hidden.scope, "cpp.hidden.scope");
+    column(hidden.scope_kind, "cpp.hidden.scope_kind");
+    table(f.cpp.macro);
+    column(f.cpp.macro_at, "cpp.macro_at");
+    table(f.cpp.conditionals);
+    table(f.cpp.inline_namespaces);
+    table(f.cpp.argument_call);
+    column(f.cpp.argument_type, "cpp.argument_type");
+    table(f.cpp.arity.call);
+    column(f.cpp.arity.passed, "cpp.arity.passed");
+    table(f.cpp.arity.function);
+    column(f.cpp.arity.least, "cpp.arity.least");
+    column(f.cpp.arity.most, "cpp.arity.most");
+}
+
+void encode_cpp(ByteWriter& out, const FileFacts& f) {
+    cpp_columns(
+        f, [&](const auto& column) { columns::put_column(out, column); },
+        [&](const auto& column, const char*) { columns::put_column(out, column); });
+}
+
+void decode_cpp(ByteReader& in, FileFacts& f) {
+    using analysis::extract::CppScope;
+    std::size_t rows = 0;
+    cpp_columns(
+        f,
+        [&]<class T>(std::vector<T>& column) {
+            column = columns::get_column<T>(in);
+            rows = column.size();
+        },
+        [&]<class T>(std::vector<T>& column, const char* name) {
+            read_column(in, column, rows, name);
+            if constexpr (std::is_same_v<T, CppScope>) {
+                if (std::ranges::any_of(column, [](CppScope s) { return s > CppScope::block; })) {
+                    in.fail(std::string("column ") + name + " holds no C++ scope kind");
+                }
+            }
+        });
+    const auto past = [](const std::vector<std::uint32_t>& column, std::size_t size) {
+        return std::ranges::any_of(column, [size](std::uint32_t row) { return row >= size; });
+    };
+    if (past(f.cpp.inline_namespaces, f.defs.size()) || past(f.cpp.argument_call, f.refs.size()) ||
+        past(f.cpp.arity.call, f.refs.size()) || past(f.cpp.arity.function, f.defs.size()) ||
+        !std::ranges::is_sorted(f.cpp.argument_call) || !std::ranges::is_sorted(f.cpp.arity.call) ||
+        !std::ranges::is_sorted(f.cpp.arity.function)) {
+        in.fail("a C++ fact names no definition or reference row");
     }
 }
 
@@ -68,7 +147,8 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     out.str(f.package);
     out.str(f.strings);
     out.u8(static_cast<std::uint8_t>((f.partial ? 1U : 0U) | (f.syntax_errors ? 2U : 0U) |
-                                     (f.unparsed ? 4U : 0U) | (f.cpp_preproc_sensitive ? 8U : 0U)));
+                                     (f.unparsed ? 4U : 0U) | (f.cpp_preproc_sensitive ? 8U : 0U) |
+                                     (f.cpp.include_once ? 16U : 0U)));
     out.u8(static_cast<std::uint8_t>(f.skip));
 
     const auto& d = f.defs;
@@ -110,17 +190,7 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, i.bound_names);
     columns::put_column(out, i.reexport);
 
-    const auto& directives = f.namespace_directives;
-    columns::put_column(out, directives.name);
-    columns::put_column(out, directives.statement);
-    columns::put_column(out, directives.scope);
-    columns::put_column(out, directives.signature_types);
-
-    const auto& aliases = f.namespace_aliases;
-    columns::put_column(out, aliases.name);
-    columns::put_column(out, aliases.target);
-    columns::put_column(out, aliases.statement);
-    columns::put_column(out, aliases.scope);
+    encode_cpp(out, f);
 
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
@@ -134,6 +204,12 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, f.bindings.name);
     columns::put_column(out, f.bindings.type);
     columns::put_column(out, f.bindings.scope);
+    columns::put_column(out, f.bindings.at);
+    columns::put_column(out, f.bindings.region);
+
+    columns::put_column(out, f.code_spans.text);
+    columns::put_column(out, f.code_spans.line);
+    columns::put_column(out, f.code_spans.section);
 
     out.u32(static_cast<std::uint32_t>(digests.size()));
     for (const indexer::DefDigest& dg : digests) {
@@ -153,6 +229,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     f.syntax_errors = (bits & 2U) != 0;
     f.unparsed = (bits & 4U) != 0;
     f.cpp_preproc_sensitive = (bits & 8U) != 0;
+    f.cpp.include_once = (bits & 16U) != 0;
     f.skip = static_cast<analysis::extract::SkipReason>(in.u8());
 
     auto& d = f.defs;
@@ -221,24 +298,7 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     i.bound_names = columns::get_column<analysis::extract::StrRef>(in);
     read_column(in, i.reexport, imports, "imports.reexport");
 
-    auto& directives = f.namespace_directives;
-    directives.name = columns::get_column<analysis::extract::StrRef>(in);
-    read_column(in, directives.statement, directives.name.size(), "namespace_directives.statement");
-    read_column(in, directives.scope, directives.name.size(), "namespace_directives.scope");
-    directives.signature_types = columns::get_column<std::uint32_t>(in);
-    for (std::size_t s = 0; s < directives.signature_types.size(); ++s) {
-        const auto ref = directives.signature_types[s];
-        if (directives.size() != 1 || ref >= r.size() ||
-            (s != 0 && ref <= directives.signature_types[s - 1])) {
-            in.fail("invalid C++ namespace directive reference row");
-        }
-    }
-
-    auto& aliases = f.namespace_aliases;
-    aliases.name = columns::get_column<analysis::extract::StrRef>(in);
-    read_column(in, aliases.target, aliases.name.size(), "namespace_aliases.target");
-    read_column(in, aliases.statement, aliases.name.size(), "namespace_aliases.statement");
-    read_column(in, aliases.scope, aliases.name.size(), "namespace_aliases.scope");
+    decode_cpp(in, f);
 
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();
@@ -255,14 +315,47 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
+    f.bindings.at = columns::get_column<std::uint32_t>(in);
+    if (!f.bindings.at.empty()) {
+        check_rows(in, bindings, f.bindings.at.size(), "bindings.at");
+    }
+    f.bindings.region = columns::get_column<analysis::extract::Span>(in);
+    if (!f.bindings.region.empty()) {
+        check_rows(in, bindings, f.bindings.region.size(), "bindings.region");
+    }
+
+    f.code_spans.text = columns::get_column<analysis::extract::StrRef>(in);
+    const auto spans = f.code_spans.text.size();
+    read_column(in, f.code_spans.line, spans, "code_spans.line");
+    read_column(in, f.code_spans.section, spans, "code_spans.section");
     // A StrRef past the string pool would read out of bounds later: check now.
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
-    for (const auto* column : {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &p.name,
-                               &r.name, &r.receiver, &r.receiver_type, &i.spec, &i.bound_names,
-                               &aliases.name, &aliases.target, &f.literals.label, &f.literals.value,
-                               &f.tests.name, &f.bindings.name, &f.bindings.type}) {
+    for (const auto* column : {&d.name,
+                               &d.qualified_name,
+                               &d.type,
+                               &d.static_parameters,
+                               &p.name,
+                               &r.name,
+                               &r.receiver,
+                               &r.receiver_type,
+                               &i.spec,
+                               &i.bound_names,
+                               &f.namespace_directives.name,
+                               &f.namespace_aliases.name,
+                               &f.namespace_aliases.target,
+                               &f.cpp.usings.path,
+                               &f.cpp.hidden.name,
+                               &f.cpp.macro,
+                               &f.cpp.argument_type,
+                               &f.literals.label,
+                               &f.literals.value,
+                               &f.tests.name,
+                               &f.bindings.name,
+                               &f.bindings.type,
+                               &f.code_spans.text,
+                               &f.code_spans.section}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");
@@ -281,7 +374,7 @@ void keep_rows(std::vector<T>& column, const std::vector<std::uint32_t>& rows) {
     column = std::move(kept);
 }
 
-/// resolve::FactsSource's surface: no literals, and of the references only
+/// resolve::FactsSource's surface: no literals or code spans, and of the references only
 /// the `inherit` ones — a class's bases, which another file's member lookup
 /// walks — in order, every column. Parameters stay: another file's keyword
 /// label binds one.
@@ -304,7 +397,12 @@ void to_surface(FileFacts& f) {
     // Their rows index the references just dropped.
     r.keyword_labels = {};
     r.keyword_calls = {};
+    f.cpp.argument_call = {};
+    f.cpp.argument_type = {};
+    f.cpp.arity.call = {};
+    f.cpp.arity.passed = {};
     f.literals = {};
+    f.code_spans = {};
 }
 
 indexer::Extracted::Body decode_body(std::string_view encoded) {

@@ -15,6 +15,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace ulsp {
@@ -40,6 +41,14 @@ std::vector<std::string> official_dirs() {
         dirs.push_back(p.origin.substr(p.origin.rfind('/') + 1));
     }
     return dirs;
+}
+
+// Absent, the answer is "candidates": safe, but a decision nobody took.
+TEST(OfficialPlugins, EveryPluginSaysWhatAnUnseenNameMeans) {
+    for (const plugin::Plugin& p : plugin::load_official_plugins(shipped())) {
+        EXPECT_TRUE(p.rules.receivers.unseen_names.has_value())
+            << p.origin << "/plugin.lua: set receivers.unseen_names (docs/plugins/authoring.md)";
+    }
 }
 
 class PluginQueries : public ::testing::TestWithParam<std::string> {};
@@ -153,6 +162,13 @@ std::string ecmascript_part(const std::string& facts) {
                               : body.find("\n; JavaScript only."));
 }
 
+// The grammar of plugins/typescript has no JSX node to match.
+std::pair<std::string, std::string> split_jsx(const std::string& query) {
+    const auto body = after_header(query);
+    const auto at = std::min(body.find("\n; JSX only"), body.size());
+    return {body.substr(0, at), body.substr(at)};
+}
+
 TEST(PluginsOfficial, TypeScriptFamilySharesItsQueries) {
     const auto plugins = plugin::load_official_plugins(shipped());
     const auto by_name = [&](std::string_view name) -> const plugin::Manifest& {
@@ -165,12 +181,16 @@ TEST(PluginsOfficial, TypeScriptFamilySharesItsQueries) {
     const auto& tsx = by_name("tsx");
     using enum plugin::QueryKind;
     for (const auto kind : {facts, locals, outline, folds, injections}) {
-        EXPECT_EQ(after_header(ts.query(kind)), after_header(tsx.query(kind)))
+        EXPECT_EQ(after_header(ts.query(kind)), split_jsx(tsx.query(kind)).first)
             << "plugins/typescript and plugins/tsx differ in queries."
+            << plugin::query_kind_names[static_cast<std::size_t>(kind)];
+        EXPECT_EQ(split_jsx(js.query(kind)).second, split_jsx(tsx.query(kind)).second)
+            << "plugins/javascript and plugins/tsx differ on JSX in queries."
             << plugin::query_kind_names[static_cast<std::size_t>(kind)];
     }
     EXPECT_EQ(js.query(injections), ts.query(injections));
     EXPECT_EQ(ecmascript_part(js.query(facts)), ecmascript_part(ts.query(facts)));
+    EXPECT_FALSE(split_jsx(js.query(facts)).second.empty());
     EXPECT_FALSE(ecmascript_part(js.query(facts)).empty());
 }
 

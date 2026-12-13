@@ -48,6 +48,7 @@ return {
     constructions = { "literal", "any_case_literal" },
     declarations = "name_type",
     directory_package = true,
+    unseen_names = "module",
   },
 
   test_markers = {

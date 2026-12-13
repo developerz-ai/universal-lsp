@@ -6,8 +6,14 @@
     (parameter_declaration
       type: [(type_identifier) @qualifier (pointer_type (type_identifier) @qualifier)]))
   name: (field_identifier) @name) @definition.method
-(source_file (const_declaration (const_spec name: (identifier) @name) @definition.constant))
-(source_file (var_declaration (var_spec name: (identifier) @name) @definition.variable))
+(type_spec type: (interface_type (method_elem name: (field_identifier) @name) @definition.method))
+; `_` names nothing: `var _ Router = &Mux{}` is an assertion.
+((source_file (const_declaration (const_spec name: (identifier) @name) @definition.constant))
+  (#not-eq? @name "_"))
+((source_file (var_declaration [
+    (var_spec name: (identifier) @name) @definition.variable
+    (var_spec_list (var_spec name: (identifier) @name) @definition.variable)]))
+  (#not-eq? @name "_"))
 (field_declaration name: (field_identifier) @name) @definition.field
 (import_spec path: (_) @import.source) @import
 (import_spec name: (_) @import.name path: (_) @import.source) @import

@@ -1,0 +1,11 @@
+<%# The order form: markup, Ruby and JavaScript in one file. %>
+<form action="/orders/<%= order.id %>" class="order">
+  <% order.lines.each do |line| %>
+    <input name="quantity" value="<%= line.quantity %>">
+  <% end %>
+  <style>.order { color: red; }</style>
+  <script>
+    const total = <%= order.total %>;
+    document.title = `Order ${total}`;
+  </script>
+</form>

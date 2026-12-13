@@ -33,7 +33,8 @@ std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref)
 
 bool Lookup::parameter_bound(std::string_view text, extract::RefContext context,
                              std::uint32_t enclosing) const {
-    if (context != extract::RefContext::read && context != extract::RefContext::write) {
+    if (context != extract::RefContext::read && context != extract::RefContext::write &&
+        context != extract::RefContext::call) {
         return false;
     }
     for (auto e = enclosing; e != extract::kNone; e = facts_.defs.parent[e]) {

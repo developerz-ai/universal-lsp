@@ -12,19 +12,24 @@
 #define ULSP_ANALYSIS_SRC_RESOLVE_LOOKUP_HPP
 
 #include "analysis/resolve/project_config.hpp"
+#include "cpp_names.hpp"
 #include "file_set.hpp"
 #include "keyword_args_fwd.hpp"
 #include "qualified_names.hpp"
 #include "reverse_names.hpp"
 
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
+
+struct CppUnit;
 
 struct Workspace {
     explicit Workspace(std::string root) : config(std::move(root)) {}
@@ -34,6 +39,7 @@ struct Workspace {
     ProjectConfig config;
     std::vector<FileRecord> records;
     QualifiedNames names;
+    CppNames cpp_names;
     ReverseNames reverse;
     std::uint64_t candidates_examined = 0;
     /// References resolved through a Tier 3 receiver type (cumulative).
@@ -52,6 +58,13 @@ struct Workspace {
 
     /// (files, name) -> its walk, for the same batch.
     std::map<std::pair<std::vector<FileId>, Sid>, ExportWalk> export_walks;
+    /// Root file -> its C/C++ translation unit, for the same batch.
+    FlatMap<FileId, std::shared_ptr<CppUnit>> cpp_units;
+    /// Base references being resolved (file << 32 | reference), one inside
+    /// another: naming a base can search a class scope, and searching a class
+    /// scope names its bases. Meeting one again is a cycle, with no answer
+    /// (Lookup::proven_base). Innermost last.
+    std::vector<std::uint64_t> bases_open;
 };
 
 /// A reference's Tier 3 receiver type (FileFacts `receiver_type`).
@@ -73,10 +86,19 @@ struct Outcome {
     bool found() const noexcept { return kind == Kind::resolved || kind == Kind::candidates; }
 
     bool certain() const noexcept { return kind == Kind::resolved; }
+
+    /// A certain target becomes the one candidate: the evidence is incomplete.
+    void demote();
 };
 
 /// Declared in a class body (a C++ `virtual f() = 0;` is a function there).
 bool in_class(const extract::FileFacts& facts, std::uint32_t def);
+
+/// Declared directly in a C++ namespace body.
+bool in_namespace(const extract::FileFacts& facts, std::uint32_t def);
+
+/// A method or a field: reached through a receiver or an implicit one.
+bool member_kind(extract::DefKind kind) noexcept;
 
 /// Which definition kinds a reference context can land on.
 bool accepts(extract::RefContext context, extract::DefKind kind) noexcept;
@@ -92,12 +114,7 @@ std::vector<std::string> reexports_of(const extract::FileFacts& facts);
 void reexported_names(Workspace& ws, std::string_view importer, std::string_view language,
                       const extract::FileFacts& facts, FlatSet<Sid>& out);
 
-struct CppAliasIndex {
-    std::map<std::pair<std::string, std::string>, std::vector<std::uint32_t>> aliases;
-    std::map<std::string, std::uint32_t, std::less<>> namespaces;
-    std::vector<std::pair<std::uint32_t, std::uint32_t>> scopes;
-    std::vector<std::uint32_t> owners;
-};
+class CppLookup;
 
 class Lookup {
 public:
@@ -107,6 +124,11 @@ public:
     /// enough for type_named and member_of_type, which read no reference.
     Lookup(Workspace& ws, FileId file, const extract::FileFacts& facts, FlatSet<Sid>& consulted,
            std::vector<std::string>& stems);
+    Lookup(const Lookup&) = delete;
+    Lookup& operator=(const Lookup&) = delete;
+    Lookup(Lookup&&) = delete;
+    Lookup& operator=(Lookup&&) = delete;
+    ~Lookup();
 
     Outcome resolve(std::uint32_t ref);
 
@@ -119,16 +141,69 @@ public:
 
 private:
     // lookup.cpp
-    Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing,
-                  std::uint32_t before = extract::kNone);
+    Outcome resolve_reference(std::uint32_t ref);
+    /// by_name() for every language but C++, whose scopes are its own
+    /// (cpp_lookup.hpp); there, what the name alone suggests.
+    Outcome chain(std::string_view name, extract::RefContext context, std::uint32_t enclosing);
+    /// `call`: the reference row of an unqualified call, else kNone.
+    // cpp_answers.cpp
+    /// No file here defines, imports by using or hides `name` (`push_back`,
+    /// `EXPECT_EQ`): no C++ scope can have it.
+    bool cpp_unheard(Sid name) const;
+    bool cpp_plain(std::uint32_t function);
+    bool cpp_undeclared_in(std::uint32_t function, Sid name) const;
+    /// A name, the function around the use, and what it is used as.
+    /// and the arguments a call passes (kAnyArity: unknown).
+    using CppQuestion = std::tuple<Sid, std::uint32_t, extract::RefContext, std::uint8_t>;
+    Outcome cpp_bare(std::string_view text, extract::RefContext context, std::uint32_t enclosing,
+                     std::uint32_t call);
+    Outcome cpp_find_bare(std::string_view text, extract::RefContext context,
+                          std::uint32_t enclosing, std::uint32_t call);
+    CppLookup& cpp();
+    // cpp_overloads.cpp
+    /// The C++ call being resolved can mean `target`, by the number of its
+    /// arguments; true when either count is unknown or `target` is no function.
+    bool takes_arguments(SymRef target) const;
+    /// `targets` without the overloads that cannot take the call, unless none can.
+    void keep_viable(std::vector<SymRef>& targets) const;
+    /// A base of `cls` this file does not prove, under whose name some class
+    /// has a member `name`: a bare `name` in `cls` may be that one.
+    bool base_may_have(SymRef cls, Sid name, int depth = 0);
+    /// `void ns::f() {}`: tagged a method, its owner a namespace.
+    bool namespace_function(SymRef ref) const;
+    Outcome local(Sid name, extract::RefContext context, std::uint32_t enclosing);
     Outcome imported(Sid name, std::string_view text, extract::RefContext context,
                      std::uint32_t enclosing);
     bool java_static_import_visible(SymRef member) const;
     std::vector<SymRef> java_static_members(std::span<const FileId> files, std::string_view type,
                                             std::string_view name, extract::RefContext context);
     Outcome same_module(Sid name, extract::RefContext context);
+    // imports_swift.cpp
+    Outcome swift_module(Sid name, extract::RefContext context);
+    /// Of definitions in several modules, those of this file's own, else of
+    /// the ones it imports.
+    void prefer_swift_module(std::vector<SymRef>& refs) const;
     Outcome nested(std::string_view text, extract::RefContext context, std::uint32_t enclosing);
-    Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false);
+    Outcome global(Sid name, extract::RefContext context, bool member, bool instance_only = false,
+                   std::uint32_t enclosing = extract::kNone);
+    // ruby_methods.cpp
+    /// Adds what `name` is on an `owner`, or on everything that includes it;
+    /// true when each of those has one.
+    bool ruby_on_self(SymRef owner, std::string_view name, extract::RefContext context, int depth,
+                      std::vector<SymRef>& found);
+    Outcome ruby_self_call(SymRef owner, std::string_view name, extract::RefContext context);
+    void ruby_class_call(std::string_view receiver, Outcome& o) const;
+    // imports_elixir.cpp
+    /// `text` is how Elixir spells a module.
+    bool elixir_module_name(std::string_view text) const;
+    /// The whole name `text` stands for, through aliases and nesting.
+    std::string elixir_module(std::string_view text, std::uint32_t enclosing);
+    Outcome elixir_named(const std::string& qualified, extract::RefContext context);
+    /// Whether a bare name nothing here shows can mean a definition.
+    enum class Reach : std::uint8_t { no, maybe, yes };
+    Reach unseen(const NameEntry& e, std::uint32_t enclosing) const;
+
+    // reexports.cpp
     /// `name` in the export tables of `files`, following re-exports
     /// (`export * from`, `export { name } from`) where a file has none.
     Outcome in_exports(std::span<const FileId> files, std::string_view name,
@@ -136,6 +211,9 @@ private:
     void walk_exports(std::span<const FileId> files, Sid name, std::string_view text,
                       std::uint32_t depth, std::vector<FileId>& visited,
                       Workspace::ExportWalk& out);
+
+    FlatMap<CppQuestion, Outcome> cpp_answers_;
+    FlatMap<std::uint32_t, bool> cpp_plain_;
 
     // Preserve the inheritance limit across a base type's named static imports.
     int member_depth_ = 0;
@@ -150,6 +228,9 @@ private:
                   std::uint32_t enclosing);
     Outcome csharp_alias_member(Sid receiver_sid, std::string_view receiver, std::string_view name,
                                 extract::RefContext context, std::uint32_t enclosing);
+    /// `receiver::name` in C++.
+    Outcome cpp_path(std::string_view receiver, std::string_view name, extract::RefContext context,
+                     std::uint32_t enclosing);
     Outcome kotlin_qualified_member(std::string_view type, std::string_view member,
                                     extract::RefContext context, std::uint32_t enclosing);
 
@@ -167,6 +248,7 @@ private:
     Outcome member_of_type(std::string_view type, std::string_view name,
                            extract::RefContext context, std::uint32_t enclosing);
     std::optional<SymRef> proven_base(std::uint32_t ref);
+    std::optional<SymRef> named_base(std::uint32_t ref);
     std::vector<SymRef> member_of(SymRef owner, std::string_view name, extract::RefContext context,
                                   int depth, bool static_only = false);
 
@@ -203,12 +285,6 @@ private:
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
                       std::uint32_t enclosing);
 
-    struct ValueBinding {
-        std::optional<std::uint32_t> type_row;
-        bool visible = false;
-    };
-
-    ValueBinding binding(Sid name, std::uint32_t enclosing) const;
     /// `o` without free functions where a value's member is never one
     /// (FileRecord::members_only).
     Outcome members(Outcome o) const;
@@ -218,8 +294,8 @@ private:
     Outcome imported_member(Sid receiver, std::string_view name, extract::RefContext context);
 
     /// A workspace-table entry this file may land on: not another file's
-    /// internal-linkage definition.
-    bool reachable(const NameEntry& e) const { return !e.file_local || e.ref.file == file_; }
+    /// internal-linkage definition, unless it is a header this file includes.
+    bool reachable(const NameEntry& e);
 
     Sid consult(std::string_view text);
 
@@ -228,6 +304,7 @@ private:
     bool parameter_bound(std::string_view text, extract::RefContext context,
                          std::uint32_t enclosing) const;
 
+    friend class CppLookup;
     friend std::optional<KeywordTarget> keyword_argument(Lookup& lookup, std::uint32_t ref);
 
     const FileRecord& rec(FileId id) const { return ws_.records[id]; }
@@ -236,7 +313,11 @@ private:
     FileId file_;
     const FileRecord& self_;
     const extract::FileFacts& facts_;
-    CppAliasIndex namespace_aliases_;
+    /// Byte offset lookups are made from; kNone: the end of the file.
+    std::uint32_t at_ = extract::kNone;
+    /// What the C++ call being resolved passes; empty: no call, or unknown.
+    std::optional<std::uint8_t> passed_;
+    std::unique_ptr<CppLookup> cpp_;
     FlatSet<Sid>& consulted_;
     std::vector<std::string>& stems_;
     /// Re-export statements (file << 32 | import) whose stems are in stems_.

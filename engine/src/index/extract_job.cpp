@@ -10,8 +10,8 @@
 
 #include <algorithm>
 #include <exception>
-#include <fstream>
 #include <new>
+#include <optional>
 #include <utility>
 
 namespace ulsp::indexer {
@@ -20,8 +20,6 @@ namespace {
 namespace fs = std::filesystem;
 using analysis::extract::FileFacts;
 using analysis::extract::SkipReason;
-
-constexpr std::size_t head_bytes = 256;
 
 /// JSON past this size is data (lockfiles, schema snapshots, fixtures), not
 /// code: a file node, never a symbol per key. Measured on dz's own repo:
@@ -36,14 +34,6 @@ analysis::extract::SkipPolicy skip_policy_for(const analysis::parse::Language& l
         policy.max_bytes = max_json_bytes;
     }
     return policy;
-}
-
-std::string read_head(const fs::path& file) {
-    std::ifstream in(file, std::ios::binary);
-    std::string head(head_bytes, '\0');
-    in.read(head.data(), static_cast<std::streamsize>(head.size()));
-    head.resize(static_cast<std::size_t>(std::max<std::streamsize>(in.gcount(), 0)));
-    return head;
 }
 
 /// The digest columns add_file computes from text, read back from a one-file table.
@@ -114,9 +104,20 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     if (analysis::resolve::Resolver::is_config(req.path)) {
         return read_config(root, req);
     }
+    const core::ArenaScope scope;
+    const auto open = [&] {
+        return core::MappedFile::open(root / core::path_from_utf8(req.path), scope.resource());
+    };
+    std::optional<core::MappedFile> file; // opened early when the text names the language
+    if (req.language.empty() && registry.reads_text(req.path)) {
+        if (auto mapped = open()) {
+            file = std::move(mapped).value();
+        }
+    }
     const analysis::parse::Language* language = nullptr;
     try {
-        language = detect_language(registry, root, req.path, req.language);
+        language = detect_language(registry, req.path, req.language,
+                                   file ? file->view() : std::string_view{});
     } catch (const core::ConfigError& e) {
         return {ExtractOutcome::Kind::no_language, nullptr, false, e.what()};
     }
@@ -127,6 +128,10 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
     record->path = req.path;
     record->content = req.content;
     analysis::extract::FactsKey key{req.content, language->extractor_version()};
+    if (file) { // the bytes that named the language, should the file have moved on
+        key.content = core::hash128(file->view());
+        record->content = key.content;
+    }
     if (auto hit = lookup(key)) {
         record->extracted = std::move(hit);
         counters.reused.fetch_add(1, std::memory_order_relaxed);
@@ -141,13 +146,14 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
         facts.skip =
             req.size > workspace::max_parse_bytes ? SkipReason::too_large : SkipReason::minified;
     } else {
-        const core::ArenaScope scope;
-        auto mapped =
-            core::MappedFile::open(root / core::path_from_utf8(req.path), scope.resource());
-        if (!mapped) {
-            return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
+        if (!file) {
+            auto mapped = open();
+            if (!mapped) {
+                return {ExtractOutcome::Kind::vanished, nullptr, false, mapped.error().problem()};
+            }
+            file = std::move(mapped).value();
         }
-        const std::string_view bytes = mapped.value().view();
+        const std::string_view bytes = file->view();
         key.content = core::hash128(bytes); // the bytes parsed, should the file have moved on
         record->content = key.content;
         try {
@@ -189,22 +195,20 @@ ExtractOutcome extract_one(const fs::path& root, const ExtractRequest& req,
 } // namespace
 
 const analysis::parse::Language* detect_language(const analysis::parse::LanguageRegistry& registry,
-                                                 const fs::path& root, const std::string& path,
-                                                 const std::string& override_id) {
-    if (!override_id.empty()) {
-        const auto* language = registry.find_by_name(override_id);
-        if (language == nullptr) {
-            throw core::ConfigError("indexer::detect_language",
-                                    "'" + path + "' is mapped to unknown language '" + override_id +
-                                        "'",
-                                    "fix the language override in ulsp.toml");
-        }
-        return language;
+                                                 const std::string& path,
+                                                 const std::string& override_id,
+                                                 std::string_view text) {
+    if (override_id.empty()) {
+        return registry.detect(path, text);
     }
-    if (const auto* language = registry.detect(path, {})) {
-        return language;
+    const auto* language = registry.find_by_name(override_id);
+    if (language == nullptr) {
+        throw core::ConfigError("indexer::detect_language",
+                                "'" + path + "' is mapped to unknown language '" + override_id +
+                                    "'",
+                                "fix the language override in ulsp.toml");
     }
-    return registry.detect(path, read_head(root / core::path_from_utf8(path)));
+    return language;
 }
 
 std::vector<ExtractOutcome> run_extract_jobs(const fs::path& root,

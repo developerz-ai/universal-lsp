@@ -5,14 +5,22 @@
 // edges with provenance — must equal `<sample>.golden` beside it. A plugin
 // change shows up as a golden diff: regenerate with `bin/dev golden` and
 // review it.
+//
+// Two optional goldens pin what those sections do not: `<sample>.scopes.golden`
+// (the lexical scope tree of queries.locals and what each binding reaches) and
+// `<sample>.highlights.golden` (the style the editor gives each token). One is
+// checked when it exists: create it empty and regenerate. The languages in
+// kDeepLanguages must have both for every sample.
 #include "analysis/extract/facts_dump.hpp"
 #include "analysis/extract/file_facts.hpp"
 #include "analysis/grammars.hpp"
 #include "analysis/graph/code_graph.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/locals.hpp"
 #include "analysis/parse/parser_pool.hpp"
 #include "analysis/parse/query_runner.hpp"
 #include "engine/core/arena.hpp"
+#include "engine/lsp/highlight.hpp"
 #include "engine/plugin/registry.hpp"
 
 #include <gtest/gtest.h>
@@ -21,6 +29,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -35,6 +44,8 @@ using namespace ulsp;
 using namespace ulsp::analysis;
 
 constexpr std::string_view kGoldenSuffix = ".golden";
+constexpr std::string_view kScopesSuffix = ".scopes.golden";
+constexpr std::string_view kHighlightsSuffix = ".highlights.golden";
 
 bool updating() {
     const char* v = std::getenv(
@@ -129,7 +140,7 @@ std::string edges(const std::string& path, extract::FileFacts facts) {
 std::string render(const fs::path& file) {
     const auto source = read_file(file);
     const auto& registry = parse::LanguageRegistry::builtin();
-    const auto* language = registry.detect(file.filename().string(), source.substr(0, 256));
+    const auto* language = registry.detect(file.filename().string(), source);
     if (language == nullptr) {
         throw core::InvariantError("plugins_golden", "no language for " + file.string(),
                                    "name the sample with its language's extension");
@@ -145,6 +156,148 @@ std::string render(const fs::path& file) {
     return out;
 }
 
+struct ParsedSample {
+    std::string source;
+    const parse::Language* language;
+    parse::TreeHandle tree;
+};
+
+ParsedSample parse_sample(const fs::path& file) {
+    auto source = read_file(file);
+    const auto* language =
+        parse::LanguageRegistry::builtin().detect(file.filename().string(), source);
+    if (language == nullptr) {
+        throw core::InvariantError("plugins_golden", "no language for " + file.string(),
+                                   "name the sample with its language's extension");
+    }
+    auto tree = parse::parse({.language = language->ts_language(),
+                              .bytes = source,
+                              .old_tree = nullptr,
+                              .included_ranges = {}},
+                             {})
+                    .value();
+    return {.source = std::move(source), .language = language, .tree = std::move(tree)};
+}
+
+std::string position(TSPoint p) {
+    return std::to_string(p.row + 1) + ":" + std::to_string(p.column + 1);
+}
+
+const std::string& required_query(const parse::Language& language, plugin::QueryKind kind) {
+    const auto& text = official(language.id()).manifest.query(kind);
+    if (text.empty()) {
+        throw core::InvariantError(
+            "plugins_golden", std::string(language.id()) + " has a golden for a query it lacks",
+            "ship the query, or delete the golden");
+    }
+    return text;
+}
+
+// The scope tree of queries.locals, nested by range: each scope's node type and
+// lines, the names bound in it, and the references LocalsIndex sends to each.
+std::string scopes(const fs::path& file) {
+    const auto sample = parse_sample(file);
+    const parse::CompiledQuery query(sample.language->ts_language(),
+                                     required_query(*sample.language, plugin::QueryKind::locals),
+                                     "locals.scm");
+    const TSNode root = ts_tree_root_node(sample.tree.get());
+    parse::RunResult result;
+    const auto index = parse::LocalsIndex::build(query, root, sample.source, {}, result);
+    const auto by_range = [](TSNode a, TSNode b) {
+        return std::tuple(ts_node_start_byte(a), ~ts_node_end_byte(a), std::string(ts_node_type(a)),
+                          a.id) < std::tuple(ts_node_start_byte(b), ~ts_node_end_byte(b),
+                                             std::string(ts_node_type(b)), b.id);
+    };
+    std::set<TSNode, decltype(by_range)> scope_nodes(by_range);
+    std::set<TSNode, decltype(by_range)> definitions(by_range);
+    std::map<std::uint32_t, std::set<std::pair<std::uint32_t, std::uint32_t>>> uses;
+    std::set<TSNode, decltype(by_range)> references(by_range);
+    (void)parse::run_query(query, root, sample.source, {}, [&](const parse::Match& m) {
+        for (const auto& c : m.captures) {
+            const auto capture = query.capture_name(c.id);
+            if (capture == "local.scope") {
+                scope_nodes.insert(c.node);
+            } else if (capture.starts_with("local.definition")) {
+                definitions.insert(c.node);
+            } else if (capture == "local.reference") {
+                references.insert(c.node);
+            }
+        }
+    });
+    for (const TSNode node : references) {
+        const auto site = index.definition_site(node, sample.source, {});
+        if (site && site->position != ts_node_start_byte(node)) {
+            const auto at = ts_node_start_point(node);
+            uses[site->position].emplace(at.row, at.column);
+        }
+    }
+    std::string out;
+    std::vector<std::uint32_t> open; // the end of every enclosing scope
+    const auto indent = [&](std::uint32_t begin) {
+        while (!open.empty() && open.back() <= begin) {
+            open.pop_back();
+        }
+        return std::string(open.size() * 2, ' ');
+    };
+    auto next = definitions.begin();
+    const auto bindings_before = [&](std::uint32_t limit) {
+        for (; next != definitions.end() && ts_node_start_byte(*next) < limit; ++next) {
+            const auto begin = ts_node_start_byte(*next);
+            out += indent(begin) + "bind " + std::string(parse::node_text(*next, sample.source)) +
+                   " @" + position(ts_node_start_point(*next));
+            if (const auto it = uses.find(begin); it != uses.end()) {
+                out += " <-";
+                for (const auto& [row, column] : it->second) {
+                    out += " " + position({row, column});
+                }
+            }
+            out += '\n';
+        }
+    };
+    for (const TSNode scope : scope_nodes) {
+        const auto begin = ts_node_start_byte(scope);
+        bindings_before(begin);
+        out += indent(begin) + ts_node_type(scope) + " " + position(ts_node_start_point(scope)) +
+               "-" + position(ts_node_end_point(scope)) + '\n';
+        open.push_back(ts_node_end_byte(scope));
+    }
+    bindings_before(~std::uint32_t{0});
+    return out;
+}
+
+// One line per token, as the editor colours it: lsp::highlight itself.
+std::string highlights(const fs::path& file) {
+    const auto sample = parse_sample(file);
+    std::string out;
+    for (const auto& h : lsp::highlight({.language = sample.language,
+                                         .registry = &parse::LanguageRegistry::builtin(),
+                                         .root = ts_tree_root_node(sample.tree.get()),
+                                         .source = sample.source,
+                                         .stop = {}})) {
+        const auto before = std::string_view(sample.source).substr(0, h.begin);
+        const auto line_start = before.rfind('\n') + 1; // npos + 1 is 0
+        const auto text = sample.source.substr(h.begin, h.end - h.begin);
+        out += std::to_string(std::ranges::count(before, '\n') + 1) + ":" +
+               std::to_string(h.begin - line_start + 1) + " " + lsp::style_name(h.style) + " " +
+               text.substr(0, text.find('\n')) + '\n';
+    }
+    return out;
+}
+
+// The languages at T2 by the slice-18 checklist: no sample without the two
+// optional goldens.
+const std::vector<std::string> kDeepLanguages{"csharp", "elixir", "java", "kotlin", "php", "swift"};
+
+void check_golden(const fs::path& golden, const std::string& actual) {
+    if (updating()) {
+        std::ofstream(golden, std::ios::binary) << actual;
+        return;
+    }
+    ASSERT_TRUE(fs::exists(golden)) << golden << " missing; generate it with `bin/dev golden`";
+    EXPECT_EQ(read_file(golden), actual)
+        << golden << ": plugin output changed. If intended: `bin/dev golden`, review the diff.";
+}
+
 class PluginGolden : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(PluginGolden, MatchesGolden) {
@@ -157,16 +310,17 @@ TEST_P(PluginGolden, MatchesGolden) {
     }
     std::ranges::sort(files);
     ASSERT_FALSE(files.empty()) << "no sample in " << dir;
+    const bool deep = std::ranges::find(kDeepLanguages, GetParam()) != kDeepLanguages.end();
     for (const auto& file : files) {
-        const auto actual = render(file);
-        const auto golden = file.string() + std::string(kGoldenSuffix);
-        if (updating()) {
-            std::ofstream(golden, std::ios::binary) << actual;
-            continue;
+        check_golden(file.string() + std::string(kGoldenSuffix), render(file));
+        const auto scope_golden = file.string() + std::string(kScopesSuffix);
+        if (deep || fs::exists(scope_golden)) {
+            check_golden(scope_golden, scopes(file));
         }
-        ASSERT_TRUE(fs::exists(golden)) << golden << " missing; generate it with `bin/dev golden`";
-        EXPECT_EQ(read_file(golden), actual)
-            << file << ": plugin output changed. If intended: `bin/dev golden`, review the diff.";
+        const auto highlight_golden = file.string() + std::string(kHighlightsSuffix);
+        if (deep || fs::exists(highlight_golden)) {
+            check_golden(highlight_golden, highlights(file));
+        }
     }
 }
 
@@ -184,6 +338,28 @@ const std::vector<std::string> kLanguages{
 
 INSTANTIATE_TEST_SUITE_P(Languages, PluginGolden, ::testing::ValuesIn(kLanguages),
                          [](const auto& param_info) { return param_info.param; });
+
+// Every sample, embedded languages included (ERB, Vue, Svelte, HTML, Markdown).
+TEST_P(PluginGolden, HighlightsNeverOverlap) {
+    for (const auto& e : fs::directory_iterator(fs::path(ULSP_PLUGINS_FIXTURES) / GetParam())) {
+        if (!e.is_regular_file() || e.path().string().ends_with(kGoldenSuffix)) {
+            continue;
+        }
+        const auto sample = parse_sample(e.path());
+        std::uint32_t covered = 0;
+        for (const auto& h : lsp::highlight({.language = sample.language,
+                                             .registry = &parse::LanguageRegistry::builtin(),
+                                             .root = ts_tree_root_node(sample.tree.get()),
+                                             .source = sample.source,
+                                             .stop = {}})) {
+            ASSERT_LE(covered, h.begin) << e.path() << ": overlaps the token before it";
+            ASSERT_LT(h.begin, h.end) << e.path();
+            covered = h.end;
+        }
+        EXPECT_LE(covered, sample.source.size()) << e.path();
+        EXPECT_GT(covered, 0U) << e.path() << " has no highlight at all";
+    }
+}
 
 TEST(PluginGoldenSamples, EverySampleDirectoryIsTested) {
     for (const auto& e : fs::directory_iterator(ULSP_PLUGINS_FIXTURES)) {

@@ -78,10 +78,13 @@ bool type_like(std::string_view name) {
            std::ranges::any_of(name, [](char c) { return c >= 'a' && c <= 'z'; });
 }
 
-// Start of the member access (`.`, `?.`, `->`, `::`) that ends just before
-// `at`, or `at` itself when there is none.
+// Start of the member access (`.`, `?.`, `->`, `?->`, `::`) that ends just
+// before `at`, or `at` itself when there is none.
 std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax syntax) {
     const auto i = skip_back(s, at, space);
+    if (syntax.arrow && i >= 3 && s.substr(i - 3, 3) == "?->") {
+        return i - 3; // PHP's nullsafe access
+    }
     if (i >= 2 && ((s[i - 2] == '?' && s[i - 1] == '.') || (s[i - 2] == ':' && s[i - 1] == ':') ||
                    (syntax.arrow && s[i - 2] == '-' && s[i - 1] == '>'))) {
         return i - 2;
@@ -90,6 +93,20 @@ std::uint32_t access_before(std::string_view s, std::uint32_t at, MemberSyntax s
         return i - 1;
     }
     return at;
+}
+
+// `Acme\Shapes` in PHP's `Acme\Shapes\area`. Nowhere else is a backslash
+// between two names (Haskell's `f \x` has a space).
+std::string_view namespace_before(std::string_view s, std::uint32_t at) {
+    auto begin = at;
+    while (begin >= 2 && s[begin - 1] == '\\') {
+        const auto name = ident_ending_at(s, begin - 1);
+        if (name.empty()) {
+            break; // `\area`: from the global namespace
+        }
+        begin = static_cast<std::uint32_t>(name.data() - s.data());
+    }
+    return begin == at ? std::string_view{} : s.substr(begin, at - 1 - begin);
 }
 
 bool self_word(std::string_view w) {
@@ -158,16 +175,41 @@ std::uint32_t past_type_arguments(std::string_view source, std::uint32_t at) {
     return at;
 }
 
+// Start of the type arguments closing just before `at` (`Repo<User>|()`), on
+// one line; `at` itself when there are none.
+std::uint32_t before_type_arguments(std::string_view source, std::uint32_t at) {
+    const std::uint32_t floor = at > kReach ? at - kReach : 0;
+    int depth = 0;
+    for (auto k = at; k > floor && source[k - 1] != '\n'; --k) {
+        const char c = source[k - 1];
+        const bool arrow = k >= 2 && (source[k - 2] == '-' || source[k - 2] == '=');
+        if (c == '>' && !arrow) {
+            ++depth;
+        } else if (c == '<' && --depth == 0) {
+            return k - 1;
+        }
+        if (depth == 0) {
+            break; // what precedes `at` is no `>`
+        }
+    }
+    return at;
+}
+
 } // namespace
 
 Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax syntax) {
     if (at > source.size()) {
         return {};
     }
+    if (const auto space_name = namespace_before(source, at); !space_name.empty()) {
+        return {.text = space_name, .path = true};
+    }
     auto i = skip_back(source, at, space);
     const bool path = i >= 2 && source[i - 2] == ':' && source[i - 1] == ':';
-    if (i >= 2 && (path || (syntax.arrow && source[i - 2] == '-' && source[i - 1] == '>') ||
-                   (source[i - 2] == '?' && source[i - 1] == '.'))) {
+    if (syntax.arrow && i >= 3 && source.substr(i - 3, 3) == "?->") {
+        i -= 3;
+    } else if (i >= 2 && (path || (syntax.arrow && source[i - 2] == '-' && source[i - 1] == '>') ||
+                          (source[i - 2] == '?' && source[i - 1] == '.'))) {
         i -= 2;
     } else if ((i >= 1 && source[i - 1] == '.' && (i < 2 || source[i - 2] != '.')) ||
                (syntax.colon && i >= 1 && i == at && source[i - 1] == ':' &&
@@ -181,7 +223,8 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
         return {};
     }
     if (source[i - 1] == ')') {
-        // `new Foo(...).m`: the receiver is a fresh Foo.
+        // `new Foo(...).m`, or `Foo(...).m` where calling a type constructs
+        // it: the receiver is a fresh Foo.
         int depth = 0;
         const std::uint32_t floor = i > kReach ? i - kReach : 0;
         auto j = i;
@@ -193,10 +236,19 @@ Receiver receiver_before(std::string_view source, std::uint32_t at, MemberSyntax
             }
         }
         if (depth == 0) {
-            const auto type = ident_ending_at(source, skip_back(source, j, inline_space));
-            const auto before =
-                skip_back(source, j - static_cast<std::uint32_t>(type.size()), inline_space);
-            if (!type.empty() && before >= 3 && source.substr(before - 3, 3) == "new") {
+            const auto type = ident_ending_at(
+                source, before_type_arguments(source, skip_back(source, j, inline_space)));
+            if (type.empty()) {
+                return {.text = "?", .path = path};
+            }
+            const auto begin = static_cast<std::uint32_t>(type.data() - source.data());
+            const auto before = skip_back(source, begin, inline_space);
+            if (before >= 3 && source.substr(before - 3, 3) == "new") {
+                return {.text = type, .path = path};
+            }
+            // `geo.Circle(1).m`: what `geo` is decides, so not a bare Circle.
+            if (syntax.type_call && type_like(type) &&
+                access_before(source, begin, syntax) == begin) {
                 return {.text = type, .path = path};
             }
         }
@@ -246,7 +298,8 @@ std::string_view constructed_type_after(std::string_view source, std::uint32_t e
     }
     if (syntax.new_method) {
         // `Foo.new`, `Foo::new(`, `Foo:new(`, through a path of types only
-        // (`Shapes::Circle.new`): a value or module in the chain is not a type.
+        // (`Shapes::Circle.new`, the whole path being the type): a value or
+        // module in the chain is not a type.
         auto last = type;
         auto j = i;
         while (type_like(last) && at(j) == ':' && at(j + 1) == ':') {
@@ -264,15 +317,17 @@ std::string_view constructed_type_after(std::string_view source, std::uint32_t e
             j += 1;
         }
         if (type_like(last) && j != method && ident_starting_at(source, j) == "new") {
-            return last;
+            const auto begin = static_cast<std::uint32_t>(type.data() - source.data());
+            return source.substr(begin, method - begin);
         }
     }
     if (syntax.literal && (syntax.any_case_literal || type_like(type)) &&
         at(skip_fwd(source, i, inline_space)) == '{') {
         return type;
     }
-    if (syntax.type_call && type_like(type) && at(i) == '(') {
-        return type;
+    if (syntax.type_call && type_like(type) &&
+        at(at(i) == '<' ? past_type_arguments(source, i) : i) == '(') {
+        return type; // `Foo(`, `Repo<User>(`
     }
     return {};
 }
@@ -347,19 +402,48 @@ std::string_view annotated_name_before(std::string_view source, std::uint32_t at
     return ident_ending_at(source, i);
 }
 
-std::string_view declared_name_after(std::string_view source, std::uint32_t end) {
-    auto i = end;
-    if (i < source.size() && source[i] == '<') {
-        int depth = 0;
-        for (; i < source.size() && i < end + kReach; ++i) {
-            depth += source[i] == '<' ? 1 : source[i] == '>' ? -1 : 0;
-            if (depth == 0) {
-                ++i;
-                break;
-            }
+namespace {
+
+/// Past the `<...>` at `i`, when there is one.
+std::uint32_t after_type_arguments(std::string_view source, std::uint32_t i) {
+    if (i >= source.size() || source[i] != '<') {
+        return i;
+    }
+    int depth = 0;
+    for (const auto from = i; i < source.size() && i < from + kReach; ++i) {
+        depth += source[i] == '<' ? 1 : source[i] == '>' ? -1 : 0;
+        if (depth == 0) {
+            return i + 1;
         }
     }
-    i = skip_fwd(source, i, inline_space);
+    return i;
+}
+
+} // namespace
+
+bool partial_type(std::string_view source, std::uint32_t end) {
+    auto i = after_type_arguments(source, end);
+    if (source.substr(std::min<std::size_t>(i, source.size()), 2) == "[]") {
+        return true;
+    }
+    const auto space = [](char c) { return inline_space(c) || c == '\n' || c == '\r'; };
+    i = skip_fwd(source, i, space);
+    while (i < source.size() && source[i] == '|') {
+        i = skip_fwd(source, i + 1, space);
+        const auto other = ident_starting_at(source, i);
+        if (other != "null" && other != "undefined") {
+            return true;
+        }
+        i = skip_fwd(source, i + static_cast<std::uint32_t>(other.size()), space);
+    }
+    return false;
+}
+
+std::string_view declared_name_after(std::string_view source, std::uint32_t end) {
+    auto i = after_type_arguments(source, end);
+    // C#'s `Foo? x`. The `?` touches the type: `o is Foo ? a : b` is a choice.
+    const bool nullable = i < source.size() && source[i] == '?';
+    i = skip_fwd(source, nullable ? i + 1 : i, inline_space);
     while (i < source.size() && (source[i] == '*' || source[i] == '&')) {
         i = skip_fwd(source, i + 1, inline_space);
     }
@@ -375,7 +459,12 @@ std::string_view declared_name_after(std::string_view source, std::uint32_t end)
         return {};
     }
     const char next = source[i];
-    return next == ',' || next == ';' || next == ')' || next == '=' || next == '[' || next == ':'
+    const auto two = source.substr(i, 2);
+    if (two == "&&" || two == "->") {
+        return name; // `o instanceof Foo x && ...`, `case Foo x -> ...`
+    }
+    return next == ',' || next == ';' || next == ')' || next == '=' || next == '[' ||
+                   (next == ':' && !nullable)
                ? name
                : std::string_view{};
 }

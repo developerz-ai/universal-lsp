@@ -10,6 +10,7 @@ namespace {
 struct ThreadState {
     ParserHandle parser{ts_parser_new()};
     QueryCursorHandle cursor{ts_query_cursor_new()};
+    std::uint32_t cursor_limit = 0; // the highest match limit `cursor` has run with
     /// A halted parse left resumable state behind. Reset lazily, at the next
     /// parse: freeing a 10 MB partial parse costs milliseconds the cancelled
     /// job must not spend before it reports back.
@@ -98,8 +99,17 @@ core::Result<TreeHandle> parse(const ParseRequest& request, const std::stop_toke
     return tree;
 }
 
-TSQueryCursor* thread_query_cursor() {
-    return thread_state().cursor.get();
+TSQueryCursor* thread_query_cursor(std::uint32_t match_limit) {
+    auto& state = thread_state();
+    if (match_limit < state.cursor_limit) {
+        // A cursor reuses the capture lists earlier runs allocated without
+        // checking the limit: after a higher one, this one would not hold, and
+        // whether a file is `partial` would depend on the files before it.
+        state.cursor.reset(ts_query_cursor_new());
+    }
+    state.cursor_limit = match_limit;
+    ts_query_cursor_set_match_limit(state.cursor.get(), match_limit);
+    return state.cursor.get();
 }
 
 } // namespace ulsp::analysis::parse

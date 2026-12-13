@@ -302,6 +302,7 @@ TEST_F(CliVerbs, StatusJsonCountsEdgesLanguagesAndProblemFiles) {
     EXPECT_EQ(index.require("failed").as_int(), 0);
     EXPECT_TRUE(index.require("failures").elements().empty());
     const auto python = index.require("languages").require("python");
+    EXPECT_EQ(python.require("level").as_string(), "T2");
     EXPECT_EQ(python.require("files").as_int(), 5);
     EXPECT_GT(python.require("symbols").as_int(), 0);
     EXPECT_EQ(python.require("parse_errors").as_int(), 1);

@@ -116,6 +116,8 @@ TEST_F(QueryRunner, StripAndSetDirectives) {
         lang().ts_language(),
         R"(((comment) @doc (#strip! @doc "^#\\s*") (#set! kind "note") (#set! flag)))", "q");
     EXPECT_EQ(q.strip(0, q.capture_id("doc"), "#   hello"), "hello");
+    EXPECT_EQ(q.strip_front(0, q.capture_id("doc"), "#   hello"), 4U);
+    EXPECT_EQ(q.strip_front(0, q.capture_id("doc"), "a # b"), 0U);
     EXPECT_EQ(q.property(0, "kind"), "note");
     EXPECT_EQ(q.property(0, "flag"), "");
     EXPECT_FALSE(q.property(0, "absent").has_value());
@@ -155,6 +157,20 @@ TEST_F(QueryRunner, HittingTheMatchLimitIsReported) {
     EXPECT_TRUE(last_.exceeded_match_limit);
     (void)names(R"((function_definition name: (identifier) @name))", kDefs);
     EXPECT_FALSE(last_.exceeded_match_limit);
+}
+
+TEST_F(QueryRunner, TheMatchLimitHoldsAfterARunWithAHigherOne) {
+    std::string text;
+    for (int i = 0; i < 2000; ++i) {
+        text += "# c\n";
+    }
+    text += "def f(): pass\n";
+    constexpr const char* query =
+        R"(((comment)* @doc . (function_definition name: (identifier) @name)))";
+    for (const std::uint32_t limit : {4096U, 2U, 4096U, 2U}) {
+        (void)names(query, text, {.match_limit = limit, .stop = {}, .locals = nullptr});
+        EXPECT_EQ(last_.exceeded_match_limit, limit == 2U) << limit;
+    }
 }
 
 TEST_F(QueryRunner, RunningAQueryInsideAMatchCallbackIsAnInvariantError) {

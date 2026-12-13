@@ -29,6 +29,8 @@ return {
     injections = "queries/injections.scm",
   },
 
+  receivers = { unseen_names = "es_module" },
+
   extraction = {
     keywords = {
       { token = "async", modifiers = { "async" } },
@@ -42,7 +44,8 @@ return {
       { token = "readonly", modifiers = { "readonly" } },
       { token = "override", modifiers = { "override" } },
     },
-    wrappers = { "export_statement" },
+    -- `export const LIMIT = 1`: the declarator is the definition.
+    wrappers = { "export_statement", "lexical_declaration", "variable_declaration" },
   },
 
   scopes = {

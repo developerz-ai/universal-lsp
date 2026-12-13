@@ -1,0 +1,195 @@
+## outline
+L7 @interface Audited
+L8 String value
+L11 interface Shape
+L12 int SIDES
+L14 double area
+L17 enum Color
+L18 RED
+L19 GREEN
+L21 Color next
+L26 record Point
+L26 int x
+L26 int y
+L27 Point
+L31 void check
+L33 Point origin
+L38 class Store
+L39 void put
+L42 class Circle
+L44 Store<Point> store
+L46 Circle
+L50 double area
+L54 int compareTo
+L59 class Square
+L60 double area
+L64 int compareTo
+L69 class Canvas
+L70 List<Shape> shapes
+L72 void draw
+L91 void paintOne
+L93 void paint
+L95 void run
+L97 void both
+L100 void one
+L104 class Pair
+L105 int first
+L105 int second
+L107 boolean same
+L111 boolean holds
+
+## facts
+language java
+def class Audited @7:1-9:2 name@7:12-7:19 sig="@interface Audited"
+  def method Audited.value @8:5-8:31 name@8:12-8:17 sig="String value() default \"\";"
+def interface Shape @11:1-15:2 name@11:18-11:23 sig="sealed interface Shape extends Comparable<Shape> permits Cir..."
+  def field Shape.SIDES @12:5-12:19 name@12:9-12:14 sig="int SIDES = 4;"
+  def method Shape.area @14:5-14:19 name@14:12-14:16 sig="double area();"
+def class Color @17:1-24:2 name@17:6-17:11 sig="enum Color"
+  def constant Color.RED @18:5-18:8 name@18:5-18:8 sig="RED"
+  def constant Color.GREEN @19:5-19:10 name@19:5-19:10 sig="GREEN"
+  def method Color.next @21:5-23:6 name@21:11-21:15 sig="Color next()"
+def class Point @26:1-36:2 name@26:8-26:13 sig="record Point(int x, int y)"
+  def field Point.x @26:14-26:19 name@26:18-26:19 sig="int x"
+  def field Point.y @26:21-26:26 name@26:25-26:26 sig="int y"
+  def method Point.Point @27:5-29:6 name@27:5-27:10 sig="Point"
+  def method Point.check @31:5-31:36 name@31:17-31:22 mods=static sig="static void check(int value)"
+  def method Point.origin @33:5-35:6 name@33:18-33:24 mods=static sig="static Point origin()"
+def class Store @38:1-40:2 name@38:7-38:12 sig="class Store<T>"
+  def method Store.put @39:5-39:24 name@39:10-39:13 sig="void put(T item)"
+def class Circle @42:1-57:2 name@43:13-43:19 mods=final sig="@Audited(\"shape\") final class Circle implements Shape"
+  def field Circle.store @44:5-44:32 name@44:26-44:31 vis=private sig="private Store<Point> store;"
+  def method Circle.Circle @46:5-48:6 name@46:5-46:11 sig="Circle(Store<Point> store)"
+  def method Circle.area @50:5-52:6 name@50:19-50:23 vis=public sig="public double area()"
+  def method Circle.compareTo @54:5-56:6 name@54:16-54:25 vis=public sig="public int compareTo(Shape other)"
+def class Square @59:1-67:2 name@59:13-59:19 mods=final sig="final class Square extends Store<Shape> implements Shape"
+  def method Square.area @60:5-62:6 name@60:19-60:23 vis=public sig="public double area()"
+  def method Square.compareTo @64:5-66:6 name@64:16-64:25 vis=public sig="public int compareTo(Shape other)"
+def class Canvas @69:1-102:2 name@69:7-69:13 sig="class Canvas"
+  def field Canvas.shapes @70:5-70:58 name@70:31-70:37 vis=private mods=final sig="private final List<Shape> shapes = new ArrayList<>();"
+  def method Canvas.draw @72:5-89:6 name@72:10-72:14 sig="void draw(Object target)"
+  def method Canvas.paintOne @91:5-91:42 name@91:18-91:26 vis=private sig="private void paintOne(Shape shape)"
+  def method Canvas.paint @93:5-93:45 name@93:18-93:23 vis=private sig="private void paint(int left, int top)"
+  def method Canvas.run @95:5-95:39 name@95:17-95:20 mods=static sig="static void run(Object factory)"
+  def method Canvas.both @97:5-98:19 name@98:10-98:14 sig="@GetMapping({\"/a\", \"/b\"}) void both()"
+  def method Canvas.one @100:5-101:18 name@101:10-101:13 sig="@RequestMapping(path = {\"/c\"}) void one()"
+def class Pair @104:1-114:2 name@104:7-104:11 sig="class Pair"
+  def field Pair.first @105:5-105:23 name@105:9-105:14 sig="int first, second;"
+  def field Pair.second @105:5-105:23 name@105:16-105:22 sig="int first, second;"
+  def method Pair.same @107:5-109:6 name@107:13-107:17 sig="boolean same(Object other)"
+  def method Pair.holds @111:5-113:6 name@111:13-111:18 sig="boolean holds(int value)"
+ref import ArrayList @3:18-3:27 recv=java.util
+ref import List @4:18-4:22 recv=java.util
+ref import Test @5:30-5:34 recv=org.junit.jupiter.api
+ref type String @8:5-8:11 in=Audited.value
+ref inherit Comparable @11:32-11:42 in=Shape
+ref type Shape @11:43-11:48 in=Shape
+ref type Circle @11:58-11:64 in=Shape
+ref type Square @11:66-11:72 in=Shape
+ref type Color @21:5-21:10 in=Color.next
+ref call check @28:9-28:14 in=Point.Point
+ref type Point @33:12-33:17 in=Point.origin
+ref instantiate Point @34:20-34:25 in=Point.origin
+ref type T @38:13-38:14 in=Store
+ref type T @39:14-39:15 in=Store.put
+ref decorate Audited @42:2-42:9 in=Circle
+ref inherit Shape @43:31-43:36 in=Circle
+ref type Store @44:13-44:18 in=Circle.store
+ref type Point @44:19-44:24 in=Circle.store
+ref type Store @46:12-46:17 in=Circle.Circle
+ref type Point @46:18-46:23 in=Circle.Circle
+ref write store @47:14-47:19 in=Circle.Circle recv=this
+ref type Shape @54:26-54:31 in=Circle.compareTo
+ref inherit Store @59:28-59:33 in=Square
+ref type Shape @59:34-59:39 in=Square
+ref inherit Shape @59:52-59:57 in=Square
+ref type Shape @64:26-64:31 in=Square.compareTo
+ref type List @70:19-70:23 in=Canvas.shapes
+ref type Shape @70:24-70:29 in=Canvas.shapes
+ref instantiate ArrayList @70:44-70:53 in=Canvas.shapes
+ref type Object @72:15-72:21 in=Canvas.draw
+ref instantiate Circle @73:26-73:32 in=Canvas.draw
+ref instantiate Store @73:37-73:42 in=Canvas.draw
+ref type Point @73:43-73:48 in=Canvas.draw
+ref call area @74:16-74:20 in=Canvas.draw recv=circle
+ref type Circle @75:31-75:37 in=Canvas.draw
+ref call area @76:19-76:23 in=Canvas.draw recv=found
+ref type Resource @78:14-78:22 in=Canvas.draw
+ref call open @78:34-78:38 in=Canvas.draw
+ref call read @79:22-79:26 in=Canvas.draw recv=resource
+ref type Square @82:18-82:24 in=Canvas.draw
+ref call area @82:42-82:46 in=Canvas.draw recv=square
+ref call paint @83:46-83:51 in=Canvas.draw
+ref call forEach @86:16-86:23 in=Canvas.draw recv=shapes
+ref read paintOne @86:30-86:38 in=Canvas.draw recv=this
+ref call stream @87:16-87:22 in=Canvas.draw recv=shapes
+ref call map @87:25-87:28 in=Canvas.draw recv=?
+ref read area @87:37-87:41 in=Canvas.draw recv=Circle
+ref call run @88:16-88:19 in=Canvas.draw recv=Canvas
+ref instantiate Canvas @88:20-88:26 in=Canvas.draw
+ref type Shape @91:27-91:32 in=Canvas.paintOne
+ref type Object @95:21-95:27 in=Canvas.run
+ref decorate GetMapping @97:6-97:16 in=Canvas.both
+ref decorate RequestMapping @100:6-100:20 in=Canvas.one
+ref type Object @107:18-107:24 in=Pair.same
+ref type Pair @108:33-108:37 in=Pair.same
+ref call holds @108:51-108:56 in=Pair.same recv=pair
+bind item: T in=Store.put
+bind store: Store in=Circle
+bind store: Store in=Circle.Circle
+bind store: Store in=Circle
+bind other: Shape in=Circle.compareTo
+bind other: Shape in=Square.compareTo
+bind shapes: List in=Canvas
+bind target: Object in=Canvas.draw
+bind circle: Circle in=Canvas.draw
+bind found: Circle in=Canvas.draw
+bind resource: Resource in=Canvas.draw
+bind square: Square in=Canvas.draw
+bind shape: Shape in=Canvas.paintOne
+bind factory: Object in=Canvas.run
+bind other: Object in=Pair.same
+bind pair: Pair in=Pair.same
+import "java.util.ArrayList" @3:1-3:28 names=ArrayList
+import "java.util.List" @4:1-4:23 names=List
+import "org.junit.jupiter.api.Test" @5:1-5:35 names=Test
+literal route "/a" @97:18-97:22
+literal route "/b" @97:24-97:28
+literal route "/c" @100:29-100:33
+
+## edges
+Shapes.java:Canvas.draw -calls[heuristic]-> Shapes.java:Circle.area
+Shapes.java:Canvas.draw -calls[heuristic]-> Shapes.java:Square.area
+Shapes.java:Canvas.draw -calls[resolved]-> Shapes.java:Canvas.paint
+Shapes.java:Canvas.draw -calls[resolved]-> Shapes.java:Canvas.run
+Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Canvas
+Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Circle
+Shapes.java:Canvas.draw -instantiates[resolved]-> Shapes.java:Store
+Shapes.java:Canvas.draw -reads[resolved]-> Shapes.java:Canvas.paintOne
+Shapes.java:Canvas.draw -reads[resolved]-> Shapes.java:Circle.area
+Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Circle
+Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Point
+Shapes.java:Canvas.draw -references[resolved]-> Shapes.java:Square
+Shapes.java:Canvas.paintOne -references[resolved]-> Shapes.java:Shape
+Shapes.java:Canvas.shapes -references[resolved]-> Shapes.java:Shape
+Shapes.java:Circle -decorates[resolved]-> Shapes.java:Audited
+Shapes.java:Circle -extends[resolved]-> Shapes.java:Shape
+Shapes.java:Circle.Circle -references[resolved]-> Shapes.java:Point
+Shapes.java:Circle.Circle -references[resolved]-> Shapes.java:Store
+Shapes.java:Circle.Circle -writes[resolved]-> Shapes.java:Circle.store
+Shapes.java:Circle.compareTo -references[resolved]-> Shapes.java:Shape
+Shapes.java:Circle.store -references[resolved]-> Shapes.java:Point
+Shapes.java:Circle.store -references[resolved]-> Shapes.java:Store
+Shapes.java:Color.next -references[resolved]-> Shapes.java:Color
+Shapes.java:Pair.same -calls[heuristic]-> Shapes.java:Pair.holds
+Shapes.java:Pair.same -references[resolved]-> Shapes.java:Pair
+Shapes.java:Point.Point -calls[resolved]-> Shapes.java:Point.check
+Shapes.java:Point.origin -instantiates[resolved]-> Shapes.java:Point
+Shapes.java:Point.origin -references[resolved]-> Shapes.java:Point
+Shapes.java:Shape -references[resolved]-> Shapes.java:Circle
+Shapes.java:Shape -references[resolved]-> Shapes.java:Shape
+Shapes.java:Shape -references[resolved]-> Shapes.java:Square
+Shapes.java:Square -extends[resolved]-> Shapes.java:Shape
+Shapes.java:Square -extends[resolved]-> Shapes.java:Store
+Shapes.java:Square -references[resolved]-> Shapes.java:Shape
+Shapes.java:Square.compareTo -references[resolved]-> Shapes.java:Shape

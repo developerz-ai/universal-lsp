@@ -152,7 +152,10 @@ std::uint32_t Generator::declare_arity(const Arity& arity) {
 }
 
 bool Generator::yields(TSNode body) {
-    if (ts_node_is_null(body)) {
+    // Most bodies never spell `yield`, and the walk below visits every node of
+    // one. Skipping it spends no budget steps, so it can only let a file near
+    // the limit finish.
+    if (ts_node_is_null(body) || text(body).find("yield") == std::string_view::npos) {
         return false;
     }
     std::vector<TSNode> pending = named(body);

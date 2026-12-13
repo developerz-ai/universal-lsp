@@ -19,13 +19,21 @@ std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     out.reserve(r.def_name.size());
     const auto& defs = r.surface().defs;
+    const auto& arity = r.surface().cpp.arity;
+    std::vector<std::uint16_t> takes(r.def_name.size());
+    for (std::size_t f = 0; f < arity.function.size(); ++f) {
+        takes[arity.function[f]] =
+            static_cast<std::uint16_t>((arity.least[f] + 1U) << 8U | arity.most[f]);
+    }
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         out.emplace_back(r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
                          (r.language == "java" || r.language == "csharp") && r.is_static(d),
-                         !r.header && defs.visibility[d] == extract::Visibility::file,
+                         defs.visibility[d] == extract::Visibility::file,
                          r.surface().static_parameters(d),
-                         r.language == "java" ? defs.visibility[d]
-                                              : extract::Visibility::unspecified);
+                         r.language == "java" || defs.visibility[d] == extract::Visibility::global
+                             ? defs.visibility[d]
+                             : extract::Visibility::unspecified,
+                         r.script, takes[d]);
     }
     std::ranges::sort(out);
     return out;
@@ -39,15 +47,30 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.family = ws.strings.intern(family(r.language));
     const auto& rules = rules_of(r.language);
     r.sep = rules.qualifier;
+    r.setter_suffix = rules.setter_suffix;
     r.implicit_self = rules.receivers.implicit_self;
     r.directory_package = rules.receivers.directory_package;
     r.members_only = rules.receivers.members_only;
+    r.unseen_names = rules.receivers.unseen_names;
+    r.script = r.unseen_names == extract::UnseenNames::es_module &&
+               facts->surface().imports.size() == 0 &&
+               std::ranges::none_of(facts->surface().defs.modifiers, [](std::uint16_t m) {
+                   return (m & extract::modifier::exported) != 0;
+               });
     r.header = paths::c_header(path);
     r.source = std::move(facts);
     r.package = ws.strings.intern(r.surface().package);
     const auto& defs = r.surface().defs;
     std::vector<std::pair<Sid, std::uint32_t>> by_name;
     std::vector<std::pair<Sid, std::uint32_t>> exports;
+    if (r.language == "ruby") {
+        const auto& refs = r.surface().refs;
+        for (std::uint32_t i = 0; i < refs.size(); ++i) {
+            if (refs.context[i] == extract::RefContext::inherit) {
+                r.mixins.emplace_back(ws.strings.intern(r.surface().str(refs.name[i])), i);
+            }
+        }
+    }
     r.def_name.reserve(defs.size());
     r.def_qname.reserve(defs.size());
     r.def_type.reserve(defs.size());
@@ -66,6 +89,9 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.exports = Index(std::move(exports));
     r.reexports =
         std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });
+    if (r.language == "cpp" || r.language == "c") {
+        r.cpp_owners = cpp_owners(ws.strings, r.surface());
+    }
     const auto& b = r.surface().bindings;
     std::vector<std::pair<Sid, std::uint32_t>> bindings;
     bindings.reserve(b.size());
@@ -96,6 +122,8 @@ std::vector<std::string_view> bound_names(const extract::FileFacts& facts, std::
 std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
     std::vector<BaseEntry> out;
     const auto& refs = facts.refs;
+    const bool ruby = facts.language == "ruby";
+    std::uint32_t unnamed = 0; // Ruby: what a class with no name includes
     std::vector<std::uint32_t> positions(facts.defs.size());
     for (std::uint32_t r = 0; r < refs.size(); ++r) {
         const auto owner = refs.enclosing[r];
@@ -103,6 +131,9 @@ std::vector<BaseEntry> inheritance(const extract::FileFacts& facts) {
             out.emplace_back(facts.str(facts.defs.name[owner]), facts.str(refs.name[r]),
                              facts.str(facts.defs.qualified_name[owner]),
                              facts.str(refs.receiver[r]), positions[owner]++);
+        } else if (refs.context[r] == extract::RefContext::inherit && ruby) {
+            out.emplace_back(std::string{}, facts.str(refs.name[r]), std::string{},
+                             facts.str(refs.receiver[r]), unnamed++);
         }
     }
     std::ranges::sort(out);

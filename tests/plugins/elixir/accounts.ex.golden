@@ -42,7 +42,6 @@ test test "upcases the name" @46:5-48:8
 literal env_var "SHOP_REGION" @12:20-12:33
 
 ## edges
-accounts.ex:Shop.Accounts.get -calls_candidate[heuristic of 1]-> accounts.ex:Shop.Accounts.get
 accounts.ex:Shop.Accounts.greet -calls[resolved]-> accounts.ex:Shop.Accounts.display_name
 accounts.ex:Shop.Accounts.region -reads[resolved]-> accounts.ex:Shop.Accounts.default_region
 accounts.ex:Shop.AccountsTest -calls[resolved]-> accounts.ex:Shop.Accounts.greet

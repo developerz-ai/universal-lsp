@@ -11,6 +11,7 @@
 
 #include "engine/lsp/server.hpp"
 #include "engine/session/session.hpp"
+#include "engine/workspace/config.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -29,6 +30,8 @@ struct Folder {
     /// by the session, which outlives the backend.
     session::WorkspaceHost* host = nullptr;
     std::string problem;
+    /// As of when the folder was added, like the index's own.
+    workspace::Config config;
 
     /// The newest published snapshot; null while loading or unavailable.
     /// Never waits.

@@ -37,8 +37,7 @@ TEST_P(BuiltinQueries, CompileForTheLanguage) {
     ASSERT_NE(lang, nullptr) << GetParam();
     EXPECT_NO_THROW({
         const auto q = lang->queries();
-        (void)q.tags();
-        (void)q.facts();
+        (void)q.extraction();
         (void)q.locals();
         (void)q.injections();
     });
@@ -71,7 +70,7 @@ TEST(LanguageRegistry, DroppedQueriesRecompileAndHeldOnesStayValid) {
     EXPECT_FALSE(python->queries_compiled());
     const auto facts = test::extract("python", "def f():\n    return 1\n", registry);
     EXPECT_EQ(facts.defs.size(), 1U);
-    EXPECT_GT(held.tags().capture_count(), 0U); // the held handle still owns its queries
+    EXPECT_GT(held.extraction().capture_count(), 0U); // the held handle still owns its queries
     EXPECT_TRUE(python->queries_compiled());
 }
 

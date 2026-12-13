@@ -55,7 +55,7 @@ return {
 
   imports = { calls = { "importlib.import_module", "__import__" }, nodes = { "import_statement", "import_from_statement" } },
 
-  receivers = { constructions = { "type_call" } },
+  receivers = { constructions = { "type_call" }, unseen_names = "module" },
 
   -- pytest and unittest.
   test_markers = {

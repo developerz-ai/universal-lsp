@@ -15,19 +15,25 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
     LocalsIndex index;
     // Scope 0 is the whole text: a definition outside every scope is file-local.
     index.scopes_.push_back({0, std::numeric_limits<std::uint32_t>::max(), 0, true});
-    std::vector<std::pair<std::string_view, std::uint32_t>> definitions;
+    std::vector<Definition> definitions;
 
     const auto scope_id = locals_query.capture_id("local.scope");
+    const auto after_id = locals_query.capture_id("local.after");
     RunOptions run = options;
     run.locals = nullptr;
     result = run_query(locals_query, root, source, run, [&](const Match& match) {
+        std::uint32_t after = 0;
+        for (const auto& c : match.captures) {
+            after = c.id == after_id ? ts_node_end_byte(c.node) : after;
+        }
         for (const auto& c : match.captures) {
             const auto name = locals_query.capture_name(c.id);
             if (c.id == scope_id) {
                 index.scopes_.push_back({ts_node_start_byte(c.node), ts_node_end_byte(c.node), 0,
                                          ts_node_eq(c.node, root)});
             } else if (name == "local.definition" || name.starts_with("local.definition.")) {
-                definitions.emplace_back(node_text(c.node, source), ts_node_start_byte(c.node));
+                const auto at = ts_node_start_byte(c.node);
+                definitions.push_back({node_text(c.node, source), at, 0, std::max(at, after)});
             }
         }
     });
@@ -49,18 +55,19 @@ LocalsIndex LocalsIndex::build(const CompiledQuery& locals_query, TSNode root,
     }
 
     // Sweep definitions and scope starts together to place each definition.
-    std::ranges::sort(definitions, {}, &std::pair<std::string_view, std::uint32_t>::second);
+    std::ranges::sort(definitions, {}, &Definition::position);
     index.definitions_.reserve(definitions.size());
     enclosing = 0;
     std::uint32_t next = 1;
-    for (const auto& [name, position] : definitions) {
-        while (next < scopes.size() && scopes[next].begin <= position) {
+    for (auto& d : definitions) {
+        while (next < scopes.size() && scopes[next].begin <= d.position) {
             enclosing = next++;
         }
-        while (enclosing != 0 && scopes[enclosing].end <= position) {
+        while (enclosing != 0 && scopes[enclosing].end <= d.position) {
             enclosing = scopes[enclosing].parent;
         }
-        index.definitions_.push_back({name, position, enclosing});
+        d.scope = enclosing;
+        index.definitions_.push_back(d);
     }
     std::ranges::sort(index.definitions_, [](const Definition& a, const Definition& b) {
         return std::tie(a.scope, a.name, a.position) < std::tie(b.scope, b.name, b.position);
@@ -77,14 +84,15 @@ std::uint32_t LocalsIndex::scope_at(std::uint32_t position) const {
     return scope;
 }
 
-const LocalsIndex::Definition* LocalsIndex::first_definition(std::uint32_t scope,
-                                                             std::string_view name) const {
-    const auto candidate =
-        std::ranges::lower_bound(definitions_, std::pair{scope, name}, {},
+std::span<const LocalsIndex::Definition>
+LocalsIndex::visible(std::uint32_t scope, std::string_view name, std::uint32_t at) const {
+    const auto same =
+        std::ranges::equal_range(definitions_, std::pair{scope, name}, {},
                                  [](const Definition& d) { return std::pair{d.scope, d.name}; });
-    return candidate != definitions_.end() && candidate->scope == scope && candidate->name == name
-               ? &*candidate
-               : nullptr;
+    const auto end = std::ranges::find_if(same, [at](const Definition& d) {
+        return d.from > at && d.position != at; // its own name is the local already
+    });
+    return {same.begin(), end};
 }
 
 bool LocalsIndex::is_local(TSNode node, std::string_view source) const {
@@ -94,13 +102,30 @@ bool LocalsIndex::is_local(TSNode node, std::string_view source) const {
     const auto name = node_text(node, source);
     const auto at = ts_node_start_byte(node);
     for (auto scope = scope_at(at);; scope = scopes_[scope].parent) {
-        if (const auto* def = first_definition(scope, name); def && def->position <= at) {
+        if (!visible(scope, name, at).empty()) {
             return true;
         }
         if (scope == 0) {
             return false;
         }
     }
+}
+
+std::span<const LocalsIndex::Definition>
+LocalsIndex::inner_definitions(TSNode node, std::string_view source) const {
+    const auto name = node_text(node, source);
+    const auto at = ts_node_start_byte(node);
+    for (auto scope = scope_at(at); !scopes_[scope].file_scope; scope = scopes_[scope].parent) {
+        if (const auto found = visible(scope, name, at); !found.empty()) {
+            return found;
+        }
+    }
+    return {};
+}
+
+std::pair<std::uint32_t, std::uint32_t> LocalsIndex::extent(const Definition& definition) const {
+    const auto& scope = scopes_[definition.scope];
+    return {scope.begin, scope.end};
 }
 
 std::optional<LocalsIndex::Site>
@@ -113,12 +138,12 @@ LocalsIndex::definition_site(TSNode node, std::string_view source,
     // Definition navigation includes bindings introduced later in this scope.
     for (auto i = scope_at(ts_node_start_byte(node));; i = scopes_[i].parent) {
         const auto& scope = scopes_[i];
-        if (const auto* def = first_definition(i, name);
-            def && std::ranges::none_of(excluded_scopes, [&](TSNode excluded) {
+        if (const auto defs = visible(i, name, std::numeric_limits<std::uint32_t>::max());
+            !defs.empty() && std::ranges::none_of(excluded_scopes, [&](TSNode excluded) {
                 return !ts_node_is_null(excluded) && scope.begin == ts_node_start_byte(excluded) &&
                        scope.end == ts_node_end_byte(excluded);
             })) {
-            return Site{def->position, scope.file_scope};
+            return Site{defs.front().position, scope.file_scope};
         }
         if (i == 0) {
             return std::nullopt;

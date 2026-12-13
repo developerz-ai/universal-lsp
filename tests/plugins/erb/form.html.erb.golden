@@ -1,0 +1,16 @@
+## outline
+L3  order.lines.each do |line| 
+L5  end 
+
+## facts
+language erb
+ref call order @2:27-2:32
+ref call id @2:33-2:35 recv=order
+ref call order @3:6-3:11
+ref call lines @3:12-3:17 recv=order
+ref call each @3:18-3:22 recv=order.lines
+ref call quantity @4:44-4:52 recv=line
+ref call order @8:23-8:28
+ref call total @8:29-8:34 recv=order
+
+## edges

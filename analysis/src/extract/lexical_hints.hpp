@@ -21,6 +21,8 @@ struct MemberSyntax {
     bool arrow = false;
     /// `obj:m` (Lua method calls).
     bool colon = false;
+    /// `Foo(...).m`: calling a type constructs it (Python, Kotlin, Swift).
+    bool type_call = false;
 };
 
 /// Which constructor-shaped initializers a language has beyond `new Foo(`.
@@ -69,6 +71,10 @@ std::string_view assigned_ident_after(std::string_view source, std::uint32_t end
 /// The name annotated with a type starting at `at`: `x: Foo`, `x?: Foo`,
 /// `x: &mut Foo`. Empty otherwise.
 std::string_view annotated_name_before(std::string_view source, std::uint32_t at);
+
+/// Whether the type ending at `end` is only part of its annotation: `Foo[]` is
+/// an array, `Foo | Bar` may be either. `Foo | null` is still a `Foo`.
+bool partial_type(std::string_view source, std::uint32_t end);
 
 /// The name declared with a type ending at `end` (Java, C, C++): `Foo x,`,
 /// `Foo* x)`, `List<Foo> x =`. Empty otherwise.

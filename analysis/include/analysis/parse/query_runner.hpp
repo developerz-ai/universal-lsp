@@ -107,8 +107,12 @@ public:
         return patterns_.at(pattern).predicates;
     }
 
-    /// Some pattern has `#is? local` / `#is-not? local`: running it needs a LocalsIndex.
+    /// Some pattern has `#is? local` / `#is-not? local` or captures
+    /// `@reference.local`: running it needs a LocalsIndex.
     bool uses_locals() const noexcept;
+
+    /// The first pattern that starts at or after `offset` in the query's text.
+    std::uint32_t first_pattern_from(std::size_t offset) const;
 
     /// A `#set!` property of `pattern` (empty for a key-only `#set!`), or
     /// nullopt when the pattern sets none by `key`.
@@ -117,6 +121,11 @@ public:
     /// `text` with the pattern's `#strip!` regex for `capture` removed
     /// (every occurrence); `text` unchanged when the pattern strips nothing.
     std::string strip(std::uint32_t pattern, std::uint32_t capture, std::string_view text) const;
+
+    /// How many bytes `#strip!` removes from the front of `text`, so what is
+    /// left still has a place in the source (a name's range).
+    std::uint32_t strip_front(std::uint32_t pattern, std::uint32_t capture,
+                              std::string_view text) const;
 
 private:
     struct Pattern {

@@ -6,7 +6,7 @@ namespace ulsp::analysis::graph {
 
 void CodeGraph::upsert(std::string_view path, std::shared_ptr<const resolve::FactsSource> facts) {
     const auto id = resolver_.upsert(path, std::move(facts));
-    materializer_.sync_nodes(id, path, resolver_.surface(id));
+    resolver_.move_rows(id, materializer_.sync_nodes(id, path, resolver_.surface(id)));
 }
 
 resolve::FileId CodeGraph::restore(std::string_view path,
@@ -30,6 +30,7 @@ void CodeGraph::remove(std::string_view path) {
 }
 
 std::vector<resolve::FileId> CodeGraph::settle() {
+    materializer_.settle_kinds();
     for (const auto f : materializer_.take_cut_owners()) {
         resolver_.mark_dirty(f);
     }

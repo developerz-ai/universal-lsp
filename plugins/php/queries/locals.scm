@@ -10,6 +10,7 @@
 ] @local.scope
 
 (simple_parameter name: (variable_name) @local.definition)
+(property_promotion_parameter name: (variable_name) @local.definition)
 (variadic_parameter name: (variable_name) @local.definition)
 (catch_clause name: (variable_name) @local.definition)
 (assignment_expression left: (variable_name) @local.definition)

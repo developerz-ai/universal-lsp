@@ -11,7 +11,7 @@ ulsp_add_test(analysis_file_facts_golden_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_file_facts_test
-    SOURCES file_facts_test.cpp injections_test.cpp
+    SOURCES file_facts_test.cpp code_spans_test.cpp injections_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_bindings_test
@@ -19,7 +19,7 @@ ulsp_add_test(analysis_bindings_test
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_parse_test
-    SOURCES language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
+    SOURCES header_language_test.cpp language_registry_test.cpp query_runner_test.cpp rules_from_plugin_test.cpp
     LINK    ulsp::analysis)
 
 ulsp_add_test(analysis_symbol_key_test
@@ -30,9 +30,30 @@ ulsp_add_test(analysis_resolve_golden_test
     SOURCES resolve_golden_test.cpp
     LINK    ulsp::analysis)
 
-ulsp_add_test(analysis_resolve_test
-    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_cpp_include_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
+# Random edits, the updated graph against a fresh one: guards invalidation.
+ulsp_add_test(analysis_random_saves_test
+    SOURCES random_saves_test.cpp
     LINK    ulsp::analysis)
+target_compile_definitions(analysis_random_saves_test PRIVATE
+    ULSP_ANALYSIS_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures")
+
+ulsp_add_test(analysis_resolve_test
+    SOURCES resolve_test.cpp resolve_language_test.cpp resolve_java_test.cpp resolve_cpp_namespace_review_test.cpp
+            resolve_cpp_using_test.cpp resolve_cpp_using_extra_test.cpp resolve_cpp_lookup_test.cpp
+            resolve_cpp_overloads_test.cpp resolve_cpp_class_names_test.cpp
+            resolve_cpp_includes_test.cpp resolve_inheritance_test.cpp
+            resolve_unseen_names_test.cpp capture_vocabulary_test.cpp
+            resolve_binding_regions_test.cpp resolve_ruby_methods_test.cpp ruby_names_test.cpp
+            resolve_inherited_test.cpp resolve_swift_test.cpp resolve_csharp_test.cpp
+            resolve_saves_test.cpp resolve_local_uses_test.cpp
+    LINK    ulsp::analysis)
+
+# Every object of the library in one link: a second definition of any function
+# is a link error here, where an archive would silently pick one.
+add_executable(analysis_one_definition_test one_definition_main.cpp)
+target_link_libraries(analysis_one_definition_test PRIVATE
+    "$<LINK_LIBRARY:WHOLE_ARCHIVE,ulsp_analysis>" ulsp_warnings ulsp_sanitizers)
+add_test(NAME analysis_one_definition COMMAND analysis_one_definition_test)
 
 ulsp_add_test(analysis_resolve_imports_test
     SOURCES resolve_imports_test.cpp

@@ -19,6 +19,8 @@
 #include <cstdint>
 #include <limits>
 #include <memory_resource>
+#include <optional>
+#include <span>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -89,6 +91,14 @@ struct Defs {
     std::size_t size() const noexcept { return kind.size(); }
 };
 
+/// C++ `void Owner::name() {}`, at file scope or in a namespace around its
+/// owner, which may be a class or a namespace.
+inline bool cpp_out_of_line(const Defs& defs, std::uint32_t def) {
+    const auto parent = defs.parent[def];
+    return defs.kind[def] == DefKind::method &&
+           (parent == kNone || defs.kind[parent] == DefKind::module);
+}
+
 struct Refs {
     std::vector<RefContext> context;
     std::vector<StrRef> name;
@@ -140,8 +150,22 @@ struct Bindings {
     /// Where the name is visible: the enclosing definition (a class for
     /// `self.x = ...` fields), or kNone at top level.
     std::vector<std::uint32_t> scope;
+    /// C++: byte offset of the type's name, the place it is looked up from.
+    /// Absent for other languages.
+    std::vector<std::uint32_t> at;
+    /// The closure or block that declares the name, empty when all of `scope`
+    /// sees it. Absent when that is so for every binding.
+    std::vector<Span> region;
 
     std::size_t size() const noexcept { return name.size(); }
+};
+
+/// The binding a name has at one place (FileFacts::binding_at).
+struct VisibleBinding {
+    /// The row in Bindings; empty also when one block gives the name two types.
+    std::optional<std::uint32_t> row;
+    /// Some binding of the name is visible there, whichever it is.
+    bool visible = false;
 };
 
 struct Imports {
@@ -159,27 +183,104 @@ struct Imports {
     std::size_t size() const noexcept { return spec.size(); }
 };
 
-/// A C++ using-directive as written. Its lexical container is recorded by
-/// byte span, including anonymous namespaces and compound statements.
+/// The C++ scope a declaration sits in. Preprocessor branches and linkage
+/// specifications are transparent: neither is a scope.
+enum class CppScope : std::uint8_t {
+    file,
+    /// A named namespace: the same scope wherever it is reopened.
+    space,
+    anonymous,
+    /// A class body.
+    type,
+    /// Function, lambda, statement, template parameters.
+    block,
+};
+
+/// C++ using-directives as written, with the scope each one sits in.
 struct NamespaceDirectives {
     std::vector<StrRef> name;
     std::vector<Span> statement;
     std::vector<Span> scope;
-    /// Reference rows eligible for the single-directive same-file lookup.
-    std::vector<std::uint32_t> signature_types;
+    std::vector<CppScope> scope_kind;
 
     std::size_t size() const noexcept { return name.size(); }
 };
 
 /// A C++ namespace alias as written (`namespace fs = lib;`). The target is the
-/// spelled path, resolved through other visible aliases before use.
+/// spelled path, resolved where the alias is declared, never where it is used.
 struct NamespaceAliases {
     std::vector<StrRef> name;
     std::vector<StrRef> target;
     std::vector<Span> statement;
     std::vector<Span> scope;
+    std::vector<CppScope> scope_kind;
 
     std::size_t size() const noexcept { return name.size(); }
+};
+
+/// `using a::f;` and `using enum E;`. An unscoped `enum E { red };` counts as
+/// the latter: it declares its enumerators in the scope around it.
+struct UsingDeclarations {
+    std::vector<StrRef> path;
+    std::vector<Span> statement;
+    std::vector<Span> scope;
+    std::vector<CppScope> scope_kind;
+    /// 1: every enumerator of the enum `path`; 0: the name `path` ends in.
+    std::vector<std::uint8_t> enumerators;
+
+    std::size_t size() const noexcept { return path.size(); }
+};
+
+/// Names C++ declares that are no definition row (type aliases, variables,
+/// fields, parameters): they hide a same-named definition further out. A block
+/// scope's are kept only when a reference binds to them.
+struct HiddenNames {
+    std::vector<StrRef> name;
+    /// Where the name becomes visible.
+    std::vector<std::uint32_t> at;
+    std::vector<Span> scope;
+    std::vector<CppScope> scope_kind;
+
+    std::size_t size() const noexcept { return name.size(); }
+};
+
+/// In CppArity: a parameter list that takes any number of further arguments.
+inline constexpr std::uint8_t kAnyArity = 255;
+
+/// How many arguments calls pass and functions take. A row the syntax does not
+/// settle (a pack, an `#if` between the parentheses) is absent: unknown.
+struct CppArity {
+    /// Call reference rows, sorted, and the arguments each passes.
+    std::vector<std::uint32_t> call;
+    std::vector<std::uint8_t> passed;
+    /// Function and method definition rows, sorted, and the arguments each
+    /// needs and takes; `most` is kAnyArity for `...` and parameter packs.
+    std::vector<std::uint32_t> function;
+    std::vector<std::uint8_t> least;
+    std::vector<std::uint8_t> most;
+};
+
+/// What C++ name lookup needs of a file beyond its definitions and references.
+struct CppFacts {
+    UsingDeclarations usings;
+    HiddenNames hidden;
+    /// Macros the file defines (not its include guard), and where.
+    std::vector<StrRef> macro;
+    std::vector<std::uint32_t> macro_at;
+    /// Every `#if`, `#elif` and `#else` branch, nested ones too, by where it
+    /// begins; the include guard's excepted. Branches of one `#if` touch, and
+    /// its `#endif` is in none.
+    std::vector<Span> conditionals;
+    /// Definition rows of inline namespaces, sorted.
+    std::vector<std::uint32_t> inline_namespaces;
+    /// Argument-dependent lookup: (call reference row, a class-typed
+    /// argument's type as spelled), sorted by row; `?` for an argument whose
+    /// type the file does not show.
+    std::vector<std::uint32_t> argument_call;
+    std::vector<StrRef> argument_type;
+    CppArity arity;
+    /// `#pragma once` or an include guard: a second #include adds nothing.
+    bool include_once = false;
 };
 
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
@@ -190,6 +291,19 @@ struct Literals {
     std::vector<Range> range;
 
     std::size_t size() const noexcept { return label.size(); }
+};
+
+/// Inline code spans of a Markdown file's prose, table cells included, in
+/// document order: what a doc names. Absent for other languages.
+struct CodeSpans {
+    /// Without the backticks, trimmed, line ends as spaces.
+    std::vector<StrRef> text;
+    /// 0-based.
+    std::vector<std::uint32_t> line;
+    /// The nearest heading above (`## Title`), empty before the first.
+    std::vector<StrRef> section;
+
+    std::size_t size() const noexcept { return text.size(); }
 };
 
 struct TestMarkers {
@@ -214,20 +328,20 @@ struct FileFacts {
     Imports imports;
     NamespaceDirectives namespace_directives;
     NamespaceAliases namespace_aliases;
+    CppFacts cpp;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;
+    CodeSpans code_spans;
     /// A query hit its match limit: some facts are missing.
     bool partial = false;
     /// The tree contains ERROR or MISSING nodes.
     bool syntax_errors = false;
     /// Not parsed at all; `skip` says why.
     bool unparsed = false;
-    /// C/C++ file carries preprocessor constructs other than plain includes
-    /// (#define, #undef, conditionals, line splices, digraphs) that can change
-    /// a class or type signature depending on the includer's macro state. Its
-    /// facts must not certify a type across this file. Plain includes stay
-    /// certifiable through the include closure.
+    /// C++: a directive the extractor cannot read through (a digraph or
+    /// spliced directive, an include path that is a macro). What the file
+    /// declares, or what it includes, is then not certain.
     bool cpp_preproc_sensitive = false;
     SkipReason skip = SkipReason::none;
 
@@ -242,6 +356,12 @@ struct FileFacts {
 
     /// The parameter `owner` declares named `name`, or kNone.
     std::uint32_t parameter(std::uint32_t owner, std::string_view name) const noexcept;
+
+    /// Which of `rows`, the bindings of one name, is seen at byte `offset` in
+    /// definition `enclosing` (or kNone): the innermost scope's, and in one
+    /// function the innermost block's or closure's.
+    VisibleBinding binding_at(std::span<const std::uint32_t> rows, std::uint32_t enclosing,
+                              std::uint32_t offset) const;
 
     /// Heap bytes held (capacity, not size): what a cache charges for this entry.
     std::size_t memory_bytes() const noexcept;

@@ -42,3 +42,20 @@ describe("Circle", () => {
     new Circle(1).area();
   });
 });
+
+export const LIMIT = 10 as const;
+const limits = { low: 1, clamp: (n: number) => Math.min(n, LIMIT) };
+const shared = greeterFor("x");
+
+class Counter {
+  #count = 0;
+
+  add() {
+    const step = 1;
+    this.#bump(step);
+  }
+
+  #bump(by: number): void {
+    this.#count += by;
+  }
+}

@@ -1,0 +1,21 @@
+source_file 1:1-38:1
+  class_declaration 7:1-9:2
+    class_body 7:16-9:2
+      function_declaration 8:5-8:40
+        bind id @8:14 <- 8:37
+  class_declaration 11:1-11:30
+    bind id @11:21
+  class_declaration 13:1-28:2
+    bind repo @15:34 <- 20:16
+    class_body 15:50-28:2
+      function_declaration 16:5-21:6
+        bind id @17:14 <- 19:20 20:26
+        bind fresh @18:13 <- 19:9
+      function_declaration 23:5-27:6
+        bind user @23:15 <- 26:14
+        bind count @24:13 <- 25:9 25:17
+  function_declaration 30:1-37:2
+    lambda_literal 31:13-36:6
+      lambda_literal 32:24-32:46
+      lambda_literal 33:23-35:10
+        lambda_literal 34:28-34:80

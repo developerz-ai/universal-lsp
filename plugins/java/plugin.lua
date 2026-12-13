@@ -38,18 +38,20 @@ return {
 
   scopes = {
     scopes = {
-      "program", "class_body", "interface_body", "enum_body", "method_declaration",
-      "constructor_declaration", "lambda_expression", "block", "for_statement",
-      "enhanced_for_statement", "catch_clause",
+      "program", "class_body", "interface_body", "enum_body", "record_declaration",
+      "method_declaration", "constructor_declaration", "compact_constructor_declaration",
+      "lambda_expression", "block", "for_statement", "enhanced_for_statement", "catch_clause",
+      "try_with_resources_statement", "switch_rule", "switch_block_statement_group",
     },
     definitions = {
       { node = "class_declaration", kind = "class" },
       { node = "interface_declaration", kind = "interface" },
       { node = "enum_declaration", kind = "enum" },
       { node = "record_declaration", kind = "class" },
-      { node = "annotation_type_declaration", kind = "interface" },
+      { node = "annotation_type_declaration", kind = "class" },
       { node = "method_declaration", kind = "method" },
       { node = "constructor_declaration", kind = "method" },
+      { node = "compact_constructor_declaration", kind = "method" },
       { node = "enum_constant", kind = "enum_member" },
     },
     references = { "identifier", "type_identifier" },
@@ -57,7 +59,9 @@ return {
 
   imports = { nodes = { "import_declaration" } },
 
-  receivers = { declarations = "type_name", implicit_self = true, directory_package = true },
+  receivers = {
+    declarations = "type_name", implicit_self = true, directory_package = true, unseen_names = "package",
+  },
 
   -- JUnit 4/5, TestNG.
   test_markers = {

@@ -67,12 +67,20 @@ TEST(Bindings, AnAnnotationIsNotTheAssignedName) {
     EXPECT_TRUE(has(b, "x: Base"));
 }
 
+TEST(Bindings, AnArrayOrAUnionIsNotItsFirstType) {
+    EXPECT_EQ(binds("typescript", "function f(a: Foo[], b: Foo | Bar, c: Foo<X>[],\n"
+                                  "  d: Foo\n    | Bar, e: Foo | null | Bar) {}\n"),
+              Lines{});
+    EXPECT_EQ(binds("typescript", "function f(a: Foo, b: Foo | null, c: Foo<X> | undefined) {}\n"),
+              (Lines{"a: Foo", "b: Foo", "c: Foo"}));
+}
+
 TEST(Bindings, RubyConstantsAndMethodCallsAreNotTypes) {
     EXPECT_EQ(binds("ruby", "def f\n  api_key = ENV[\"API_KEY\"]\n"
                             "  region = ENV.fetch(\"REGION\", \"us\")\n  name = full_name\nend\n"),
               Lines{});
     EXPECT_TRUE(has(binds("ruby", "def f\n  u = User.new\n  u.save\nend\n"), "u: User"));
-    EXPECT_TRUE(has(binds("ruby", "def f\n  c = Shapes::Circle.new\nend\n"), "c: Circle"));
+    EXPECT_TRUE(has(binds("ruby", "def f\n  c = Shapes::Circle.new\nend\n"), "c: Shapes::Circle"));
 }
 
 TEST(Bindings, JavaScriptBindsNewOnly) {
@@ -145,6 +153,88 @@ TEST(Bindings, AFieldIsNotTypedFromAFileLevelVariable) {
                                 "  function __construct($repo) { $this->repo = $repo; }\n"
                                 "}\n");
     EXPECT_FALSE(has(b, "repo: Wrong")) << ::testing::PrintToString(b);
+}
+
+TEST(Bindings, ASwiftExtensionsPropertyIsNotFileWide) {
+    const auto scopes = [](std::string_view text) {
+        const auto f = extract("swift", text);
+        Lines out;
+        for (std::size_t i = 0; i < f.bindings.size(); ++i) {
+            const auto scope = f.bindings.scope[i];
+            out.push_back(std::string(f.str(f.bindings.name[i])) + " in " +
+                          (scope == extract::kNone
+                               ? "the file"
+                               : std::string(f.str(f.defs.qualified_name[scope]))));
+        }
+        return out;
+    };
+    EXPECT_EQ(scopes("struct Circle {}\nextension Circle { var label: Label { Label() } }\n"),
+              Lines{"label in Circle"});
+    // The type is declared in another file: no scope here to bind it in.
+    EXPECT_EQ(scopes("extension Circle { var label: Label { Label() } }\n"), Lines{});
+    EXPECT_EQ(scopes("var label: Label = make()\n"), Lines{"label in the file"});
+}
+
+TEST(Bindings, ADeclaredTypeWinsOverItsInitializers) {
+    EXPECT_EQ(binds("java", "class A {\n  void f() {\n    Shape s = new Circle();\n"
+                            "    Repo<User> r = new JpaRepo<User>();\n"
+                            "    var c = new Circle();\n  }\n}\n"),
+              (Lines{"s: Shape", "r: Repo", "c: Circle"}));
+}
+
+TEST(Bindings, GenericConstructionsBindTheirType) {
+    EXPECT_EQ(binds("kotlin", "fun f() {\n  val r = Repo<User>()\n  val ok = a < b\n}\n"),
+              Lines{"r: Repo"});
+    EXPECT_EQ(binds("swift", "func f() {\n  let r = Repo<User>()\n}\n"), Lines{"r: Repo"});
+}
+
+/// The receiver of the call to `name`.
+std::string receiver_of(std::string_view language, std::string_view text, std::string_view name) {
+    const auto f = extract(language, text);
+    for (std::size_t i = 0; i < f.refs.size(); ++i) {
+        if (f.str(f.refs.name[i]) == name) {
+            return std::string(f.str(f.refs.receiver[i]));
+        }
+    }
+    return "no such reference";
+}
+
+TEST(Bindings, ANullableCSharpDeclarationBindsItsType) {
+    EXPECT_EQ(
+        binds("csharp", "class A { Store? _store; void F(List<Item>? items, Shape? s) {} }\n"),
+        (Lines{"_store: Store", "items: List", "s: Shape"}));
+    // A choice after a type test declares nothing.
+    EXPECT_EQ(
+        binds("csharp", "class A { int F(object o, int a, int b) => o is Circle ? a : b; }\n"),
+        binds("csharp", "class A { int F(object o, int a, int b) => 1; }\n"));
+}
+
+TEST(Bindings, AJavaPatternBindsItsType) {
+    EXPECT_EQ(binds("java", "class A {\n  boolean f(Object o) {\n"
+                            "    return o instanceof Circle c && c.round();\n  }\n}\n"),
+              (Lines{"o: Object", "c: Circle"}));
+}
+
+TEST(Receivers, AConstructedValueIsItsType) {
+    EXPECT_EQ(receiver_of("kotlin", "fun f() { Circle(1.0).area() }\n", "area"), "Circle");
+    EXPECT_EQ(receiver_of("kotlin", "fun f() { Repo<User>(a, g(b)).find() }\n", "find"), "Repo");
+    EXPECT_EQ(receiver_of("swift", "func f() { Circle(radius: 1).area() }\n", "area"), "Circle");
+    EXPECT_EQ(receiver_of("python", "Circle(1).area()\n", "area"), "Circle");
+    EXPECT_EQ(receiver_of("java", "class A { void f() { new Repo<User>().find(); } }\n", "find"),
+              "Repo");
+    // A call, a constant and another value's member are no types.
+    EXPECT_EQ(receiver_of("kotlin", "fun f() { make(1).area() }\n", "area"), "?");
+    EXPECT_EQ(receiver_of("kotlin", "fun f() { MAX(1).area() }\n", "area"), "?");
+    EXPECT_EQ(receiver_of("kotlin", "fun f() { geo.Circle(1).area() }\n", "area"), "?");
+    // Calling a type constructs nothing in Java.
+    EXPECT_EQ(receiver_of("java", "class A { void f() { Circle(1).area(); } }\n", "area"), "?");
+}
+
+TEST(Receivers, PhpNullsafeAccessIsAnAccess) {
+    EXPECT_EQ(receiver_of("php", "<?php\n$repo?->find(1);\n", "find"), "$repo");
+    EXPECT_EQ(receiver_of("php", "<?php\n$this?->repo?->find(1);\n", "find"), "repo");
+    EXPECT_EQ(receiver_of("php", "<?php\n$a?->b->find(1);\n", "find"), "$a?->b");
+    EXPECT_EQ(receiver_of("php", "<?php\n$repo->find(1);\n", "find"), "$repo");
 }
 
 TEST(Bindings, JavaCallsOnClassesAreNotTypes) {

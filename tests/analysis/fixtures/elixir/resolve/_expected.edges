@@ -1,6 +1,13 @@
+lib/shapes.ex -imports[resolved]-> lib/shapes/circle.ex
 lib/shapes.ex:Shapes.describe -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
 lib/shapes.ex:Shapes.unit_area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
 lib/shapes.ex:Shapes.unit_area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.new
 lib/shapes/circle.ex:Shapes.Circle.area -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.scale
+lib/shop/orders.ex -imports[resolved]-> lib/shop/repo.ex
+lib/shop/orders.ex:Shop.Orders.get -calls[resolved]-> lib/shop/repo.ex:Shop.Repo.get
+lib/shop/orders.ex:Shop.Orders.get -references[resolved]-> lib/shop/repo.ex:Shop.Item
+lib/shop/orders.ex:Shop.Orders.price -calls[resolved]-> lib/shop/repo.ex:Shop.Pricing.price
+lib/shop/orders.ex:Shop.Orders.stock -calls[resolved]-> lib/shop/repo.ex:Shop.Store.count
+lib/shop/orders.ex:Shop.Orders.total -calls[resolved]-> lib/shop/orders.ex:Shop.Orders.Totals.sum
 test/shapes/circle_test.exs:Shapes.CircleTest -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.area
 test/shapes/circle_test.exs:Shapes.CircleTest -calls[resolved]-> lib/shapes/circle.ex:Shapes.Circle.new

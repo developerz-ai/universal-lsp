@@ -1,12 +1,46 @@
 app.rb -calls[heuristic]-> lib/shapes/circle.rb:Shapes::Circle::area
 app.rb -calls[resolved]-> lib/shapes.rb:Shapes::default
-app.rb -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 app.rb -imports[resolved]-> lib/shapes.rb
+app.rb -instantiates[resolved]-> lib/shapes/circle.rb:Shapes::Circle
+app.rb -references[resolved]-> lib/shapes.rb:Shapes
+lib/depot.rb -imports[resolved]-> lib/traits.rb
+lib/depot.rb -references[resolved]-> lib/traits.rb:Traits::Sized
+lib/depot.rb:Depot -extends[resolved]-> lib/traits.rb:Traits::Counted
+lib/depot.rb:Depot -extends[resolved]-> lib/traits.rb:Traits::Loud
+lib/depot.rb:Depot -extends[resolved]-> lib/traits.rb:Traits::Priced
+lib/depot.rb:Depot -references[resolved]-> lib/traits.rb:Traits
+lib/depot.rb:Depot::kit -references[resolved]-> lib/traits.rb:Traits
+lib/depot.rb:Depot::open -calls[resolved]-> lib/traits.rb:Traits::Counted::tally
+lib/depot.rb:Depot::ring -calls[resolved]-> lib/traits.rb:Traits::Loud::shout
 lib/shapes.rb -imports[resolved]-> lib/shapes/circle.rb
-lib/shapes.rb:Shapes::default -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 lib/shapes.rb:Shapes::default -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle::unit
+lib/shapes.rb:Shapes::default -references[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 lib/shapes/circle.rb:Shapes::Circle::area -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle::scale
+lib/shapes/gauge.rb:Shapes::Gauge::MAX -calls[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::level
+lib/shapes/gauge.rb:Shapes::Gauge::full? -calls[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::level
+lib/shapes/gauge.rb:Shapes::Gauge::full? -references[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::MAX
+lib/shapes/gauge.rb:Shapes::Gauge::level -reads[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::@level
+lib/shapes/gauge.rb:Shapes::Gauge::read -calls[resolved]-> lib/shapes/gauge.rb:Shapes::Gauge::level
+lib/shapes/gauge.rb:Shapes::Gauge::read -calls_candidate[heuristic of 1]-> lib/shapes/gauge.rb:Shapes::Reading::rounded
+lib/shapes/gauge.rb:Shapes::Gauge::read -instantiates[resolved]-> lib/shapes/gauge.rb:Shapes::Reading
+lib/traits.rb:Traits::Crate -extends[resolved]-> lib/traits.rb:Traits::Costs
+lib/traits.rb:Traits::Crate -extends[resolved]-> lib/traits.rb:Traits::Priced
+lib/traits.rb:Traits::Crate -extends[resolved]-> lib/traits.rb:Traits::Weighed
+lib/traits.rb:Traits::Crate -references[resolved]-> lib/traits.rb:Traits
+lib/traits.rb:Traits::Crowd -extends[resolved]-> lib/traits.rb:Traits::Sized
+lib/traits.rb:Traits::Labels::badge -calls_candidate[heuristic of 2]-> lib/traits.rb:Traits::Labels::label
+lib/traits.rb:Traits::Labels::badge -calls_candidate[heuristic of 2]-> lib/traits.rb:Traits::Labels::label
+lib/traits.rb:Traits::Priced::dear? -calls_candidate[heuristic of 1]-> lib/traits.rb:Traits::Costs::cost
+lib/traits.rb:Traits::Sized::big? -calls_candidate[heuristic of 1]-> lib/traits.rb:Traits::Crowd::size_of
+lib/traits.rb:Traits::Tag -extends[resolved]-> lib/traits.rb:Traits::Counted
+lib/traits.rb:Traits::Tag -references[resolved]-> lib/traits.rb:Traits
+lib/traits.rb:Traits::Tag::total -calls[resolved]-> lib/traits.rb:Traits::Counted::tally
+lib/traits.rb:Traits::Weighed::heavy? -calls[resolved]-> lib/traits.rb:Traits::Crate::weight
+script.rb -imports[resolved]-> lib/traits.rb
+script.rb -references[resolved]-> lib/traits.rb:Traits
+script.rb -references[resolved]-> lib/traits.rb:Traits::Costs
 test/shapes/circle_test.rb -imports[resolved]-> lib/shapes/circle.rb
 test/shapes/circle_test.rb -tests[synthesized]-> lib/shapes/circle.rb
-test/shapes/circle_test.rb:CircleTest::test_area -calls[resolved]-> lib/shapes/circle.rb:Shapes::Circle
 test/shapes/circle_test.rb:CircleTest::test_area -calls_candidate[heuristic of 1]-> lib/shapes/circle.rb:Shapes::Circle::area
+test/shapes/circle_test.rb:CircleTest::test_area -instantiates[resolved]-> lib/shapes/circle.rb:Shapes::Circle
+test/shapes/circle_test.rb:CircleTest::test_area -references[resolved]-> lib/shapes/circle.rb:Shapes

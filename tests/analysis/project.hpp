@@ -18,7 +18,7 @@ namespace ulsp::analysis::test {
 inline constexpr const char* kFixtureRoot = "/ws";
 
 inline const parse::Language* detect(const std::string& path, const std::string& text) {
-    return parse::LanguageRegistry::builtin().detect(path, text.substr(0, 256));
+    return parse::LanguageRegistry::builtin().detect(path, text);
 }
 
 /// Feeds one file: a build file goes to the resolver's config, a source file

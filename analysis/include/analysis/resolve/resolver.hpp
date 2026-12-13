@@ -62,6 +62,9 @@ public:
     FileResolution resolution(FileId file) const;
     /// Throws InvariantError for a path never upserted.
     void remove(std::string_view path);
+    /// What the readers stored names `file`'s definitions by row: gives them
+    /// the new rows. No answer changes, so nothing resolves again for it.
+    void move_rows(FileId file, const MovedRows& moved);
     /// Forces `file` to re-resolve (its edges were cut by a removal elsewhere).
     void mark_dirty(FileId file);
 

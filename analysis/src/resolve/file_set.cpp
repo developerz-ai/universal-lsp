@@ -1,6 +1,7 @@
 #include "file_set.hpp"
 
 #include "engine/core/error.hpp"
+#include "imports.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -34,6 +35,9 @@ FileId FileSet::add(std::string_view path) {
     ids_.emplace(std::string(path), id);
     dirs_[std::string(paths::dirname(path))].push_back(id);
     bases_[std::string(paths::basename(path))].push_back(id);
+    if (const auto root = swift_module_root(path); !root.empty()) {
+        modules_[std::string(paths::basename(root))].push_back(id);
+    }
     return id;
 }
 
@@ -46,6 +50,9 @@ void FileSet::remove(FileId id) {
     const std::string_view p = paths_[id];
     erase_id(dirs_, paths::dirname(p), id);
     erase_id(bases_, paths::basename(p), id);
+    if (const auto root = swift_module_root(p); !root.empty()) {
+        erase_id(modules_, paths::basename(root), id);
+    }
     ids_.erase(ids_.find(p));
     live_[id] = false;
 }
@@ -68,6 +75,10 @@ std::string_view FileSet::path(FileId id) const {
 
 std::span<const FileId> FileSet::in_dir(std::string_view dir) const {
     return lookup(dirs_, dir);
+}
+
+std::span<const FileId> FileSet::in_module(std::string_view module) const {
+    return lookup(modules_, module);
 }
 
 std::span<const FileId> FileSet::by_basename(std::string_view base) const {

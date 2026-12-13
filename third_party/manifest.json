@@ -90,9 +90,6 @@
           "src": "src",
           "tags": [
             "@grammar-c/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-c/queries/highlights.scm"
           ]
         }
       ]
@@ -113,10 +110,6 @@
           "src": "src",
           "tags": [
             "@grammar-cpp/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-c/queries/highlights.scm",
-            "@grammar-cpp/queries/highlights.scm"
           ]
         }
       ]
@@ -137,11 +130,6 @@
           "src": "src",
           "tags": [
             "@grammar-javascript/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-javascript/queries/highlights.scm",
-            "@grammar-javascript/queries/highlights-jsx.scm",
-            "@grammar-javascript/queries/highlights-params.scm"
           ]
         }
       ]
@@ -163,10 +151,6 @@
           "tags": [
             "@grammar-typescript/queries/tags.scm",
             "@grammar-javascript/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-typescript/queries/highlights.scm",
-            "@grammar-javascript/queries/highlights.scm"
           ]
         },
         {
@@ -176,11 +160,6 @@
           "tags": [
             "@grammar-typescript/queries/tags.scm",
             "@grammar-javascript/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-typescript/queries/highlights.scm",
-            "@grammar-javascript/queries/highlights-jsx.scm",
-            "@grammar-javascript/queries/highlights.scm"
           ]
         }
       ]
@@ -201,9 +180,6 @@
           "src": "src",
           "tags": [
             "@grammar-python/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-python/queries/highlights.scm"
           ]
         }
       ]
@@ -224,9 +200,6 @@
           "src": "src",
           "tags": [
             "@grammar-lua/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-lua/queries/highlights.scm"
           ]
         }
       ]
@@ -247,9 +220,6 @@
           "src": "src",
           "tags": [
             "@grammar-ruby/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-ruby/queries/highlights.scm"
           ]
         }
       ]
@@ -270,9 +240,6 @@
           "src": "src",
           "tags": [
             "@grammar-rust/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-rust/queries/highlights.scm"
           ]
         }
       ]
@@ -293,9 +260,6 @@
           "src": "src",
           "tags": [
             "@grammar-go/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-go/queries/highlights.scm"
           ]
         }
       ]
@@ -316,9 +280,6 @@
           "src": "src",
           "tags": [
             "@grammar-java/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-java/queries/highlights.scm"
           ]
         }
       ]
@@ -339,9 +300,6 @@
           "src": "src",
           "tags": [
             "plugins/json/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-json/queries/highlights.scm"
           ]
         }
       ]
@@ -362,9 +320,6 @@
           "src": "src",
           "tags": [
             "plugins/bash/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-bash/queries/highlights.scm"
           ]
         }
       ]
@@ -385,9 +340,6 @@
           "src": "tree-sitter-markdown/src",
           "tags": [
             "analysis/queries/markdown/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-markdown/tree-sitter-markdown/queries/highlights.scm"
           ]
         }
       ]
@@ -408,9 +360,6 @@
           "src": "src",
           "tags": [
             "@grammar-csharp/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-csharp/queries/highlights.scm"
           ]
         }
       ]
@@ -431,9 +380,6 @@
           "src": "php/src",
           "tags": [
             "@grammar-php/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-php/queries/highlights.scm"
           ]
         }
       ]
@@ -454,9 +400,6 @@
           "src": "src",
           "tags": [
             "plugins/kotlin/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-kotlin/queries/highlights.scm"
           ]
         }
       ]
@@ -477,9 +420,6 @@
           "src": "src",
           "tags": [
             "@grammar-swift/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-swift/queries/highlights.scm"
           ]
         }
       ]
@@ -500,9 +440,6 @@
           "src": "src",
           "tags": [
             "@grammar-scala/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-scala/queries/highlights.scm"
           ]
         }
       ]
@@ -523,9 +460,6 @@
           "src": "src",
           "tags": [
             "@grammar-dart/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-dart/queries/highlights.scm"
           ]
         }
       ]
@@ -546,9 +480,6 @@
           "src": "src",
           "tags": [
             "@grammar-elixir/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-elixir/queries/highlights.scm"
           ]
         }
       ]
@@ -569,9 +500,6 @@
           "src": "src",
           "tags": [
             "plugins/erlang/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-erlang/queries/highlights.scm"
           ]
         }
       ]
@@ -592,9 +520,6 @@
           "src": "src",
           "tags": [
             "plugins/haskell/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-haskell/queries/highlights.scm"
           ]
         }
       ]
@@ -615,9 +540,6 @@
           "src": "grammars/ocaml/src",
           "tags": [
             "@grammar-ocaml/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-ocaml/queries/highlights.scm"
           ]
         }
       ]
@@ -638,9 +560,6 @@
           "src": "src",
           "tags": [
             "@grammar-elm/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-elm/queries/highlights.scm"
           ]
         }
       ]
@@ -661,9 +580,6 @@
           "src": "src",
           "tags": [
             "plugins/clojure/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-clojure/queries/highlights.scm"
           ]
         }
       ]
@@ -684,9 +600,6 @@
           "src": "src",
           "tags": [
             "plugins/zig/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-zig/queries/highlights.scm"
           ]
         }
       ]
@@ -707,10 +620,6 @@
           "src": "src",
           "tags": [
             "plugins/objc/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-c/queries/highlights.scm",
-            "@grammar-objc/queries/highlights.scm"
           ]
         }
       ]
@@ -731,9 +640,6 @@
           "src": "src",
           "tags": [
             "plugins/powershell/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-powershell/queries/highlights.scm"
           ]
         }
       ]
@@ -754,9 +660,6 @@
           "src": "src",
           "tags": [
             "plugins/perl/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-perl/queries/highlights.scm"
           ]
         }
       ]
@@ -777,9 +680,6 @@
           "src": "src",
           "tags": [
             "@grammar-r/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-r/queries/highlights.scm"
           ]
         }
       ]
@@ -800,9 +700,6 @@
           "src": "src",
           "tags": [
             "plugins/julia/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-julia/queries/highlights.scm"
           ]
         }
       ]
@@ -823,9 +720,6 @@
           "src": "src",
           "tags": [
             "plugins/gdscript/queries/tags.scm"
-          ],
-          "highlights": [
-            "plugins/gdscript/queries/highlights.scm"
           ]
         }
       ]
@@ -846,9 +740,6 @@
           "src": "src",
           "tags": [
             "plugins/luau/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-luau/queries/highlights.scm"
           ]
         }
       ]
@@ -869,9 +760,6 @@
           "src": "src",
           "tags": [
             "@grammar-nix/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-nix/queries/highlights.scm"
           ]
         }
       ]
@@ -892,9 +780,6 @@
           "src": "src",
           "tags": [
             "plugins/hcl/queries/tags.scm"
-          ],
-          "highlights": [
-            "plugins/hcl/queries/highlights.scm"
           ]
         }
       ]
@@ -915,9 +800,6 @@
           "src": "src",
           "tags": [
             "plugins/sql/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-sql/queries/highlights.scm"
           ]
         }
       ]
@@ -938,9 +820,6 @@
           "src": "src",
           "tags": [
             "@grammar-proto/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-proto/queries/highlights.scm"
           ]
         }
       ]
@@ -961,9 +840,6 @@
           "src": "src",
           "tags": [
             "plugins/graphql/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-graphql/queries/graphql/highlights.scm"
           ]
         }
       ]
@@ -984,9 +860,6 @@
           "src": "src",
           "tags": [
             "plugins/dockerfile/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-dockerfile/queries/highlights.scm"
           ]
         }
       ]
@@ -1007,9 +880,6 @@
           "src": "src",
           "tags": [
             "plugins/make/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-make/queries/highlights.scm"
           ]
         }
       ]
@@ -1030,9 +900,6 @@
           "src": "src",
           "tags": [
             "plugins/cmake/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-cmake/queries/highlights.scm"
           ]
         }
       ]
@@ -1053,9 +920,6 @@
           "src": "src",
           "tags": [
             "plugins/yaml/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-yaml/queries/highlights.scm"
           ]
         }
       ]
@@ -1076,9 +940,6 @@
           "src": "src",
           "tags": [
             "plugins/toml/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-toml/queries/highlights.scm"
           ]
         }
       ]
@@ -1099,9 +960,6 @@
           "src": "src",
           "tags": [
             "plugins/html/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-html/queries/highlights.scm"
           ]
         }
       ]
@@ -1122,9 +980,6 @@
           "src": "src",
           "tags": [
             "plugins/css/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-css/queries/highlights.scm"
           ]
         }
       ]
@@ -1145,9 +1000,6 @@
           "src": "src",
           "tags": [
             "plugins/scss/queries/tags.scm"
-          ],
-          "highlights": [
-            "plugins/scss/queries/highlights.scm"
           ]
         }
       ]
@@ -1168,10 +1020,6 @@
           "src": "src",
           "tags": [
             "plugins/vue/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-vue/queries/html_tags/highlights.scm",
-            "@grammar-vue/queries/vue/highlights.scm"
           ]
         }
       ]
@@ -1192,9 +1040,6 @@
           "src": "src",
           "tags": [
             "plugins/svelte/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-svelte/queries/highlights.scm"
           ]
         }
       ]
@@ -1215,9 +1060,6 @@
           "src": "src",
           "tags": [
             "plugins/astro/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-astro/queries/highlights.scm"
           ]
         }
       ]
@@ -1238,9 +1080,6 @@
           "src": "src",
           "tags": [
             "plugins/erb/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-erb/queries/highlights.scm"
           ]
         }
       ]
@@ -1261,9 +1100,6 @@
           "src": "src",
           "tags": [
             "@grammar-solidity/queries/tags.scm"
-          ],
-          "highlights": [
-            "@grammar-solidity/queries/highlights.scm"
           ]
         }
       ]

@@ -1,0 +1,106 @@
+// Tier 3 receivers: members reached through a type the type engine proved.
+#include "lookup.hpp"
+
+namespace ulsp::analysis::resolve {
+namespace {
+
+using extract::DefKind;
+using extract::RefContext;
+using graph::Provenance;
+
+bool class_like(DefKind kind) {
+    return kind == DefKind::class_ || kind == DefKind::interface || kind == DefKind::type ||
+           kind == DefKind::module;
+}
+
+} // namespace
+
+std::optional<Lookup::TypeIn> Lookup::type_of(SymRef target) {
+    if (target.def == extract::kNone) {
+        return std::nullopt;
+    }
+    const auto& called = rec(target.file);
+    if (called.language == "python" && called.surface().defs.kind[target.def] == DefKind::class_) {
+        consult("__new__");
+        const auto constructors = find_member(target, "__new__", RefContext::call, 0);
+        if (!constructors || constructors->size() > 1) {
+            return std::nullopt;
+        }
+        if (!constructors->empty()) {
+            target = constructors->front();
+            if (rec(target.file).surface().defs.kind[target.def] != DefKind::method) {
+                return std::nullopt;
+            }
+        }
+    }
+    const auto& facts = rec(target.file).surface();
+    // A class called (`Store()`, Python) makes an instance of itself.
+    const auto type = class_like(facts.defs.kind[target.def])
+                          ? facts.str(facts.defs.name[target.def])
+                          : facts.str(facts.defs.type[target.def]);
+    if (type.empty()) {
+        return std::nullopt;
+    }
+    return TypeIn{.type = type, .file = target.file, .enclosing = target.def};
+}
+
+std::optional<Lookup::TypeIn> Lookup::step(const TypeIn& in, std::string_view member) {
+    // `find()`: what the method returns; `store`: the field's type.
+    const bool called = member.ends_with("()");
+    const auto name = called ? member.substr(0, member.size() - 2) : member;
+    Lookup there(ws_, in.file, rec(in.file).surface(), consulted_, stems_);
+    const auto o = there.member_of_type(in.type, name, called ? RefContext::call : RefContext::read,
+                                        in.enclosing);
+    if (!o.certain() || o.provenance != Provenance::resolved) {
+        return std::nullopt;
+    }
+    const auto target = o.targets.front();
+    if (target.def == extract::kNone) {
+        return std::nullopt;
+    }
+    const auto kind = rec(target.file).surface().defs.kind[target.def];
+    const bool callable = kind == DefKind::function || kind == DefKind::method;
+    if (callable != called) {
+        return std::nullopt; // a method's value, or a field called: not a type read here
+    }
+    return type_of(target);
+}
+
+Outcome Lookup::typed(const TypeHint& hint, std::string_view name, RefContext context,
+                      std::uint32_t enclosing) {
+    if (hint.via == extract::TypeVia::type) {
+        return member_of_type(hint.text, name, context, enclosing);
+    }
+    // `repo = makeRepo(); repo.find()`: the callee, proven, and its declared
+    // type. A path (`makeRepo() find()`, `Repo store`) then walks members of
+    // types from other files, each hop certain or the whole path unknown.
+    auto path = hint.text;
+    const auto space = path.find(' ');
+    auto base = path.substr(0, space);
+    path = space == std::string_view::npos ? std::string_view{} : path.substr(space + 1);
+    std::optional<TypeIn> at;
+    if (hint.via == extract::TypeVia::call_result || base.ends_with("()")) {
+        if (base.ends_with("()")) {
+            base.remove_suffix(2);
+        }
+        const auto callee = by_name(base, RefContext::call, enclosing);
+        if (!callee.certain() || callee.provenance != Provenance::resolved) {
+            return {};
+        }
+        at = type_of(callee.targets.front());
+    } else {
+        at = TypeIn{.type = base, .file = file_, .enclosing = enclosing};
+    }
+    while (at && !path.empty()) {
+        const auto next = path.find(' ');
+        at = step(*at, path.substr(0, next));
+        path = next == std::string_view::npos ? std::string_view{} : path.substr(next + 1);
+    }
+    if (!at) {
+        return {};
+    }
+    Lookup there(ws_, at->file, rec(at->file).surface(), consulted_, stems_);
+    return there.member_of_type(at->type, name, context, at->enclosing);
+}
+
+} // namespace ulsp::analysis::resolve

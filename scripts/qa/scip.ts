@@ -111,7 +111,7 @@ async function exportGraph(root: string, scratch: Scratch) {
 
 /** The certain-edge lines: raw, adjusted, and what every rule moved. */
 function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
-  const { raw, adjusted, adjustments, silent, noAnswer, unjudged } = e.certain;
+  const { raw, adjusted, adjustments, unseen, silent, noAnswer, unjudged } = e.certain;
   const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
   const rules = Object.entries(adjustments).map(
     ([k, n]) => `  ${n} ${k}: ${ADJUSTMENTS[k as keyof typeof ADJUSTMENTS].rule}`,
@@ -129,6 +129,7 @@ function edgeLines(e: EdgeScores, unanswered: readonly WrongEdge[]): string {
       ],
     ),
     '',
+    `Not judged in adjusted, every use is in an #if branch SCIP never saw (C++): ${unseen}`,
     'Adjustments (edges moved from wrong to right):',
     ...rules,
     `Still counted wrong, though SCIP never mentions the name there: ${silent}`,

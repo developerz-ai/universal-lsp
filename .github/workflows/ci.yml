@@ -183,7 +183,7 @@ jobs:
         with:
           persist-credentials: false
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
-      # The packages this job shares with the sanitizer and release jobs, as cached
+      # The packages this job shares with the sanitizer job, as cached
       # .debs (scripts/ci/apt-install.sh). The gcc cell saves them, as it does `deps`.
       - id: image
         name: Runner image version
@@ -383,12 +383,17 @@ jobs:
       - id: apt
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/apt-build
-          key: apt-build-${{ steps.image.outputs.version }}
+          path: ${{ runner.temp }}/apt-release
+          key: apt-release-${{ steps.image.outputs.version }}
       - name: Install toolchain
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
-        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-release" ninja-build ccache mold valgrind
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-release
+          key: ${{ steps.apt.outputs.cache-primary-key }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
@@ -412,6 +417,8 @@ jobs:
         run: cmake --build --preset release
       - name: Smoke every plugin sample
         run: bun run scripts/grammar-smoke.ts
+      - name: Query cost per indexed file
+        run: bun run scripts/perf/query-growth.ts
       # graph-lite must configure and build with no knowledge of this repo. Phase
       # 14 (extract it into its own repository) is only cheap while this is
       # green. Its own job cost a runner slot for ~25 s of work; it rides here.

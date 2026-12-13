@@ -15,55 +15,6 @@ using indexer::parse_trace;
 using indexer::SymbolChangeKind;
 using indexer::TraceFrame;
 
-std::vector<std::string> spans(std::string_view md) {
-    std::vector<std::string> out;
-    for (const auto& s : indexer::code_spans(md)) {
-        out.push_back(std::to_string(s.line) + ":" + s.text + "@" + s.section);
-    }
-    return out;
-}
-
-TEST(EngineCodeSpans, InlineSpansOutsideCodeBlocks) {
-    EXPECT_EQ(spans("# Title\r\nUse `a` and ``b`c`` and `` `d` ``.\r\n"),
-              (std::vector<std::string>{"2:a@# Title", "2:b`c@# Title", "2:`d`@# Title"}));
-    EXPECT_EQ(spans("```ts\n`no`\n```\n~~~~\n`no`\n```\n`still no`\n~~~~\n`yes`"),
-              std::vector<std::string>{"9:yes@"})
-        << "a fence closes only on its own marker, at least as long; no final newline";
-    EXPECT_EQ(spans("para\n\n    `code`\n    `code`\n\n## Two ##\n`x`\n"),
-              std::vector<std::string>{"7:x@## Two"});
-    // CommonMark: the first backtick pairs with the next one; a lone `` run is literal.
-    EXPECT_EQ(spans("first ` tick and `then`\n``\n`🙂`"),
-              (std::vector<std::string>{"1:tick and@", "3:🙂@"}));
-    EXPECT_TRUE(spans("").empty());
-    EXPECT_EQ(spans("> ```ts\n> `quoted code`\n> ```\n> `quoted prose`\n"),
-              std::vector<std::string>{"4:quoted prose@"})
-        << "a fence inside a blockquote is still a fence";
-    EXPECT_EQ(spans("> ```\n> `in code`\n\n`after the quote`\n"),
-              std::vector<std::string>{"4:after the quote@"})
-        << "an unclosed quoted fence ends with its blockquote";
-    EXPECT_EQ(spans("- item\n\n  ```ts\n  `listed code`\n  ```\n- `item prose`\n"),
-              std::vector<std::string>{"6:item prose@"})
-        << "a fence inside a list item is code";
-    EXPECT_EQ(spans("<!--\n`hidden`\n-->\n\nShown `x` <!-- `also hidden` -->\n"),
-              std::vector<std::string>{"5:x@"})
-        << "HTML comments are not rendered";
-    EXPECT_EQ(spans("The marker `<!--` precedes `Store.gone`. <!-- `hidden`\n"
-                    "still hidden `x` --> then `Store.kept`.\n"),
-              (std::vector<std::string>{"1:<!--@", "1:Store.gone@", "2:Store.kept@"}));
-    EXPECT_EQ(spans("See `\nStore.gone ` for details.\n"),
-              std::vector<std::string>{"1:Store.gone@"});
-    EXPECT_EQ(spans("<span title=\"`Store.gone`\">text</span> and `Store.kept`.\n"),
-              std::vector<std::string>{"1:Store.kept@"});
-    EXPECT_EQ(spans("> See `\n> Store.gone ` then `Store.kept`.\n"),
-              (std::vector<std::string>{"1:Store.gone@", "2:Store.kept@"}));
-    EXPECT_EQ(spans("Escaped \\`literal and `Store.kept`.\n"),
-              std::vector<std::string>{"1:Store.kept@"});
-    EXPECT_EQ(spans("Title `t`\n=====\n\n`y`\n"),
-              (std::vector<std::string>{"1:t@# Title `t`", "4:y@# Title `t`"}));
-    EXPECT_EQ(spans("```a``` then `b`\n`c`\n"), (std::vector<std::string>{"1:a@", "1:b@", "2:c@"}))
-        << "a backtick run with a backtick after it is an inline span, not a fence";
-}
-
 class AgentQueries : public IndexFixture {
 protected:
     void SetUp() override {
@@ -307,12 +258,12 @@ TEST_F(AgentQueries, UnreferencedSkipsEntrypointsTestsExportsAndDunders) {
 TEST_F(AgentQueries, DocsMentionDefinitionsAndDriftShows) {
     const auto rows = indexer::resolve_symbol(*snap_, "parseConfig");
     ASSERT_EQ(rows.size(), 1U);
-    const auto mentions = indexer::doc_mentions(*snap_, repo(), rows, 10).rows.at(0);
+    const auto mentions = indexer::doc_mentions(*snap_, rows, 10).rows.at(0);
     ASSERT_EQ(mentions.size(), 1U);
     EXPECT_EQ(mentions[0].path, "docs/guide.md");
     EXPECT_EQ(mentions[0].line, 3U);
     EXPECT_EQ(mentions[0].section, "# Guide");
-    const auto drift = indexer::doc_drift(indexer::load_doc_spans(*snap_, repo()), *snap_);
+    const auto drift = indexer::doc_drift(*snap_).found;
     ASSERT_EQ(drift.size(), 1U);
     EXPECT_EQ(drift[0].span, "Store.fetch");
     EXPECT_EQ(drift[0].line, 6U);

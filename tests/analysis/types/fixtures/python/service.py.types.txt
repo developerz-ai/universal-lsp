@@ -1,0 +1,201 @@
+types python
+7:1-7:6 name LIMIT: int  <- call@102:10 binding@7:1
+7:1-7:6 def LIMIT: int  <- call@102:10 binding@7:1
+7:1-7:6 declared LIMIT: int  <- call@102:10 binding@7:1
+8:1-8:6 name RATIO: float  <- binding@8:1
+8:1-8:6 def RATIO: float  <- binding@8:1
+8:1-8:6 declared RATIO: float  <- binding@8:1
+9:1-9:6 name NAMES: list[str]  <- binding@9:1
+9:1-9:6 def NAMES: list[str]  <- binding@9:1
+9:1-9:6 declared NAMES: list[str]  <- binding@9:1
+12:7-12:11 name Item: type[Item]
+13:5-13:11 name weight: float  <- member@104:10 class.field@13:13
+13:5-13:11 def weight: float  <- member@104:10 class.field@13:13
+14:5-14:10 name label: str  <- member@103:9 class.field@14:13
+14:5-14:10 def label: str  <- member@103:9 class.field@14:13
+16:9-16:17 name __init__: (str, int) -> None
+16:9-16:17 def __init__: None  <- result@16:53
+16:18-16:22 name self: Item  <- self@16:18
+16:24-16:27 name sku: str  <- parameter@16:29
+16:34-16:39 name count: int  <- parameter@16:41
+17:9-17:13 name self: Item  <- self@16:18
+17:14-17:17 member sku: str  <- member@17:9 parameter@16:29
+17:14-17:17 receiver sku: Item  <- self@16:18
+17:20-17:23 name sku: str  <- parameter@16:29
+18:9-18:13 name self: Item  <- self@16:18
+18:14-18:19 member count: int  <- member@18:9 parameter@16:41
+18:14-18:19 receiver count: Item  <- self@16:18
+18:22-18:27 name count: int  <- parameter@16:41
+20:9-20:15 name scaled: (int) -> Item
+20:9-20:15 def scaled: Item  <- result@20:34
+20:16-20:20 name self: Item  <- self@20:16
+20:22-20:24 name by: int  <- parameter@20:26
+21:16-21:20 name Item: type[Item]
+21:21-21:25 name self: Item  <- self@20:16
+21:26-21:29 member sku: str  <- member@21:21 parameter@16:29
+21:26-21:29 receiver sku: Item  <- self@20:16
+21:31-21:33 name by: int  <- parameter@20:26
+28:7-28:12 name Order: type[Order]
+29:9-29:17 name __init__: (list[Item], Carrier, str | None, unknown, bool, unknown) -> None
+29:9-29:17 def __init__: None  <- result@38:10
+30:9-30:13 name self: Order  <- self@30:9
+31:9-31:14 name items: list[Item]  <- parameter@31:16
+32:9-32:16 name carrier: Carrier  <- parameter@32:18
+34:9-34:13 name note: str | None  <- parameter@34:15
+36:9-36:15 name urgent: bool  <- parameter@36:17
+40:9-40:13 name self: Order  <- self@30:9
+40:14-40:19 member items: list[Item]  <- member@40:9 parameter@31:16
+40:14-40:19 receiver items: Order  <- self@30:9
+40:22-40:27 name items: list[Item]  <- parameter@31:16
+41:9-41:13 name self: Order  <- self@30:9
+41:14-41:21 member carrier: Carrier  <- member@41:9 parameter@32:18
+41:14-41:21 receiver carrier: Order  <- self@30:9
+41:24-41:31 name carrier: Carrier  <- parameter@32:18
+42:9-42:13 name self: Order  <- self@30:9
+42:14-42:18 member note: str | None  <- member@42:9 parameter@34:15
+42:14-42:18 receiver note: Order  <- self@30:9
+42:21-42:25 name note: str | None  <- parameter@34:15
+44:9-44:14 name first: () -> Item
+44:9-44:14 def first: Item  <- result@44:24
+44:15-44:19 name self: Order  <- self@44:15
+45:16-45:20 name self: Order  <- self@44:15
+45:21-45:26 member items: list[Item]  <- member@45:16 parameter@31:16
+45:21-45:26 receiver items: Order  <- self@44:15
+47:9-47:16 name rescale: () -> Item
+47:9-47:16 def rescale: Item  <- return@50:9 call@50:16 result@20:34
+47:17-47:21 name self: Order  <- self@47:17
+48:9-48:13 name head: Item  <- binding@48:9 call@48:16 result@44:24
+48:9-48:13 def head: Item  <- binding@48:9 call@48:16 result@44:24
+48:9-48:13 declared head: Item  <- binding@48:9 call@48:16 result@44:24
+48:16-48:20 name self: Order  <- self@47:17
+48:21-48:26 member first: () -> Item  <- member@48:16 class.method@44:9
+48:21-48:26 receiver first: Order  <- self@47:17
+49:9-49:14 name again: Item  <- binding@49:9 call@49:17 result@20:34
+49:9-49:14 def again: Item  <- binding@49:9 call@49:17 result@20:34
+49:9-49:14 declared again: Item  <- binding@49:9 call@49:17 result@20:34
+49:17-49:21 name head: Item  <- binding@48:9 call@48:16 result@44:24
+49:22-49:28 member scaled: (int) -> Item  <- member@49:17 class.method@20:9
+49:22-49:28 receiver scaled: Item  <- binding@48:9 call@48:16 result@44:24
+50:16-50:21 name again: Item  <- binding@49:9 call@49:17 result@20:34
+50:22-50:28 member scaled: (int) -> Item  <- member@50:16 class.method@20:9
+50:22-50:28 receiver scaled: Item  <- binding@49:9 call@49:17 result@20:34
+52:9-52:13 name each: () -> unknown
+52:14-52:18 name self: Order  <- self@52:14
+53:21-53:25 name self: Order  <- self@52:14
+53:26-53:31 member items: list[Item]  <- member@53:21 parameter@31:16
+53:26-53:31 receiver items: Order  <- self@52:14
+56:9-56:13 name ship: () -> unknown
+56:14-56:18 name self: Order  <- self@56:14
+57:19-57:23 name self: Order  <- self@56:14
+57:24-57:31 member carrier: Carrier  <- member@57:19 parameter@32:18
+57:24-57:31 receiver carrier: Order  <- self@56:14
+57:32-57:36 receiver ship: Carrier  <- member@57:19 parameter@32:18
+57:37-57:41 name self: Order  <- self@56:14
+63:16-63:21 name Order: type[Order]
+65:15-65:19 name load: () -> Coroutine[Item]
+65:15-65:19 def load: Coroutine[Item]
+65:20-65:24 name self: Order  <- self@65:20
+66:16-66:20 name self: Order  <- self@65:20
+66:21-66:26 member first: () -> Item  <- member@66:16 class.method@44:9
+66:21-66:26 receiver first: Order  <- self@65:20
+69:5-69:13 name identity: (unknown) -> unknown  <- function@69:5
+73:5-73:10 name outer: (Order) -> unknown  <- function@73:5
+73:11-73:16 name order: Order  <- parameter@73:18
+74:5-74:10 name count: int  <- assignment@78:9 call@79:16 parameter@76:20
+74:5-74:10 def count: int  <- assignment@78:9 call@79:16 parameter@76:20
+74:5-74:10 declared count: int  <- assignment@78:9 call@79:16 parameter@76:20
+76:9-76:13 name bump: (int) -> int  <- function@76:9
+76:9-76:13 def bump: int  <- return@79:9 parameter@76:20
+76:14-76:18 name step: int  <- call@79:16 parameter@76:20
+77:18-77:23 name count: int  <- assignment@78:9 call@79:16 parameter@76:20
+78:9-78:14 name count: int  <- assignment@78:9 call@79:16 parameter@76:20
+78:17-78:21 name step: int  <- call@79:16 parameter@76:20
+79:16-79:24 name identity: (unknown) -> unknown  <- function@69:5
+79:25-79:29 name step: int  <- call@79:16 parameter@76:20
+81:9-81:16 name produce: () -> unknown  <- function@81:9
+82:15-82:19 name bump: (int) -> int  <- function@76:9
+84:5-84:11 name bumped: int  <- binding@84:5 call@84:14 parameter@76:20
+84:5-84:11 def bumped: int  <- binding@84:5 call@84:14 parameter@76:20
+84:5-84:11 declared bumped: int  <- binding@84:5 call@84:14 parameter@76:20
+84:14-84:18 name bump: (int) -> int  <- function@76:9
+85:14-85:21 name produce: () -> unknown  <- function@81:9
+86:5-86:9 name pick: (unknown, None) -> unknown  <- binding@86:5
+86:5-86:9 def pick: (unknown, None) -> unknown  <- binding@86:5
+86:5-86:9 declared pick: (unknown, None) -> unknown  <- binding@86:5
+86:25-86:32 name default: None  <- default@86:33
+87:12-87:18 name bumped: int  <- binding@84:5 call@84:14 parameter@76:20
+87:28-87:32 name pick: (unknown, None) -> unknown  <- binding@86:5
+90:11-90:15 name main: (Order) -> Coroutine[None]  <- function@90:11
+90:11-90:15 def main: Coroutine[None]
+90:16-90:21 name order: Order  <- parameter@90:23
+91:5-91:14 name coroutine: Coroutine[Item]  <- binding@91:5 call@91:17
+91:5-91:14 def coroutine: Coroutine[Item]  <- binding@91:5 call@91:17
+91:5-91:14 declared coroutine: Coroutine[Item]  <- binding@91:5 call@91:17
+91:17-91:22 name order: Order  <- parameter@90:23
+91:23-91:27 member load: () -> Coroutine[Item]  <- member@91:17 class.method@65:15
+91:23-91:27 receiver load: Order  <- parameter@90:23
+92:5-92:9 name item: Item  <- binding@92:5 await@92:12 result@44:24
+92:5-92:9 def item: Item  <- binding@92:5 await@92:12 result@44:24
+92:5-92:9 declared item: Item  <- binding@92:5 await@92:12 result@44:24
+92:18-92:23 name order: Order  <- parameter@90:23
+92:24-92:28 member load: () -> Coroutine[Item]  <- member@92:18 class.method@65:15
+92:24-92:28 receiver load: Order  <- parameter@90:23
+93:5-93:8 name sku: str  <- binding@93:5 member@93:11 parameter@16:29
+93:5-93:8 def sku: str  <- binding@93:5 member@93:11 parameter@16:29
+93:5-93:8 declared sku: str  <- binding@93:5 member@93:11 parameter@16:29
+93:11-93:15 name item: Item  <- binding@92:5 await@92:12 result@44:24
+93:16-93:19 member sku: str  <- member@93:11 parameter@16:29
+93:16-93:19 receiver sku: Item  <- binding@92:5 await@92:12 result@44:24
+99:1-99:6 name order: Order  <- binding@99:1 call@99:9
+99:1-99:6 def order: Order  <- binding@99:1 call@99:9
+99:1-99:6 declared order: Order  <- binding@99:1 call@99:9
+99:9-99:14 name Order: type[Order]
+99:16-99:20 name Item: type[Item]
+99:27-99:31 name Item: type[Item]
+99:41-99:45 name Item: type[Item]
+99:55-99:59 name Item: type[Item]
+99:66-99:70 name Item: type[Item]
+100:1-100:7 name scaled: Item  <- call@100:10 result@20:34
+100:1-100:7 def scaled: Item  <- call@100:10 result@20:34
+100:1-100:7 declared scaled: Item  <- call@100:10 result@20:34
+100:10-100:15 name order: Order  <- binding@99:1 call@99:9
+100:16-100:23 member rescale: () -> Item  <- member@100:10 class.method@47:9
+100:16-100:23 receiver rescale: Order  <- binding@99:1 call@99:9
+101:1-101:5 name text: str  <- binding@101:1 call@101:8
+101:1-101:5 def text: str  <- binding@101:1 call@101:8
+101:1-101:5 declared text: str  <- binding@101:1 call@101:8
+101:8-101:16 name identity: (unknown) -> unknown  <- function@69:5
+102:1-102:7 name number: int  <- binding@102:1 binding@7:1
+102:1-102:7 def number: int  <- binding@102:1 binding@7:1
+102:1-102:7 declared number: int  <- binding@102:1 binding@7:1
+102:10-102:18 name identity: (unknown) -> unknown  <- function@69:5
+102:19-102:24 name LIMIT: int  <- call@102:10 binding@7:1
+103:1-103:6 name label: str  <- binding@103:1 class.field@14:13
+103:1-103:6 def label: str  <- binding@103:1 class.field@14:13
+103:1-103:6 declared label: str  <- binding@103:1 class.field@14:13
+103:9-103:14 name order: Order  <- binding@99:1 call@99:9
+103:15-103:20 member label: str  <- class.field@14:13
+103:15-103:20 receiver label: Order  <- binding@99:1 call@99:9
+104:1-104:7 name weight: float  <- binding@104:1 class.field@13:13
+104:1-104:7 def weight: float  <- binding@104:1 class.field@13:13
+104:1-104:7 declared weight: float  <- binding@104:1 class.field@13:13
+104:10-104:15 name order: Order  <- binding@99:1 call@99:9
+104:16-104:21 member first: () -> Item  <- member@104:10 class.method@44:9
+104:16-104:21 receiver first: Order  <- binding@99:1 call@99:9
+104:24-104:30 member weight: float  <- class.field@13:13
+104:24-104:30 receiver weight: Item  <- call@104:10 result@44:24
+105:18-105:22 name Item: type[Item]
+105:41-105:46 name NAMES: list[str]  <- binding@9:1
+110:5-110:10 name found: Item  <- assignment@112:5 call@100:10 result@20:34
+110:5-110:10 def found: Item  <- assignment@112:5 call@100:10 result@20:34
+110:5-110:10 declared found: Item  <- assignment@112:5 call@100:10 result@20:34
+110:13-110:19 name scaled: Item  <- call@100:10 result@20:34
+110:20-110:26 member scaled: (int) -> Item  <- member@110:13 class.method@20:9
+110:20-110:26 receiver scaled: Item  <- call@100:10 result@20:34
+112:5-112:10 name found: Item  <- assignment@112:5 call@100:10 result@20:34
+112:13-112:19 name scaled: Item  <- call@100:10 result@20:34
+114:5-114:9 name done: bool  <- binding@114:5
+114:5-114:9 def done: bool  <- binding@114:5
+114:5-114:9 declared done: bool  <- binding@114:5
+116:4-116:8 name done: bool  <- binding@114:5
+error mismatch binding@106:1

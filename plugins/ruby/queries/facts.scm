@@ -6,11 +6,128 @@
   arguments: (argument_list . (string (string_content) @import.source))) @import
 (class superclass: (superclass (constant) @name)) @reference.inherit
 (class superclass: (superclass (scope_resolution name: (constant) @name))) @reference.inherit
+; `include Comparable`, `extend Shop::Finders if x`: in a class body, or in
+; `X = Struct.new do`, the includer has a name.
+[
+  (class body: (body_statement [
+    (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
+    (_ body: (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
+    (_ (then (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+  ]))
+  (module body: (body_statement [
+    (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
+    (_ body: (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
+    (_ (then (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+  ]))
+  (singleton_class body: (body_statement [
+    (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit
+    (_ body: (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit)
+    (_ (then (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))
+  ]))
+]
+(assignment
+  left: (constant)
+  right: (call
+    receiver: (constant) @_base (#any-of? @_base "Class" "Module" "Struct" "Data")
+    block: (_ body: (_ (call
+      !receiver
+      method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
+      arguments: (argument_list
+        [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit))))
+; Anywhere else it has none: `Class.new { include M }`, `base.extend(M)`, a script,
+; a spec's block.
 (call
   method: (identifier) @_m (#any-of? @_m "include" "extend" "prepend")
-  arguments: (argument_list (constant) @name)) @reference.inherit
-(call receiver: (constant) @name method: (identifier) @_new (#eq? @_new "new")) @reference.instantiate
+  arguments: (argument_list
+    [(constant) @name (scope_resolution name: (constant) @name)])) @reference.inherit.unnamed
+(call
+  receiver: [(constant) @name (scope_resolution name: (constant) @name)]
+  method: (identifier) @_new (#eq? @_new "new")) @reference.instantiate
 (assignment left: (identifier) @name) @reference.write
+; `x.level = v` calls `level=` (plugin.lua `setter_suffix`).
+(assignment left: (call method: (identifier) @name)) @reference.write
+
+; Instance and class variables belong to the class, whichever method sets them.
+(assignment left: [(instance_variable) (class_variable)] @name) @definition.field.member
+(assignment left: (left_assignment_list
+  [(instance_variable) (class_variable)] @name @definition.field.member))
+(operator_assignment
+  left: [(instance_variable) (class_variable)] @name) @definition.field.member
+(assignment left: [(instance_variable) (class_variable)] @name) @reference.write
+[(instance_variable) (class_variable)] @name @reference.read
+
+; Constants; `Info = Struct.new(...) do` defines a class.
+((assignment left: (constant) @name right: (_) @_value) @definition.constant
+  (#not-match? @_value "^(::)?(Struct|Class|Data|Module)\\.(new|define)\\b"))
+(assignment
+  left: (constant) @name
+  right: (call
+    receiver: [(constant) (scope_resolution name: (constant))] @_base
+      (#any-of? @_base "Struct" "Class" "Data" "::Struct" "::Class" "::Data")
+    method: (identifier) @_new (#any-of? @_new "new" "define"))) @definition.class
+(assignment
+  left: (constant) @name
+  right: (call
+    receiver: (constant) @_base (#eq? @_base "Module")
+    method: (identifier) @_new (#eq? @_new "new"))) @definition.module
+
+; `define_method(:area) { ... }` defines the method `area`.
+((call
+  !receiver
+  method: (identifier) @_m (#eq? @_m "define_method")
+  arguments: (argument_list . [
+    (simple_symbol) @name
+    (string . (string_content) @name .)
+  ])) @definition.method
+  (#strip! @name "^:"))
+
+; `attr_accessor :realm` defines the method `realm`.
+((call
+  !receiver
+  method: (identifier) @_attr (#any-of? @_attr "attr_reader" "attr_accessor")
+  arguments: (argument_list (simple_symbol) @name @definition.method))
+  (#strip! @name "^:"))
+((call
+  !receiver
+  method: (identifier) @_attr (#any-of? @_attr "attr_writer" "attr_accessor")
+  arguments: (argument_list (simple_symbol) @name @definition.method.setter))
+  (#strip! @name "^:"))
 
 ; RSpec, minitest/test-unit.
 (call

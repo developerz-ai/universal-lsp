@@ -49,7 +49,7 @@ protected:
         test::load(g_, {{"a.py", kA},
                         {"b.py", "from a import f\n\n\ndef use_f():\n    return f()\n"},
                         {"c.py", "from a import g\n\n\ndef use_g():\n    return g()\n"},
-                        {"e.py", "def use_h():\n    return h()\n"}});
+                        {"e.c", "int use_h(void) { return h(); }\n"}});
         before_ = node_ids(g_, "a.py");
         resolved_ = g_.resolver().stats().files_resolved;
     }
@@ -66,13 +66,13 @@ protected:
     std::uint64_t resolved_ = 0;
 };
 
-TEST_F(EditStability, MovingAFunctionFortyLinesKeepsEveryIdAndResolvesOnlyItsFile) {
+TEST_F(EditStability, MovingAFunctionFortyLinesKeepsEveryIdAndResolvesNothing) {
     const auto edges_before = g_.dump_edges();
     const auto added = g_.materializer().stats().edges_added;
     test::feed(g_, "a.py", std::string(40, '\n') + kA);
     g_.settle();
     EXPECT_EQ(node_ids(g_, "a.py"), before_);
-    EXPECT_EQ(resolved_since(), 1U) << "only a.py itself re-resolves";
+    EXPECT_EQ(resolved_since(), 0U) << "every use follows the same declarations";
     EXPECT_EQ(g_.dump_edges(), edges_before);
     EXPECT_EQ(g_.materializer().stats().edges_added, added) << "an unchanged edge keeps its id";
 }
@@ -95,21 +95,21 @@ TEST_F(EditStability, RenamingASiblingKeepsTheOthersAndResolvesOnlyItsDependents
 
 TEST_F(EditStability, AddingAFileRetriesParkedReferencesOnly) {
     EXPECT_GE(g_.resolver().stats().parked, 1U);
-    test::feed(g_, "d.py", "def h():\n    return 3\n");
+    test::feed(g_, "d.c", "int h(void) { return 3; }\n");
     g_.settle();
     EXPECT_EQ(node_ids(g_, "a.py"), before_);
-    EXPECT_EQ(resolved_since(), 2U) << "d.py and e.py (parked on `h`)";
-    EXPECT_TRUE(has_edge(g_, "e.py:use_h -calls[name_unique]-> d.py:h"));
+    EXPECT_EQ(resolved_since(), 2U) << "d.c and e.c (parked on `h`)";
+    EXPECT_TRUE(has_edge(g_, "e.c:use_h -calls[name_unique]-> d.c:h"));
 }
 
 TEST_F(EditStability, RemovingATargetCutsItsInEdgesWithoutOrphans) {
-    test::feed(g_, "d.py", "def h():\n    return 3\n");
+    test::feed(g_, "d.c", "int h(void) { return 3; }\n");
     g_.settle();
-    g_.remove("d.py");
+    g_.remove("d.c");
     g_.settle();
-    EXPECT_FALSE(has_edge(g_, "e.py:use_h -calls[name_unique]-> d.py:h"));
+    EXPECT_FALSE(has_edge(g_, "e.c:use_h -calls[name_unique]-> d.c:h"));
     expect_no_orphans(g_);
-    EXPECT_GE(g_.resolver().stats().parked, 1U) << "e.py's reference is parked again";
+    EXPECT_GE(g_.resolver().stats().parked, 1U) << "e.c's reference is parked again";
 }
 
 TEST(Resolve, AmbiguousNamesBecomeCappedCandidateEdges) {
@@ -280,8 +280,9 @@ TEST(Resolve, SameScopeBindingsThatDisagreeTypeNothing) {
                             "class Cache { public void Find() {} }\n"
                             "class A {\n"
                             "  void M() {\n"
-                            "    Run((Repo repo) => repo.Find());\n"
-                            "    Run((Cache repo) => repo.Find());\n"
+                            "    Repo repo = Open();\n"
+                            "    repo = new Cache();\n"
+                            "    repo.Find();\n"
                             "  }\n"
                             "}\n"}});
     for (const auto* line : {"A.cs:A.M -calls[heuristic]-> A.cs:Repo.Find",
@@ -418,14 +419,13 @@ TEST(Resolve, ACppPrivateClassDoesNotUseTheMembersOfAPublicNamesake) {
     EXPECT_EQ(edges.find("public.hpp:net::Box::f"), std::string::npos) << edges;
 }
 
-TEST(Resolve, ABareCallUnderUsingStatementsKeepsItsNameCandidates) {
+TEST(Resolve, ABareCallUnderUsingStatementsUsesInnermostDeclaration) {
     CodeGraph g;
     test::load(g, {{"main.cpp", "namespace a { int f(); }\n"
                                 "namespace b { int f(); }\n"
                                 "using a::f;\nint run() { using b::f; return f(); }\n"}});
     EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:a::f"));
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:a::f"));
-    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls_candidate[heuristic of 2]-> main.cpp:b::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:b::f"));
 }
 
 } // namespace

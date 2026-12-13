@@ -15,12 +15,10 @@ constexpr int kMaxDepth = 64;
 void Solver::lower_waiting_levels() {
     for (const auto i : waiting_) {
         const auto& c = log_[i];
-        std::vector<TermId> roots{c.a, c.b};
+        (void)scan(c.a, level_, kNoId);
+        (void)scan(c.b, level_, kNoId);
         for (std::uint32_t k = 0; k < c.count; ++k) {
-            roots.push_back(call_args_[c.first + k]);
-        }
-        for (const auto t : roots) {
-            (void)scan(t, level_, kNoId);
+            (void)scan(call_args_[c.first + k], level_, kNoId);
         }
     }
 }

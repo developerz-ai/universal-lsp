@@ -139,6 +139,24 @@ std::string dump(const FileFacts& f, std::string_view source) {
         }
         out += '\n';
     }
+    const auto span = [](Span at) {
+        return " @" + std::to_string(at.begin) + "-" + std::to_string(at.end) + '\n';
+    };
+    const auto& usings = f.cpp.usings;
+    for (std::size_t i = 0; i < usings.size(); ++i) {
+        out += (usings.enumerators[i] != 0 ? "using enum " : "using ") +
+               std::string(f.str(usings.path[i])) + span(usings.statement[i]);
+    }
+    const auto& directives = f.namespace_directives;
+    for (std::size_t i = 0; i < directives.size(); ++i) {
+        out += "using namespace " + std::string(f.str(directives.name[i])) +
+               span(directives.statement[i]);
+    }
+    const auto& aliases = f.namespace_aliases;
+    for (std::size_t i = 0; i < aliases.size(); ++i) {
+        out += "namespace " + std::string(f.str(aliases.name[i])) + " = " +
+               std::string(f.str(aliases.target[i])) + span(aliases.statement[i]);
+    }
     for (std::size_t i = 0; i < f.tests.size(); ++i) {
         out += "test " + std::string(to_string(f.tests.kind[i])) + " " +
                quoted(f.str(f.tests.name[i])) + " @" + pos(f.tests.range[i]);

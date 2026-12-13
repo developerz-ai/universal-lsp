@@ -1,0 +1,17 @@
+source 1:1-41:1
+  do_block 1:23-5:4
+  do_block 7:21-9:4
+  do_block 11:24-32:4
+    call 20:3-20:49
+    call 22:3-22:30
+      bind value @22:13 <- 22:25
+    call 24:3-29:6
+      bind items @24:12 <- 25:5
+      do_block 24:19-29:6
+    call 31:3-31:68
+  do_block 34:22-36:4
+    call 35:3-35:41
+      bind sku @35:11 <- 35:37
+  do_block 38:21-40:4
+    call 39:3-39:27
+      bind opts @39:12 <- 39:23

@@ -270,7 +270,8 @@ describe('gate', () => {
       certain: {
         raw: of(raw),
         adjusted: of(adjusted),
-        adjustments: { constructor: 0, module_function: 0 },
+        adjustments: { constructor: 0, module_function: 0, own_class: 0, using: 0 },
+        unseen: 0,
         silent: 0,
         noAnswer: 0,
         unjudged: 0,

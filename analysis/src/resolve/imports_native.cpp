@@ -272,6 +272,35 @@ JsModule js_module(std::string_view importer, std::string_view spec, const Modul
     return {.file = {}, .external = true};
 }
 
+std::vector<std::string> entry_stems(std::string_view language, std::string_view importer,
+                                     std::string_view spec, const ProjectConfig& config) {
+    if (language == "rust") {
+        return {"lib", "main"};
+    }
+    if (language == "go") {
+        const auto [module, dir] = config.go_module_for(importer);
+        return spec == module ? std::vector{std::string(paths::basename(dir))}
+                              : std::vector<std::string>{};
+    }
+    std::vector<std::string> out;
+    const bool js = language == "typescript" || language == "tsx" || language == "javascript";
+    const auto* pkg = js ? config.package_named(detail::split_package(spec).first) : nullptr;
+    if (pkg != nullptr) {
+        out.emplace_back("index");
+        // `dist/client.d.ts`: up to the first dot, as its source is spelled.
+        const auto declare = [&](std::string_view target) {
+            const auto base = paths::basename(target);
+            out.emplace_back(base.substr(0, base.find('.')));
+        };
+        declare(pkg->main);
+        for (const auto& [subpath, target] : pkg->exports) {
+            declare(target);
+        }
+        std::erase(out, "");
+    }
+    return out;
+}
+
 } // namespace ulsp::analysis::resolve
 
 namespace ulsp::analysis::resolve::detail {
@@ -373,6 +402,31 @@ ImportResolution resolve_go(const ImportRequest& r, const FileSet& files,
     return out;
 }
 
+namespace {
+
+/// The one workspace header `spec` can mean when no include directory is
+/// known (no compile_commands.json): `engine/core/error.hpp` for
+/// `lib/include/engine/core/error.hpp`. A bare name could be a system header's
+/// (`string.h`), so it has to carry a directory; two matches prove nothing.
+std::optional<FileId> only_header_ending_in(std::string_view spec, const FileSet& files) {
+    if (spec.find('/') == std::string_view::npos || spec.starts_with('.')) {
+        return std::nullopt;
+    }
+    const auto tail = "/" + std::string(spec);
+    std::optional<FileId> found;
+    for (const auto id : files.by_basename(paths::basename(spec))) {
+        if (files.path(id).ends_with(tail)) {
+            if (found) {
+                return std::nullopt;
+            }
+            found = id;
+        }
+    }
+    return found;
+}
+
+} // namespace
+
 ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
                            const ProjectConfig& config) {
     ImportResolution out;
@@ -398,6 +452,11 @@ ImportResolution resolve_c(const ImportRequest& r, const FileSet& files,
             if (const auto p = paths::join(dir, r.spec)) {
                 add_if(files, *p, out.targets);
             }
+        }
+    }
+    if (out.targets.empty()) {
+        if (const auto only = only_header_ending_in(r.spec, files)) {
+            out.targets.push_back(*only);
         }
     }
     out.external = out.targets.empty();

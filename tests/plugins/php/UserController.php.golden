@@ -18,12 +18,14 @@ def module App\Http\Controllers @3:1-51:1 name@3:11-3:31 sig="namespace App\\Htt
     def method App\Http\Controllers::UserController::__construct @27:5-30:6 name@27:21-27:32 vis=public sig="public function __construct(UserRepo $repo)"
     def method App\Http\Controllers::UserController::show @32:5-38:6 name@33:21-33:25 vis=public sig="#[Route('/users/{id}', methods: ['GET'])] public function sh..."
     def method App\Http\Controllers::UserController::audit @40:5-45:6 name@40:21-40:26 vis=public sig="public function audit(User $user): void"
-ref import User @5:16-5:20 in=App\Http\Controllers
+ref import User @5:16-5:20 in=App\Http\Controllers recv=App\Models
 ref import Logger @6:32-6:38 in=App\Http\Controllers
 ref import Countable @7:5-7:14 in=App\Http\Controllers
 ref import Stringable @7:16-7:26 in=App\Http\Controllers
 ref import Access @8:20-8:26 in=App\Http\Controllers
-ref import Route @13:41-13:46 in=App\Http\Controllers
+ref import Order @10:17-10:22 in=App\Http\Controllers
+ref import Bill @10:35-10:39 in=App\Http\Controllers
+ref import Route @13:41-13:46 in=App\Http\Controllers recv=Symfony\Component\Routing\Attribute
 ref type User @17:36-17:40 in=App\Http\Controllers::UserRepo::find
 ref instantiate User @19:20-19:24 in=App\Http\Controllers::UserRepo::find
 ref type UserRepo @25:13-25:21 in=App\Http\Controllers::UserController::repo
@@ -40,9 +42,12 @@ ref write $count @42:9-42:15 in=App\Http\Controllers::UserController::audit
 ref write $count @43:9-43:15 in=App\Http\Controllers::UserController::audit
 ref call show @44:16-44:20 in=App\Http\Controllers::UserController::audit recv=$this
 ref call get @48:8-48:11 in=App\Http\Controllers recv=Route
+ref type UserController @48:28-48:42 in=App\Http\Controllers
 ref call post @49:8-49:12 in=App\Http\Controllers recv=Route
+ref type UserController @49:24-49:38 in=App\Http\Controllers
 ref call match @50:8-50:13 in=App\Http\Controllers recv=Route
-bind $repo: UserRepo in=App\Http\Controllers::UserController
+ref type UserController @50:49-50:63 in=App\Http\Controllers
+bind repo: UserRepo in=App\Http\Controllers::UserController
 bind $repo: UserRepo in=App\Http\Controllers::UserController::__construct
 bind repo: UserRepo in=App\Http\Controllers::UserController
 bind $fresh: UserRepo in=App\Http\Controllers::UserController::show
@@ -53,6 +58,8 @@ import "Psr\\Log\\LoggerInterface" @6:5-6:38 names=Logger
 import "Countable" @7:5-7:14 names=Countable
 import "Stringable" @7:16-7:26 names=Stringable
 import "ArrayAccess" @8:5-8:26 names=Access
+import "App\\Models\\Order" @10:17-10:22 names=Order
+import "App\\Models\\Invoice" @10:24-10:39 names=Bill
 import "bootstrap" @12:1-12:20
 import "Symfony\\Component\\Routing\\Attribute\\Route" @13:5-13:46 names=Route
 literal route "/users/{id}" @32:13-32:26
@@ -61,6 +68,7 @@ literal route "/users" @49:13-49:21
 literal route "/users/search" @50:31-50:46
 
 ## edges
+UserController.php:App\Http\Controllers -references[resolved]-> UserController.php:App\Http\Controllers::UserController
 UserController.php:App\Http\Controllers::UserController::__construct -references[resolved]-> UserController.php:App\Http\Controllers::UserRepo
 UserController.php:App\Http\Controllers::UserController::__construct -writes[resolved]-> UserController.php:App\Http\Controllers::UserController::repo
 UserController.php:App\Http\Controllers::UserController::audit -calls[resolved]-> UserController.php:App\Http\Controllers::UserController::show

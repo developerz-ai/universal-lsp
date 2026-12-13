@@ -1,0 +1,319 @@
+// highlights.scm -> one style per byte: the capture-to-style table, the paint
+// rule, and the injected languages laid over their host.
+#include "engine/lsp/highlight.hpp"
+
+#include "analysis/parse/injections.hpp"
+#include "analysis/parse/locals.hpp"
+#include "analysis/parse/parser_pool.hpp"
+#include "analysis/parse/query_runner.hpp"
+
+#include <algorithm>
+#include <array>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+namespace ulsp::lsp {
+namespace {
+
+namespace parse = analysis::parse;
+
+constexpr std::array<std::string_view, 24> token_types{
+    "namespace",     "type",      "class",    "enum",     "interface",  "struct",
+    "typeParameter", "parameter", "variable", "property", "enumMember", "event",
+    "function",      "method",    "macro",    "keyword",  "modifier",   "comment",
+    "string",        "number",    "regexp",   "operator", "decorator",  "label"};
+
+constexpr std::array<std::string_view, 10> token_modifiers{
+    "declaration", "definition", "readonly",     "static",        "deprecated",
+    "abstract",    "async",      "modification", "documentation", "defaultLibrary"};
+
+constexpr std::uint32_t type_index(std::string_view name) {
+    for (std::uint32_t i = 0; i < token_types.size(); ++i) {
+        if (token_types[i] == name) {
+            return i;
+        }
+    }
+    return 0;
+}
+
+constexpr std::uint32_t readonly = 1U << 2U;
+constexpr std::uint32_t documentation = 1U << 8U;
+constexpr std::uint32_t default_library = 1U << 9U;
+
+/// Capture prefix -> style; the longest prefix of a capture name wins.
+struct Rule {
+    std::string_view prefix;
+    std::optional<HighlightStyle> style; // nullopt: plain text, whatever is around it
+};
+
+const std::array<Rule, 40> rules{{
+    {"comment", HighlightStyle{type_index("comment"), 0}},
+    {"comment.documentation", HighlightStyle{type_index("comment"), documentation}},
+    {"string", HighlightStyle{type_index("string"), 0}},
+    {"string.special.regex", HighlightStyle{type_index("regexp"), 0}},
+    {"string.special.symbol", HighlightStyle{type_index("enumMember"), 0}},
+    {"string.special.key", HighlightStyle{type_index("property"), 0}},
+    {"escape", HighlightStyle{type_index("string"), 0}},
+    {"text.literal", HighlightStyle{type_index("string"), 0}},
+    {"text.uri", HighlightStyle{type_index("string"), 0}},
+    {"text.title", HighlightStyle{type_index("keyword"), 0}},
+    {"text.reference", HighlightStyle{type_index("variable"), 0}},
+    {"number", HighlightStyle{type_index("number"), 0}},
+    {"boolean", HighlightStyle{type_index("keyword"), 0}},
+    {"constant", HighlightStyle{type_index("variable"), readonly}},
+    {"constant.builtin", HighlightStyle{type_index("variable"), readonly | default_library}},
+    {"keyword", HighlightStyle{type_index("keyword"), 0}},
+    {"conditional", HighlightStyle{type_index("keyword"), 0}},
+    {"repeat", HighlightStyle{type_index("keyword"), 0}},
+    {"preproc", HighlightStyle{type_index("macro"), 0}},
+    {"operator", HighlightStyle{type_index("operator"), 0}},
+    {"function", HighlightStyle{type_index("function"), 0}},
+    {"function.builtin", HighlightStyle{type_index("function"), default_library}},
+    {"function.method", HighlightStyle{type_index("method"), 0}},
+    {"function.method.builtin", HighlightStyle{type_index("method"), default_library}},
+    {"function.macro", HighlightStyle{type_index("macro"), 0}},
+    {"method", HighlightStyle{type_index("method"), 0}},
+    {"constructor", HighlightStyle{type_index("class"), 0}},
+    {"type", HighlightStyle{type_index("type"), 0}},
+    {"type.builtin", HighlightStyle{type_index("type"), default_library}},
+    {"variable", HighlightStyle{type_index("variable"), 0}},
+    {"variable.builtin", HighlightStyle{type_index("variable"), default_library}},
+    {"variable.parameter", HighlightStyle{type_index("parameter"), 0}},
+    {"parameter", HighlightStyle{type_index("parameter"), 0}},
+    {"property", HighlightStyle{type_index("property"), 0}},
+    {"module", HighlightStyle{type_index("namespace"), 0}},
+    {"field", HighlightStyle{type_index("property"), 0}},
+    {"attribute", HighlightStyle{type_index("decorator"), 0}},
+    {"label", HighlightStyle{type_index("label"), 0}},
+    // The code inside `"${...}"` is not part of the string.
+    {"embedded", std::nullopt},
+    {"none", std::nullopt},
+}};
+
+const Rule* rule_for(std::string_view capture) {
+    const Rule* best = nullptr;
+    for (const Rule& rule : rules) {
+        const bool match = capture == rule.prefix ||
+                           (capture.starts_with(rule.prefix) && capture[rule.prefix.size()] == '.');
+        if (match && (best == nullptr || rule.prefix.size() > best->prefix.size())) {
+            best = &rule;
+        }
+    }
+    return best;
+}
+
+/// tree-sitter's maximum: a file-wide query must not drop colours.
+constexpr std::uint32_t kMatchLimit = 0xFFFF;
+
+/// Injections inside injections (ERB -> HTML -> JavaScript) end here.
+constexpr int kMaxInjectionDepth = 3;
+
+struct Paint {
+    std::uint32_t begin = 0;
+    std::uint32_t end = 0;
+    /// Nodes in the captured subtree: of two nodes spanning the same bytes the
+    /// outer one has more.
+    std::uint32_t nodes = 0;
+    std::uint32_t pattern = 0;
+    std::optional<HighlightStyle> style;
+};
+
+void check(const parse::RunResult& run) {
+    if (run.cancelled) {
+        throw core::Cancelled("lsp::highlight", "request cancelled", "none");
+    }
+}
+
+bool blank(std::string_view text) {
+    return text.find_first_not_of(" \t\r\n") == std::string_view::npos;
+}
+
+// Outer to inner, earlier pattern to later: each paints over those before it.
+std::vector<Highlight> paint(std::vector<Paint>& paints, std::string_view source) {
+    std::ranges::stable_sort(paints, {}, [](const Paint& p) {
+        return std::tuple(p.begin, ~p.end, ~p.nodes, p.pattern);
+    });
+    std::vector<Highlight> out;
+    std::vector<const Paint*> open;
+    std::uint32_t at = 0;
+    const auto emit = [&](std::uint32_t end, const std::optional<HighlightStyle>& style) {
+        // The blanks an outer token leaves between two inner ones are no token.
+        if (style && at < end && !blank(source.substr(at, end - at))) {
+            out.push_back({at, end, *style});
+        }
+        at = std::max(at, end);
+    };
+    const auto close_until = [&](std::uint32_t position) {
+        while (!open.empty() && open.back()->end <= position) {
+            emit(open.back()->end, open.back()->style);
+            open.pop_back();
+        }
+    };
+    for (const Paint& p : paints) {
+        close_until(p.begin);
+        if (!open.empty()) {
+            emit(p.begin, open.back()->style);
+        }
+        at = std::max(at, p.begin);
+        open.push_back(&p);
+    }
+    close_until(std::numeric_limits<std::uint32_t>::max());
+    return out;
+}
+
+// One language's own captures over one tree.
+std::vector<Highlight> layer(const HighlightRequest& request, const parse::Language& language,
+                             TSNode root) {
+    const auto query = language.highlights();
+    if (query == nullptr) {
+        return {};
+    }
+    parse::RunOptions options{.match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr};
+    std::optional<parse::LocalsIndex> locals;
+    if (query->uses_locals()) {
+        const auto queries = language.queries();
+        if (queries.scope_query() != nullptr) {
+            parse::RunResult run;
+            locals = parse::LocalsIndex::build(*queries.scope_query(), root, request.source,
+                                               options, run);
+            check(run);
+            options.locals = &*locals;
+        }
+    }
+    std::vector<const Rule*> by_capture(query->capture_count());
+    for (std::uint32_t id = 0; id < by_capture.size(); ++id) {
+        by_capture[id] = rule_for(query->capture_name(id));
+    }
+    std::vector<Paint> paints;
+    check(parse::run_query(*query, root, request.source, options, [&](const parse::Match& match) {
+        for (const auto& capture : match.captures) {
+            const Rule* rule = by_capture[capture.id];
+            const auto begin = ts_node_start_byte(capture.node);
+            const auto end = ts_node_end_byte(capture.node);
+            if (rule != nullptr && begin < end && end > request.from && begin < request.to) {
+                paints.push_back({begin, end, ts_node_descendant_count(capture.node), match.pattern,
+                                  rule->style});
+            }
+        }
+    }));
+    return paint(paints, request.source);
+}
+
+// `over` on top of `under`; both sorted and free of overlap, as is the result.
+std::vector<Highlight> overlay(const std::vector<Highlight>& under,
+                               const std::vector<Highlight>& over, std::string_view source) {
+    if (over.empty()) {
+        return under;
+    }
+    std::vector<Highlight> out;
+    out.reserve(under.size() + over.size());
+    auto next = over.begin();
+    std::uint32_t covered = 0; // the end of the last `over` laid
+    for (Highlight u : under) {
+        u.begin = std::max(u.begin, covered);
+        for (; next != over.end() && next->begin < u.end; ++next) {
+            if (next->begin > u.begin && !blank(source.substr(u.begin, next->begin - u.begin))) {
+                out.push_back({u.begin, next->begin, u.style});
+            }
+            out.push_back(*next);
+            covered = next->end;
+            u.begin = std::max(u.begin, covered);
+        }
+        if (u.begin < u.end && !blank(source.substr(u.begin, u.end - u.begin))) {
+            out.push_back(u);
+        }
+    }
+    out.insert(out.end(), next, over.end());
+    return out;
+}
+
+// An injected node can span host text between its ranges (the HTML element
+// around an ERB directive): only its own ranges are the guest's to paint.
+std::vector<Highlight> clipped(const std::vector<Highlight>& guest, std::span<const TSRange> ranges,
+                               std::string_view source) {
+    std::vector<Highlight> out;
+    auto range = ranges.begin();
+    for (const Highlight& h : guest) {
+        while (range != ranges.end() && range->end_byte <= h.begin) {
+            ++range;
+        }
+        for (auto r = range; r != ranges.end() && r->start_byte < h.end; ++r) {
+            const auto begin = std::max(h.begin, r->start_byte);
+            const auto end = std::min(h.end, r->end_byte);
+            if (begin < end && !blank(source.substr(begin, end - begin))) {
+                out.push_back({begin, end, h.style});
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<Highlight> highlight_tree(const HighlightRequest& request,
+                                      const parse::Language& language, TSNode root, int depth) {
+    auto out = layer(request, language, root);
+    const auto queries = language.queries();
+    if (queries.injections() == nullptr || request.registry == nullptr ||
+        depth == kMaxInjectionDepth) {
+        return out;
+    }
+    const auto scan = parse::find_injections(
+        *queries.injections(), root, request.source,
+        {.match_limit = kMatchLimit, .stop = request.stop, .locals = nullptr});
+    check(scan.run);
+    std::vector<Highlight> guests;
+    for (const auto& region : scan.regions) {
+        const auto* guest = request.registry->find_by_name(region.language_name);
+        if (guest == nullptr || region.ranges.back().end_byte <= request.from ||
+            region.ranges.front().start_byte >= request.to) {
+            continue;
+        }
+        const auto tree = parse::parse({.language = guest->ts_language(),
+                                        .bytes = request.source,
+                                        .old_tree = nullptr,
+                                        .included_ranges = region.ranges},
+                                       request.stop);
+        if (!tree) {
+            throw core::Cancelled("lsp::highlight", "request cancelled", "none");
+        }
+        const auto inner =
+            highlight_tree(request, *guest, ts_tree_root_node(tree.value().get()), depth + 1);
+        const auto painted = clipped(inner, region.ranges, request.source);
+        guests.insert(guests.end(), painted.begin(), painted.end());
+    }
+    // Two injections may claim the same text: the first keeps it.
+    std::ranges::stable_sort(guests, {}, &Highlight::begin);
+    std::uint32_t covered = 0;
+    std::erase_if(guests, [&](const Highlight& h) {
+        const bool taken = h.begin < covered;
+        covered = std::max(covered, taken ? covered : h.end);
+        return taken;
+    });
+    return overlay(out, guests, request.source);
+}
+
+} // namespace
+
+std::span<const std::string_view> highlight_types() noexcept {
+    return token_types;
+}
+
+std::span<const std::string_view> highlight_modifiers() noexcept {
+    return token_modifiers;
+}
+
+std::string style_name(HighlightStyle style) {
+    std::string out(token_types.at(style.type));
+    for (std::size_t i = 0; i < token_modifiers.size(); ++i) {
+        if ((style.modifiers >> i & 1U) != 0) {
+            out += "." + std::string(token_modifiers[i]);
+        }
+    }
+    return out;
+}
+
+std::vector<Highlight> highlight(const HighlightRequest& request) {
+    return highlight_tree(request, *request.language, request.root, 0);
+}
+
+} // namespace ulsp::lsp

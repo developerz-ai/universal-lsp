@@ -1,0 +1,74 @@
+program 1:1-115:1
+  interface_body 11:73-15:2
+    method_declaration 14:5-14:19
+  enum_body 17:12-24:2
+    method_declaration 21:5-23:6
+      block 21:18-23:6
+  record_declaration 26:1-36:2
+    bind x @26:18 <- 28:15
+    bind y @26:25
+    class_body 26:28-36:2
+      compact_constructor_declaration 27:5-29:6
+        block 27:11-29:6
+      method_declaration 31:5-31:36
+        bind value @31:27
+        block 31:34-31:36
+      method_declaration 33:5-35:6
+        block 33:27-35:6
+  class_body 38:16-40:2
+    method_declaration 39:5-39:24
+      bind item @39:16
+      block 39:22-39:24
+  class_body 43:37-57:2
+    constructor_declaration 46:5-48:6
+      bind store @46:25 <- 47:14 47:22
+    method_declaration 50:5-52:6
+      block 50:26-52:6
+    method_declaration 54:5-56:6
+      bind other @54:32
+      block 54:39-56:6
+  class_body 59:58-67:2
+    method_declaration 60:5-62:6
+      block 60:26-62:6
+    method_declaration 64:5-66:6
+      bind other @64:32
+      block 64:39-66:6
+  class_body 69:14-102:2
+    method_declaration 72:5-89:6
+      bind target @72:22 <- 75:13 81:17
+      block 72:30-89:6
+        bind circle @73:13 <- 74:9
+        bind found @75:38 <- 76:13
+        block 75:45-77:10
+        try_with_resources_statement 78:9-80:10
+          bind resource @78:23 <- 79:13
+          block 78:42-80:10
+        switch_rule 82:13-82:49
+          bind square @82:25 <- 82:35
+        switch_rule 83:13-83:63
+          bind left @83:28 <- 83:52
+          bind top @83:38 <- 83:58
+        switch_rule 84:13-84:26
+          block 84:24-84:26
+    method_declaration 91:5-91:42
+      bind shape @91:33
+      block 91:40-91:42
+    method_declaration 93:5-93:45
+      bind left @93:28
+      bind top @93:38
+      block 93:43-93:45
+    method_declaration 95:5-95:39
+      bind factory @95:28
+      block 95:37-95:39
+    method_declaration 97:5-98:19
+      block 98:17-98:19
+    method_declaration 100:5-101:18
+      block 101:16-101:18
+  class_body 104:12-114:2
+    method_declaration 107:5-109:6
+      bind other @107:25 <- 108:16
+      block 107:32-109:6
+        bind pair @108:38 <- 108:46
+    method_declaration 111:5-113:6
+      bind value @111:23 <- 112:16
+      block 111:30-113:6

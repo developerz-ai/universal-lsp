@@ -27,6 +27,13 @@ namespace Example.Shapes
         }
     }
 
+    public record Size(int Width, IShape Shape) : Base(Width)
+    {
+        public int Twice(int by) => Width * by;
+    }
+
+    public readonly record struct Point(double X, double Y);
+
     public class CircleTests
     {
         [Fact]

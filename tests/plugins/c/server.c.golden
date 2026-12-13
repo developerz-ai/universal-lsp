@@ -15,7 +15,7 @@ language c
 def type config @7:1-10:10 name@10:3-10:9 sig="typedef struct config {"
   def class config.config @7:9-10:2 name@7:16-7:22 sig="struct config"
 def type mode @12:1-12:34 name@12:6-12:10 sig="enum mode"
-def function parse_port @14:1-16:2 name@14:12-14:22 mods=static sig="static int parse_port(const char* text)"
+def function parse_port @14:1-16:2 name@14:12-14:22 vis=file mods=static sig="static int parse_port(const char* text)"
 def function load_config @18:1-23:2 name@18:8-18:19 sig="config load_config(void)"
 def function main @25:1-28:2 name@25:5-25:9 sig="int main(int argc, char** argv)"
 ref call atoi @15:12-15:16 in=parse_port

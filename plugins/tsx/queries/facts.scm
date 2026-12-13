@@ -33,6 +33,34 @@
       function: (identifier) @_req (#eq? @_req "require")
       arguments: (arguments . (string) @import.source)))) @import
 (assignment_expression left: (identifier) @name) @reference.write
+; A bare name that no parameter or local of a function declares.
+([(identifier) (shorthand_property_identifier)] @name @reference.read (#is-not? local))
+
+; Constants of a module: `const` at its top level, exported or not. Functions
+; are functions (tags.scm) and `require` is an import.
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression) (class)]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (string) (template_string) (number) (true) (false) (null) (regex) (object) (array)
+    (identifier) (undefined) (member_expression) (subscript_expression) (new_expression)
+    (binary_expression) (unary_expression) (ternary_expression) (await_expression)
+    (parenthesized_expression) (class)]) @definition.constant))])
+((program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name
+    value: (call_expression function: (_) @_callee)) @definition.constant))])
+  (#not-eq? @_callee "require"))
+
+; `this.#run()`: a private member keeps its `#`.
+(method_definition name: (private_property_identifier) @name) @definition.method
+(call_expression function: (member_expression
+  property: (private_property_identifier) @name)) @reference.call
+
 (decorator (identifier) @name) @reference.decorate
 (decorator (call_expression function: (identifier) @name)) @reference.decorate
 (call_expression
@@ -112,12 +140,46 @@
   (export_statement declaration: (abstract_class_declaration name: (_) @name) @definition.class)
   (#select-adjacent! @doc @definition.class))
 (class_heritage (extends_clause value: (identifier) @name)) @reference.inherit
-(class_heritage (implements_clause (type_identifier) @name)) @reference.inherit
-(extends_type_clause (type_identifier) @name) @reference.inherit
+(class_heritage (implements_clause [
+  (type_identifier) @name
+  (generic_type name: (type_identifier) @name)])) @reference.inherit
+(extends_type_clause [
+  (type_identifier) @name
+  (generic_type name: (type_identifier) @name)]) @reference.inherit
 (type_alias_declaration name: (type_identifier) @name) @definition.type
 (enum_declaration name: (identifier) @name) @definition.type
-(public_field_definition name: (property_identifier) @name) @definition.field
+(program [
+  (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant)
+  (export_statement (lexical_declaration "const" (variable_declarator name: (identifier) @name value: [
+    (as_expression) (satisfies_expression) (non_null_expression)]) @definition.constant))])
+(public_field_definition
+  name: [(property_identifier) (private_property_identifier)] @name) @definition.field
 (property_signature name: (property_identifier) @name) @definition.field
-(type_annotation (type_identifier) @name) @reference.type
+; Every use of a type: an annotation, a type argument, a union member, `as T`.
+(type_identifier) @name @reference.type
+; `x: ns.Store` is one name, its whole path: type navigation follows it, and `x`
+; is never typed as a plain `Store`.
 (type_annotation (nested_type_identifier) @name) @reference.type
+(type_annotation (nested_type_identifier name: (type_identifier) @reference.skip))
 (internal_module name: (identifier) @name) @definition.module
+; `declare global { ... }`: every file sees these names without an import.
+(ambient_declaration "global" (statement_block) @scope.global)
+(ambient_declaration "global" (statement_block [
+  (lexical_declaration (variable_declarator name: (identifier) @name) @definition.variable)
+  (variable_declaration (variable_declarator name: (identifier) @name) @definition.variable)]))
+
+; A local of the name is what is called, not a function elsewhere.
+[
+  (call_expression function: (identifier) @reference.local)
+  (new_expression constructor: (identifier) @reference.local)
+]
+
+; JSX only (plugins/tsx, plugins/javascript). `<Page />` and `<ui.Page />` call
+; the component; `<div>` is an element.
+((jsx_opening_element name: (identifier) @name) @reference.call (#match? @name "^[A-Z]"))
+((jsx_self_closing_element name: (identifier) @name) @reference.call (#match? @name "^[A-Z]"))
+(jsx_opening_element name: (member_expression property: (property_identifier) @name)) @reference.call
+(jsx_self_closing_element name: (member_expression property: (property_identifier) @name)) @reference.call
+(jsx_opening_element name: (identifier) @reference.local)
+(jsx_self_closing_element name: (identifier) @reference.local)

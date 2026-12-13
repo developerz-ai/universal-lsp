@@ -53,6 +53,9 @@ struct Cursor {
 analysis::extract::Span identifier_in(std::string_view text, analysis::extract::Span span,
                                       std::string_view name);
 
+/// The innermost definition containing `offset`, or kNone.
+std::uint32_t enclosing_def(const FileFacts& facts, std::uint32_t offset) noexcept;
+
 /// nullopt when the cursor is on no identifier.
 std::optional<Cursor> cursor_at(const DocView& view, const FileFacts& facts, std::uint32_t offset);
 

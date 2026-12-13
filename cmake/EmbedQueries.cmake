@@ -1,8 +1,8 @@
 # cmake -DSPEC=<grammars.spec> -DOUT=<grammar_table.inc> -P EmbedQueries.cmake
 #
 # Build-time generator for analysis/src/grammars/registry.cpp's table. SPEC has one
-# line per grammar: `id|symbol|tags1,tags2|highlights1,highlights2` (absolute
-# paths). Each query kind is the files concatenated in order, newline-separated —
+# line per grammar: `id|symbol|tags1,tags2` (absolute paths). The query is the
+# files concatenated in order, newline-separated —
 # the same composition upstream tree-sitter.json declares (e.g. tsx = typescript's
 # queries followed by javascript's).
 #
@@ -42,12 +42,10 @@ foreach(_line IN LISTS _lines)
     list(GET _parts 0 _id)
     list(GET _parts 1 _symbol)
     list(GET _parts 2 _tags)
-    list(GET _parts 3 _highlights)
     _embed(_tags_lit "${_tags}")
-    _embed(_hl_lit "${_highlights}")
     string(APPEND _decls "const TSLanguage* ${_symbol}(void);\n")
     string(APPEND _rows "    {.id = \"${_id}\",\n     .language = &${_symbol},\n"
-        "     .tags_query = ${_tags_lit},\n     .highlights_query = ${_hl_lit}},\n")
+        "     .tags_query = ${_tags_lit}},\n")
     math(EXPR _count "${_count} + 1")
 endforeach()
 

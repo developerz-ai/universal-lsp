@@ -24,6 +24,8 @@ return {
     outline = "queries/outline.scm",
   },
 
+  receivers = { unseen_names = "linker" },
+
   extraction = {
     keywords = { { token = "static", modifiers = { "static" } } },
   },

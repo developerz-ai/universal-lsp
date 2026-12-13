@@ -31,6 +31,8 @@
 (protocol_function_declaration
   name: (simple_identifier) @name) @definition.method
 (init_declaration "init" @name) @definition.method
+(deinit_declaration "deinit" @name) @definition.method
+(subscript_declaration "subscript" @name) @definition.method
 
 (source_file
   (property_declaration
@@ -42,35 +44,82 @@
   (property_declaration
     name: (pattern bound_identifier: (simple_identifier) @name)) @definition.field)
 
-; extension Order { func f() } defines Order.f.
+(protocol_property_declaration
+  name: (pattern bound_identifier: (simple_identifier) @name)) @definition.field
+(associatedtype_declaration
+  name: (type_identifier) @name) @definition.type
+
+; extension Order { func f() } defines Order.f, and `extension Outer.Inner`
+; members are Outer.Inner's.
 (class_declaration
   declaration_kind: "extension"
-  name: (user_type . (type_identifier) @qualifier .)
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
   body: (class_body
-    (function_declaration
-      name: (simple_identifier) @name) @definition.method))
+    [
+      (function_declaration name: (simple_identifier) @name)
+      (init_declaration "init" @name)
+    ] @definition.method))
 (class_declaration
   declaration_kind: "extension"
-  name: (user_type . (type_identifier) @qualifier .)
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
   body: (class_body
     (property_declaration
       name: (pattern bound_identifier: (simple_identifier) @name)) @definition.field))
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    (class_declaration
+      declaration_kind: ["class" "actor"]
+      name: (type_identifier) @name) @definition.class))
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  body: (class_body
+    [
+      (class_declaration
+        declaration_kind: ["struct" "enum"]
+        name: (type_identifier) @name)
+      (typealias_declaration name: (type_identifier) @name)
+    ] @definition.type))
 
+; `: Base`, `: Store<Item>`, `: Outer.Base`.
 (inheritance_specifier
-  inherits_from: (user_type . (type_identifier) @name .)) @reference.inherit
+  inherits_from: (user_type
+    (type_identifier) @name . (type_arguments)? .)) @reference.inherit
+; `extension Order: Pricer`: Order is the one that conforms.
+(class_declaration
+  declaration_kind: "extension"
+  name: (user_type . (type_identifier) @qualifier . (type_identifier)? @qualifier .)
+  (inheritance_specifier
+    inherits_from: (user_type
+      (type_identifier) @name . (type_arguments)? .)) @reference.inherit)
 
 ; Order(customer: "ada") constructs and f() calls read the same; both are
-; calls. The "(" keeps subscripts (`env["X"]`, the same node) out; a call
-; taking only a trailing closure is left out with them.
+; calls. The "(" keeps subscripts (`env["X"]`, the same node) out; a trailing
+; closure alone (`queue.async { ... }`) is a call too.
 (call_expression
   .
   (simple_identifier) @name
-  (call_suffix (value_arguments "("))) @reference.call
+  (call_suffix [(value_arguments "(") (lambda_literal)])) @reference.call
 (call_expression
   .
   (navigation_expression
-    suffix: (navigation_suffix suffix: (simple_identifier) @name))
+    suffix: (navigation_suffix suffix: (simple_identifier) @name (#not-eq? @name "init")))
+  (call_suffix [(value_arguments "(") (lambda_literal)])) @reference.call
+; `super.init()`, `Order.init(id: 1)`. `self.init()` is left out: it runs
+; another initializer of this type, which one is not known, and often one the
+; compiler wrote.
+(call_expression
+  .
+  (navigation_expression
+    target: [(super_expression) (simple_identifier)]
+    suffix: (navigation_suffix suffix: (simple_identifier) @name (#eq? @name "init")))
   (call_suffix (value_arguments "("))) @reference.call
+; `Repo<User>()`.
+(constructor_expression
+  constructed_type: (user_type
+    (type_identifier) @name . (type_arguments)? .)) @reference.instantiate
 
 ; Types in annotations (`order: Order`), attributes, and plain writes.
 ; A qualified type (`a.b.Shape`) is a reference to its last name only.

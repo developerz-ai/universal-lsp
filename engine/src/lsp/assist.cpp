@@ -379,11 +379,25 @@ rpc::MutVal completion(Service& service, rpc::RequestContext& context, const Vie
         out.push(items, item);
     };
     const FileFacts& facts = view->facts(context.stop());
+    // Variables first: where one is in scope, it hides a definition of its name.
+    std::map<std::string_view, std::vector<std::uint32_t>> variables;
+    for (std::uint32_t b = 0; b < facts.bindings.size(); ++b) {
+        variables[facts.str(facts.bindings.name[b])].push_back(b);
+    }
+    const std::uint32_t enclosing = enclosing_def(facts, begin);
+    for (const auto& [name, rows] : variables) {
+        const auto visible = facts.binding_at(rows, enclosing, begin);
+        if (!visible.visible) {
+            continue;
+        }
+        const auto scope = facts.bindings.scope[visible.row.value_or(rows.front())];
+        const bool field = scope != kNone && (facts.defs.kind[scope] == DefKind::class_ ||
+                                              facts.defs.kind[scope] == DefKind::type);
+        add(name, completion_kind(field ? DefKind::field : DefKind::variable),
+            visible.row ? facts.str(facts.bindings.type[*visible.row]) : std::string_view{}, {});
+    }
     for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
         add(facts.str(facts.defs.name[d]), completion_kind(facts.defs.kind[d]), {}, {});
-    }
-    for (std::size_t b = 0; b < facts.bindings.size(); ++b) {
-        add(facts.str(facts.bindings.name[b]), 6, facts.str(facts.bindings.type[b]), {});
     }
     for (std::uint32_t p = 0; p < facts.params.size(); ++p) {
         const auto function = facts.defs.range[facts.params.owner[p]].bytes;

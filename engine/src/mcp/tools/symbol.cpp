@@ -71,8 +71,7 @@ render::Frame symbol(const ToolEnv& env, const SymbolParams& p) {
     const auto history = indexer::History::for_symbols(env.cache_dir, snap, rows);
     std::size_t remaining = f.cap > 1000 ? f.cap - 1000 : 0;
     // Once for every overload; the deadline stops it (docs lines are then partial).
-    const auto docs =
-        indexer::doc_mentions(snap, env.root, rows, 5, [&] { return env.deadline.passed(); });
+    const auto docs = indexer::doc_mentions(snap, rows, 5, [&] { return env.deadline.passed(); });
     if (!docs.complete) {
         f.status = "partial";
         f.retry_after_s = 1;

@@ -178,6 +178,7 @@ std::optional<EdgeKind> edge_kind(extract::RefContext context) noexcept {
     case extract::RefContext::write:
         return EdgeKind::writes;
     case extract::RefContext::type:
+    case extract::RefContext::constant:
         return EdgeKind::references;
     case extract::RefContext::inherit:
         return EdgeKind::extends;

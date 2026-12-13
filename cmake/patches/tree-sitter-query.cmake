@@ -1,6 +1,6 @@
 # Writes `query.c` and the amalgamation that includes it into ${TREE_SITTER_PATCHED}: upstream's
 # file from ${TREE_SITTER_SRC}, with query analysis looking up what can follow a child in
-# query_successors.h instead of deriving it for every analysis state. Compiling a query
+# query_successors.inc instead of deriving it for every analysis state. Compiling a query
 # is most of what a first parse costs (Ruby: 0.5 s of CPU, 0.1 s patched), in the
 # product as in every test. The analysis decides the same: query_analysis_test compares
 # it with upstream's, for shipped, generated and rejected queries.
@@ -12,7 +12,7 @@ if(NOT _actual STREQUAL _query_c_sha256)
     message(FATAL_ERROR
         "tree-sitter's query.c changed (sha256 ${_actual}, the local patch was written for "
         "${_query_c_sha256}). Fix: read what changed in ts_query__perform_analysis, carry it "
-        "into cmake/patches/query_successors.h, update the sha256 in "
+        "into cmake/patches/query_successors.inc, update the sha256 in "
         "cmake/patches/tree-sitter-query.cmake and run analysis_query_analysis_test; or drop "
         "the patch if upstream no longer scans a table row per analysis state.")
 endif()
@@ -45,7 +45,7 @@ static void ts_query__perform_analysis(
   TSQuery *self,
   const AnalysisSubgraphArray *subgraphs,
 ]=] [=[
-#include "query_successors.h"
+#include "query_successors.inc"
 
 static void ts_query__perform_analysis(
   TSQuery *self,
@@ -92,6 +92,6 @@ _ulsp_replace_query([=[
 
 file(MAKE_DIRECTORY "${TREE_SITTER_PATCHED}")
 configure_file("${TREE_SITTER_SRC}/lib.c" "${TREE_SITTER_PATCHED}/lib.c" COPYONLY)
-configure_file("${CMAKE_CURRENT_LIST_DIR}/query_successors.h" "${TREE_SITTER_PATCHED}/query_successors.h" COPYONLY)
+configure_file("${CMAKE_CURRENT_LIST_DIR}/query_successors.inc" "${TREE_SITTER_PATCHED}/query_successors.inc" COPYONLY)
 # Upstream's text holds no `@name@`, so this writes it unchanged, and only when it differs.
 file(CONFIGURE OUTPUT "${TREE_SITTER_PATCHED}/query.c" CONTENT "${_query_c}" @ONLY)

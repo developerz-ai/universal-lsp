@@ -13,11 +13,13 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -32,6 +34,8 @@
 #endif
 
 extern "C" void graph_lite_test_kill_at_step(long target);
+extern "C" void graph_lite_test_fail_at_step(long target);
+extern "C" const char* graph_lite_test_faulted_call();
 
 namespace {
 struct TempDirectory {
@@ -162,4 +166,80 @@ TEST(GraphLitePersistenceCrash, KilledSaveChild) {
     const graph_lite_status status = graph_lite_save(graph.get(), path, nullptr);
     graph_lite_test_kill_at_step(0);
     EXPECT_EQ(status, GRAPH_LITE_OK);
+}
+
+namespace {
+std::vector<std::string> names_in(const std::string& directory) {
+    std::vector<std::string> names;
+    for (const auto& entry : std::filesystem::directory_iterator(directory))
+        names.push_back(entry.path().filename().string());
+    std::sort(names.begin(), names.end());
+    return names;
+}
+} // namespace
+
+// The other way a step can go: it fails and the process lives on. Whatever the
+// step, nothing the save opened outlives it, and exactly three kinds of failure
+// do not leave the destination as it was with the error reported:
+//   - the directory sync, the last step: reported, but the new file is there;
+//   - a refused cleanup, or closing a directory: the save stands;
+//   - the first destination lookup, which only guards against a name collision
+//     the second one, made with the staged file in hand, would refuse.
+TEST(GraphLitePersistenceCrash, FailedAtEveryStepLeavesNothingBehind) {
+    TempDirectory expected_directory;
+    const std::string expected = expected_directory.path + "/expected.bin";
+    const GraphPtr fresh = new_graph();
+    ASSERT_EQ(graph_lite_save(fresh.get(), expected.c_str(), nullptr), GRAPH_LITE_OK);
+    const auto new_bytes = read_file(expected);
+    const GraphPtr old = old_graph();
+    for (const bool replace : {false, true}) {
+        bool finished = false;
+        std::map<std::string, int> hits;
+        for (long step = 1; step < 1000 && !finished; ++step) {
+            TempDirectory directory;
+            const std::string path = directory.path + "/snapshot.bin";
+            std::vector<unsigned char> old_bytes; // absent reads as empty
+            if (replace) {
+                ASSERT_EQ(graph_lite_save(old.get(), path.c_str(), nullptr), GRAPH_LITE_OK);
+                old_bytes = read_file(path);
+            }
+            const size_t descriptors = names_in("/proc/self/fd").size();
+            graph_lite_test_fail_at_step(step);
+            const graph_lite_status status = graph_lite_save(fresh.get(), path.c_str(), nullptr);
+            const char* hit = graph_lite_test_faulted_call();
+            graph_lite_test_fail_at_step(0);
+            const std::string call = hit == nullptr ? "" : hit;
+            const int nth = ++hits[call];
+            SCOPED_TRACE((replace ? "replace, step " : "create, step ") + std::to_string(step) +
+                         " " + call);
+            finished = hit == nullptr;
+            ASSERT_FALSE(finished && step == 1) << "the shim saw no filesystem call";
+
+            const bool stands = finished || call == "unlinkat" || call == "close" ||
+                                (call == "fstatat" && nth == 1);
+            const bool published = stands || call == "fsync_directory";
+            EXPECT_EQ(status, stands ? GRAPH_LITE_OK : GRAPH_LITE_ERR_IO);
+            EXPECT_EQ(read_file(path), published ? new_bytes : old_bytes);
+            EXPECT_EQ(names_in("/proc/self/fd").size(), descriptors) << "a leaked descriptor";
+
+            std::vector<std::string> left = names_in(directory.path);
+            if (call == "unlinkat") { // the staging directory, emptied, beside the new file
+                ASSERT_EQ(left.size(), 2U);
+                EXPECT_EQ(left[0].size(), 8U);
+                EXPECT_EQ(left[0][0], 'G');
+                EXPECT_TRUE(std::filesystem::is_empty(directory.path + "/" + left[0]));
+                left.erase(left.begin());
+            }
+            EXPECT_EQ(left, published || replace ? std::vector<std::string>{"snapshot.bin"}
+                                                 : std::vector<std::string>{});
+        }
+        EXPECT_TRUE(finished);
+        // One of each, or the sweep above never tested what it claims to.
+        for (const char* call : {"mkdirat", "openat", "write", "fsync_file", "close_file",
+                                 "fsync_directory", "unlinkat", "close"})
+            EXPECT_GE(hits[call], 1) << call;
+        EXPECT_EQ(hits["fstatat"], 2);
+        // Publication: a plain rename over the old file, renameat2 onto a free name.
+        EXPECT_EQ(hits[replace ? "renameat" : "syscall"], 1);
+    }
 }

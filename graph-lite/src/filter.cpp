@@ -47,6 +47,18 @@ CompiledFilter::Codes::Codes(std::span<const uint64_t> tags, uint32_t codes, Fin
     }
 }
 
+uint64_t CompiledFilter::Codes::members(const Postings& postings) const noexcept {
+    if (admits_all())
+        return postings.members.size();
+    if (table_.empty())
+        return postings.of(one_).size();
+    uint64_t count = 0;
+    for (uint32_t code = 0; code < table_.size(); ++code)
+        if (table_[code] != 0)
+            count += postings.of(code).size();
+    return count;
+}
+
 CompiledFilter::CompiledFilter(const Store& store, const graph_lite_filter* filter) {
     if (!filter)
         return;

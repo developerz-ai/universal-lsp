@@ -81,8 +81,16 @@ export interface TestCommand {
  * The command and directory ctest has REGISTERED for `name`, from the output
  * of `ctest --show-only=json-v1`: what the build defined, never what a test's
  * output in LastTest.log could imitate. Undefined when ctest lists no such test.
+ *
+ * A test with no directory of its own gets the one of the CTestTestfile.cmake that
+ * names it. Listed from a `copy` of those files, that is mapped back to `build`.
  */
-export function registeredCommand(showOnly: unknown, name: string): TestCommand | undefined {
+export function registeredCommand(
+  showOnly: unknown,
+  name: string,
+  copy: string,
+  build: string,
+): TestCommand | undefined {
   const tests = (showOnly as { tests?: unknown })?.tests;
   if (!Array.isArray(tests)) {
     throw new Error(
@@ -98,7 +106,8 @@ export function registeredCommand(showOnly: unknown, name: string): TestCommand 
   if (!Array.isArray(argv) || argv.length === 0 || typeof cwd !== 'string') {
     throw new Error(`ctest registers no command or WORKING_DIRECTORY for '${name}'`);
   }
-  return { argv: argv as string[], cwd };
+  const inCopy = cwd === copy || cwd.startsWith(`${copy}/`);
+  return { argv: argv as string[], cwd: inCopy ? build + cwd.slice(copy.length) : cwd };
 }
 
 export interface Overrun {

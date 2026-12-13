@@ -161,7 +161,8 @@ private:
     // receivers.cpp
     /// `path`: the receiver is a qualifier (`T::m`), not a value.
     Outcome member(std::string_view receiver, bool path, std::string_view name,
-                   extract::RefContext context, std::uint32_t enclosing, const TypeHint& hint);
+                   extract::RefContext context, std::uint32_t enclosing, const TypeHint& hint,
+                   bool alias_bound);
     /// `name` on a receiver Tier 3 typed: certain when the type resolves to
     /// exactly one class (or qualified owner) that has the member.
     Outcome typed(const TypeHint& hint, std::string_view name, extract::RefContext context,
@@ -219,7 +220,7 @@ private:
     /// inside each class-like scope enclosing `enclosing`, innermost first,
     /// then at the top level (`cache::f` in `ulsp::cli` finds `ulsp::cache::f`).
     Outcome qualified(std::string_view receiver, std::string_view name, extract::RefContext context,
-                      std::uint32_t enclosing);
+                      std::uint32_t enclosing, bool alias_bound = false);
 
     struct ValueBinding {
         std::optional<std::uint32_t> type_row;

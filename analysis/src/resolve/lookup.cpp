@@ -160,15 +160,14 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     if (!receiver.empty()) {
         extract::Span declaration{};
-        const auto alias = cpp_namespace_alias(namespace_aliases_, facts_, receiver,
-                                               refs.range[ref].bytes, &declaration);
+        const auto alias = cpp_local_namespace_alias(namespace_aliases_, facts_, receiver,
+                                                     refs.range[ref].bytes, &declaration);
         const auto enclosing =
-            alias.empty()
-                ? refs.enclosing[ref]
-                : cpp_alias_enclosing(namespace_aliases_, refs.enclosing[ref], declaration);
+            alias.empty() ? refs.enclosing[ref] : cpp_scope_at(namespace_aliases_, declaration);
         return member(alias.empty() ? receiver : std::string_view(alias),
                       refs.receiver_is_path[ref] != 0, text, context, enclosing,
-                      {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
+                      {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])},
+                      !alias.empty());
     }
     if (parameter_bound(text, context, refs.enclosing[ref])) {
         return {};
@@ -221,8 +220,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     // include closure: the preprocessor is the only thing that puts another
     // file's declarations in this unit.
     if (directive_covers(ref)) {
-        const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
-                                                    directives.statement.front().begin);
+        const auto spelled = facts_.str(directives.name.front());
+        const auto name_space = cpp_namespace_alias(spelled, directives.statement.front().begin);
         if (name_space.empty()) {
             return {};
         }
@@ -230,6 +229,14 @@ Outcome Lookup::resolve(std::uint32_t ref) {
             if (auto found = cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
                                                              refs.range[ref].bytes.begin);
                 found.kind != Outcome::Kind::none) {
+                // An alias can name a namespace already declared at the directive,
+                // even if the type itself is only introduced by a later include.
+                if (name_space != spelled && found.certain() &&
+                    !cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
+                                                     directives.statement.front().begin)
+                         .certain()) {
+                    found.provenance = Provenance::name_unique;
+                }
                 return found;
             }
         }

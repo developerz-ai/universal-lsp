@@ -2,15 +2,17 @@
 #include "lookup.hpp"
 
 #include <algorithm>
+#include <ranges>
 #include <vector>
 
 namespace ulsp::analysis::resolve {
 
 Outcome Lookup::qualified(std::string_view receiver, std::string_view name,
-                          extract::RefContext context, std::uint32_t enclosing) {
+                          extract::RefContext context, std::uint32_t enclosing, bool alias_bound) {
     const auto& defs = facts_.defs;
     auto scope = enclosing;
-    const auto expanded = self_.language == "cpp" && reference_offset_
+    // A local alias target was already bound in its declaration's scope.
+    const auto expanded = self_.language == "cpp" && reference_offset_ && !alias_bound
                               ? cpp_namespace_alias(receiver, *reference_offset_)
                               : std::string(receiver);
     if (expanded.empty()) {
@@ -65,25 +67,6 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name,
             const auto included = [&](FileId id) {
                 return std::ranges::find(visible_files, id) != visible_files.end();
             };
-            if (std::ranges::any_of(found, [&](SymRef ref) { return included(ref.file); })) {
-                std::erase_if(found, [&](SymRef ref) {
-                    if (included(ref.file)) {
-                        return false;
-                    }
-                    const auto& candidate = rec(ref.file);
-                    for (const auto& import : candidate.imports) {
-                        for (const auto target : import.targets) {
-                            if (target != file_ && included(target) &&
-                                std::ranges::any_of(found, [&](SymRef visible) {
-                                    return visible.file == target;
-                                })) {
-                                return false;
-                            }
-                        }
-                    }
-                    return true;
-                });
-            }
             std::erase_if(found, [&](SymRef ref) {
                 return ref.file == file_ && reference_offset_ &&
                        facts_.defs.name_range[ref.def].bytes.end > *reference_offset_;
@@ -131,6 +114,25 @@ Outcome Lookup::qualified(std::string_view receiver, std::string_view name,
                     source.str(source.defs.qualified_name[parent]) == target_scope) {
                     found.push_back(e.ref);
                 }
+            }
+            // Direct and inline members are both visible before workspace fallback.
+            const auto workspace =
+                std::ranges::partition(found, [&](SymRef ref) { return included(ref.file); });
+            if (workspace.begin() != found.begin()) {
+                const auto visible = std::ranges::subrange(found.begin(), workspace.begin());
+                const auto removed = std::ranges::remove_if(workspace, [&](SymRef ref) {
+                    const auto& candidate = rec(ref.file);
+                    return std::ranges::none_of(visible, [&](SymRef decl) {
+                        const auto& source = rec(decl.file).surface();
+                        return decl.file != file_ &&
+                               source.str(source.defs.qualified_name[decl.def]) == q &&
+                               std::ranges::any_of(candidate.imports, [&](const auto& import) {
+                                   return std::ranges::find(import.targets, decl.file) !=
+                                          import.targets.end();
+                               });
+                    });
+                });
+                found.erase(removed.begin(), removed.end());
             }
         }
         if (self_.language != "cpp" &&
@@ -261,28 +263,40 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at,
                 if (id == file_ && imports.range[i].bytes.end > at) {
                     continue;
                 }
+                for (const auto target : record.imports[i].targets) {
+                    if (std::ranges::find(visible, target) == visible.end()) {
+                        visible.push_back(target);
+                        visible_at.push_back(id == file_ ? imports.range[i].bytes.begin
+                                                         : visible_at[k]);
+                    }
+                }
+            }
+            const auto& aliases = facts.namespace_aliases;
+            for (std::size_t i = 0; i < aliases.size(); ++i) {
+                const auto statement = aliases.statement[i];
+                const auto scope = aliases.scope[i];
+                if (facts.str(aliases.name[i]) != prefix || (id == file_ && statement.end > at)) {
+                    continue;
+                }
                 bool nested = false;
                 for (const auto span : facts.defs.range) {
-                    if (id != file_ && span.bytes.begin <= imports.range[i].bytes.begin &&
-                        span.bytes.end >= imports.range[i].bytes.end) {
+                    if (id != file_ && span.bytes.begin <= statement.begin &&
+                        span.bytes.end >= statement.end) {
                         nested = true;
                         break;
                     }
                 }
-                if (imports.bound_count[i] == 1 &&
-                    facts.str(imports.bound_names[imports.first_bound[i]]) == prefix && !nested &&
-                    (id != file_ || (imports.scope[i].begin <= at && imports.scope[i].end > at))) {
+                if (!nested && (id != file_ || (scope.begin <= at && scope.end > at))) {
                     if (!changed || (id != file_ && !local) ||
-                        (id == file_ && (!local || imports.scope[i].begin >= best_scope))) {
-                        const auto spec = facts.str(imports.spec[i]);
+                        (id == file_ && (!local || scope.begin >= best_scope))) {
+                        const auto spec = facts.str(aliases.target[i]);
                         std::string target;
                         std::string owner;
                         std::uint32_t owner_begin = 0;
                         for (std::size_t d = 0; d < facts.defs.size(); ++d) {
                             const auto span = facts.defs.range[d].bytes;
                             if (facts.defs.kind[d] == extract::DefKind::module &&
-                                span.begin <= imports.range[i].bytes.begin &&
-                                span.end >= imports.range[i].bytes.end &&
+                                span.begin <= statement.begin && span.end >= statement.end &&
                                 span.begin >= owner_begin) {
                                 owner = std::string(facts.str(facts.defs.qualified_name[d]));
                                 owner_begin = span.begin;
@@ -295,22 +309,23 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at,
                         } else {
                             Lookup declaration(ws_, id, facts, consulted_, stems_);
                             const auto expanded = declaration.cpp_namespace_alias(
-                                spelling, imports.range[i].bytes.begin, depth + 1);
+                                spelling, statement.begin, depth + 1);
                             if (expanded != spelling) {
                                 spelling = expanded;
                                 owner.clear();
                             }
                         }
                         while (!spelling.empty()) {
-                            const auto candidate =
-                                owner.empty() ? spelling : owner + "::" + spelling;
-                            if (cpp_namespace_visible(ws_, id, candidate,
-                                                      imports.range[i].bytes.begin) ||
+                            auto candidate = owner;
+                            if (!candidate.empty()) {
+                                candidate += "::";
+                            }
+                            candidate += spelling;
+                            if (cpp_namespace_visible(ws_, id, candidate, statement.begin) ||
                                 (id != file_ &&
                                  (cpp_namespace_visible(ws_, file_, candidate, visible_at[k]) ||
                                   cpp_namespace_visible_at_include(ws_, file_, at, id,
-                                                                   imports.range[i].bytes.begin,
-                                                                   candidate)))) {
+                                                                   statement.begin, candidate)))) {
                                 target = candidate;
                                 break;
                             }
@@ -320,25 +335,17 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at,
                             }
                             owner = cut == std::string::npos ? "" : owner.substr(0, cut);
                         }
-                        if (changed &&
-                            (id != file_ || (local && imports.scope[i].begin == best_scope)) &&
+                        if (changed && (id != file_ || (local && scope.begin == best_scope)) &&
                             best != target + suffix) {
                             ambiguous = true;
-                        } else if (!changed || (id == file_ &&
-                                                (!local || imports.scope[i].begin > best_scope))) {
+                        } else if (!changed ||
+                                   (id == file_ && (!local || scope.begin > best_scope))) {
                             ambiguous = false;
                         }
                         best = target.empty() ? std::string{} : target + suffix;
-                        best_scope = imports.scope[i].begin;
+                        best_scope = scope.begin;
                         local = id == file_;
                         changed = true;
-                    }
-                }
-                for (const auto target : record.imports[i].targets) {
-                    if (std::ranges::find(visible, target) == visible.end()) {
-                        visible.push_back(target);
-                        visible_at.push_back(id == file_ ? imports.range[i].bytes.begin
-                                                         : visible_at[k]);
                     }
                 }
             }

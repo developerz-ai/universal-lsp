@@ -112,17 +112,6 @@ inline bool cpp_namespace_visible(Workspace& ws, FileId tu, std::string_view nam
     return false;
 }
 
-namespace lookup_detail {
-inline bool member_kind(extract::DefKind kind) {
-    return kind == extract::DefKind::method || kind == extract::DefKind::field;
-}
-
-inline bool class_like(extract::DefKind kind) {
-    return kind == extract::DefKind::class_ || kind == extract::DefKind::interface ||
-           kind == extract::DefKind::type || kind == extract::DefKind::module;
-}
-} // namespace lookup_detail
-
 /// Resolve a visible namespace alias (`namespace fs = lib;`) to its target.
 /// Only a single alias of that name visible at `where` is accepted: an
 /// ambiguous or invisible alias yields an empty result, never a guess.
@@ -187,9 +176,10 @@ inline CppAliasIndex cpp_alias_index(const extract::FileFacts& facts) {
     return index;
 }
 
-inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract::FileFacts& facts,
-                                       std::string_view name, extract::Span at,
-                                       extract::Span* target_at = nullptr, std::size_t depth = 0) {
+inline std::string cpp_local_namespace_alias(const CppAliasIndex& index,
+                                             const extract::FileFacts& facts, std::string_view name,
+                                             extract::Span at, extract::Span* target_at = nullptr,
+                                             std::size_t depth = 0) {
     if (index.aliases.empty() || depth >= 16) {
         return {};
     }
@@ -199,8 +189,9 @@ inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract
         const auto first_separator = current.find("::");
         if (first_separator != std::string::npos && first_separator != 0) {
             extract::Span qualifier_at{};
-            auto qualifier = cpp_namespace_alias(index, facts, current.substr(0, first_separator),
-                                                 at, &qualifier_at, depth + 1);
+            auto qualifier = cpp_local_namespace_alias(
+                index, facts, std::string_view(current).substr(0, first_separator), at,
+                &qualifier_at, depth + 1);
             if (!qualifier.empty()) {
                 qualifier.append(current, first_separator, std::string::npos);
                 current = std::move(qualifier);
@@ -219,8 +210,9 @@ inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract
         std::string owner = owner_def == extract::kNone
                                 ? std::string{}
                                 : std::string(facts.str(facts.defs.qualified_name[owner_def]));
-        const auto qualifier =
-            split == std::string::npos ? std::string{} : current.substr(0, split);
+        const auto qualifier = split == std::string::npos
+                                   ? std::string_view{}
+                                   : std::string_view(current).substr(0, split);
         const auto short_name = split == std::string::npos ? current : current.substr(split + 2);
         if (current.starts_with("::")) {
             owner.clear();
@@ -284,21 +276,6 @@ inline std::string cpp_namespace_alias(const CppAliasIndex& index, const extract
     return {};
 }
 
-/// Resolve an alias for lookup: returns `name` unchanged when no visible
-/// alias applies, so callers can use the result without an extra branch.
-inline std::string cpp_namespace_resolve(const CppAliasIndex& index,
-                                         const extract::FileFacts& facts, std::string_view name,
-                                         extract::Span at) {
-    auto resolved = cpp_namespace_alias(index, facts, name, at);
-    return resolved.empty() ? std::string(name) : resolved;
-}
-
-inline std::uint32_t cpp_alias_enclosing(const CppAliasIndex& index, std::uint32_t enclosing,
-                                         extract::Span declaration) {
-    (void)enclosing;
-    return cpp_scope_at(index, declaration);
-}
-
 /// The class a single `using namespace N;` brings into an unqualified
 /// signature type. Look through the ref file's include closure, prove exactly
 /// one class of N is declared there before the ref, and only then resolve.
@@ -351,7 +328,9 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
         // pass we cannot certify the type it appears to declare: leave the
         // reference unresolved. Unparsed facts carry the same uncertainty.
         if (source.cpp_preproc_sensitive || source.unparsed) {
-            return {};
+            Outcome blocked;
+            blocked.kind = Outcome::Kind::parked;
+            return blocked;
         }
         const auto& defs = source.defs;
         for (std::uint32_t module = 0; module < defs.size(); ++module) {

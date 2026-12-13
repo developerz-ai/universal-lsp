@@ -115,8 +115,8 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
                     continue;
                 }
                 const auto spelled = facts_.str(directives.name.front());
-                const auto alias = cpp_namespace_alias(namespace_aliases_, facts_, spelled,
-                                                       directives.statement.front());
+                const auto alias = cpp_local_namespace_alias(namespace_aliases_, facts_, spelled,
+                                                             directives.statement.front());
                 const std::string_view target = alias.empty() ? spelled : std::string_view(alias);
                 o = cpp_namespace_lookup(ws_, facts_, file_, consult(name), consult(target), ref);
                 if (o.certain()) {
@@ -292,7 +292,8 @@ Outcome Lookup::members(Outcome o) const {
 }
 
 Outcome Lookup::member(std::string_view receiver, bool path, std::string_view name,
-                       RefContext context, std::uint32_t enclosing, const TypeHint& hint) {
+                       RefContext context, std::uint32_t enclosing, const TypeHint& hint,
+                       bool alias_bound) {
     const auto name_sid = consult(name);
     if (hint.via != extract::TypeVia::none) {
         // Tier 3 proved the receiver's type: it decides, even for an
@@ -353,8 +354,8 @@ Outcome Lookup::member(std::string_view receiver, bool path, std::string_view na
     }
     const auto receiver_sid = consult(receiver);
     if (self_.language == "cpp" && path && reference_offset_ &&
-        cpp_namespace_alias(receiver, *reference_offset_) != receiver) {
-        auto result = qualified(receiver, name, context, enclosing);
+        (alias_bound || cpp_namespace_alias(receiver, *reference_offset_) != receiver)) {
+        auto result = qualified(receiver, name, context, enclosing, alias_bound);
         std::erase_if(result.targets, [&](SymRef target) {
             NameEntry entry{};
             entry.ref = target;

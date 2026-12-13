@@ -57,18 +57,17 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
                 bool changed = false;
                 const auto split = namespace_name.find("::");
                 const auto prefix = namespace_name.substr(0, split);
+                consult(prefix);
                 const auto suffix =
                     split == std::string::npos ? std::string{} : namespace_name.substr(split);
-                for (std::size_t i = 0; i < facts.imports.size(); ++i) {
-                    const auto& imports = facts.imports;
-                    if (imports.range[i].bytes.end > directives.statement[d].begin ||
-                        imports.scope[i].begin > directives.statement[d].begin ||
-                        imports.scope[i].end <= directives.statement[d].begin ||
-                        imports.bound_count[i] != 1 ||
-                        facts.str(imports.bound_names[imports.first_bound[i]]) != prefix) {
+                const auto& aliases = facts.namespace_aliases;
+                const auto at = directives.statement[d].begin;
+                for (std::size_t i = 0; i < aliases.size(); ++i) {
+                    if (aliases.statement[i].end > at || aliases.scope[i].begin > at ||
+                        aliases.scope[i].end <= at || facts.str(aliases.name[i]) != prefix) {
                         continue;
                     }
-                    namespace_name = std::string(facts.str(imports.spec[i])) + suffix;
+                    namespace_name = std::string(facts.str(aliases.target[i])) + suffix;
                     changed = true;
                     break;
                 }
@@ -105,34 +104,32 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
                                 for (std::size_t k = 0; k < siblings.size(); ++k) {
                                     const auto& sibling = rec(siblings[k]);
                                     const auto& sf = sibling.surface();
-                                    for (std::size_t a = 0; a < sf.imports.size(); ++a) {
-                                        bool nested = false;
-                                        for (const auto span : sf.defs.range) {
-                                            if (span.bytes.begin <=
-                                                    sf.imports.range[a].bytes.begin &&
-                                                span.bytes.end >= sf.imports.range[a].bytes.end) {
-                                                nested = true;
-                                                break;
-                                            }
+                                    const auto& sibling_aliases = sf.namespace_aliases;
+                                    for (std::size_t a = 0; a < sibling_aliases.size(); ++a) {
+                                        const auto statement = sibling_aliases.statement[a];
+                                        if (sf.str(sibling_aliases.name[a]) != prefix ||
+                                            std::ranges::any_of(sf.defs.range, [&](auto span) {
+                                                return span.bytes.begin <= statement.begin &&
+                                                       span.bytes.end >= statement.end;
+                                            })) {
+                                            continue;
                                         }
-                                        if (!nested && sf.imports.bound_count[a] == 1 &&
-                                            sf.str(sf.imports
-                                                       .bound_names[sf.imports.first_bound[a]]) ==
-                                                prefix) {
-                                            namespace_name =
-                                                std::string(sf.str(sf.imports.spec[a])) + suffix;
-                                            changed = true;
-                                            break;
-                                        }
-                                        for (const auto target : sibling.imports[a].targets) {
+                                        namespace_name =
+                                            std::string(sf.str(sibling_aliases.target[a])) + suffix;
+                                        changed = true;
+                                        break;
+                                    }
+                                    if (changed) {
+                                        break;
+                                    }
+                                    for (const auto& import : sibling.imports) {
+                                        for (const auto target : import.targets) {
                                             if (std::ranges::find(siblings, target) ==
                                                 siblings.end()) {
                                                 siblings.push_back(target);
                                             }
                                         }
                                     }
-                                    if (changed)
-                                        break;
                                 }
                                 if (changed)
                                     break;

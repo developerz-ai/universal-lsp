@@ -15,11 +15,37 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
     return std::ranges::find(edges, line) != edges.end();
 }
 
+TEST(Resolve, CppVisibleInlineNamespaceBeatsWorkspaceFallback) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { inline namespace v1 { void f(); } }\n"},
+                   {"unrelated.cpp", "#include \"lib.hpp\"\nnamespace lib { void f() {} }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nvoid run() { lib::f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> lib.hpp:lib::v1::f"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, CppLocalNameShadowsIncludedUsingDirective) {
     CodeGraph g;
     test::load(g, {{"using.hpp", "namespace n { void f(); } using namespace n;\n"},
                    {"main.cpp", "#include \"using.hpp\"\nvoid f(); void run() { f(); }\n"}});
     EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppHeaderAliasEditInvalidatesQualifiedAndDirectiveLookups) {
+    CodeGraph g;
+    test::load(g, {{"aliases.hpp", "namespace one { void f(); } namespace two { void f(); }\n"
+                                   "namespace a = one;\n"},
+                   {"directive.hpp", "using namespace a;\n"},
+                   {"main.cpp", "#include \"aliases.hpp\"\n#include \"directive.hpp\"\n"
+                                "void qualified() { a::f(); } void bare() { f(); }\n"}});
+    ASSERT_TRUE(has_edge(g, "main.cpp:qualified -calls[resolved]-> aliases.hpp:one::f"));
+    ASSERT_TRUE(has_edge(g, "main.cpp:bare -calls[resolved]-> aliases.hpp:one::f"));
+
+    test::load(g, {{"aliases.hpp", "namespace one { void f(); } namespace two { void f(); }\n"
+                                   "namespace a = two;\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:qualified -calls[resolved]-> aliases.hpp:two::f"));
+    EXPECT_TRUE(has_edge(g, "main.cpp:bare -calls[resolved]-> aliases.hpp:two::f"))
         << test::reference_edges(g);
 }
 

@@ -98,10 +98,12 @@ TEST(FileFacts, CppNamespaceAliasesAreSeparateFromDirectives) {
     EXPECT_EQ(source.substr(scope.begin, scope.end - scope.begin),
               "{\nnamespace fs = lib;\nusing namespace fs;\nvoid run(const Store&) {}\n}");
     const auto aliases = resolve::cpp_alias_index(f);
-    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{at.end, at.end}), "lib");
-    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{0, 0}), "");
+    EXPECT_EQ(resolve::cpp_local_namespace_alias(aliases, f, "fs", extract::Span{at.end, at.end}),
+              "lib");
+    EXPECT_EQ(resolve::cpp_local_namespace_alias(aliases, f, "fs", extract::Span{0, 0}), "");
     const auto after = static_cast<std::uint32_t>(source.find("void after"));
-    EXPECT_EQ(resolve::cpp_namespace_alias(aliases, f, "fs", extract::Span{after, after}), "");
+    EXPECT_EQ(resolve::cpp_local_namespace_alias(aliases, f, "fs", extract::Span{after, after}),
+              "");
 }
 
 TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {

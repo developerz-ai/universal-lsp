@@ -34,10 +34,6 @@
 (return_statement (identifier) @name) @reference.read
 (using_declaration "namespace" [(identifier) (qualified_identifier)] @import.source)
   @import.namespace
-(namespace_alias_definition name: (namespace_identifier) @import.name
-  (namespace_identifier) @import.source) @import
-(namespace_alias_definition name: (namespace_identifier) @import.name
-  (nested_namespace_specifier) @import.source) @import
 
 ; Internal linkage: an anonymous namespace, a `static` function at namespace
 ; scope. What they define is seen by this file alone.

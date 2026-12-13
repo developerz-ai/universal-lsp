@@ -34,8 +34,7 @@ std::vector<Entry> entries(const FileRecord& r) {
         out.emplace_back(
             r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d],
             ((r.language == "java" || r.language == "csharp") && r.is_static(d)) || inline_ancestor,
-            !r.header && defs.visibility[d] == extract::Visibility::file,
-            r.surface().static_parameters(d),
+            defs.visibility[d] == extract::Visibility::file, r.surface().static_parameters(d),
             r.language == "java" ? defs.visibility[d] : extract::Visibility::unspecified);
     }
     std::ranges::sort(out);
@@ -139,6 +138,10 @@ std::vector<std::pair<std::string, std::string>> import_bindings(const extract::
         for (const auto b : bound_names(facts, i)) {
             out.emplace_back(b, facts.str(facts.imports.spec[i]));
         }
+    }
+    const auto& aliases = facts.namespace_aliases;
+    for (std::size_t i = 0; i < aliases.size(); ++i) {
+        out.emplace_back(facts.str(aliases.name[i]), facts.str(aliases.target[i]));
     }
     std::ranges::sort(out);
     return out;

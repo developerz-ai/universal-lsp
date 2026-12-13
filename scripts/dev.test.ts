@@ -174,8 +174,10 @@ describe('a fresh checkout', () => {
     });
     try {
       // It has listed the trees once it says that it waits for one.
-      while (!existsSync(said) || !readFileSync(said, 'utf8').includes('Waiting'))
+      while (!existsSync(said) || !readFileSync(said, 'utf8').includes('Waiting')) {
+        expect(cleaner.exitCode).toBeNull(); // Else it never waited.
         await Bun.sleep(20);
+      }
       write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
     } finally {
       held[Symbol.dispose]();

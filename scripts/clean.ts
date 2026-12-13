@@ -3,7 +3,7 @@
  * bin/dev clean: delete build trees, or whatever has gone stale. It deletes only what
  * it can tell the build made (scripts/lib/clean.ts) and names what it leaves.
  */
-import { existsSync, lstatSync, readdirSync, readlinkSync, rmdirSync, unlinkSync } from 'node:fs';
+import { existsSync, lstatSync, readlinkSync, unlinkSync } from 'node:fs';
 
 import { buildTrees, touched, treeUsed } from './lib/build-trees.ts';
 import {
@@ -12,6 +12,7 @@ import {
   daysSince,
   isGateLog,
   removeBuildTree,
+  removeIfEmpty,
   STALE_DAYS,
   some,
   treePath,
@@ -86,7 +87,7 @@ async function all() {
   if (others.length > 0) warn(`left in build/, not CMake's: ${others.join(', ')}`);
   if (trees.length === 0) ok('no build tree to remove');
   // Only when empty: whatever was left, or configured meanwhile, keeps it.
-  if (!dry && existsSync(build) && readdirSync(build).length === 0) rmdirSync(build);
+  if (!dry) removeIfEmpty(build);
 }
 
 async function preset(name: string) {

@@ -51,6 +51,15 @@ function ninjaOutputs(tree: string): Map<string, number> {
 /** A library's links are made just after it, in the same command. */
 const SLACK_MS = 5_000;
 
+/** Two cleanups at once may both get here: one that is gone already is as good. */
+export function removeIfEmpty(dir: string) {
+  try {
+    rmdirSync(dir);
+  } catch (error) {
+    if (!['ENOTEMPTY', 'ENOENT'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+  }
+}
+
 /**
  * Delete from a build tree what a build made, and each directory once it is empty;
  * `dry` deletes nothing. Returns what stays, relative to the tree.

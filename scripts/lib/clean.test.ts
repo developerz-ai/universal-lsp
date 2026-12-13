@@ -14,7 +14,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { buildTrees, isBuildTree, treeUsed } from './build-trees.ts';
-import { CleanError, checkLogs, daysSince, isGateLog, removeBuildTree, sweep } from './clean.ts';
+import {
+  CleanError,
+  checkLogs,
+  daysSince,
+  isGateLog,
+  removeBuildTree,
+  removeIfEmpty,
+  sweep,
+} from './clean.ts';
 import { REPO_ROOT } from './git.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
@@ -81,6 +89,18 @@ describe('removeBuildTree', () => {
       trees: ['dev'],
       others: ['empty', 'fake', 'file', 'linked', 'notes'],
     });
+  });
+});
+
+describe('removeIfEmpty', () => {
+  it('keeps what holds anything, and takes one that another cleanup removed as done', () => {
+    removeIfEmpty(`${mine}/build`);
+    expect(existsSync(`${mine}/build/dev/CMakeCache.txt`)).toBe(true);
+    mkdirSync(`${base}/empty`);
+    removeIfEmpty(`${base}/empty`);
+    expect(existsSync(`${base}/empty`)).toBe(false);
+    expect(() => removeIfEmpty(`${base}/empty`)).not.toThrow();
+    expect(() => removeIfEmpty(`${mine}/build/dev/CMakeCache.txt`)).toThrow('ENOTDIR');
   });
 });
 

@@ -10,6 +10,7 @@
 #include "index_fixture.hpp"
 
 #include <cstring>
+#include <memory>
 #include <stdexcept>
 
 namespace ulsp::test {
@@ -31,6 +32,28 @@ protected:
         return symbols(*report.snapshot);
     }
 };
+
+TEST(FactsCodec, PreservesPreprocessorSensitivity) {
+    analysis::extract::FileFacts facts;
+    facts.language = "cpp";
+    facts.cpp_preproc_sensitive = true;
+    const indexer::Extracted extracted({}, std::move(facts), {});
+
+    cache::ByteWriter writer;
+    cache::encode_extracted(writer, extracted);
+    const auto bytes = writer.take();
+    cache::ByteReader reader(bytes, "preprocessor sensitivity fixture");
+    const auto decoded = cache::decode_extracted(reader);
+    EXPECT_TRUE(decoded->facts().cpp_preproc_sensitive);
+
+    const auto backing = std::make_shared<const std::string>(bytes);
+    cache::ByteReader lazy_reader(*backing, "lazy preprocessor sensitivity fixture");
+    const auto lazy = cache::decode_extracted(lazy_reader, backing);
+    EXPECT_FALSE(lazy->decoded());
+    EXPECT_TRUE(lazy->surface().cpp_preproc_sensitive);
+    EXPECT_FALSE(lazy->decoded());
+    EXPECT_TRUE(lazy->facts().cpp_preproc_sensitive);
+}
 
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;

@@ -58,7 +58,8 @@ public:
     /// Decodes an encoded body; throws what the codec throws.
     using Decoder = Body (*)(std::string_view encoded);
     /// Decodes an encoded body's FactsSource surface alone.
-    using SurfaceDecoder = analysis::extract::FileFacts (*)(std::string_view encoded);
+    using SurfaceDecoder =
+        std::unique_ptr<const analysis::extract::FileFacts> (*)(std::string_view encoded);
 
     Extracted(analysis::extract::FactsKey key, analysis::extract::FileFacts facts,
               std::vector<DefDigest> digests, std::string failure = {});

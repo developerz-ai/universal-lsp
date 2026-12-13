@@ -48,9 +48,9 @@ CppScope CppLookup::scope_kind(const CppName& entry) const {
         return facts.namespace_aliases.scope_kind[entry.row];
     case CppName::Kind::using_name:
     case CppName::Kind::using_enum:
-        return facts.cpp.usings.scope_kind[entry.row];
+        return facts.cpp->usings.scope_kind[entry.row];
     case CppName::Kind::hidden:
-        return facts.cpp.hidden.scope_kind[entry.row];
+        return facts.cpp->hidden.scope_kind[entry.row];
     case CppName::Kind::macro:
         break;
     }
@@ -62,7 +62,7 @@ std::optional<CppLookup::From> CppLookup::read_from(const CppName& entry, const 
     const auto& facts = ws_.records[entry.file].surface();
     const auto statement = entry.kind == CppName::Kind::alias
                                ? facts.namespace_aliases.statement[entry.row]
-                               : facts.cpp.usings.statement[entry.row];
+                               : facts.cpp->usings.statement[entry.row];
     if (at.depth >= kMaxHops || !unit_->tu.last(entry.file, statement.end, at.point) ||
         excluded(entry.file, statement.begin, at)) {
         return std::nullopt;
@@ -111,7 +111,7 @@ CppFound CppLookup::declared(const std::string& space, std::string_view name, Re
         if (e.kind == CppName::Kind::using_name) {
             merge(out, introduced(e, name, context, at));
         } else if (e.kind == CppName::Kind::hidden) {
-            const auto from = ws_.records[e.file].surface().cpp.hidden.at[e.row];
+            const auto from = ws_.records[e.file].surface().cpp->hidden.at[e.row];
             if (shown(e.file, from, at)) {
                 out.hidden = true;
                 out.conditional = out.conditional && in_conditional(e.file, from, at);
@@ -129,13 +129,13 @@ bool CppLookup::names_enum(const CppName& entry, SymRef type, const From& at) {
     const auto& enums = ws_.records[type.file].surface();
     const auto declared_at = enums.defs.name_range[type.def].bytes.end;
     const auto& facts = ws_.records[entry.file].surface();
-    const auto statement = facts.cpp.usings.statement[entry.row];
+    const auto statement = facts.cpp->usings.statement[entry.row];
     if (!from || !unit_->tu.before(type.file, declared_at,
                                    unit_->tu.last_in(entry.file, statement.end, at.point))) {
         return false;
     }
     const auto wanted = enums.str(enums.defs.qualified_name[type.def]);
-    const auto path = facts.str(facts.cpp.usings.path[entry.row]);
+    const auto path = facts.str(facts.cpp->usings.path[entry.row]);
     if (const auto qualifier = cpp_parent(path); !qualifier.empty()) {
         const auto scopes = resolve_path(qualifier, *from);
         return std::ranges::any_of(scopes.found, [&](const Scope& scope) {
@@ -189,13 +189,13 @@ CppFound CppLookup::block_level(std::string_view name, RefContext context, const
         if (e.file != root_ || scope_kind(e) != CppScope::block) {
             continue;
         }
-        if (e.kind == CppName::Kind::hidden && !excluded(root_, facts.cpp.hidden.at[e.row], at) &&
-            facts.cpp.hidden.at[e.row] <= at.offset && inside(facts.cpp.hidden.scope[e.row])) {
-            bindings.emplace_back(facts.cpp.hidden.scope[e.row].begin, e);
+        if (e.kind == CppName::Kind::hidden && !excluded(root_, facts.cpp->hidden.at[e.row], at) &&
+            facts.cpp->hidden.at[e.row] <= at.offset && inside(facts.cpp->hidden.scope[e.row])) {
+            bindings.emplace_back(facts.cpp->hidden.scope[e.row].begin, e);
         } else if (e.kind == CppName::Kind::using_name &&
-                   facts.cpp.usings.statement[e.row].end <= at.offset &&
-                   inside(facts.cpp.usings.scope[e.row])) {
-            bindings.emplace_back(facts.cpp.usings.scope[e.row].begin, e);
+                   facts.cpp->usings.statement[e.row].end <= at.offset &&
+                   inside(facts.cpp->usings.scope[e.row])) {
+            bindings.emplace_back(facts.cpp->usings.scope[e.row].begin, e);
         }
     }
     std::ranges::stable_sort(bindings, std::ranges::greater{},
@@ -210,7 +210,7 @@ CppFound CppLookup::block_level(std::string_view name, RefContext context, const
         CppFound found;
         if (entry.kind == CppName::Kind::hidden) {
             found.hidden = true;
-            found.conditional = in_conditional(root_, facts.cpp.hidden.at[entry.row], at);
+            found.conditional = in_conditional(root_, facts.cpp->hidden.at[entry.row], at);
         } else {
             found = introduced(entry, name, context, at);
         }
@@ -220,7 +220,7 @@ CppFound CppLookup::block_level(std::string_view name, RefContext context, const
     // only where it is further in than what bound the name above.
     auto best = out.any() ? scope + 1 : begin;
     CppFound by_enum;
-    const auto& usings = facts.cpp.usings;
+    const auto& usings = facts.cpp->usings;
     for (std::uint32_t row = 0; row < usings.size(); ++row) {
         if (usings.enumerators[row] == 0 || usings.scope_kind[row] != CppScope::block ||
             usings.statement[row].end > at.offset || !inside(usings.scope[row]) ||
@@ -248,7 +248,7 @@ CppFound CppLookup::introduced(const CppName& entry, std::string_view name, RefC
         return out;
     }
     const auto& facts = rec(entry.file).surface();
-    const auto path = facts.str(facts.cpp.usings.path[entry.row]);
+    const auto path = facts.str(facts.cpp->usings.path[entry.row]);
     const auto scopes = resolve_path(cpp_parent(path), *from);
     for (const auto& scope : scopes.found) {
         std::vector<std::string> seen;
@@ -315,7 +315,7 @@ const std::vector<CppDirective>& CppLookup::directives() {
                         .offset = table.statement[row.row].begin,
                         .point = unit_->tu.first_in(row.file, table.statement[row.row].begin),
                         .owner =
-                            std::string(ws_.strings.str(record.cpp_owners.directives[row.row])),
+                            std::string(ws_.strings.str(record.cpp_owners->directives[row.row])),
                         .depth = 0};
         auto scopes = resolve_path(facts.str(table.name[row.row]), from);
         const bool uncertain = scopes.uncertain || unit_->opaque || facts.syntax_errors ||

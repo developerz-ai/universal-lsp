@@ -1,5 +1,7 @@
 #include "analysis/extract/rules_from_plugin.hpp"
 
+#include "engine/plugin/registry.hpp"
+
 #include <cstdint>
 
 namespace ulsp::analysis::extract {
@@ -33,14 +35,19 @@ Visibility visibility(std::uint8_t index) {
 
 } // namespace
 
+QueryText query_text(const std::string& text) {
+    const auto compiled_in = plugin::official_text(text);
+    return compiled_in.empty() ? QueryText(text) : QueryText::compiled_in(compiled_in);
+}
+
 ExtractionRules rules_from_plugin(const plugin::Plugin& plugin) {
     const auto& q = plugin.manifest;
     const auto& table = plugin.rules.extraction;
     ExtractionRules r;
-    r.tags_query = q.query(plugin::QueryKind::tags);
-    r.facts_query = q.query(plugin::QueryKind::facts);
-    r.locals_query = q.query(plugin::QueryKind::locals);
-    r.injections_query = q.query(plugin::QueryKind::injections);
+    r.tags_query = query_text(q.query(plugin::QueryKind::tags));
+    r.facts_query = query_text(q.query(plugin::QueryKind::facts));
+    r.locals_query = query_text(q.query(plugin::QueryKind::locals));
+    r.injections_query = query_text(q.query(plugin::QueryKind::injections));
     r.qualifier = table.qualifier;
     r.setter_suffix = table.setter_suffix;
     for (const auto& k : table.keywords) {

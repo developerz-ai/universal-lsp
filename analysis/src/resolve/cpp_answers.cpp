@@ -42,10 +42,10 @@ bool Lookup::cpp_plain(std::uint32_t function) {
     const auto [plain, first] = cpp_plain_.try_emplace(function, true);
     if (first) {
         const auto cuts = [&](Span s) { return in(s.begin) || in(s.end); };
-        plain->second = std::ranges::none_of(facts_.cpp.usings.statement, cuts) &&
+        plain->second = std::ranges::none_of(facts_.cpp->usings.statement, cuts) &&
                         std::ranges::none_of(facts_.namespace_aliases.statement, cuts) &&
                         std::ranges::none_of(facts_.namespace_directives.statement, cuts) &&
-                        std::ranges::none_of(facts_.cpp.conditionals, cuts) &&
+                        std::ranges::none_of(facts_.cpp->conditionals, cuts) &&
                         std::ranges::none_of(facts_.imports.range, cuts, &extract::Range::bytes);
     }
     return plain->second;
@@ -60,8 +60,8 @@ bool Lookup::cpp_undeclared_in(std::uint32_t function, Sid name) const {
                                 [&](std::uint32_t row) { return defs.range[row].bytes.begin; }) &&
            std::ranges::none_of(ws_.cpp_names.by_name(name), [&](const CppName& e) {
                return e.file == file_ &&
-                      ((e.kind == CppName::Kind::hidden && in(facts_.cpp.hidden.at[e.row])) ||
-                       (e.kind == CppName::Kind::macro && in(facts_.cpp.macro_at[e.row])));
+                      ((e.kind == CppName::Kind::hidden && in(facts_.cpp->hidden.at[e.row])) ||
+                       (e.kind == CppName::Kind::macro && in(facts_.cpp->macro_at[e.row])));
            });
 }
 
@@ -73,7 +73,7 @@ Outcome Lookup::cpp_bare(std::string_view text, RefContext context, std::uint32_
     }
     // The arguments of a call bring in their own namespaces.
     const bool by_arguments =
-        call != extract::kNone && std::ranges::binary_search(facts_.cpp.argument_call, call);
+        call != extract::kNone && std::ranges::binary_search(facts_.cpp->argument_call, call);
     if (by_arguments || !cpp_plain(enclosing) || !cpp_undeclared_in(enclosing, name)) {
         return cpp_find_bare(text, context, enclosing, call);
     }

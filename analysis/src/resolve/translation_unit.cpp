@@ -13,7 +13,7 @@ namespace {
 using Mark = std::pair<std::uint32_t, std::uint32_t>;
 
 bool in_conditional(const extract::FileFacts& facts, extract::Span at) {
-    return std::ranges::any_of(facts.cpp.conditionals, [&](extract::Span region) {
+    return std::ranges::any_of(facts.cpp->conditionals, [&](extract::Span region) {
         return region.begin <= at.begin && at.end <= region.end;
     });
 }
@@ -91,7 +91,7 @@ TranslationUnit::TranslationUnit(const Workspace& ws, FileId root) {
         const auto& included = ws.records[target].surface();
         if (const auto seen = entries_.find(target); seen != entries_.end()) {
             reach(seen->second, conditional);
-            if (included.cpp.include_once ||
+            if (included.cpp->include_once ||
                 std::ranges::any_of(open, [&](const Frame& f) { return f.file == target; })) {
                 continue;
             }

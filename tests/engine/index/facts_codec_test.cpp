@@ -105,47 +105,60 @@ TEST(FactsCodec, RoundTripsTheCppScopeColumns) {
     ASSERT_NE(cpp, nullptr);
     const RoundTrip trip(analysis::extract::extract_file_facts(*cpp, source, {}).value());
     const auto& want = trip.written.facts();
-    ASSERT_EQ(want.cpp.usings.size(), 2U);
-    ASSERT_FALSE(want.cpp.hidden.name.empty());
-    ASSERT_EQ(want.cpp.macro.size() + want.cpp.conditionals.size(), 2U);
-    ASSERT_EQ(want.cpp.inline_namespaces.size() + want.cpp.argument_call.size(), 2U);
+    ASSERT_EQ(want.cpp->usings.size(), 2U);
+    ASSERT_FALSE(want.cpp->hidden.name.empty());
+    ASSERT_EQ(want.cpp->macro.size() + want.cpp->conditionals.size(), 2U);
+    ASSERT_EQ(want.cpp->inline_namespaces.size() + want.cpp->argument_call.size(), 2U);
     ASSERT_FALSE(want.bindings.at.empty());
 
     for (const auto* facts : {&trip.eager->facts(), &trip.lazy->surface()}) {
-        const auto& got = facts->cpp;
+        const auto& got = *facts->cpp;
         EXPECT_TRUE(got.include_once);
         ASSERT_EQ(got.usings.size(), 2U);
         EXPECT_EQ(facts->str(got.usings.path[1]), "lib::f");
-        EXPECT_EQ(got.usings.statement, want.cpp.usings.statement);
-        EXPECT_EQ(got.usings.scope, want.cpp.usings.scope);
-        EXPECT_EQ(got.usings.scope_kind, want.cpp.usings.scope_kind);
-        EXPECT_EQ(got.usings.enumerators, want.cpp.usings.enumerators);
-        ASSERT_EQ(got.hidden.size(), want.cpp.hidden.size());
-        EXPECT_EQ(facts->str(got.hidden.name[0]), want.str(want.cpp.hidden.name[0]));
-        EXPECT_EQ(got.hidden.at, want.cpp.hidden.at);
-        EXPECT_EQ(got.hidden.scope, want.cpp.hidden.scope);
-        EXPECT_EQ(got.hidden.scope_kind, want.cpp.hidden.scope_kind);
+        EXPECT_EQ(got.usings.statement, want.cpp->usings.statement);
+        EXPECT_EQ(got.usings.scope, want.cpp->usings.scope);
+        EXPECT_EQ(got.usings.scope_kind, want.cpp->usings.scope_kind);
+        EXPECT_EQ(got.usings.enumerators, want.cpp->usings.enumerators);
+        ASSERT_EQ(got.hidden.size(), want.cpp->hidden.size());
+        EXPECT_EQ(facts->str(got.hidden.name[0]), want.str(want.cpp->hidden.name[0]));
+        EXPECT_EQ(got.hidden.at, want.cpp->hidden.at);
+        EXPECT_EQ(got.hidden.scope, want.cpp->hidden.scope);
+        EXPECT_EQ(got.hidden.scope_kind, want.cpp->hidden.scope_kind);
         EXPECT_EQ(facts->str(got.macro.at(0)), "LIMIT");
-        EXPECT_EQ(got.macro_at, want.cpp.macro_at);
-        EXPECT_EQ(got.conditionals, want.cpp.conditionals);
-        EXPECT_EQ(got.inline_namespaces, want.cpp.inline_namespaces);
-        EXPECT_EQ(got.arity.function, want.cpp.arity.function);
-        EXPECT_EQ(got.arity.least, want.cpp.arity.least);
-        EXPECT_EQ(got.arity.most, want.cpp.arity.most);
+        EXPECT_EQ(got.macro_at, want.cpp->macro_at);
+        EXPECT_EQ(got.conditionals, want.cpp->conditionals);
+        EXPECT_EQ(got.inline_namespaces, want.cpp->inline_namespaces);
+        EXPECT_EQ(got.arity.function, want.cpp->arity.function);
+        EXPECT_EQ(got.arity.least, want.cpp->arity.least);
+        EXPECT_EQ(got.arity.most, want.cpp->arity.most);
         EXPECT_EQ(facts->bindings.at, want.bindings.at);
     }
     ASSERT_FALSE(want.bindings.region.empty());
     EXPECT_EQ(trip.eager->facts().bindings.region, want.bindings.region);
     EXPECT_EQ(trip.lazy->surface().bindings.region, want.bindings.region);
-    EXPECT_EQ(trip.eager->facts().cpp.argument_call, want.cpp.argument_call);
-    EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp.argument_type.at(0)), "lib::X");
-    ASSERT_EQ(want.cpp.arity.call.size(), 1U); // f(x)
-    ASSERT_EQ(want.cpp.arity.function.size(), 2U);
-    EXPECT_EQ(trip.eager->facts().cpp.arity.call, want.cpp.arity.call);
-    EXPECT_EQ(trip.eager->facts().cpp.arity.passed, want.cpp.arity.passed);
+    EXPECT_EQ(trip.eager->facts().cpp->argument_call, want.cpp->argument_call);
+    EXPECT_EQ(trip.eager->facts().str(trip.eager->facts().cpp->argument_type.at(0)), "lib::X");
+    ASSERT_EQ(want.cpp->arity.call.size(), 1U); // f(x)
+    ASSERT_EQ(want.cpp->arity.function.size(), 2U);
+    EXPECT_EQ(trip.eager->facts().cpp->arity.call, want.cpp->arity.call);
+    EXPECT_EQ(trip.eager->facts().cpp->arity.passed, want.cpp->arity.passed);
     // The surface keeps no such reference row to point at.
-    EXPECT_TRUE(trip.lazy->surface().cpp.argument_call.empty());
-    EXPECT_TRUE(trip.lazy->surface().cpp.arity.call.empty());
+    EXPECT_TRUE(trip.lazy->surface().cpp->argument_call.empty());
+    EXPECT_TRUE(trip.lazy->surface().cpp->arity.call.empty());
+}
+
+// The resolver holds a surface per file: one of another language pays a pointer.
+TEST(FactsCodec, OnlyACppFileCarriesCppFacts) {
+    const auto trip = [](const char* language, std::string_view source) {
+        const auto* found = analysis::parse::LanguageRegistry::builtin().find(language);
+        return RoundTrip(analysis::extract::extract_file_facts(*found, source, {}).value());
+    };
+    const auto python = trip("python", "def run():\n    return helper(1)\n");
+    EXPECT_FALSE(python.written.facts().cpp.allocated());
+    EXPECT_FALSE(python.eager->facts().cpp.allocated());
+    EXPECT_FALSE(python.lazy->surface().cpp.allocated());
+    EXPECT_TRUE(trip("cpp", "int run() { return helper(1); }\n").lazy->surface().cpp.allocated());
 }
 
 TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {

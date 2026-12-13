@@ -12,6 +12,7 @@ import {
   daysSince,
   isGateLog,
   removeBuildTree,
+  removeIfEmpty,
   STALE_DAYS,
   some,
   treePath,
@@ -85,6 +86,8 @@ async function all() {
   for (const name of trees) await removeTree(name);
   if (others.length > 0) warn(`left in build/, not CMake's: ${others.join(', ')}`);
   if (trees.length === 0) ok('no build tree to remove');
+  // Only when empty: whatever was left, or configured meanwhile, keeps it.
+  if (!dry) removeIfEmpty(build);
 }
 
 async function preset(name: string) {

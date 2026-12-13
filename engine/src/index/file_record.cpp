@@ -46,8 +46,7 @@ const analysis::extract::FileFacts& Extracted::surface() const {
             surface_ = &body_->facts;
             return;
         }
-        auto surface =
-            std::make_unique<const analysis::extract::FileFacts>(decode_surface_(encoded_));
+        auto surface = decode_surface_(encoded_);
         check_summary(*surface);
         surface_body_ = std::move(surface);
         surface_ = surface_body_.get();

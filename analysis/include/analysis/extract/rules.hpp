@@ -83,6 +83,7 @@
 #ifndef ULSP_ANALYSIS_EXTRACT_RULES_HPP
 #define ULSP_ANALYSIS_EXTRACT_RULES_HPP
 
+#include "analysis/extract/query_text.hpp"
 #include "analysis/parse/query_runner.hpp"
 
 #include <cstdint>
@@ -180,14 +181,14 @@ struct ReceiverRules {
 
 struct ExtractionRules {
     /// Definitions and references; empty: the grammar's own tags.scm.
-    std::string tags_query;
+    QueryText tags_query;
     /// Extra patterns in the vocabulary above, run after tags.scm.
-    std::string facts_query;
+    QueryText facts_query;
     /// A locals query; backs `#is? local` / `#is-not? local` in tags and facts,
     /// and runs only when one of them uses it.
-    std::string locals_query;
+    QueryText locals_query;
     /// An injections query; regions in a registered language are extracted too.
-    std::string injections_query;
+    QueryText injections_query;
     /// Joins nested definition names into a qualified name.
     std::string qualifier = ".";
     /// `x.level = v` calls the method `level` plus this (Ruby `=`); empty: an

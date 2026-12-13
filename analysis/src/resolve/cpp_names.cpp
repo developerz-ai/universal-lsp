@@ -53,26 +53,26 @@ void each_name(StringPool& strings, FileId file, const FileRecord& record, Fn&& 
     if (facts.language != "cpp") {
         return;
     }
-    const auto& own = record.cpp_owners;
+    const auto& own = *record.cpp_owners;
     const auto& aliases = facts.namespace_aliases;
     for (std::uint32_t i = 0; i < aliases.size(); ++i) {
         fn(strings.intern(facts.str(aliases.name[i])),
            CppName{file, i, CppName::Kind::alias, own.aliases[i]});
     }
-    const auto& usings = facts.cpp.usings;
+    const auto& usings = facts.cpp->usings;
     for (std::uint32_t i = 0; i < usings.size(); ++i) {
         const auto kind =
             usings.enumerators[i] != 0 ? CppName::Kind::using_enum : CppName::Kind::using_name;
         fn(strings.intern(cpp_last(facts.str(usings.path[i]))),
            CppName{file, i, kind, own.usings[i]});
     }
-    const auto& hidden = facts.cpp.hidden;
+    const auto& hidden = facts.cpp->hidden;
     for (std::uint32_t i = 0; i < hidden.size(); ++i) {
         fn(strings.intern(facts.str(hidden.name[i])),
            CppName{file, i, CppName::Kind::hidden, own.hidden[i]});
     }
-    for (std::uint32_t i = 0; i < facts.cpp.macro.size(); ++i) {
-        fn(strings.intern(facts.str(facts.cpp.macro[i])),
+    for (std::uint32_t i = 0; i < facts.cpp->macro.size(); ++i) {
+        fn(strings.intern(facts.str(facts.cpp->macro[i])),
            CppName{file, i, CppName::Kind::macro, 0});
     }
 }
@@ -89,8 +89,8 @@ CppOwners cpp_owners(StringPool& strings, const FileFacts& facts) {
     return {
         .directives = owners(strings, facts, facts.namespace_directives.statement, begin),
         .aliases = owners(strings, facts, facts.namespace_aliases.statement, begin),
-        .usings = owners(strings, facts, facts.cpp.usings.statement, begin),
-        .hidden = owners(strings, facts, facts.cpp.hidden.at, [](std::uint32_t at) { return at; }),
+        .usings = owners(strings, facts, facts.cpp->usings.statement, begin),
+        .hidden = owners(strings, facts, facts.cpp->hidden.at, [](std::uint32_t at) { return at; }),
     };
 }
 
@@ -159,17 +159,17 @@ std::uint64_t include_signature(const FileFacts& facts, const FileSet& files) {
         add(aliases.statement[i].begin, true, "alias", facts.str(aliases.name[i]),
             facts.str(aliases.target[i]), kind(aliases.scope_kind[i]));
     }
-    const auto& usings = facts.cpp.usings;
+    const auto& usings = facts.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {
         add(usings.statement[i].begin, true, usings.enumerators[i] != 0 ? "enum" : "using",
             facts.str(usings.path[i]), kind(usings.scope_kind[i]));
     }
     // Position decides nothing for these two: what they hold does.
-    for (const auto row : facts.cpp.inline_namespaces) {
+    for (const auto row : facts.cpp->inline_namespaces) {
         add(facts.defs.range[row].bytes.begin, false, "inline",
             facts.str(facts.defs.qualified_name[row]));
     }
-    for (const auto region : facts.cpp.conditionals) {
+    for (const auto region : facts.cpp->conditionals) {
         add(region.begin, false, "#if");
         add(region.end, false, "#endif");
         for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
@@ -182,7 +182,7 @@ std::uint64_t include_signature(const FileFacts& facts, const FileSet& files) {
     std::ranges::stable_sort(events, {}, &Event::at);
     std::uint64_t names = 0;
     std::uint32_t next = 0;
-    std::string all(facts.cpp.include_once ? "once" : "");
+    std::string all(facts.cpp->include_once ? "once" : "");
     all += facts.cpp_preproc_sensitive || facts.unparsed || facts.partial ? "?" : "";
     for (const auto& event : events) {
         while (next < facts.defs.size() && facts.defs.name_range[next].bytes.end <= event.at) {

@@ -48,12 +48,12 @@ bool exclusive(std::span<const Span> branches, std::uint32_t place, std::uint32_
 } // namespace
 
 bool CppLookup::in_conditional(FileId file, std::uint32_t offset, const From& at) const {
-    const auto& branches = rec(file).surface().cpp.conditionals;
+    const auto& branches = rec(file).surface().cpp->conditionals;
     if (doubtful(branches, offset, file == at.file ? at.offset : extract::kNone)) {
         return true;
     }
     const auto includes = unit_->tu.conditional(file);
-    const auto& around = rec(root_).surface().cpp.conditionals;
+    const auto& around = rec(root_).surface().cpp->conditionals;
     return !includes.empty() &&
            std::ranges::all_of(includes, [&](const TranslationUnit::Conditional& include) {
                return include.nested || at.file != root_ ||
@@ -62,11 +62,11 @@ bool CppLookup::in_conditional(FileId file, std::uint32_t offset, const From& at
 }
 
 bool CppLookup::excluded(FileId file, std::uint32_t offset, const From& at) const {
-    if (file == at.file && exclusive(rec(file).surface().cpp.conditionals, offset, at.offset)) {
+    if (file == at.file && exclusive(rec(file).surface().cpp->conditionals, offset, at.offset)) {
         return true;
     }
     const auto includes = unit_->tu.conditional(file);
-    const auto& around = rec(root_).surface().cpp.conditionals;
+    const auto& around = rec(root_).surface().cpp->conditionals;
     return at.file == root_ && !includes.empty() &&
            std::ranges::all_of(includes, [&](const TranslationUnit::Conditional& include) {
                return include.root_line != extract::kNone &&
@@ -86,7 +86,7 @@ bool CppLookup::excluded(SymRef def, std::uint32_t at) const {
 bool CppLookup::macro_before(Sid name, TuPoint limit) const {
     return std::ranges::any_of(ws_.cpp_names.by_name(name), [&](const CppName& e) {
         return e.kind == CppName::Kind::macro &&
-               unit_->tu.before(e.file, rec(e.file).surface().cpp.macro_at[e.row], limit);
+               unit_->tu.before(e.file, rec(e.file).surface().cpp->macro_at[e.row], limit);
     });
 }
 

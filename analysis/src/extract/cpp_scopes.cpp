@@ -23,8 +23,8 @@ bool contains(Span outer, std::uint32_t at) {
 class Walk {
 public:
     Walk(FileFacts& facts, TSNode root, std::string_view source, std::pmr::memory_resource* scratch)
-        : f_(facts), root_(root), source_(source), intern_(facts.strings, scratch),
-          guard_(include_guard(root, source)), statics_(scratch) {
+        : f_(facts), cpp_(facts.cpp.edit()), root_(root), source_(source),
+          intern_(facts.strings, scratch), guard_(include_guard(root, source)), statics_(scratch) {
         scopes_.push_back({span_of(root), CppScope::file, 0, false});
     }
 
@@ -73,6 +73,7 @@ private:
     }
 
     FileFacts& f_;
+    CppFacts& cpp_;
     TSNode root_;
     std::string_view source_;
     Interner intern_;
@@ -208,7 +209,7 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         const auto scoped = type_of(ts_node_child(node, 1));
         if (!ts_node_is_null(name) && !ts_node_is_null(field_of(node, "body")) &&
             scoped != "class" && scoped != "struct") {
-            auto& usings = f_.cpp.usings;
+            auto& usings = cpp_.usings;
             usings.path.push_back(intern_(text(name)));
             usings.statement.push_back(span_of(node));
             usings.scope.push_back(scopes_.back().span);
@@ -230,8 +231,8 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
     case Act::macro:
         if (const auto name = field_of(node, "name");
             ts_node_is_null(guard_) || text(name) != text(field_of(guard_, "name"))) {
-            f_.cpp.macro.push_back(intern_(text(name)));
-            f_.cpp.macro_at.push_back(ts_node_end_byte(node));
+            cpp_.macro.push_back(intern_(text(name)));
+            cpp_.macro_at.push_back(ts_node_end_byte(node));
         }
         break;
     case Act::directive: {
@@ -241,13 +242,13 @@ void Walk::enter(TSNode node, Act act, std::uint32_t depth) {
         } else if (const auto argument = field_of(node, "argument");
                    directive.ends_with("pragma") && !ts_node_is_null(argument) &&
                    text(argument).starts_with("once")) {
-            f_.cpp.include_once = true;
+            cpp_.include_once = true;
         }
         break;
     }
     case Act::conditional: {
         if (ts_node_is_null(guard_) || !ts_node_eq(node, guard_)) {
-            f_.cpp.conditionals.push_back(cpp_branch(node));
+            cpp_.conditionals.push_back(cpp_branch(node));
         }
         break;
     }
@@ -270,7 +271,7 @@ void Walk::open_namespace(TSNode node, std::uint32_t depth) {
             const auto at = ts_node_is_null(named) ? 0 : ts_node_start_byte(named);
             for (std::uint32_t d = 0; !ts_node_is_null(named) && d < f_.defs.size(); ++d) {
                 if (f_.defs.kind[d] == DefKind::module && f_.defs.name_range[d].bytes.begin == at) {
-                    f_.cpp.inline_namespaces.push_back(d);
+                    cpp_.inline_namespaces.push_back(d);
                 }
             }
         }
@@ -299,7 +300,7 @@ void Walk::using_statement(TSNode node) {
         directives.scope_kind.push_back(scope.kind);
         return;
     }
-    auto& usings = f_.cpp.usings;
+    auto& usings = cpp_.usings;
     usings.path.push_back(path);
     usings.statement.push_back(span_of(node));
     usings.scope.push_back(scope.span);
@@ -411,7 +412,7 @@ void Walk::drop_references(const std::vector<std::uint8_t>& drop) {
 
 void Walk::bind_references() {
     const auto& refs = f_.refs;
-    const auto& usings = f_.cpp.usings;
+    const auto& usings = cpp_.usings;
     std::vector<std::uint8_t> drop(refs.size());
     // `X` in `using X = int;` or `class X` in a template's parameters is what
     // the queries call a type reference: it is the declaration.
@@ -452,7 +453,7 @@ void Walk::bind_references() {
 void Walk::finish() {
     mark_scopes(statics_, Visibility::file, f_.defs);
     bind_references();
-    auto& hidden = f_.cpp.hidden;
+    auto& hidden = cpp_.hidden;
     for (const auto& name : names_) {
         if (name.kind == CppScope::block && !name.used) {
             continue;
@@ -470,16 +471,16 @@ void Walk::finish() {
             ++r;
         }
         if (r < refs.size() && refs.range[r].bytes.begin == argument.call) {
-            f_.cpp.argument_call.push_back(r);
-            f_.cpp.argument_type.push_back(intern_(argument.type));
+            cpp_.argument_call.push_back(r);
+            cpp_.argument_type.push_back(intern_(argument.type));
         }
     }
     arities_.finish(f_);
-    auto& inlined = f_.cpp.inline_namespaces;
+    auto& inlined = cpp_.inline_namespaces;
     std::ranges::sort(inlined);
     const auto dup = std::ranges::unique(inlined);
     inlined.erase(dup.begin(), dup.end());
-    f_.cpp.include_once = f_.cpp.include_once || !ts_node_is_null(guard_);
+    cpp_.include_once = cpp_.include_once || !ts_node_is_null(guard_);
     f_.cpp_preproc_sensitive = f_.cpp_preproc_sensitive || disguised_directive(source_);
 }
 

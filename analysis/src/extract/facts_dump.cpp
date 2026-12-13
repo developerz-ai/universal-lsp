@@ -142,7 +142,7 @@ std::string dump(const FileFacts& f, std::string_view source) {
     const auto span = [](Span at) {
         return " @" + std::to_string(at.begin) + "-" + std::to_string(at.end) + '\n';
     };
-    const auto& usings = f.cpp.usings;
+    const auto& usings = f.cpp->usings;
     for (std::size_t i = 0; i < usings.size(); ++i) {
         out += (usings.enumerators[i] != 0 ? "using enum " : "using ") +
                std::string(f.str(usings.path[i])) + span(usings.statement[i]);

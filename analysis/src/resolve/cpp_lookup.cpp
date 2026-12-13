@@ -37,7 +37,7 @@ std::shared_ptr<CppUnit> unit_of(Workspace& ws, FileId root) {
         const auto& facts = ws.records[file].surface();
         unit->opaque =
             unit->opaque || facts.cpp_preproc_sensitive || facts.unparsed || facts.partial;
-        for (const auto row : facts.cpp.inline_namespaces) {
+        for (const auto row : facts.cpp->inline_namespaces) {
             const std::string child(facts.str(facts.defs.qualified_name[row]));
             auto& children = unit->inlined[std::string(cpp_parent(child))];
             if (std::ranges::find(children, child) == children.end()) {
@@ -165,7 +165,7 @@ CppFound CppLookup::class_level(SymRef cls, std::string_view name, RefContext co
         if (e.kind == CppName::Kind::using_name) {
             merge(out, introduced(e, name, context, at));
         } else if (e.kind == CppName::Kind::hidden) {
-            const auto declared_at = record.surface().cpp.hidden.at[e.row];
+            const auto declared_at = record.surface().cpp->hidden.at[e.row];
             if (body.begin <= declared_at && declared_at <= body.end) {
                 out.hidden = true;
                 out.conditional = out.conditional && in_conditional(e.file, declared_at, at);
@@ -354,7 +354,7 @@ void CppLookup::associated(CppFound& found, std::uint32_t call, std::string_view
         (found.any() && !(found.in_namespace && std::ranges::all_of(found.targets, function)))) {
         return; // a member, a local or a non-function: no argument-dependent lookup
     }
-    const auto& cpp = lookup_.facts_.cpp;
+    const auto& cpp = *lookup_.facts_.cpp;
     const auto rows = std::ranges::equal_range(cpp.argument_call, call);
     std::vector<std::string> spaces;
     bool unknown = false;

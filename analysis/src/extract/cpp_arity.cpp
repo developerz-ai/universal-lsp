@@ -102,7 +102,7 @@ void CppArities::function(TSNode node, std::string_view source) {
 }
 
 void CppArities::finish(FileFacts& facts) {
-    auto& out = facts.cpp.arity;
+    auto& out = facts.cpp.edit().arity;
     std::ranges::stable_sort(calls_, {}, &Call::name);
     const auto& refs = facts.refs;
     for (std::uint32_t r = 0; r < refs.size(); ++r) {

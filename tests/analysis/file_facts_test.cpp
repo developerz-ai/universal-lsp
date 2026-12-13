@@ -135,7 +135,7 @@ TEST(FileFacts, CppUsingDeclarationKeepsItsScopeAndPosition) {
                                         "enum Plain { one }; enum class Scoped { two };\n"
                                         "#endif\n";
     const auto f = extract("cpp", source);
-    const auto& usings = f.cpp.usings;
+    const auto& usings = f.cpp->usings;
     ASSERT_EQ(usings.size(), 4U);
     const auto text = [&](extract::Span at) { return source.substr(at.begin, at.end - at.begin); };
     const std::vector<std::string_view> paths{"a::f", "B::g", "E", "Plain"};
@@ -149,10 +149,10 @@ TEST(FileFacts, CppUsingDeclarationKeepsItsScopeAndPosition) {
     }
     EXPECT_EQ(text(usings.statement[0]), "using a::f;");
     EXPECT_EQ(text(usings.scope[2]), "{ using  enum E; }");
-    EXPECT_TRUE(f.cpp.include_once);
-    EXPECT_TRUE(f.cpp.macro.empty()) << "the guard is no macro a name can mean";
-    ASSERT_EQ(f.cpp.conditionals.size(), 1U);
-    EXPECT_TRUE(text(f.cpp.conditionals[0]).starts_with("#if A"));
+    EXPECT_TRUE(f.cpp->include_once);
+    EXPECT_TRUE(f.cpp->macro.empty()) << "the guard is no macro a name can mean";
+    ASSERT_EQ(f.cpp->conditionals.size(), 1U);
+    EXPECT_TRUE(text(f.cpp->conditionals[0]).starts_with("#if A"));
 }
 
 TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
@@ -163,7 +163,7 @@ TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
                                         "}\n"
                                         "int f();\n";
     const auto f = extract("cpp", source);
-    const auto& usings = f.cpp.usings;
+    const auto& usings = f.cpp->usings;
     ASSERT_EQ(usings.size(), 2U);
     const auto text = [&](extract::Span at) { return source.substr(at.begin, at.end - at.begin); };
     EXPECT_EQ(f.str(usings.path[0]), "a::f");
@@ -193,9 +193,9 @@ TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
     EXPECT_EQ(f.str(f.namespace_directives.name[1]), "lib::nested");
     // `using enum` brings in the enumerators, never the name; an alias is a
     // hidden name, no using at all.
-    ASSERT_EQ(f.cpp.usings.size(), 3U);
-    EXPECT_EQ(f.cpp.usings.enumerators, (std::vector<std::uint8_t>{1, 1, 1}));
-    for (const auto path : f.cpp.usings.path) {
+    ASSERT_EQ(f.cpp->usings.size(), 3U);
+    EXPECT_EQ(f.cpp->usings.enumerators, (std::vector<std::uint8_t>{1, 1, 1}));
+    for (const auto path : f.cpp->usings.path) {
         EXPECT_EQ(f.str(path), "lib::E");
     }
     // None is an import either.
@@ -207,7 +207,7 @@ TEST(FileFacts, CppConditionalsAreBranches) {
                                         "#else\nint b;\n#endif\n#if D\n#endif\n";
     const auto f = extract("cpp", source);
     std::vector<std::string_view> branches;
-    for (const auto at : f.cpp.conditionals) {
+    for (const auto at : f.cpp->conditionals) {
         branches.push_back(source.substr(at.begin, at.end - at.begin));
     }
     EXPECT_EQ(branches, (std::vector<std::string_view>{

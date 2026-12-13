@@ -121,6 +121,16 @@ public:
         return out;
     }
 
+    /// Passes over the next `n` bytes when all of them are zero.
+    bool skip_zeros(std::size_t n) {
+        const auto next = bytes_.substr(at_, n);
+        if (next.size() != n || next.find_first_not_of('\0') != std::string_view::npos) {
+            return false;
+        }
+        at_ += n;
+        return true;
+    }
+
     /// LEB128 (ByteWriter::varint). Rejects a value over 64 bits or an
     /// overlong encoding, so one value has exactly one encoding.
     std::uint64_t varint() {

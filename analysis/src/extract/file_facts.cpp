@@ -230,14 +230,15 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(bindings.name) + v(bindings.type) + v(bindings.scope) +
            v(namespace_directives.scope_kind) + v(namespace_aliases.name) +
            v(namespace_aliases.target) + v(namespace_aliases.statement) +
-           v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp.usings.path) +
-           v(cpp.usings.statement) + v(cpp.usings.scope) + v(cpp.usings.scope_kind) +
-           v(cpp.usings.enumerators) + v(cpp.hidden.name) + v(cpp.hidden.at) + v(cpp.hidden.scope) +
-           v(cpp.hidden.scope_kind) + v(cpp.macro) + v(cpp.macro_at) + v(cpp.conditionals) +
-           v(cpp.inline_namespaces) + v(cpp.argument_call) + v(cpp.argument_type) +
-           v(cpp.arity.call) + v(cpp.arity.passed) + v(cpp.arity.function) + v(cpp.arity.least) +
-           v(cpp.arity.most) + v(bindings.at) + v(bindings.region) + v(code_spans.text) +
-           v(code_spans.line) + v(code_spans.section);
+           v(namespace_aliases.scope) + v(namespace_aliases.scope_kind) + v(cpp->usings.path) +
+           v(cpp->usings.statement) + v(cpp->usings.scope) + v(cpp->usings.scope_kind) +
+           v(cpp->usings.enumerators) + v(cpp->hidden.name) + v(cpp->hidden.at) +
+           v(cpp->hidden.scope) + v(cpp->hidden.scope_kind) + v(cpp->macro) + v(cpp->macro_at) +
+           v(cpp->conditionals) + v(cpp->inline_namespaces) + v(cpp->argument_call) +
+           v(cpp->argument_type) + v(cpp->arity.call) + v(cpp->arity.passed) +
+           v(cpp->arity.function) + v(cpp->arity.least) + v(cpp->arity.most) + v(bindings.at) +
+           v(bindings.region) + v(code_spans.text) + v(code_spans.line) + v(code_spans.section) +
+           (cpp.allocated() ? sizeof(CppFacts) : 0);
 }
 
 } // namespace ulsp::analysis::extract

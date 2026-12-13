@@ -93,6 +93,10 @@ private:
 /// The official plugins compiled into this binary from plugins/<dir>/.
 std::vector<Plugin> load_official_plugins(const LoadOptions& options);
 
+/// The official plugin file that reads exactly `text`, as the binary holds it
+/// for as long as the process runs; empty when none does.
+std::string_view official_text(std::string_view text);
+
 /// What `ulsp plugin check <dir>` prints on success.
 struct CheckReport {
     std::string name;

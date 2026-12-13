@@ -83,12 +83,16 @@ public:
         }
     }
 
-    bool holds_original(std::string_view text) const {
+    bool has_text(std::string_view text) const {
         const auto file = core::MappedFile::open(held_);
         return file && file.value().view() == text;
     }
 
-    bool holds_staged(std::string_view text) const { return holds_original(text); }
+    bool holds_original(std::string_view text) const { return has_text(text); }
+
+    /// ReplaceFile gives what it puts in place the rules of the file there, so
+    /// changed ones are never only on the file held here.
+    bool has_staged_access() const { return true; }
 
     Held held() const {
         const auto file = core::own_handle(::CreateFileW(
@@ -100,9 +104,7 @@ public:
             cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
         }
         return {info.dwVolumeSerialNumber,
-                std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow,
-                std::uint64_t{info.nFileSizeHigh} << 32U | info.nFileSizeLow,
-                info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime};
+                std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow};
     }
 
     void keep() noexcept {

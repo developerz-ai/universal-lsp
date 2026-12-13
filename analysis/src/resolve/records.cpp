@@ -19,7 +19,7 @@ std::vector<Entry> entries(const FileRecord& r) {
     std::vector<Entry> out;
     out.reserve(r.def_name.size());
     const auto& defs = r.surface().defs;
-    const auto& arity = r.surface().cpp.arity;
+    const auto& arity = r.surface().cpp->arity;
     std::vector<std::uint16_t> takes(r.def_name.size());
     for (std::size_t f = 0; f < arity.function.size(); ++f) {
         takes[arity.function[f]] =
@@ -90,7 +90,7 @@ FileRecord build_record(Workspace& ws, std::shared_ptr<const FactsSource> facts,
     r.reexports =
         std::ranges::any_of(r.surface().imports.reexport, [](std::uint8_t x) { return x != 0; });
     if (r.language == "cpp" || r.language == "c") {
-        r.cpp_owners = cpp_owners(ws.strings, r.surface());
+        r.cpp_owners.edit() = cpp_owners(ws.strings, r.surface());
     }
     const auto& b = r.surface().bindings;
     std::vector<std::pair<Sid, std::uint32_t>> bindings;

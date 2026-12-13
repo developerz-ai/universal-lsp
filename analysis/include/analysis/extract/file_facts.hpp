@@ -14,6 +14,7 @@
 #include "analysis/extract/skip_policy.hpp"
 #include "analysis/extract/vocabulary.hpp"
 #include "analysis/parse/language_registry.hpp"
+#include "analysis/support/on_demand.hpp"
 #include "engine/core/error.hpp"
 
 #include <cstdint>
@@ -328,7 +329,8 @@ struct FileFacts {
     Imports imports;
     NamespaceDirectives namespace_directives;
     NamespaceAliases namespace_aliases;
-    CppFacts cpp;
+    /// Empty, and one pointer wide, for every other language.
+    OnDemand<CppFacts> cpp;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;

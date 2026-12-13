@@ -142,7 +142,7 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 }
 
 Outcome Lookup::resolve(std::uint32_t ref) {
-    const auto& arity = facts_.cpp.arity;
+    const auto& arity = facts_.cpp->arity;
     const auto call = std::ranges::lower_bound(arity.call, ref);
     passed_.reset();
     if (call != arity.call.end() && *call == ref) {
@@ -171,7 +171,8 @@ Outcome Lookup::resolve_reference(std::uint32_t ref) {
     if (!receiver.empty()) {
         // `x.level = v` is the call `x.level=(v)`, never the getter.
         const bool setter = context == RefContext::write && !self_.setter_suffix.empty();
-        const auto called = std::string(text) + (setter ? self_.setter_suffix : std::string{});
+        const auto called =
+            std::string(text) + std::string(setter ? self_.setter_suffix : std::string_view{});
         auto o =
             member(receiver, refs.receiver_is_path[ref] != 0, called,
                    setter ? RefContext::call : context, refs.enclosing[ref],

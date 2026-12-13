@@ -269,6 +269,17 @@ std::vector<Plugin> load_official_plugins(const LoadOptions& options) {
     return out;
 }
 
+std::string_view official_text(std::string_view text) {
+    for (const generated::EmbeddedPlugin& embedded : generated::kOfficialPlugins) {
+        for (const generated::EmbeddedFile& f : embedded.files) {
+            if (f.bytes == text) {
+                return f.bytes;
+            }
+        }
+    }
+    return {};
+}
+
 CheckReport check_plugin_dir(const std::filesystem::path& dir, const LoadOptions& options) {
     std::vector<Plugin> one;
     one.push_back(load_plugin_dir(dir, options));

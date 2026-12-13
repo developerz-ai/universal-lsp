@@ -9,6 +9,7 @@
 #include "analysis/extract/rules.hpp"
 #include "analysis/resolve/facts_source.hpp"
 #include "analysis/resolve/types.hpp"
+#include "analysis/support/on_demand.hpp"
 #include "analysis/support/strings.hpp"
 #include "cpp_names.hpp"
 #include "imports.hpp"
@@ -19,6 +20,7 @@
 #include <numeric>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -69,10 +71,11 @@ struct FileRecord {
     /// Interned family (imports::family): which files' definitions it sees.
     Sid family = 0;
     Sid package = 0;
-    /// The language's qualified-name separator ("." or "::").
-    std::string sep = ".";
+    /// The language's qualified-name separator ("." or "::"). Into its rules
+    /// (records.cpp `rules_of`), like `setter_suffix`.
+    std::string_view sep = ".";
     /// `x.level = v` calls `level` plus this; empty: an assignment calls nothing.
-    std::string setter_suffix;
+    std::string_view setter_suffix;
     /// A bare name inside a class body can mean a member (Java, C++, Ruby).
     bool implicit_self = false;
     /// The directory's files share one namespace (Go, JVM packages).
@@ -143,7 +146,7 @@ struct FileRecord {
     std::vector<std::pair<Sid, std::uint32_t>> mixins;
 
     /// C++ only: the owners of its using statements, aliases, hidden names.
-    CppOwners cpp_owners;
+    OnDemand<CppOwners> cpp_owners;
 
     /// Per import statement, filled when the file is resolved.
     std::vector<ImportResolution> imports;

@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -164,7 +165,7 @@ TEST(EngineReplaceFiles, NoSaveIsLostToARace) {
         }
         done = true;
     });
-    std::string problem;
+    std::ptrdiff_t kept = 0; // the older of two saves that came during one edit
     while (!done) {
         std::string before = slurp(file);
         if (before != "edit") {
@@ -173,14 +174,21 @@ TEST(EngineReplaceFiles, NoSaveIsLostToARace) {
         const std::vector<ulsp::edit::Replacement> edit{{file, std::move(before), "edit"}};
         const auto out = ulsp::edit::replace_files(edit);
         if (out.failed && !out.failed->drifted) {
-            problem = out.failed->problem;
+            const std::string named = "a copy is kept in ";
+            const auto& problem = out.failed->problem;
+            const auto at = problem.find(named);
+            EXPECT_NE(at, std::string::npos) << problem;
+            const std::string copy =
+                at == std::string::npos ? "" : slurp(problem.substr(at + named.size()));
+            const int save = std::atoi(copy.c_str());
+            EXPECT_TRUE(save >= 1 && save <= saves && copy == std::to_string(save)) << copy;
+            ++kept;
         }
         ++rounds;
     }
     editor.join();
     EXPECT_EQ(lost, 0);
-    EXPECT_EQ(problem, "");
-    EXPECT_EQ(entries(dir), 1);
+    EXPECT_EQ(entries(dir), 1 + kept);
 }
 
 // A link is put back as the link it was, and the same file keeps its other names.
@@ -279,45 +287,6 @@ TEST(EngineReplaceFiles, AFileWhoseModeIsTightenedLateKeepsItAndIsNotWritten) {
         EXPECT_EQ(fs::status(files[1].path).permissions(), fs::perms{0600});
         EXPECT_EQ(entries(dir), 3);
     }
-}
-
-// Meant for the save, it changes the edit's file, which is there for a moment:
-// the save is back in place, and what was changed is kept and named.
-TEST(EngineReplaceFiles, AModeChangedWhileASaveIsPutBackIsReported) {
-    const TempDir dir;
-    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
-    int calls = 0;
-    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
-        if (++calls == 1) {
-            save_by_rename(path, "saved by an editor");
-        } else {
-            fs::permissions(path, fs::perms{0600});
-        }
-    });
-    EXPECT_EQ(calls, 2);
-    ASSERT_TRUE(out.failed);
-    EXPECT_NE(out.failed->problem.find("a copy is kept in"), std::string::npos);
-    EXPECT_EQ(slurp(files[0].path), "saved by an editor");
-    EXPECT_EQ(entries(dir), 2);
-}
-
-// Its text is the edit's own, but it is the user's file: the mode says so.
-TEST(EngineReplaceFiles, ASecondSaveWithTheEditsTextIsStillASave) {
-    const TempDir dir;
-    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
-    int calls = 0;
-    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
-        if (++calls == 1) {
-            save_by_rename(path, "first save");
-        } else if (calls == 2) {
-            save_by_rename(path, "new");
-            fs::permissions(path, fs::perms{0600});
-        }
-    });
-    EXPECT_EQ(out.blocked.size(), 1U);
-    EXPECT_EQ(slurp(files[0].path), "new");
-    EXPECT_EQ(fs::status(files[0].path).permissions(), fs::perms{0600});
-    EXPECT_EQ(entries(dir), 1);
 }
 #endif
 

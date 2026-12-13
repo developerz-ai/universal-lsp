@@ -26,8 +26,7 @@ constexpr std::string_view kExtractorRevision = "filefacts-25";
 constexpr std::size_t head_bytes = 4096;
 
 std::string_view tags_source(const LanguageSpec& spec) {
-    return spec.rules.tags_query.empty() ? spec.grammar->tags_query
-                                         : std::string_view(spec.rules.tags_query);
+    return spec.rules.tags_query.empty() ? spec.grammar->tags_query : spec.rules.tags_query.view();
 }
 
 std::string lower(std::string_view s) {
@@ -155,19 +154,19 @@ std::vector<LanguageSpec> builtin_specs() {
     for (const auto& grammar : grammars()) {
         if (const auto s = by_grammar.find(grammar.id); s != by_grammar.end()) {
             const auto& lang = *s->second.language;
-            specs.push_back(
-                {.grammar = &grammar,
-                 .rules = extract::rules_from_plugin(*s->second.plugin),
-                 .highlights = s->second.plugin->manifest.query(plugin::QueryKind::highlights),
-                 .origin = s->second.plugin->origin,
-                 .extensions = lang.extensions,
-                 .shared_extensions = lang.shared_extensions,
-                 .content_markers = lang.content_markers,
-                 .file_names = lang.filenames,
-                 .interpreters = lang.shebangs,
-                 .aliases = lang.aliases,
-                 .imports = s->second.plugin->rules.imports,
-                 .entrypoints = s->second.plugin->rules.entrypoints});
+            specs.push_back({.grammar = &grammar,
+                             .rules = extract::rules_from_plugin(*s->second.plugin),
+                             .highlights = extract::query_text(
+                                 s->second.plugin->manifest.query(plugin::QueryKind::highlights)),
+                             .origin = s->second.plugin->origin,
+                             .extensions = lang.extensions,
+                             .shared_extensions = lang.shared_extensions,
+                             .content_markers = lang.content_markers,
+                             .file_names = lang.filenames,
+                             .interpreters = lang.shebangs,
+                             .aliases = lang.aliases,
+                             .imports = s->second.plugin->rules.imports,
+                             .entrypoints = s->second.plugin->rules.entrypoints});
             continue;
         }
         throw core::InvariantError("parse::LanguageRegistry::builtin",
@@ -286,7 +285,7 @@ Queries Language::queries() const {
         const auto* lang = ts_language();
         const std::string tags(tags_source(spec_));
         auto c = std::make_shared<Queries::Compiled>(
-            compile_extraction(lang, tags, spec_.rules.facts_query, id));
+            compile_extraction(lang, tags, std::string(spec_.rules.facts_query.view()), id));
         c->first_fact = c->extraction.first_pattern_from(tags.size());
         c->locals_used = c->extraction.uses_locals();
         if (spec_.rules.locals_query.empty() &&

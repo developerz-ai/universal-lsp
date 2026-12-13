@@ -165,7 +165,7 @@ bool Comparison::files() {
     return language == b.language && package == b.package && partial == b.partial &&
            syntax_errors == b.syntax_errors && unparsed == b.unparsed &&
            preproc_sensitive == b.cpp_preproc_sensitive && skip == b.skip && defs(defs_a, b.defs) &&
-           refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(cpp_a, b.cpp) &&
+           refs(refs_a, b.refs) && imports(imports_a, b.imports) && cpp(*cpp_a, *b.cpp) &&
            bindings(bindings_a, b.bindings) && same(owner, b.params.owner) &&
            same(param_name, b.params.name) && same(keyword, b.params.keyword) &&
            moved(param_span, b.params.span) && same(directive, b.namespace_directives.name) &&

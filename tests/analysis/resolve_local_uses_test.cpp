@@ -75,7 +75,7 @@ TEST(LocalUsesVocabulary, NeedsALocalsQuery) {
     parse::LanguageSpec spec;
     spec.grammar = find_grammar("typescript");
     spec.rules = ts.rules();
-    spec.rules.locals_query.clear();
+    spec.rules.locals_query = {};
     spec.rules.facts_query = "(call_expression function: (identifier) @reference.local)";
     const parse::Language bare(spec);
     EXPECT_THROW((void)bare.queries(), ulsp::core::ConfigError);

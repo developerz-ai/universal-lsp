@@ -44,7 +44,7 @@ namespace {
 // What an include, a using or an `#if` comes after is include_signature's.
 std::vector<Entry> entries_seen(const FileRecord& record) {
     auto out = entries(record);
-    if (record.language == "cpp" && record.surface().cpp.conditionals.empty()) {
+    if (record.language == "cpp" && record.surface().cpp->conditionals.empty()) {
         const auto again = std::ranges::unique(out, [](const Entry& a, const Entry& b) {
             return a == b && std::get<extract::DefKind>(a) == extract::DefKind::module;
         });

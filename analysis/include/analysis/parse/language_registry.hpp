@@ -41,7 +41,7 @@ struct LanguageSpec {
     extract::ExtractionRules rules;
     /// The plugin's highlights.scm (empty: no semantic tokens) and the plugin
     /// it comes from, "plugins/go". Colours shape no FileFacts: not hashed.
-    std::string highlights;
+    extract::QueryText highlights;
     std::string origin;
     /// Lower-case, with the dot: ".ts".
     std::vector<std::string> extensions;

@@ -1,6 +1,6 @@
 {
   "corpus": "micro",
-  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145)",
+  "box": "GitHub ubuntu-latest, perf preset, run 48199551025 (PR 145); types_python: run 49081383722 (PR 243)",
   "toolchain": "gcc 15.2.0",
   "metrics": {
     "position.instructions": { "value": 211104146, "tolerance": 0.03, "better": "lower" },
@@ -14,6 +14,9 @@
     "search_build.alloc_bytes": { "value": 85603769, "tolerance": 0.02, "better": "lower" },
     "search_query.instructions": { "value": 763264883, "tolerance": 0.03, "better": "lower" },
     "search_query.allocs": { "value": 42715, "tolerance": 0.02, "better": "lower" },
-    "search_query.alloc_bytes": { "value": 17844378, "tolerance": 0.02, "better": "lower" }
+    "search_query.alloc_bytes": { "value": 17844378, "tolerance": 0.02, "better": "lower" },
+    "types_python.instructions": { "value": 62522627, "tolerance": 0.03, "better": "lower" },
+    "types_python.allocs": { "value": 100310, "tolerance": 0.02, "better": "lower" },
+    "types_python.alloc_bytes": { "value": 3078673, "tolerance": 0.02, "better": "lower" }
   }
 }

@@ -17,6 +17,37 @@ import {
 
 const kernels = Object.keys(KERNEL_SOURCES);
 
+function checkMicroWorkflow(yml: string) {
+  const workflow = Bun.YAML.parse(yml) as {
+    jobs: Record<
+      string,
+      {
+        if?: unknown;
+        'continue-on-error'?: unknown;
+        retries?: unknown;
+        steps: { name?: string; if?: unknown; 'continue-on-error'?: unknown; run?: string }[];
+      }
+    >;
+  };
+  const job = workflow.jobs.micro;
+  expect(job).toBeDefined();
+  expect(job).not.toHaveProperty('if');
+  expect(job).not.toHaveProperty('continue-on-error');
+  expect(job).not.toHaveProperty('retries');
+  const gates = job?.steps.filter((step) => step.name === 'Gate') ?? [];
+  expect(gates).toHaveLength(1);
+  const gate = gates[0];
+  expect(gate).not.toHaveProperty('if');
+  expect(gate).not.toHaveProperty('continue-on-error');
+  expect(gate?.run?.trim()).toBe(
+    [
+      'scope=()',
+      'if [ -n "$CHANGED_FROM" ]; then scope=(--changed-from "$CHANGED_FROM"); fi',
+      `bun run scripts/perf/micro.ts --bench build/perf/tests/engine/perf/engine_micro_bench "\${scope[@]}"`,
+    ].join('\n'),
+  );
+}
+
 describe('micro gate: which kernels a change reaches', () => {
   it('runs only the kernels whose sources changed', () => {
     expect(affectedKernels(['engine/src/text/position.cpp'], kernels)).toEqual(['position']);
@@ -54,14 +85,16 @@ describe('micro gate: which kernels a change reaches', () => {
 
   it('micro.yml has no retry or skip escape hatch on the job or the Gate step', async () => {
     const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/micro.yml`).text();
-    const job = yml.slice(yml.indexOf('  micro:\n'));
-    expect(job).not.toMatch(/^ {4}continue-on-error:/m);
-    expect(job).not.toMatch(/^ {4}retries:/m);
-    expect(job).toContain('name: Gate');
-    const gate = job.slice(job.indexOf('      - name: Gate'));
-    expect(gate).not.toMatch(/continue-on-error/);
-    expect(gate).not.toMatch(/^ {6}if:/m);
-    expect(gate).toContain('bun run scripts/perf/micro.ts');
+    checkMicroWorkflow(yml);
+    for (const changed of [
+      yml.replace('  micro:\n', `  micro:\n    if: \${{ false }}\n`),
+      yml.replace('      - name: Gate\n', `      - name: Gate\n        if: \${{ false }}\n`),
+      yml.replace(`"\${scope[@]}"`, `"\${scope[@]}" || bun run scripts/perf/micro.ts`),
+      yml.replace(`"\${scope[@]}"`, `"\${scope[@]}" || true`),
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        continue-on-error: true\n'),
+    ]) {
+      expect(() => checkMicroWorkflow(changed)).toThrow();
+    }
   });
 });
 

@@ -76,8 +76,8 @@ TEST(FileFacts, CppDeeplyNestedBlocksDoNotExhaustStack) {
 }
 
 TEST(FileFacts, QualifiesNestedDefinitionsAndLinksParents) {
-    const auto f = extract(
-        "python", "class A:\n    def run(self):\n        helper()\n\ndef helper():\n    pass\n");
+    const auto f = extract("python", "class A:\n    def run(self):\n        helper()\n\n"
+                                     "def helper():\n    pass\n");
     const auto run = find_def(f, "A.run");
     ASSERT_NE(run, kNone);
     EXPECT_EQ(f.str(f.defs.qualified_name[f.defs.parent[run]]), "A");
@@ -184,9 +184,55 @@ TEST(FileFacts, ImportsCarrySpecAndBoundNames) {
 }
 
 TEST(FileFacts, TestMarkersLinkToTheirDefinition) {
-    const auto f = extract("python", "def test_one():\n    pass\n\ndef helper():\n    pass\n");
+    const auto f = extract("python", "def test_one():\n    pass\n\n"
+                                     "def helper():\n    pass\n");
     ASSERT_EQ(f.tests.size(), 1U);
     EXPECT_EQ(f.tests.def[0], find_def(f, "test_one"));
+}
+
+TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
+    constexpr std::string_view source = "namespace lib { int f(); }\n"
+                                        "namespace outer {\n"
+                                        "using a::f;\n"
+                                        "void g() { using b::h; }\n"
+                                        "}\n"
+                                        "int f();\n";
+    const auto f = extract("cpp", source);
+    ASSERT_EQ(f.using_declarations.size(), 2U);
+    EXPECT_EQ(f.str(f.using_declarations.name[0]), "a::f");
+    EXPECT_EQ(source.substr(f.using_declarations.statement[0].begin,
+                            f.using_declarations.statement[0].end -
+                                f.using_declarations.statement[0].begin),
+              "using a::f;");
+    EXPECT_EQ(f.str(f.using_declarations.name[1]), "b::h");
+    EXPECT_EQ(source.substr(f.using_declarations.statement[1].begin,
+                            f.using_declarations.statement[1].end -
+                                f.using_declarations.statement[1].begin),
+              "using b::h;");
+    // Each using-declaration should have its correct enclosing scope
+    const auto scope0 = f.using_declarations.scope[0];
+    const auto scope1 = f.using_declarations.scope[1];
+    EXPECT_TRUE(scope0.begin < scope1.begin);
+    EXPECT_EQ(source.substr(scope0.begin, scope0.end - scope0.begin),
+              "{\nusing a::f;\nvoid g() { using b::h; }\n}");
+    EXPECT_EQ(source.substr(scope1.begin, scope1.end - scope1.begin), "{ using b::h; }");
+}
+
+TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
+    constexpr std::string_view source = "namespace lib { int v; enum E { k }; struct T {}; }\n"
+                                        "namespace outer {\n"
+                                        "using namespace lib;\n"
+                                        "using enum lib::E;\n"
+                                        "using Alias = lib::T;\n"
+                                        "}\n";
+    const auto f = extract("cpp", source);
+    // using namespace -> namespace_directives
+    ASSERT_EQ(f.namespace_directives.size(), 1U);
+    EXPECT_EQ(f.str(f.namespace_directives.name[0]), "lib");
+    // using enum, using Alias = Type -> NOT captured as using_declarations
+    EXPECT_EQ(f.using_declarations.size(), 0U);
+    // They should not appear in imports either
+    EXPECT_EQ(f.imports.size(), 0U);
 }
 
 } // namespace

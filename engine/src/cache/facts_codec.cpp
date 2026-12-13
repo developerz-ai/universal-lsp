@@ -117,6 +117,11 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, aliases.statement);
     columns::put_column(out, aliases.scope);
 
+    const auto& using_decls = f.using_declarations;
+    columns::put_column(out, using_decls.name);
+    columns::put_column(out, using_decls.statement);
+    columns::put_column(out, using_decls.scope);
+
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
     columns::put_column(out, f.literals.range);
@@ -226,6 +231,11 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, aliases.statement, aliases.name.size(), "namespace_aliases.statement");
     read_column(in, aliases.scope, aliases.name.size(), "namespace_aliases.scope");
 
+    auto& using_decls = f.using_declarations;
+    using_decls.name = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, using_decls.statement, using_decls.name.size(), "using_declarations.statement");
+    read_column(in, using_decls.scope, using_decls.name.size(), "using_declarations.scope");
+
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();
     read_column(in, f.literals.value, literals, "literals.value");
@@ -245,10 +255,11 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
-    for (const auto* column : {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &r.name,
-                               &r.receiver, &r.receiver_type, &i.spec, &i.bound_names,
-                               &aliases.name, &aliases.target, &f.literals.label, &f.literals.value,
-                               &f.tests.name, &f.bindings.name, &f.bindings.type}) {
+    for (const auto* column :
+         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &r.name, &r.receiver,
+          &r.receiver_type, &i.spec, &i.bound_names, &aliases.name, &aliases.target,
+          &using_decls.name, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
+          &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

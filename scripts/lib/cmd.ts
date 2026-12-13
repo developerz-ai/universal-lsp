@@ -13,63 +13,48 @@ export interface RunResult {
 export const shellWord = (text: string) =>
   /^[\w./@%+:,=-]+$/.test(text) ? text : `'${text.replaceAll("'", `'\\''`)}'`;
 
-type Child = Pick<Bun.Subprocess, 'pid' | 'exited'>;
+type Child = Pick<Bun.Subprocess, 'pid' | 'exitCode' | 'signalCode' | 'kill'>;
 
-/** Everything this process started and has not seen end. */
-const live = new Set<Child>();
 const SIGNALS = { SIGHUP: 1, SIGINT: 2, SIGTERM: 15 } as const;
 const GRACE_MS = 5_000;
+const IN_GROUP = 'ULSP_SCRIPT_GROUP';
+/**
+ * Each command leads a process group, so that a signal reaches all it started and
+ * nothing else. A script that another one started stays in that one's group.
+ */
+export const OWN_GROUP = process.platform !== 'win32' && !process.env[IN_GROUP];
+process.env[IN_GROUP] = '1';
 
-/** `roots` and all they started, read before anything dies: an orphan names no ancestor. */
-function descendants(roots: number[]): number[] {
-  if (Bun.which('ps') === null) return roots; // A slim container: the direct children only.
-  const table = Bun.spawnSync(['ps', '-A', '-o', 'pid=,ppid=']).stdout.toString();
-  const children = new Map<number, number[]>();
-  for (const line of table.split('\n')) {
-    const [pid = 0, parent = 0] = line.trim().split(/\s+/).map(Number);
-    children.set(parent, [...(children.get(parent) ?? []), pid]);
-  }
-  const all = [...roots];
-  for (let i = 0; i < all.length; i++) all.push(...(children.get(all[i] as number) ?? []));
-  return all;
-}
+/** The commands that are not finished. */
+const live = new Set<Child>();
 
-function alive(pid: number): boolean {
+/** Signal the group of `child`, else `child`; whether there was anything left. 0 only asks. */
+function send(child: Child, name: NodeJS.Signals | 0): boolean {
   try {
-    process.kill(pid, 0);
+    process.kill(-child.pid, name);
     return true;
   } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
   }
-}
-
-function signal(pids: number[], name: NodeJS.Signals) {
-  for (const pid of pids) {
-    try {
-      process.kill(pid, name);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error; // ESRCH: already gone.
-    }
-  }
+  const runs = child.exitCode === null && child.signalCode === null;
+  if (runs && name !== 0) child.kill(name);
+  return runs;
 }
 
 /**
  * A signal ends what this script started before it ends the script. `cmake
- * --build` dies of a SIGTERM without telling ninja, so the whole tree gets it: a
+ * --build` dies of a SIGTERM without telling ninja, so the whole group gets it: a
  * cancelled `timeout 600 bin/dev build` used to go on compiling, unseen.
  */
 async function stop(code: number) {
   stopping = true;
-  const pids = descendants([...live].map((child) => child.pid));
-  signal(pids, 'SIGTERM');
-  // Not only the children: a launcher that dies at once may leave a worker that ignores this.
+  let left = [...live].filter((child) => send(child, 'SIGTERM'));
   const deadline = Date.now() + GRACE_MS;
-  let left = pids.filter(alive);
   while (left.length > 0 && Date.now() < deadline) {
     await delay(50);
-    left = left.filter(alive);
+    left = left.filter((child) => send(child, 0));
   }
-  signal(descendants(left), 'SIGKILL');
+  for (const child of left) send(child, 'SIGKILL');
   process.exit(128 + code);
 }
 
@@ -84,18 +69,21 @@ export function stopOnSignals() {
     process.once(name, () => stop(SIGNALS[name]));
 }
 
-/** Hold a child this module did not start to the same rule. */
-export function track<T extends Child>(child: T): T {
+/**
+ * Hold a child to the same rule until `work` is done: its exit, unless the caller also
+ * waits for its output, which a worker it left behind may keep open. Spawn it with
+ * `detached: OWN_GROUP`. Never returns once a signal is ending the script: the caller
+ * must not act on the result.
+ */
+export async function track<T>(child: Child, work: Promise<T>): Promise<T> {
   stopOnSignals();
   live.add(child);
-  child.exited.finally(() => live.delete(child));
-  return child;
-}
-
-/** Its exit code; never, once a signal is ending the script: the caller must not act on it. */
-async function ended(child: Child): Promise<number> {
-  const code = await track(child).exited;
-  return stopping ? new Promise(() => {}) : code;
+  try {
+    const result = await work;
+    return stopping ? await new Promise<never>(() => {}) : result;
+  } finally {
+    live.delete(child);
+  }
 }
 
 /**
@@ -113,13 +101,11 @@ export async function run(
   const proc = Bun.spawn(argv, {
     cwd,
     env: env ?? process.env,
+    detached: OWN_GROUP,
     stdio: [stdin === undefined ? 'ignore' : new Blob([stdin]), 'pipe', 'pipe', ...fds],
   });
-  const [code, stdout, stderr] = await Promise.all([
-    ended(proc),
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
+  const output = [new Response(proc.stdout).text(), new Response(proc.stderr).text()] as const;
+  const [code, stdout, stderr] = await track(proc, Promise.all([proc.exited, ...output]));
   return { code, stdout, stderr };
 }
 
@@ -128,9 +114,10 @@ export async function attach(argv: string[], cwd?: string, fds: number[] = []): 
   const proc = Bun.spawn(argv, {
     cwd,
     env: process.env,
+    detached: OWN_GROUP,
     stdio: ['inherit', 'inherit', 'inherit', ...fds],
   });
-  return ended(proc);
+  return track(proc, proc.exited);
 }
 
 /** Run a command with inherited output; exit non-zero on failure. */
@@ -138,9 +125,10 @@ export async function runOrThrow(argv: string[], cwd?: string, fds: number[] = [
   const proc = Bun.spawn(argv, {
     cwd,
     env: process.env,
+    detached: OWN_GROUP,
     stdio: ['ignore', 'inherit', 'inherit', ...fds],
   });
-  const code = await ended(proc);
+  const code = await track(proc, proc.exited);
   if (code !== 0) {
     fail(`${argv.join(' ')} exited ${code}`);
     process.exit(code);

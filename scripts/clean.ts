@@ -3,10 +3,22 @@
  * bin/dev clean: delete build trees, or whatever has gone stale. It deletes only what
  * it can tell the build made (scripts/lib/clean.ts) and names what it leaves.
  */
-import { existsSync, lstatSync, readlinkSync, rmSync, unlinkSync } from 'node:fs';
-import { basename } from 'node:path';
+import { existsSync, lstatSync, readlinkSync, unlinkSync } from 'node:fs';
 
-import { buildTrees, CleanError, findStale, removeBuildTree, STALE_DAYS } from './lib/clean.ts';
+import {
+  buildTrees,
+  CleanError,
+  checkLogs,
+  daysSince,
+  isGateLog,
+  removeBuildTree,
+  STALE_DAYS,
+  some,
+  touched,
+  treePath,
+  treeUsed,
+  WHOLE,
+} from './lib/clean.ts';
 import { cli, usageExit } from './lib/cli.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, warn } from './lib/log.ts';
@@ -14,11 +26,12 @@ import { presetNames } from './lib/presets.ts';
 import { lockTree } from './lib/tree-lock.ts';
 
 const USAGE = 'bin/dev clean [preset | --all | --stale] [--dry-run]';
+const whole = `${WHOLE.join('/ and ')}/ whole`;
 const { args, switches } = cli({
   usage: USAGE,
   about:
     'Delete build/<preset> (default dev), or every build tree (--all). ccache keeps the objects.\n' +
-    'A tree that holds a file no build made is kept, and the file named.\n' +
+    `It deletes the files a build is known to make, and ${whole}. Others stay, and are named.\n` +
     `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days.\n` +
     '--dry-run says what would go, and deletes nothing.',
   switches: ['--all', '--stale', '--dry-run'],
@@ -30,38 +43,37 @@ const modes = [args[0], ...['--all', '--stale'].filter((flag) => switches.has(fl
 );
 if (modes.length > 1) usageExit(`${modes.join(' and ')} together`, USAGE);
 
-/** Delete one tree once nobody builds in it; with `onlyStale`, if it is still stale by then. */
+/** Clean one tree once nobody builds in it; with `onlyStale`, if it is still stale by then. */
 async function removeTree(name: string, onlyStale = false) {
-  // Refused or absent: say so now, not after waiting for the tree.
-  if (!removeBuildTree(REPO_ROOT, name, true)) return ok(`build/${name} is already absent`);
-  if (dry) return ok(`would remove build/${name}`);
-  using _lock = await lockTree(name, 'bin/dev clean');
-  if (onlyStale && !findStale(REPO_ROOT).some(({ path }) => path === `${REPO_ROOT}/build/${name}`))
+  const path = treePath(REPO_ROOT, name);
+  // Before the first look: during a first configure it is no build tree yet.
+  using _lock = dry ? undefined : await lockTree(name, 'bin/dev clean');
+  const days = daysSince(treeUsed(path));
+  if (onlyStale && days < STALE_DAYS)
     return ok(`kept build/${name}: it was used while this waited for it`);
-  removeBuildTree(REPO_ROOT, name);
-  ok(`removed build/${name}`);
+  const left = removeBuildTree(REPO_ROOT, name, dry);
+  if (left === null) return ok(`build/${name} is already absent`);
+  const age = onlyStale ? `, unused for ${days} days` : '';
+  ok(`${dry ? 'would remove' : 'removed'} build/${name} ${dim(`(${whole}${age})`)}`);
+  if (left.length > 0)
+    warn(`${dry ? 'would leave' : 'left'} in build/${name}, as no build made it: ${some(left)}`);
 }
 
 async function stale() {
-  const found = findStale(REPO_ROOT);
-  let refused = 0;
-  for (const { kind, path, days } of found) {
-    const what = `${path.replace(`${REPO_ROOT}/`, '')} ${dim(`${kind}, unused for ${days} days`)}`;
-    if (kind === 'log') {
-      if (!dry) rmSync(path, { force: true });
-      ok(`${dry ? 'would remove' : 'removed'} ${what}`);
-      continue;
-    }
-    try {
-      await removeTree(basename(path), true);
-    } catch (error) {
-      if (!(error instanceof CleanError)) throw error;
-      warn(error.message); // The other trees are no less stale.
-      refused += 1;
-    }
+  const trees = existsSync(`${REPO_ROOT}/build`) ? buildTrees(REPO_ROOT).trees : [];
+  const old = trees.filter(
+    (name) => daysSince(treeUsed(`${REPO_ROOT}/build/${name}`)) >= STALE_DAYS,
+  );
+  for (const name of old) await removeTree(name, true);
+  let logs = 0;
+  for (const path of checkLogs(REPO_ROOT)) {
+    // Judged as it goes: another file may have its name since the run began.
+    if (!isGateLog(path) || daysSince(touched(path)) < STALE_DAYS) continue;
+    if (!dry) unlinkSync(path);
+    logs += 1;
   }
-  if (refused > 0) process.exitCode = 1;
-  if (found.length === 0) ok('nothing is stale. Where the space goes: bin/dev disk');
+  if (logs > 0) ok(`${dry ? 'would remove' : 'removed'} ${logs} old gate log(s) in tmp/check`);
+  if (old.length + logs === 0) ok('nothing is stale. Where the space goes: bin/dev disk');
 }
 
 async function all() {

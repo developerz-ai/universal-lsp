@@ -5,7 +5,7 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { track } from '../../lib/cmd.ts';
+import { OWN_GROUP, track } from '../../lib/cmd.ts';
 
 export interface Timed {
   argv: string[];
@@ -62,8 +62,8 @@ export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
     stdin: opts.stdin === undefined ? 'ignore' : new TextEncoder().encode(opts.stdin),
     stdout: 'pipe',
     stderr: 'pipe',
+    detached: OWN_GROUP,
   });
-  track(proc);
   let timedOut = false;
   const timer = opts.timeoutMs
     ? setTimeout(() => {
@@ -71,11 +71,8 @@ export async function timed(argv: string[], opts: RunOpts): Promise<Timed> {
         proc.kill('SIGKILL');
       }, opts.timeoutMs)
     : undefined;
-  const [stdout, stderr] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-  ]);
-  const code = await proc.exited;
+  const output = [new Response(proc.stdout).text(), new Response(proc.stderr).text()] as const;
+  const [code, stdout, stderr] = await track(proc, Promise.all([proc.exited, ...output]));
   const ms = performance.now() - started;
   if (timer) clearTimeout(timer);
   let rssKib: number | null = null;

@@ -116,19 +116,18 @@ using log = createCheckLog(
 log.write(`${selection}\n${budget}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 
-const typed = process.argv.slice(2);
-const command = (argv: string[]) => argv.map(shellWord).join(' ');
-/** This same run again, from step `id` on; from its start when `id` is not a gate step. */
-const goOn = (id: string) => {
-  if (!STEP_IDS.includes(id)) return command(['bin/check', ...typed]);
-  const at = typed.indexOf('--from');
-  return command([
+const typedIn = process.env.BIN_CHECK_CWD ?? REPO_ROOT;
+/** A command to paste where this one was typed. */
+const command = (argv: string[]) =>
+  `${typedIn === REPO_ROOT ? '' : `cd ${shellWord(REPO_ROOT)} && `}${argv.map(shellWord).join(' ')}`;
+/** This same run from step `id` on; from its start when `id` is not a gate step. */
+const goOn = (id: string) =>
+  command([
     'bin/check',
-    ...typed.filter((_, i) => at < 0 || (i !== at && i !== at + 1)),
-    '--from',
-    id,
+    ...switches,
+    ...files,
+    ...(STEP_IDS.includes(id) ? ['--from', id] : from === undefined ? [] : ['--from', from]),
   ]);
-};
 const started = Date.now();
 const spent: Array<[seconds: number, label: string]> = [];
 let held: TreeLock | undefined;

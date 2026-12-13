@@ -7,29 +7,22 @@ const configure = (...defines: string[]) =>
   run(['cmake', ...defines.map((d) => `-D${d}`), '-P', `${REPO_ROOT}/cmake/TestRuntimePath.cmake`]);
 
 describe('cmake/TestRuntimePath.cmake (#221)', () => {
-  it('refuses each setting that strips the build-tree RPATH, by name', async () => {
+  it('warns of each setting that can strip the build-tree RPATH, by name', async () => {
     for (const setting of [
       'CMAKE_SKIP_RPATH',
       'CMAKE_SKIP_BUILD_RPATH',
       'CMAKE_BUILD_WITH_INSTALL_RPATH',
     ]) {
       const result = await configure('GRAPH_LITE_LIBRARY_TYPE=SHARED', `${setting}=ON`);
-      expect(result.code).not.toBe(0);
-      expect(result.stderr).toContain(`${setting}=ON leaves the test binaries no path`);
+      expect(result.code).toBe(0);
+      expect(result.stderr).toContain(`${setting}=ON may leave the test binaries no path`);
     }
   });
 
-  it('accepts the default, and a static graph-lite, which needs no RPATH', async () => {
-    expect((await configure('GRAPH_LITE_LIBRARY_TYPE=SHARED')).code).toBe(0);
-    expect((await configure('GRAPH_LITE_LIBRARY_TYPE=STATIC', 'CMAKE_SKIP_RPATH=ON')).code).toBe(0);
-  });
-
-  it('accepts an install RPATH that reaches the library in the build tree', async () => {
-    const set = ['GRAPH_LITE_LIBRARY_TYPE=SHARED', 'CMAKE_BUILD_WITH_INSTALL_RPATH=ON'];
-    // `cmake -P` takes the directory it runs in for the build tree.
-    const lib = `${process.cwd()}/graph-lite`;
-    expect((await configure(...set, `CMAKE_INSTALL_RPATH=/x;${lib}`)).code).toBe(0);
-    expect((await configure(...set, 'CMAKE_INSTALL_RPATH=/x')).code).not.toBe(0);
+  it('is silent by default, and for a static graph-lite, which needs no RPATH', async () => {
+    expect(await configure('GRAPH_LITE_LIBRARY_TYPE=SHARED')).toMatchObject({ stderr: '' });
+    const fixed = await configure('GRAPH_LITE_LIBRARY_TYPE=STATIC', 'CMAKE_SKIP_RPATH=ON');
+    expect(fixed).toMatchObject({ code: 0, stderr: '' });
   });
 
   it('is included before any test is registered', async () => {

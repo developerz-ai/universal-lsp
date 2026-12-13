@@ -24,7 +24,6 @@ import { Glob } from 'bun';
 
 import { cli } from './lib/cli.ts';
 import { has, run, runOrThrow } from './lib/cmd.ts';
-import { formattable } from './lib/format-exempt.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
 import { runPool } from './lib/pool.ts';
@@ -66,9 +65,9 @@ if (given.length > 0) {
   for await (const rel of new Glob(SOURCES).scan({ cwd: REPO_ROOT })) files.push(rel);
 }
 files.sort();
-// clang-format parses a file even where DisableFormat leaves it nothing to say:
-// the vendored xxhash.h alone took 44 s and 3.4 GiB to report nothing.
-const formatted = formattable(REPO_ROOT, files);
+// Its .clang-format says DisableFormat, and clang-format parses it all the same: the
+// vendored xxhash.h alone took 44 s and 3.4 GiB to report nothing.
+const formatted = files.filter((f) => !f.startsWith('graph-lite/third_party/'));
 
 if (files.length === 0 && given.length > 0) {
   ok('no given C/C++ source exists any more (deleted): nothing to check');
@@ -82,7 +81,7 @@ if (files.length === 0) {
 }
 
 if (formatted.length === 0) {
-  ok('every given source is exempt (DisableFormat): nothing to check');
+  ok('every given source is vendored: nothing to check');
   process.exit(0);
 }
 

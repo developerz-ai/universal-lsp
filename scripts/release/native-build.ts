@@ -29,7 +29,7 @@ import { appendFile, cp } from 'node:fs/promises';
 import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 
-import { run, track } from '../lib/cmd.ts';
+import { OWN_GROUP, run, track } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step } from '../lib/log.ts';
 import { scratchDir } from '../lib/scratch.ts';
@@ -110,8 +110,14 @@ async function capture(argv: string[], env?: Record<string, string | undefined>)
 /** Streams output: a build log is read in the job, not after it. */
 async function stream(argv: string[], env: Record<string, string | undefined>): Promise<void> {
   step(argv.join(' '));
-  const proc = Bun.spawn(argv, { cwd: REPO_ROOT, env, stdout: 'inherit', stderr: 'inherit' });
-  const code = await track(proc).exited;
+  const proc = Bun.spawn(argv, {
+    cwd: REPO_ROOT,
+    env,
+    stdout: 'inherit',
+    stderr: 'inherit',
+    detached: OWN_GROUP,
+  });
+  const code = await track(proc, proc.exited);
   if (code !== 0) throw new Error(`\`${argv.join(' ')}\` exited ${code}`);
 }
 

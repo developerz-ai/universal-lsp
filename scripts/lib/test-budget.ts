@@ -200,7 +200,6 @@ export async function measureCommand(
       stdout: output.fd,
       stderr: output.fd,
     });
-    track(proc);
     let timedOut = false;
     const timer = setTimeout(() => {
       timedOut = true;
@@ -218,7 +217,7 @@ export async function measureCommand(
         }
       }
     }, deadlineSeconds * 1000);
-    const code = await proc.exited.finally(() => clearTimeout(timer));
+    const code = await track(proc, proc.exited).finally(() => clearTimeout(timer));
     const wall = (performance.now() - started) / 1000;
     const usage = proc.resourceUsage();
     if (usage === undefined) throw new Error(`no rusage for ${argv[0]}: cannot judge its CPU time`);

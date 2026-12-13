@@ -58,6 +58,7 @@ jobs:
           compression-level: 0
           # As long as GitHub lets a failed job be re-run: `binary` is not run again for it.
           retention-days: 30
+          overwrite: true # A re-run of every job uploads the name again.
           if-no-files-found: error
 
   # Corpus smoke on the manifest rows flagged `nightly` (tests/corpus/manifest.json),

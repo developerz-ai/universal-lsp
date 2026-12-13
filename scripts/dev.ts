@@ -65,10 +65,12 @@ const compile = (preset: string, held: TreeLock, ...args: string[]) =>
 
 /**
  * Build what `regex` selects (scripts/lib/test-targets.ts), then run it; returns
- * ctest's exit code. `golden` selects every suite that can rewrite its expectations.
+ * ctest's exit code. `golden` selects every suite that can rewrite its expectations, and
+ * lists what changed while the tree was ours: another run's changes are not this one's.
  */
 async function test(preset: string, regex: string | undefined, golden = false): Promise<number> {
   using held = await lock(preset);
+  const before = golden ? await testFiles() : undefined;
   await ensureConfigured(preset, held);
   const tree = `${REPO_ROOT}/build/${preset}`;
   let pattern = regex;
@@ -94,10 +96,12 @@ async function test(preset: string, regex: string | undefined, golden = false): 
     } else step(`building every target: ${selected.reason}`);
   }
   await compile(preset, held, ...targets);
-  return await attach(
+  const code = await attach(
     ['ctest', '--preset', preset, ...(pattern === undefined ? [] : ['-R', pattern])],
     REPO_ROOT,
   );
+  if (before !== undefined) await listChanges(before);
+  return code;
 }
 
 /** Every file a golden suite may write, by content. */
@@ -110,10 +114,7 @@ async function testFiles(): Promise<Map<string, string>> {
   return new Map(await Promise.all(files.map(async (f) => [f, await hash(f)] as const)));
 }
 
-async function golden(regex: string | undefined) {
-  const before = await testFiles();
-  process.env.ULSP_UPDATE_GOLDEN = '1';
-  const code = await test('dev', regex, true);
+async function listChanges(before: Map<string, string>) {
   const after = await testFiles();
   const changed = [...after].filter(([file, hash]) => before.get(file) !== hash).map(([f]) => f);
   if (changed.length === 0) ok('every golden file already matched: nothing changed under tests/');
@@ -122,7 +123,6 @@ async function golden(regex: string | undefined) {
     for (const file of changed) console.log(`   ${file}`);
     console.log('\nReview every line before you commit it: git diff -- tests/');
   }
-  process.exit(code);
 }
 
 async function fuzz([target = '', secs = '60']: string[]) {
@@ -147,6 +147,7 @@ async function fuzz([target = '', secs = '60']: string[]) {
     await attach(
       [binary, ...limits, '-artifact_prefix=tmp/fuzz/crashes/', `tmp/fuzz/${target}`, ...seeds],
       REPO_ROOT,
+      held.fds,
     ),
   );
 }
@@ -165,11 +166,12 @@ async function profile(argv: string[]) {
   }
   const dir = `tmp/profile/${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}`;
   mkdirSync(`${REPO_ROOT}/${dir}`, { recursive: true });
-  step(`ulsp ${argv.join(' ')} under callgrind, about 50 times slower than without`);
+  step('running ulsp under callgrind, about 50 times slower than without');
   const valgrind = ['valgrind', '--quiet', '--tool=callgrind', '--trace-children=yes'];
   const code = await attach(
     [...valgrind, `--callgrind-out-file=${dir}/%p.callgrind`, 'build/bench/ulsp', ...argv],
     REPO_ROOT,
+    held.fds,
   );
   for (const file of readdirSync(`${REPO_ROOT}/${dir}`)) {
     const report = await run(['callgrind_annotate', `${dir}/${file}`], REPO_ROOT);
@@ -246,7 +248,10 @@ export const COMMANDS: Command[] = [
     about: 'rewrite the golden files (all, or those of the tests a regex selects) and list them',
     args: [0, 1],
     builds: true,
-    run: ({ args: [regex] }) => golden(regex),
+    async run({ args: [regex] }) {
+      process.env.ULSP_UPDATE_GOLDEN = '1';
+      process.exit(await test('dev', regex, true));
+    },
   },
   {
     usage: 'bin/dev fuzz <target> [seconds]',
@@ -265,7 +270,7 @@ export const COMMANDS: Command[] = [
       using held = await lock('dev');
       await ensureConfigured('dev', held);
       await compile('dev', held, '--target', target);
-      process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT));
+      process.exit(await attach([`build/dev/${target}`, ...argv], REPO_ROOT, held.fds));
     },
   },
   {
@@ -278,7 +283,7 @@ export const COMMANDS: Command[] = [
       await configure('bench', held);
       await compile('bench', held);
       const bench = 'build/bench/graph-lite/graph_lite_bench';
-      process.exit(await attach([bench, ...argv], REPO_ROOT));
+      process.exit(await attach([bench, ...argv], REPO_ROOT, held.fds));
     },
   },
   {

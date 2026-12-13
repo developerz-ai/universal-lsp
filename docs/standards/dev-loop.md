@@ -135,10 +135,11 @@ bin/dev disk                    # what holds the space, in every worktree, and w
 bin/dev clean --stale           # trees and gate logs unused for 7 days
 ```
 
-`clean` keeps a tree that holds a file no build made, and names the file. What ninja and
-CMake write is known from `build.ninja` and the list in `scripts/lib/clean.ts`; a new
-generated file that no build rule names goes into that list. Nothing deletes directories
-in `/tmp` for you: `bin/dev disk` lists them.
+`clean` deletes the files a build is known to make: what `.ninja_log` records, what CMake,
+CTest and this project's configure write (the list in `scripts/lib/clean.ts`), and
+`CMakeFiles/` and `_deps/` whole. Any other file stays, and is named; a new generated file
+that ninja does not make goes into that list. Nothing deletes directories in `/tmp` for you:
+`bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
 the instructions each function runs, under callgrind.
@@ -205,14 +206,14 @@ bin/dev worktree rm fix-utf16-surrogate --dry-run
 ```
 
 `rm` first prints what it will delete and why nothing is lost, and `--dry-run` stops
-there. It refuses when the worktree is locked, holds a modified, untracked or ignored
-file no build made (an `.env`, a note in `tmp/` or in a build tree, a fuzz crash), has a
-build running in it, a git operation half done, or a commit that is on no remote and in no
-merged PR: every commit must be contained in the head of one PR merged into `main`, which
-`rm` fetches when it is missing. The commits of a detached HEAD must be on a local branch or
-`main`. It then moves the worktree into `.claude/worktrees-quarantine/` and looks again
-before it deletes; a file saved meanwhile stays there. There is no `--force`. The branch
-stays. Only `node_modules/` and `.cache/clangd/` go without a look inside, and it says so.
+there. The branch stays, and with it every commit on it, pushed or not. `rm` refuses when
+the worktree is locked, holds a modified, untracked or ignored file no build made (an
+`.env`, a note in `tmp/` or in a build tree, a fuzz crash), has a build running or a process
+working in it (the last is checked on Linux only), has a git operation half done, or was the
+only place that records a commit: one made on no branch, or left behind by a rebase. It then
+moves the worktree into `.claude/worktrees-quarantine/` and looks again before it deletes; a
+file saved meanwhile stays there. There is no `--force`. Only `node_modules/` and
+`.cache/clangd/` go without a look inside, and it says so.
 
 `bin/dev doctor` lists the stale ones (merged into `origin/main`, or upstream deleted).
 `bin/dev doctor --fix` moves those that are clean **and** merged into

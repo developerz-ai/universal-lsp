@@ -134,6 +134,24 @@ describe.skipIf(process.platform === 'win32')('lockTree', () => {
     expect(readFileSync(join(root, 'tmp/locks/asan.lock'), 'utf8')).toContain('my notes');
   });
 
+  it('waits on a record its holder is just writing', async () => {
+    using _held = await lockTree('dev', 'bin/dev build', root);
+    writeFileSync(join(root, 'tmp/locks/dev.lock'), ''); // Truncated, not written yet.
+    const second = holder(root, 'bin/check', '');
+    try {
+      expect(await text(second.err)).toContain('build/dev is in use by another process');
+      writeFileSync(join(root, 'tmp/locks/dev.lock'), '12'); // Half of it.
+      expect(await Promise.race([second.proc.exited, Bun.sleep(600)])).toBeUndefined();
+    } finally {
+      second.proc.kill('SIGKILL');
+    }
+  });
+
+  it('keeps the lock of the checkout apart from that of any tree', async () => {
+    for (const tree of ['checkout', '.checkout'])
+      expect((await lockTree(tree, 'x', root)).fds).toHaveLength(2);
+  });
+
   it('lockCheckout refuses while anything builds, and lets nothing start after', async () => {
     {
       using _build = await lockTree('dev', 'bin/dev build', root);

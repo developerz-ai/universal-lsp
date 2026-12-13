@@ -12,22 +12,8 @@ import { run, runOrThrow, shellWord } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step, warn } from './lib/log.ts';
 import { lockCheckout } from './lib/tree-lock.ts';
-import {
-  findWorktree,
-  HOME,
-  type Judgement,
-  judgeRemoval,
-  ownWorktrees,
-  UNREAD,
-} from './lib/worktree-rm.ts';
-import {
-  MAIN_REF,
-  mainCommit,
-  mergedPrs,
-  moveWorktree,
-  QUARANTINE,
-  type Worktree,
-} from './lib/worktrees.ts';
+import { findWorktree, HOME, judgeRemoval, ownWorktrees, UNREAD } from './lib/worktree-rm.ts';
+import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE } from './lib/worktrees.ts';
 
 const USAGE = 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]';
 const { args, switches } = cli({
@@ -36,7 +22,7 @@ const { args, switches } = cli({
     `add   check <branch> out under ${HOME}/: the local one, origin's, or a new one from main\n` +
     'list  every worktree there, and what keeps it\n' +
     'rm    say what would be deleted and why nothing is lost, then delete it; its branch stays.\n' +
-    '      Refused when a file or a commit would be lost. --dry-run deletes nothing',
+    '      Refused when a file or a commit would be lost, or somebody works in it. --dry-run deletes nothing',
   switches: ['--dry-run'],
   args: [1, 2],
 });
@@ -74,24 +60,12 @@ async function add(branch: string) {
   ok(`${branch} is in ${dir}. Next: cd ${shellWord(dir)} && bin/setup`);
 }
 
-let merged: ReturnType<typeof mergedPrs> | undefined;
-/** gh is slow and only a squash merge needs it: ask once, when the commits are all that keeps it. */
-async function judge(wt: Worktree): Promise<Judgement> {
-  const judged = await judgeRemoval(REPO_ROOT, wt, []);
-  if (judged.keep === null || !judged.unmerged) return judged;
-  const first = merged === undefined;
-  merged ??= mergedPrs(REPO_ROOT);
-  const { prs, problem } = await merged;
-  if (first && problem) warn(`squash merges not detected: ${problem}`);
-  return judgeRemoval(REPO_ROOT, wt, prs);
-}
-
 async function list() {
   for (const wt of own) {
     console.log(
       `${wt.path.slice(main.length + 1)}  ${wt.branch ?? `detached ${wt.head.slice(0, 7)}`}`,
     );
-    const judged = await judge(wt);
+    const judged = await judgeRemoval(REPO_ROOT, wt);
     console.log(dim(`   ${judged.keep ?? `can go: ${judged.proof[1]}`}`));
   }
   if (own.length === 0) ok(`no worktree under ${HOME}`);
@@ -100,7 +74,7 @@ async function list() {
 async function rm(wanted: string, dry: boolean) {
   const wt = findWorktree(main, own, wanted);
   if (typeof wt === 'string') stop(wt);
-  const first = await judge(wt);
+  const first = await judgeRemoval(REPO_ROOT, wt);
   if (first.keep !== null) stop(`kept ${wt.path}: ${first.keep}. Nothing was deleted`);
   const { proof, output } = first;
   step(`${dry ? 'would delete' : 'deleting'} ${wt.path}`);
@@ -119,7 +93,7 @@ async function rm(wanted: string, dry: boolean) {
   const moved = `${main}/${QUARANTINE}/removing-${basename(wt.path)}`;
   const problem = await moveWorktree(REPO_ROOT, wt.path, moved);
   if (problem !== null) stop(`kept ${wt.path}: ${problem}. Nothing was deleted`);
-  const judged = await judge({ ...wt, path: moved });
+  const judged = await judgeRemoval(REPO_ROOT, { ...wt, path: moved });
   if (judged.keep !== null)
     stop(
       `${judged.keep}. It changed while it was being removed. Nothing was deleted: it is in ${moved}`,

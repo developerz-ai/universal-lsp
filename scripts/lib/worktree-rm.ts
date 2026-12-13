@@ -4,20 +4,13 @@
  * deletes ignored ones without a word, and says nothing about commits that exist
  * nowhere else. The answer is a reason to keep it, or the proof that it can go.
  */
-import { existsSync, lstatSync, readdirSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readlinkSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 
-import { isBuildTree, isGateLog, some, strangers } from './clean.ts';
-import { run } from './cmd.ts';
+import { isBuildTree, isGateLog, some, sweep } from './clean.ts';
+import { run, shellWord } from './cmd.ts';
 import { isLockFile } from './tree-lock.ts';
-import {
-  listWorktrees,
-  type MergedPr,
-  mainCommit,
-  QUARANTINE,
-  reachesMain,
-  type Worktree,
-} from './worktrees.ts';
+import { listWorktrees, mainCommit, QUARANTINE, type Worktree } from './worktrees.ts';
 
 export const HOME = '.claude/worktrees';
 
@@ -67,7 +60,7 @@ export function keepsakes(path: string, ignored: string[]): string[] {
       if (['build', 'tmp', 'tmp/locks', 'tmp/check', '.cache'].includes(entry))
         return readdirSync(full).flatMap((name) => unknown(`${entry}/${name}`));
       if (/^build\/[^/]+$/.test(entry) && isBuildTree(full))
-        return strangers(full).map((file) => `${entry}/${file}`);
+        return sweep(full, true).map((file) => `${entry}/${file}`);
       return [`${entry}/`];
     }
     // An empty file holds nothing to lose: a lock, most often.
@@ -79,77 +72,23 @@ export function keepsakes(path: string, ignored: string[]): string[] {
   return ignored.flatMap((entry) => unknown(entry.replace(/\/$/, '')));
 }
 
-const OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;
-
-interface Heads {
-  /** The PRs whose head is in this checkout, the one that had to be fetched last. */
-  heads: MergedPr[];
-  problem: string | null;
-}
-/** By list: `worktree list` asks about the same one for every worktree. */
-const available = new WeakMap<MergedPr[], Promise<Heads>>();
-
-/** A PR head this checkout does not have is fetched, as objects only: no ref moves. */
-function availableHeads(repoRoot: string, mergedPrs: MergedPr[]): Promise<Heads> {
-  const look = async (prs: MergedPr[]) => {
-    const asked = prs.map(({ headRefOid }) => `${headRefOid}^{commit}\n`).join('');
-    const res = await run(['git', 'cat-file', '--batch-check'], repoRoot, undefined, asked);
-    const lines = res.stdout.split('\n');
-    const here = prs.filter((_, i) => / commit \d+$/.test(lines[i] ?? ''));
-    return { here, missing: prs.filter((pr) => !here.includes(pr)) };
-  };
-  const ask = async (): Promise<Heads> => {
-    const { here, missing } = await look(
-      mergedPrs.filter(({ headRefOid }) => OID.test(headRefOid)),
-    );
-    if (missing.length === 0) return { heads: here, problem: null };
-    const refs = missing.map(({ number }) => `refs/pull/${number}/head`);
-    const fetched = await run(
-      ['git', 'fetch', '--quiet', '--no-tags', '--no-write-fetch-head', 'origin', ...refs],
-      repoRoot,
-    );
-    if (fetched.code !== 0)
-      return { heads: here, problem: `the heads of merged PRs: ${fetched.stderr.trim()}` };
-    return { heads: [...here, ...(await look(missing)).here], problem: null };
-  };
-  const known = available.get(mergedPrs) ?? ask();
-  available.set(mergedPrs, known);
-  return known;
+/** Pids of this user's processes that work inside `path`; null where nothing says. */
+function insiders(path: string): string[] | null {
+  if (!existsSync('/proc/self/cwd')) return null;
+  return readdirSync('/proc').filter((pid) => {
+    if (!/^\d+$/.test(pid)) return false;
+    try {
+      return `${readlinkSync(`/proc/${pid}/cwd`)}/`.startsWith(`${path}/`);
+    } catch {
+      return false; // It ended, or is another user's.
+    }
+  });
 }
 
-/**
- * The PR merged into `main` whose head contains `head`, so that nothing of it would be
- * lost: GitHub keeps `refs/pull/N/head` after the branch is gone. The branch's name proves
- * nothing, and `head` may be older than the PR's last push.
- */
-async function landedIn(
-  repoRoot: string,
-  head: string,
-  mergedPrs: MergedPr[],
-): Promise<{ pr: number | null; problem: string | null }> {
-  const main = await mainCommit(repoRoot);
-  if (main === null) return { pr: null, problem: null };
-  const { heads, problem } = await availableHeads(repoRoot, mergedPrs);
-  for (const pr of heads) {
-    if (!(await reachesMain(repoRoot, head, pr.headRefOid))) continue;
-    const merge = pr.mergeCommit?.oid ?? '';
-    if (OID.test(merge) && (await reachesMain(repoRoot, merge, main)))
-      return { pr: pr.number, problem: null };
-  }
-  return { pr: null, problem };
-}
+/** Why it must stay, with what to do about it; or why nothing is lost, and what goes. */
+export type Judgement = { keep: string } | { keep: null; proof: string[]; output: string[] };
 
-export type Judgement =
-  /** Why it must stay, with what to do about it. `unmerged`: only merged PRs could change that. */
-  | { keep: string; unmerged?: true }
-  /** Why nothing is lost, and the build output that goes with it. */
-  | { keep: null; proof: string[]; output: string[] };
-
-export async function judgeRemoval(
-  repoRoot: string,
-  wt: Worktree,
-  mergedPrs: MergedPr[],
-): Promise<Judgement> {
+export async function judgeRemoval(repoRoot: string, wt: Worktree): Promise<Judgement> {
   const { path } = wt;
   if (!existsSync(path)) return { keep: `${path} is gone already. Run: git worktree prune` };
   const real = realpathSync(path);
@@ -159,32 +98,36 @@ export async function judgeRemoval(
   if (wt.locked !== null)
     return { keep: `it is locked${wt.locked ? ` (${wt.locked})` : ''}: somebody is using it` };
 
-  const git = async (...args: string[]) => {
-    const res = await run(['git', '-C', path, ...args], repoRoot);
+  const inside = insiders(path);
+  if (inside !== null && inside.length > 0)
+    return { keep: `a process works inside it (pid ${some(inside)}): leave it or end it first` };
+
+  const git = async (args: string[], stdin?: string) => {
+    const res = await run(['git', '-C', path, ...args], repoRoot, undefined, stdin);
     if (res.code !== 0) throw new Error(`git ${args.join(' ')} in ${path}: ${res.stderr.trim()}`);
     return res.stdout;
   };
-  const gitDir = (await git('rev-parse', '--absolute-git-dir')).trim();
+  const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).trim();
   const unfinished = IN_PROGRESS.filter((name) => existsSync(join(gitDir, name)));
   if (unfinished.length > 0)
     return { keep: `a git operation is half done there (${unfinished.join(', ')})` };
 
   const entries = (
-    await git(
+    await git([
       'status',
       '--porcelain',
       '-z',
       '--untracked-files=normal',
       '--ignored=traditional',
       '--no-renames',
-    )
+    ])
   )
     .split('\0')
     .filter(Boolean);
   const dirty = entries.filter((entry) => !entry.startsWith('!! ')).map((entry) => entry.slice(3));
   if (dirty.length > 0) return { keep: `it has uncommitted or untracked files: ${some(dirty)}` };
   // `git status` keeps quiet about a file marked assume-unchanged (lower case) or skip-worktree (S).
-  const hidden = (await git('ls-files', '-z', '-v'))
+  const hidden = (await git(['ls-files', '-z', '-v']))
     .split('\0')
     .filter((line) => /^(?:[a-z]|S) /.test(line) && existsSync(join(path, line.slice(2))))
     .map((line) => line.slice(2));
@@ -197,27 +140,33 @@ export async function judgeRemoval(
       keep: `it holds ignored files no build made: ${some(kept)}. Move or delete them first`,
     };
 
-  const clean = 'clean: no modified, untracked or unrecognised ignored file';
-  const head = (await git('rev-parse', 'HEAD')).trim();
-  const tip = `${wt.branch ?? 'its detached HEAD'} (${head.slice(0, 7)})`;
-  // Its branch stays, so a branch's commits are safe here. A detached HEAD goes with the
-  // worktree, and a remote branch that still shows may be deleted: only what stays counts.
+  // Its branch stays, with the history of that branch. The history of HEAD goes: a commit
+  // made on no branch, or left behind by a rebase, may be recorded nowhere else.
+  const log = async (which: string) =>
+    (await git(['log', '-g', '--format=%H', which])).split('\n').filter(Boolean);
   const main = await mainCommit(repoRoot);
-  const [refs, where] = wt.branch
-    ? [['--remotes'], 'a remote']
-    : [['--branches', ...(main === null ? [] : [main])], 'a local branch or main'];
-  const commits = Number((await git('rev-list', '--count', head, '--not', ...refs)).trim());
-  if (commits === 0)
-    return { keep: null, proof: [clean, `every commit of ${tip} is on ${where}`], output };
-  // A squash merge leaves the branch's own commits on no remote once GitHub deletes it.
-  const { pr, problem } = await landedIn(repoRoot, head, mergedPrs);
-  if (pr === null)
+  const asked = [
+    (await git(['rev-parse', 'HEAD'])).trim(),
+    ...(await log('HEAD')),
+    ...(await log('--branches')).map((oid) => `^${oid}`),
+    ...(main === null ? [] : [`^${main}`]),
+  ];
+  const only = await git(
+    ['rev-list', '--oneline', '--stdin', '--not', '--branches', '--tags'],
+    `${asked.join('\n')}\n`,
+  );
+  const lost = only.split('\n').filter(Boolean);
+  if (lost.length > 0)
     return {
       keep:
-        `${commits} commit(s) of ${tip} are not on ${where}, and not all in one merged PR. ` +
-        `${wt.branch ? 'Push them' : 'Give them a branch'} first${problem === null ? '' : `. (Could not fetch ${problem})`}`,
-      unmerged: true,
+        `${lost.length} commit(s) made there are on no branch or tag: ${some(lost)}. ` +
+        'Keep what you need: git branch <name> <commit>. Then, if the rest can go: ' +
+        `git worktree remove ${shellWord(path)}`,
     };
-  const landed = `${commits} commit(s) of ${tip} are not on ${where}, but all of them were merged into main as PR #${pr}`;
-  return { keep: null, proof: [clean, landed], output };
+  const proof = [
+    'no modified, untracked or unrecognised ignored file',
+    'every commit made there is on a branch or a tag, and those stay',
+  ];
+  if (inside === null) proof.push('NOT checked on this system: processes working inside it');
+  return { keep: null, proof, output };
 }

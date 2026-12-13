@@ -1,4 +1,7 @@
 import { expect, it, setDefaultTimeout } from 'bun:test';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname } from 'node:path';
+
 import { run, shellWord } from './cmd.ts';
 
 // A hang guard, not a speed check (scripts/deps.test.ts).
@@ -39,7 +42,8 @@ async function terminated(tree: string) {
       `import { attach } from ${JSON.stringify(modulePath)};
        await attach(['sh', '-c', ${JSON.stringify(tree)}]);`,
     ],
-    { stdout: 'pipe' },
+    // As a person starts it, though bin/check may have started this test.
+    { stdout: 'pipe', env: { ...process.env, ULSP_SCRIPT_GROUP: undefined } },
   );
   const { value } = await proc.stdout.getReader().read();
   const grandchild = Number(new TextDecoder().decode(value));
@@ -65,6 +69,26 @@ it('kills a grandchild that ignores SIGTERM, though its parent is gone at once',
   // It says its pid itself, once the signal is ignored.
   const stubborn = `sh -c 'trap "" TERM; echo $$; while :; do sleep 0.1; done'`;
   expect(await terminated(`${stubborn} & wait`)).toBe(false);
+});
+
+it('ends a worker whose launcher is gone but that still holds the output open', async () => {
+  // `run` waits for the output, so it prints nothing: the worker says its pid in a file.
+  const file = `${import.meta.dir}/../../tmp/cmd-test-${process.pid}`;
+  mkdirSync(dirname(file), { recursive: true });
+  const modulePath = new URL('./cmd.ts', import.meta.url).href;
+  const script = `import { run } from ${JSON.stringify(modulePath)};
+    await run(['sh', '-c', 'sleep 300 & echo $! > ${file}']);`;
+  const proc = Bun.spawn([process.execPath, '-e', script], {
+    env: { ...process.env, ULSP_SCRIPT_GROUP: undefined },
+  });
+  while (!existsSync(file) || readFileSync(file, 'utf8') === '') await Bun.sleep(20);
+  await Bun.sleep(200); // The launcher has exited.
+  const worker = readFileSync(file, 'utf8').trim();
+  rmSync(file);
+  proc.kill('SIGTERM');
+  expect(await proc.exited).toBe(143);
+  const left = Bun.spawnSync(['ps', '-o', 'stat=', '-p', worker]).stdout.toString();
+  expect(left).not.toMatch(/^[^Z]/);
 });
 
 it('quotes a word for the shell only when it needs it', async () => {

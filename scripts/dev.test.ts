@@ -170,7 +170,8 @@ describe('a fresh checkout', () => {
     stub('ctest', slow);
     for (const argv of [['test'], ['run', 'tool', 'secret-token']]) {
       write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
-      write('build/dev/build.ninja', 'build tool: LINK a.o\n');
+      write('build/dev/build.ninja', '');
+      write('build/dev/.ninja_log', '1\t2\t3\ttool\tabc\n');
       write('build/dev/tool', `#!/bin/sh\n${slow}\n`);
       chmodSync(join(root, 'build/dev/tool'), 0o755);
       const reader = command(['bin/dev', ...argv]);
@@ -207,6 +208,48 @@ describe('a fresh checkout', () => {
     expect(result).toMatchObject({ code: 0 });
     expect(result.stdout).toContain('kept build/dev: it was used');
     expect(existsSync(join(root, 'build/dev/.ninja_log'))).toBe(true);
+  });
+
+  it('clean waits for a first configure, which has no cache yet, and leaves what it did not make', async () => {
+    write('build/dev/plan.md', 'the only copy');
+    const inherited = process.env[HELD_ENV];
+    const held = await lockTree('dev', 'bin/dev build', root);
+    const cleaned = command(['bin/dev', 'clean']);
+    expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
+    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    held[Symbol.dispose]();
+    process.env[HELD_ENV] = inherited ?? '';
+    const result = await cleaned;
+    expect(result).toMatchObject({ code: 0 });
+    expect(result.stderr).toContain('left in build/dev, as no build made it: plan.md');
+    expect(readFileSync(join(root, 'build/dev/plan.md'), 'utf8')).toBe('the only copy');
+    expect(existsSync(join(root, 'build/dev/CMakeCache.txt'))).toBe(false);
+  });
+
+  it('a program started by run keeps the tree when the wrapper is killed, and no argument is printed', async () => {
+    write('build/dev/build.ninja', '');
+    const done = join(root, 'done');
+    write(
+      'build/dev/tool',
+      `#!/bin/sh\n: > "${root}/reading"; while [ ! -e "${done}" ]; do sleep 0.05; done\n`,
+    );
+    chmodSync(join(root, 'build/dev/tool'), 0o755);
+    const wrapper = Bun.spawn(['bin/dev', 'run', 'tool', 'secret-token'], {
+      cwd: root,
+      env: { ...process.env, [HELD_ENV]: '', PATH: `${root}/stubs:${process.env.PATH}` },
+      stdout: 'pipe',
+    });
+    while (!existsSync(join(root, 'reading'))) await Bun.sleep(20);
+    wrapper.kill('SIGKILL');
+    await wrapper.exited;
+    const built = command(['bin/dev', 'build']);
+    expect(await Promise.race([built, Bun.sleep(1500)])).toBeUndefined();
+    writeFileSync(done, '');
+    expect(await built).toMatchObject({ code: 0 });
+
+    stub('valgrind', ':');
+    const profiled = await command(['bin/dev', 'profile', 'status', 'secret-token']);
+    expect(`${profiled.stdout}${profiled.stderr}`).not.toContain('secret-token');
   });
 
   it('finds the suites of a compile database that names no output', async () => {
@@ -264,5 +307,11 @@ describe('a fresh checkout', () => {
     const hint = /go on from it: (.*)\n/.exec(failed.stderr)?.[1] ?? '';
     const read = await run(['sh', '-c', `printf '%s\\n' ${hint}`]);
     expect(read.stdout.split('\n').slice(0, 3)).toEqual(['bin/check', '--files', name]);
+
+    // Typed below the root, it goes there first, and names the file from there.
+    const below = await command(['sh', '-c', 'cd engine && ../bin/check --files *.cpp'], {
+      CLANG_FORMAT: 'absent',
+    });
+    expect(below.stderr).toContain(`go on from it: cd ${root} && ${hint}\n`);
   });
 });

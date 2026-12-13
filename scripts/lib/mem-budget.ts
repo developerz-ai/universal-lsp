@@ -85,15 +85,17 @@ export function cgroupLimitBytes(read: Reader = readFile): number {
     const fields = before.split(' ');
     const root = unescapeMount(fields[3] ?? '');
     const mount = unescapeMount(fields[4] ?? '');
-    if (/^(?:\/\.\.)+$/.test(root)) {
+    if (root.split('/').includes('..')) {
       // Mounted from above our cgroup namespace: the mount point is an ancestor,
       // so its cap binds us, but which child below it is ours cannot be told.
-      tightest = Math.min(tightest, limitAt(read, posix.join(mount, file)));
+      // A sibling's cap (`/../x`) says nothing about ours.
+      if (/^(?:\/\.\.)+$/.test(root))
+        tightest = Math.min(tightest, limitAt(read, posix.join(mount, file)));
       outside = mount;
       continue;
     }
     const below = posix.relative(root, group);
-    if ([root, below].some((path) => path.split('/').includes('..'))) continue;
+    if (below.split('/').includes('..')) continue;
     located = true;
     let current = posix.join(mount, below);
     for (;;) {

@@ -60,6 +60,9 @@ describe('cgroupLimitBytes', () => {
     expect(() => v2([OUTSIDE], { '/outside/memory.max': 'max' })).toThrow(
       /\/outside is mounted from outside.*Fix: set ULSP_MEMORY_BUDGET_MIB=/,
     );
+    // Another group's cap is not ours, wherever it is mounted.
+    const sibling = '29 23 0:26 /../sibling /sys/fs/cgroup rw - cgroup2 cgroup rw';
+    expect(() => v2([sibling], { '/sys/fs/cgroup/memory.max': String(GIB) })).toThrow('outside');
   });
 
   it('on a hybrid host reads the v1 hierarchy that owns memory, never the empty v2 one', () => {

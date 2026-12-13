@@ -18,7 +18,6 @@ import { run } from './cmd.ts';
 import { REPO_ROOT } from './git.ts';
 import { HELD_ENV, lockTree } from './tree-lock.ts';
 import { findWorktree, judgeRemoval, keepsakes, ownWorktrees } from './worktree-rm.ts';
-import type { MergedPr } from './worktrees.ts';
 
 setDefaultTimeout(60_000);
 
@@ -54,13 +53,13 @@ beforeEach(async () => {
 });
 afterEach(() => rmSync(base, { recursive: true, force: true }));
 
-async function judge(prs: MergedPr[] = []) {
+async function judge() {
   const { main, own } = await ownWorktrees(root);
   const wt = findWorktree(main, own, 'feat-a');
   if (typeof wt === 'string') throw new Error(wt);
-  return judgeRemoval(root, wt, prs);
+  return judgeRemoval(root, wt);
 }
-const reason = async (prs: MergedPr[] = []) => (await judge(prs)).keep;
+const reason = async () => (await judge()).keep;
 
 describe('reasonToKeep', () => {
   it('lets go of a pushed worktree that holds nothing but build output', async () => {
@@ -126,84 +125,45 @@ describe('reasonToKeep', () => {
     expect(await reason()).toContain('git status ignores changes to CMakePresets.json');
   });
 
-  it('keeps commits no remote has, until they are pushed or squash-merged', async () => {
-    write(`${tree}/a.txt`);
-    await git(tree, 'add', 'a.txt');
-    await git(tree, 'commit', '-qm', 'a');
-    expect(await reason()).toMatch(/1 commit\(s\) of feat\/a \(\w{7}\) are not on a remote/);
-
-    // The PR landed as one new commit on main and its branch is gone.
-    const head = await git(tree, 'rev-parse', 'HEAD');
-    const merge = await git(root, 'rev-parse', 'origin/main');
-    const pr = { number: 1, headRefName: 'feat/a', headRefOid: head, mergeCommit: { oid: merge } };
-    expect(await judge([pr])).toMatchObject({
-      keep: null,
-      proof: [expect.stringContaining('clean'), expect.stringContaining('as PR #1')],
-    });
-    expect(await reason([{ ...pr, headRefOid: merge }])).toContain('not on a remote');
-    // The commits are the proof, not what the branch was called.
-    expect(await reason([{ ...pr, headRefName: 'feat/b' }])).toBeNull();
-
-    // The merge commit has to be on the main this checkout knows.
-    expect(await reason([{ ...pr, mergeCommit: { oid: head } }])).toContain('not on a remote');
-    // One commit after the merge is work the PR never had.
-    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'later');
-    expect(await reason([pr])).toContain('2 commit(s)');
-
-    await git(tree, 'push', '-q', 'origin', 'feat/a');
+  it('lets a branch go with commits no remote has: the branch stays', async () => {
+    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'only local');
+    expect(await reason()).toBeNull();
+    // Amended away, but the history of the branch still has it.
+    await git(tree, 'commit', '-q', '--amend', '--allow-empty', '-m', 'reworded');
     expect(await reason()).toBeNull();
   });
 
-  it('lets go of an older state of a merged PR, fetching its head, but not of one commit more', async () => {
-    const commit = (name: string) => git(tree, 'commit', '-q', '--allow-empty', '-m', name);
-    await commit('first');
-    const first = await git(tree, 'rev-parse', 'HEAD');
-    // The PR went on elsewhere: its head is on origin only, under the ref GitHub keeps.
-    const other = `${base}/other`;
-    await git(base, 'clone', '-q', 'origin.git', 'other');
-    await git(other, 'fetch', '-q', root, 'feat/a');
-    await git(other, 'checkout', '-q', '--detach', 'FETCH_HEAD');
-    await git(other, 'commit', '-q', '--allow-empty', '-m', 'second');
-    const last = await git(other, 'rev-parse', 'HEAD');
-    await git(other, 'push', '-q', 'origin', 'HEAD:refs/pull/150/head');
-    const oid = await git(root, 'rev-parse', 'origin/main');
-    const pr = { number: 150, headRefName: 'feat/x', headRefOid: last, mergeCommit: { oid } };
-    const refs = await git(root, 'for-each-ref');
-    const missing = { ...pr, number: 151 };
-
-    // A head it cannot get is no proof, and the refusal says why.
-    expect(await reason([missing])).toMatch(/not all in one merged PR.*Could not fetch.*151/s);
-    expect(await judge([pr])).toMatchObject({
-      keep: null,
-      proof: [expect.any(String), expect.stringContaining('merged into main as PR #150')],
-    });
-    expect(await git(root, 'for-each-ref')).toBe(refs);
-
-    // The near miss: the same history and one commit nobody else has.
-    await commit('only here');
-    expect(await reason([pr])).toContain('2 commit(s) of feat/a');
-    // A commit beside the PR's, not under it.
-    await git(tree, 'reset', '-q', '--hard', first);
-    await git(tree, 'commit', '-q', '--amend', '--allow-empty', '-m', 'reworded');
-    expect(await reason([pr])).toContain('1 commit(s) of feat/a');
+  it('keeps commits only the history of this worktree records, and names them', async () => {
+    await git(tree, 'checkout', '-q', '--detach');
+    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'on no branch');
+    const lost = await git(tree, 'rev-parse', 'HEAD');
+    const why = new RegExp(`1 commit.* on no branch or tag: ${lost.slice(0, 7)}\\w* on no branch`);
+    expect(await reason()).toMatch(why);
+    // Back on the branch, only HEAD's reflog leads to it, and that goes with the worktree.
+    await git(tree, 'checkout', '-q', 'feat/a');
+    expect(await reason()).toMatch(why);
+    // A ref of a remote may be pruned any day: it keeps nothing.
+    await git(tree, 'push', '-q', 'origin', `${lost}:refs/heads/elsewhere`);
+    await git(root, 'fetch', '-q');
+    expect(await reason()).toMatch(why);
+    await git(root, 'update-ref', 'refs/tags/kept', lost);
+    expect(await reason()).toBeNull();
   });
 
-  it('keeps a detached commit, a half-done merge, and a locked worktree', async () => {
-    await git(tree, 'checkout', '-q', '--detach');
-    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'x');
-    expect(await reason()).toMatch(
-      /1 commit\(s\) of its detached HEAD .* not on a local branch or main/,
-    );
-    // A tracking ref may outlive its branch: no proof for a commit that goes with the worktree.
-    await git(tree, 'push', '-q', 'origin', 'HEAD:refs/heads/gone');
-    await git(root, 'fetch', '-q');
-    await git(`${base}/origin.git`, 'update-ref', '-d', 'refs/heads/gone');
-    expect(await reason()).toContain('Give them a branch first');
-    await git(root, 'branch', 'kept', await git(tree, 'rev-parse', 'HEAD'));
-    expect(await judge()).toMatchObject({
-      proof: [expect.any(String), expect.stringContaining('is on a local branch or main')],
-    });
-    await git(tree, 'checkout', '-q', 'feat/a');
+  it('keeps a worktree somebody works in', async () => {
+    if (process.platform !== 'linux') return;
+    mkdirSync(`${tree}/docs`, { recursive: true });
+    const shell = Bun.spawn(['sleep', '60'], { cwd: `${tree}/docs` });
+    try {
+      expect(await reason()).toContain(`a process works inside it (pid ${shell.pid})`);
+    } finally {
+      shell.kill();
+      await shell.exited;
+    }
+    expect(await reason()).toBeNull();
+  });
+
+  it('keeps a half-done merge, and a locked worktree', async () => {
     const gitDir = await git(tree, 'rev-parse', '--absolute-git-dir');
     write(`${gitDir}/MERGE_HEAD`, await git(tree, 'rev-parse', 'HEAD'));
     expect(await reason()).toContain('half done there (MERGE_HEAD)');
@@ -230,18 +190,12 @@ describe('reasonToKeep', () => {
 });
 
 describe('bin/dev worktree', () => {
-  /** `prs`: what `gh pr list` answers. */
-  const worktree = (cwd: string, args: string[], prs: MergedPr[] = []) => {
-    write(
-      `${base}/bin/gh`,
-      `#!/bin/sh\necho x >> '${base}/asked'\necho '${JSON.stringify(prs)}'\n`,
-    );
-    chmodSync(`${base}/bin/gh`, 0o755);
-    return run([process.execPath, 'run', `${cwd}/scripts/worktree.ts`, ...args], cwd, {
+  /** Programs in `<base>/bin` come before the real ones. */
+  const worktree = (cwd: string, args: string[]) =>
+    run([process.execPath, 'run', `${cwd}/scripts/worktree.ts`, ...args], cwd, {
       ...process.env,
       PATH: `${base}/bin:${process.env.PATH}`,
     });
-  };
 
   it('adds from main, removes when nothing is lost, and keeps the branch', async () => {
     const added = await worktree(root, ['add', 'fix/b']);
@@ -267,8 +221,8 @@ describe('bin/dev worktree', () => {
     expect(dry).toMatchObject({ code: 0 });
     for (const line of [
       `would delete ${dir}`,
-      'clean:',
-      'is on a remote',
+      'no modified, untracked',
+      'is on a branch or a tag',
       'build/',
       'branch fix/b stays',
     ])
@@ -284,37 +238,6 @@ describe('bin/dev worktree', () => {
     );
     expect(existsSync(dir)).toBe(false);
     await git(root, 'show-ref', '--verify', 'refs/heads/fix/b');
-  });
-
-  it('removes a squash-merged worktree by its pull request, and not one commit later', async () => {
-    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'work');
-    const head = await git(tree, 'rev-parse', 'HEAD');
-    const oid = await git(root, 'rev-parse', 'origin/main');
-    const pr = { number: 150, headRefName: 'feat/a', headRefOid: head, mergeCommit: { oid } };
-    expect((await worktree(root, ['rm', 'feat-a'])).code).toBe(1);
-    await git(root, 'remote', 'set-url', '--push', 'origin', 'https://github.com/o/r.git');
-    await git(root, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
-    expect((await worktree(root, ['rm', 'feat-a', '--dry-run'], [])).code).toBe(1);
-    await git(tree, 'commit', '-q', '--allow-empty', '-m', 'later');
-    expect((await worktree(root, ['rm', 'feat-a'], [pr])).code).toBe(1);
-    await git(tree, 'reset', '-q', '--hard', head);
-    const dry = await worktree(root, ['rm', 'feat-a', '--dry-run'], [pr]);
-    expect(dry.stdout).toContain('merged into main as PR #150');
-    expect(existsSync(tree)).toBe(true);
-    expect(await worktree(root, ['rm', 'feat-a'], [pr])).toMatchObject({ code: 0 });
-    expect(existsSync(tree)).toBe(false);
-  });
-
-  it('asks for the merged pull requests once, however many worktrees need them', async () => {
-    for (const name of ['b', 'c']) {
-      const dir = `${root}/.claude/worktrees/feat-${name}`;
-      await git(root, 'worktree', 'add', '-q', '-b', `feat/${name}`, dir, 'origin/main');
-      await git(dir, 'commit', '-q', '--allow-empty', '-m', name);
-    }
-    await git(root, 'config', 'remote.origin.url', 'https://github.com/o/r.git');
-    const listed = await worktree(root, ['list'], []);
-    expect(listed.stdout.match(/not on a remote/g)).toHaveLength(2);
-    expect(readFileSync(`${base}/asked`, 'utf8').trim().split('\n')).toHaveLength(1);
   });
 
   it('refuses while a first build runs there, before there is any tree', async () => {

@@ -9,7 +9,7 @@
  * (cmd.ts `fds`): a ninja that outlives a killed bin/dev keeps its tree locked
  * until it is done. Tests are not: a daemon one of them leaks would hold it forever.
  *
- * Every holder also shares `.checkout.lock`. `bin/dev worktree rm` takes that one
+ * Every holder also shares `tmp/locks/checkout`. `bin/dev worktree rm` takes that one
  * alone, so no build starts in a worktree on its way out, not even a first one whose
  * tree does not exist yet.
  */
@@ -35,7 +35,8 @@ import { warn } from './log.ts';
 export const HELD_ENV = 'ULSP_TREE_LOCKS_HELD';
 const POLL_MS = 200;
 const REMIND_MS = 60_000;
-const CHECKOUT = '.checkout';
+/** No tree's lock file: those end in `.lock`. */
+const CHECKOUT = 'checkout';
 /** What a holder writes: `<pid> <since> <command>`. */
 const RECORD = /^\d+ \d+ [^\n]*\n?$/;
 
@@ -106,26 +107,21 @@ export function isLockFile(path: string): boolean {
   );
 }
 
-/** Open `tmp/locks/<name>.lock`. It is about to be overwritten, so a link or anybody else's file is refused. */
+/** Open `tmp/locks/<name>`, never through a link. */
 function open(root: string, name: string): { path: string; fd: number } {
   const dir = join(root, 'tmp', 'locks');
   mkdirSync(dir, { recursive: true });
   for (const part of [join(root, 'tmp'), dir])
     if (!lstatSync(part).isDirectory())
       throw new TreeLockError(`${part} is a link. Fix: replace it with a directory`);
-  const path = join(dir, `${name}.lock`);
-  let fd: number;
+  const path = join(dir, name);
   try {
-    fd = openSync(path, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o644);
+    const flags = constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW;
+    return { path, fd: openSync(path, flags, 0o644) };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ELOOP') throw error;
     throw new TreeLockError(`${path} is a link. Fix: remove it`);
   }
-  if (!isLockFile(path)) {
-    closeSync(fd);
-    throw new TreeLockError(`${path} is no lock file. Fix: move it out of tmp/locks`);
-  }
-  return { path, fd };
 }
 
 async function wait(taken: () => boolean, what: () => string) {
@@ -163,11 +159,13 @@ export async function lockTree(
   );
   if (lstatSync(checkout.path, { throwIfNoEntry: false })?.ino !== fstatSync(checkout.fd).ino)
     throw new TreeLockError(`${root} was removed while this waited for it`);
-  const { path, fd } = open(root, tree);
+  const { path, fd } = open(root, `${tree}.lock`);
   await wait(
     () => tryLock(fd),
     () => `build/${tree} is in use by ${holder(path)}`,
   );
+  // Only its holder writes it, so it is read while held.
+  if (!isLockFile(path)) throw new TreeLockError(`${path} is no lock file. Fix: move it away`);
   ftruncateSync(fd);
   writeSync(fd, `${process.pid} ${Date.now()} ${what}\n`);
   setHeld([...held(), path]);
@@ -183,8 +181,7 @@ export async function lockTree(
 
 /**
  * Hold a whole checkout that is about to be removed, or say what is running in it.
- * The lock of every tree is taken too: a checkout of an older commit shares no
- * `.checkout.lock`.
+ * The lock of every tree is taken too: a checkout of an older commit has no other.
  */
 export function lockCheckout(root: string): TreeLock | string {
   if (process.platform === 'win32') {
@@ -193,9 +190,9 @@ export function lockCheckout(root: string): TreeLock | string {
   }
   const locks = [open(root, CHECKOUT)];
   const trees = readdirSync(join(root, 'tmp', 'locks'))
-    .filter((name) => name.endsWith('.lock') && name !== `${CHECKOUT}.lock`)
+    .filter((name) => name.endsWith('.lock'))
     .sort();
-  for (const name of trees) locks.push(open(root, basename(name, '.lock')));
+  for (const name of trees) locks.push(open(root, name));
   const fds = locks.map(({ fd }) => fd);
   const release = () => fds.forEach(closeSync);
   // The trees first: their files name who is in there.

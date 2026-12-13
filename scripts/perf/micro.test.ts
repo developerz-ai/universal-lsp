@@ -17,6 +17,50 @@ import {
 
 const kernels = Object.keys(KERNEL_SOURCES);
 
+function checkMicroWorkflow(yml: string) {
+  const workflow = Bun.YAML.parse(yml) as {
+    defaults?: { run?: { shell?: string } };
+    jobs: Record<
+      string,
+      {
+        if?: unknown;
+        'continue-on-error'?: unknown;
+        retries?: unknown;
+        'runs-on'?: unknown;
+        defaults?: { run?: { shell?: string } };
+        steps: {
+          name?: string;
+          if?: unknown;
+          'continue-on-error'?: unknown;
+          run?: string;
+          shell?: string;
+        }[];
+      }
+    >;
+  };
+  const job = workflow.jobs.micro;
+  expect(job).toBeDefined();
+  expect(job).not.toHaveProperty('if');
+  expect(job).not.toHaveProperty('continue-on-error');
+  expect(job).not.toHaveProperty('retries');
+  const gates = job?.steps.filter((step) => step.name === 'Gate') ?? [];
+  expect(gates).toHaveLength(1);
+  const gate = gates[0];
+  expect(gate).not.toHaveProperty('if');
+  expect(gate).not.toHaveProperty('continue-on-error');
+  const shell = gate?.shell ?? job?.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
+  // GitHub's unspecified shell is Bash on the pinned Linux runner.
+  if (shell === undefined) expect(job?.['runs-on']).toBe('ubuntu-latest');
+  else expect(shell).toBe('bash');
+  expect(gate?.run?.trim()).toBe(
+    [
+      'scope=()',
+      'if [ -n "$CHANGED_FROM" ]; then scope=(--changed-from "$CHANGED_FROM"); fi',
+      `bun run scripts/perf/micro.ts --bench build/perf/tests/engine/perf/engine_micro_bench "\${scope[@]}"`,
+    ].join('\n'),
+  );
+}
+
 describe('micro gate: which kernels a change reaches', () => {
   it('runs only the kernels whose sources changed', () => {
     expect(affectedKernels(['engine/src/text/position.cpp'], kernels)).toEqual(['position']);
@@ -50,6 +94,40 @@ describe('micro gate: which kernels a change reaches', () => {
     expect(() => affectedKernels(['engine/src/text/x.cpp'], [...kernels, 'new_one'])).toThrow(
       'KERNEL_SOURCES',
     );
+  });
+
+  it('micro.yml has no retry or skip escape hatch on the job or the Gate step', async () => {
+    const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/micro.yml`).text();
+    checkMicroWorkflow(yml);
+    checkMicroWorkflow(
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        shell: bash\n'),
+    );
+    checkMicroWorkflow(
+      yml.replace('  micro:\n', '  micro:\n    defaults:\n      run:\n        shell: bash\n'),
+    );
+    checkMicroWorkflow(yml.replace('jobs:\n', 'defaults:\n  run:\n    shell: bash\njobs:\n'));
+    checkMicroWorkflow(
+      yml
+        .replace('jobs:\n', 'defaults:\n  run:\n    shell: true {0}\njobs:\n')
+        .replace('      - name: Gate\n', '      - name: Gate\n        shell: bash\n'),
+    );
+    for (const changed of [
+      yml.replace('  micro:\n', `  micro:\n    if: \${{ false }}\n`),
+      yml.replace('      - name: Gate\n', `      - name: Gate\n        if: \${{ false }}\n`),
+      yml.replace(`"\${scope[@]}"`, `"\${scope[@]}" || bun run scripts/perf/micro.ts`),
+      yml.replace(`"\${scope[@]}"`, `"\${scope[@]}" || true`),
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        continue-on-error: true\n'),
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        shell: bash -n {0}\n'),
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        shell: true {0}\n'),
+      yml.replace(
+        '  micro:\n',
+        '  micro:\n    defaults:\n      run:\n        shell: bash -n {0}\n',
+      ),
+      yml.replace('jobs:\n', 'defaults:\n  run:\n    shell: true {0}\njobs:\n'),
+      yml.replace('runs-on: ubuntu-latest', 'runs-on: windows-latest'),
+    ]) {
+      expect(() => checkMicroWorkflow(changed)).toThrow();
+    }
   });
 });
 
@@ -118,6 +196,30 @@ describe('micro gate: verdicts', () => {
     expect(() => verdicts({ ...measured, toolchain: 'clang 20' }, baseline)).toThrow(
       'compare only within one toolchain',
     );
+  });
+
+  it('gives the same verdict on repeated runs of unchanged inputs', () => {
+    const a = verdicts(measured, baseline);
+    const b = verdicts(
+      { ...measured, metrics: { ...measured.metrics } },
+      {
+        ...baseline,
+        metrics: { ...baseline.metrics },
+      },
+    );
+    expect(b).toEqual(a);
+    expect(microFailed(b)).toBe(microFailed(a));
+    expect(microFailed(a)).toBe(false);
+  });
+
+  it('rejects a large instruction-count regression', () => {
+    const spike = {
+      ...measured,
+      metrics: { ...measured.metrics, 'position.instructions': 2000 },
+    };
+    const rows = verdicts(spike, baseline);
+    expect(rows.find((r) => r.metric === 'position.instructions')?.verdict).toBe('regressed');
+    expect(microFailed(rows)).toBe(true);
   });
 
   it('fails a measured count the baseline does not pin', () => {

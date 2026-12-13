@@ -55,6 +55,55 @@ TEST(FactsCodec, PreservesPreprocessorSensitivity) {
     EXPECT_TRUE(lazy->facts().cpp_preproc_sensitive);
 }
 
+TEST(FactsCodec, ValidatesEnclosingDefinitionIndices) {
+    using namespace analysis::extract;
+    for (const auto enclosing : {kNone, 0U, 1U, kNone - 1U}) {
+        for (const auto scope : {kNone, 0U, 1U, kNone - 1U}) {
+            SCOPED_TRACE(::testing::Message() << "enclosing=" << enclosing << " scope=" << scope);
+            FileFacts facts;
+            facts.defs.kind.push_back(DefKind::function);
+            facts.defs.name.emplace_back();
+            facts.defs.qualified_name.emplace_back();
+            facts.defs.range.emplace_back();
+            facts.defs.name_range.emplace_back();
+            facts.defs.signature.emplace_back();
+            facts.defs.doc.emplace_back();
+            facts.defs.visibility.emplace_back();
+            facts.defs.modifiers.push_back(0);
+            facts.defs.parent.push_back(kNone);
+            facts.defs.ordinal.push_back(0);
+            facts.defs.type.emplace_back();
+            facts.refs.context.push_back(RefContext::inherit);
+            facts.refs.name.emplace_back();
+            facts.refs.range.emplace_back();
+            facts.refs.enclosing.push_back(enclosing);
+            facts.refs.receiver.emplace_back();
+            facts.refs.receiver_is_path.push_back(0);
+            facts.refs.receiver_type.emplace_back();
+            facts.refs.receiver_via.push_back(TypeVia::none);
+            facts.bindings.name.emplace_back();
+            facts.bindings.type.emplace_back();
+            facts.bindings.scope.push_back(scope);
+            const indexer::Extracted extracted({}, std::move(facts), {indexer::DefDigest{}});
+            cache::ByteWriter writer;
+            cache::encode_extracted(writer, extracted);
+            const auto backing = std::make_shared<const std::string>(writer.take());
+            cache::ByteReader eager_reader(*backing, "enclosing fixture");
+            cache::ByteReader lazy_reader(*backing, "lazy enclosing fixture");
+            const auto lazy = cache::decode_extracted(lazy_reader, backing);
+            if ((enclosing != kNone && enclosing >= 1U) || (scope != kNone && scope >= 1U)) {
+                EXPECT_THROW(cache::decode_extracted(eager_reader), cache::CacheRejected);
+                EXPECT_THROW(lazy->surface(), cache::CacheRejected);
+                EXPECT_THROW(lazy->facts(), cache::CacheRejected);
+            } else {
+                EXPECT_NO_THROW(cache::decode_extracted(eager_reader));
+                EXPECT_NO_THROW(lazy->surface());
+                EXPECT_NO_THROW(lazy->facts());
+            }
+        }
+    }
+}
+
 TEST(FactsCodec, PreservesNamespaceDirectiveSpans) {
     analysis::extract::FileFacts facts;
     facts.language = "cpp";

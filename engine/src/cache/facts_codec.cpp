@@ -122,6 +122,11 @@ void encode_body(ByteWriter& out, const FileFacts& f,
     columns::put_column(out, aliases.statement);
     columns::put_column(out, aliases.scope);
 
+    const auto& using_decls = f.using_declarations;
+    columns::put_column(out, using_decls.name);
+    columns::put_column(out, using_decls.statement);
+    columns::put_column(out, using_decls.scope);
+
     columns::put_column(out, f.literals.label);
     columns::put_column(out, f.literals.value);
     columns::put_column(out, f.literals.range);
@@ -197,6 +202,11 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, r.name, refs, "refs.name");
     read_column(in, r.range, refs, "refs.range");
     read_column(in, r.enclosing, refs, "refs.enclosing");
+    for (const auto enclosing : r.enclosing) {
+        if (enclosing != analysis::extract::kNone && enclosing >= defs) {
+            in.fail("a reference's enclosing definition is out of range");
+        }
+    }
     r.keyword_labels = columns::get_column<std::uint32_t>(in);
     read_column(in, r.keyword_calls, r.keyword_labels.size(), "refs.keyword_calls");
     for (std::size_t k = 0; k < r.keyword_labels.size(); ++k) {
@@ -240,6 +250,19 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     read_column(in, aliases.statement, aliases.name.size(), "namespace_aliases.statement");
     read_column(in, aliases.scope, aliases.name.size(), "namespace_aliases.scope");
 
+    auto& using_decls = f.using_declarations;
+    using_decls.name = columns::get_column<analysis::extract::StrRef>(in);
+    read_column(in, using_decls.statement, using_decls.name.size(), "using_declarations.statement");
+    read_column(in, using_decls.scope, using_decls.name.size(), "using_declarations.scope");
+    for (std::size_t row = 0; row < using_decls.size(); ++row) {
+        const auto statement = using_decls.statement[row];
+        const auto scope = using_decls.scope[row];
+        if (statement.begin > statement.end || scope.begin > scope.end ||
+            scope.begin > statement.begin || statement.end > scope.end) {
+            in.fail("a using declaration lies outside its scope");
+        }
+    }
+
     f.literals.label = columns::get_column<analysis::extract::StrRef>(in);
     const auto literals = f.literals.label.size();
     read_column(in, f.literals.value, literals, "literals.value");
@@ -255,14 +278,20 @@ void decode_facts(ByteReader& in, FileFacts& f) {
     const auto bindings = f.bindings.name.size();
     read_column(in, f.bindings.type, bindings, "bindings.type");
     read_column(in, f.bindings.scope, bindings, "bindings.scope");
+    for (const auto scope : f.bindings.scope) {
+        if (scope != analysis::extract::kNone && scope >= defs) {
+            in.fail("a binding's enclosing definition is out of range");
+        }
+    }
     // A StrRef past the string pool would read out of bounds later: check now.
     const auto in_pool = [&](analysis::extract::StrRef s) {
         return std::uint64_t{s.offset} + s.length <= f.strings.size();
     };
-    for (const auto* column : {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &p.name,
-                               &r.name, &r.receiver, &r.receiver_type, &i.spec, &i.bound_names,
-                               &aliases.name, &aliases.target, &f.literals.label, &f.literals.value,
-                               &f.tests.name, &f.bindings.name, &f.bindings.type}) {
+    for (const auto* column :
+         {&d.name, &d.qualified_name, &d.type, &d.static_parameters, &p.name, &r.name, &r.receiver,
+          &r.receiver_type, &i.spec, &i.bound_names, &aliases.name, &aliases.target,
+          &using_decls.name, &f.literals.label, &f.literals.value, &f.tests.name, &f.bindings.name,
+          &f.bindings.type}) {
         for (const auto s : *column) {
             if (!in_pool(s)) {
                 in.fail("a string reference points past the string pool");

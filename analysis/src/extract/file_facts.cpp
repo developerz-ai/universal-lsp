@@ -51,6 +51,17 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
         }
         const auto roles = detail::roles_for(*q, context.scratch);
         status.fold(parse::run_query(*q, root, source, options, [&](const parse::Match& m) {
+            if (language.id() == "cpp") {
+                for (const auto& capture : m.captures) {
+                    if (detail::cpp_node_is(capture.node, "using_declaration")) {
+                        for (std::uint32_t i = 0; i < ts_node_child_count(capture.node); ++i) {
+                            if (detail::cpp_node_is(ts_node_child(capture.node, i), "enum")) {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
             out.add(m, roles, rules, q != &queries.tags());
         }));
     }
@@ -165,6 +176,7 @@ core::Result<FileFacts> extract_from_tree(const parse::Language& language, const
     if (language.id() == "cpp" && !cpp_namespace_alias_sites(facts, root, bytes, context.stop)) {
         return core::fail(cancelled());
     }
+    detail::cpp_using_declarations(facts, root, bytes);
     // Tier 3, for a language with type rules: receiver and definition types.
     if (const auto* rules = types::builtin_type_rules(language.id())) {
         const auto inferred = types::infer(*rules, root, bytes,
@@ -231,9 +243,12 @@ std::size_t FileFacts::memory_bytes() const noexcept {
            v(imports.first_bound) + v(imports.bound_count) + v(imports.bound_names) +
            v(imports.reexport) + v(namespace_directives.name) + v(namespace_directives.statement) +
            v(namespace_directives.scope) + v(namespace_directives.signature_types) +
-           v(literals.label) + v(literals.value) + v(literals.range) + v(tests.kind) +
-           v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) + v(bindings.type) +
-           v(bindings.scope);
+           v(namespace_aliases.name) + v(namespace_aliases.target) +
+           v(namespace_aliases.statement) + v(namespace_aliases.scope) +
+           v(using_declarations.name) + v(using_declarations.statement) +
+           v(using_declarations.scope) + v(literals.label) + v(literals.value) + v(literals.range) +
+           v(tests.kind) + v(tests.name) + v(tests.range) + v(tests.def) + v(bindings.name) +
+           v(bindings.type) + v(bindings.scope);
 }
 
 } // namespace ulsp::analysis::extract

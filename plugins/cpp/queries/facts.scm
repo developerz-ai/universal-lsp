@@ -7,6 +7,9 @@
 (preproc_include path: (_) @import.source) @import
 (assignment_expression left: (identifier) @name) @reference.write
 (type_identifier) @name @reference.type
+; Import captures for C++ using-declarations and namespace directives.
+; The @import capture is the whole statement; @import.source is the qualified path.
+; using enum is filtered by its syntax token during extraction.
 
 (function_definition
   declarator: (function_declarator declarator: [(identifier) (field_identifier)] @name)) @definition.function

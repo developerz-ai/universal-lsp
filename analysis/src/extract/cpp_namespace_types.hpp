@@ -10,6 +10,56 @@ inline bool cpp_node_is(TSNode node, std::string_view type) {
     return !ts_node_is_null(node) && ts_node_type(node) == type;
 }
 
+// A plain `#include` is followed by the resolver's include closure, so it does
+// not hide a namespace surface. Other directive spellings can. Keep this a
+// whole-source check: a conditional or macro anywhere can change which names
+// the translation unit sees.
+inline bool cpp_only_plain_includes(std::string_view source) {
+    for (std::size_t pos = 0; pos <= source.size();) {
+        const auto newline = source.find('\n', pos);
+        const auto line = source.substr(
+            pos, newline == std::string_view::npos ? std::string_view::npos : newline - pos);
+        std::size_t i = 0;
+        while (i < line.size() && (line[i] == ' ' || line[i] == '\t' || line[i] == '\r')) {
+            ++i;
+        }
+        if (i < line.size() && line[i] == '#') {
+            ++i;
+            while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) {
+                ++i;
+            }
+            constexpr std::string_view kInclude = "include";
+            if (line.substr(i, kInclude.size()) != kInclude) {
+                return false;
+            }
+            i += kInclude.size();
+            if (i >= line.size() ||
+                (line[i] != ' ' && line[i] != '\t' && line[i] != '"' && line[i] != '<')) {
+                return false; // `#include_next` and other lookalikes
+            }
+        }
+        if (newline == std::string_view::npos) {
+            break;
+        }
+        pos = newline + 1;
+    }
+    return true;
+}
+
+/// A file whose preprocessor surface is not transparent to its includer.
+/// Includes are resolved through the include closure; anything else (a macro
+/// definition, an #undef, a conditional, a splice, a digraph) can change which
+/// names or signatures the includer sees. This is the same conservative rule
+/// the same-file lookup already uses to decide whether it can certify a type.
+inline bool cpp_preproc_sensitive(std::string_view source) {
+    // Line splices, digraphs and trigraphs can hide a directive from the
+    // line-based scan, so treat them as unsafe as well.
+    return !cpp_only_plain_includes(source) || source.find('\\') != std::string_view::npos ||
+           source.find("%:") != std::string_view::npos ||
+           source.find("?"
+                       "?=") != std::string_view::npos;
+}
+
 inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 0) {
     if (ts_node_is_null(scope) || depth == 32) {
         return false;
@@ -30,6 +80,9 @@ inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 
             if (Span{ts_node_start_byte(item), ts_node_end_byte(item)} != directive) {
                 return false;
             }
+        } else if (type == "preproc_include" && cpp_node_is(scope, "translation_unit")) {
+            // File-scope includes are resolved through the include closure.
+            continue;
         } else if (type != "class_specifier" && type != "struct_specifier" &&
                    type != "function_definition" && type != "comment") {
             // Includes aliases, unindexed declarations and preprocessor nodes.
@@ -41,14 +94,16 @@ inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 
 
 inline void cpp_namespace_type_sites(FileFacts& facts, TSNode root, std::string_view source) {
     auto& directives = facts.namespace_directives;
+    // Recorded for every C++ file, not just files with a using-directive: the
+    // resolver walks the include closure and must know whether any header in
+    // it can change a signature via the preprocessor.
+    if (facts.language == "cpp") {
+        facts.cpp_preproc_sensitive = cpp_preproc_sensitive(source);
+    }
     if (facts.language != "cpp" || directives.size() != 1 || facts.partial || facts.syntax_errors ||
-        // Even a preprocessor statement inside a function or class may change
-        // the namespace surface. Reject all directive spellings and splices.
-        source.find_first_of("#\\") != std::string_view::npos ||
-        source.find("%:") != std::string_view::npos ||
-        source.find("?"
-                    "?=") != std::string_view::npos ||
-        !cpp_closed_namespace(root, directives.statement.front())) {
+        // A preprocessor statement inside a function or class may change the
+        // namespace surface. Only file-scope plain includes are transparent.
+        facts.cpp_preproc_sensitive || !cpp_closed_namespace(root, directives.statement.front())) {
         return;
     }
     const auto scope = directives.scope.front();

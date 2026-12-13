@@ -400,7 +400,8 @@ TEST(EngineFactsCodec, PythonKeywordMetadataSurvivesCheckpointEncoding) {
     const auto defs = facts.value().defs.size();
     const indexer::Extracted ex(analysis::extract::facts_key(*python, text),
                                 std::move(facts).value(), std::vector<indexer::DefDigest>(defs));
-    ASSERT_EQ(ex.facts().defs.keyword_parameters.size(), 1U);
+    ASSERT_EQ(ex.facts().params.size(), 2U);
+    EXPECT_EQ(ex.facts().params.keyword, (std::vector<std::uint8_t>{0, 1}));
     ASSERT_EQ(ex.facts().refs.keyword_labels.size(), 1U);
     cache::ByteWriter writer;
     cache::encode_extracted(writer, ex);
@@ -408,7 +409,12 @@ TEST(EngineFactsCodec, PythonKeywordMetadataSurvivesCheckpointEncoding) {
     cache::ByteReader reader(bytes, "EXTRACTED");
     const auto restored = cache::decode_extracted(reader);
     EXPECT_TRUE(reader.done());
-    EXPECT_EQ(restored->facts().defs.keyword_parameters, ex.facts().defs.keyword_parameters);
+    const auto& params = restored->facts().params;
+    EXPECT_EQ(params.owner, ex.facts().params.owner);
+    EXPECT_EQ(params.span, ex.facts().params.span);
+    EXPECT_EQ(params.keyword, ex.facts().params.keyword);
+    ASSERT_EQ(params.name.size(), 2U);
+    EXPECT_EQ(restored->facts().str(params.name[1]), "named");
     EXPECT_EQ(restored->facts().refs.keyword_labels, ex.facts().refs.keyword_labels);
     EXPECT_EQ(restored->facts().refs.keyword_calls, ex.facts().refs.keyword_calls);
 }

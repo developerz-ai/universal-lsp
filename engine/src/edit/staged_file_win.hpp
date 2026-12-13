@@ -3,6 +3,7 @@
 #define ULSP_ENGINE_SRC_EDIT_STAGED_FILE_WIN_HPP
 
 #if defined(_WIN32)
+#include "engine/core/handles.hpp"
 #include "engine/core/mapped_file.hpp"
 #include "engine/core/private_dir.hpp"
 #include "staged_swap.hpp"
@@ -82,10 +83,26 @@ public:
         }
     }
 
-    std::optional<Displaced> displaced() const {
+    bool holds_original(std::string_view text) const {
         const auto file = core::MappedFile::open(held_);
-        return file ? std::optional(Displaced{std::string(file.value().view()), true})
-                    : std::nullopt;
+        return file && file.value().view() == text;
+    }
+
+    bool holds_staged(std::string_view text) const { return holds_original(text); }
+
+    Held held() const {
+        const auto file = core::own_handle(::CreateFileW(
+            held_.c_str(), FILE_READ_ATTRIBUTES,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!file || ::GetFileInformationByHandle(file.get(), &info) == 0) {
+            cannot("inspect", held_, static_cast<int>(::GetLastError()), replace_fix);
+        }
+        return {info.dwVolumeSerialNumber,
+                std::uint64_t{info.nFileIndexHigh} << 32U | info.nFileIndexLow,
+                std::uint64_t{info.nFileSizeHigh} << 32U | info.nFileSizeLow,
+                info.ftLastWriteTime.dwHighDateTime, info.ftLastWriteTime.dwLowDateTime};
     }
 
     void keep() noexcept {

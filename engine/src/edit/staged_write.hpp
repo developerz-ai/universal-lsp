@@ -24,7 +24,6 @@
 #include <string>
 #include <string_view>
 #include <system_error>
-#include <utility>
 
 namespace ulsp::edit::detail {
 
@@ -54,6 +53,7 @@ public:
         if (workspace::read_text_if_exists(path_) != before || !staged_->target_unchanged()) {
             return false;
         }
+        const auto ours = staged_->held();
         switch (exchange(fault)) {
         case Swap::drifted:
             return false;
@@ -64,12 +64,11 @@ public:
             break;
         }
         try {
-            auto out = staged_->displaced();
-            if (out && out->text == before && out->same_access) {
+            if (staged_->holds_original(before)) {
                 staged_.reset(); // the old file
                 return true;
             }
-            put_back(std::move(out), after, fault);
+            put_back(ours, after, fault);
             staged_.reset();
             return false;
         } catch (const core::Error& e) {
@@ -88,23 +87,26 @@ private:
         return staged_->exchange();
     }
 
-    /// `out` was saved since the check, so it goes back. What then comes out is
-    /// `after`, or a newer save still, which goes back in turn: at most three
+    /// The file held now was saved since the check, so it goes back. What then
+    /// comes out should be the file put there last, `placed`, at first the staged
+    /// one. Any other is a newer save, which goes back in turn: at most three
     /// times, for a program that never stops saving.
-    void put_back(std::optional<Displaced> out, std::string_view after, const ReplaceFault& fault) {
-        std::optional<std::string> expected(after);
+    void put_back(Held placed, std::string_view after, const ReplaceFault& fault) {
         for (int round = 0; round < 3; ++round) {
+            const auto saved = staged_->held();
             if (exchange(fault) != Swap::done) {
                 break;
             }
-            const auto placed = std::exchange(out, staged_->displaced());
-            if (out && out->text == expected) {
-                return;
+            if (staged_->held() == placed) {
+                if (round > 0 || staged_->holds_staged(after)) {
+                    return;
+                }
+                break; // the staged file, under new access rules: not ours to drop
             }
-            expected = placed ? std::optional(placed->text) : std::nullopt;
+            placed = saved;
         }
         throw core::IoError("edit::atomic_write",
-                            path_.string() + " was saved again each time its text was put back",
+                            path_.string() + " kept changing while its text was put back",
                             replace_fix);
     }
 

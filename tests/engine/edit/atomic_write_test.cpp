@@ -23,6 +23,7 @@
 #include <csignal>
 #endif
 #if defined(__linux__)
+#include <fcntl.h>
 #include <sys/xattr.h>
 
 #include <cerrno>
@@ -165,6 +166,23 @@ TEST(EngineAtomicWrite, ATakenStagingNameIsLeftAloneAndAnotherTried) {
     EXPECT_THROW(ulsp::edit::detail::StagingDir(dir.path(), [] { return "planted"; }),
                  ulsp::core::IoError);
 }
+
+#if defined(__linux__)
+// The system can say yes and keep less, as chmod does with the set-group-id bit
+// of a group the caller is not in. Here: a list that says no more than a mode.
+TEST(EngineAtomicWrite, AccessRulesTheSystemKeptOnlyInPartAreRefused) {
+    const TempDir dir;
+    const auto path = dir.write("a.py", "old");
+    const ulsp::core::UniqueFd file(::open(path.c_str(), O_RDWR | O_CLOEXEC));
+    auto access = ulsp::edit::detail::FileAccess::read(file.get());
+    ASSERT_TRUE(access);
+    EXPECT_TRUE(access->give(file.get()));
+    const std::array<std::uint32_t, 7> list{2,          0x00060001, 0xffffffff, 0x00040004,
+                                            0xffffffff, 0x00040020, 0xffffffff};
+    access->acl.assign(reinterpret_cast<const char*>(list.data()), sizeof(list));
+    EXPECT_FALSE(access->give(file.get()));
+}
+#endif
 
 // A umask that takes every right makes a file nobody can open by its name:
 // the text goes through the descriptor that created it.

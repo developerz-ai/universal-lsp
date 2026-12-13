@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <span>
@@ -173,8 +174,14 @@ TEST(EngineReplaceFiles, NoSaveIsLostToARace) {
         const std::vector<ulsp::edit::Replacement> edit{{file, std::move(before), "edit"}};
         const auto out = ulsp::edit::replace_files(edit);
         if (out.failed && !out.failed->drifted) {
-            EXPECT_NE(out.failed->problem.find("a copy is kept in"), std::string::npos)
-                << out.failed->problem;
+            const std::string named = "a copy is kept in ";
+            const auto& problem = out.failed->problem;
+            const auto at = problem.find(named);
+            EXPECT_NE(at, std::string::npos) << problem;
+            const std::string copy =
+                at == std::string::npos ? "" : slurp(problem.substr(at + named.size()));
+            const int save = std::atoi(copy.c_str());
+            EXPECT_TRUE(save >= 1 && save <= saves && copy == std::to_string(save)) << copy;
             ++kept;
         }
         ++rounds;

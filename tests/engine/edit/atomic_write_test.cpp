@@ -168,6 +168,8 @@ TEST(EngineAtomicWrite, ATakenStagingNameIsLeftAloneAndAnotherTried) {
 }
 
 #if defined(__linux__)
+constexpr const char* access_acl = "system.posix_acl_access";
+
 // The system can say yes and keep less, as chmod does with the set-group-id bit
 // of a group the caller is not in. Here: a list that says no more than a mode.
 TEST(EngineAtomicWrite, AccessRulesTheSystemKeptOnlyInPartAreRefused) {
@@ -180,10 +182,13 @@ TEST(EngineAtomicWrite, AccessRulesTheSystemKeptOnlyInPartAreRefused) {
     EXPECT_TRUE(access->give(file.get()));
     const std::array<std::uint32_t, 7> list{2,          0x00060001, 0xffffffff, 0x00040004,
                                             0xffffffff, 0x00040020, 0xffffffff};
-    if (::fsetxattr(file.get(), "system.posix_acl_access", list.data(), sizeof(list), 0) != 0 ||
-        ulsp::edit::detail::FileAccess::read(file.get()) != access) {
-        GTEST_SKIP() << "this filesystem does not turn such a list into a mode";
+    if (::fsetxattr(file.get(), access_acl, list.data(), sizeof(list), 0) != 0) {
+        ASSERT_EQ(errno, ENOTSUP);
+        GTEST_SKIP() << "the temp filesystem has no POSIX ACLs";
     }
+    ASSERT_EQ(::fgetxattr(file.get(), access_acl, nullptr, 0), -1);
+    ASSERT_EQ(errno, ENODATA) << "the kernel turns such a list into a mode";
+    EXPECT_EQ(ulsp::edit::detail::FileAccess::read(file.get()), access);
     access->acl.assign(reinterpret_cast<const char*>(list.data()), sizeof(list));
     EXPECT_FALSE(access->give(file.get()));
 }
@@ -220,7 +225,6 @@ struct Acl {
     std::array<AclEntry, 5> entries;
 };
 
-constexpr const char* access_acl = "system.posix_acl_access";
 constexpr const char* default_acl = "system.posix_acl_default";
 
 /// `user::rw-, user:<id>:rw-, group::---, mask::rw-, other::---`.

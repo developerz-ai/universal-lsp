@@ -129,7 +129,8 @@ std::string encode_keyword_targets(const std::vector<indexer::RecordPtr>& record
         w.u32(static_cast<std::uint32_t>(targets.size()));
         for (const auto& target : targets) {
             w.u32(target.reference);
-            w.u64(target.parameter_node);
+            w.u64(target.callee_node);
+            w.u32(target.parameter);
         }
     }
     return w.take();
@@ -388,7 +389,7 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
             rec->file_node = r.u64();
             rec->def_nodes = columns::get_column<std::uint64_t>(r);
             if (i == next) {
-                const auto count = targets.count(12);
+                const auto count = targets.count(16);
                 if (config || count == 0) {
                     targets.fail("keyword targets require a source file and at least one label");
                 }
@@ -396,12 +397,13 @@ LoadedCheckpoint CheckpointReader::load(const indexer::FactsLookup& base) const 
                 for (std::uint32_t j = 0; j < count; ++j) {
                     const auto reference = targets.u32();
                     const auto node = targets.u64();
+                    const auto parameter = targets.u32();
                     if (node == 0 || node >= out.state.meta.node_end ||
                         (!rec->keyword_targets.empty() &&
                          rec->keyword_targets.back().reference >= reference)) {
                         targets.fail("invalid node or unordered keyword reference");
                     }
-                    rec->keyword_targets.push_back({reference, node});
+                    rec->keyword_targets.push_back({reference, node, parameter});
                 }
                 next = targets.done() ? n : targets.u32();
                 if (next <= i || next > n || (next == n && !targets.done())) {

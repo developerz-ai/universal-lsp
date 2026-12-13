@@ -185,6 +185,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
         }
         const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
                                                     directives.statement.front().begin);
+        if (name_space.empty()) {
+            return {};
+        }
         if (auto found =
                 cpp_namespace_lookup(ws_, facts_, file_, consult(text), consult(name_space), ref);
             found.kind != Outcome::Kind::none) {
@@ -199,6 +202,9 @@ Outcome Lookup::resolve(std::uint32_t ref) {
     if (directive_covers(ref)) {
         const auto name_space = cpp_namespace_alias(facts_.str(directives.name.front()),
                                                     directives.statement.front().begin);
+        if (name_space.empty()) {
+            return {};
+        }
         if (cpp_namespace_visible(ws_, file_, name_space, directives.statement.front().begin)) {
             if (auto found = cpp_namespace_lookup_in_closure(ws_, file_, consult(text), name_space,
                                                              refs.range[ref].bytes.begin);
@@ -252,10 +258,10 @@ Outcome Lookup::by_name(std::string_view text, RefContext context, std::uint32_t
     if (auto o = cpp_using(name, text, context); o.kind != Outcome::Kind::none) {
         return o;
     }
-    if (auto o = cpp_included_directives(name, context); o.kind != Outcome::Kind::none) {
+    if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
         return o;
     }
-    if (auto o = local(name, context, enclosing); o.kind != Outcome::Kind::none) {
+    if (auto o = cpp_included_directives(name, context); o.kind != Outcome::Kind::none) {
         return o;
     }
     if (self_.implicit_self && enclosing != extract::kNone) {

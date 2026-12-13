@@ -414,6 +414,25 @@ TEST(Resolve, CppMemberUsingInsideNamespace) {
         << test::reference_edges(g);
 }
 
+TEST(Resolve, CppUsingEnumInNamespaceFindsQualifiedEnum) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace colors { enum class Color { red };\n"
+                                "using enum Color; Color run() { return red; } }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:colors::run -reads[resolved]-> main.cpp:colors::Color::red"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNestedClassUsingDoesNotCertifyOuterMember) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "struct Base { void f() {} };\n"
+                                "struct Outer : Base { struct Inner : Base { using Base::f; }; };\n"
+                                "void run(Outer x, Outer::Inner y) { x.f(); y.f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[heuristic]-> main.cpp:Base::f"))
+        << test::reference_edges(g);
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:Base::f"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, CppConditionalStaticIsNotVisibleAcrossTranslationUnits) {
     CodeGraph g;
     test::load(g, {{"hidden.cpp", "#if 1\nstatic void hidden() {}\n#endif\n"

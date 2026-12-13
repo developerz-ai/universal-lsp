@@ -14,6 +14,23 @@ using extract::kNone;
 using test::extract;
 using test::find_def;
 
+TEST(FileFacts, CppInlineNamespaceDescendantsDoNotPopulateStaticParameterSignatures) {
+    for (const auto source :
+         {"inline namespace v1 { void f(int); struct C { void m(double); }; }",
+          "inline namespace v1 { void f(double); struct C { void m(int); }; }"}) {
+        const auto facts = extract("cpp", source);
+        const auto ns = find_def(facts, "v1");
+        const auto f = find_def(facts, "v1::f");
+        const auto m = find_def(facts, "v1::C::m");
+        ASSERT_NE(ns, kNone);
+        ASSERT_NE(f, kNone);
+        ASSERT_NE(m, kNone);
+        EXPECT_EQ(facts.static_parameters(ns), "inline namespace");
+        EXPECT_TRUE(facts.static_parameters(f).empty());
+        EXPECT_TRUE(facts.static_parameters(m).empty());
+    }
+}
+
 TEST(FileFacts, ConditionalStaticFunctionsHaveFileLinkageOnlyAtNamespaceScope) {
     const auto f = extract("cpp", R"cpp(
 #if A

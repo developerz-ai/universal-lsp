@@ -10,6 +10,73 @@
 
 namespace ulsp::analysis::resolve {
 
+// Walk the translation unit in include order and stop at the alias declaration.
+// A namespace in an earlier sibling is visible there, but one in a later
+// sibling is not. Active files, rather than globally visited files, prevent
+// cycles without discarding a subsequent inclusion at a different position.
+inline bool cpp_namespace_visible_at_include(Workspace& ws, FileId tu, std::uint32_t before,
+                                             FileId declaration, std::uint32_t at,
+                                             std::string_view name) {
+    struct Event {
+        std::uint32_t offset;
+        std::uint32_t row;
+        bool definition;
+        bool stop;
+    };
+
+    std::vector<FileId> active;
+    bool visible = false;
+    bool reached = false;
+    std::size_t work = 0;
+    auto walk = [&](auto&& visit, FileId id, std::uint32_t limit) -> void {
+        if (reached || ++work > 4096 || std::ranges::find(active, id) != active.end()) {
+            return;
+        }
+        active.push_back(id);
+        const auto& record = ws.records[id];
+        const auto& facts = record.surface();
+        std::vector<Event> events;
+        for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+            if (facts.defs.kind[d] == extract::DefKind::module &&
+                facts.str(facts.defs.qualified_name[d]) == name &&
+                facts.defs.name_range[d].bytes.end <= limit) {
+                events.push_back({facts.defs.name_range[d].bytes.end, d, true, false});
+            }
+        }
+        for (std::uint32_t i = 0; i < record.imports.size(); ++i) {
+            if (facts.imports.range[i].bytes.end <= limit) {
+                events.push_back({facts.imports.range[i].bytes.end, i, false, false});
+            }
+        }
+        if (id == declaration && at <= limit) {
+            events.push_back({at, 0, false, true});
+        }
+        std::ranges::stable_sort(events, {}, &Event::offset);
+        for (const auto event : events) {
+            if (event.stop) {
+                reached = true;
+                break;
+            }
+            if (event.definition) {
+                visible = true;
+            } else {
+                for (const auto target : record.imports[event.row].targets) {
+                    visit(visit, target, UINT32_MAX);
+                    if (reached) {
+                        break;
+                    }
+                }
+            }
+            if (reached) {
+                break;
+            }
+        }
+        active.pop_back();
+    };
+    walk(walk, tu, before);
+    return reached && visible;
+}
+
 inline bool cpp_namespace_visible(Workspace& ws, FileId tu, std::string_view name,
                                   std::uint32_t before) {
     std::vector<FileId> closure{tu};
@@ -143,15 +210,13 @@ inline Outcome cpp_namespace_lookup(Workspace& ws, const extract::FileFacts& fac
 }
 
 /// Resolve a bare type name covered by `using namespace name_space;` in `tu`
-/// from the files `tu` includes, transitively. The unit's own definitions are
-/// excluded: the extractor-certified same-file lookup owns those, and a case it
-/// rejects (too late, another scope, a shadowing alias) must stay rejected.
+/// from the files `tu` includes, transitively. Caller definitions are included
+/// only when the directive originates in an included file.
 /// A file outside the closure contributes nothing, however it spells the
 /// namespace: an unincluded declaration does not exist for this unit.
-inline Outcome
-cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name, std::string_view name_space,
-                                std::uint32_t before,
-                                extract::RefContext context = extract::RefContext::type) {
+inline Outcome cpp_namespace_lookup_in_closure(
+    Workspace& ws, FileId tu, Sid name, std::string_view name_space, std::uint32_t before,
+    extract::RefContext context = extract::RefContext::type, bool include_caller = false) {
     std::vector<SymRef> found;
     std::vector<FileId> closure{tu};
     for (std::size_t i = 0; i < closure.size(); ++i) {
@@ -206,10 +271,8 @@ cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name, std::string_
         }
     }
     for (const auto id : closure) {
-        // The unit's own definitions are the certified lookup's case; a case it
-        // rejects (declared after the directive, another scope, a shadowing
-        // alias) must stay rejected, never be re-derived from here.
-        if (id == tu || !ws.files.live(id)) {
+        // Same-file directives use the certified lookup instead.
+        if ((id == tu && !include_caller) || !ws.files.live(id)) {
             continue;
         }
         const auto& record = ws.records[id];
@@ -217,7 +280,8 @@ cpp_namespace_lookup_in_closure(Workspace& ws, FileId tu, Sid name, std::string_
         const auto& defs = facts.defs;
         for (const auto target : record.by_name.find(name)) {
             const auto span = defs.range[target].bytes;
-            if (!accepts(context, defs.kind[target]) || span.begin == span.end) {
+            if (!accepts(context, defs.kind[target]) || span.begin == span.end ||
+                (id == tu && defs.name_range[target].bytes.end > before)) {
                 continue;
             }
             // The directive names a namespace: the type must sit in it.

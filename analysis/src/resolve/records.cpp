@@ -22,9 +22,20 @@ std::vector<Entry> entries(const FileRecord& r) {
     auto keyword = defs.keyword_parameters.begin();
     for (std::uint32_t d = 0; d < r.def_name.size(); ++d) {
         const bool accepts_keyword = keyword != defs.keyword_parameters.end() && *keyword == d;
+        bool inline_ancestor = false;
+        if (r.language == "cpp") {
+            auto parent = defs.parent[d];
+            while (parent != kNone) {
+                if (r.surface().static_parameters(parent) == "inline namespace") {
+                    inline_ancestor = true;
+                    break;
+                }
+                parent = defs.parent[parent];
+            }
+        }
         out.emplace_back(
             r.def_name[d], r.def_qname[d], defs.kind[d], r.def_type[d], accepts_keyword,
-            (r.language == "java" || r.language == "csharp") && r.is_static(d),
+            ((r.language == "java" || r.language == "csharp") && r.is_static(d)) || inline_ancestor,
             defs.visibility[d] == extract::Visibility::file, r.surface().static_parameters(d),
             r.language == "java" ? defs.visibility[d] : extract::Visibility::unspecified);
         keyword += accepts_keyword;

@@ -153,7 +153,7 @@ Outcome Lookup::cpp_included_directives(Sid name, extract::RefContext context) {
                 continue;
             }
             auto result = cpp_namespace_lookup_in_closure(ws_, file_, name, namespace_name,
-                                                          *reference_offset_, context);
+                                                          *reference_offset_, context, id != file_);
             found.insert(found.end(), result.targets.begin(), result.targets.end());
         }
     }

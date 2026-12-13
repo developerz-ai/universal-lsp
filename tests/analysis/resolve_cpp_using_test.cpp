@@ -15,6 +15,158 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
     return std::ranges::find(edges, line) != edges.end();
 }
 
+TEST(Resolve, CppInlineNamespaceMemberDoesNotLoseToEnclosingNamespace) {
+    CodeGraph g;
+    test::load(g,
+               {{"lib.hpp", "namespace lib { void f(int); inline namespace v1 { void f(); } }\n"},
+                {"main.cpp", "#include \"lib.hpp\"\nvoid run() { lib::f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> lib.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaceEditInvalidatesDependents) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { void f(int); namespace v1 { void f(); } }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nvoid run() { lib::f(); }\n"}});
+    ASSERT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> lib.hpp:lib::f"));
+    test::feed(g, "lib.hpp", "namespace lib { void f(int); inline namespace v1 { void f(); } }\n");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> lib.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaceReopenedAcrossFilesAndEdited) {
+    CodeGraph g;
+    test::load(g, {{"decl.hpp", "namespace lib { void f(int); inline namespace v1 {} }\n"},
+                   {"more.hpp", "namespace lib { namespace v1 { void f(); } }\n"},
+                   {"main.cpp", "#include \"decl.hpp\"\n#include \"more.hpp\"\n"
+                                "void run() { lib::f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> decl.hpp:lib::f"))
+        << test::reference_edges(g);
+    test::feed(g, "decl.hpp", "namespace lib { void f(int); namespace v1 {} }\n");
+    g.settle();
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> decl.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNestedInlineNamespacesAndUnreachableDeclarations) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { void f(int); inline namespace v1 { inline "
+                               "namespace v2 { void f(); } } }\n"},
+                   {"unrelated.hpp", "namespace other { inline namespace v1 { void f(); } }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nvoid run() { lib::f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> lib.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaceDeclaredAfterUseIsNotVisible) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f(int); }\n"
+                                "void run() { lib::f(); }\n"
+                                "namespace lib { inline namespace v1 { void f(); } }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaceInUnincludedHeaderIsNotVisible) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { void f(int); }\n"},
+                   {"unrelated.hpp", "namespace lib { inline namespace v1 { void f(); } }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nvoid run() { lib::f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> lib.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaceHeaderOverloadCompetesWithLocalOverload) {
+    CodeGraph g;
+    test::load(g, {{"lib.hpp", "namespace lib { inline namespace v1 { void f(); } }\n"},
+                   {"main.cpp", "#include \"lib.hpp\"\nnamespace lib { void f(int); }\n"
+                                "void run() { lib::f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppQualifiedLocalDeclarationIgnoresUnincludedHeader) {
+    CodeGraph g;
+    test::load(g, {{"unrelated.hpp", "namespace lib { void f(); }\n"},
+                   {"main.cpp", "namespace lib { void f(); }\nvoid run() { lib::f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppInlineNamespaceReopeningAddedAfterIndexing) {
+    CodeGraph g;
+    test::load(g, {{"decl.hpp", "namespace lib { void f(int); namespace v1 {} }\n"},
+                   {"more.hpp", "namespace lib { namespace v1 { void f(); } }\n"},
+                   {"main.cpp", "#include \"decl.hpp\"\n#include \"more.hpp\"\n"
+                                "void run() { lib::f(); }\n"}});
+    ASSERT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> decl.hpp:lib::f"));
+    test::feed(g, "decl.hpp", "namespace lib { void f(int); inline namespace v1 {} }\n");
+    g.settle();
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> decl.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasBindsAtDeclarationNotUse) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f() {} }\nnamespace fs = lib;\n"
+                                "namespace app { namespace lib { void f() {} }\n"
+                                "void run() { fs::f(); } }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:app::lib::f"));
+}
+
+TEST(Resolve, CppNamespaceAliasChainBindsEarlierAlias) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f() {} }\nnamespace a = lib;\n"
+                                "namespace b = a;\nvoid run() { b::f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasChainIgnoresUseSiteAliasShadowing) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace lib { void f() {} }\n"
+                                "namespace other { void f() {} }\n"
+                                "namespace a = lib; namespace b = a;\n"
+                                "namespace app { namespace lib = other;\n"
+                                "void run() { b::f(); } }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:other::f"));
+}
+
+TEST(Resolve, CppUnprovableNamespaceAliasDoesNotResolveUnrelatedNamespace) {
+    CodeGraph g;
+    test::load(g, {{"main.cpp", "namespace missing = absent;\n"
+                                "namespace app { namespace missing { void f() {} }\n"
+                                "void run() { missing::f(); } }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:app::missing::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppNamespaceAliasConflictingHeadersIsNotResolved) {
+    CodeGraph g;
+    test::load(g, {{"a.hpp", "namespace a { void f() {} } namespace fs = a;\n"},
+                   {"b.hpp", "namespace b { void f() {} } namespace fs = b;\n"},
+                   {"main.cpp", "#include \"a.hpp\"\n#include \"b.hpp\"\n"
+                                "void run() { fs::f(); }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:run -calls[resolved]")) << edge;
+    }
+}
+
+TEST(Resolve, CppIncludedDirectiveFindsLaterCallerNamespaceMember) {
+    CodeGraph g;
+    test::load(g, {{"use.hpp", "using namespace a;\n"},
+                   {"wrap.hpp", "#include \"use.hpp\"\n"},
+                   {"main.cpp", "namespace a {}\n#include \"wrap.hpp\"\n"
+                                "namespace a { void f() {} }\nvoid run() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:a::f"))
+        << test::reference_edges(g);
+}
+
 // A using-directive names a namespace, but does not prove a type lookup by
 // itself. Keep the alternatives when translation-unit lookup is incomplete.
 TEST(Resolve, CppUsingNamespaceTypeLookupsStayConservative) {

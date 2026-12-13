@@ -6,6 +6,150 @@
 
 namespace ulsp::analysis::resolve {
 
+Outcome Lookup::qualified(std::string_view receiver, std::string_view name,
+                          extract::RefContext context, std::uint32_t enclosing) {
+    const auto& defs = facts_.defs;
+    auto scope = enclosing;
+    const auto expanded = self_.language == "cpp" && reference_offset_
+                              ? cpp_namespace_alias(receiver, *reference_offset_)
+                              : std::string(receiver);
+    if (expanded.empty()) {
+        return {};
+    }
+    if (expanded != receiver) {
+        scope = extract::kNone;
+    }
+    const auto class_like = [](extract::DefKind kind) {
+        return kind == extract::DefKind::class_ || kind == extract::DefKind::interface ||
+               kind == extract::DefKind::type || kind == extract::DefKind::module;
+    };
+    while (scope != extract::kNone && !class_like(defs.kind[scope])) {
+        scope = defs.parent[scope];
+    }
+    for (;;) {
+        std::string q(scope == extract::kNone ? std::string_view{}
+                                              : facts_.str(defs.qualified_name[scope]));
+        if (!q.empty()) {
+            q += self_.sep;
+        }
+        q += expanded;
+        q += self_.sep;
+        q += name;
+        std::vector<SymRef> found;
+        if (const auto qsid = ws_.strings.find(q)) {
+            for (const auto& e : ws_.names.by_qname(*qsid)) {
+                ++ws_.candidates_examined;
+                if (e.family == self_.family && e.global && reachable(e) &&
+                    accepts(context, e.kind)) {
+                    found.push_back(e.ref);
+                }
+            }
+        }
+        if (self_.language == "cpp") {
+            std::vector<FileId> visible_files{file_};
+            for (std::size_t i = 0; i < visible_files.size(); ++i) {
+                const auto id = visible_files[i];
+                const auto& record = rec(id);
+                for (std::size_t j = 0; j < record.imports.size(); ++j) {
+                    if (id == file_ && reference_offset_ &&
+                        record.surface().imports.range[j].bytes.end > *reference_offset_) {
+                        continue;
+                    }
+                    for (const auto target : record.imports[j].targets) {
+                        if (std::ranges::find(visible_files, target) == visible_files.end()) {
+                            visible_files.push_back(target);
+                        }
+                    }
+                }
+            }
+            const auto included = [&](FileId id) {
+                return std::ranges::find(visible_files, id) != visible_files.end();
+            };
+            if (std::ranges::any_of(found, [&](SymRef ref) { return included(ref.file); })) {
+                std::erase_if(found, [&](SymRef ref) {
+                    if (included(ref.file)) {
+                        return false;
+                    }
+                    const auto& candidate = rec(ref.file);
+                    for (const auto& import : candidate.imports) {
+                        for (const auto target : import.targets) {
+                            if (target != file_ && included(target) &&
+                                std::ranges::any_of(found, [&](SymRef visible) {
+                                    return visible.file == target;
+                                })) {
+                                return false;
+                            }
+                        }
+                    }
+                    return true;
+                });
+            }
+            std::erase_if(found, [&](SymRef ref) {
+                return ref.file == file_ && reference_offset_ &&
+                       facts_.defs.name_range[ref.def].bytes.end > *reference_offset_;
+            });
+            const auto target_scope = std::string_view(q).substr(0, q.size() - name.size() - 2);
+            for (const auto& e : ws_.names.by_name(consult(name))) {
+                if (e.family != self_.family || !e.global || !reachable(e) ||
+                    !included(e.ref.file) || !accepts(context, e.kind) ||
+                    (e.ref.file == file_ && reference_offset_ &&
+                     facts_.defs.name_range[e.ref.def].bytes.end > *reference_offset_)) {
+                    continue;
+                }
+                const auto& source = rec(e.ref.file).surface();
+                auto parent = source.defs.parent[e.ref.def];
+                bool inline_seen = false;
+                while (parent != extract::kNone) {
+                    const auto qualified = source.str(source.defs.qualified_name[parent]);
+                    if (qualified == target_scope) {
+                        break;
+                    }
+                    bool is_inline = false;
+                    if (const auto sid = ws_.strings.find(qualified)) {
+                        consult(source.str(source.defs.name[parent]));
+                        for (const auto& module : ws_.names.by_qname(*sid)) {
+                            if (module.family == self_.family && module.global &&
+                                reachable(module) && included(module.ref.file) &&
+                                module.kind == extract::DefKind::module &&
+                                (module.ref.file != file_ || !reference_offset_ ||
+                                 facts_.defs.name_range[module.ref.def].bytes.end <=
+                                     *reference_offset_) &&
+                                rec(module.ref.file).surface().static_parameters(module.ref.def) ==
+                                    "inline namespace") {
+                                is_inline = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!is_inline) {
+                        break;
+                    }
+                    inline_seen = true;
+                    parent = source.defs.parent[parent];
+                }
+                if (inline_seen && parent != extract::kNone &&
+                    source.str(source.defs.qualified_name[parent]) == target_scope) {
+                    found.push_back(e.ref);
+                }
+            }
+        }
+        if (self_.language != "cpp" &&
+            std::ranges::any_of(found, [this](SymRef ref) { return ref.file == file_; })) {
+            std::erase_if(found, [this](SymRef ref) { return ref.file != file_; });
+        }
+        if (auto o = Outcome::of(std::move(found), graph::Provenance::resolved);
+            o.kind != Outcome::Kind::none) {
+            return o;
+        }
+        if (scope == extract::kNone) {
+            return {};
+        }
+        do {
+            scope = defs.parent[scope];
+        } while (scope != extract::kNone && !class_like(defs.kind[scope]));
+    }
+}
+
 bool Lookup::cpp_member_using(SymRef owner, std::string_view name,
                               const std::vector<SymRef>& found) const {
     const auto& facts = rec(owner.file).surface();
@@ -15,6 +159,18 @@ bool Lookup::cpp_member_using(SymRef owner, std::string_view name,
         const auto statement = facts.imports.range[i].bytes;
         if (statement.begin < span.begin || statement.end > span.end ||
             !spec.ends_with(std::string("::") + std::string(name))) {
+            continue;
+        }
+        bool nested = false;
+        for (std::size_t d = 0; d < facts.defs.size(); ++d) {
+            const auto inner = facts.defs.range[d].bytes;
+            if (d != owner.def && inner.begin > span.begin && inner.end <= span.end &&
+                inner.begin <= statement.begin && inner.end >= statement.end) {
+                nested = true;
+                break;
+            }
+        }
+        if (nested) {
             continue;
         }
         if (std::ranges::all_of(found, [&](SymRef target) {
@@ -34,8 +190,9 @@ bool Lookup::cpp_member_using(SymRef owner, std::string_view name,
 bool Lookup::cpp_namespace_function(SymRef ref) const {
     const auto& record = rec(ref.file);
     const auto& facts = record.surface();
+    const auto parent = facts.defs.parent[ref.def];
     if (record.language != "cpp" || facts.defs.kind[ref.def] != extract::DefKind::method ||
-        facts.defs.parent[ref.def] != extract::kNone) {
+        (parent != extract::kNone && facts.defs.kind[parent] != extract::DefKind::module)) {
         return false;
     }
     const auto qualified = facts.str(facts.defs.qualified_name[ref.def]);
@@ -76,7 +233,11 @@ bool Lookup::cpp_namespace_function(SymRef ref) const {
     return false;
 }
 
-std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at) const {
+std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at,
+                                        unsigned depth) const {
+    if (depth >= 64) {
+        return {};
+    }
     std::string value(name);
     std::vector<std::string> seen;
     while (std::ranges::find(seen, value) == seen.end()) {
@@ -88,7 +249,9 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at)
         std::string best;
         std::uint32_t best_scope = 0;
         bool local = false;
+        bool ambiguous = false;
         std::vector<FileId> visible{file_};
+        std::vector<std::uint32_t> visible_at{at};
         for (std::size_t k = 0; k < visible.size(); ++k) {
             const auto id = visible[k];
             const auto& record = rec(id);
@@ -109,9 +272,63 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at)
                 if (imports.bound_count[i] == 1 &&
                     facts.str(imports.bound_names[imports.first_bound[i]]) == prefix && !nested &&
                     (id != file_ || (imports.scope[i].begin <= at && imports.scope[i].end > at))) {
-                    if (!changed ||
+                    if (!changed || (id != file_ && !local) ||
                         (id == file_ && (!local || imports.scope[i].begin >= best_scope))) {
-                        best = std::string(facts.str(imports.spec[i])) + suffix;
+                        const auto spec = facts.str(imports.spec[i]);
+                        std::string target;
+                        std::string owner;
+                        std::uint32_t owner_begin = 0;
+                        for (std::size_t d = 0; d < facts.defs.size(); ++d) {
+                            const auto span = facts.defs.range[d].bytes;
+                            if (facts.defs.kind[d] == extract::DefKind::module &&
+                                span.begin <= imports.range[i].bytes.begin &&
+                                span.end >= imports.range[i].bytes.end &&
+                                span.begin >= owner_begin) {
+                                owner = std::string(facts.str(facts.defs.qualified_name[d]));
+                                owner_begin = span.begin;
+                            }
+                        }
+                        const bool rooted = spec.starts_with("::");
+                        std::string spelling(rooted ? spec.substr(2) : spec);
+                        if (rooted) {
+                            owner.clear();
+                        } else {
+                            Lookup declaration(ws_, id, facts, consulted_, stems_);
+                            const auto expanded = declaration.cpp_namespace_alias(
+                                spelling, imports.range[i].bytes.begin, depth + 1);
+                            if (expanded != spelling) {
+                                spelling = expanded;
+                                owner.clear();
+                            }
+                        }
+                        while (!spelling.empty()) {
+                            const auto candidate =
+                                owner.empty() ? spelling : owner + "::" + spelling;
+                            if (cpp_namespace_visible(ws_, id, candidate,
+                                                      imports.range[i].bytes.begin) ||
+                                (id != file_ &&
+                                 (cpp_namespace_visible(ws_, file_, candidate, visible_at[k]) ||
+                                  cpp_namespace_visible_at_include(ws_, file_, at, id,
+                                                                   imports.range[i].bytes.begin,
+                                                                   candidate)))) {
+                                target = candidate;
+                                break;
+                            }
+                            const auto cut = owner.rfind("::");
+                            if (owner.empty()) {
+                                break;
+                            }
+                            owner = cut == std::string::npos ? "" : owner.substr(0, cut);
+                        }
+                        if (changed &&
+                            (id != file_ || (local && imports.scope[i].begin == best_scope)) &&
+                            best != target + suffix) {
+                            ambiguous = true;
+                        } else if (!changed || (id == file_ &&
+                                                (!local || imports.scope[i].begin > best_scope))) {
+                            ambiguous = false;
+                        }
+                        best = target.empty() ? std::string{} : target + suffix;
                         best_scope = imports.scope[i].begin;
                         local = id == file_;
                         changed = true;
@@ -120,6 +337,8 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at)
                 for (const auto target : record.imports[i].targets) {
                     if (std::ranges::find(visible, target) == visible.end()) {
                         visible.push_back(target);
+                        visible_at.push_back(id == file_ ? imports.range[i].bytes.begin
+                                                         : visible_at[k]);
                     }
                 }
             }
@@ -127,7 +346,10 @@ std::string Lookup::cpp_namespace_alias(std::string_view name, std::uint32_t at)
         if (!changed) {
             return value;
         }
-        value = std::move(best);
+        if (ambiguous || best.empty()) {
+            return {};
+        }
+        return best;
     }
     return {};
 }
@@ -207,8 +429,34 @@ Outcome Lookup::cpp_using(Sid name, std::string_view text, extract::RefContext c
                 best_scope = rank;
                 have_scope = true;
             }
-            const std::string enum_name =
+            std::string enum_name =
                 using_enum ? std::string(spec.substr(5)) + "::" + std::string(text) : "";
+            if (using_enum && !enum_name.starts_with("::")) {
+                std::uint32_t owner = extract::kNone;
+                for (std::uint32_t d = 0; d < facts.defs.size(); ++d) {
+                    const auto span = facts.defs.range[d].bytes;
+                    if (facts.defs.kind[d] == extract::DefKind::module &&
+                        span.begin <= facts.imports.range[j].bytes.begin &&
+                        span.end >= facts.imports.range[j].bytes.end &&
+                        (owner == extract::kNone ||
+                         span.begin >= facts.defs.range[owner].bytes.begin)) {
+                        owner = d;
+                    }
+                }
+                if (owner != extract::kNone) {
+                    const auto qualified =
+                        std::string(facts.str(facts.defs.qualified_name[owner])) + "::" + enum_name;
+                    if (std::ranges::any_of(declared, [&](SymRef target) {
+                            const auto& target_facts = rec(target.file).surface();
+                            return target_facts.str(target_facts.defs.qualified_name[target.def]) ==
+                                   qualified;
+                        })) {
+                        enum_name = qualified;
+                    }
+                }
+            } else if (using_enum) {
+                enum_name.erase(0, 2);
+            }
             for (const auto target : declared) {
                 const auto& target_facts = rec(target.file).surface();
                 if (target_facts.str(target_facts.defs.qualified_name[target.def]) ==

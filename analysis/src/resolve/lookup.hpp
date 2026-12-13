@@ -123,7 +123,8 @@ private:
     bool cpp_namespace_function(SymRef ref) const;
     bool cpp_member_using(SymRef owner, std::string_view name,
                           const std::vector<SymRef>& found) const;
-    std::string cpp_namespace_alias(std::string_view name, std::uint32_t at) const;
+    std::string cpp_namespace_alias(std::string_view name, std::uint32_t at,
+                                    unsigned depth = 0) const;
     Outcome cpp_using(Sid name, std::string_view text, extract::RefContext context);
     Outcome cpp_included_directives(Sid name, extract::RefContext context);
     // lookup.cpp

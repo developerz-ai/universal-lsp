@@ -351,6 +351,11 @@ FileFacts Collector::finalize(std::string language, const ReceiverRules& receive
                     d.kind == DefKind::method && (head.modifiers & modifier::static_) != 0
                         ? intern(java_static_parameters(d.node, source_))
                         : StrRef{});
+            } else if (f.language == "cpp") {
+                defs.static_parameters.push_back(d.kind == DefKind::module &&
+                                                         cpp_inline_namespace(d.node)
+                                                     ? intern("inline namespace")
+                                                     : StrRef{});
             }
         };
         const auto first = static_cast<std::uint32_t>(defs.size());

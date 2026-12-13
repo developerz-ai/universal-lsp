@@ -129,48 +129,6 @@ std::optional<SymRef> Lookup::type_named(std::string_view name, std::uint32_t en
     return o.targets.front();
 }
 
-Outcome Lookup::qualified(std::string_view receiver, std::string_view name, RefContext context,
-                          std::uint32_t enclosing) {
-    const auto& defs = facts_.defs;
-    auto scope = enclosing;
-    while (scope != extract::kNone && !class_like(defs.kind[scope])) {
-        scope = defs.parent[scope];
-    }
-    for (;;) {
-        std::string q(scope == extract::kNone ? std::string_view{}
-                                              : facts_.str(defs.qualified_name[scope]));
-        if (!q.empty()) {
-            q += self_.sep;
-        }
-        q += self_.language == "cpp" && reference_offset_
-                 ? cpp_namespace_alias(receiver, *reference_offset_)
-                 : std::string(receiver);
-        q += self_.sep;
-        q += name;
-        if (const auto qsid = ws_.strings.find(q)) {
-            std::vector<SymRef> found;
-            for (const auto& e : ws_.names.by_qname(*qsid)) {
-                ++ws_.candidates_examined;
-                if (e.family == self_.family && e.global && reachable(e) &&
-                    accepts(context, e.kind)) {
-                    found.push_back(e.ref);
-                }
-            }
-            prefer_file(found, file_);
-            if (auto o = Outcome::of(std::move(found), Provenance::resolved);
-                o.kind != Outcome::Kind::none) {
-                return o;
-            }
-        }
-        if (scope == extract::kNone) {
-            return {};
-        }
-        do {
-            scope = defs.parent[scope];
-        } while (scope != extract::kNone && !class_like(defs.kind[scope]));
-    }
-}
-
 Outcome Lookup::kotlin_qualified_member(std::string_view type, std::string_view member,
                                         RefContext context, std::uint32_t enclosing) {
     const auto first_dot = type.find('.');

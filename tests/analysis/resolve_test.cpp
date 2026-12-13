@@ -29,6 +29,66 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
     return std::ranges::find(edges, line) != edges.end();
 }
 
+TEST(Resolve, CppAliasNestedIncludesBindEarlierSiblingNamespace) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace lib { void f() {} }\n"},
+                   {"alias.hpp", "namespace fs = lib;\n"},
+                   {"first.hpp", "#include \"base.hpp\"\n"},
+                   {"second.hpp", "#include \"alias.hpp\"\n"},
+                   {"wrap.hpp", "#include \"first.hpp\"\n#include \"second.hpp\"\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run() { fs::f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> base.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppAliasCannotBindLaterNestedSiblingNamespace) {
+    CodeGraph g;
+    test::load(g, {{"base.hpp", "namespace lib { void f() {} }\n"},
+                   {"alias.hpp", "namespace fs = lib;\n"},
+                   {"first.hpp", "#include \"alias.hpp\"\n"},
+                   {"second.hpp", "#include \"base.hpp\"\n"},
+                   {"wrap.hpp", "#include \"first.hpp\"\n#include \"second.hpp\"\n"},
+                   {"main.cpp", "#include \"wrap.hpp\"\nvoid run() { fs::f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> base.hpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIncludedAliasKeepsIdentityAcrossUseSiteShadowing) {
+    CodeGraph g;
+    test::load(g, {{"alias.hpp", "namespace fs = lib;\n"},
+                   {"wrap.hpp", "#include \"alias.hpp\"\n"},
+                   {"main.cpp", "namespace lib { void f() {} }\n#include \"wrap.hpp\"\n"
+                                "namespace app { namespace lib { void f() {} }\n"
+                                "void run() { fs::f(); } }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+    EXPECT_FALSE(has_edge(g, "main.cpp:app::run -calls[resolved]-> main.cpp:app::lib::f"));
+}
+
+TEST(Resolve, CppQualifiedNamespaceDefinitionsAreNotValueMembers) {
+    CodeGraph g;
+    test::load(
+        g, {{"main.cpp", "namespace client { void global_notify(); }\n"
+                         "void client::global_notify() {}\n"
+                         "namespace outer { namespace client { void notify(); }\n"
+                         "void client::notify() {} }\n"
+                         "struct Wrapper { int client; };\n"
+                         "void bad(Wrapper w) { w.client.notify(); w.client.global_notify(); }\n"
+                         "struct Real { void notify(); };\n"
+                         "void Real::notify() {}\n"
+                         "void good(Real r) { r.notify(); }\n"}});
+    for (const auto& edge : g.dump_edges()) {
+        EXPECT_FALSE(edge.starts_with("main.cpp:bad -calls") &&
+                     (edge.ends_with("main.cpp:client::global_notify") ||
+                      edge.ends_with("main.cpp:outer::client::notify")))
+            << edge;
+    }
+    const auto edges = g.dump_edges();
+    EXPECT_TRUE(std::ranges::any_of(edges, [](const auto& edge) {
+        return edge.starts_with("main.cpp:good -calls") && edge.ends_with("main.cpp:Real::notify");
+    })) << test::reference_edges(g);
+}
+
 // Every edge in the graph is one some live file owns, and vice versa.
 void expect_no_orphans(const CodeGraph& g) {
     std::size_t owned = 0;

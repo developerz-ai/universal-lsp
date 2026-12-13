@@ -9,6 +9,18 @@
 #include <unordered_map>
 
 namespace ulsp::analysis::extract::detail {
+inline bool cpp_inline_namespace(TSNode node) {
+    if (std::string_view(ts_node_type(node)) != "namespace_definition") {
+        return false;
+    }
+    for (std::uint32_t child = 0; child < ts_node_child_count(node); ++child) {
+        if (std::string_view(ts_node_type(ts_node_child(node, child))) == "inline") {
+            return true;
+        }
+    }
+    return false;
+}
+
 inline void qualify_import(TSNode statement, std::string& spec) {
     if (std::string_view(ts_node_type(statement)) == "import_alias") {
         spec.insert(0, "namespace ");
@@ -33,7 +45,8 @@ inline void mark_cpp_using_enum(std::string_view language, std::string_view stat
 inline void classify_cpp_owners(FileFacts& f, std::pmr::memory_resource* scratch) {
     auto& defs = f.defs;
     for (std::uint32_t d = 0; d < defs.size(); ++d) {
-        if (defs.kind[d] != DefKind::method || defs.parent[d] != kNone) {
+        if (defs.kind[d] != DefKind::method ||
+            (defs.parent[d] != kNone && defs.kind[defs.parent[d]] != DefKind::module)) {
             continue;
         }
         const auto qualified = f.str(defs.qualified_name[d]);

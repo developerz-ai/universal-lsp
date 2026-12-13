@@ -15,6 +15,32 @@ bool has_edge(const CodeGraph& g, const std::string& line) {
     return std::ranges::find(edges, line) != edges.end();
 }
 
+TEST(Resolve, CppLocalNameShadowsIncludedUsingDirective) {
+    CodeGraph g;
+    test::load(g, {{"using.hpp", "namespace n { void f(); } using namespace n;\n"},
+                   {"main.cpp", "#include \"using.hpp\"\nvoid f(); void run() { f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIncludedAliasSeesNamespaceInIncluder) {
+    CodeGraph g;
+    test::load(g, {{"alias.hpp", "namespace a = lib;\n"},
+                   {"main.cpp", "namespace lib { void f(); }\n#include \"alias.hpp\"\n"
+                                "void run() { a::f(); }\n"}});
+    EXPECT_TRUE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+}
+
+TEST(Resolve, CppIncludedAliasCannotSeeNamespaceDeclaredAfterInclude) {
+    CodeGraph g;
+    test::load(g, {{"alias.hpp", "namespace a = lib;\n"},
+                   {"main.cpp", "#include \"alias.hpp\"\nnamespace lib { void f(); }\n"
+                                "void run() { a::f(); }\n"}});
+    EXPECT_FALSE(has_edge(g, "main.cpp:run -calls[resolved]-> main.cpp:lib::f"))
+        << test::reference_edges(g);
+}
+
 TEST(Resolve, CSharpTypeAliasUsesTheQualifiedDeclaration) {
     CodeGraph g;
     test::load(g, {{"program.cs", "using Alias = Shapes.Circle; class Program { "

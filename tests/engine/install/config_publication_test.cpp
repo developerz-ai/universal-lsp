@@ -10,7 +10,9 @@
 
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
+#include <string>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -73,18 +75,23 @@ TEST_P(ConfigPublicationTest, AConflictCapturedBeforePublicationIsRestored) {
 
 TEST_P(ConfigPublicationTest, AStagingDirectoryTellsWhetherItsFileWasPublished) {
     ulsp::test::TempDir temp;
-    const auto file = temp.path() / "settings.json";
-    ulsp::install::ConfigPublication save(file, "installed", {}, "operation");
-    const auto staging = save.staging();
-    const auto identity = save.identity();
+    const auto file = temp.write("settings.json", "before");
+    const auto retention = temp.path() / "recoveries";
+    std::optional<ulsp::install::ConfigPublication> save;
+    save.emplace(file, "installed", retention, "operation");
+    const auto staging = save->staging();
+    const std::string identity(save->identity());
     EXPECT_FALSE(ulsp::install::was_published(staging, identity));
-    ASSERT_TRUE(save.publish());
+    ASSERT_TRUE(save->capture("before"));
+    ASSERT_TRUE(save->publish());
+    save.reset(); // ended before settle(); while it lives, Windows locks the directory's name
     EXPECT_TRUE(ulsp::install::was_published(staging, identity));
     EXPECT_FALSE(ulsp::install::was_published(staging, ""));
 
-    EXPECT_EQ(ulsp::install::clear_staging(temp.path(), "another", {}), "");
+    EXPECT_EQ(ulsp::install::clear_staging(temp.path(), "another", retention), "");
     EXPECT_TRUE(fs::exists(staging));
-    EXPECT_EQ(ulsp::install::clear_staging(temp.path(), "operation", {}), "");
+    const auto notes = ulsp::install::clear_staging(temp.path(), "operation", retention);
+    EXPECT_NE(notes.find("kept a previous configuration"), std::string::npos) << notes;
     EXPECT_FALSE(fs::exists(staging));
     EXPECT_FALSE(ulsp::install::was_published(staging, identity));
     EXPECT_EQ(slurp(file), "installed");

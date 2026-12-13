@@ -49,13 +49,28 @@ describe('bin/dev disk', () => {
     await write(`${other}/build/asan/CMakeCache.txt`, cache);
     await write(`${other}/build/notes/CMakeCache.txt`, 'mine');
 
+    await write(`${other}/build/mine/CMakeCache.txt`, cache);
+    await write(`${root}/build/asan/CMakeCache.txt`, cache);
+    // Each checkout has presets of its own, and a name may need quotes.
+    await write(`${other}/build/a b/CMakeCache.txt`, cache);
+    for (const [checkout, names] of [
+      [root, ['dev']],
+      [other, ['asan', 'a b']],
+    ] as const) {
+      const configurePresets = names.map((name) => ({ name }));
+      await write(`${checkout}/CMakePresets.json`, JSON.stringify({ configurePresets }));
+    }
+
     const rows = await buildHoldings(root);
     expect(rows.map(({ path, free }) => ({ path, free }))).toEqual([
+      { path: `${root}/build/asan`, free: 'bin/dev clean asan' },
       { path: `${root}/build/dev`, free: 'bin/dev clean dev' },
+      { path: `${other}/build/a b`, free: `cd '${other}' && bin/dev clean 'a b'` },
       { path: `${other}/build/asan`, free: `cd '${other}' && bin/dev clean asan` },
+      { path: `${other}/build/mine`, free: 'look inside, then delete it yourself' },
     ]);
-    expect(rows[0]?.bytes).toBeGreaterThanOrEqual(300_000);
-    expect(Math.round((Date.now() - (rows[0]?.used ?? 0)) / 86_400_000)).toBe(3);
+    expect(rows[1]?.bytes).toBeGreaterThanOrEqual(300_000);
+    expect(Math.round((Date.now() - (rows[1]?.used ?? 0)) / 86_400_000)).toBe(3);
   });
 
   it('names no command that deletes a temp directory: its name and age prove nothing', async () => {

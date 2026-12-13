@@ -9,6 +9,7 @@ import { basename, join } from 'node:path';
 
 import { buildTrees, list, touched, treeUsed } from './build-trees.ts';
 import { run, shellWord } from './cmd.ts';
+import { presetNames } from './presets.ts';
 import { listWorktrees } from './worktrees.ts';
 
 export interface Holding {
@@ -54,9 +55,16 @@ export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
     const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
-    for (const name of buildTrees(checkout).trees) {
+    const { trees } = buildTrees(checkout);
+    // `clean` here takes every tree. Another commit's may know only its own presets, if any.
+    const presets =
+      here && trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)
+        ? await presetNames(checkout)
+        : [];
+    for (const name of trees) {
       const path = `${checkout}/build/${name}`;
-      const free = `${here}bin/dev clean ${shellWord(name)}`;
+      const known = !here || presets.includes(name);
+      const free = known ? `${here}bin/dev clean ${shellWord(name)}` : BY_HAND;
       found.push({ kind: 'build tree', path, used: treeUsed(path), free });
     }
   }

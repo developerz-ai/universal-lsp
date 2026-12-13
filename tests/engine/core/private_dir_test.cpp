@@ -118,18 +118,51 @@ TEST(EnginePrivateDir, PublishesThroughAnUnchangedDirectoryLink) {
     EXPECT_EQ(read(link / "published"), "export");
 }
 
-TEST(EngineReplaceFile, CreatesAnAbsentDestinationAndReplacesAnExistingOne) {
+TEST(EnginePrivateDir, ReplaceCreatesAnAbsentFileAndKeepsTheModeOfAnExistingOne) {
     const TempDir parent;
     const auto dest = parent.write("existing", "original");
+    fs::permissions(dest, fs::perms::owner_read | fs::perms::owner_write);
     const PrivateDir staging(dest.parent_path(), "stage-");
     const auto staged = staging.path() / "payload";
-    const auto created = dest.parent_path() / "created";
     std::ofstream(staged, std::ios::binary) << "new";
-    ulsp::core::replace_file(staged, created);
-    EXPECT_EQ(read(created), "new");
+    staging.replace("payload", "created");
+    EXPECT_EQ(read(dest.parent_path() / "created"), "new");
     std::ofstream(staged, std::ios::binary) << "replacement";
-    ulsp::core::replace_file(staged, dest);
+    staging.replace("payload", "existing");
     EXPECT_EQ(read(dest), "replacement");
+    EXPECT_EQ(fs::status(dest).permissions(), fs::perms::owner_read | fs::perms::owner_write);
+}
+
+// A retargeted link or a directory put in the parent's place must not redirect
+// the replacement onto an unrelated file.
+TEST(EnginePrivateDir, ReplaceNeverFollowsAParentThatChanged) {
+    for (const bool link : {true, false}) {
+        SCOPED_TRACE(link);
+        const TempDir sandbox;
+        const auto first = sandbox.path() / "first";
+        const auto second = sandbox.path() / "second";
+        ASSERT_TRUE(fs::create_directory(first));
+        ASSERT_TRUE(fs::create_directory(second));
+        sandbox.write("first/config", "ours");
+        sandbox.write("second/config", "unrelated");
+        const auto parent = link ? sandbox.path() / "link" : first;
+        if (link) {
+            fs::create_directory_symlink(first, parent);
+        }
+        const PrivateDir staging(parent, "stage-");
+        std::ofstream(staging.path() / "payload", std::ios::binary) << "new";
+        if (link) {
+            fs::remove(parent);
+            fs::create_directory_symlink(second, parent);
+        } else {
+            fs::rename(first, sandbox.path() / "moved");
+            fs::rename(second, first);
+        }
+
+        EXPECT_THROW(staging.replace("payload", "config"), IoError);
+        EXPECT_EQ(read(parent / "config"), "unrelated");
+        EXPECT_EQ(read((link ? first : sandbox.path() / "moved") / "config"), "ours");
+    }
 }
 
 TEST(EnginePrivateDir, StagingCanOnlyBeOpenedByItsOwner) {

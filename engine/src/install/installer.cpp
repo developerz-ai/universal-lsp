@@ -83,7 +83,7 @@ core::Result<std::monostate> write_file(const fs::path& path, std::string_view b
                 return core::fail(io_error(staged, "cannot write"));
             }
         }
-        core::replace_file(staged, path);
+        staging.replace(staged.filename(), path.filename());
     } catch (const core::IoError& e) {
         return core::fail(io_error(path, e.problem()));
     }

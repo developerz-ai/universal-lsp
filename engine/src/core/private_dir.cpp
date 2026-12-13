@@ -214,7 +214,7 @@ void require_plain_access(const fs::path& path) {
 #endif
     // A POSIX ACL mask may differ from the owning group’s permissions.
     if (!missing) {
-        throw IoError("core::replace_file",
+        throw IoError("core::copy_file_access",
                       path.string() + (has_acl ? " has an access control list"
                                                : ": cannot check its access control list"),
                       "edit it by hand to preserve its access rules");
@@ -239,7 +239,7 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
         !::GetSecurityDescriptorOwner(replacement.data(), &staged_owner, &defaulted) ||
         owner == nullptr || staged_owner == nullptr ||
         !::GetSecurityDescriptorControl(descriptor.data(), &control, &revision)) {
-        throw IoError("core::replace_file",
+        throw IoError("core::copy_file_access",
                       dest.string() + ": cannot preserve its owner and access rules",
                       "edit it by hand, or run as its owner");
     }
@@ -252,14 +252,15 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
         if (!read_user_sid(user) ||
             (::EqualSid(owner, reinterpret_cast<const TOKEN_USER*>(user.data())->User.Sid) == 0 &&
              !detail::enabled_administrator_owner(owner))) {
-            throw IoError("core::replace_file",
+            throw IoError("core::copy_file_access",
                           dest.string() + ": cannot preserve its owner and access rules",
                           "edit it by hand, or run as its owner");
         }
         security |= OWNER_SECURITY_INFORMATION;
     }
     if (!::SetFileSecurityW(staged.c_str(), security, descriptor.data())) {
-        throw IoError("core::replace_file", dest.string() + ": cannot preserve its access rules",
+        throw IoError("core::copy_file_access",
+                      dest.string() + ": cannot preserve its access rules",
                       "edit it by hand, or run as its owner");
     }
 #else
@@ -274,13 +275,14 @@ void take_access(const fs::path& staged, const fs::path& dest, const fs::file_st
     if (::stat(dest.c_str(), &was) != 0 || ::stat(staged.c_str(), &now) != 0 ||
         ((was.st_uid != now.st_uid || was.st_gid != now.st_gid) &&
          ::chown(staged.c_str(), was.st_uid, was.st_gid) != 0)) {
-        throw IoError("core::replace_file", dest.string() + ": cannot preserve its owner and group",
+        throw IoError("core::copy_file_access",
+                      dest.string() + ": cannot preserve its owner and group",
                       "edit it by hand, or run as its owner");
     }
 #endif
     fs::permissions(staged, status.permissions(), ec);
     if (ec) {
-        throw IoError("core::replace_file",
+        throw IoError("core::copy_file_access",
                       "cannot give " + staged.string() + " the mode of " + dest.string(),
                       "check the directory is writable");
     }
@@ -421,34 +423,6 @@ PrivateDir::~PrivateDir() {
         ::unlinkat(parent_.get(), name.c_str(), AT_REMOVEDIR);
     }
 #endif
-}
-
-void replace_file(const fs::path& staged, const fs::path& dest) {
-    std::error_code ec;
-    const fs::file_status link = fs::symlink_status(dest, ec);
-    if (ec && ec != std::errc::no_such_file_or_directory) {
-        throw IoError("core::replace_file",
-                      dest.string() + ": cannot inspect it (" + ec.message() + ")",
-                      "check the directory is accessible");
-    }
-    if (fs::is_symlink(link)) {
-        throw IoError("core::replace_file", dest.string() + " is a symbolic link",
-                      "write to the file it points at, or remove the link");
-    }
-    if (!fs::exists(link)) {
-        publish_new(staged, dest); // a file created since the lookup is kept
-        return;
-    }
-    if (!fs::is_regular_file(link)) {
-        throw IoError("core::replace_file", dest.string() + " is not a regular file",
-                      "choose a new path or an existing regular file");
-    }
-    take_access(staged, dest, link); // a 0600 file never becomes 0644
-    fs::rename(staged, dest, ec);
-    if (ec) {
-        throw IoError("core::replace_file", dest.string() + ": cannot replace it",
-                      "check the directory is writable");
-    }
 }
 
 void copy_file_access(const fs::path& staged, const fs::path& source) {

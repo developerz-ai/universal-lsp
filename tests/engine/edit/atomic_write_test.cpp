@@ -174,11 +174,16 @@ TEST(EngineAtomicWrite, AccessRulesTheSystemKeptOnlyInPartAreRefused) {
     const TempDir dir;
     const auto path = dir.write("a.py", "old");
     const ulsp::core::UniqueFd file(::open(path.c_str(), O_RDWR | O_CLOEXEC));
+    ASSERT_EQ(::fchmod(file.get(), 0644), 0); // what the list below says
     auto access = ulsp::edit::detail::FileAccess::read(file.get());
     ASSERT_TRUE(access);
     EXPECT_TRUE(access->give(file.get()));
     const std::array<std::uint32_t, 7> list{2,          0x00060001, 0xffffffff, 0x00040004,
                                             0xffffffff, 0x00040020, 0xffffffff};
+    if (::fsetxattr(file.get(), "system.posix_acl_access", list.data(), sizeof(list), 0) != 0 ||
+        ulsp::edit::detail::FileAccess::read(file.get()) != access) {
+        GTEST_SKIP() << "this filesystem does not turn such a list into a mode";
+    }
     access->acl.assign(reinterpret_cast<const char*>(list.data()), sizeof(list));
     EXPECT_FALSE(access->give(file.get()));
 }

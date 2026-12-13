@@ -265,10 +265,32 @@ public:
     }
 
     /// Whether what is held here is the target as it was staged for, with `text`.
-    bool holds_original(std::string_view text) const { return holds(text, link_); }
+    bool holds_original(std::string_view text) const {
+        return link_text(open().dir.get()) == link_ && has_staged_access() && has_text(text);
+    }
 
-    /// Whether it is the staged file itself, as it was made.
-    bool holds_staged(std::string_view text) const { return holds(text, std::nullopt); }
+    /// Whether what is held here has the access rules the staged file took.
+    bool has_staged_access() const { return FileAccess::read(open_held().get()) == access_; }
+
+    /// Compares as it reads: what is no longer `text` may be endless.
+    bool has_text(std::string_view text) const {
+        const auto file = open_held();
+        std::array<char, std::size_t{64} * 1024> chunk{};
+        for (;;) {
+            const auto n = ::read(file.get(), chunk.data(), chunk.size());
+            if (n < 0 && errno == EINTR) {
+                continue;
+            }
+            if (n <= 0) {
+                return n == 0 && text.empty();
+            }
+            const std::string_view got(chunk.data(), static_cast<std::size_t>(n));
+            if (!text.starts_with(got)) {
+                return false;
+            }
+            text.remove_prefix(got.size());
+        }
+    }
 
     Held held() const {
         struct stat info {};
@@ -276,15 +298,7 @@ public:
         if (::fstatat(open().dir.get(), name_.c_str(), &info, AT_SYMLINK_NOFOLLOW) != 0) {
             cannot("inspect", path(), errno, replace_fix);
         }
-#if defined(__APPLE__)
-        const timespec written = info.st_mtimespec;
-#else
-        const timespec written = info.st_mtim;
-#endif
-        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino),
-                static_cast<std::uint64_t>(info.st_size),
-                static_cast<std::uint64_t>(written.tv_sec),
-                static_cast<std::uint64_t>(written.tv_nsec)};
+        return {static_cast<std::uint64_t>(info.st_dev), static_cast<std::uint64_t>(info.st_ino)};
     }
 
     void keep() noexcept { dir_.keep(); }
@@ -326,28 +340,9 @@ private:
         return entry;
     }
 
-    /// Compares as it reads: what is no longer `text` may be endless.
-    bool holds(std::string_view text, const std::optional<std::string>& link) const {
+    core::UniqueFd open_held() const {
         const auto here = open();
-        const auto entry = open_entry(here.dir.get(), here.parent.get());
-        if (entry.link != link || FileAccess::read(entry.file.get()) != access_) {
-            return false;
-        }
-        std::array<char, std::size_t{64} * 1024> chunk{};
-        for (;;) {
-            const auto n = ::read(entry.file.get(), chunk.data(), chunk.size());
-            if (n < 0 && errno == EINTR) {
-                continue;
-            }
-            if (n <= 0) {
-                return n == 0 && text.empty();
-            }
-            const std::string_view got(chunk.data(), static_cast<std::size_t>(n));
-            if (!text.starts_with(got)) {
-                return false;
-            }
-            text.remove_prefix(got.size());
-        }
+        return open_entry(here.dir.get(), here.parent.get()).file;
     }
 
     /// A mount point cannot be renamed over: a container mounts single files.

@@ -123,6 +123,62 @@ TEST(EngineStaging, AFileAnotherProgramMadeInAStagingDirectoryIsNotRemoved) {
     RecordProperty("theirs", std::to_string(theirs.size()));
 }
 
+// The newest save stays, whatever its text. The one before it is kept, also when
+// nothing but its text says that it was written to once more.
+TEST(EngineStaging, OfTwoSavesTheNewerStaysAndTheOlderIsKept) {
+    const TempDir dir;
+    const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+    int calls = 0;
+    const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+        if (++calls == 1) {
+            save_by_rename(path, "first save");
+        } else if (calls == 2) {
+            save_by_rename(path, "new");
+            fs::permissions(path, fs::perms{0600});
+        } else {
+            const auto written = fs::last_write_time(path);
+            std::ofstream(path) << "FIRST SAVE";
+            fs::last_write_time(path, written);
+        }
+    });
+    EXPECT_EQ(calls, 3);
+    EXPECT_EQ(slurp(files[0].path), "new");
+    EXPECT_EQ(fs::status(files[0].path).permissions(), fs::perms{0600});
+    ASSERT_TRUE(out.failed);
+    const auto kept = staged_beside(files[0].path) / "a.ts";
+    EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos) << out.failed->problem;
+    EXPECT_EQ(slurp(kept), "FIRST SAVE");
+}
+
+// The edit's own file is in place for a moment. A new mode is no newer text: the
+// save goes back. A new text is one, and stays. Neither file is removed.
+TEST(EngineStaging, TheEditsFileChangedWhileASaveIsPutBackIsNotRemoved) {
+    for (const bool written : {false, true}) {
+        const TempDir dir;
+        const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
+        int calls = 0;
+        const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
+            if (++calls == 1) {
+                save_by_rename(path, "first save");
+            } else if (calls == 2 && written) {
+                std::ofstream(path) << "second save";
+            } else if (calls == 2) {
+                fs::permissions(path, fs::perms{0600});
+            }
+        });
+        EXPECT_EQ(calls, written ? 3 : 2);
+        EXPECT_EQ(slurp(files[0].path), written ? "second save" : "first save");
+        ASSERT_TRUE(out.failed);
+        const auto kept = staged_beside(files[0].path) / "a.ts";
+        EXPECT_NE(out.failed->problem.find(kept.string()), std::string::npos)
+            << out.failed->problem;
+        EXPECT_EQ(slurp(kept), written ? "first save" : "new");
+        if (!written) {
+            EXPECT_EQ(fs::status(kept).permissions(), fs::perms{0600});
+        }
+    }
+}
+
 TEST(EngineStaging, AProgramThatNeverStopsSavingLosesNothing) {
     const TempDir dir;
     const std::vector<ulsp::edit::Replacement> files{{dir.write("a.ts", "old"), "old", "new"}};
@@ -196,6 +252,14 @@ TEST(EngineStaging, AKilledEditLeavesWholeFilesAndARecognisableDirectory) {
 }
 
 #if defined(__linux__)
+/// How many bytes this process has read so far; 0 when the system does not say.
+std::uint64_t bytes_read() {
+    std::ifstream io("/proc/self/io");
+    std::string label;
+    std::uint64_t count = 0;
+    return io >> label >> count && label == "rchar:" ? count : 0;
+}
+
 // A generator may still be appending to the file that a swap took out.
 TEST(EngineStaging, AFileThatGrewIsNotReadToItsEnd) {
     const TempDir dir;
@@ -205,6 +269,7 @@ TEST(EngineStaging, AFileThatGrewIsNotReadToItsEnd) {
         rusage before{};
         rusage after{};
         ::getrusage(RUSAGE_SELF, &before);
+        const auto read_before = bytes_read();
         bool saved = false;
         const auto out = ulsp::edit::replace_files(files, [&](const fs::path& path) {
             if (!std::exchange(saved, true)) {
@@ -212,9 +277,12 @@ TEST(EngineStaging, AFileThatGrewIsNotReadToItsEnd) {
             }
         });
         ::getrusage(RUSAGE_SELF, &after);
+        if (bytes_read() - read_before > std::uint64_t{1} << 20U) {
+            return 3;
+        }
         return out.blocked.size() != 1 ? 1 : after.ru_maxrss - before.ru_maxrss > 64 * 1024 ? 2 : 0;
     });
-    EXPECT_EQ(status, 0) << "1: not reported, 2: held in memory";
+    EXPECT_EQ(status, 0) << "1: not reported, 2: held in memory, 3: read on";
     EXPECT_EQ(fs::file_size(files[0].path), grown);
 }
 

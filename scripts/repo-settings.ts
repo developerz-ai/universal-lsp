@@ -13,6 +13,7 @@
  *   bun run scripts/repo-settings.ts --check                    reads, never writes
  *   bun run scripts/repo-settings.ts --create-npm-environment   creates npm-publish
  */
+import { cli, usageExit } from './lib/cli.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok } from './lib/log.ts';
@@ -188,13 +189,16 @@ async function createNpmEnvironment(): Promise<void> {
 }
 
 if (import.meta.main) {
-  if (process.argv.includes('--create-npm-environment')) {
+  const usage = 'bun run scripts/repo-settings.ts --check | --create-npm-environment';
+  const { switches } = cli({
+    usage,
+    about: `Compare the live GitHub settings with ${SETTINGS_DOC} (read-only), or create the npm environment.`,
+    switches: ['--check', '--create-npm-environment'],
+  });
+  if (switches.size !== 1) usageExit('pass one of the two flags', usage);
+  if (switches.has('--create-npm-environment')) {
     await createNpmEnvironment();
     process.exit(0);
-  }
-  if (!process.argv.includes('--check')) {
-    fail('repo-settings: pass --check (compares, never writes) or --create-npm-environment.');
-    process.exit(2);
   }
   const want = intendedSettings(await Bun.file(`${REPO_ROOT}/${SETTINGS_DOC}`).text());
   const live = (await ghApi([`repos/${REPO}`])) as Partial<RepoSettings>;

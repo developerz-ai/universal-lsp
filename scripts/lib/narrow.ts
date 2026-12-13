@@ -2,15 +2,15 @@
  * `bin/check --files <paths>` is the after-every-edit tier: it has to answer
  * in seconds (docs/standards/dev-loop.md §Speed budgets). The whole-tree
  * clang-format pass and the whole `bun test scripts/` cost minutes on a busy
- * box, so this tier narrows those two steps to the given files:
+ * box, so this tier narrows these steps to the given files:
  *
  *   format        only the given C/C++ sources (dropped when there are none)
+ *   ts-lint       only the given files biome reads (dropped when there are none)
  *   script-tests  the given tests, the sibling test of a given script, and
  *                 every script test whose source names a given file — a
  *                 workflow, a doc, a manifest it reads (dropped when none)
  *
- * The other always-steps (biome, the repo guards) stay whole-tree: they take
- * about a second and their subject is the repo. `--changed` and the full gate
+ * The repo guards stay whole-tree: their subject is the repo. `--changed` and the full gate
  * run every step unnarrowed, as CI does.
  */
 
@@ -39,6 +39,7 @@ export function repoPaths(given: string[], root: string, cwd: string): string[] 
 }
 
 const CXX = /\.(?:c|cc|cpp|h|hpp)$/;
+const BIOME = /\.(?:[cm]?[jt]sx?|jsonc?|css|graphql|html|ya?ml)$/;
 const FORMATTED_DIRS = /^(?:graph-lite|engine|analysis|daemon|cli|tests|plugins)\//;
 
 /** Script tests that cover `files`, sorted. `tests`: test path → its source text. */
@@ -84,9 +85,16 @@ export function narrowToFiles(
       const sources = files.filter((f) => CXX.test(f) && FORMATTED_DIRS.test(f));
       if (files.includes('.clang-format')) out.push(s);
       else if (sources.length > 0) out.push({ ...s, argv: [...s.argv, ...sources] });
+    } else if (s.id === 'ts-lint') {
+      const sources = files.filter((f) => BIOME.test(f));
+      if (files.includes('biome.json')) out.push(s);
+      else if (sources.length > 0)
+        // What biome.json leaves out, or a file deleted since, is not an error here.
+        out.push({ ...s, argv: [...s.argv.slice(0, -1), '--no-errors-on-unmatched', ...sources] });
     } else if (s.id === 'script-tests') {
       const picked = scriptTestsFor(files, tests, cutoverDoc);
-      if (picked.length > 0) out.push({ ...s, argv: ['bun', 'test', ...picked] });
+      if (picked.length > 0)
+        out.push({ ...s, argv: s.argv.flatMap((arg) => (arg === 'scripts/' ? picked : [arg])) });
     } else out.push(s);
   }
   return out;

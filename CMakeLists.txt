@@ -46,6 +46,7 @@ add_subdirectory(daemon)
 add_subdirectory(cli)
 
 if(ULSP_BUILD_TESTS)
+    include(TestRuntimePath)
     include(CTest)
     include(Dependencies)
     add_subdirectory(tests)

@@ -7,7 +7,8 @@ import { join } from 'node:path';
 
 import { ulspBin } from '../lib/paths.ts';
 import { QaError } from '../lib/stats.ts';
-import { lspEncoding, type ScipIndex } from '../scip.ts';
+import { languageOf } from '../lib/workspace.ts';
+import { type Encoding, lspEncoding, type ScipIndex } from '../scip-decode.ts';
 import type { Answers, TruthRef } from '../scip-score.ts';
 import { LspClient } from './client.ts';
 
@@ -58,8 +59,14 @@ export function answerLocations(root: string, locs: LspLocation[]): string[] {
 }
 
 /** ulsp's answers over LSP: documentSymbol per file, definition per sampled reference. */
-export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs: TruthRef[]) {
-  const encoding = lspEncoding(idx.documents);
+export async function ask(
+  root: string,
+  cacheHome: string,
+  idx: ScipIndex,
+  refs: TruthRef[],
+  unspecified?: Encoding,
+) {
+  const encoding = lspEncoding(idx.documents, unspecified);
   await using lsp = new LspClient([ulspBin(), 'serve', '--lsp', '--no-daemon'], root, {
     XDG_CACHE_HOME: cacheHome,
   });
@@ -85,13 +92,12 @@ export async function ask(root: string, cacheHome: string, idx: ScipIndex, refs:
     if (r?.settled) break;
     if (i === 20) throw new QaError('ulsp/settle never finished: the index did not settle');
   }
-  const languageId = (p: string) => (p.endsWith('.py') ? 'python' : (p.split('.').pop() ?? ''));
   const definitions: string[] = [];
   for (const d of idx.documents) {
     const uri = uriOf(root, d.path);
     const text = await Bun.file(join(root, d.path)).text();
     lsp.notify('textDocument/didOpen', {
-      textDocument: { uri, languageId: languageId(d.path), version: 1, text },
+      textDocument: { uri, languageId: languageOf(d.path) ?? '', version: 1, text },
     });
     const syms = ((await lsp.request('textDocument/documentSymbol', {
       textDocument: { uri },

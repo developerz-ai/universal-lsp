@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-bash (MIT, grammar-bash in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2017 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 [

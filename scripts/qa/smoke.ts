@@ -4,7 +4,8 @@
  * scratch dir first; the engine cache lives there too. Prints a table, writes JSON
  * to tmp/qa/<date>/smoke-<repo>.json, exits 1 when any check fails.
  */
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync } from 'node:fs';
+import { cpus } from 'node:os';
 import { join } from 'node:path';
 
 import { ok, step, warn } from '../lib/log.ts';
@@ -14,9 +15,10 @@ import { REPO_ROOT, reportDir, Scratch, ulspBin } from './lib/paths.ts';
 import { sampleSymbols } from './lib/sample.ts';
 import { median } from './lib/stats.ts';
 import { markdownTable, mib, ms } from './lib/table.ts';
-import { at, type Ctx, num, ulsp } from './lib/ulsp.ts';
+import { at, type Call, type Ctx, num, ulsp } from './lib/ulsp.ts';
 import { census, languageOf, snapshotTree } from './lib/workspace.ts';
 import {
+  agreed,
   answered,
   type Check,
   evaluate,
@@ -24,6 +26,7 @@ import {
   parseSmokeBaseline,
   type QueryRun,
   type SmokeMeasure,
+  samplesOf,
   smokeCorpus,
 } from './smoke-checks.ts';
 
@@ -38,6 +41,23 @@ export interface SmokeReport {
 const DEFAULT_REPOS = ['universal-lsp'];
 /** Generous: a hung engine must end the run, but a slow one must still be measured. */
 const CALL_TIMEOUT_MS = 15 * 60_000;
+/** Runs of each timed step; the budgets gate the median (smoke-checks.ts, Samples). Odd. */
+const SAMPLES = 5;
+
+const changedBy = (c: Call) => num(at(c.envelope?.data, 'changed'));
+const firstProblem = (calls: Call[]) => calls.find((c) => c.problem)?.problem ?? null;
+
+/** `init` from nothing, `n` times, each in a cache of its own that is dropped after. */
+async function coldInits(ctx: Ctx, n: number): Promise<Call[]> {
+  const calls: Call[] = [];
+  for (let i = 0; i < n; i++) {
+    const cacheHome = join(ctx.scratch, `cold-cache-${i}`);
+    mkdirSync(cacheHome);
+    calls.push(await ulsp({ ...ctx, cacheHome }, 'init'));
+    rmSync(cacheHome, { recursive: true, force: true });
+  }
+  return calls;
+}
 
 /** Where a corpus's smoke baseline lives; `the pinned manifest` test holds every nightly row to one. */
 export const smokeBaselineFile = (repo: string) =>
@@ -89,18 +109,22 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
   const langs = census(root, files);
 
   step(`${target.name}: init (${files.length} files)`);
+  // The last one fills the cache every later step reads.
+  const inits = await coldInits(ctx, SAMPLES - 1);
   const init = await ulsp(ctx, 'init');
+  inits.push(init);
   const status = await ulsp(ctx, 'status');
-  const noop = await ulsp(ctx, 'sync');
+  const noops: Call[] = [];
+  for (let i = 0; i < SAMPLES; i++) noops.push(await ulsp(ctx, 'sync'));
 
   step(`${target.name}: sampling top-PageRank symbols`);
   const sample = await sampleSymbols(ctx, files, 3);
 
   const editFile = sample.picked[0]?.path ?? files.find((f) => languageOf(f));
-  let edit = noop;
-  if (editFile) {
+  const edits: Call[] = [];
+  for (let i = 0; editFile && i < SAMPLES; i++) {
     appendFileSync(join(root, editFile), '\n');
-    edit = await ulsp(ctx, 'sync');
+    edits.push(await ulsp(ctx, 'sync'));
   }
 
   step(`${target.name}: query mix on ${sample.picked.map((p) => p.name).join(', ') || 'nothing'}`);
@@ -129,22 +153,26 @@ export async function smokeRepo(target: Target): Promise<SmokeReport> {
   const measure: SmokeMeasure = {
     census: langs,
     init: {
-      ms: init.timed.ms,
-      rssKib: init.timed.rssKib,
+      ...samplesOf(inits.map((c) => c.timed)),
+      // The peak of every run: RSS is not wall-clock noise, so the worst one counts.
+      rssKib: inits.some((c) => c.timed.rssKib === null)
+        ? null
+        : Math.max(...inits.map((c) => c.timed.rssKib ?? 0)),
       data: init.envelope?.data,
-      problem: init.problem,
+      problem: firstProblem(inits),
     },
     status: { data: status.envelope?.data, problem: status.problem },
     noopSync: {
-      ms: noop.timed.ms,
-      changed: num(at(noop.envelope?.data, 'changed')),
-      problem: noop.problem,
+      ...samplesOf(noops.map((c) => c.timed)),
+      changed: agreed(noops.map(changedBy), 0),
+      problem: firstProblem(noops),
     },
     editSync: {
-      ms: edit.timed.ms,
-      changed: editFile ? num(at(edit.envelope?.data, 'changed')) : null,
-      problem: edit.problem,
+      ...samplesOf((editFile ? edits : noops).map((c) => c.timed)),
+      changed: editFile ? agreed(edits.map(changedBy), 1) : null,
+      problem: firstProblem(edits),
     },
+    cpu: cpus()[0]?.model ?? 'unknown',
     queries,
     sampleProblems: sample.problems,
     impactProblem: await probeImpact(ctx),
@@ -200,7 +228,7 @@ export function smokeTables(reports: SmokeReport[]): string {
   const parts = [markdownTable(SUMMARY_HEADERS, reports.map(summaryRow))];
   for (const r of reports) {
     parts.push(
-      `\n**${r.repo}** (${r.pin}) — sampled: ${r.picked.join('; ') || 'none'}\n`,
+      `\n**${r.repo}** (${r.pin}) on ${r.measure.cpu} — sampled: ${r.picked.join('; ') || 'none'}\n`,
       markdownTable(
         ['check', 'verdict', 'detail'],
         r.checks.map((c) => [c.name, c.verdict, c.detail]),

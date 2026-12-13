@@ -14,6 +14,7 @@
  *
  *   bun run scripts/release/version-check.ts [--tag v0.1.0] [--binary path/to/ulsp]
  */
+import { cli } from '../lib/cli.ts';
 import { run } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok } from '../lib/log.ts';
@@ -105,14 +106,12 @@ export function versionProblems(v: Versions): string[] {
 }
 
 if (import.meta.main) {
-  const arg = (flag: string): string | undefined => {
-    const at = process.argv.indexOf(flag);
-    if (at === -1) return undefined;
-    const value = process.argv[at + 1];
-    if (!value) throw new Error(`version-check: ${flag} needs a value`);
-    return value;
-  };
-  const binaryPath = arg('--binary');
+  const { values } = cli({
+    usage: 'bun run scripts/release/version-check.ts [--binary <ulsp>] [--tag <tag>]',
+    about: 'Do the version header, the manifests, a built binary and a release tag agree?',
+    valued: ['--binary', '--tag'],
+  });
+  const binaryPath = values['--binary'];
   let binary: string | undefined;
   if (binaryPath !== undefined) {
     const res = await run([binaryPath, '--version']);
@@ -122,7 +121,7 @@ if (import.meta.main) {
     }
     binary = res.stdout;
   }
-  const tag = arg('--tag');
+  const tag = values['--tag'];
   if (tag?.startsWith('graph-lite-v')) {
     const header = macroVersion(
       await Bun.file(`${REPO_ROOT}/${GRAPH_LITE_HEADER}`).text(),

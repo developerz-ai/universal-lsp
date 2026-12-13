@@ -1,0 +1,165 @@
+/**
+ * One writer per build tree. Two ninjas in one tree overwrite each other's objects
+ * and `.ninja_log`, and the failed link that follows reads like a defect in the
+ * change. bin/dev and bin/check take `tmp/locks/<tree>.lock` around every step
+ * that writes a tree or runs its tests, and the second one waits, naming the first.
+ *
+ * It is a flock(2): the kernel drops it when the holder dies, SIGKILL included, so
+ * there is never a stale file to delete. A build is handed the descriptor
+ * (cmd.ts `fds`): a ninja that outlives a killed bin/dev keeps its tree locked
+ * until it is done. Tests are not: a daemon one of them leaks would hold it forever.
+ */
+import { dlopen, read } from 'bun:ffi';
+import {
+  closeSync,
+  constants,
+  ftruncateSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  writeSync,
+} from 'node:fs';
+import { basename, join } from 'node:path';
+
+import { REPO_ROOT } from './git.ts';
+import { warn } from './log.ts';
+
+/** The lock files the process that started this one holds, as a JSON array: bin/check runs `bin/dev deps`. */
+export const HELD_ENV = 'ULSP_TREE_LOCKS_HELD';
+const POLL_MS = 200;
+const REMIND_MS = 60_000;
+/** What a holder writes: `<pid> <since> <command>`. */
+const RECORD = /^\d+ \d+ [^\n]*\n?$/;
+
+export class TreeLockError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'TreeLockError';
+  }
+}
+
+export interface TreeLock {
+  /** Hand these to a build step, so the lock lasts as long as the build does. */
+  fds: number[];
+  [Symbol.dispose](): void;
+}
+
+const mac = process.platform === 'darwin';
+
+/** libc's flock and errno; opened by the first lock, as most scripts take none. */
+function libc() {
+  const errno = { args: [], returns: 'ptr' } as const;
+  const flock = { args: ['i32', 'i32'], returns: 'i32' } as const;
+  if (mac) {
+    const { symbols } = dlopen('libSystem.B.dylib', { flock, __error: errno });
+    return { flock: symbols.flock, errno: symbols.__error };
+  }
+  const { symbols } = dlopen('libc.so.6', { flock, __errno_location: errno });
+  return { flock: symbols.flock, errno: symbols.__errno_location };
+}
+let loaded: ReturnType<typeof libc> | undefined;
+
+/** flock without waiting: true when taken, false when another process holds it. */
+function tryLock(fd: number): boolean {
+  loaded ??= libc();
+  if (loaded.flock(fd, 2 | 4) === 0) return true;
+  const at = loaded.errno();
+  const errno = at === null ? 0 : read.i32(at, 0);
+  if (errno === (mac ? 35 : 11)) return false; // EWOULDBLOCK
+  throw new TreeLockError(`flock failed with errno ${errno}: is tmp/ on a network filesystem?`);
+}
+
+const held = (): string[] => JSON.parse(process.env[HELD_ENV] || '[]');
+const setHeld = (paths: string[]) => {
+  process.env[HELD_ENV] = JSON.stringify(paths);
+};
+
+const clock = (ms: number) =>
+  ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)} min`;
+
+/** Who holds it, from what the holder wrote in the file. */
+function holder(path: string): string {
+  const [pid, since, ...what] = readFileSync(path, 'utf8').trim().split(' ');
+  if (!pid || !since) return 'another process';
+  const age = `for ${clock(Date.now() - Number(since))}`;
+  try {
+    process.kill(Number(pid), 0);
+    return `pid ${pid} (${what.join(' ')}), ${age}`;
+  } catch {
+    return `the build that pid ${pid} (${what.join(' ')}) left running when it was killed`;
+  }
+}
+
+/** A lock file nobody but a lock holder wrote: empty, or one record. */
+export function isLockFile(path: string): boolean {
+  const at = lstatSync(path);
+  return (
+    at.isFile() && (at.size === 0 || (at.size < 4096 && RECORD.test(readFileSync(path, 'utf8'))))
+  );
+}
+
+/** Open `tmp/locks/<name>`, never through a link. */
+function open(root: string, name: string): { path: string; fd: number } {
+  const dir = join(root, 'tmp', 'locks');
+  mkdirSync(dir, { recursive: true });
+  for (const part of [join(root, 'tmp'), dir])
+    if (!lstatSync(part).isDirectory())
+      throw new TreeLockError(`${part} is a link. Fix: replace it with a directory`);
+  const path = join(dir, name);
+  try {
+    const flags = constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW;
+    return { path, fd: openSync(path, flags, 0o644) };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ELOOP') throw error;
+    throw new TreeLockError(`${path} is a link. Fix: remove it`);
+  }
+}
+
+async function wait(taken: () => boolean, what: () => string) {
+  const started = Date.now();
+  let told = Number.NEGATIVE_INFINITY;
+  while (!taken()) {
+    if (Date.now() - told >= REMIND_MS) {
+      const waited = Number.isFinite(told) ? `, ${clock(Date.now() - started)} so far` : '';
+      warn(`${what()}. Waiting${waited}; Ctrl-C to stop`);
+      told = Date.now();
+    }
+    await Bun.sleep(POLL_MS);
+  }
+}
+
+/**
+ * Wait for `build/<tree>` and hold it. `what` is the command without its arguments:
+ * others read it, and an argument can be a credential.
+ */
+export async function lockTree(
+  tree: string,
+  what: string,
+  root: string = REPO_ROOT,
+): Promise<TreeLock> {
+  if (process.platform === 'win32') {
+    warn(`build/${tree} is not locked on Windows: run one build in it at a time`);
+    return { fds: [], [Symbol.dispose]() {} };
+  }
+  if (basename(tree) !== tree) throw new TreeLockError(`"${tree}" is not the name of a build tree`);
+  if (held().includes(join(root, 'tmp', 'locks', `${tree}.lock`)))
+    return { fds: [], [Symbol.dispose]() {} };
+  const { path, fd } = open(root, `${tree}.lock`);
+  await wait(
+    () => tryLock(fd),
+    () => `build/${tree} is in use by ${holder(path)}`,
+  );
+  // Only its holder writes it, so it is read while held.
+  if (!isLockFile(path)) throw new TreeLockError(`${path} is no lock file. Fix: move it away`);
+  ftruncateSync(fd);
+  writeSync(fd, `${process.pid} ${Date.now()} ${what}\n`);
+  setHeld([...held(), path]);
+  return {
+    fds: [fd],
+    [Symbol.dispose]() {
+      setHeld(held().filter((other) => other !== path));
+      closeSync(fd);
+    },
+  };
+}

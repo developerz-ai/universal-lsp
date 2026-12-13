@@ -18,17 +18,26 @@
  * (`clang-format-18`, then `$CLANG_FORMAT`, then `clang-format`) or the gate fails.
  */
 import { existsSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 
 import { Glob } from 'bun';
 
+import { cli } from './lib/cli.ts';
 import { has, run, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step } from './lib/log.ts';
+import { runPool } from './lib/pool.ts';
 import { PINNED_CLANG_FORMAT, resolveClangFormat } from './lib/prereqs.ts';
 
 const SOURCES = '{graph-lite,engine,analysis,daemon,cli,tests,plugins}/**/*.{cpp,h,hpp,c,cc}';
 
-const check = process.argv.includes('--check');
+const { args: given, switches } = cli({
+  usage: 'bin/fmt [--check] [files...]',
+  about: 'Rewrite C/C++ sources with clang-format: the given ones, or all. --check only reports.',
+  switches: ['--check'],
+  args: [0, Number.POSITIVE_INFINITY],
+});
+const check = switches.has('--check');
 
 const probe = await resolveClangFormat(process.env.CLANG_FORMAT, { has, run });
 if (probe.bin === null) {
@@ -43,7 +52,6 @@ const BIN = probe.bin;
 
 // Given paths narrow the check to them (`bin/check --files`, scripts/lib/narrow.ts);
 // none means the whole tree, as the gate and CI run it.
-const given = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const files: string[] = [];
 if (given.length > 0) {
   const glob = new Glob(SOURCES);
@@ -57,6 +65,9 @@ if (given.length > 0) {
   for await (const rel of new Glob(SOURCES).scan({ cwd: REPO_ROOT })) files.push(rel);
 }
 files.sort();
+// Its .clang-format says DisableFormat, and clang-format parses it all the same: the
+// vendored xxhash.h alone took 44 s and 3.4 GiB to report nothing.
+const formatted = files.filter((f) => !f.startsWith('graph-lite/third_party/'));
 
 if (files.length === 0 && given.length > 0) {
   ok('no given C/C++ source exists any more (deleted): nothing to check');
@@ -69,20 +80,32 @@ if (files.length === 0) {
   process.exit(1);
 }
 
-step(`${BIN} ${check ? '--check' : '--write'} (${files.length} files)`);
+if (formatted.length === 0) {
+  ok('every given source is vendored: nothing to check');
+  process.exit(0);
+}
+
+step(`${BIN} ${check ? '--check' : '--write'} (${formatted.length} files)`);
 
 if (!check) {
-  await runOrThrow([BIN, '-i', ...files], REPO_ROOT);
+  await runOrThrow([BIN, '-i', ...formatted], REPO_ROOT);
   ok('formatted');
   process.exit(0);
 }
 
-const res = await run([BIN, '--dry-run', '--Werror', ...files], REPO_ROOT);
-if (res.code === 0) {
+// clang-format reads its files one by one on one core: hand each core a share.
+const jobs = availableParallelism();
+const shares = Array.from({ length: Math.min(jobs, formatted.length) }, (_, i) =>
+  formatted.filter((_, at) => at % jobs === i),
+);
+const results = await runPool(shares, jobs, (share) =>
+  run([BIN, '--dry-run', '--Werror', ...share], REPO_ROOT),
+);
+if (results.every((res) => res.code === 0)) {
   ok(`${BIN} clean`);
   process.exit(0);
 }
 
 fail('clang-format found unformatted code. Fix: bin/fmt');
-console.error(res.stderr.trim());
+for (const res of results) if (res.code !== 0) console.error(res.stderr.trim());
 process.exit(1);

@@ -24,6 +24,11 @@ const tests = new Map([
   ['scripts/dz-cutover.test.ts', "const DOC = 'docs/engine/dz-cutover.md';"],
 ]);
 
+it('hands a workflow to biome, which formats its YAML', () => {
+  const steps = narrowToFiles(GATE_STEPS, ['.github/workflows/ci.yml'], new Map(), '');
+  expect(steps.find(({ id }) => id === 'ts-lint')?.argv).toContain('.github/workflows/ci.yml');
+});
+
 describe('scriptTestsFor', () => {
   it('picks a given test, the sibling test of a given script, and tests that name a given file', () => {
     expect(
@@ -70,9 +75,9 @@ describe('narrowToFiles', () => {
     expect(ids(['engine/src/core/error.cpp', 'scripts/lib/pool.ts', 'README.md'])).toEqual([
       'bun install --frozen-lockfile',
       'bun run scripts/format.ts --check engine/src/core/error.cpp',
-      'bunx --no-install biome check .',
+      'bunx --no-install biome check --no-errors-on-unmatched scripts/lib/pool.ts',
       'bun run scripts/lint/index.ts',
-      'bun test scripts/lib/pool.test.ts',
+      'bun test scripts/lib/pool.test.ts --timeout 60000',
     ]);
   });
 
@@ -84,14 +89,17 @@ describe('narrowToFiles', () => {
 
   it('runs the triage tests for each differential report', () => {
     expect(ids(['tests/qa/differential/universal-lsp.json'])).toContain(
-      'bun test scripts/qa/triage.test.ts',
+      'bun test scripts/qa/triage.test.ts --timeout 60000',
     );
   });
 
-  it('drops the format and script-test steps when nothing given is theirs', () => {
+  it('lints every script when the linter configuration changes', () => {
+    expect(ids(['biome.json'])).toContain('bunx --no-install biome check .');
+  });
+
+  it('drops the format, lint and script-test steps when nothing given is theirs', () => {
     expect(ids(['README.md'])).toEqual([
       'bun install --frozen-lockfile',
-      'bunx --no-install biome check .',
       'bun run scripts/lint/index.ts',
     ]);
   });

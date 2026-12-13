@@ -1,7 +1,10 @@
 #include "micro_kernels.hpp"
 
 #include "analysis/index/symbol_table.hpp"
+#include "analysis/parse/language_registry.hpp"
+#include "analysis/parse/parser_pool.hpp"
 #include "analysis/search/symbol_search.hpp"
+#include "analysis/types/infer.hpp"
 #include "engine/core/error.hpp"
 #include "engine/core/string_store.hpp"
 #include "engine/text/line_index.hpp"
@@ -218,6 +221,76 @@ private:
     analysis::search::SymbolSearch search_{input_.table};
 };
 
+// --- types: whole-file inference, what every save of a Python file pays -----
+
+/// Annotated classes whose methods read and write members, wide calls and
+/// lists, and module functions with nested ones (each let-generalized): the
+/// shapes a large hand-written module is made of.
+std::string python_module(std::uint32_t divisor) {
+    std::string text = "from other import Remote\n\n";
+    for (std::uint32_t i = 0; i < 60 / divisor; ++i) {
+        const auto n = std::to_string(i);
+        text += "class Store" + n +
+                ":\n"
+                "    limit: int = 10\n\n"
+                "    def __init__(self, remote: Remote, name: str, count=0, flag=None):\n"
+                "        self.remote = remote\n"
+                "        self.name = name\n"
+                "        self.count = count\n\n"
+                "    def find(self, key: str, *args, **kwargs) -> 'Store" +
+                n +
+                "':\n"
+                "        # a comment between statements\n"
+                "        if self.count > self.limit and key not in args:\n"
+                "            self.remote.fetch(key, self.name, 1, 2.5, None, True, 'x')\n"
+                "        found = self.remote.session(key).lookup(self.name)\n"
+                "        return self if found else Store" +
+                n +
+                "(self.remote, key)\n\n"
+                "    def each(self):\n"
+                "        for item in self.remote.items([1, 2, 3, 4, 5, 6]):\n"
+                "            yield item.name\n\n"
+                "def build" +
+                n +
+                "(remote: Remote, name='store'):\n"
+                "    store = Store" +
+                n +
+                "(remote, name)\n\n"
+                "    def again(key):\n"
+                "        return store.find(key).find(name)\n\n"
+                "    names = {k: v for k, v in store.each() if v}\n"
+                "    return again(names) or store\n\n";
+    }
+    return text;
+}
+
+class TypesPythonKernel final : public Kernel {
+public:
+    explicit TypesPythonKernel(std::uint32_t divisor) : text_(python_module(divisor)) {}
+
+    std::uint64_t run() override {
+        const auto types =
+            analysis::types::infer(*rules_, ts_tree_root_node(tree_.get()), text_, {});
+        std::uint64_t sum = types->steps();
+        for (const auto& site : types->sites()) {
+            sum += types->known(site.type) ? site.span.begin : 0;
+        }
+        return sum;
+    }
+
+private:
+    std::string text_;
+    const analysis::types::TypeRules* rules_ = analysis::types::builtin_type_rules("python");
+    analysis::parse::TreeHandle tree_ =
+        analysis::parse::parse(
+            {.language = analysis::parse::LanguageRegistry::builtin().find("python")->ts_language(),
+             .bytes = text_,
+             .old_tree = nullptr,
+             .included_ranges = {}},
+            {})
+            .value();
+};
+
 template <class K>
 std::unique_ptr<Kernel> make(std::uint32_t divisor) {
     return std::make_unique<K>(divisor);
@@ -232,6 +305,8 @@ const std::array kAll{
                make<SearchBuildKernel>},
     KernelSpec{"search_query", "300 queries over 20k symbols: exact, fragment, typo",
                make<SearchQueryKernel>},
+    KernelSpec{"types_python", "Tier 3 inference over a 2k-line Python module, already parsed",
+               make<TypesPythonKernel>},
 };
 
 } // namespace

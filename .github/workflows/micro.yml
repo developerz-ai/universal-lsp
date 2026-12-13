@@ -21,10 +21,15 @@ on:
       - analysis/src/index/**
       - analysis/include/analysis/index/**
       - analysis/include/analysis/extract/**
+      - analysis/src/types/**
+      - analysis/include/analysis/types/**
+      - analysis/include/analysis/parse/ts_handles.hpp
+      - plugins/python/**
       - tests/engine/perf/**
       - tests/engine/CMakeLists.txt
       - tests/CMakeLists.txt
       - scripts/perf/**
+      - scripts/ci/**
       - bench/baselines/micro.json
       - CMakePresets.json
       - CMakeLists.txt
@@ -55,8 +60,25 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
+      # Cached .debs: both times this gate went red and then green on one commit, apt
+      # had found no package on a fresh runner and nothing was ever measured (#192).
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-micro
+          key: apt-micro-${{ steps.image.outputs.version }}
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build valgrind
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-micro" ninja-build valgrind
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-micro
+          key: ${{ steps.apt.outputs.cache-primary-key }}
       - name: Build (perf preset)
         run: cmake --preset perf && cmake --build --preset perf --target engine_micro_bench
       - name: Gate

@@ -1,4 +1,6 @@
 ; From tree-sitter-grammars/tree-sitter-luau (MIT, grammar-luau in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2023 Amaan Qureshi <amaanq12@gmail.com>
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Preproc

@@ -10,7 +10,12 @@ import { REPO_ROOT } from './lib/git.ts';
 const v = (name: string) => `$\{${name}}`;
 
 /** What the box running the tests happens to export is an input here, not a given. */
-const INHERITED = ['CMAKE_C_COMPILER_LAUNCHER', 'CMAKE_CXX_COMPILER_LAUNCHER', 'LDFLAGS'];
+const INHERITED = [
+  'CMAKE_C_COMPILER_LAUNCHER',
+  'CMAKE_CXX_COMPILER_LAUNCHER',
+  'LDFLAGS',
+  'ULSP_MEMORY_BUDGET_MIB',
+];
 
 /**
  * A throwaway project that includes cmake/BuildSpeed.cmake and writes down what
@@ -28,6 +33,8 @@ async function fixture() {
       `file(WRITE "${v('CMAKE_BINARY_DIR')}/launcher.txt" "${v('CMAKE_CXX_COMPILER_LAUNCHER')}")`,
       'get_directory_property(link_options LINK_OPTIONS)',
       `file(WRITE "${v('CMAKE_BINARY_DIR')}/link.txt" "${v('ULSP_LINKER')}|${v('link_options')}")`,
+      'get_property(pools GLOBAL PROPERTY JOB_POOLS)',
+      `file(WRITE "${v('CMAKE_BINARY_DIR')}/pools.txt" "${v('pools')}")`,
       '',
     ].join('\n'),
   );
@@ -56,7 +63,12 @@ async function fixture() {
     );
     if (res.code !== 0) throw new Error(`cmake configure failed:\n${res.stdout}${res.stderr}`);
     const [linker, linkOptions] = readFileSync(`${dir}/link.txt`, 'utf8').split('|');
-    return { launcher: readFileSync(`${dir}/launcher.txt`, 'utf8'), linker, linkOptions };
+    return {
+      launcher: readFileSync(`${dir}/launcher.txt`, 'utf8'),
+      linker,
+      linkOptions,
+      pools: readFileSync(`${dir}/pools.txt`, 'utf8'),
+    };
   };
   return { root, ccache, other, configure };
 }
@@ -131,6 +143,23 @@ describe('cmake/BuildSpeed.cmake', () => {
       expect(probed.linkOptions).toBe(
         probed.linker === 'default' ? '' : `-fuse-ld=${probed.linker}`,
       );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it('sizes the link pool from the memory budget, and refuses one that is not a number', async () => {
+    const { root, configure } = await fixture();
+    try {
+      const pool = async (mib: string) =>
+        (await configure([], { ULSP_MEMORY_BUDGET_MIB: mib })).pools;
+      expect(await Promise.all([pool('10240'), pool('2048')])).toEqual([
+        'ulsp_link=2',
+        'ulsp_link=1',
+      ]);
+      // No budget (a bare `cmake --preset`): the machine's RAM, as before.
+      expect((await configure()).pools).toMatch(/^ulsp_link=[1-9]/);
+      await expect(configure([], { ULSP_MEMORY_BUDGET_MIB: '8G' })).rejects.toThrow("is '8G'");
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

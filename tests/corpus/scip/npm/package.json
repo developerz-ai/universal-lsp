@@ -1,0 +1,9 @@
+{
+  "name": "ulsp-qa-scip-indexers",
+  "private": true,
+  "description": "The npm SCIP indexers bin/qa scip runs (scripts/qa/scip-indexer.ts): installed with npm ci --ignore-scripts, dev-time and nightly only.",
+  "dependencies": {
+    "@sourcegraph/scip-python": "0.6.8",
+    "@sourcegraph/scip-typescript": "0.6.2"
+  }
+}

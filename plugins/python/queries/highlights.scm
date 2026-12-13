@@ -1,5 +1,9 @@
 ; From tree-sitter/tree-sitter-python (MIT, grammar-python in third_party/manifest.json): python/queries/highlights.scm.
+; Copyright (c) 2016 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: `(attribute ...) @property` comes before method calls (the last
+; pattern wins).
 
 ; Identifier naming conventions
 
@@ -10,6 +14,8 @@
 
 ((identifier) @constant
  (#match? @constant "^[A-Z][A-Z_]*$"))
+
+(attribute attribute: (identifier) @property)
 
 ; Function calls
 
@@ -35,7 +41,6 @@
 (function_definition
   name: (identifier) @function)
 
-(attribute attribute: (identifier) @property)
 (type (identifier) @type)
 
 ; Literals

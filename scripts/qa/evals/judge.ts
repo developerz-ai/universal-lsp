@@ -12,12 +12,12 @@
  * arm over every case, normalized to 0..1 so rubrics with different scales
  * average. A failed run scores 0; an arm that skipped a case is "incomplete".
  */
-import { mkdtempSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 import { has } from '../../lib/cmd.ts';
 import { ok, step, warn } from '../../lib/log.ts';
+import { scratchDir } from '../../lib/scratch.ts';
 import { parseArgs } from '../lib/args.ts';
 import { REPO_ROOT, reportDir, writeReport } from '../lib/paths.ts';
 import { timed } from '../lib/proc.ts';
@@ -140,14 +140,10 @@ export function judgeArgv(instructions: string, emptyMcpConfig: string, model?: 
 export async function withPrivateDir<T>(
   fn: (p: { dir: string; mcp: string }) => Promise<T>,
 ): Promise<T> {
-  const dir = mkdtempSync(join(tmpdir(), 'ulsp-judge-'));
-  try {
-    const mcp = join(dir, 'empty-mcp.json');
-    await Bun.write(mcp, '{"mcpServers":{}}\n');
-    return await fn({ dir, mcp });
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  using scratch = scratchDir('ulsp-judge-');
+  const mcp = join(scratch.dir, 'empty-mcp.json');
+  await Bun.write(mcp, '{"mcpServers":{}}\n');
+  return await fn({ dir: scratch.dir, mcp });
 }
 
 export { gradingInputs };

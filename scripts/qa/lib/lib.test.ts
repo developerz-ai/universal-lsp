@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import { scratchDir } from '../../lib/scratch.ts';
 import { intFlag, parseArgs } from './args.ts';
 import { corpusDir, resolveLocal } from './paths.ts';
-import { parseProcStatus, parseTimeFile, type Timed } from './proc.ts';
+import { parseProcStatus, parseTimeFile, type Timed, timed } from './proc.ts';
 import { candidatesFrom, type Picked, pickTop, seedWords } from './sample.ts';
 import { argvFor, at, classify, list, num, parseEnvelope } from './ulsp.ts';
 import {
@@ -27,22 +28,42 @@ const T = (o: Partial<Timed>): Timed => ({
   stderr: '',
   ms: 5,
   rssKib: null,
+  cpuMs: null,
   timedOut: false,
   ...o,
 });
 
+it('ends a hanging command at its deadline, not only the GNU time around it', async () => {
+  using scratch = scratchDir('ulsp-timed-');
+  const pid = join(scratch.dir, 'pid');
+  const hang = 'sleep 300 & echo $! > "$1"; wait'; // It keeps the output open.
+  const hung = await timed(['sh', '-c', hang, 'sh', pid], {
+    scratch: scratch.dir,
+    timeoutMs: 1000,
+  });
+  expect(hung).toMatchObject({ timedOut: true, signal: 'SIGKILL' });
+  const state = Bun.spawnSync(['ps', '-o', 'stat=', '-p', readFileSync(pid, 'utf8').trim()]);
+  expect(state.stdout.toString()).not.toMatch(/^[^Z]/);
+}, 20_000);
+
 describe('GNU time side file', () => {
   it('reads RSS and the exit, and a signal note', () => {
-    expect(parseTimeFile('4096 0\n')).toEqual({ rssKib: 4096, signal: null });
-    expect(parseTimeFile('Command exited with non-zero status 3\n1808 3\n')).toEqual({
-      rssKib: 1808,
+    expect(parseTimeFile('4096 0 1.25 0.50\n')).toEqual({
+      rssKib: 4096,
+      cpuMs: 1750,
       signal: null,
     });
-    expect(parseTimeFile('Command terminated by signal 11\n1672 0\n')).toEqual({
+    expect(parseTimeFile('Command exited with non-zero status 3\n1808 3 0.00 0.01\n')).toEqual({
+      rssKib: 1808,
+      cpuMs: 10,
+      signal: null,
+    });
+    expect(parseTimeFile('Command terminated by signal 11\n1672 0 0.00 0.00\n')).toEqual({
       rssKib: 1672,
+      cpuMs: 0,
       signal: 'SIG11',
     });
-    expect(parseTimeFile('')).toEqual({ rssKib: null, signal: null });
+    expect(parseTimeFile('')).toEqual({ rssKib: null, cpuMs: null, signal: null });
   });
 });
 

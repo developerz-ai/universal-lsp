@@ -24,14 +24,15 @@
  * SDK and runtime library paths; the bundled LLVM bin goes first on PATH so the
  * linker (lld), archiver and resource compiler are that same release.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { appendFile, cp } from 'node:fs/promises';
-import { availableParallelism, tmpdir } from 'node:os';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 
-import { run } from '../lib/cmd.ts';
+import { OWN_GROUP, run, track } from '../lib/cmd.ts';
 import { REPO_ROOT } from '../lib/git.ts';
 import { fail, ok, step } from '../lib/log.ts';
+import { scratchDir } from '../lib/scratch.ts';
 
 export const NATIVE_TARGETS = ['darwin-arm64', 'darwin-x64', 'windows-x64'] as const;
 export type NativeTarget = (typeof NATIVE_TARGETS)[number];
@@ -109,8 +110,14 @@ async function capture(argv: string[], env?: Record<string, string | undefined>)
 /** Streams output: a build log is read in the job, not after it. */
 async function stream(argv: string[], env: Record<string, string | undefined>): Promise<void> {
   step(argv.join(' '));
-  const proc = Bun.spawn(argv, { cwd: REPO_ROOT, env, stdout: 'inherit', stderr: 'inherit' });
-  const code = await proc.exited;
+  const proc = Bun.spawn(argv, {
+    cwd: REPO_ROOT,
+    env,
+    stdout: 'inherit',
+    stderr: 'inherit',
+    detached: OWN_GROUP,
+  });
+  const code = await track(proc, proc.exited);
   if (code !== 0) throw new Error(`\`${argv.join(' ')}\` exited ${code}`);
 }
 
@@ -142,21 +149,17 @@ async function windowsToolchain(): Promise<Record<string, string>> {
 
   // A batch file, not `cmd /c "…"`: cmd's quote stripping mangles a quoted path
   // followed by more arguments.
-  const dir = mkdtempSync(join(tmpdir(), 'ulsp-vcvars-'));
-  try {
-    const bat = join(dir, 'env.bat');
-    const vcvars = join(root, 'VC\\Auxiliary\\Build\\vcvars64.bat');
-    await Bun.write(bat, `@call "${vcvars}" >nul || exit /b 1\r\n@set\r\n`);
-    const env = parseSetOutput(await capture(['cmd.exe', '/d', '/c', bat]));
-    const llvm = join(root, 'VC\\Tools\\Llvm\\x64\\bin');
-    const clang = join(llvm, 'clang.exe');
-    if (!existsSync(clang)) throw new Error(`${clang} not found under ${root}`);
-    const version = (await capture([clang, '--version'])).split(/\r?\n/)[0];
-    ok(`Visual Studio ${root}; ${version}`);
-    return { ...prependPath(env, llvm), CC: clang, CXX: join(llvm, 'clang++.exe') };
-  } finally {
-    rmSync(dir, { recursive: true, force: true });
-  }
+  using scratch = scratchDir('ulsp-vcvars-');
+  const bat = join(scratch.dir, 'env.bat');
+  const vcvars = join(root, 'VC\\Auxiliary\\Build\\vcvars64.bat');
+  await Bun.write(bat, `@call "${vcvars}" >nul || exit /b 1\r\n@set\r\n`);
+  const env = parseSetOutput(await capture(['cmd.exe', '/d', '/c', bat]));
+  const llvm = join(root, 'VC\\Tools\\Llvm\\x64\\bin');
+  const clang = join(llvm, 'clang.exe');
+  if (!existsSync(clang)) throw new Error(`${clang} not found under ${root}`);
+  const version = (await capture([clang, '--version'])).split(/\r?\n/)[0];
+  ok(`Visual Studio ${root}; ${version}`);
+  return { ...prependPath(env, llvm), CC: clang, CXX: join(llvm, 'clang++.exe') };
 }
 
 async function toolchain(): Promise<Record<string, string | undefined>> {

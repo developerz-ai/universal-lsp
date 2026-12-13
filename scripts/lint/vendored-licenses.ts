@@ -36,7 +36,7 @@ const GUARD = 'Guard: scripts/lint/vendored-licenses.ts';
 function queryProblems(root: string, dep: Dependency, rows: Set<string>): string[] {
   const problems: string[] = [];
   for (const lang of dep.languages ?? []) {
-    for (const query of [...lang.tags, ...lang.highlights]) {
+    for (const query of lang.tags) {
       const ref = query.match(/^@([^/]+)\//);
       if (ref) {
         if (!rows.has(ref[1] as string)) {

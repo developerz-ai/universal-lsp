@@ -19,3 +19,15 @@ target_include_directories(fuzz_hook_pattern PRIVATE ${PROJECT_SOURCE_DIR}/engin
 target_compile_options(fuzz_hook_pattern PRIVATE -fsanitize=fuzzer)
 target_link_options(fuzz_hook_pattern PRIVATE -fsanitize=fuzzer)
 target_link_libraries(fuzz_hook_pattern PRIVATE ulsp::index ulsp_warnings ulsp_sanitizers)
+
+# Ignore files come from the repository being indexed, not from us.
+add_executable(fuzz_gitignore fuzz_gitignore.cpp)
+target_compile_options(fuzz_gitignore PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_gitignore PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_gitignore PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)
+
+# The wire boundary: UTF-16 columns against bytes, on any text.
+add_executable(fuzz_position fuzz_position.cpp)
+target_compile_options(fuzz_position PRIVATE -fsanitize=fuzzer)
+target_link_options(fuzz_position PRIVATE -fsanitize=fuzzer)
+target_link_libraries(fuzz_position PRIVATE ulsp::engine ulsp_warnings ulsp_sanitizers)

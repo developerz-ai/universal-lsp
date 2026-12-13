@@ -1,5 +1,19 @@
 ; From tree-sitter/tree-sitter-typescript (MIT, grammar-typescript in third_party/manifest.json): typescript/queries/highlights.scm, javascript/queries/highlights-jsx.scm, javascript/queries/highlights.scm.
+; Copyright (c) 2017 Max Brunsfeld
+; Copyright (c) 2014 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: the generic identifier patterns come first (the last pattern wins).
+
+; Variables
+;----------
+
+(identifier) @variable
+
+; Properties
+;-----------
+
+(property_identifier) @property
 
 ; Types
 
@@ -45,16 +59,6 @@
 (jsx_opening_element (["<" ">"]) @punctuation.bracket)
 (jsx_closing_element (["</" ">"]) @punctuation.bracket)
 (jsx_self_closing_element (["<" "/>"]) @punctuation.bracket)
-
-; Variables
-;----------
-
-(identifier) @variable
-
-; Properties
-;-----------
-
-(property_identifier) @property
 
 ; Function and method definitions
 ;--------------------------------

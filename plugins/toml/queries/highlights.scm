@@ -1,19 +1,16 @@
 ; From tree-sitter-grammars/tree-sitter-toml (MIT, grammar-toml in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) Ika <ikatyang@gmail.com> (https://github.com/ikatyang)
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: a key is a property, on the key alone (an inner node wins).
 
 ; Properties
 ;-----------
 
-(bare_key) @type
-
-(quoted_key) @string
-
-(pair
-  (bare_key)) @property
-
-(pair
-  (dotted_key
-    (bare_key) @property))
+[
+  (bare_key)
+  (quoted_key)
+] @property
 
 ; Literals
 ;---------

@@ -1,5 +1,9 @@
 ; From JoranHonig/tree-sitter-solidity (MIT, grammar-solidity in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2020 Joran Honig
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: members come before calls (the last pattern wins), and calls and
+; events are captured on their identifiers (an inner node wins).
 
 ; identifiers
 ; -----------
@@ -72,11 +76,12 @@
 (enum_value) @constant
 
 ; Invocations
-(emit_statement . (_) @type)
+(member_expression property: (identifier) @property)
+(emit_statement . (expression (identifier) @type))
 (modifier_invocation (identifier) @function)
 
 (call_expression . (_(member_expression property: (_) @function.method)))
-(call_expression . (expression(identifier)) @function)
+(call_expression . (expression (identifier) @function))
 
 ; Function parameters
 (call_struct_argument name: (_) @field)
@@ -89,8 +94,7 @@
 
 
 ; Structs and members
-(member_expression property: (identifier) @property)
-(struct_expression type: ((expression(identifier)) @type .))
+(struct_expression type: (expression (identifier) @type))
 (struct_field_assignment name: (identifier) @property)
 
 

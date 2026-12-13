@@ -103,8 +103,23 @@ jobs:
       # Pinned major: clang-format's output changes between releases, so an
       # unpinned formatter means CI and a developer disagree about what
       # "formatted" is. scripts/format.ts refuses any other major.
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-format
+          key: apt-format-${{ steps.image.outputs.version }}
       - name: Install clang-format
-        run: sudo apt-get update && sudo apt-get install -y clang-format-18 ninja-build
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-format" clang-format-18 ninja-build
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-format
+          key: ${{ steps.apt.outputs.cache-primary-key }}
       # scripts/lint/grammar-array-aliasing.ts reads the fetched grammar archives
       # and fails closed without them. The build job's entry, restored, never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -141,7 +156,7 @@ jobs:
           # repository's own runs, where the secret exists; forks and Dependabot get none.
           PUBLIC_TREE_PRIVATE_WORDS: ${{ secrets.PUBLIC_TREE_PRIVATE_WORDS }}
           PUBLIC_TREE_PRIVATE_WORDS_REQUIRED: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && github.actor != 'dependabot[bot]' && '1' || '' }}
-        run: bun test scripts/
+        run: bun test scripts/ --timeout 60000
 
   build:
     name: Build + test (${{ matrix.compiler }})
@@ -168,8 +183,25 @@ jobs:
         with:
           persist-credentials: false
       # ccache is picked up by cmake/BuildSpeed.cmake once it is on PATH.
+      # The packages this job shares with the sanitizer and release jobs, as cached
+      # .debs (scripts/ci/apt-install.sh). The gcc cell saves them, as it does `deps`.
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-build
+          key: apt-build-${{ steps.image.outputs.version }}
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.apt.outputs.cache-hit != 'true' && matrix.compiler == 'gcc'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-build
+          key: ${{ steps.apt.outputs.cache-primary-key }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
@@ -267,8 +299,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-build
+          key: apt-build-${{ steps.image.outputs.version }}
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
       # Restore always, save on main only — see the build job. The dependency
       # cache is the build job's entry, restored here and never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -330,13 +372,23 @@ jobs:
       CC: gcc
       CXX: g++
       CCACHE_DIR: ${{ github.workspace }}/.cache/ccache
-      CCACHE_MAXSIZE: 500M
+      CCACHE_MAXSIZE: 1G
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: image
+        name: Runner image version
+        run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
+      - id: apt
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/apt-build
+          key: apt-build-${{ steps.image.outputs.version }}
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build ccache mold
+        env:
+          CACHED: ${{ steps.apt.outputs.cache-hit }}
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-build" ninja-build ccache mold
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
@@ -367,6 +419,11 @@ jobs:
         run: cmake -S graph-lite -B build/graph-lite-standalone -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - name: Build graph-lite standalone
         run: cmake --build build/graph-lite-standalone
+      # The low-RAM preset compiles at -Og, which inlines by its own rules.
+      - name: Configure dev-lite
+        run: cmake --preset dev-lite
+      - name: Build graph-lite with dev-lite
+        run: cmake --build --preset dev-lite --target graph-lite
       - name: ccache statistics
         id: ccache-stats
         run: |
@@ -497,12 +554,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version-file: .bun-version
-      # The packages are ~140 MB from a mirror that sometimes stalls for minutes.
-      # The downloaded .debs are cached per runner image — they depend on what
-      # the image already has — and installed with no network at all. They live
-      # under RUNNER_TEMP, outside the checkout: every .deb in that directory is
-      # installed as root, so no file a commit can add may land there. Restore
-      # always, save on main only — see the build job.
+      # ~140 MB from a mirror that sometimes stalls for minutes: cached .debs, kept
+      # outside the checkout (scripts/ci/apt-install.sh says why). Restore always,
+      # save on main only — see the build job.
       - id: image
         name: Runner image version
         run: echo "version=${ImageOS:-unknown}-${ImageVersion:-unknown}" >> "$GITHUB_OUTPUT"
@@ -514,19 +568,7 @@ jobs:
       - name: Install toolchain
         env:
           CACHED: ${{ steps.apt.outputs.cache-hit }}
-        run: |
-          set -euo pipefail
-          debs="${RUNNER_TEMP}/apt-tidy"
-          if [ "$CACHED" = 'true' ]; then
-            if sudo dpkg --install "$debs"/*.deb; then exit 0; fi
-            # A cache miss must install, never pass or fail on a stale archive.
-            echo "::warning::the cached .debs did not install; falling back to apt"
-          fi
-          mkdir -p "$debs"
-          sudo apt-get update
-          sudo apt-get install -y --fix-broken -o Dir::Cache::archives="$debs" -o APT::Keep-Downloaded-Packages=true ninja-build clang-tidy-18
-          sudo rm -rf "$debs/partial" "$debs/lock"
-          sudo chown -R "$(id -u)" "$debs"
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-tidy" ninja-build clang-tidy-18
       # The build job's dependency cache, restored and never saved.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

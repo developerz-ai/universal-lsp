@@ -1,6 +1,9 @@
 ; From tree-sitter-grammars/tree-sitter-objc (MIT, grammar-objc in third_party/manifest.json): queries/highlights.scm,
 ; which inherits the C highlights. Both are written out here, C first:
 ; tree-sitter/tree-sitter-c (MIT, grammar-c in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2023 Amaan Qureshi <amaanq12@gmail.com>
+; Copyright (c) 2014 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pins.
 
 (identifier) @variable

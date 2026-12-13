@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +53,9 @@ const config = (await Bun.file(`${REPO_ROOT}/release-please-config.json`).json()
 const releasePlease = await workflow('release-please.yml');
 const prTitle = await workflow('pr-title.yml');
 const release = await workflow('release.yml');
+
+// Runs the workflow's own shell, several times a test: past 5 s on a loaded machine.
+setDefaultTimeout(60_000);
 
 describe('release PR workflow', () => {
   const { check, dispatch } = releasePlease.jobs as Record<string, Job>;

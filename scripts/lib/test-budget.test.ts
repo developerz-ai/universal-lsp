@@ -5,6 +5,7 @@ import { join } from 'node:path';
 
 import {
   BUDGET_SECONDS,
+  describeOverrun,
   EXEMPT,
   measureCommand,
   overBudget,
@@ -102,10 +103,40 @@ describe('test budget', () => {
       'hang.T.wallOverTheGuard',
       'io.T.blockedOnFsync',
     ]);
+    const ran = { stopped: false, load: expect.any(Number) };
     expect(over).toEqual([
-      { name: 'hang.T.wallOverTheGuard', seconds: 70, wall: WALL_GUARD_SECONDS + 5, cpu: 0.1 },
-      { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5 },
+      {
+        name: 'hang.T.wallOverTheGuard',
+        seconds: 70,
+        wall: WALL_GUARD_SECONDS + 5,
+        cpu: 0.1,
+        ...ran,
+      },
+      { name: 'cpu.T.burnsTheCore', seconds: 14, wall: 12.6, cpu: 12.5, ...ran },
     ]);
+  });
+
+  it('still fails a test the hang guard stopped, and says what it used and what ran beside it', async () => {
+    const child = [process.execPath, '-e', 'await Bun.sleep(60_000)'];
+    const [over, ...rest] = await overBudgetAlone(new Map([['storm.T.p99', 61]]), () =>
+      measureCommand(child, process.cwd(), 0.5),
+    );
+    expect(rest).toEqual([]);
+    expect(over).toMatchObject({ name: 'storm.T.p99', stopped: true });
+    expect(over?.wall).toBeGreaterThanOrEqual(0.5);
+    const at = { name: 'storm.T.p99', seconds: 61, wall: 60.02, cpu: 3.1, stopped: true, load: 84 };
+    expect(describeOverrun(at, 16)).toBe(
+      'storm.T.p99: 3.1s CPU, 60.0s wall alone (stopped by the 60s hang guard), 61.0s in the ' +
+        'suite, machine load 84 on 16 cores: within its CPU budget, so the load is the likely cause',
+    );
+    // On a quiet machine, or over in CPU, the test is to blame.
+    expect(describeOverrun({ ...at, load: 2 }, 16)).toEndWith('machine load 2 on 16 cores');
+    expect(describeOverrun({ ...at, cpu: 40 }, 16)).toEndWith('machine load 84 on 16 cores');
+    // Any other failure to measure is not a verdict.
+    const broken = overBudgetAlone(new Map([['a.A.t', 61]]), async () => {
+      throw new Error('did not pass when re-run alone');
+    });
+    await expect(broken).rejects.toThrow('did not pass');
   });
 
   it('measures CPU time from a real process', async () => {

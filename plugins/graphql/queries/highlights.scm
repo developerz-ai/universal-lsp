@@ -1,5 +1,8 @@
 ; From bkegley/tree-sitter-graphql (MIT, grammar-graphql in third_party/manifest.json): queries/graphql/highlights.scm.
+; Copyright (c) 2021 bkegley
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: a description is a comment down to its string (an inner node wins).
 
 ; Types
 ;------
@@ -112,7 +115,7 @@
 ; Literals
 ;---------
 
-(description) @comment
+(description (string_value) @comment)
 
 (comment) @comment
 

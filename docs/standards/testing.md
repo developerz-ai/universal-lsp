@@ -95,14 +95,15 @@ Each layer has one home, cheapest first:
 | Unit, property, golden, sanitizers                                     | `bin/check` = CI (`ci.yml`)                                    | every PR, scoped by change                 |
 | Repo tooling (`scripts/**/*.test.ts`, incl. `bin/qa`'s pure logic)     | `bun test scripts/` in `bin/check` and CI                      | every PR                                   |
 | Corpus smoke (`bin/qa smoke`) on the manifest's `nightly` rows         | `nightly.yml`, release build                                   | nightly                                    |
-| Fuzz (`fuzz_jsonrpc`, `fuzz_extract`), 10 min per target               | `nightly.yml`                                                  | nightly; crashes become seeds              |
+| Fuzz, all 8 libFuzzer targets, 30 min each                             | `nightly.yml`                                                  | nightly; crashes become seeds              |
 | Soak (`bin/qa soak 10`)                                                | `nightly.yml`                                                  | nightly                                    |
 | TSan over the `concurrency`-labelled suites                            | `nightly.yml`, `tsan` preset (`bin/dev tsan <regex>` locally)  | nightly                                    |
-| SCIP ground truth (`bin/qa scip fastapi`), gated on its baseline       | `nightly.yml`, release build                                   | nightly                                    |
+| SCIP ground truth (`bin/qa scip <repo>`), 7 languages, each gated      | `nightly.yml`, release build                                   | nightly                                    |
 | Smoke on any repo, MCP session, codegraph differential, sandbox, evals | `bin/qa …` on a dev box ([docs/engine/qa.md](../engine/qa.md)) | before a perf/behaviour PR, before cutover |
 
 Nothing under `bin/qa` is a PR gate: it needs the network, docker, codegraph or a
-model CLI, and its timings are machine-noisy. A red nightly is a defect to triage,
+model CLI, and its timings are machine-noisy. The nightly smoke, soak and SCIP jobs all
+run one release binary, built once by the `binary` job. A red nightly is a defect to triage,
 never a run to retry. A QA failure that reproduces becomes a failing test in the
 fixing PR (fuzz crash → seed, smoke crash → fixture, differential "ours wrong" →
 golden).
@@ -111,8 +112,8 @@ golden).
 
 ```bash
 bin/dev test                    # build + whole suite
-bin/dev test Position           # only tests matching a regex
-bin/dev asan                    # the same suite under ASan + UBSan
-bin/dev golden                  # regenerate golden files; review the diff in the PR
+bin/dev test Position           # build and run only the suites a regex selects
+bin/dev asan [regex]            # the same under ASan + UBSan
+bin/dev golden [regex]          # rewrite golden files, list what changed; review the diff in the PR
 bun test scripts/               # the repo tooling's own tests
 ```

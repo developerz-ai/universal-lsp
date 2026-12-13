@@ -12,6 +12,7 @@
  * the spec budget is a hard ceiling as soon as the pinned value meets it.
  */
 import { type Baseline, compare, parseBaseline } from '../perf/gate.ts';
+import { median } from './lib/stats.ts';
 import { at, list } from './lib/ulsp.ts';
 import type { LanguageCensus } from './lib/workspace.ts';
 
@@ -92,12 +93,46 @@ export interface QueryRun {
   problem: string | null;
 }
 
+/**
+ * One timed step, run several times. `ms` is the median wall time, which is what the
+ * budgets gate: one stalled write on a shared runner moves one sample (in 19 nightly
+ * runs, `sync` read 2.9x and 6.3x its usual time once while everything around it was
+ * normal). It does not hide a slow machine, which moves every sample; `cpuMs` and the
+ * runner's CPU are recorded beside it so that case can be told from a regression.
+ */
+export interface Samples {
+  ms: number;
+  wallMs: number[];
+  cpuMs: Array<number | null>;
+}
+
+export function samplesOf(runs: Array<{ ms: number; cpuMs: number | null }>): Samples {
+  const wallMs = runs.map((r) => r.ms);
+  return { ms: median(wallMs), wallMs, cpuMs: runs.map((r) => r.cpuMs) };
+}
+
+/** ` (median of 3: 210 567 204; cpu 180 190 185)` — empty for a single sample. */
+function spread(s: Samples): string {
+  if (s.wallMs.length < 2) return '';
+  const row = (v: Array<number | null>) =>
+    v.map((x) => (x === null ? '?' : Math.round(x))).join(' ');
+  return ` (median of ${s.wallMs.length}: ${row(s.wallMs)}; cpu ${row(s.cpuMs)})`;
+}
+
+/** The change count every sample agreed on, else the first that differs from `want`. */
+export function agreed(counts: Array<number | null>, want: number): number | null {
+  const odd = counts.find((c) => c !== want);
+  return odd === undefined ? want : odd;
+}
+
 export interface SmokeMeasure {
   census: Record<string, LanguageCensus>;
-  init: { ms: number; rssKib: number | null; data: unknown; problem: string | null };
+  init: Samples & { rssKib: number | null; data: unknown; problem: string | null };
   status: { data: unknown; problem: string | null };
-  noopSync: { ms: number; changed: number | null; problem: string | null };
-  editSync: { ms: number; changed: number | null; problem: string | null };
+  noopSync: Samples & { changed: number | null; problem: string | null };
+  editSync: Samples & { changed: number | null; problem: string | null };
+  /** The machine's CPU model: GitHub's pool is not one kind of machine. */
+  cpu: string;
   queries: QueryRun[];
   /** Problems met while sampling symbols (search / symbol calls). */
   sampleProblems: string[];
@@ -247,7 +282,7 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
       m.init.ms,
       Math.max(BUDGET.indexFloorMs, BUDGET.indexMsPerMloc * mloc),
       (v) => `${Math.round(v)} ms`,
-      ` for ${t.loc} LOC`,
+      ` for ${t.loc} LOC${spread(m.init)}`,
       baseline,
     ),
   );
@@ -282,12 +317,12 @@ export function evaluate(m: SmokeMeasure, baseline: Baseline | null = null): Che
   add(
     `no-op sync changes 0, ≤ ${BUDGET.noopSyncMs} ms`,
     m.noopSync.changed === 0 && m.noopSync.ms <= BUDGET.noopSyncMs,
-    `changed ${m.noopSync.changed}, ${Math.round(m.noopSync.ms)} ms`,
+    `changed ${m.noopSync.changed}, ${Math.round(m.noopSync.ms)} ms${spread(m.noopSync)}`,
   );
   add(
     `one-file edit → sync changes 1, ≤ ${BUDGET.firstAnswerMs} ms`,
     m.editSync.changed === 1 && m.editSync.ms <= BUDGET.firstAnswerMs,
-    `changed ${m.editSync.changed}, ${Math.round(m.editSync.ms)} ms`,
+    `changed ${m.editSync.changed}, ${Math.round(m.editSync.ms)} ms${spread(m.editSync)}`,
   );
 
   const empty = m.queries.filter((q) => !q.nonEmpty && !q.mayBeEmpty);

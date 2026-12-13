@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 
 import { fixture } from '../lib/fixture.ts';
 import { run } from './doc-links.ts';
+
+// Reads every document in the tree: past 5 s on a loaded machine.
+setDefaultTimeout(60_000);
 
 describe('doc-links', () => {
   it('flags a link to a file that does not exist', async () => {

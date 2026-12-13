@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { fixture } from '../lib/fixture.ts';
 import { REPO_ROOT } from '../lib/git.ts';
-import { cpmCaches, run } from './grammar-array-aliasing.ts';
+import { cpmCaches, run, unfetchedGrammars } from './grammar-array-aliasing.ts';
 
 const OLD = '#define array_push(self, el) _array__grow((Array *)(self), 1, sizeof(el))\n';
 const FIXED = '#define array_push(self, el) _array__grow((void **)&(self)->contents, 1)\n';
@@ -20,7 +20,7 @@ const MANIFEST = JSON.stringify({
       archive: 'https://x/demo.tar.gz',
       sha256: SHA,
       license: 'LICENSE',
-      languages: [{ id: 'demo', symbol: 'tree_sitter_demo', src: 'src', tags: [], highlights: [] }],
+      languages: [{ id: 'demo', symbol: 'tree_sitter_demo', src: 'src', tags: [] }],
     },
   ],
 });
@@ -101,6 +101,21 @@ describe('grammar-array-aliasing', () => {
         '/elsewhere/CPM',
         '/x/CPM',
       ]);
+    } finally {
+      fx.dispose();
+    }
+  });
+
+  it('reports an empty cache once, not once per grammar', async () => {
+    const manifest = await Bun.file(`${REPO_ROOT}/third_party/manifest.json`).text();
+    const fx = await fixture({ 'third_party/manifest.json': manifest });
+    try {
+      const env = { CPM_SOURCE_CACHE: `${fx.root}/empty` };
+      const missing = await unfetchedGrammars(fx.root, env);
+      expect(missing.length).toBeGreaterThan(40);
+      const findings = await run(fx.root, env);
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.message).toContain(`and ${missing.length - 1} more are not fetched`);
     } finally {
       fx.dispose();
     }

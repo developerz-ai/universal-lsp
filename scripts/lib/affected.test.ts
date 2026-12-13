@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 
-import { computeAffected, UNKNOWN_BASE } from './affected.ts';
+import { BUILD_LANE_SCRIPTS, computeAffected, UNKNOWN_BASE } from './affected.ts';
+import { REPO_ROOT, trackedFiles } from './git.ts';
+import { importClosure } from './script-imports.ts';
 
 describe('computeAffected', () => {
   it('fans out through the one-way dependency graph', () => {
@@ -42,27 +44,64 @@ describe('computeAffected', () => {
     expect(a.subsystems).toHaveLength(5 + 1);
   });
 
-  // The build runs no script: a guard, a QA/release/perf script or any script
-  // test changes what the always-steps check, not what compiles. Only the gate
-  // machinery itself (check, lib/, format, tidy, setup, grammar-smoke) widens.
-  it('skips the build for a change to a guard, a QA/release/perf script or a script test', () => {
+  // The build lanes run six scripts (below). Any other one — a guard, the local
+  // gate, dev-time QA, release or perf tooling, a script test — changes what the
+  // whole-tree lane checks, not what compiles.
+  it('skips the build for a script, command or workflow no build lane runs', () => {
     for (const f of [
       'scripts/lint/agent-docs.ts',
       'scripts/qa/scip.ts',
       'scripts/release/npm.ts',
       'scripts/perf/gate.ts',
       'scripts/ci-parity.test.ts',
-      'scripts/lib/worktrees.test.ts',
+      'scripts/lib/worktrees.ts',
+      'scripts/check.ts',
+      'scripts/format.ts',
+      'bin/dev',
+      '.clang-format',
+      '.github/workflows/nightly.yml',
     ])
       expect({ f, build: computeAffected([f]).buildNeeded }).toEqual({ f, build: false });
-    for (const f of ['scripts/check.ts', 'scripts/lib/gate.ts', 'scripts/format.ts'])
+    for (const f of [...BUILD_LANE_SCRIPTS, '.github/workflows/ci.yml', 'bunfig.toml'])
       expect({ f, full: computeAffected([f]).fullGate }).toEqual({ f, full: true });
+  });
+
+  it('knows every script a build lane runs, imports included, and that none runs bin/', async () => {
+    const ci = Bun.YAML.parse(await Bun.file(`${REPO_ROOT}/.github/workflows/ci.yml`).text()) as {
+      jobs: Record<string, { steps: Array<{ run?: string }> }>;
+    };
+    // guards runs on every change; tidy has its own scope and its own list
+    // (TIDY_DRIVER); the aggregate runs no script. Any other job is a build lane.
+    const lanes = Object.entries(ci.jobs).filter(([id]) => !['guards', 'tidy', 'ci'].includes(id));
+    const runs = lanes.flatMap(([, job]) => job.steps.map((step) => step.run ?? ''));
+    const scripts = runs
+      .flatMap((run) => [...run.matchAll(/(?:^|\s)(scripts\/[\w./-]+)/g)].map((m) => m[1] ?? ''))
+      .filter((script) => script !== 'scripts/tidy.ts');
+    expect(scripts.length).toBeGreaterThan(4);
+    expect(await importClosure(REPO_ROOT, scripts)).toEqual([...BUILD_LANE_SCRIPTS].sort());
+    expect(runs.filter((run) => /(?:^|\s)bin\//.test(run))).toEqual([]);
+  });
+
+  it('builds for every file outside a subsystem that a CMake file names', async () => {
+    // docs/engine/cli.md is replayed by a suite and packaging/agents is embedded:
+    // "docs-only" must not skip the one lane that checks them.
+    const named = new Set<string>(['tests/CMakeLists.txt']);
+    for (const file of await trackedFiles(['*CMakeLists.txt', '*.cmake'])) {
+      if (file.startsWith('tests/plugins/cmake/')) continue; // A sample of the language.
+      const text = await Bun.file(`${REPO_ROOT}/${file}`).text();
+      for (const [, path = ''] of text.matchAll(/_SOURCE_DIR\}\/([\w./-]+)/g)) named.add(path);
+    }
+    expect(named).toContain('docs/engine/cli.md');
+    const isDir = (p: string) => !/\.\w+$/.test(p);
+    const skipped = [...named]
+      .filter((p) => /^(?:docs|packaging|tests|third_party|cmake|plugins|bench|evals)\b/.test(p))
+      .filter((p) => !computeAffected([isDir(p) ? `${p}/x` : p]).buildNeeded);
+    expect(skipped).toEqual([]);
   });
 
   it('skips the build for a docs-only change but still reports it', () => {
     const a = computeAffected(['docs/spec.md', 'README.md']);
     expect(a.buildNeeded).toBe(false);
-    expect(a.ctestFilter).toBe('');
   });
 
   it('widens to everything when the base ref could not be resolved', () => {
@@ -77,9 +116,5 @@ describe('computeAffected', () => {
 
   it('never reports an empty selection as "nothing to do" for an unknown diff', () => {
     expect(computeAffected([UNKNOWN_BASE, 'docs/spec.md']).buildNeeded).toBe(true);
-  });
-
-  it('emits a CTest filter that selects only the affected suites', () => {
-    expect(computeAffected(['plugins/lua/scopes.lua']).ctestFilter).toBe('^(plugins_)');
   });
 });

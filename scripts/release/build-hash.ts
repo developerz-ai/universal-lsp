@@ -96,7 +96,12 @@ export async function buildHash(given: string, root: string = REPO_ROOT): Promis
     root,
   );
   if (listed.code !== 0) throw new Error(`build-hash: listing ${inputs} failed: ${listed.stderr}`);
-  const all = listed.stdout.split('\0').filter(Boolean);
+  // `-c` lists the index: a file deleted and not yet staged is in no COPY.
+  const deleted = await run(['git', 'ls-files', '-z', '-d', '--', ...inputs], root);
+  if (deleted.code !== 0)
+    throw new Error(`build-hash: listing ${inputs} failed: ${deleted.stderr}`);
+  const gone = new Set(deleted.stdout.split('\0'));
+  const all = listed.stdout.split('\0').filter((path) => path && !gone.has(path));
   const blobs = await blobIds(inputs, all, root);
   const hash = createHash('sha256');
   for (const input of inputs) {

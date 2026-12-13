@@ -11,18 +11,11 @@
  *
  *   bun run scripts/fixtures/gitignore-golden.ts
  */
-import {
-  appendFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { cli } from '../lib/cli.ts';
 import { REPO_ROOT } from '../lib/git.ts';
+import { scratchDir } from '../lib/scratch.ts';
 
 const DIR = join(REPO_ROOT, 'tests/engine/workspace/fixtures/gitignore');
 
@@ -70,52 +63,52 @@ function git(cwd: string, env: Record<string, string>, args: string[], input?: s
 
 function generate(name: string): void {
   const golden = parseCase(readFileSync(join(DIR, `${name}.case`), 'utf8'));
-  const scratch = mkdtempSync(join(tmpdir(), 'ulsp-gitignore-golden-'));
-  try {
-    const home = join(scratch, 'home');
-    const root = join(scratch, 'repo');
-    mkdirSync(home);
-    mkdirSync(root);
-    const env = {
-      PATH: process.env.PATH ?? '',
-      HOME: home,
-      GIT_CONFIG_NOSYSTEM: '1',
-    };
-    git(root, env, ['init', '-q']);
-    for (const { path, content } of golden.files) {
-      if (path === '.git/config') {
-        appendFileSync(join(root, path), content);
-        continue;
-      }
-      const target = path.startsWith('HOME/') ? join(home, path.slice(5)) : join(root, path);
-      mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(target, content);
+  using scratch = scratchDir('ulsp-gitignore-golden-');
+  const home = join(scratch.dir, 'home');
+  const root = join(scratch.dir, 'repo');
+  mkdirSync(home);
+  mkdirSync(root);
+  const env = {
+    PATH: process.env.PATH ?? '',
+    HOME: home,
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  git(root, env, ['init', '-q']);
+  for (const { path, content } of golden.files) {
+    if (path === '.git/config') {
+      appendFileSync(join(root, path), content);
+      continue;
     }
-    for (const q of golden.queries) {
-      if (q.endsWith('/')) {
-        mkdirSync(join(root, q), { recursive: true });
-      } else {
-        mkdirSync(dirname(join(root, q)), { recursive: true });
-        if (!golden.files.some((f) => f.path === q)) writeFileSync(join(root, q), '');
-      }
-    }
-    const asked = golden.queries.map((q) => q.replace(/\/$/, ''));
-    const ignored = new Set(
-      git(root, env, ['check-ignore', '--no-index', '--stdin'], `${asked.join('\n')}\n`)
-        .split('\n')
-        .filter(Boolean),
-    );
-    const lines = golden.queries.map(
-      (q, i) => `${ignored.has(asked[i] ?? '') ? 'ignored' : 'kept'} ${q}`,
-    );
-    writeFileSync(join(DIR, `${name}.expected`), `${lines.join('\n')}\n`);
-    console.log(`${name}: ${ignored.size}/${golden.queries.length} ignored`);
-  } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    const target = path.startsWith('HOME/') ? join(home, path.slice(5)) : join(root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
   }
+  for (const q of golden.queries) {
+    if (q.endsWith('/')) {
+      mkdirSync(join(root, q), { recursive: true });
+    } else {
+      mkdirSync(dirname(join(root, q)), { recursive: true });
+      if (!golden.files.some((f) => f.path === q)) writeFileSync(join(root, q), '');
+    }
+  }
+  const asked = golden.queries.map((q) => q.replace(/\/$/, ''));
+  const ignored = new Set(
+    git(root, env, ['check-ignore', '--no-index', '--stdin'], `${asked.join('\n')}\n`)
+      .split('\n')
+      .filter(Boolean),
+  );
+  const lines = golden.queries.map(
+    (q, i) => `${ignored.has(asked[i] ?? '') ? 'ignored' : 'kept'} ${q}`,
+  );
+  writeFileSync(join(DIR, `${name}.expected`), `${lines.join('\n')}\n`);
+  console.log(`${name}: ${ignored.size}/${golden.queries.length} ignored`);
 }
 
 if (import.meta.main) {
+  cli({
+    usage: 'bun run scripts/fixtures/gitignore-golden.ts',
+    about: 'Rewrite the gitignore golden expectations with what real git answers.',
+  });
   for (const entry of readdirSync(DIR).sort()) {
     if (entry.endsWith('.case')) generate(entry.slice(0, -'.case'.length));
   }

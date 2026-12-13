@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-ruby (MIT, grammar-ruby in third_party/manifest.json): ruby/queries/highlights.scm.
+; Copyright (c) 2016 Rob Rix
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (identifier) @variable

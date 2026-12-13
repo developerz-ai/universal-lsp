@@ -1,4 +1,6 @@
 ; From r-lib/tree-sitter-r (MIT, grammar-r in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2025 tree-sitter-r authors
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; highlights.scm

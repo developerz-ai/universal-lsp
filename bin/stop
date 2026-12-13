@@ -6,6 +6,12 @@
 # the next start look like "already running".
 set -euo pipefail
 
+case "${1:-}" in
+  "") ;;
+  -h|--help) echo "usage: bin/stop — remove the daemon's sockets under \$XDG_RUNTIME_DIR/ulsp"; exit 0 ;;
+  *) echo "bin/stop: unexpected argument '$1'. Nothing was done. usage: bin/stop" >&2; exit 2 ;;
+esac
+
 runtime="${XDG_RUNTIME_DIR:?bin/stop: XDG_RUNTIME_DIR is unset, so there is no runtime dir to clear}"
 dir="$runtime/ulsp"
 

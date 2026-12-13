@@ -1,4 +1,6 @@
 ; From tree-sitter/tree-sitter-julia (MIT, grammar-julia in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2018 Max Brunsfeld, GitHub
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 ; Identifiers

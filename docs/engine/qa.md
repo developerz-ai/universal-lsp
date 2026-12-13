@@ -111,8 +111,12 @@ memory.
 
 ## Ground truth (`bin/qa scip`)
 
-A manifest row's `scip` field pins a SCIP indexer (`npx -y <package@X.Y.Z> <args>`),
-run on the scratch copy (made a git repo first: scip-python wants one). Ground truth
+Seven rows of the manifest have a `scip` field, one per language: fastapi (Python),
+ripgrep (Rust), hono (TypeScript), rack (Ruby), chi (Go), javapoet (Java) and fmt (C++).
+It pins the indexer's version, the downloads with their sha256, and the commands to run
+on the scratch copy (made a git repo first: scip-python wants one). An indexer that runs
+the project's own build (`runsProjectBuild`) needs `--allow-project-build`: the nightly
+passes it, and on your machine only use it when the machine is disposable. Ground truth
 is the index's in-repo global symbols — locals and external symbols dropped. ulsp
 answers over one `serve --lsp --no-daemon` session, settled first:
 

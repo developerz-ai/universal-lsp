@@ -3,6 +3,7 @@
  * Fresh clone → configured build tree, zero manual steps. Idempotent: re-run it
  * whenever local state is confusing.
  */
+import { cli } from './lib/cli.ts';
 import { has, run, runOrThrow } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { fail, ok, step, warn } from './lib/log.ts';
@@ -15,6 +16,12 @@ import {
   prereqs,
   resolveClangFormat,
 } from './lib/prereqs.ts';
+import { lockTree } from './lib/tree-lock.ts';
+
+cli({
+  usage: 'bin/setup',
+  about: 'Check (and with passwordless sudo install) the prerequisites, then configure build/dev.',
+});
 
 const shell = { has, run, runOrThrow };
 // The binary the format gate will run; when the box has none, the pinned one is missing.
@@ -52,7 +59,8 @@ if (blocked) process.exit(1);
 // sha256-checked) into the shared CPM cache: network once, or a populated
 // CPM_SOURCE_CACHE. Every later configure, tree and worktree reuses it.
 step('Configuring the dev build tree (first run fetches pinned deps into the CPM cache)');
-await runOrThrow(['cmake', '--preset', 'dev'], REPO_ROOT);
+using lock = await lockTree('dev', 'bin/setup');
+await runOrThrow(['cmake', '--preset', 'dev'], REPO_ROOT, lock.fds);
 
 ok(
   'build/dev/compile_commands.json written — .clangd points clangd at it; ' +

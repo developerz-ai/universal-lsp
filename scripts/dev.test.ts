@@ -1,0 +1,315 @@
+import { afterEach, beforeEach, describe, expect, it, setDefaultTimeout } from 'bun:test';
+import {
+  chmodSync,
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { run } from './lib/cmd.ts';
+import { REPO_ROOT } from './lib/git.ts';
+import { suitesOf } from './lib/suites.ts';
+import { HELD_ENV, lockTree } from './lib/tree-lock.ts';
+
+setDefaultTimeout(60_000);
+
+/**
+ * bin/dev and bin/check themselves, in a copy of this checkout that has never been
+ * built, with a cmake and a ctest that record how they were called. The stub cmake
+ * configures as the real one does: it leaves a build.ninja and a compile database.
+ */
+describe('a fresh checkout', () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), 'ulsp-dev-'));
+    for (const path of ['bin', 'scripts', 'CMakePresets.json', 'package.json', 'biome.json'])
+      cpSync(`${REPO_ROOT}/${path}`, join(root, path), { recursive: true });
+    for (const path of ['node_modules', 'third_party', 'plugins', 'docs'])
+      symlinkSync(`${REPO_ROOT}/${path}`, join(root, path));
+    write('tests/a_test.cpp', '#include "fixture.hpp"\nTEST(Store, Adds) {}\n');
+    write('tests/b_test.cpp', 'TEST(Pool, Stops) {}\n');
+    write('tests/fixture.hpp', 'std::getenv("ULSP_UPDATE_GOLDEN");\n');
+    write('tests/golden/same.txt', 'same\n');
+    write('tests/golden/moves.txt', 'old\n');
+    const database = ['a', 'b'].map((name) => ({
+      directory: `${root}/build/dev`,
+      file: `${root}/tests/${name}_test.cpp`,
+      output: `tests/CMakeFiles/${name}_test.dir/${name}_test.cpp.o`,
+    }));
+    stub(
+      'cmake',
+      `case "$1" in --preset)
+         mkdir -p "${root}/build/$2/tests"; : > "${root}/build/$2/build.ninja"
+         echo '${JSON.stringify(database)}' > "${root}/build/$2/compile_commands.json" ;;
+       esac`,
+    );
+    stub('ctest', `[ -n "$ULSP_UPDATE_GOLDEN" ] && echo new > "${root}/tests/golden/moves.txt"; :`);
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  const write = (path: string, text: string) => {
+    mkdirSync(join(root, path, '..'), { recursive: true });
+    writeFileSync(join(root, path), text);
+  };
+  /** A program that records its arguments and the levels it was given, then runs `body`. */
+  const stub = (name: string, body: string) => {
+    const record = `${name} $* [$CTEST_PARALLEL_LEVEL $CMAKE_BUILD_PARALLEL_LEVEL]`;
+    write(`stubs/${name}`, `#!/bin/sh\necho "${record}" >> "${root}/calls"\n${body}\n`);
+    chmodSync(join(root, 'stubs', name), 0o755);
+  };
+  async function command(argv: string[], env: Record<string, string> = {}) {
+    rmSync(join(root, 'calls'), { force: true });
+    const clean = Object.fromEntries(
+      Object.entries(process.env).filter(
+        ([key]) => !/_PARALLEL_LEVEL$|^ULSP_|^CPM_|^XDG_CACHE/.test(key),
+      ),
+    );
+    const result = await run(argv, root, {
+      ...clean,
+      [HELD_ENV]: '',
+      ULSP_MEMORY_BUDGET_MIB: '1536',
+      ...env,
+      PATH: `${root}/stubs:${process.env.PATH}`,
+    });
+    const calls = existsSync(join(root, 'calls'))
+      ? readFileSync(join(root, 'calls'), 'utf8').trim().split('\n')
+      : [];
+    return { ...result, calls: calls.map((call) => call.replace(/ \[.*/, '')), levels: calls };
+  }
+
+  it('configures before the first test run, and builds only what the regex selects', async () => {
+    const first = await command(['bin/dev', 'test', 'Store']);
+    expect(first).toMatchObject({ code: 0, stderr: '' });
+    expect(first.calls).toEqual([
+      'cmake --preset dev',
+      'cmake --build --preset dev --target build.ninja',
+      'cmake --build --preset dev --target a_test',
+      'ctest --preset dev -R Store',
+    ]);
+    const second = await command(['bin/dev', 'test']);
+    expect(second.calls).toEqual(['cmake --build --preset dev', 'ctest --preset dev']);
+    // Ninja re-runs cmake for every file cmake read, and cmake does not report this one.
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(join(root, 'CMakePresets.json'), later, later);
+    expect((await command(['bin/dev', 'test'])).calls[0]).toBe('cmake --preset dev');
+  });
+
+  it('fails a regex that names no test, without building', async () => {
+    const typo = await command(['bin/dev', 'test', 'Stroe']);
+    expect(typo.code).toBe(1);
+    expect(typo.stderr).toContain("no test name matches 'Stroe'");
+    expect(typo.calls).toHaveLength(2);
+  });
+
+  it('hands on the exit code of a failed configure, build or test', async () => {
+    stub('ctest', 'exit 8');
+    expect((await command(['bin/dev', 'test'])).code).toBe(8);
+    stub('cmake', 'echo "CMake Error: why"; exit 3');
+    const failed = await command(['bin/dev', 'build']);
+    expect(failed).toMatchObject({ code: 3, calls: ['cmake --preset dev'] });
+    expect(failed.stderr).toContain('CMake Error: why');
+  });
+
+  it('golden runs every suite that writes expectations, and lists the files it changed', async () => {
+    await run(['git', 'init', '-q'], root);
+    const golden = await command(['bin/dev', 'golden']);
+    expect(golden).toMatchObject({ code: 0, stderr: '' });
+    expect(golden.calls.slice(-2)).toEqual([
+      'cmake --build --preset dev --target a_test',
+      'ctest --preset dev -R ^(a_test)\\.',
+    ]);
+    expect(golden.stdout).toContain('1 file(s) changed under tests/');
+    expect(golden.stdout).toContain('   tests/golden/moves.txt\n');
+    expect(golden.stdout).not.toContain('same.txt');
+    expect((await command(['bin/dev', 'golden'])).stdout).toContain('nothing changed');
+  });
+
+  it('hands the worker plan to cmake and ctest, what the caller set kept one by one', async () => {
+    const levels = async (env: Record<string, string>) =>
+      [...new Set((await command(['bin/dev', 'asan'], env)).levels)].map(
+        (call) => /\[(.*)\]/.exec(call)?.[1],
+      );
+    expect(new Set(await levels({}))).toEqual(new Set(['1 1']));
+    expect(new Set(await levels({ CTEST_PARALLEL_LEVEL: '7' }))).toEqual(new Set(['7 1']));
+    expect(new Set(await levels({ CMAKE_BUILD_PARALLEL_LEVEL: '9' }))).toEqual(new Set(['1 9']));
+  });
+
+  it('stops on a memory budget it cannot read instead of falling back to every core', async () => {
+    const result = await command(['bin/dev', 'asan'], { ULSP_MEMORY_BUDGET_MIB: '8G' });
+    expect(result.code).not.toBe(0);
+    expect(result.stderr).toContain("ULSP_MEMORY_BUDGET_MIB='8G'");
+    expect(result.calls).toEqual([]);
+  });
+
+  it('clean leaves a tree alone until whoever builds in it is done', async () => {
+    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    const inherited = process.env[HELD_ENV];
+    const held = await lockTree('dev', 'bin/dev build', root);
+    const cleaned = command(['bin/dev', 'clean']);
+    expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
+    expect(existsSync(join(root, 'build/dev'))).toBe(true);
+    held[Symbol.dispose]();
+    process.env[HELD_ENV] = inherited ?? '';
+    expect(await cleaned).toMatchObject({ code: 0 });
+    expect(existsSync(join(root, 'build/dev'))).toBe(false);
+  });
+
+  it('clean --all leaves a tree that was configured while it waited', async () => {
+    write('build/asan/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    const inherited = process.env[HELD_ENV];
+    const held = await lockTree('asan', 'bin/dev build', root);
+    const said = join(root, 'said');
+    const cleaner = Bun.spawn(['sh', '-c', `bin/dev clean --all > "${said}" 2>&1`], {
+      cwd: root,
+      env: { ...process.env, [HELD_ENV]: '' },
+    });
+    try {
+      // It has listed the trees once it says that it waits for one.
+      while (!existsSync(said) || !readFileSync(said, 'utf8').includes('Waiting')) {
+        expect(cleaner.exitCode).toBeNull(); // Else it never waited.
+        await Bun.sleep(20);
+      }
+      write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    } finally {
+      held[Symbol.dispose]();
+      process.env[HELD_ENV] = inherited ?? '';
+      await cleaner.exited;
+    }
+    expect(cleaner.exitCode).toBe(0);
+    expect(existsSync(join(root, 'build/asan'))).toBe(false);
+    expect(existsSync(join(root, 'build/dev/CMakeCache.txt'))).toBe(true);
+
+    rmSync(join(root, 'build/dev'), { recursive: true });
+    expect(await command(['bin/dev', 'clean', '--all'])).toMatchObject({ code: 0 });
+    expect(existsSync(join(root, 'build'))).toBe(false);
+    expect(await command(['bin/dev', 'clean', '--all'])).toMatchObject({ code: 0 });
+  });
+
+  it('nothing cleans a tree while a command still reads it, the last program included', async () => {
+    const go = join(root, 'go');
+    const slow =
+      `: > "${root}/reading"; while [ ! -e "${go}" ]; do sleep 0.05; done; ` +
+      `test -e "${root}/build/dev/build.ninja"`;
+    stub('ctest', slow);
+    for (const argv of [['test'], ['run', 'tool', 'secret-token']]) {
+      write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+      write('build/dev/build.ninja', '');
+      write('build/dev/.ninja_log', `1\t2\t${Date.now() * 1e6}\ttool\tabc\n`);
+      write('build/dev/tool', `#!/bin/sh\n${slow}\n`);
+      chmodSync(join(root, 'build/dev/tool'), 0o755);
+      const reader = command(['bin/dev', ...argv]);
+      while (!existsSync(join(root, 'reading'))) await Bun.sleep(20);
+      const record = readFileSync(join(root, 'tmp/locks/dev.lock'), 'utf8');
+      expect(record).toEndWith(` bin/dev ${argv[0]}\n`);
+      const cleaned = command(['bin/dev', 'clean']);
+      expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
+      writeFileSync(go, '');
+      expect({ argv, code: (await reader).code }).toEqual({ argv, code: 0 });
+      expect(await cleaned).toMatchObject({ code: 0 });
+      expect(existsSync(join(root, 'build/dev'))).toBe(false);
+      rmSync(go);
+      rmSync(join(root, 'reading'));
+    }
+  });
+
+  it('a program started by run keeps the tree when the wrapper is killed, and no argument is printed', async () => {
+    write('build/dev/build.ninja', '');
+    const done = join(root, 'done');
+    write(
+      'build/dev/tool',
+      `#!/bin/sh\n: > "${root}/reading"; while [ ! -e "${done}" ]; do sleep 0.05; done\n`,
+    );
+    chmodSync(join(root, 'build/dev/tool'), 0o755);
+    const wrapper = Bun.spawn(['bin/dev', 'run', 'tool', 'secret-token'], {
+      cwd: root,
+      env: { ...process.env, [HELD_ENV]: '', PATH: `${root}/stubs:${process.env.PATH}` },
+      stdout: 'pipe',
+    });
+    while (!existsSync(join(root, 'reading'))) await Bun.sleep(20);
+    wrapper.kill('SIGKILL');
+    await wrapper.exited;
+    const built = command(['bin/dev', 'build']);
+    try {
+      expect(await Promise.race([built, Bun.sleep(1500)])).toBeUndefined();
+    } finally {
+      writeFileSync(done, ''); // Nobody else ends the program: its wrapper is gone.
+      await built;
+    }
+    expect(await built).toMatchObject({ code: 0 });
+
+    stub('valgrind', ':');
+    const profiled = await command(['bin/dev', 'profile', 'status', 'secret-token']);
+    expect(`${profiled.stdout}${profiled.stderr}`).not.toContain('secret-token');
+  });
+
+  it('finds the suites of a compile database that names no output', async () => {
+    const database = [
+      {
+        directory: `${root}/build/dev`,
+        file: `${root}/tests/a_test.cpp`,
+        command: 'c++ -o tests/CMakeFiles/a_test.dir/a_test.cpp.o -c a_test.cpp',
+      },
+    ];
+    write('database.json', JSON.stringify(database));
+    expect(suitesOf(join(root, 'database.json')).map(({ target }) => target)).toEqual(['a_test']);
+  });
+
+  it('bin/check --from goes on after a fixed step, and never calls that a gate', async () => {
+    const rest = await command(['bin/check', '--fast', '--from', 'standalone']);
+    expect(rest).toMatchObject({ code: 0 });
+    expect(rest.calls).toHaveLength(2);
+    expect(rest.stdout).toContain("from 'standalone' on: 10 earlier step(s) NOT run");
+    expect(rest.stdout).toContain('NOT a gate: run bin/check before you push');
+    expect(rest.stdout).not.toContain('gate green');
+
+    stub('cmake', 'exit 4');
+    const failed = await command(['bin/check', '--fast', '--from', 'standalone']);
+    expect(failed.code).toBe(4);
+    expect(failed.stderr).toContain('go on from it: bin/check --fast --from standalone\n');
+
+    // `--fast` leaves the sanitizer build out; a typo is no step at all.
+    expect((await command(['bin/check', '--fast', '--from', 'asan-test'])).stderr).toContain(
+      "this run has no step 'asan-test'",
+    );
+    const typo = await command(['bin/check', '--from', 'asan']);
+    expect(typo).toMatchObject({ code: 2, calls: [] });
+    expect(typo.stderr).toContain("no step 'asan': dependencies, format");
+  });
+
+  it('bin/check fetches the missing grammars first, and names the command when it cannot', async () => {
+    stub('cmake', 'echo "no network"; exit 1');
+    const offline = await command(['bin/check', '--files', 'README.md'], {
+      CPM_SOURCE_CACHE: join(root, 'empty-cache'),
+    });
+    expect(offline.code).not.toBe(0);
+    expect(offline.stdout).toMatch(/fetch \d+ pinned grammar\(s\) missing from the CPM cache/);
+    expect(offline.stderr).toContain('Re-run just this step: bin/dev deps');
+    expect(offline.calls).toHaveLength(1); // The deps configure, and nothing after it.
+    // `deps` is no gate step: `--from deps` would be refused.
+    expect(offline.stderr).toContain('go on from it: bin/check --files README.md\n');
+  });
+
+  it('prints a command that is safe to paste, whatever the file is called', async () => {
+    const name = "engine/a b;$(x)'.cpp";
+    write(name, 'int   x;\n');
+    const failed = await command(['bin/check', '--files', name], { CLANG_FORMAT: 'absent' });
+    expect(failed.code).not.toBe(0);
+    const hint = /go on from it: (.*)\n/.exec(failed.stderr)?.[1] ?? '';
+    const read = await run(['sh', '-c', `printf '%s\\n' ${hint}`]);
+    expect(read.stdout.split('\n').slice(0, 3)).toEqual(['bin/check', '--files', name]);
+
+    // Typed below the root, it goes there first, and names the file from there.
+    const below = await command(['sh', '-c', 'cd engine && ../bin/check --files *.cpp'], {
+      CLANG_FORMAT: 'absent',
+    });
+    expect(below.stderr).toContain(`go on from it: cd ${root} && ${hint}\n`);
+  });
+});

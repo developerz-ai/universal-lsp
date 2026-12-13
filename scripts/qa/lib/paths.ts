@@ -12,11 +12,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 
 import { run } from '../../lib/cmd.ts';
 import { REPO_ROOT } from '../../lib/git.ts';
+import { scratchDir } from '../../lib/scratch.ts';
 import { QaError } from './stats.ts';
 
 export { REPO_ROOT };
@@ -85,9 +86,11 @@ export function resolveLocal(path: string, mainRoot: string): string {
  * cannot leave gigabytes of copied corpus behind.
  */
 export class Scratch implements Disposable {
+  private readonly owned;
   readonly dir: string;
   constructor(label: string) {
-    this.dir = mkdtempSync(join(tmpdir(), `ulsp-qa-${label}-`));
+    this.owned = scratchDir(`ulsp-qa-${label}-`);
+    this.dir = this.owned.dir;
   }
   /** XDG_CACHE_HOME for every engine process this run starts. */
   get cacheHome(): string {
@@ -96,6 +99,6 @@ export class Scratch implements Disposable {
     return d;
   }
   [Symbol.dispose](): void {
-    rmSync(this.dir, { recursive: true, force: true });
+    this.owned[Symbol.dispose]();
   }
 }

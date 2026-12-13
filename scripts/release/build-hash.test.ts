@@ -47,7 +47,7 @@ describe('image build hash', () => {
     expect(await buildHash(CI)).not.toBe(release);
   });
 
-  it('sees the worktree, not the index: an edit, a new file and a revert all count', async () => {
+  it('sees the worktree, not the index: an edit, a new file, a revert and a deletion all count', async () => {
     // Untouched tracked files take their blob id from the index; this pins that
     // the shortcut never hides an unstaged edit or an untracked file.
     const root = mkdtempSync(join(tmpdir(), 'build-hash-'));
@@ -75,7 +75,12 @@ describe('image build hash', () => {
       expect(await buildHash('Dockerfile', root)).toBe(base);
 
       writeFileSync(join(root, 'src', 'b.c'), 'int c;\n');
-      expect(await buildHash('Dockerfile', root)).not.toBe(base);
+      const added = await buildHash('Dockerfile', root);
+      expect(added).not.toBe(base);
+
+      // Deleted but not staged: the index still lists it, the build context does not.
+      rmSync(join(root, 'src', 'a.c'));
+      expect([base, added]).not.toContain(await buildHash('Dockerfile', root));
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

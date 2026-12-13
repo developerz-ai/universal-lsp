@@ -1,5 +1,14 @@
 ; From tree-sitter/tree-sitter-go (MIT, grammar-go in third_party/manifest.json): go/queries/highlights.scm.
+; Copyright (c) 2014 Max Brunsfeld
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: the generic identifier patterns come first (the last pattern wins).
+
+; Identifiers
+
+(type_identifier) @type
+(field_identifier) @property
+(identifier) @variable
 
 ; Function calls
 
@@ -21,12 +30,6 @@
 
 (method_declaration
   name: (field_identifier) @function.method)
-
-; Identifiers
-
-(type_identifier) @type
-(field_identifier) @property
-(identifier) @variable
 
 ; Operators
 

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { existsSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -7,6 +7,9 @@ import { run } from './lib/cmd.ts';
 import { CUTOVER_DOC, cutoverRows, referencesIn } from './lib/dz-cutover.ts';
 import { fixture } from './lib/fixture.ts';
 import { REPO_ROOT } from './lib/git.ts';
+
+// A hang guard, not a speed check (scripts/deps.test.ts).
+setDefaultTimeout(60_000);
 
 /**
  * docs/engine/dz-cutover.md maps each of the 11 dz contract items (plan 101
@@ -149,6 +152,8 @@ async function bunProblems(root: string, refs: BunReference[]): Promise<string[]
       [
         process.execPath,
         'test',
+        '--timeout', // As the gate that runs this: a busy machine needs more than bun's 5 s.
+        '60000',
         ...files,
         '--test-name-pattern',
         `(?:^| )(?:${titles.join('|')})$`,

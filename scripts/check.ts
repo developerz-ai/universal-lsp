@@ -7,7 +7,7 @@ import { Glob } from 'bun';
  *   bin/check --changed         after a slice        the affected subsystems only
  *   bin/check                   once, before push    everything, sanitizers included
  *
- * Do NOT reflexively run the full gate: it configures four build trees (dev,
+ * Do NOT reflexively run the full gate: it configures five build trees (dev, dev-lite,
  * graph-lite standalone, release, asan) and runs the suite twice, once under
  * ASan + UBSan. Run it once, before pushing.
  *
@@ -17,39 +17,54 @@ import { Glob } from 'bun';
  */
 import { computeAffected } from './lib/affected.ts';
 import { createCheckLog } from './lib/check-log.ts';
-import { run } from './lib/cmd.ts';
-
+import { cli, usageExit } from './lib/cli.ts';
+import { run, shellWord } from './lib/cmd.ts';
 import { CUTOVER_DOC } from './lib/dz-cutover.ts';
 import { GATE_STEPS, type GateStep, stepCommand } from './lib/gate.ts';
 import { changedFiles, REPO_ROOT } from './lib/git.ts';
 import { dim, fail, ok, step } from './lib/log.ts';
-import { budgetLine, planGateWorkers } from './lib/mem-budget.ts';
-import { NarrowError, narrowToFiles, repoPaths } from './lib/narrow.ts';
+import { budgetLine, planEnv, planWorkers } from './lib/mem-budget.ts';
+import { narrowToFiles, repoPaths } from './lib/narrow.ts';
+import { lockTree, type TreeLock } from './lib/tree-lock.ts';
+import { unfetchedGrammars } from './lint/grammar-array-aliasing.ts';
 
-// The test presets leave `jobs` unset on purpose: CMake >= 3.29 would read
-// `jobs: 0` as every test at once. Size from the memory cap, not the core count.
-const budget = planGateWorkers();
-process.env.CTEST_PARALLEL_LEVEL ??= String(budget.ctestWorkers);
-process.env.CMAKE_BUILD_PARALLEL_LEVEL ??= String(budget.cmakeBuildWorkers);
+const USAGE = 'bin/check [--changed | --files <paths>... | --fast] [--from <step>]';
+const STEP_IDS = GATE_STEPS.map(({ id }) => id);
+const {
+  args: given,
+  switches,
+  values,
+} = cli({
+  usage: USAGE,
+  about:
+    '--files  after each edit: format + guards on those files\n' +
+    '--changed  after a slice: the affected subsystems\n' +
+    '--fast  everything but the release and sanitizer builds\n' +
+    'no flag  once, before push: everything\n' +
+    `--from  go on after a failed step was fixed; never a full gate. Steps:\n  ${STEP_IDS.join(' ')}`,
+  switches: ['--changed', '--files', '--fast'],
+  valued: ['--from'],
+  args: [0, Number.POSITIVE_INFINITY],
+});
+const narrowed = switches.has('--files');
+const scoped = switches.has('--changed');
+if (narrowed && scoped) usageExit('--files and --changed together', USAGE);
+if (narrowed !== given.length > 0)
+  usageExit(narrowed ? '--files needs at least one path' : `'${given[0]}' without --files`, USAGE);
+const fast = switches.has('--fast') || scoped || narrowed;
 
-const argv = process.argv.slice(2);
-const fileIndex = argv.indexOf('--files');
+// Workers sized from the memory this box may use; a level the caller set wins.
+const plan = planWorkers();
+Object.assign(process.env, planEnv(plan));
+const budget = budgetLine(plan, process.env);
+
 // bin/check cds to the checkout root; BIN_CHECK_CWD is where it was typed.
-const files = repoPaths(
-  fileIndex === -1 ? [] : argv.slice(fileIndex + 1).filter((a) => !a.startsWith('--')),
-  REPO_ROOT,
-  process.env.BIN_CHECK_CWD ?? REPO_ROOT,
-);
-if (fileIndex !== -1 && files.length === 0) {
-  throw new NarrowError('bin/check --files needs at least one path');
-}
-const scoped = argv.includes('--changed');
-const fast = argv.includes('--fast') || scoped || files.length > 0;
+const files = repoPaths(given, REPO_ROOT, process.env.BIN_CHECK_CWD ?? REPO_ROOT);
 
 let steps: GateStep[] = GATE_STEPS.filter((s) => (fast ? s.scope !== 'full' : true));
 let selection = 'full gate';
 
-if (files.length > 0) {
+if (narrowed) {
   selection = `files: ${files.join(' ')}`;
   const tests = new Map<string, string>();
   for await (const t of new Glob('scripts/**/*.test.ts').scan({ cwd: REPO_ROOT }))
@@ -63,13 +78,33 @@ if (files.length > 0) {
   if (!affected.buildNeeded) steps = steps.filter((s) => s.scope === 'always');
 }
 
-const memoryLine = budgetLine(
-  budget,
-  process.env.CTEST_PARALLEL_LEVEL,
-  process.env.CMAKE_BUILD_PARALLEL_LEVEL,
-);
+const from = values['--from'];
+if (from !== undefined) {
+  const at = steps.findIndex(({ id }) => id === from);
+  if (at < 0)
+    usageExit(
+      STEP_IDS.includes(from)
+        ? `this run has no step '${from}'`
+        : `no step '${from}': ${STEP_IDS.join(', ')}`,
+      USAGE,
+    );
+  selection += `, from '${from}' on: ${at} earlier step(s) NOT run`;
+  steps = steps.slice(at);
+}
+
+// A fresh machine: the guards read the pinned grammars, so fetch them first
+// rather than fail on them half a minute in. CI's guards job does the same.
+const unfetched = await unfetchedGrammars();
+if (unfetched.length > 0 && steps.some((s) => s.id === 'guards')) {
+  const label = `fetch ${unfetched.length} pinned grammar(s) missing from the CPM cache`;
+  console.log(`${label}: bin/dev deps`);
+  steps = [{ id: 'deps', label, argv: ['bin/dev', 'deps'], scope: 'always' }, ...steps];
+}
+
 step(`${selection} ${dim(`${steps.length} steps`)}`);
-console.log(dim(memoryLine));
+console.log(dim(budget));
+
+const STILL_RUNNING_MS = 30_000;
 
 // Every run keeps its full output in its own file under this checkout:
 // tmp/check/<start>-<pid>.log. Agents sharing one scratch directory used to
@@ -78,13 +113,43 @@ using log = createCheckLog(
   REPO_ROOT,
   `${new Date().toISOString().replace(/[:.]/g, '-')}-${process.pid}.log`,
 );
-log.write(`${selection}\n${memoryLine}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
+log.write(`${selection}\n${budget}\n${steps.map((s) => stepCommand(s)).join('\n')}`);
 console.log(dim(`full output: ${log.path}`));
 
+const typedIn = process.env.BIN_CHECK_CWD ?? REPO_ROOT;
+/** A command to paste where this one was typed. */
+const command = (argv: string[]) =>
+  `${typedIn === REPO_ROOT ? '' : `cd ${shellWord(REPO_ROOT)} && `}${argv.map(shellWord).join(' ')}`;
+/** This same run from step `id` on; from its start when `id` is not a gate step. */
+const goOn = (id: string) =>
+  command([
+    'bin/check',
+    ...switches,
+    ...files,
+    ...(STEP_IDS.includes(id) ? ['--from', id] : from === undefined ? [] : ['--from', from]),
+  ]);
 const started = Date.now();
+const spent: Array<[seconds: number, label: string]> = [];
+let held: TreeLock | undefined;
+let holding: string | undefined;
 for (const s of steps) {
+  // Held from the configure to the last test: a build in between would replace the
+  // binaries under ctest.
+  if (s.tree !== holding) {
+    held?.[Symbol.dispose]();
+    held = s.tree === undefined ? undefined : await lockTree(s.tree, 'bin/check');
+    holding = s.tree;
+  }
   const at = Date.now();
-  const result = await run(s.argv, REPO_ROOT);
+  // A step's output comes at its end: without a line now and then, a long one looks hung.
+  const alive = setInterval(
+    () =>
+      console.log(dim(`   ${s.label}: still running, ${Math.round((Date.now() - at) / 1000)}s`)),
+    STILL_RUNNING_MS,
+  );
+  const fds = s.argv[0] === 'cmake' ? held?.fds : undefined;
+  const result = await run(s.argv, REPO_ROOT, undefined, undefined, fds);
+  clearInterval(alive);
   const secs = ((Date.now() - at) / 1000).toFixed(1);
   log.write(
     `\n== ${stepCommand(s)} (exit ${result.code}, ${secs}s)\n${result.stdout}${result.stderr}`,
@@ -94,11 +159,25 @@ for (const s of steps) {
     fail(`${s.label} ${dim(`${secs}s`)}`);
     console.error(result.stdout.trimEnd());
     console.error(result.stderr.trimEnd());
-    console.error(`\nRe-run just this step: ${stepCommand(s)}\nFull output: ${log.path}`);
+    console.error(
+      `\nRe-run just this step: ${command(s.argv)}\n` +
+        `Once it passes, go on from it: ${goOn(s.id)}\nFull output: ${log.path}`,
+    );
     process.exit(result.code);
   }
   ok(`${s.label} ${dim(`${secs}s`)}`);
+  spent.push([Number(secs), s.label]);
 }
 
-ok(`gate green ${dim(`${((Date.now() - started) / 1000).toFixed(1)}s`)} ${dim(log.path)}`);
-log.write('gate green');
+const total = dim(`${((Date.now() - started) / 1000).toFixed(1)}s`);
+const slowest = spent.sort(([a], [b]) => b - a).slice(0, 3);
+console.log(dim(`slowest: ${slowest.map(([secs, label]) => `${label} ${secs}s`).join(', ')}`));
+if (from === undefined) {
+  ok(`gate green ${total} ${dim(log.path)}`);
+  log.write('gate green');
+} else {
+  // The steps before it ran on another tree, before the fix: nothing here proves they pass.
+  const verdict = `green from '${from}' on; NOT a gate: run bin/check before you push`;
+  ok(`${verdict} ${total} ${dim(log.path)}`);
+  log.write(verdict);
+}

@@ -9,12 +9,14 @@ import {
 } from './corpus-manifest.ts';
 import { smokeBaselineFile } from './smoke.ts';
 import {
+  agreed,
   answered,
   capList,
   evaluate,
   impactProbeProblem,
   parseSmokeBaseline,
   type SmokeMeasure,
+  samplesOf,
   smokeCorpus,
   statusGaps,
 } from './smoke-checks.ts';
@@ -22,14 +24,15 @@ import {
 const good = (): SmokeMeasure => ({
   census: { python: { files: 10, loc: 10_000, bytes: 400_000 } },
   init: {
-    ms: 500,
+    ...samplesOf([{ ms: 500, cpuMs: 900 }]),
     rssKib: 32 * 1024,
     data: { index: { files: 10, symbols: 80 }, changed: 10, parsed: 10, checkpoint_bytes: 100_000 },
     problem: null,
   },
   status: { data: { index: { edges: 5, languages: {}, parse_errors: 0 } }, problem: null },
-  noopSync: { ms: 50, changed: 0, problem: null },
-  editSync: { ms: 80, changed: 1, problem: null },
+  noopSync: { ...samplesOf([{ ms: 50, cpuMs: 40 }]), changed: 0, problem: null },
+  editSync: { ...samplesOf([{ ms: 80, cpuMs: 70 }]), changed: 1, problem: null },
+  cpu: 'test cpu',
   queries: [
     { verb: 'search', args: ['x'], ms: 40, nonEmpty: true, mayBeEmpty: false, problem: null },
   ],
@@ -66,6 +69,29 @@ describe('smoke checks', () => {
       .map((c) => c.name);
     expect(v.some((n) => n.startsWith('no-op sync'))).toBe(true);
     expect(v.some((n) => n.startsWith('one-file edit'))).toBe(true);
+  });
+
+  // Nightly 48412427912 read 567 ms for one fastapi edit sync, with every query normal;
+  // 48861727984 ran on a machine 1.4x slower at everything. A median drops the first
+  // and must still fail the second.
+  it('gates the median: one stalled sample passes, a machine slow throughout fails', () => {
+    const edit = (wall: number[]) => {
+      const m = good();
+      const runs = wall.map((ms) => ({ ms, cpuMs: 150 }));
+      m.editSync = { ...samplesOf(runs), changed: 1, problem: null };
+      const c = evaluate(m).find((x) => x.name.startsWith('one-file edit'));
+      if (!c) throw new Error('no edit check');
+      return c;
+    };
+    expect(edit([204, 567, 210]).verdict).toBe('pass');
+    expect(edit([204, 567, 210]).detail).toContain('median of 3: 204 567 210; cpu 150 150 150');
+    expect(edit([314, 320, 309]).verdict).toBe('fail');
+  });
+
+  it('holds every sample to the change count, not only the last', () => {
+    expect(agreed([1, 1, 1], 1)).toBe(1);
+    expect(agreed([1, 2, 1], 1)).toBe(2);
+    expect(agreed([1, null, 1], 1)).toBeNull();
   });
 
   it('reports what status does not expose as a gap, not a pass', () => {
@@ -278,18 +304,92 @@ describe('corpus manifest', () => {
     expect(validateManifest(m).join()).toContain('nightly');
   });
 
-  it('a scip indexer pins an exact version', () => {
+  it('a scip indexer pins an exact version, and every download its digest and origin', () => {
     const m = base();
     const row = m.repos[0] as CorpusRepo;
-    row.scip = { indexer: '@sourcegraph/scip-python@0.6.8', args: ['index'] };
+    const commands = [['{tools}/scip-python', 'index']];
+    row.scip = { indexer: '@sourcegraph/scip-python@0.6.8', commands };
     expect(validateManifest(m)).toEqual([]);
-    row.scip = { indexer: '@sourcegraph/scip-python@latest', args: ['index'] };
+    row.scip = { indexer: '@sourcegraph/scip-python@latest', commands };
     expect(validateManifest(m).join()).toContain('exact version');
+    const url = 'https://github.com/o/tool/releases/download/v1.2.3/tool.gz';
+    const tool = { as: 'tool', url, sha256: 'a'.repeat(64), unpack: 'gz' as const };
+    row.scip = { indexer: 'tool@1.2.3', commands, downloads: [tool] };
+    expect(validateManifest(m)).toEqual([]);
+    for (const [bad, why] of [
+      [{ sha256: 'latest' }, 'sha256 is not 64-hex'],
+      [{ url: 'https://example.com/tool' }, 'GitHub release asset'],
+      [{ as: '../tool' }, 'plain file name'],
+    ] as const) {
+      row.scip = { indexer: 'tool@1.2.3', commands, downloads: [{ ...tool, ...bad }] };
+      expect(validateManifest(m).join()).toContain(why);
+    }
+    row.scip = { indexer: 'tool@1.2.3', commands: [], scope: '../x' };
+    expect(validateManifest(m)).toHaveLength(2);
   });
 
   it.each([[null], [[]], ['indexer']])('rejects a non-object SCIP record (%p)', (scip) => {
     const m: Manifest = JSON.parse(JSON.stringify({ repos: [{ ...base().repos[0], scip }] }));
     expect(validateManifest(m)).toEqual(['repos[x]: scip must be an object']);
+  });
+
+  // JSON the types cannot vouch for: each is an error naming the field, never a TypeError.
+  it.each([
+    ['indexer', null],
+    ['indexer', ['tool@1.2.3']],
+    ['commands', null],
+    ['commands', {}],
+    ['commands', [['tool', 1]]],
+    ['commands', [['tool', null]]],
+    ['scope', null],
+    ['scope', 3],
+    ['encoding', null],
+    ['downloads', null],
+    ['downloads', {}],
+    ['downloads', [null]],
+    ['downloads', ['tool']],
+    ['downloads[].as', [{ as: 1 }]],
+    ['downloads[].url', [{ url: {} }]],
+    ['downloads[].sha256', [{ sha256: null }]],
+    ['downloads[].unpack', [{ unpack: null }]],
+    ['compileFlags', '-O2'],
+    ['compileFlags', [null]],
+    ['runsProjectBuild', 'yes'],
+  ])('names scip.%s when it is %j', (field, value) => {
+    const key = field.split('[')[0] as string;
+    const scip = { indexer: 'tool@1.2.3', commands: [['tool']], [key]: value };
+    const m: Manifest = JSON.parse(JSON.stringify({ repos: [{ ...base().repos[0], scip }] }));
+    expect(validateManifest(m).join('\n')).toContain(`repos[x]: scip.${field} `);
+  });
+
+  it.each([
+    ['name', null],
+    ['name', ['x']],
+    ['url', null],
+    ['tag', 1],
+    ['commit', null],
+    ['sha256', 7],
+    ['subdir', null],
+    ['subdir', 1],
+    ['languages', [null]],
+    ['nightly', 'yes'],
+    ['self', 'yes'],
+    ['local', null],
+  ])('names %s when it is %j', (field, value) => {
+    const row = { ...base().repos[0], [field]: value };
+    const m: Manifest = JSON.parse(JSON.stringify({ repos: [row] }));
+    expect(validateManifest(m).join('\n')).toMatch(
+      new RegExp(`^repos\\[.*\\]: .*\\b${field}\\b`, 'm'),
+    );
+  });
+
+  it('rejects a manifest or a row that is no object', () => {
+    for (const bad of ['null', '[]', '{"repos":{}}'])
+      expect(validateManifest(JSON.parse(bad))).toEqual(['manifest has no `repos`']);
+    expect(validateManifest(JSON.parse('{"repos":[null,"x"]}'))).toEqual([
+      'repos[0] must be an object',
+      'repos[1] must be an object',
+    ]);
   });
 
   it('builds the tarball URL and peels annotated tags', () => {
@@ -310,6 +410,17 @@ describe('the pinned manifest', () => {
     ).json()) as Manifest;
     expect(validateManifest(m)).toEqual([]);
     expect(m.repos.filter((r) => r.nightly).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('gives a shell script its paths as arguments, so one with spaces stays whole', async () => {
+    const m = (await Bun.file(
+      `${import.meta.dir}/../../tests/corpus/manifest.json`,
+    ).json()) as Manifest;
+    const scripts = m.repos.flatMap((r) =>
+      (r.scip?.commands ?? []).filter((c) => c[0] === 'sh').map((c) => c[2]),
+    );
+    expect(scripts.length).toBeGreaterThan(0);
+    for (const script of scripts) expect(script).not.toMatch(/[{}]/);
   });
 
   it('pins a smoke baseline for every nightly repo at its current pin', async () => {

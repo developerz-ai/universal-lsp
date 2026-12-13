@@ -1,4 +1,6 @@
 ; From DerekStride/tree-sitter-sql (MIT, grammar-sql in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2021 Derek Stride
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (object_reference

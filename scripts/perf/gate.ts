@@ -38,7 +38,7 @@ export interface Result {
   metrics: Record<string, number>;
 }
 
-export type Verdict = 'ok' | 'regressed' | 'improved' | 'missing' | 'off target';
+export type Verdict = 'ok' | 'regressed' | 'improved' | 'missing' | 'no baseline' | 'off target';
 
 export interface Row {
   metric: string;

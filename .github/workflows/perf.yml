@@ -57,7 +57,7 @@ jobs:
         with:
           bun-version-file: .bun-version
       - name: Install toolchain
-        run: sudo apt-get update && sudo apt-get install -y ninja-build time
+        run: scripts/ci/apt-install.sh "${RUNNER_TEMP}/apt-perf" ninja-build time
       - name: Build (perf preset)
         run: cmake --preset perf && cmake --build --preset perf
       - name: Fetch the pinned corpus (sha256-checked)

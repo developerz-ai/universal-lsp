@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,10 @@ import { PORTABILITY_RUNNERS } from './lib/affected.ts';
 import { run } from './lib/cmd.ts';
 import { REPO_ROOT } from './lib/git.ts';
 import { MAX_TIDY_SHARDS } from './lib/tidy-scope.ts';
+
+// A hang guard, not a speed check: these start real processes, and 5 s is not enough
+// for them on a machine with a build in every core.
+setDefaultTimeout(60_000);
 
 /**
  * How CI splits the ASan + UBSan suite across jobs, and how big each ccache may
@@ -138,11 +142,13 @@ describe('ccache size', () => {
     // At 300M every cache sat at 100-113% full and evicted during the build the
     // objects it had restored: an ASan build hit 2-16% and took 9 minutes. The
     // archive main saves is what the cap leaves. Floors are twice one full,
-    // compressed build of each tree (asan 269M, dev 121M, release 144M).
+    // compressed build of each tree (asan 269M, dev 121M), and for release what a
+    // full cache proved too small: at 500M a PR with no C++ change still missed
+    // 125 of 551 compiles, 21 evictions deep (run 49029383396).
     const floor: Record<string, number> = {
       build: 250,
       sanitizers: 540,
-      release: 290,
+      release: 1000,
       portability: 600,
     };
     expect(ccacheJobs.map(([name]) => name).sort()).toEqual(Object.keys(floor).sort());

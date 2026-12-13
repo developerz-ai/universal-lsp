@@ -36,7 +36,7 @@ async function check(rows: Dependency[], files: Record<string, string> = {}, tra
 const grammar = (tags: string[]): Dependency =>
   row({
     name: 'grammar-x',
-    languages: [{ id: 'x', symbol: 'tree_sitter_x', src: 'src', tags, highlights: [] }],
+    languages: [{ id: 'x', symbol: 'tree_sitter_x', src: 'src', tags }],
   });
 
 describe('vendored-licenses', () => {

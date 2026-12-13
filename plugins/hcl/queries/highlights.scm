@@ -1,6 +1,16 @@
 ; Authored here: tree-sitter-grammars/tree-sitter-hcl ships no highlights.scm.
 (comment) @comment
 
+; Generic first: the last pattern on a node wins.
+[
+  (string_lit)
+  (quoted_template)
+  (heredoc_template)
+] @string
+
+(variable_expr
+  (identifier) @variable)
+
 (block
   (identifier) @keyword)
 
@@ -15,9 +25,6 @@
     (variable_expr
       (identifier) @property)))
 
-(variable_expr
-  (identifier) @variable)
-
 ((variable_expr
   (identifier) @variable.builtin)
   (#any-of? @variable.builtin
@@ -28,12 +35,6 @@
 
 (function_call
   (identifier) @function)
-
-[
-  (string_lit)
-  (quoted_template)
-  (heredoc_template)
-] @string
 
 (heredoc_identifier) @label
 

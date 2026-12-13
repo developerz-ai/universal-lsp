@@ -44,13 +44,16 @@ const TRANSLATION_UNIT = /\.(?:cpp|cc|c)$/;
 export const TIDY_DRIVER = [
   'scripts/tidy.ts',
   'scripts/lib/affected.ts',
+  'scripts/lib/cli.ts',
   'scripts/lib/cmd.ts',
   'scripts/lib/git.ts',
   'scripts/lib/log.ts',
   'scripts/lib/pool.ts',
   'scripts/lib/prereqs.ts',
+  'scripts/lib/scratch.ts',
   'scripts/lib/file-changed.ts',
   'scripts/lib/tidy-cache.ts',
+  'scripts/lib/tidy-gcc.ts',
   'scripts/lib/tidy-scope.ts',
 ];
 /**
@@ -130,7 +133,10 @@ export function tidyScope({ changed, files: tree }: TidyScopeInput): TidyScope {
     return { full: true, files: all, reason: `${trigger} changed: its reach is unknown` };
   }
 
-  const wide = changed.filter((file) => !TRANSLATION_UNIT.test(file) && owned(file));
+  // A doc a suite reads belongs to a subsystem for the build, never for a compiler.
+  const wide = changed.filter(
+    (file) => !TRANSLATION_UNIT.test(file) && !INERT.test(file) && owned(file),
+  );
   const subsystems = computeAffected(wide).subsystems;
 
   const reached = (file: string) =>

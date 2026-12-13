@@ -14,11 +14,15 @@
 // sample below is proven to pass that filter too. A failure names the file and the rule, never the
 // matched text: CI logs are public. Each rule is proven to fire below before it is trusted.
 
-import { expect, test } from 'bun:test';
+import { expect, setDefaultTimeout, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+
+// A hang guard, not a speed check: these start real processes, and 5 s is not enough
+// for them on a machine with a build in every core.
+setDefaultTimeout(60_000);
 
 const ROOT = resolve(import.meta.dir, '..');
 const SELF = 'scripts/public-tree.test.ts';

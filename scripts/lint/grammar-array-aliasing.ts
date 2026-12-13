@@ -81,27 +81,36 @@ function fetched(dep: Dependency, caches: string[]): string | null {
   return null;
 }
 
-export async function run(root: string = REPO_ROOT, env: Env = process.env): Promise<Finding[]> {
-  const grammars = (await loadManifest(root)).dependencies.filter((d) => d.languages?.length);
-  if (grammars.length === 0) return [];
-
+/** The pinned grammars no cache holds: `bin/check` fetches them before it reads one. */
+export async function unfetchedGrammars(root = REPO_ROOT, env: Env = process.env) {
   const caches = cpmCaches(root, env);
-  const missing: Finding[] = [];
-  const old: string[] = [];
-  for (const dep of grammars) {
-    const dir = fetched(dep, caches);
-    if (dir === null) {
-      missing.push({
+  return (await grammarRows(root)).filter((dep) => fetched(dep, caches) === null);
+}
+
+const grammarRows = async (root: string) =>
+  (await loadManifest(root)).dependencies.filter((d) => d.languages?.length);
+
+export async function run(root: string = REPO_ROOT, env: Env = process.env): Promise<Finding[]> {
+  const caches = cpmCaches(root, env);
+  const missing = await unfetchedGrammars(root, env);
+  if (missing.length > 0) {
+    // One finding: an empty cache is one problem with one fix, not one per grammar.
+    const others = missing.length > 1 ? ` and ${missing.length - 1} more are` : ' is';
+    return [
+      {
         file: MANIFEST,
         line: 1,
         message:
-          `grammar row '${dep.name}' (sha256 ${dep.sha256}) is not fetched in any CPM cache ` +
-          `(${caches.join(', ')}), so its tree_sitter/array.h cannot be checked for the ` +
-          `\`${OLD_CAST}\` cast (#95). Fetch it: bin/dev deps (or cmake --preset dev), with ` +
+          `grammar row '${missing[0]?.name}'${others} not fetched in any CPM cache ` +
+          `(${caches.join(', ')}), so no tree_sitter/array.h can be checked for the ` +
+          `\`${OLD_CAST}\` cast (#95). Fetch them: bin/dev deps (or cmake --preset dev), with ` +
           'the same CPM_SOURCE_CACHE. Guard: scripts/lint/grammar-array-aliasing.ts',
-      });
-      continue;
-    }
+      },
+    ];
+  }
+  const old: string[] = [];
+  for (const dep of await grammarRows(root)) {
+    const dir = fetched(dep, caches) ?? '';
     for (const lang of dep.languages ?? []) {
       const header = join(dir, lang.src, 'tree_sitter', 'array.h');
       if (existsSync(header) && (await Bun.file(header).text()).includes(OLD_CAST)) {
@@ -109,7 +118,6 @@ export async function run(root: string = REPO_ROOT, env: Env = process.env): Pro
       }
     }
   }
-  if (missing.length > 0) return missing;
   if (old.length === 0) return [];
   old.sort();
 

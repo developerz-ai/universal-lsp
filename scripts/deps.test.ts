@@ -1,9 +1,13 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, setDefaultTimeout } from 'bun:test';
 import { chmodSync, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { type Fixture, fixture } from './lib/fixture.ts';
 import { REPO_ROOT } from './lib/git.ts';
+
+// A hang guard, not a speed check: these start real processes, and 5 s is not enough
+// for them on a machine with a build in every core.
+setDefaultTimeout(60_000);
 
 /**
  * The dependency fetch's own guarantees (cmake/DepIntegrity.cmake, `bin/dev deps`),

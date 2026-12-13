@@ -1,4 +1,6 @@
 ; From tree-sitter-grammars/tree-sitter-vue (MIT, grammar-vue in third_party/manifest.json): queries/html_tags/highlights.scm, then queries/vue/highlights.scm.
+; Copyright (c) 2024 Amaan Qureshi <amaanq12@gmail.com>
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (tag_name) @tag @nospell

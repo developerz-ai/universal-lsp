@@ -1,5 +1,10 @@
 ; From nix-community/tree-sitter-nix (MIT, grammar-nix in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2019 Charles Strahan
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
+; Changed: generic identifier patterns first, builtins last (the last pattern
+; wins), and attribute paths and calls captured on their identifiers (an inner
+; node wins).
 
 (comment) @comment
 
@@ -15,6 +20,26 @@
   "assert"
   "or"
 ] @keyword
+
+(identifier) @variable
+
+(attrpath (identifier) @property)
+
+(inherited_attrs attr: (identifier) @property)
+
+(function_expression
+  universal: (identifier) @variable.parameter)
+
+(formal
+  name: (identifier) @variable.parameter
+  "?"? @punctuation.delimiter)
+
+(apply_expression
+  function: [
+    (variable_expression (identifier) @function)
+    (select_expression
+      attrpath: (attrpath
+        attr: (identifier) @function .))])
 
 ((identifier) @variable.builtin
  (#match? @variable.builtin "^(__currentSystem|__currentTime|__langVersion|__nixPath|__nixVersion|__storeDir|builtins|false|null|true)$")
@@ -32,38 +57,11 @@
 (escape_sequence) @escape
 (dollar_escape) @escape
 
-(function_expression
-  universal: (identifier) @variable.parameter
-)
-
-(formal
-  name: (identifier) @variable.parameter
-  "?"? @punctuation.delimiter)
-
-(select_expression
-  attrpath: (attrpath (identifier)) @property)
-
-(apply_expression
-  function: [
-    (variable_expression (identifier)) @function
-    (select_expression
-      attrpath: (attrpath
-        attr: (identifier) @function .))])
-
 (unary_expression
   operator: _ @operator)
 
 (binary_expression
   operator: _ @operator)
-
-(variable_expression (identifier) @variable)
-
-(binding
-  attrpath: (attrpath (identifier)) @property)
-
-(identifier) @property
-
-(inherit_from attrs: (inherited_attrs attr: (identifier) @property) )
 
 [
   ";"
@@ -80,8 +78,6 @@
   "{"
   "}"
 ] @punctuation.bracket
-
-(identifier) @variable
 
 [
   (string_expression)

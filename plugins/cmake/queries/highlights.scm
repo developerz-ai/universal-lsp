@@ -1,4 +1,6 @@
 ; From uyha/tree-sitter-cmake (MIT, grammar-cmake in third_party/manifest.json): queries/highlights.scm.
+; Copyright (c) 2025 Uy Ha
+; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 
 (normal_command

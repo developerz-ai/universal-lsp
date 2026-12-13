@@ -10,7 +10,7 @@ an agent pays it on **every edit**.
 | do the subsystems I touched still build and pass? | `bin/check --changed`       | < 30s  |
 | is the repo green?                                | `bin/check`                 | ~1 min |
 
-`bin/check` configures four build trees (dev, graph-lite standalone, release,
+`bin/check` configures five build trees (dev, graph-lite standalone, dev-lite, release,
 asan) and runs the suite twice, once under ASan and UBSan. Run it **once**, before pushing — in the background if that is slow.
 
 Every `bin/check` run writes its full output to its own file,
@@ -18,27 +18,37 @@ Every `bin/check` run writes its full output to its own file,
 not a redirect into a shared directory: several agents redirecting into one
 fixed-name file read each other's verdicts.
 
-`bin/check` and `bin/dev` set `CTEST_PARALLEL_LEVEL` and
-`CMAKE_BUILD_PARALLEL_LEVEL` from the effective cgroup memory cap, clamped to
-the CPUs available to the process. Without a cap, the budget is at most 8 GiB
-and leaves 1 GiB of physical memory free where possible. `bin/check` prints the
-budget, its source, and the worker counts it passes to its commands at startup.
-Set either variable yourself to override the plan:
+`bin/check --files` with nothing but the paths is the fast tier because every step
+is narrowed to them; only the repo guards read the whole tree.
 
-```bash
-CTEST_PARALLEL_LEVEL=4 CMAKE_BUILD_PARALLEL_LEVEL=4 bin/check
+## Sharing a machine, and a checkout
+
+**One writer per build tree.** `bin/dev` and `bin/check` lock `build/<preset>` while
+they build or test in it (`scripts/lib/tree-lock.ts`). A second one waits and says
+for whom:
+
+```
+!  build/dev is in use by pid 4121 (bin/dev test), for 2 min. Waiting; Ctrl-C to stop
 ```
 
-The plan reserves 4 GiB for the single-process phases: clang-format alone reached
-~3.44 GiB in a measured run. It budgets 1 GiB per CTest worker and 1.5 GiB per
-build worker, with a minimum of one. At a 10,240 MiB budget and at least six CPUs,
-the old baseline reserved 10,367 MiB; the new plan projects 10,240 MiB for either
-phase (4 GiB plus six CTest workers or four build workers). This is a projection,
-not a measured peak.
+The kernel drops the lock when its holder dies, so nothing is ever left to delete.
+Windows has no such lock: there both commands warn, and one build at a time is up to you.
+A bare `cmake --build` or `ninja` takes no lock: two of them in one tree overwrite
+each other's objects, and the failed link that follows is not a defect in your change.
 
-An explicit limit is useful when several agents share one machine; otherwise
-each worktree gets its own plan. Each worktree keeps its own build tree and logs
-while reusing the compiler cache.
+**Workers follow memory, not cores.** Both commands size ninja, ctest and the link
+pool from the memory this process may use: the tightest cgroup cap, else the
+machine's RAM less 1 GiB (`scripts/lib/mem-budget.ts`). `bin/check` prints the plan
+first. It does not know about other builds on the machine. For four worktrees on
+32 GB, give each its share, or set one level by hand; what you set always wins:
+
+```bash
+ULSP_MEMORY_BUDGET_MIB=8192 bin/check
+CMAKE_BUILD_PARALLEL_LEVEL=4 CTEST_PARALLEL_LEVEL=4 bin/dev test
+```
+
+Each worktree keeps its own build tree and logs while reusing the compiler cache.
+Ctrl-C or a `timeout` ends everything the command started.
 
 ## First 5 minutes
 
@@ -46,13 +56,30 @@ while reusing the compiler cache.
 bin/setup                              # prerequisites, then configures build/dev
 bin/dev doctor                         # every row green, or the row says what to run
 bin/dev build                          # first build compiles; later ones are ccache hits
-bin/dev test graph_lite_store_test     # one suite, by ctest regex
+bin/dev test graph_lite_store_test     # builds and runs one suite, by ctest regex
 bin/check --changed                    # the tier to run after each slice
 ```
 
 clangd needs nothing else: the committed `.clangd` reads the compile database
 `bin/setup` just wrote. No toolchain on the host? Open the repo in its devcontainer
-(`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bun run scripts/help.ts` lists every other command.
+(`.devcontainer/`): it builds `docker/ci.Dockerfile`, the image CI runs in. `bin/dev help` lists every other command, `bin/dev <command> --help` explains one.
+
+## Before you push
+
+```bash
+bin/dev tidy --changed     # clang-tidy on the sources your change reaches, as CI runs it
+heavy bin/check            # the full gate, one at a time on this machine
+```
+
+clang-tidy is not part of `bin/check`; CI runs it on every pull request. The pinned
+clang-tidy 18 cannot read the C++ library of a much newer GCC, so the driver tries the
+installed ones and takes the newest that parses (it prints which). When none does it stops
+and names the package to install.
+
+A source costs about 17 s of CPU the first time (measured: 11 files in 95 s with 4 workers
+on a busy 16-core machine) and nothing after, until one of its inputs changes: the same
+11 files took 8 s again, most of it finding the GCC. A change to a widely included header,
+the build or `ci.yml` reaches hundreds of sources: leave those to CI's shards.
 
 ## Speed budgets
 
@@ -104,7 +131,11 @@ When a build feels slow, measure before guessing:
 bin/dev build-times 20          # the 20 slowest compiles in build/dev
 bin/dev build-times --trace     # clang -ftime-trace: which headers cost the most
 bin/dev clean [preset|--all]    # start over; ccache keeps the objects
+bin/dev disk                    # what holds the space, in every worktree, and what frees it
 ```
+
+When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts
+the instructions each function runs, under callgrind.
 
 ## What makes CI fast here
 
@@ -140,16 +171,16 @@ has a guard in `scripts/`.
 
 ## Presets
 
-| Preset     | For                                                        | Run it with                                                                                                                       |
-| ---------- | ---------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                                                                                            |
-| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                           |
-| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                                                                                                    |
-| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                                                                                            |
-| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan            | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
-| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                                                                                                     |
-| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                                                                                                   |
-| `release`  | what ships                                                 | `bin/dev build release`                                                                                                           |
+| Preset     | For                                                        | Run it with                                                                                                                                                          |
+| ---------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dev`      | the gate: debug, warnings as errors, tests                 | `bin/dev test [regex]`                                                                                                                                               |
+| `dev-lite` | `dev` on a low-RAM box: `-Og -g1`, same targets            | `bin/dev build dev-lite` then `ctest --preset dev-lite`                                                                                                              |
+| `asan`     | ASan + UBSan, part of the full gate                        | `bin/dev asan`                                                                                                                                                       |
+| `tsan`     | ThreadSanitizer; not in the gate, nightly on `concurrency` | `bin/dev tsan [regex]`                                                                                                                                               |
+| `fuzz`     | clang, the libFuzzer targets under ASan + UBSan            | `bin/dev fuzz <target> [secs]` (`fuzz_jsonrpc`, `fuzz_hook_pattern`, `fuzz_gitignore`, `fuzz_position`, `fuzz_extract`, `fuzz_types`, `fuzz_load`, `fuzz_roundtrip`) |
+| `trace`    | clang `-ftime-trace`, one JSON per object                  | `bin/dev build-times --trace`                                                                                                                                        |
+| `bench`    | Release with frame pointers, `graph_lite_bench`            | `bin/dev bench`                                                                                                                                                      |
+| `release`  | what ships                                                 | `bin/dev build release`                                                                                                                                              |
 
 `dev-lite` uses `-Og`, not `-O1`: at `-O1` gcc inlines the replaced `operator
 delete` in the two graph-lite allocation-probe tests and `-Wmismatched-new-delete`
@@ -202,9 +233,11 @@ two descriptions of the same rule.
 
 It maps files to owning subsystems, then fans out through the **one-way**
 dependency graph: a `graph-lite/` change re-verifies engine, analysis, daemon and
-cli; an `engine/` change never re-verifies graph-lite. A root or build-config
-change (`CMakeLists.txt`, `cmake/`, `scripts/`, `bin/`, workflows) widens to
-everything.
+cli; an `engine/` change never re-verifies graph-lite. A change to the build itself
+(`CMakeLists.txt`, `CMakePresets.json`, `cmake/`, `third_party/`, `ci.yml`, a script
+a build lane runs) widens to everything. Any other script, `bin/` or workflow change
+builds nothing: the always-steps check it whole. The docs and packaging files a suite
+reads or the binary embeds belong to that suite's subsystem.
 
 Locally it counts uncommitted **and untracked** files — an agent works uncommitted
 by definition, and a detector that only sees commits reports "nothing changed" for
@@ -226,7 +259,13 @@ it would be a trap.
 Run the tiers in order, stop at the first failure, fix, re-run **only that
 command**. Chaining with `&&` and re-running the chain wastes the fast tiers on a
 known-failing state. `bin/check` prints the exact re-run command for the step that
-failed.
+failed, and the one that goes on from there: `bin/check --from <step>`. The steps
+before it ran on the tree before your fix, so such a run never counts as the gate and
+says so; run the whole of `bin/check` before you push.
+
+A test that fails "per-test time budget" is reported with its CPU time and the machine's
+load beside its wall time. Little CPU under a high load is the machine, not the test:
+run that step again when it is quiet. The limit does not move.
 
 Never trust a piped exit code — `cmd | tail; echo $?` reports `tail`'s status. Run
 the tool directly, or check `${PIPESTATUS[0]}`.

@@ -1,5 +1,5 @@
 {
-  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these (scripts/qa/scip.ts gate); it gates only a run that scored the same number of references as `refs`. Measured 2026-12-09 on the release build of this branch: definitions are matched per site (path, line, column), so a function and its parameter on one line are two truths (definitions truth 2185 -> 2410, recall 0.166 -> 0.154 with 363 -> 371 matched); references include the same-language fallback fix (#137), precision 0.564 -> 0.752. Raise after a real improvement; lower only with a reason in the PR.",
+  "comment": "bin/qa scip <repo> fails when a metric drops more than one point below these, when the index covers other documents than `coverage` records (absent: exactly the scope), or when the row is null: no run is recorded yet, reported as \"no baseline\". It gates only a run that scored the same number of references as `refs`. Every run prints the entry to record. `certain` is certain-edge precision, the plan's >= 0.95 target, raw and adjusted (rules: scripts/qa/scip-edges.ts ADJUSTMENTS); once a row's adjusted number meets 0.95 it may not fall under it again. Measured 2026-12-13 on a release build of feat/plan-101-depth (eb7c439 plus that branch's uncommitted work at 20:08 local). fastapi definitions.recall: nightly 49010035947 (main, cc2cbc2) matched 1963 of 2410 (81.5%); this build matches 371 (15.4%), because PR #230 took Python parameters out of the symbol table, so documentSymbol no longer lists them and all 1592 parameter definitions in the truth are misses (by kind, every other recall is unchanged). The truth set still holds them. References to parameters still resolve (78.5% recall, 100% precision). Raise after a real improvement; lower only with a reason in the PR.",
   "fastapi": {
     "refs": 2000,
     "definitions": {
@@ -7,8 +7,46 @@
       "precision": 0.946
     },
     "references": {
-      "recall": 0.265,
-      "precision": 0.751
+      "recall": 0.727,
+      "precision": 0.995
+    },
+    "certain": {
+      "raw": 0.997,
+      "adjusted": 0.997
     }
-  }
+  },
+  "ripgrep": null,
+  "hono": {
+    "refs": 2000,
+    "definitions": {
+      "recall": 0.445,
+      "precision": 0.513
+    },
+    "references": {
+      "recall": 0.645,
+      "precision": 0.772
+    },
+    "certain": {
+      "raw": 0.877,
+      "adjusted": 0.892
+    }
+  },
+  "rack": {
+    "refs": 1591,
+    "definitions": {
+      "recall": 0.633,
+      "precision": 0.96
+    },
+    "references": {
+      "recall": 0.426,
+      "precision": 0.944
+    },
+    "certain": {
+      "raw": 0.885,
+      "adjusted": 0.893
+    }
+  },
+  "chi": null,
+  "javapoet": null,
+  "fmt": null
 }

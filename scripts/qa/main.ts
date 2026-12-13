@@ -5,72 +5,107 @@
  * codegraph or a model CLI, and its numbers are runner-noisy. The nightly workflow
  * runs the subset that needs none of those extras.
  */
+import { cli, type Usage, usageExit, wantsHelp } from '../lib/cli.ts';
 import { fail } from '../lib/log.ts';
 import { QaError } from './lib/stats.ts';
 
-export const COMMANDS: Array<[string, string]> = [
-  [
-    'corpus [list | fetch [--pin] [name...]]',
-    'the pinned corpus: list it, fetch + verify tarballs',
-  ],
-  ['smoke [repo...]', 'init / status / sync / edit-sync / query mix per repo; table + JSON'],
-  ['mcp [repo]', 'scripted MCP stdio session: shapes, bad args, cancellation, EOF exit'],
-  [
-    'diff-codegraph [repo] [--symbols N]',
-    'same questions to ulsp and codegraph: Jaccard + triage lists',
-  ],
-  [
-    'soak [minutes] [--repo r] [--clients N]',
-    'one MCP process, concurrent clients, edit storm; RSS slope + p99',
-  ],
-  ['sandbox', 'the test binaries in a container with no compilers, git or network'],
-  [
-    'evals [--dry-run] [--suite s] [--arm a] [--limit N] [--model m]',
-    'agent evals: grep-baseline / codegraph / ulsp arms',
-  ],
-  ['judge [evals.json] [--model m]', 'score recorded eval answers against their rubrics (blind)'],
-  [
-    'scip <repo> [--refs N]',
-    'definition/reference accuracy vs a SCIP index; gated on tests/corpus/scip/baseline.json',
-  ],
-  ['all [repo...]', 'smoke on each (default 3), mcp on the first, diff-codegraph on the last'],
+const MANY: Usage['args'] = [0, Number.POSITIVE_INFINITY];
+
+interface Command extends Usage {
+  run(args: string[]): Promise<number>;
+}
+
+export const COMMANDS: Command[] = [
+  {
+    usage: 'bin/qa corpus [list | fetch [--pin] [name...]]',
+    about: 'the pinned corpus: list it, fetch + verify tarballs',
+    switches: ['--pin'],
+    args: MANY,
+    run: async (args) => (await import('./corpus.ts')).corpusMain(args),
+  },
+  {
+    usage: 'bin/qa smoke [repo...]',
+    about: 'init / status / sync / edit-sync / query mix per repo; table + JSON',
+    args: MANY,
+    run: async (args) => (await import('./smoke.ts')).smokeMain(args),
+  },
+  {
+    usage: 'bin/qa mcp [repo]',
+    about: 'scripted MCP stdio session: shapes, bad args, cancellation, EOF exit',
+    args: [0, 1],
+    run: async (args) => (await import('./mcp.ts')).mcpMain(args),
+  },
+  {
+    usage: 'bin/qa diff-codegraph [repo] [--symbols N]',
+    about: 'same questions to ulsp and codegraph: Jaccard + triage lists',
+    valued: ['--symbols'],
+    args: [0, 1],
+    run: async (args) => (await import('./diff-codegraph.ts')).diffMain(args),
+  },
+  {
+    usage: 'bin/qa soak [minutes] [--repo r] [--clients N]',
+    about: 'one MCP process, concurrent clients, edit storm; RSS slope + p99',
+    valued: ['--repo', '--clients'],
+    args: [0, 1],
+    run: async (args) => (await import('./soak.ts')).soakMain(args),
+  },
+  {
+    usage: 'bin/qa sandbox',
+    about: 'the test binaries in a container with no compilers, git or network',
+    run: async (args) => (await import('./sandbox.ts')).sandboxMain(args),
+  },
+  {
+    usage: 'bin/qa evals [--dry-run] [--suite s] [--arm a] [--limit N] [--model m]',
+    about: 'agent evals: grep-baseline / codegraph / ulsp arms',
+    switches: ['--dry-run'],
+    valued: ['--suite', '--arm', '--limit', '--model'],
+    run: async (args) => (await import('./evals/run.ts')).evalsMain(args),
+  },
+  {
+    usage: 'bin/qa judge [evals.json] [--model m]',
+    about: 'score recorded eval answers against their rubrics (blind)',
+    valued: ['--model'],
+    args: [0, 1],
+    run: async (args) => (await import('./evals/judge.ts')).judgeMain(args),
+  },
+  {
+    usage: 'bin/qa scip <repo> [--refs N] [--explain] [--allow-project-build]',
+    about:
+      'definition/reference accuracy vs a SCIP index; gated on tests/corpus/scip/baseline.json',
+    switches: ['--explain', '--allow-project-build'],
+    valued: ['--refs'],
+    args: [1, 1],
+    run: async (args) => (await import('./scip.ts')).scipMain(args),
+  },
+  {
+    usage: 'bin/qa all [repo...]',
+    about: 'smoke on each (default 3), mcp on the first, diff-codegraph on the last',
+    args: MANY,
+    run: async (args) => (await import('./all.ts')).allMain(args),
+  },
 ];
 
-async function dispatch(cmd: string, args: string[]): Promise<number> {
-  switch (cmd) {
-    case 'corpus':
-      return (await import('./corpus.ts')).corpusMain(args);
-    case 'smoke':
-      return (await import('./smoke.ts')).smokeMain(args);
-    case 'mcp':
-      return (await import('./mcp.ts')).mcpMain(args);
-    case 'diff-codegraph':
-      return (await import('./diff-codegraph.ts')).diffMain(args);
-    case 'soak':
-      return (await import('./soak.ts')).soakMain(args);
-    case 'sandbox':
-      return (await import('./sandbox.ts')).sandboxMain(args);
-    case 'evals':
-      return (await import('./evals/run.ts')).evalsMain(args);
-    case 'judge':
-      return (await import('./evals/judge.ts')).judgeMain(args);
-    case 'scip':
-      return (await import('./scip.ts')).scipMain(args);
-    case 'all':
-      return (await import('./all.ts')).allMain(args);
-    default: {
-      const width = Math.max(...COMMANDS.map(([c]) => c.length));
-      console.log('usage: bin/qa <command>\n');
-      for (const [c, what] of COMMANDS) console.log(`  ${c.padEnd(width)}  ${what}`);
-      return cmd === 'help' || cmd === '--help' || cmd === '-h' ? 0 : 2;
-    }
-  }
+const commandName = ({ usage }: Command) => usage.split(' ')[1] ?? '';
+
+function printCommands() {
+  const width = Math.max(...COMMANDS.map(({ usage }) => usage.length));
+  console.log('usage: bin/qa <command>\n');
+  for (const { usage, about } of COMMANDS) console.log(`  ${usage.padEnd(width)}  ${about}`);
 }
 
 if (import.meta.main) {
-  const [cmd = 'help', ...args] = Bun.argv.slice(2);
+  const [name = 'help', ...args] = Bun.argv.slice(2);
+  if (name === 'help' || wantsHelp([name])) {
+    printCommands();
+    process.exit(0);
+  }
+  const command = COMMANDS.find((c) => commandName(c) === name);
+  if (command === undefined)
+    usageExit(`no command '${name}'`, `bin/qa ${COMMANDS.map(commandName).join(' | ')}`);
+  // Each command reads its arguments itself; what it would not know stops here.
+  cli(command, args);
   try {
-    process.exit(await dispatch(cmd, args));
+    process.exit(await command.run(args));
   } catch (e) {
     if (!(e instanceof QaError)) throw e;
     fail(e.message);

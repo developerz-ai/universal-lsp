@@ -21,6 +21,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 
 import { run } from '../lib/cmd.ts';
 import { fail, ok, step, warn } from '../lib/log.ts';
+import { scratchDir } from '../lib/scratch.ts';
 import {
   type CorpusRepo,
   fetchedDir,
@@ -203,35 +204,32 @@ async function fetchArchive(
   pin: boolean,
   download: typeof downloadArchive,
 ): Promise<string> {
-  const staging = mkdtempSync(join(corpus, '.fetch-'));
-  try {
-    const archive = join(staging, 'archive.tar.gz');
-    const url = tarballUrl(r);
-    step(`${r.name}: ${url}`);
-    await download(url, archive);
-    const got = await sha256(archive);
-    if (!pin && got !== r.sha256) {
-      throw new QaError(
-        `${r.name}: tarball sha256 ${got} ≠ pinned ${r.sha256}. GitHub re-generated the archive ` +
-          'or the pin is wrong — re-run with --pin after checking the commit, never edit the hash by hand.',
-      );
-    }
-
-    const dest = fetchedDir(corpus, { ...r, sha256: got });
-    const publish = async () => {
-      const partial = join(staging, 'tree');
-      mkdirSync(partial);
-      await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
-      writeFileSync(join(partial, '.complete'), pinMarker(dest), { flag: 'wx' });
-      publishCorpus(partial, dest, staging);
-    };
-    if (pin) await withCorpusLock(dest, publish);
-    else await publish();
-    ok(`${r.name}: ${activeCheckout(dest)}`);
-    return got;
-  } finally {
-    rmSync(staging, { recursive: true, force: true });
+  using scratch = scratchDir('.fetch-', corpus);
+  const staging = scratch.dir;
+  const archive = join(staging, 'archive.tar.gz');
+  const url = tarballUrl(r);
+  step(`${r.name}: ${url}`);
+  await download(url, archive);
+  const got = await sha256(archive);
+  if (!pin && got !== r.sha256) {
+    throw new QaError(
+      `${r.name}: tarball sha256 ${got} ≠ pinned ${r.sha256}. GitHub re-generated the archive ` +
+        'or the pin is wrong — re-run with --pin after checking the commit, never edit the hash by hand.',
+    );
   }
+
+  const dest = fetchedDir(corpus, { ...r, sha256: got });
+  const publish = async () => {
+    const partial = join(staging, 'tree');
+    mkdirSync(partial);
+    await must(['tar', '-xzf', archive, '-C', partial, '--strip-components=1']);
+    writeFileSync(join(partial, '.complete'), pinMarker(dest), { flag: 'wx' });
+    publishCorpus(partial, dest, staging);
+  };
+  if (pin) await withCorpusLock(dest, publish);
+  else await publish();
+  ok(`${r.name}: ${activeCheckout(dest)}`);
+  return got;
 }
 
 export async function corpusMain(argv: string[]): Promise<number> {

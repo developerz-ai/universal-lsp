@@ -4,7 +4,8 @@
  * against it, the baseline gate and the per-kind table. Pure.
  */
 import { fnv1a } from './lib/stats.ts';
-import type { ScipIndex } from './scip.ts';
+import type { ScipIndex } from './scip-decode.ts';
+import type { EdgeScores } from './scip-edges.ts';
 
 /** scip.proto SymbolRole.Definition. */
 const DEFINITION = 0x1;
@@ -187,40 +188,121 @@ export function missedRefs(
   });
 }
 
-export type Baseline = Record<
-  'definitions' | 'references',
-  { recall: number; precision: number }
-> & {
+/** Sources in scope the indexer skipped, and documents it wrote outside the scope. */
+export interface Coverage {
+  omitted: string[];
+  extra: string[];
+}
+
+const PARTS = ['definitions', 'references'] as const;
+const METRICS = ['recall', 'precision'] as const;
+
+export type Baseline = Record<(typeof PARTS)[number], Record<(typeof METRICS)[number], number>> & {
   /** The --refs sample the numbers were measured on: the gate compares like with like. */
   refs: number;
+  /** Certain-edge precision (scip-edges.ts), raw and adjusted. */
+  certain: { raw: number; adjusted: number };
+  /** The document coverage they were measured on; absent when the index covered the scope exactly. */
+  coverage?: Coverage;
 };
 const TOLERANCE = 0.01;
+/** Plan 101: certain-edge precision per language, held as a floor once a baseline meets it. */
+export const CERTAIN_TARGET = 0.95;
+
+const floor3 = (v: number) => Math.floor(v * 1000) / 1000;
+
+/** Every gated number as [name, measured, pinned]. */
+function gated(s: Scores, e: EdgeScores, base: Baseline): Array<[string, number, number]> {
+  return [
+    ...PARTS.flatMap((part) =>
+      METRICS.map((m): [string, number, number] => [`${part}.${m}`, s[part][m], base[part][m]]),
+    ),
+    ['certain.raw', e.certain.raw.precision, base.certain.raw],
+    ['certain.adjusted', e.certain.adjusted.precision, base.certain.adjusted],
+  ];
+}
+
+/** This run as a baseline entry. Rounded down, so recording a run never outbids it. */
+export function baselineEntry(s: Scores, e: EdgeScores, coverage: Coverage): Baseline {
+  const of = (part: (typeof PARTS)[number]) => ({
+    recall: floor3(s[part].recall),
+    precision: floor3(s[part].precision),
+  });
+  return {
+    refs: s.references.truth,
+    ...(coverage.omitted.length || coverage.extra.length ? { coverage } : {}),
+    definitions: of('definitions'),
+    references: of('references'),
+    certain: {
+      raw: floor3(e.certain.raw.precision),
+      adjusted: floor3(e.certain.adjusted.precision),
+    },
+  };
+}
+
+/** The paths `now` gained or lost against `was`, for one kind of coverage. */
+function moved(kind: keyof Coverage, now: Coverage, was: Coverage): string[] {
+  const added = now[kind].filter((p) => !was[kind].includes(p));
+  const gone = was[kind].filter((p) => !now[kind].includes(p));
+  if (added.length + gone.length === 0) return [];
+  const show = (sign: string, paths: string[]) => paths.slice(0, 5).map((p) => `${sign}${p}`);
+  return [
+    `${kind} documents changed (${added.length} new, ${gone.length} gone): ` +
+      `${[...show('+', added), ...show('-', gone)].join(', ')}. The truth set moved, so the ` +
+      `baseline does not apply: find out why before re-recording ${BASELINE}`,
+  ];
+}
 
 /**
- * A line per metric more than one point below its baseline; [] passes. The
- * sample size is the one actually scored (`s.references.truth`), not the
- * --refs asked for: an index with fewer references yields a smaller sample.
+ * What keeps this run from passing; [] passes. No baseline is a failure of its own,
+ * never a pass. Otherwise: a truth set that moved, a sample of another size (the one
+ * actually scored, `s.references.truth`, not the --refs asked for: an index with
+ * fewer references yields a smaller sample), a metric more than one point below, or
+ * certain-edge precision back under a target the baseline meets.
  */
-export function gate(s: Scores, base: Baseline): string[] {
+export function gate(
+  s: Scores,
+  e: EdgeScores,
+  coverage: Coverage,
+  base: Baseline | null,
+): string[] {
+  if (!base) return [`no baseline: nothing to gate against. Record the entry above in ${BASELINE}`];
+  const was = base.coverage ?? { omitted: [], extra: [] };
+  const out = [...moved('omitted', coverage, was), ...moved('extra', coverage, was)];
   const scored = s.references.truth;
   if (scored !== base.refs)
     return [
+      ...out,
       `scored ${scored} references, the baseline ${base.refs}: not comparable, so not gated. ` +
         `Run with --refs ${base.refs} on an index with at least that many to gate against ${BASELINE}`,
     ];
-  const out: string[] = [];
-  for (const part of ['definitions', 'references'] as const)
-    for (const m of ['recall', 'precision'] as const) {
-      const now = s[part][m];
-      const was = base[part][m];
-      if (now < was - TOLERANCE)
-        out.push(
-          `${part}.${m} ${now.toFixed(3)} is below the baseline ${was.toFixed(3)} by more ` +
-            'than one point: find the regression (the JSON lists the misses); lower ' +
-            'tests/corpus/scip/baseline.json only with a reason in the PR',
-        );
-    }
+  for (const [name, now, pinned] of gated(s, e, base))
+    if (now < pinned - TOLERANCE)
+      out.push(
+        `${name} ${now.toFixed(3)} is below the baseline ${pinned.toFixed(3)} by more than one ` +
+          `point: find the regression (--explain ranks the causes); lower ${BASELINE} only with ` +
+          'a reason in the PR',
+      );
+  const adjusted = e.certain.adjusted.precision;
+  if (base.certain.adjusted >= CERTAIN_TARGET && adjusted < CERTAIN_TARGET)
+    out.push(
+      `certain.adjusted ${adjusted.toFixed(3)} is under the ${CERTAIN_TARGET} target the baseline meets`,
+    );
   return out;
+}
+
+/**
+ * Metrics more than one point above the baseline. Not a failure, but a baseline left
+ * behind gates nothing: fastapi's once sat 66 points under what it measured.
+ */
+export function improvements(s: Scores, e: EdgeScores, base: Baseline): string[] {
+  return gated(s, e, base)
+    .filter(([, now, pinned]) => now > pinned + TOLERANCE)
+    .map(
+      ([name, now, pinned]) =>
+        `${name} ${now.toFixed(3)} is above the baseline ${pinned.toFixed(3)}: raise it in ` +
+        `${BASELINE}, or a regression back to it passes`,
+    );
 }
 
 /** One table row per kind seen in definitions or references: a kind with only one side still shows. */

@@ -15,11 +15,11 @@ import { lockCheckout } from './lib/tree-lock.ts';
 import {
   findWorktree,
   HOME,
-  judgeRemoval,
+  type Judgement,
+  judgeRemovals,
   ownWorktrees,
-  unsavedCommits,
 } from './lib/worktree-rm.ts';
-import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE } from './lib/worktrees.ts';
+import { MAIN_REF, mainCommit, moveWorktree, QUARANTINE, type Worktree } from './lib/worktrees.ts';
 
 const USAGE = 'bin/dev worktree add <branch> | list | rm <name> [--dry-run]';
 const { args, switches } = cli({
@@ -69,12 +69,12 @@ async function add(branch: string) {
 }
 
 async function list() {
-  const unsaved = await unsavedCommits(REPO_ROOT, own);
-  for (const wt of own) {
+  const judgements = await judgeRemovals(REPO_ROOT, own);
+  for (const [i, wt] of own.entries()) {
+    const judged = judgements[i] as Judgement;
     console.log(
       `${wt.path.slice(main.length + 1)}  ${wt.branch ?? `detached ${wt.head.slice(0, 7)}`}`,
     );
-    const judged = await judgeRemoval(REPO_ROOT, wt, unsaved);
     console.log(dim(`   ${judged.keep ?? `can go: ${judged.proof[1]}`}`));
   }
   if (own.length === 0) ok(`no worktree under ${HOME}`);
@@ -83,7 +83,8 @@ async function list() {
 async function rm(wanted: string, dry: boolean) {
   const wt = findWorktree(main, own, wanted);
   if (typeof wt === 'string') stop(wt);
-  const first = await judgeRemoval(REPO_ROOT, wt);
+  const judge = async (at: Worktree) => (await judgeRemovals(REPO_ROOT, [at]))[0] as Judgement;
+  const first = await judge(wt);
   if (first.keep !== null) stop(`kept ${wt.path}: ${first.keep}. Nothing was deleted`);
   const { proof, whole } = first;
   step(`${dry ? 'would delete' : 'deleting'} ${wt.path}`);
@@ -101,11 +102,11 @@ async function rm(wanted: string, dry: boolean) {
   const moved = `${main}/${QUARANTINE}/removing-${basename(wt.path)}`;
   const problem = await moveWorktree(REPO_ROOT, wt.path, moved);
   if (problem !== null) stop(`kept ${wt.path}: ${problem}. Nothing was deleted`);
-  const judged = await judgeRemoval(REPO_ROOT, { ...wt, path: moved });
-  if (judged.keep !== null)
-    stop(
-      `${judged.keep}. It changed while it was being removed. Nothing was deleted: it is in ${moved}`,
-    );
+  const judged = await judge({ ...wt, path: moved });
+  const unnamed = judged.keep === null ? judged.whole.filter((dir) => !whole.includes(dir)) : [];
+  const why = judged.keep ?? (unnamed.length > 0 ? `${unnamed.join(' ')} was not there` : null);
+  if (why !== null)
+    stop(`${why}. It changed while it was being removed. Nothing was deleted: it is in ${moved}`);
   // No --force: git checks for modified and untracked files once more.
   await runOrThrow(['git', 'worktree', 'remove', moved], REPO_ROOT);
   ok(`deleted ${wt.path}`);

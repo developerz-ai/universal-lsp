@@ -137,7 +137,9 @@ bin/dev clean --stale           # trees and gate logs unused for 7 days
 
 **Everything inside a build tree goes with it, your own notes and files too.** A build tree is
 a directory directly under `build/` that CMake configured. Anything else in `build/` stays, and
-is named.
+is named. The cache must name `build/<preset>`, so a renamed or copied tree stays too.
+`--stale` knows a gate log by its first line, `# bin/check log 1`: delete older logs in
+`tmp/check/` by hand once; they also stop `worktree rm`.
 Nothing deletes directories in `/tmp` for you: `bin/dev disk` lists them.
 
 When `ulsp` itself is slow, `bin/dev profile status` (any `ulsp` command line) counts

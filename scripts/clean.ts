@@ -10,6 +10,7 @@ import {
   CleanError,
   checkLogs,
   daysSince,
+  finishLeftover,
   isGateLog,
   removeBuildTree,
   removeIfEmpty,
@@ -29,7 +30,8 @@ const { args, switches } = cli({
     'Delete build/<preset> (default dev), or every build tree (--all). ccache keeps the objects.\n' +
     'EVERYTHING inside a build tree goes, your own notes and files too. What is in build/ but is\n' +
     'no build tree stays, and is named.\n' +
-    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days.\n` +
+    `--stale deletes the build trees and gate logs unused for ${STALE_DAYS} days. It and --all also\n` +
+    'finish what a clean that was killed left as build/.removing-*.\n' +
     '--dry-run says what would go, and deletes nothing.',
   switches: ['--all', '--stale', '--dry-run'],
   args: [0, 1],
@@ -53,12 +55,27 @@ async function removeTree(name: string, onlyStale = false) {
   ok(`${dry ? 'would remove' : 'removed'} build/${name} ${dim(`(everything in it${age})`)}`);
 }
 
+/** What earlier runs that were killed left half deleted. */
+function finish(leftovers: string[]) {
+  for (const entry of leftovers) {
+    const done = finishLeftover(REPO_ROOT, entry, dry);
+    const what = `build/${entry}, which a clean left half deleted`;
+    if (done) ok(`${dry ? 'would remove' : 'removed'} ${what}`);
+    else if (existsSync(`${REPO_ROOT}/build/${entry}`))
+      warn(`kept ${what}: its process still runs`);
+  }
+}
+
 async function stale() {
-  const trees = existsSync(`${REPO_ROOT}/build`) ? buildTrees(REPO_ROOT).trees : [];
+  const { trees, leftovers, others } = buildTrees(REPO_ROOT);
   const old = trees.filter(
     (name) => daysSince(treeUsed(`${REPO_ROOT}/build/${name}`)) >= STALE_DAYS,
   );
   for (const name of old) await removeTree(name, true);
+  finish(leftovers);
+  const unknown = others.filter((name) => name.startsWith('.removing-'));
+  if (unknown.length > 0)
+    warn(`left in build/: ${unknown.join(', ')}. Its CMake cache is gone: look, then delete it`);
   let logs = 0;
   for (const path of checkLogs(REPO_ROOT)) {
     // Judged as it goes: another file may have its name since the run began.
@@ -67,7 +84,8 @@ async function stale() {
     logs += 1;
   }
   if (logs > 0) ok(`${dry ? 'would remove' : 'removed'} ${logs} old gate log(s) in tmp/check`);
-  if (old.length + logs === 0) ok('nothing is stale. Where the space goes: bin/dev disk');
+  if (old.length + logs + leftovers.length + unknown.length === 0)
+    ok('nothing is stale. Where the space goes: bin/dev disk');
 }
 
 async function all() {
@@ -77,10 +95,11 @@ async function all() {
     if (!dry) unlinkSync(build);
     return ok(`${dry ? 'would remove' : 'removed'} the link build; ${target} is untouched`);
   }
-  const { trees, others } = buildTrees(REPO_ROOT);
+  const { trees, leftovers, others } = buildTrees(REPO_ROOT);
   for (const name of trees) await removeTree(name);
+  finish(leftovers);
   if (others.length > 0) warn(`left in build/, not CMake's: ${others.join(', ')}`);
-  if (trees.length === 0) ok('no build tree to remove');
+  if (trees.length + leftovers.length === 0) ok('no build tree to remove');
   // Only when empty: whatever was left, or configured meanwhile, keeps it.
   if (!dry) removeIfEmpty(build);
 }

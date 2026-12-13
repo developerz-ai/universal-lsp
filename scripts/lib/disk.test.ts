@@ -43,17 +43,19 @@ describe('bin/dev disk', () => {
     await git('init', '-q');
     await git('commit', '-q', '--allow-empty', '-m', 'x');
     await git('worktree', 'add', '-q', '--detach', other);
-    const cache = '# This is the CMakeCache file.\n';
-    await write(`${root}/build/dev/CMakeCache.txt`, cache, 3);
+    const cache = (name: string) =>
+      `# This is the CMakeCache file.\n# For build in directory: /moved/build/${name}\n`;
+    await write(`${root}/build/dev/CMakeCache.txt`, cache('dev'), 3);
     await write(`${root}/build/dev/big.o`, 'x'.repeat(300_000));
-    await write(`${other}/build/asan/CMakeCache.txt`, cache);
+    await write(`${other}/build/asan/CMakeCache.txt`, cache('asan'));
     await write(`${other}/build/notes/CMakeCache.txt`, 'mine');
 
-    await write(`${other}/build/mine/CMakeCache.txt`, cache);
-    await write(`${root}/build/asan/CMakeCache.txt`, cache);
+    await write(`${other}/build/mine/CMakeCache.txt`, cache('mine'));
+    await write(`${root}/build/asan/CMakeCache.txt`, cache('asan'));
+    await write(`${root}/build/.removing-tsan-7/CMakeCache.txt`, cache('tsan'));
     // Each checkout has presets of its own, and a name may need quotes.
-    await write(`${other}/build/a b/CMakeCache.txt`, cache);
-    await write(`${other}/build/--all/CMakeCache.txt`, cache);
+    await write(`${other}/build/a b/CMakeCache.txt`, cache('a b'));
+    await write(`${other}/build/--all/CMakeCache.txt`, cache('--all'));
     for (const [checkout, names] of [
       [root, ['dev']],
       [other, ['asan', 'a b', '--all']],
@@ -64,6 +66,7 @@ describe('bin/dev disk', () => {
 
     const rows = await buildHoldings(root);
     expect(rows.map(({ path, free }) => ({ path, free }))).toEqual([
+      { path: `${root}/build/.removing-tsan-7`, free: 'bin/dev clean --stale' },
       { path: `${root}/build/asan`, free: 'bin/dev clean asan' },
       { path: `${root}/build/dev`, free: 'bin/dev clean dev' },
       { path: `${other}/build/--all`, free: 'look inside, then delete it yourself' },
@@ -77,8 +80,8 @@ describe('bin/dev disk', () => {
     expect(new Set(unnamed.map(({ free }) => free))).toEqual(
       new Set(['look inside, then delete it yourself']),
     );
-    expect(rows[1]?.bytes).toBeGreaterThanOrEqual(300_000);
-    expect(Math.round((Date.now() - (rows[1]?.used ?? 0)) / 86_400_000)).toBe(3);
+    expect(rows[2]?.bytes).toBeGreaterThanOrEqual(300_000);
+    expect(Math.round((Date.now() - (rows[2]?.used ?? 0)) / 86_400_000)).toBe(3);
   });
 
   it('names no command that deletes a temp directory: its name and age prove nothing', async () => {

@@ -55,7 +55,12 @@ export async function buildHoldings(repoRoot: string): Promise<Holding[]> {
   const found: Array<Omit<Holding, 'bytes'>> = [];
   for (const { path: checkout } of await listWorktrees(repoRoot)) {
     const here = checkout === repoRoot ? '' : `cd ${shellWord(checkout)} && `;
-    const { trees } = buildTrees(checkout);
+    const { trees, leftovers } = buildTrees(checkout);
+    for (const name of leftovers) {
+      const path = `${checkout}/build/${name}`;
+      const free = here ? BY_HAND : 'bin/dev clean --stale';
+      found.push({ kind: 'build tree', path, used: treeUsed(path), free });
+    }
     // `clean` here takes every tree. Another commit's may know only its own presets, if any.
     const presets =
       here && trees.length > 0 && existsSync(`${checkout}/CMakePresets.json`)

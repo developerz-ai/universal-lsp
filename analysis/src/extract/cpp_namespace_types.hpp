@@ -3,6 +3,12 @@
 #define ULSP_ANALYSIS_SRC_EXTRACT_CPP_NAMESPACE_TYPES_HPP
 
 #include "analysis/extract/file_facts.hpp"
+#include "analysis/parse/query_runner.hpp"
+#include "interner.hpp"
+
+#include <algorithm>
+#include <memory_resource>
+#include <vector>
 
 namespace ulsp::analysis::extract::detail {
 
@@ -90,6 +96,62 @@ inline bool cpp_closed_namespace(TSNode scope, Span directive, unsigned depth = 
         }
     }
     return true;
+}
+
+/// Member using-declarations carry their own name and position: unlike a
+/// using-directive they bind at the declaration site, so a later declaration
+/// of the same name must not change what this row means.
+inline void cpp_using_declarations(FileFacts& facts, TSNode root, std::string_view source) {
+    auto& rows = facts.using_declarations;
+    if (facts.language != "cpp" || facts.partial || facts.syntax_errors) {
+        return;
+    }
+    Interner intern(facts.strings, std::pmr::get_default_resource());
+    std::vector<TSNode> stack{root};
+    while (!stack.empty()) {
+        const TSNode node = stack.back();
+        stack.pop_back();
+        if (!cpp_node_is(node, "using_declaration")) {
+            for (std::uint32_t i = ts_node_named_child_count(node); i-- > 0;) {
+                stack.push_back(ts_node_named_child(node, i));
+            }
+            continue;
+        }
+        // The grammar carries an unnamed `using` keyword first, then optionally
+        // a `namespace` or `enum` keyword, then the qualified identifier.
+        // We only want member using-declarations (using A::B;), not:
+        // - using namespace A; (using_directive, separate query)
+        // - using enum A::B; (enum keyword present)
+        // - using Alias = Type; (alias_declaration, separate node type)
+        TSNode qualified{};
+        bool other_form = false;
+        for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+            const TSNode child = ts_node_child(node, i);
+            if (cpp_node_is(child, "enum") || cpp_node_is(child, "namespace")) {
+                other_form = true;
+            } else if (cpp_node_is(child, "qualified_identifier")) {
+                qualified = child;
+            }
+        }
+        if (other_form || ts_node_is_null(qualified)) {
+            continue;
+        }
+        TSNode scope = ts_node_parent(node);
+        while (!ts_node_is_null(scope) && !cpp_node_is(scope, "compound_statement") &&
+               !cpp_node_is(scope, "declaration_list") &&
+               !cpp_node_is(scope, "field_declaration_list") &&
+               !cpp_node_is(scope, "translation_unit")) {
+            scope = ts_node_parent(scope);
+        }
+        const Span statement{ts_node_start_byte(node), ts_node_end_byte(node)};
+        if (ts_node_is_null(scope) || ts_node_start_byte(scope) > statement.begin ||
+            statement.end > ts_node_end_byte(scope)) {
+            continue;
+        }
+        rows.name.push_back(intern(parse::node_text(qualified, source)));
+        rows.statement.push_back(statement);
+        rows.scope.push_back({ts_node_start_byte(scope), ts_node_end_byte(scope)});
+    }
 }
 
 inline void cpp_namespace_type_sites(FileFacts& facts, TSNode root, std::string_view source) {

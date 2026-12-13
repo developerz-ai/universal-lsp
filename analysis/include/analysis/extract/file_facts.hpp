@@ -182,6 +182,18 @@ struct NamespaceAliases {
     std::size_t size() const noexcept { return name.size(); }
 };
 
+/// A C++ member using-declaration (`using a::f;`) as written. Its name is the
+/// qualified text so declaration-time binding sees the original qualifier; the
+/// scope is the innermost enclosing declaration list, class body, function
+/// block or translation unit by byte span.
+struct UsingDeclarations {
+    std::vector<StrRef> name;
+    std::vector<Span> statement;
+    std::vector<Span> scope;
+
+    std::size_t size() const noexcept { return name.size(); }
+};
+
 /// Plugin-declared string literals (`@literal.<label>`): routes, env vars, table names.
 struct Literals {
     std::vector<StrRef> label;
@@ -214,6 +226,7 @@ struct FileFacts {
     Imports imports;
     NamespaceDirectives namespace_directives;
     NamespaceAliases namespace_aliases;
+    UsingDeclarations using_declarations;
     Literals literals;
     TestMarkers tests;
     Bindings bindings;

@@ -51,6 +51,17 @@ void run_language(const parse::Language& language, TSNode root, std::string_view
         }
         const auto roles = detail::roles_for(*q, context.scratch);
         status.fold(parse::run_query(*q, root, source, options, [&](const parse::Match& m) {
+            if (language.id() == "cpp") {
+                for (const auto& capture : m.captures) {
+                    if (detail::cpp_node_is(capture.node, "using_declaration")) {
+                        for (std::uint32_t i = 0; i < ts_node_child_count(capture.node); ++i) {
+                            if (detail::cpp_node_is(ts_node_child(capture.node, i), "enum")) {
+                                return;
+                            }
+                        }
+                    }
+                }
+            }
             out.add(m, roles, rules, q != &queries.tags());
         }));
     }

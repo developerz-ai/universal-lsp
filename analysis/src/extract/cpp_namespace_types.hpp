@@ -108,8 +108,6 @@ inline void cpp_using_declarations(FileFacts& facts, TSNode root, std::string_vi
     }
     Interner intern(facts.strings, std::pmr::get_default_resource());
     std::vector<TSNode> stack{root};
-    // Deduplicate a keyword capture (@import) and a tree hit for one statement.
-    std::vector<Span> recorded;
     while (!stack.empty()) {
         const TSNode node = stack.back();
         stack.pop_back();
@@ -125,21 +123,17 @@ inline void cpp_using_declarations(FileFacts& facts, TSNode root, std::string_vi
         // - using namespace A; (using_directive, separate query)
         // - using enum A::B; (enum keyword present)
         // - using Alias = Type; (alias_declaration, separate node type)
-        if (ts_node_child_count(node) >= 3) {
-            TSNode second_child = ts_node_child(node, 1);
-            if (!ts_node_is_null(second_child) && ts_node_is_named(second_child) == false) {
-                const char* child_type = ts_node_type(second_child);
-                if (strcmp(child_type, "enum") == 0) {
-                    // Skip 'using enum' forms
-                    for (std::uint32_t i = ts_node_named_child_count(node); i-- > 0;) {
-                        stack.push_back(ts_node_named_child(node, i));
-                    }
-                    continue;
-                }
+        TSNode qualified{};
+        bool other_form = false;
+        for (std::uint32_t i = 0; i < ts_node_child_count(node); ++i) {
+            const TSNode child = ts_node_child(node, i);
+            if (cpp_node_is(child, "enum") || cpp_node_is(child, "namespace")) {
+                other_form = true;
+            } else if (cpp_node_is(child, "qualified_identifier")) {
+                qualified = child;
             }
         }
-        const TSNode qualified = ts_node_named_child(node, 0);
-        if (!cpp_node_is(qualified, "qualified_identifier")) {
+        if (other_form || ts_node_is_null(qualified)) {
             continue;
         }
         TSNode scope = ts_node_parent(node);
@@ -154,10 +148,6 @@ inline void cpp_using_declarations(FileFacts& facts, TSNode root, std::string_vi
             statement.end > ts_node_end_byte(scope)) {
             continue;
         }
-        if (std::find(recorded.begin(), recorded.end(), statement) != recorded.end()) {
-            continue;
-        }
-        recorded.push_back(statement);
         rows.name.push_back(intern(parse::node_text(qualified, source)));
         rows.statement.push_back(statement);
         rows.scope.push_back({ts_node_start_byte(scope), ts_node_end_byte(scope)});

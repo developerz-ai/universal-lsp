@@ -193,7 +193,7 @@ TEST(FileFacts, TestMarkersLinkToTheirDefinition) {
 TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
     constexpr std::string_view source = "namespace lib { int f(); }\n"
                                         "namespace outer {\n"
-                                        "using a::f;\n"
+                                        "using /* re-export */ a::f;\n"
                                         "void g() { using b::h; }\n"
                                         "}\n"
                                         "int f();\n";
@@ -203,7 +203,7 @@ TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
     EXPECT_EQ(source.substr(f.using_declarations.statement[0].begin,
                             f.using_declarations.statement[0].end -
                                 f.using_declarations.statement[0].begin),
-              "using a::f;");
+              "using /* re-export */ a::f;");
     EXPECT_EQ(f.str(f.using_declarations.name[1]), "b::h");
     EXPECT_EQ(source.substr(f.using_declarations.statement[1].begin,
                             f.using_declarations.statement[1].end -
@@ -214,7 +214,7 @@ TEST(FileFacts, CppUsingDeclarationsKeepQualifierPositionAndScope) {
     const auto scope1 = f.using_declarations.scope[1];
     EXPECT_TRUE(scope0.begin < scope1.begin);
     EXPECT_EQ(source.substr(scope0.begin, scope0.end - scope0.begin),
-              "{\nusing a::f;\nvoid g() { using b::h; }\n}");
+              "{\nusing /* re-export */ a::f;\nvoid g() { using b::h; }\n}");
     EXPECT_EQ(source.substr(scope1.begin, scope1.end - scope1.begin), "{ using b::h; }");
 }
 
@@ -222,13 +222,17 @@ TEST(FileFacts, CppOtherUsingFormsAreNotUsingDeclarations) {
     constexpr std::string_view source = "namespace lib { int v; enum E { k }; struct T {}; }\n"
                                         "namespace outer {\n"
                                         "using namespace lib;\n"
+                                        "using namespace lib::nested;\n"
                                         "using enum lib::E;\n"
+                                        "using   enum lib::E;\n"
+                                        "using /* comment */ enum lib::E;\n"
                                         "using Alias = lib::T;\n"
                                         "}\n";
     const auto f = extract("cpp", source);
     // using namespace -> namespace_directives
-    ASSERT_EQ(f.namespace_directives.size(), 1U);
+    ASSERT_EQ(f.namespace_directives.size(), 2U);
     EXPECT_EQ(f.str(f.namespace_directives.name[0]), "lib");
+    EXPECT_EQ(f.str(f.namespace_directives.name[1]), "lib::nested");
     // using enum, using Alias = Type -> NOT captured as using_declarations
     EXPECT_EQ(f.using_declarations.size(), 0U);
     // They should not appear in imports either

@@ -167,14 +167,29 @@ describe('a fresh checkout', () => {
     write('build/asan/CMakeCache.txt', '# This is the CMakeCache file.\n');
     const inherited = process.env[HELD_ENV];
     const held = await lockTree('asan', 'bin/dev build', root);
-    const cleaned = command(['bin/dev', 'clean', '--all']);
-    expect(await Promise.race([cleaned, Bun.sleep(1500)])).toBeUndefined();
-    write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
-    held[Symbol.dispose]();
-    process.env[HELD_ENV] = inherited ?? '';
-    expect(await cleaned).toMatchObject({ code: 0 });
+    const said = join(root, 'said');
+    const cleaner = Bun.spawn(['sh', '-c', `bin/dev clean --all > "${said}" 2>&1`], {
+      cwd: root,
+      env: { ...process.env, [HELD_ENV]: '' },
+    });
+    try {
+      // It has listed the trees once it says that it waits for one.
+      while (!existsSync(said) || !readFileSync(said, 'utf8').includes('Waiting'))
+        await Bun.sleep(20);
+      write('build/dev/CMakeCache.txt', '# This is the CMakeCache file.\n');
+    } finally {
+      held[Symbol.dispose]();
+      process.env[HELD_ENV] = inherited ?? '';
+      await cleaner.exited;
+    }
+    expect(cleaner.exitCode).toBe(0);
     expect(existsSync(join(root, 'build/asan'))).toBe(false);
     expect(existsSync(join(root, 'build/dev/CMakeCache.txt'))).toBe(true);
+
+    rmSync(join(root, 'build/dev'), { recursive: true });
+    expect(await command(['bin/dev', 'clean', '--all'])).toMatchObject({ code: 0 });
+    expect(existsSync(join(root, 'build'))).toBe(false);
+    expect(await command(['bin/dev', 'clean', '--all'])).toMatchObject({ code: 0 });
   });
 
   it('nothing cleans a tree while a command still reads it, the last program included', async () => {

@@ -22,6 +22,10 @@ struct HeadAttributes {
     std::uint16_t modifiers = 0;
 };
 
+/// A section definition's range: from its header to the next header of the
+/// same type, or to the end of its parent.
+Range section_range(TSNode node);
+
 /// Keywords among the tokens before the name (and before the definition in
 /// any wrapper parent), then the rules' name-spelling convention.
 HeadAttributes head_attributes(TSNode def, TSNode name, std::string_view source,

@@ -20,20 +20,20 @@ def constant DATABASE_URL @6:1-6:42 name@6:1-6:13 sig="DATABASE_URL = os.environ
 def constant DEBUG @7:1-7:44 name@7:1-7:6 sig="DEBUG = os.environ.get(\"DEBUG\", \"0\") == \"1\""
 def class User @10:1-16:25 name@10:7-10:11 sig="class User(ModelBase):" doc="\"\"\"A user row.\"\"\""
   def method User.display @15:5-16:25 name@15:9-15:16 sig="def display(self):"
-    def variable User.display.self @15:17-15:21 name@15:17-15:21 sig="self"
 def function show_user @20:1-21:25 name@20:11-20:20 mods=async type=Coroutine sig="async def show_user(user_id: int) -> User:"
-  def variable show_user.user_id @20:21-20:28 name@20:21-20:28 sig="user_id"
 def function load @24:1-25:18 name@24:5-24:9 sig="def load(user_id):"
-  def variable load.user_id @24:10-24:17 name@24:10-24:17 sig="user_id"
 def function build @28:1-32:32 name@28:5-28:10 sig="def build(tags=None):"
-  def variable build.tags @28:11-28:15 name@28:11-28:15 sig="tags"
   def function build.read_tags @29:5-30:20 name@29:9-29:18 sig="def read_tags(tags):"
-    def variable build.read_tags.tags @29:19-29:23 name@29:19-29:23 sig="tags"
 def function _private_helper @35:1-36:29 name@35:5-35:20 vis=private sig="def _private_helper():"
 def constant urlpatterns @39:1-39:51 name@39:1-39:12 type=list sig="urlpatterns = [path(\"users/<int:id>/\", show_user)]"
 def class TestViews @42:1-45:28 name@42:7-42:16 sig="class TestViews:"
   def method TestViews.test_show_user @43:5-45:28 name@43:9-43:23 sig="def test_show_user(self):"
-    def variable TestViews.test_show_user.self @43:24-43:28 name@43:24-43:28 sig="self"
+param User.display self @279-283 keyword
+param show_user user_id @365-372 keyword
+param load user_id @424-431 keyword
+param build tags @464-468 keyword
+param build.read_tags tags @494-498 keyword
+param TestViews.test_show_user self @703-707 keyword
 ref import os @1:8-1:10
 ref import APIRouter @2:21-2:30
 ref import ModelBase @3:29-3:38
@@ -72,12 +72,8 @@ literal route "users/<int:id>/" @39:21-39:38
 ## edges
 views.py:TestViews.test_show_user -calls[resolved]-> views.py:build
 views.py:TestViews.test_show_user -calls[resolved]-> views.py:show_user
-views.py:TestViews.test_show_user -reads[resolved]-> views.py:build.tags
 views.py:TestViews.test_show_user -tests[synthesized]-> views.py:show_user
 views.py:build -calls[resolved]-> views.py:build.read_tags
-views.py:build -reads[resolved]-> views.py:build.read_tags.tags
-views.py:build -reads[resolved]-> views.py:build.tags
-views.py:build.read_tags -reads[resolved]-> views.py:build.read_tags.tags
 views.py:load -calls[resolved]-> views.py:User
 views.py:show_user -calls[resolved]-> views.py:load
 views.py:show_user -references[resolved]-> views.py:User

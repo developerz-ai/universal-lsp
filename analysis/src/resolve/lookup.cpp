@@ -2,7 +2,6 @@
 
 #include "cpp_namespace_lookup.hpp"
 #include "imports.hpp"
-#include "keyword_args.hpp"
 #include "paths.hpp"
 
 #include <algorithm>
@@ -128,8 +127,8 @@ bool Lookup::visible_from(std::uint32_t scope, std::uint32_t enclosing) const {
 Outcome Lookup::resolve(std::uint32_t ref) {
     const auto& refs = facts_.refs;
     const auto context = refs.context[ref];
-    if (context == RefContext::import) {
-        return {};
+    if (context == RefContext::import || refs.keyword_owner(ref) != nullptr) {
+        return {}; // a keyword label binds through keyword_argument only
     }
     const auto text = facts_.str(refs.name[ref]), receiver = facts_.str(refs.receiver[ref]);
     if (!receiver.empty()) {
@@ -144,8 +143,8 @@ Outcome Lookup::resolve(std::uint32_t ref) {
                       refs.receiver_is_path[ref] != 0, text, context, enclosing,
                       {.via = refs.receiver_via[ref], .text = facts_.str(refs.receiver_type[ref])});
     }
-    if (auto o = keyword_argument(*this, ref, text)) {
-        return *o;
+    if (parameter_bound(text, context, refs.enclosing[ref])) {
+        return {};
     }
     const auto& directives = facts_.namespace_directives;
     if (std::ranges::binary_search(directives.signature_types, ref)) {

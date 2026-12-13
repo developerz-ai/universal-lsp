@@ -114,10 +114,14 @@ files and rewrites only their edges.
   `over_cap` without inspecting the bucket, so work per reference is bounded.
   Matching is by name only: no arity or signature, so overloads and Elixir's
   `f/0` vs `f/1` share one name (several of them ⇒ candidates).
-- **Python parameters**: definition and reference lookups recognize keyword
-  labels when their caller and parameter are identified, and bare returns of a
-  parameter in its own function body. LSP and MCP refuse
-  parameter renames because the index can miss reads in the function body.
+- **Python parameters** are `FileFacts::params`, not definitions: no symbol
+  row, no graph node, no search postings (as definitions they cost django +40%
+  live memory and +45% cache). A keyword label `f(tags=1)` binds the parameter
+  when its call resolves, with proof, to one callee declaring a keyword-eligible
+  `tags` (`KeywordTarget`: the callee node and the parameter row); a read or
+  write inside a function declaring that name is local and resolves to nothing
+  indexed. LSP definition and references follow both; LSP refuses parameter
+  renames because the index can miss reads in the function body.
 
 - **Receivers (P1.5)**: `self`/`this`/`@`/`Self` → the enclosing class or the
   owner named by an `impl Foo` / Go receiver; an import namespace → its export

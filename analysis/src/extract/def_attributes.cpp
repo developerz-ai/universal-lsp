@@ -186,4 +186,26 @@ Range range_of(TSNode node) {
             .end_col = end.column};
 }
 
+Range section_range(TSNode node) {
+    auto range = range_of(node);
+    const std::string_view type = ts_node_type(node);
+    auto sibling = ts_node_next_named_sibling(node);
+    while (!ts_node_is_null(sibling) && ts_node_type(sibling) != type) {
+        sibling = ts_node_next_named_sibling(sibling);
+    }
+    if (ts_node_is_null(sibling)) {
+        const auto parent = ts_node_parent(node);
+        range.bytes.end = ts_node_end_byte(parent);
+        const auto point = ts_node_end_point(parent);
+        range.end_line = point.row;
+        range.end_col = point.column;
+    } else {
+        range.bytes.end = ts_node_start_byte(sibling);
+        const auto point = ts_node_start_point(sibling);
+        range.end_line = point.row;
+        range.end_col = point.column;
+    }
+    return range;
+}
+
 } // namespace ulsp::analysis::extract::detail

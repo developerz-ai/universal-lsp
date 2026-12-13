@@ -3,8 +3,8 @@
 ; SPDX-License-Identifier: MIT
 ; Copied so the plugin is self-contained; keep in step with the vendored grammar pin.
 ; Changed: only a type's variables are types, and a signature is a function on
-; its name, when the function after it has that name (the last pattern and the
-; inner node win).
+; its name, when the function after it has that name or its type is no plain one
+; (`quantified_type` covers `Int` too). The last pattern and the inner node win.
 
 ; ----------------------------------------------------------------------------
 ; Parameters and variables
@@ -357,17 +357,17 @@
 ; scoped function types (func :: a -> b)
 (signature
   pattern: (pattern/variable) @function
-  type: (quantified_type))
+  type: [(function) (linear_function) (context) (forall) (forall_required) (implicit_parameter)])
 
 ; signatures that have a function type
 ; + binds that follow them
 (decl/signature
   name: (variable) @function
-  type: (quantified_type))
+  type: [(function) (linear_function) (context) (forall) (forall_required) (implicit_parameter)])
 
 ((decl/signature
   name: (variable) @_name
-  type: (quantified_type))
+  type: [(function) (linear_function) (context) (forall) (forall_required) (implicit_parameter)])
   .
   (decl/bind
     (variable) @function)

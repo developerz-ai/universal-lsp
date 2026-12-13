@@ -252,9 +252,10 @@ GraphPtr linked(uint64_t n, bool star) {
     return g;
 }
 
-// An unlimited breadth-first walk queues a u32 per node and returns a u64 id:
-// with the queue's doubling that is under 24 bytes a node requested in all. It
-// streams memory instead of writing a record per node it will read once.
+// An unlimited breadth-first walk queues a u32 per node and returns a u64 id.
+// Growing the queue requests at most 4.5 u32s a node in all when a vector grows
+// by half (MSVC), fewer when it doubles: 18 + 8 bytes, plus the visited bitmap.
+// A walk that writes a record per node it will read once takes over 60.
 TEST(GraphLiteAlgoAlloc, UnlimitedBreadthFirstWalkStaysCompact) {
     constexpr uint64_t kNodes = 100000;
     for (const bool star : {false, true}) {
@@ -268,7 +269,7 @@ TEST(GraphLiteAlgoAlloc, UnlimitedBreadthFirstWalkStaysCompact) {
         });
         ASSERT_EQ(status, GRAPH_LITE_OK);
         graph_lite_traversal_destroy(walk);
-        EXPECT_LT(bytes, 24 * kNodes) << (star ? "star" : "chain");
+        EXPECT_LT(bytes, 28 * kNodes) << (star ? "star" : "chain");
     }
 }
 

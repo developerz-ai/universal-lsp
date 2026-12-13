@@ -19,13 +19,22 @@ const kernels = Object.keys(KERNEL_SOURCES);
 
 function checkMicroWorkflow(yml: string) {
   const workflow = Bun.YAML.parse(yml) as {
+    defaults?: { run?: { shell?: string } };
     jobs: Record<
       string,
       {
         if?: unknown;
         'continue-on-error'?: unknown;
         retries?: unknown;
-        steps: { name?: string; if?: unknown; 'continue-on-error'?: unknown; run?: string }[];
+        'runs-on'?: unknown;
+        defaults?: { run?: { shell?: string } };
+        steps: {
+          name?: string;
+          if?: unknown;
+          'continue-on-error'?: unknown;
+          run?: string;
+          shell?: string;
+        }[];
       }
     >;
   };
@@ -39,6 +48,10 @@ function checkMicroWorkflow(yml: string) {
   const gate = gates[0];
   expect(gate).not.toHaveProperty('if');
   expect(gate).not.toHaveProperty('continue-on-error');
+  const shell = gate?.shell ?? job?.defaults?.run?.shell ?? workflow.defaults?.run?.shell;
+  // GitHub's unspecified shell is Bash on the pinned Linux runner.
+  if (shell === undefined) expect(job?.['runs-on']).toBe('ubuntu-latest');
+  else expect(shell).toBe('bash');
   expect(gate?.run?.trim()).toBe(
     [
       'scope=()',
@@ -86,12 +99,32 @@ describe('micro gate: which kernels a change reaches', () => {
   it('micro.yml has no retry or skip escape hatch on the job or the Gate step', async () => {
     const yml = await Bun.file(`${REPO_ROOT}/.github/workflows/micro.yml`).text();
     checkMicroWorkflow(yml);
+    checkMicroWorkflow(
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        shell: bash\n'),
+    );
+    checkMicroWorkflow(
+      yml.replace('  micro:\n', '  micro:\n    defaults:\n      run:\n        shell: bash\n'),
+    );
+    checkMicroWorkflow(yml.replace('jobs:\n', 'defaults:\n  run:\n    shell: bash\njobs:\n'));
+    checkMicroWorkflow(
+      yml
+        .replace('jobs:\n', 'defaults:\n  run:\n    shell: true {0}\njobs:\n')
+        .replace('      - name: Gate\n', '      - name: Gate\n        shell: bash\n'),
+    );
     for (const changed of [
       yml.replace('  micro:\n', `  micro:\n    if: \${{ false }}\n`),
       yml.replace('      - name: Gate\n', `      - name: Gate\n        if: \${{ false }}\n`),
       yml.replace(`"\${scope[@]}"`, `"\${scope[@]}" || bun run scripts/perf/micro.ts`),
       yml.replace(`"\${scope[@]}"`, `"\${scope[@]}" || true`),
       yml.replace('      - name: Gate\n', '      - name: Gate\n        continue-on-error: true\n'),
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        shell: bash -n {0}\n'),
+      yml.replace('      - name: Gate\n', '      - name: Gate\n        shell: true {0}\n'),
+      yml.replace(
+        '  micro:\n',
+        '  micro:\n    defaults:\n      run:\n        shell: bash -n {0}\n',
+      ),
+      yml.replace('jobs:\n', 'defaults:\n  run:\n    shell: true {0}\njobs:\n'),
+      yml.replace('runs-on: ubuntu-latest', 'runs-on: windows-latest'),
     ]) {
       expect(() => checkMicroWorkflow(changed)).toThrow();
     }
